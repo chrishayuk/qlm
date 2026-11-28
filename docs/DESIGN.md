@@ -192,6 +192,34 @@ The protocol comes first; dashboards of any kind read the same files.
    exactly. Smoothing, pruning, class induction and EM do not, and need coordinated
    phases.
 
+## Planned: the native signed decoder (BLOCK-001 S4)
+
+The decoder is P(y) ∝ exp(Σ_j w_j log P_j(y)), with signed weights per position bucket,
+fitted by Newton's method.
+- **The Python prototype** (`q-lm/v5/loglinear.py`) materialises positions × components ×
+  vocabulary: 11.1 GB for 14,199 positions.
+- **Three implementations, benchmarked together:**
+  - the dense Python prototype;
+  - **streaming Rust** (the native reference): each Newton step recomputes the component
+    distributions position by position and accumulates only the gradient and Hessian, so
+    memory does not grow with positions;
+  - **structured Rust**, with parity against streaming Rust.
+- **The structure used:**
+  - Back-off components (the n-gram, composite keys, story caches) are nested: explicit
+    entries, plus a rest weight times the next level, down to each component's own base.
+  - For a token outside every component's explicit entries, P_j(y) = R_j b_j(y).
+  - So Σ_y exp(Σ_j w_j log P_j(y)) over those tokens is ∏_j R_j^{w_j} times
+    Σ_y ∏_j b_j(y)^{w_j}, minus the explicit tokens' share.
+  - The second factor does not depend on the position: it is computed once per Newton step.
+    Each position then costs only its explicit entries. This is exact.
+- **Class models are the exception.** P(y) = p(class(y) | history) P(y | class), and four
+  class models partition the vocabulary differently, so their position-dependent factors
+  cannot be pooled. They cost O(V) per position, for 4 components instead of 23.
+- **Compact distribution descriptors** (explicit entries, rest weights, base ids) can be
+  cached between Newton steps instead of recomputed: the middle ground between memory and
+  recomputation.
+- **Built after S0+S4a's held-out result** says the decoder is worth it.
+
 ## Not yet in the engine
 
 - The contextual conjunction decoder (WG-003). It is still a research result, so it
