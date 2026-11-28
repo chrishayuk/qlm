@@ -109,13 +109,17 @@ impl Hmm {
     /// training log-likelihood (natural log) under the parameters before the update.
     pub fn baum_welch_step(&mut self, sents: &[Vec<usize>], chunk: usize) -> f64 {
         let (k, v1) = (self.k, self.v1);
-        let parts: Vec<Counts> = sents
-            .par_chunks(chunk.max(1))
-            .map(|c| self.expected_counts(c))
-            .collect();
+        // Bounded memory, deterministic: chunks are counted in parallel a group at a time (at
+        // most `group` count tables alive), and every table is added in chunk order, so the
+        // sums are the same as collecting them all first.
+        let chunks: Vec<&[Vec<usize>]> = sents.chunks(chunk.max(1)).collect();
+        let group = 2 * rayon::current_num_threads().max(1);
         let mut tot = Counts::new(k, v1);
-        for p in parts {
-            tot.add(&p); // in chunk order: deterministic for a given chunk size
+        for g in chunks.chunks(group) {
+            let parts: Vec<Counts> = g.par_iter().map(|c| self.expected_counts(c)).collect();
+            for p in parts {
+                tot.add(&p);
+            }
         }
         let norm_rows = |m: &mut [f64], cols: usize, add: f64| {
             for row in m.chunks_mut(cols) {
