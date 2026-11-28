@@ -16,5 +16,6 @@ qlm-core.workspace = true
 qlm-graph.workspace = true
 qlm-train.workspace = true
 qlm-metrics.workspace = true
+qlm-decode.workspace = true
 serde_json = "1.0"
 numpy.workspace = true

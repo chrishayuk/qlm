@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-python"]
+members = ["crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-python"]
 
 [workspace.package]
 version = "0.1.0"
@@ -16,6 +16,7 @@ qlm-core = { path = "crates/qlm-core" }
 qlm-graph = { path = "crates/qlm-graph" }
 qlm-train = { path = "crates/qlm-train" }
 qlm-metrics = { path = "crates/qlm-metrics" }
+qlm-decode = { path = "crates/qlm-decode" }
 
 [profile.release]
 debug = 1

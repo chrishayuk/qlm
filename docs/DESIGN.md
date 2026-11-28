@@ -73,7 +73,8 @@ another:
 | `qlm-graph` | working graph: typed sparse features, inverted index, addressing, bounded writes, read-outs, lift counting, parallel scoring | implemented, parity-tested |
 | `qlm-train` | statistical learning: the HMM of contextual roles (forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction) | implemented, parity-tested (1e-12) |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
-| `qlm-python` | Python bindings (`import qlm`): `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Metrics`, `Run`, `file_sha256` | implemented |
+| `qlm-decode` | signed log-linear decoding over structured evidence features; parallel Newton fitting | implemented, parity-tested |
+| `qlm-python` | Python bindings (`import qlm`): `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256` | implemented |
 | `qlm-format` | portable model serialisation (vocabulary, tables, programs, provenance) | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
@@ -201,33 +202,47 @@ The protocol comes first; dashboards of any kind read the same files.
    exactly. Smoothing, pruning, class induction and EM do not, and need coordinated
    phases.
 
-## Planned: the native signed decoder (BLOCK-001 S4)
+## The signed decoder (`qlm-decode`)
 
-The decoder is P(y) ∝ exp(Σ_j w_j log P_j(y)), with signed weights per position bucket,
-fitted by Newton's method.
-- **The Python prototype** (`q-lm/v5/loglinear.py`) materialises positions × components ×
-  vocabulary: 11.1 GB for 14,199 positions.
-- **Three implementations, benchmarked together:**
-  - the dense Python prototype;
-  - **streaming Rust** (the native reference): each Newton step recomputes the component
-    distributions position by position and accumulates only the gradient and Hessian, so
-    memory does not grow with positions;
-  - **structured Rust**, with parity against streaming Rust.
-- **The structure used:**
-  - Back-off components (the n-gram, composite keys, story caches) are nested: explicit
-    entries, plus a rest weight times the next level, down to each component's own base.
-  - For a token outside every component's explicit entries, P_j(y) = R_j b_j(y).
-  - So Σ_y exp(Σ_j w_j log P_j(y)) over those tokens is ∏_j R_j^{w_j} times
-    Σ_y ∏_j b_j(y)^{w_j}, minus the explicit tokens' share.
-  - The second factor does not depend on the position: it is computed once per Newton step.
-    Each position then costs only its explicit entries. This is exact.
-- **Class models are the exception.** P(y) = p(class(y) | history) P(y | class), and four
-  class models partition the vocabulary differently, so their position-dependent factors
-  cannot be pooled. They cost O(V) per position, for 4 components instead of 23.
-- **Compact distribution descriptors** (explicit entries, rest weights, base ids) can be
-  cached between Newton steps instead of recomputed: the middle ground between memory and
-  recomputation.
-- **Built after S0+S4a's held-out result** says the decoder is worth it.
+P(y) ∝ exp(Σ_j θ_{j,b} f_j(y)), with signed weights per feature and position bucket. It is
+generic: it does not know where its evidence features come from (n-grams, class models,
+graph reads, roles).
+
+**Structured features, exact and memory-bounded.** A feature at a position is a background,
+`cst + base[y] + table[map[y]]`, plus sparse overrides, or (the fallback) dense:
+- `base`: a shared registered vector;
+- `map` and `table`: a registered token map, such as each token's class, and a per-position
+  table, such as a class model's log class probabilities.
+
+Rows are materialised a position at a time, in parallel, and discarded.
+- On 508 TinyStories positions with 25 features: 73.5 MB of descriptors against 866 MB dense.
+- The 5-gram and the HMM, with no exposed structure, are dense.
+
+**Fitting.** Damped Newton per bucket with the reference's rule (step from H − 1e-6 I,
+backtracking, stop below 1e-7 per position), plus optional L2 and a gradient-norm criterion.
+Sufficient statistics are summed over fixed chunks and merged in chunk order, so they are
+deterministic.
+
+**Parity** (`q-lm/v5/test_decode_parity.py`), against the dense float64 computation on real
+positions:
+
+| check | worst difference |
+|---|---:|
+| next-token distribution, relative | 8.5e-14 |
+| log-likelihood, relative | 1.3e-15 |
+| gradient, relative | 1.2e-15 |
+| Hessian, relative | 3.0e-14 |
+| fitted weights, absolute (same iteration count) | 2.6e-13 |
+
+**Not yet:**
+- the fully structured normalisation (D3: per-step sums over shared bases and class tuples,
+  so that a position costs only its explicit entries);
+- L-BFGS for many features;
+- checkpointing;
+- live metrics from inside the fit (the iteration log is returned per bucket).
+
+The exact sums, the gradient and the Hessian are additive across workers, so distributed
+fitting needs only their reduction.
 
 ## Not yet in the engine
 

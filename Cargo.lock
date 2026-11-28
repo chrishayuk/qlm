@@ -462,6 +462,13 @@ name = "qlm-core"
 version = "0.1.0"
 
 [[package]]
+name = "qlm-decode"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+]
+
+[[package]]
 name = "qlm-graph"
 version = "0.1.0"
 dependencies = [
@@ -487,6 +494,7 @@ dependencies = [
  "numpy",
  "pyo3",
  "qlm-core",
+ "qlm-decode",
  "qlm-graph",
  "qlm-metrics",
  "qlm-train",
