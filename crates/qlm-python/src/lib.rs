@@ -719,7 +719,7 @@ impl PyDecoder {
     }
 
     /// Fit one bucket by damped Newton from w0; returns (weights, iteration log as dicts).
-    #[pyo3(signature = (bucket, w0, max_iters=25, tol=1e-7, grad_tol=0.0, l2=0.0, chunk=64))]
+    #[pyo3(signature = (bucket, w0, max_iters=25, tol=1e-7, grad_tol=0.0, l2=0.0, chunk=64, nonneg=false))]
     #[allow(clippy::too_many_arguments)]
     fn fit_bucket<'py>(
         &self,
@@ -731,6 +731,7 @@ impl PyDecoder {
         grad_tol: f64,
         l2: f64,
         chunk: usize,
+        nonneg: bool,
     ) -> PyResult<(Vec<f64>, Vec<Bound<'py, PyDict>>)> {
         let d = &self.inner;
         let opt = qd::FitOptions {
@@ -739,6 +740,7 @@ impl PyDecoder {
             grad_tol,
             l2,
             chunk,
+            nonneg,
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let (w, log) = py.detach(|| d.fit_bucket(bucket, &w0, &opt, &cancel, |_| {}));

@@ -226,6 +226,9 @@ pub struct FitOptions {
     pub l2: f64,
     /// Positions per chunk (the reduction order; fixed for determinism).
     pub chunk: usize,
+    /// Constrain every weight to be non-negative (positive-only log-linear decoding): active-set
+    /// Newton with projection.
+    pub nonneg: bool,
 }
 
 impl Default for FitOptions {
@@ -237,6 +240,7 @@ impl Default for FitOptions {
             grad_tol: 0.0,
             l2: 0.0,
             chunk: 64,
+            nonneg: false,
         }
     }
 }
@@ -307,12 +311,30 @@ impl Dataset {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            // solve (H - 1e-6 I) step = -g, as the reference
-            let mut a = st.hess.clone();
-            for k in 0..j {
-                a[k * j + k] -= 1e-6;
+            // solve (H - 1e-6 I) step = -g, as the reference. With nonneg, over the free set only:
+            // a weight at 0 whose gradient points below 0 is held at 0.
+            let free: Vec<usize> = (0..j)
+                .filter(|&k| !opt.nonneg || w[k] > 0.0 || st.grad[k] > 0.0)
+                .collect();
+            let f = free.len();
+            let mut step = vec![0.0; j];
+            if f > 0 {
+                let mut a = vec![0.0; f * f];
+                for (r, &kr) in free.iter().enumerate() {
+                    for (c, &kc) in free.iter().enumerate() {
+                        a[r * f + c] = st.hess[kr * j + kc];
+                    }
+                    a[r * f + r] -= 1e-6;
+                }
+                let sub = solve(
+                    &a,
+                    &free.iter().map(|&k| -st.grad[k]).collect::<Vec<_>>(),
+                    f,
+                );
+                for (r, &k) in free.iter().enumerate() {
+                    step[k] = sub[r];
+                }
             }
-            let step = solve(&a, &st.grad.iter().map(|g| -g).collect::<Vec<_>>(), j);
             let mut alpha = 1.0;
             let (mut w2, mut st2);
             loop {
@@ -321,6 +343,9 @@ impl Dataset {
                     .zip(&step)
                     .map(|(x, d)| x + alpha * d)
                     .collect::<Vec<_>>();
+                if opt.nonneg {
+                    w2.iter_mut().for_each(|x| *x = x.max(0.0)); // projection
+                }
                 st2 = self.stats(&w2, Some(bucket), opt.chunk);
                 penal(&mut st2, &w2);
                 if st2.ll >= st.ll - 1e-9 || alpha < 1e-4 {
@@ -499,5 +524,59 @@ mod tests {
         assert!(after >= before);
         let p = Dataset::distribution(&d.reg, 5, &d.positions[0].feats, &w1);
         assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    }
+}
+
+#[cfg(test)]
+mod nonneg_tests {
+    use super::*;
+
+    #[test]
+    fn nonneg_fit_keeps_weights_non_negative_and_improves() {
+        let reg = Registry::default();
+        let mut positions = Vec::new();
+        for i in 0..60u32 {
+            let y = i % 3;
+            let good: Vec<f64> = (0..3).map(|t| if t == y { -0.2 } else { -2.0 }).collect();
+            let bad: Vec<f64> = (0..3).map(|t| if t == y { -2.0 } else { -0.2 }).collect();
+            positions.push(Position {
+                feats: vec![
+                    Feature {
+                        dense: Some(good),
+                        ..Default::default()
+                    },
+                    Feature {
+                        dense: Some(bad),
+                        ..Default::default()
+                    },
+                ],
+                y,
+                bucket: 0,
+            });
+        }
+        let d = Dataset {
+            v1: 3,
+            reg,
+            positions,
+        };
+        let cancel = AtomicBool::new(false);
+        let (wu, _) = d.fit_bucket(0, &[0.5, 0.5], &FitOptions::default(), &cancel, |_| {});
+        let (wn, _) = d.fit_bucket(
+            0,
+            &[0.5, 0.5],
+            &FitOptions {
+                nonneg: true,
+                ..FitOptions::default()
+            },
+            &cancel,
+            |_| {},
+        );
+        assert!(
+            wu[1] < 0.0,
+            "the unconstrained fit uses a negative weight: {wu:?}"
+        );
+        assert!(wn.iter().all(|&x| x >= 0.0), "{wn:?}");
+        assert!(d.stats(&wn, Some(0), 64).ll >= d.stats(&[0.5, 0.5], Some(0), 64).ll);
+        assert!(d.stats(&wu, Some(0), 64).ll >= d.stats(&wn, Some(0), 64).ll - 1e-9);
     }
 }
