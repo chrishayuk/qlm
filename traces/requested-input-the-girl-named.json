@@ -1,0 +1,379 @@
+{
+ "configs": [
+  {
+   "decoders": {
+    "final": {
+     "meaning": "successor read-out (WG-001): what followed the addressed nodes",
+     "reference_difference": {
+      "distribution": 0.0,
+      "matches": 0.0,
+      "written": 0.0
+     },
+     "rest": 0.9418413919470814,
+     "top": [
+      {
+       "p": 0.10252323477171074,
+       "token": "the"
+      },
+      {
+       "p": 0.06695533372786769,
+       "token": "END"
+      },
+      {
+       "p": 0.06406956172996858,
+       "token": "."
+      },
+      {
+       "p": 0.03285501636058204,
+       "token": "and"
+      },
+      {
+       "p": 0.03264745503358698,
+       "token": ","
+      },
+      {
+       "p": 0.024378479587170765,
+       "token": "to"
+      },
+      {
+       "p": 0.02401022561992146,
+       "token": "a"
+      },
+      {
+       "p": 0.023461192432386133,
+       "token": "was"
+      },
+      {
+       "p": 0.017100442088989046,
+       "token": "he"
+      },
+      {
+       "p": 0.016397411787876737,
+       "token": "she"
+      }
+     ]
+    },
+    "id": {
+     "meaning": "identity (WG-002 R-id): the written feature predicts its own values",
+     "reference_difference": {
+      "distribution": 0.0,
+      "matches": 0.0,
+      "written": 0.0
+     },
+     "rest": 0.9418413919470814,
+     "top": [
+      {
+       "p": 0.1251139417807863,
+       "token": "END"
+      },
+      {
+       "p": 0.06406956172996858,
+       "token": "."
+      },
+      {
+       "p": 0.044364626718792134,
+       "token": "the"
+      },
+      {
+       "p": 0.03285501636058204,
+       "token": "and"
+      },
+      {
+       "p": 0.03264745503358698,
+       "token": ","
+      },
+      {
+       "p": 0.024378479587170765,
+       "token": "to"
+      },
+      {
+       "p": 0.02401022561992146,
+       "token": "a"
+      },
+      {
+       "p": 0.023461192432386133,
+       "token": "was"
+      },
+      {
+       "p": 0.017100442088989046,
+       "token": "he"
+      },
+      {
+       "p": 0.016397411787876737,
+       "token": "she"
+      }
+     ]
+    }
+   },
+   "meaning": "read the addressed word (WG-001)",
+   "op": {
+    "k": "w",
+    "q": "w",
+    "v": "w"
+   },
+   "trace": {
+    "matches": [
+     {
+      "lift": 1.061749896054883,
+      "node": 8,
+      "score": 0.06174989605488301,
+      "token": "END"
+     }
+    ],
+    "query_features": [
+     {
+      "value": "named",
+      "weight": 1.0
+     }
+    ],
+    "query_node": 11,
+    "query_token": "named",
+    "read": [
+     {
+      "from_node": 8,
+      "from_token": "END",
+      "value": "END",
+      "weight": 0.05815860805291861
+     }
+    ],
+    "revised_nodes": [
+     8
+    ],
+    "strength": 0.05815860805291861,
+    "total": 0.06174989605488301,
+    "written": [
+     {
+      "value": "END",
+      "weight": 0.05815860805291861
+     }
+    ],
+    "written_type": "p1"
+   }
+  },
+  {
+   "decoders": {
+    "final": {
+     "meaning": "successor read-out (WG-001): what followed the addressed nodes",
+     "reference_difference": {
+      "distribution": 0.0,
+      "matches": 0.0,
+      "written": 0.0
+     },
+     "rest": 0.9418413919470814,
+     "top": [
+      {
+       "p": 0.10252323477171074,
+       "token": "the"
+      },
+      {
+       "p": 0.06695533372786769,
+       "token": "END"
+      },
+      {
+       "p": 0.06406956172996858,
+       "token": "."
+      },
+      {
+       "p": 0.03285501636058204,
+       "token": "and"
+      },
+      {
+       "p": 0.03264745503358698,
+       "token": ","
+      },
+      {
+       "p": 0.024378479587170765,
+       "token": "to"
+      },
+      {
+       "p": 0.02401022561992146,
+       "token": "a"
+      },
+      {
+       "p": 0.023461192432386133,
+       "token": "was"
+      },
+      {
+       "p": 0.017100442088989046,
+       "token": "he"
+      },
+      {
+       "p": 0.016397411787876737,
+       "token": "she"
+      }
+     ]
+    },
+    "id": {
+     "meaning": "identity (WG-002 R-id): the written feature predicts its own values",
+     "reference_difference": {
+      "distribution": 0.0,
+      "matches": 0.0,
+      "written": 0.0
+     },
+     "rest": 0.9418413919470814,
+     "top": [
+      {
+       "p": 0.10252323477171074,
+       "token": "the"
+      },
+      {
+       "p": 0.06695533372786769,
+       "token": "END"
+      },
+      {
+       "p": 0.06406956172996858,
+       "token": "."
+      },
+      {
+       "p": 0.03285501636058204,
+       "token": "and"
+      },
+      {
+       "p": 0.03264745503358698,
+       "token": ","
+      },
+      {
+       "p": 0.024378479587170765,
+       "token": "to"
+      },
+      {
+       "p": 0.02401022561992146,
+       "token": "a"
+      },
+      {
+       "p": 0.023461192432386133,
+       "token": "was"
+      },
+      {
+       "p": 0.017100442088989046,
+       "token": "he"
+      },
+      {
+       "p": 0.016397411787876737,
+       "token": "she"
+      }
+     ]
+    }
+   },
+   "meaning": "read the successor (WG-002 value projection)",
+   "op": {
+    "k": "w",
+    "q": "w",
+    "v": "succ"
+   },
+   "trace": {
+    "matches": [
+     {
+      "lift": 1.061749896054883,
+      "node": 8,
+      "score": 0.06174989605488301,
+      "token": "END"
+     }
+    ],
+    "query_features": [
+     {
+      "value": "named",
+      "weight": 1.0
+     }
+    ],
+    "query_node": 11,
+    "query_token": "named",
+    "read": [
+     {
+      "from_node": 8,
+      "from_token": "END",
+      "value": "the",
+      "weight": 0.05815860805291861
+     }
+    ],
+    "revised_nodes": [
+     8
+    ],
+    "strength": 0.05815860805291861,
+    "total": 0.06174989605488301,
+    "written": [
+     {
+      "value": "the",
+      "weight": 0.05815860805291861
+     }
+    ],
+    "written_type": "p1"
+   }
+  }
+ ],
+ "data": {
+  "dir": "q-lm/data-ts",
+  "lift_entries": 40182,
+  "lift_stories": 300,
+  "sha256": {
+   "train.txt": "785582fd7c83cddb6a0fc4f294e2dd8280a704e912e4266ceb7e03f4c6fc121c",
+   "train.txt.story": "f91605fc319738b6d7b1b3637f014899f16b41516ea4478767c86447dc657908",
+   "vocab.txt": "04c64ac6abfa9e3e8cf3f7dfeddc2e9d31c13451d990cf6ea16a363ed9cafbf3"
+  },
+  "training_sentences": 10000
+ },
+ "engine": "qlm",
+ "engine_revision": "8d2f6901eae3d1cddc01fe1c61b36704113971d8",
+ "input": {
+  "text": "a girl named lily saw a cat . the girl named",
+  "tokens": [
+   {
+    "node": 0,
+    "token": "a"
+   },
+   {
+    "node": 1,
+    "token": "girl"
+   },
+   {
+    "node": 2,
+    "token": "named"
+   },
+   {
+    "node": 3,
+    "token": "lily"
+   },
+   {
+    "node": 4,
+    "token": "saw"
+   },
+   {
+    "node": 5,
+    "token": "a"
+   },
+   {
+    "node": 6,
+    "token": "cat"
+   },
+   {
+    "node": 7,
+    "token": "."
+   },
+   {
+    "node": 8,
+    "token": "END"
+   },
+   {
+    "node": 9,
+    "token": "the"
+   },
+   {
+    "node": 10,
+    "token": "girl"
+   },
+   {
+    "node": 11,
+    "token": "named"
+   }
+  ]
+ },
+ "parity_contract": "docs/PARITY.md: graph bit-identical to q-lm v4/wgraph.py with TIE = node",
+ "qlm_version": "0.1.0",
+ "research_revision": "d0092f6feb91b0861ddf1f8e2a87d6f1df433ea6",
+ "trace_level": "Trace",
+ "verified_against_reference": {
+  "passed": true,
+  "reference": "q-lm v4/wgraph.py (TIE = node)",
+  "worst_difference": 0.0
+ }
+}
