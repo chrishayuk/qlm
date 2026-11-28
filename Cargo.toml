@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["crates/qlm-core", "crates/qlm-graph", "crates/qlm-python"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+indexmap = "2.14"
+rayon = "1.12"
+pyo3 = "0.29"
+qlm-core = { path = "crates/qlm-core" }
+qlm-graph = { path = "crates/qlm-graph" }
+
+[profile.release]
+debug = 1

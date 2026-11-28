@@ -1,0 +1,18 @@
+[package]
+name = "qlm-graph"
+description = "Q-LM working graph: typed sparse features, inverted index, learned addressing, bounded writes, lift counting"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+indexmap.workspace = true
+qlm-core.workspace = true
+rayon.workspace = true
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "graph"
+harness = false

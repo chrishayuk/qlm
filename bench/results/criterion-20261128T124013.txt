@@ -1,0 +1,40 @@
+load average: { 85.60 104.98 79.08 } at 2026-11-28T12:40:13, cores 16
+graph/add only (no passes)
+                        time:   [22.929 ms 23.638 ms 24.185 ms]
+                        thrpt:  [409.79 Kelem/s 419.29 Kelem/s 432.25 Kelem/s]
+graph/story_probs sequential/1 pass (w,w,succ), final
+                        time:   [268.51 ms 281.75 ms 293.34 ms]
+                        thrpt:  [33.787 Kelem/s 35.177 Kelem/s 36.912 Kelem/s]
+graph/story_probs parallel/1 pass (w,w,succ), final
+                        time:   [53.881 ms 56.517 ms 59.750 ms]
+                        thrpt:  [165.87 Kelem/s 175.36 Kelem/s 183.94 Kelem/s]
+graph/story_probs sequential/1 pass, identity
+                        time:   [288.12 ms 295.44 ms 302.43 ms]
+                        thrpt:  [32.771 Kelem/s 33.546 Kelem/s 34.399 Kelem/s]
+graph/story_probs parallel/1 pass, identity
+                        time:   [50.771 ms 51.847 ms 53.609 ms]
+                        thrpt:  [184.88 Kelem/s 191.16 Kelem/s 195.21 Kelem/s]
+graph/story_probs sequential/2 passes with revision
+                        time:   [1.7549 s 1.7988 s 1.8430 s]
+                        thrpt:  [5.3776 Kelem/s 5.5099 Kelem/s 5.6477 Kelem/s]
+graph/story_probs parallel/2 passes with revision
+                        time:   [233.87 ms 241.82 ms 251.92 ms]
+                        thrpt:  [39.342 Kelem/s 40.984 Kelem/s 42.378 Kelem/s]
+graph/story_probs sequential/2 passes, frozen
+                        time:   [159.23 ms 164.94 ms 170.15 ms]
+                        thrpt:  [58.250 Kelem/s 60.090 Kelem/s 62.243 Kelem/s]
+graph/story_probs parallel/2 passes, frozen
+                        time:   [35.601 ms 38.163 ms 40.134 ms]
+                        thrpt:  [246.95 Kelem/s 259.70 Kelem/s 278.39 Kelem/s]
+count_lift/(w,w) sequential
+                        time:   [255.02 ms 261.76 ms 269.36 ms]
+                        thrpt:  [36.598 Kelem/s 37.660 Kelem/s 38.656 Kelem/s]
+count_lift/(w,w) parallel
+                        time:   [141.10 ms 149.28 ms 156.82 ms]
+                        thrpt:  [62.861 Kelem/s 66.036 Kelem/s 69.864 Kelem/s]
+count_lift/(p1,p1b) after 1 pass, sequential
+                        time:   [3.0710 s 3.1324 s 3.1975 s]
+                        thrpt:  [3.0830 Kelem/s 3.1471 Kelem/s 3.2101 Kelem/s]
+count_lift/(p1,p1b) after 1 pass, parallel
+                        time:   [319.90 ms 332.16 ms 346.25 ms]
+                        thrpt:  [28.471 Kelem/s 29.678 Kelem/s 30.816 Kelem/s]

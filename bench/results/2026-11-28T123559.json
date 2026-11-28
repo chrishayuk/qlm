@@ -1,0 +1,122 @@
+{
+ "meta": {
+  "time": "2026-11-28T12:35:59",
+  "machine": "arm64",
+  "system": "Darwin",
+  "python": "3.12.2",
+  "cores": 16,
+  "load_average": [
+   139.111328125,
+   95.9150390625,
+   66.107421875
+  ],
+  "engine_commit": "uncommitted",
+  "research_commit": "e42307a",
+  "qlm_version": "0.1.0",
+  "data": "q-lm/data-ts n=10000",
+  "lift_stories": 300,
+  "test_stories": 60
+ },
+ "results": [
+  {
+   "name": "count_lift (w,w): reference",
+   "seconds": 14.013,
+   "tokens": 57801,
+   "tokens_per_sec": 4125
+  },
+  {
+   "name": "count_lift (w,w): engine sequential",
+   "seconds": 1.8547,
+   "tokens": 57801,
+   "tokens_per_sec": 31164,
+   "speedup": 7.6
+  },
+  {
+   "name": "count_lift (w,w): engine parallel",
+   "seconds": 0.9378,
+   "tokens": 57801,
+   "tokens_per_sec": 61637,
+   "speedup": 14.9
+  },
+  {
+   "name": "count_lift (p1,p1b) after 1 pass: reference",
+   "seconds": 280.2322,
+   "tokens": 57801,
+   "tokens_per_sec": 206
+  },
+  {
+   "name": "count_lift (p1,p1b): engine sequential",
+   "seconds": 40.0791,
+   "tokens": 57801,
+   "tokens_per_sec": 1442,
+   "speedup": 7.0
+  },
+  {
+   "name": "count_lift (p1,p1b): engine parallel",
+   "seconds": 4.3995,
+   "tokens": 57801,
+   "tokens_per_sec": 13138,
+   "speedup": 63.7
+  },
+  {
+   "name": "1 pass (w,w,succ), final: reference",
+   "seconds": 4.0059,
+   "tokens": 11759,
+   "tokens_per_sec": 2935
+  },
+  {
+   "name": "1 pass (w,w,succ), final: engine sequential",
+   "seconds": 1.6934,
+   "tokens": 11759,
+   "tokens_per_sec": 6944,
+   "speedup": 2.4
+  },
+  {
+   "name": "1 pass (w,w,succ), final: engine parallel",
+   "seconds": 0.1324,
+   "tokens": 11759,
+   "tokens_per_sec": 88832,
+   "speedup": 30.3
+  },
+  {
+   "name": "2 passes with revision: reference",
+   "seconds": 34.1899,
+   "tokens": 11759,
+   "tokens_per_sec": 344
+  },
+  {
+   "name": "2 passes with revision: engine sequential",
+   "seconds": 10.0929,
+   "tokens": 11759,
+   "tokens_per_sec": 1165,
+   "speedup": 3.4
+  },
+  {
+   "name": "2 passes with revision: engine parallel",
+   "seconds": 0.7671,
+   "tokens": 11759,
+   "tokens_per_sec": 15330,
+   "speedup": 44.6
+  },
+  {
+   "name": "2 passes, frozen: reference",
+   "seconds": 1.6146,
+   "tokens": 11759,
+   "tokens_per_sec": 7283
+  },
+  {
+   "name": "2 passes, frozen: engine sequential",
+   "seconds": 2.1973,
+   "tokens": 11759,
+   "tokens_per_sec": 5352,
+   "speedup": 0.7
+  },
+  {
+   "name": "2 passes, frozen: engine parallel",
+   "seconds": 0.0711,
+   "tokens": 11759,
+   "tokens_per_sec": 165473,
+   "speedup": 22.7
+  }
+ ]
+}

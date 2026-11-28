@@ -1,0 +1,16 @@
+[package]
+name = "qlm-python"
+description = "Python bindings for the Q-LM engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "qlm"
+crate-type = ["cdylib"]
+
+[dependencies]
+indexmap.workspace = true
+pyo3 = { workspace = true, features = ["extension-module", "indexmap"] }
+qlm-core.workspace = true
+qlm-graph.workspace = true
