@@ -1,0 +1,10 @@
+[package]
+name = "qlm-metrics"
+description = "Q-LM observability: mergeable metric accumulators, standard capability breakdowns, role statistics, operation counters, JSONL reports"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1.0"
+sha2 = "0.10"

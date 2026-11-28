@@ -9,6 +9,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use qlm_graph as g;
+use qlm_metrics as qm;
 use qlm_train::hmm;
 
 fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
@@ -361,12 +362,167 @@ impl PyHmm {
     }
 }
 
+fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
+    let json = py.import("json")?;
+    Ok(json
+        .call_method1("loads", (serde_json::to_string(v).expect("serialisable"),))?
+        .unbind())
+}
+
+fn from_py_json(py: Python<'_>, o: &Bound<'_, PyAny>) -> PyResult<serde_json::Value> {
+    let s: String = py.import("json")?.call_method1("dumps", (o,))?.extract()?;
+    serde_json::from_str(&s).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+/// Mergeable metrics with the standard capability breakdown (qlm-metrics): sums only, so
+/// shards and workers merge exactly.
+#[pyclass(name = "Metrics", module = "qlm", skip_from_py_object)]
+#[derive(Clone)]
+struct PyMetrics {
+    inner: qm::Metrics,
+}
+
+#[pymethods]
+impl PyMetrics {
+    #[new]
+    fn new() -> Self {
+        PyMetrics {
+            inner: qm::Metrics::new(),
+        }
+    }
+
+    /// Add tokens: bits, sentence positions, target frequency ranks (-1 unseen), END flags,
+    /// seen-earlier flags, and optionally a reference model's bits on the same tokens.
+    #[pyo3(signature = (bits, positions, ranks, is_end, seen_before, ref_bits=None))]
+    fn add_tokens(
+        &mut self,
+        bits: Vec<f64>,
+        positions: Vec<usize>,
+        ranks: Vec<i64>,
+        is_end: Vec<bool>,
+        seen_before: Vec<bool>,
+        ref_bits: Option<Vec<f64>>,
+    ) -> PyResult<()> {
+        let n = bits.len();
+        if [
+            positions.len(),
+            ranks.len(),
+            is_end.len(),
+            seen_before.len(),
+        ]
+        .iter()
+        .any(|&l| l != n)
+            || ref_bits.as_ref().is_some_and(|r| r.len() != n)
+        {
+            return Err(PyValueError::new_err(
+                "all token arrays must have the same length",
+            ));
+        }
+        for i in 0..n {
+            self.inner.add_token(&qm::TokenObs {
+                bits: bits[i],
+                ref_bits: ref_bits.as_ref().map(|r| r[i]),
+                position: positions[i],
+                rank: (ranks[i] >= 0).then_some(ranks[i] as usize),
+                is_end: is_end[i],
+                seen_before: seen_before[i],
+            });
+        }
+        Ok(())
+    }
+
+    /// Add role posteriors (T x K): utilisation and entropy of contextual roles.
+    fn add_roles(&mut self, post: PyReadonlyArray2<'_, f64>) {
+        let a = post.as_array();
+        let k = a.shape()[1];
+        let r = self
+            .inner
+            .roles
+            .get_or_insert_with(|| qm::RoleStats::new(k));
+        for row in a.rows() {
+            r.add_posterior(&row.to_vec());
+        }
+    }
+
+    fn op(&mut self, name: &str, calls: u64, seconds: f64, items: u64) {
+        self.inner.op(name, calls, (seconds * 1e9) as u64, items);
+    }
+
+    fn merge(&mut self, other: &PyMetrics) {
+        self.inner.merge(&other.inner);
+    }
+
+    fn report(&self, title: &str) -> String {
+        self.inner.report(title)
+    }
+
+    fn to_dict(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        to_py_json(py, &self.inner.to_json())
+    }
+}
+
+/// A run directory watchable from outside while the run is going: events.jsonl (appended,
+/// flushed per event) and status.json (replaced atomically).
+#[pyclass(name = "Run", module = "qlm", unsendable)]
+struct PyRun {
+    inner: qm::RunDir,
+}
+
+#[pymethods]
+impl PyRun {
+    #[new]
+    fn new(py: Python<'_>, dir: &str, info: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let info = from_py_json(py, info)?;
+        Ok(PyRun {
+            inner: qm::RunDir::create(dir, &info)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+        })
+    }
+
+    fn event(&mut self, py: Python<'_>, kind: &str, fields: &Bound<'_, PyAny>) -> PyResult<()> {
+        let v = from_py_json(py, fields)?;
+        self.inner
+            .event(kind, v)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Write a status snapshot; with metrics, its standard breakdown is included.
+    #[pyo3(signature = (fields, metrics=None))]
+    fn status(
+        &self,
+        py: Python<'_>,
+        fields: &Bound<'_, PyAny>,
+        metrics: Option<&PyMetrics>,
+    ) -> PyResult<()> {
+        let mut v = from_py_json(py, fields)?;
+        if let (Some(m), serde_json::Value::Object(o)) = (metrics, &mut v) {
+            o.insert("metrics".into(), m.inner.to_json());
+            o.insert(
+                "report".into(),
+                serde_json::Value::String(m.inner.report("")),
+            );
+        }
+        self.inner
+            .status(&v)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+}
+
+/// SHA-256 of a file (corpus and split identities for run records).
+#[pyfunction]
+fn file_sha256(path: &str) -> PyResult<String> {
+    qm::file_sha256(path).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
 #[pymodule]
 fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLiftTable>()?;
     m.add_class::<PyGraph>()?;
     m.add_class::<PyProgram>()?;
     m.add_class::<PyHmm>()?;
+    m.add_class::<PyMetrics>()?;
+    m.add_class::<PyRun>()?;
+    m.add_function(wrap_pyfunction!(file_sha256, m)?)?;
     m.add_function(wrap_pyfunction!(count_lift, m)?)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())

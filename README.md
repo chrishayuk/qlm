@@ -13,7 +13,10 @@ reference implementation. The engine reproduces it bit for bit (`make parity`). 
 ```
 crates/qlm-core     types, budgets, constants
 crates/qlm-graph    working graph, addressing, writes, lift counting (+ synthetic data, benches)
+crates/qlm-train    HMM contextual roles: forward pass, parallel Baum-Welch
+crates/qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
 crates/qlm-python   Python bindings: import qlm
+python/bin          qlm_watch.py: watch a run from outside while it is going
 python/tests        parity with the Python reference
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -40,3 +43,15 @@ probs = prog.story_probs(flat_stories)                                # all stor
 g = prog.graph()                                                      # one story, step by step
 g.add(tok); dist, rest = g.dist()
 ```
+
+## Watching a run
+
+A run directory has `events.jsonl` (appended and flushed per event) and `status.json`
+(replaced atomically). From any terminal, or any machine that can see the directory:
+
+```
+python3 python/bin/qlm_watch.py RUN_DIR          # live view, redraws every 2 s
+python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
+```
+
+Metrics are kept as sums (`qlm.Metrics`), so shards and workers merge exactly.
