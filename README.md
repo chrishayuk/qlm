@@ -29,6 +29,35 @@ and the HMM matches it to 1e-12 ([`docs/PARITY.md`](docs/PARITY.md)).
 
 Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases).
 
+## Run it: `qlm`
+
+The `qlm` command runs the working graph on your own sentence, with one learned operation and
+its counted lift table built in (WG-001's (w, w) model: 300 TinyStories stories, 40,182 pairs;
+`crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
+
+```
+cargo install --git https://github.com/chrishayuk/qlm --tag v0.1.0 qlm-cli
+
+qlm trace "a girl named lily saw a cat ." --read after
+qlm trace "a girl named lily saw a cat ." --read word --passes
+qlm lift . named
+```
+
+```
+graph   9 nodes: a girl named lily saw a cat . END
+
+pass at node 8 (END), predicting the next word
+  finds     node 2 named      lift 9.294  score 8.294
+  strength  8.294 / (8.294 + 1) = 0.892
+  reads     lily       the word after node 2, weight 0.892
+
+predicts  lily 89.3%
+```
+
+`trace` reproduces `traces/golden-find-not-read.json` exactly (`crates/qlm-cli/tests/golden.rs`).
+`lift` shows what was counted: at a sentence end, the word that followed an earlier "named" was the
+next word 9.29 times as often as usual. This is one operation of Q-LM, not the whole model.
+
 ## Layout
 
 ```
@@ -37,6 +66,7 @@ crates/qlm-graph    working graph, addressing, writes, lift counting (+ syntheti
 crates/qlm-train    HMM contextual roles: forward pass, parallel Baum-Welch
 crates/qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
 crates/qlm-python   Python bindings: import qlm
+crates/qlm-cli      the qlm command: trace a sentence, look up a lift (WG-001 model built in)
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference
