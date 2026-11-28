@@ -566,6 +566,12 @@ impl Graph {
 
     /// The next-token distribution at the current position (runs every pass once).
     pub fn dist(&mut self, p_uni: &[f64]) -> Dist {
+        if self.nodes.is_empty() {
+            return Dist {
+                explicit: IndexMap::new(),
+                rest: 1.0,
+            }; // an empty prefix: the unigram
+        }
         let mut addr = self.run();
         if self.predict == Predict::Identity {
             let last = format!("p{}", self.prog.resolved.len());

@@ -112,3 +112,20 @@ fn distributions_sum_to_one_and_are_causal() {
     let b = Graph::from_program(prog).story_probs(&other, &c.p_uni);
     assert_eq!(a[..n - 5], b[..n - 5]);
 }
+
+#[test]
+fn empty_graph_predicts_the_unigram() {
+    let c = synth::corpus(1, 4, 3, 200);
+    for predict in [Predict::Final, Predict::All, Predict::Identity] {
+        let mut g = Graph::new(
+            &[Op::new("w", "w", ValueKind::Successor)],
+            vec![Default::default()],
+            c.cls.clone(),
+            c.end,
+            false,
+            predict,
+        );
+        let d = g.dist(&c.p_uni);
+        assert!(d.explicit.is_empty() && d.rest == 1.0);
+    }
+}
