@@ -6,7 +6,8 @@ it, bounded writes, and read-outs. Python bindings come with it.
 
 Research happens in [`q-lm`](https://github.com/chrishayuk/q-lm), whose Python code is the
 reference implementation. The engine reproduces it bit for bit (`make parity`). Design:
-[`docs/DESIGN.md`](docs/DESIGN.md).
+[`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Parity
+contract: [`docs/PARITY.md`](docs/PARITY.md).
 
 ## Layout
 
@@ -27,7 +28,8 @@ python/bench        engine against reference on real data (JSON results in bench
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # bit-identity with q-lm/v4/wgraph.py (RESEARCH=../esoteric/q-lm)
+make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 with v5/hmm.py
+make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
 make bench-py     # engine against the reference on TinyStories
 ```
@@ -42,6 +44,16 @@ prog = qlm.Program([["w", "w", "succ"]], [lift], cls, end, p_uni=p_uni)
 probs = prog.story_probs(flat_stories)                                # all stories, in parallel
 g = prog.graph()                                                      # one story, step by step
 g.add(tok); dist, rest = g.dist()
+
+hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
+lls = hmm.baum_welch(sentences, iters=10)    # parallel, deterministic
+post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
+
+m = qlm.Metrics()                            # sums only: merges exactly across workers
+m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
+print(m.report("model vs reference"))
+run = qlm.Run("runs/x", {"model": "block-s1"})   # watchable from outside
+run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
 ```
 
 ## Watching a run

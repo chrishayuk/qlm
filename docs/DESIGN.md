@@ -71,14 +71,68 @@ another:
 |---|---|---|
 | `qlm-core` | feature values, token and node ids, budgets, smoothing constants | implemented |
 | `qlm-graph` | working graph: typed sparse features, inverted index, addressing, bounded writes, read-outs, lift counting, parallel scoring | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`): `Graph`, `Program`, `LiftTable`, `count_lift` | implemented |
+| `qlm-train` | statistical learning: the HMM of contextual roles (forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction) | implemented, parity-tested (1e-12) |
+| `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
+| `qlm-python` | Python bindings (`import qlm`): `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Metrics`, `Run`, `file_sha256` | implemented |
 | `qlm-format` | portable model serialisation (vocabulary, tables, programs, provenance) | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
-| `qlm-train` | statistical learning and structure selection, natively | after kernel parity |
+| `qlm-train` (further) | decoders (signed log-linear, maximum entropy), n-gram and class models, structure selection | next, after Python validation |
 | `qlm-distributed` | sharded counting with deterministic reduction; model shards | later |
 | `qlm-hub` | Hugging Face Hub distribution | with `qlm-format` |
 | `qlm-server`, `qlm-cli` | inference API, command line | later |
+
+## Observability
+
+Every run should explain itself, and be watchable from outside while it is going.
+
+**Rules.**
+- **Sufficient statistics only.** Metrics are counts and sums (tokens, summed bits, a
+  reference's summed bits, posterior mass, entropy sums, operation calls, time and items).
+  Averages are computed when reported. So workers, shards and runs merge exactly by
+  addition (`Metrics::merge`).
+- **Measurement is separate from computation.** Recording never changes what the engine
+  computes.
+- **Activity is not contribution.** An operation that fires often is not thereby useful.
+  Causal contribution needs controlled ablations.
+- **Levels:**
+  - `Off`: nothing recorded;
+  - `Basic`: loss and throughput;
+  - `Detailed`: the capability breakdown and operation counters;
+  - `Trace`: per-token computation traces (reserved, not yet implemented).
+
+**The standard capability breakdown** (`Metrics::add_token`). Bits per token, optionally
+against a reference model's bits on the same tokens, by:
+- position in sentence: 0, 1, 2, 3, 4, 5–9, 10+;
+- target frequency band: the 50 most frequent words, ranks 51–500, rarer, unseen, END;
+- whether the target occurred earlier in the context.
+
+Each group reports its tokens, share, mean bits, the reference's mean bits, the gap, and its
+share of the total gap.
+
+**Role statistics** (`RoleStats`): summed posterior mass per state, which gives state
+utilisation, and the summed posterior entropy.
+
+**The run directory** (`RunDir`, Python `qlm.Run`; the research repo writes the same format
+with `v2/runlog.py`):
+- `events.jsonl` holds one JSON object per line:
+  - `t` (Unix seconds), `elapsed` (seconds since start) and `kind` (`start`, `end`, or
+    any stage name);
+  - the event's fields.
+
+  Each record is flushed as it is written. A reader keeps only complete lines.
+- `status.json` holds the latest snapshot (stage, progress, estimated time left, results;
+  optionally `metrics` and a text `report`). It is written to a temporary file and renamed,
+  so a reader never sees a partial file.
+- The `start` event records what makes a run reproducible: script, arguments, data
+  directory and size, and where available corpus hashes (`file_sha256`), commits and
+  hardware.
+
+**Watching from outside:** `python/bin/qlm_watch.py RUN_DIR [--interval S] [--once]`. It uses
+the standard library only, so it can watch over a mount or on a copied directory.
+
+**Not yet built:** per-token computation traces (`Trace`), the native `qlm compare` and
+`qlm trace` commands, and a live dashboard beyond the terminal view.
 
 ## Phases
 
@@ -88,8 +142,11 @@ another:
    bit-identity on TinyStories for 1 to 3 passes, word and successor values, revision,
    accumulated and identity read-outs, and frozen graphs.
 3. **Native training.** Parallel counting with deterministic reductions, and reusable
-   training artefacts. Lift counting is done. The decoders (WG-002/003) and the n-gram
-   and class models are not.
+   training artefacts.
+   - Done: lift counting, and the HMM's Baum-Welch (16 times faster than Python on one
+     iteration).
+   - Not done: the decoders (WG-002/003, and BLOCK-001's signed decoder), and the n-gram
+     and class models.
 4. **Standalone inference.** Load a saved model and generate without Python or the
    training corpus.
 5. **Distributed execution.** Sharded counting across machines. Additive counts merge
