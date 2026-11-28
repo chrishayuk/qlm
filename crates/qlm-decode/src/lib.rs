@@ -211,6 +211,9 @@ pub struct Iteration {
     pub iteration: usize,
     pub ll_per_position: f64,
     pub grad_norm: f64,
+    /// The KKT (projected-gradient) residual per position: for a weight held at 0 under nonneg,
+    /// only a gradient pushing it up counts. Equal to grad_norm when unconstrained.
+    pub kkt: f64,
     pub step: f64,
 }
 
@@ -357,11 +360,22 @@ impl Dataset {
             w = w2;
             st = st2;
             let gn = st.grad.iter().fold(0.0f64, |m, g| m.max(g.abs())) / n;
+            let kkt = (0..j)
+                .map(|k| {
+                    if opt.nonneg && w[k] <= 0.0 {
+                        st.grad[k].max(0.0)
+                    } else {
+                        st.grad[k].abs()
+                    }
+                })
+                .fold(0.0f64, f64::max)
+                / n;
             let rec = Iteration {
                 bucket,
                 iteration: it + 1,
                 ll_per_position: st.ll / n,
                 grad_norm: gn,
+                kkt,
                 step: alpha,
             };
             on_iter(&rec);

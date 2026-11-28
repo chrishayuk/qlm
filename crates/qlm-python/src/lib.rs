@@ -751,6 +751,7 @@ impl PyDecoder {
             dct.set_item("iteration", r.iteration)?;
             dct.set_item("ll_per_position", r.ll_per_position)?;
             dct.set_item("grad_norm", r.grad_norm)?;
+            dct.set_item("kkt", r.kkt)?;
             dct.set_item("step", r.step)?;
             out.push(dct);
         }
