@@ -1,5 +1,10 @@
 # Parity contract
 
+**Publication note.** The `q-lm` reference revisions cited below (`5d9d1ec`, `ed18725`,
+and `d0092f6` for the traces) are not yet published in `chrishayuk/q-lm`. Until they are,
+these checks can be run only where that repository's local history exists. The results are
+recorded here and in the traces.
+
 The engine is bit-identical to the Python reference **in its deterministic mode**:
 
 - reference: `chrishayuk/q-lm` at commit `ed18725` (first established at `5d9d1ec`; `ed18725` adds the empty-graph guard), file `v4/wgraph.py`;

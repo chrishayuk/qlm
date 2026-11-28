@@ -12,6 +12,9 @@ position. Each is verified in the same run against the Python reference (`q-lm`
 | `requested-input-the-girl-named.json` | The input first proposed for the video, "a girl named lily saw a cat . the girl named", traced at its last position. The learned table has no lift for (named, named), so the query "named" does **not** find the earlier "named": it finds the sentence end (node 8). Kept as the record of why the golden example uses the sentence-start position. |
 | `*.vocab.jsonl` | The same traces in the explainer series' shared presentation vocabulary (address, read, write, decode), made by `python/bin/qlm_trace_vocab.py`. The native JSON is the source of truth. |
 
+**Inspecting** a trace needs nothing but the JSON: every node, score, weight, value read,
+written feature and decoder output is in the file, with the token text.
+
 **Reproduce** (needs the research repo's `data-ts`, prepared by `q-lm/tools/ts_prep.py`; the
 data files are identified by SHA-256 in each trace):
 
@@ -22,7 +25,9 @@ python3 python/bin/qlm_trace_vocab.py traces/golden-find-not-read.json
 ```
 
 The output is deterministic: sorted keys, no timestamps. A rerun at the same revisions is
-byte-identical.
+byte-identical. **Reproduction needs `q-lm` at the research revision recorded in the trace
+(`d0092f6`), which is not yet published.** It provides the Python reference (`v4/wgraph.py`
+with `TIE`) and the data preparation.
 
 **What these traces are, and are not:**
 - **They are:** the engine's actual computation (the same lift table, passes and writes as

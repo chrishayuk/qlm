@@ -1,13 +1,33 @@
-# qlm: the Q-LM engine
+# qlm
 
-A native engine for Q-LM, a language model learned without backpropagation. It runs the
-model's graph computation: a working graph of token occurrences, learned addressing over
-it, bounded writes, and read-outs. Python bindings come with it.
+**An experimental graph-native language model engine and statistical learning runtime.**
 
-Research happens in [`q-lm`](https://github.com/chrishayuk/q-lm), whose Python code is the
-reference implementation. The engine reproduces it bit for bit (`make parity`). Design:
-[`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Parity
-contract: [`docs/PARITY.md`](docs/PARITY.md).
+qlm runs the computation of Q-LM, a language model learned without neural networks or
+backpropagation: by counting, EM and selection by held-out gain. It is a research engine. It
+is **not** a competitive language model: Q-LM's best TinyStories model is still well short of
+a small transformer trained on the same data, and its stories are not yet coherent.
+
+What it runs today:
+- **The working graph:** a node per token occurrence, typed sparse features, an inverted
+  index, learned addressing (query and key types with lift tables), bounded writes, and
+  read-outs.
+- **Statistical learning:** lift counting, and an HMM of contextual roles (forward pass,
+  parallel Baum-Welch).
+- **Observability:** mergeable metrics, a standard capability breakdown, run directories
+  that can be watched from outside while a run is going, and verified per-pass computation
+  traces.
+
+The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
+code is the engine's reference implementation: the working graph is bit-identical to it,
+and the HMM matches it to 1e-12 ([`docs/PARITY.md`](docs/PARITY.md)).
+- **Note:** the reference revisions cited in the parity contract and the traces are recent
+  `q-lm` commits that are **not yet published**.
+- Until they are, the parity tests and the trace reproduction cannot be run from public
+  code.
+- The engine itself, its contract tests and benchmarks, and the recorded traces need nothing
+  unpublished.
+
+Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases).
 
 ## Layout
 
@@ -23,7 +43,29 @@ python/tests        parity with the Python reference
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
 
-## Build and test
+## Install
+
+**Prerequisites:**
+- Rust (stable, 2021 edition; tested with 1.98);
+- Python 3.11 or later, with numpy;
+- [maturin](https://www.maturin.rs) 1.7 or later.
+
+```
+git clone https://github.com/chrishayuk/qlm && cd qlm
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install maturin numpy
+make build        # builds the Rust crates and installs `import qlm` into .venv
+make test         # Rust contract tests (no data needed)
+make bench        # criterion microbenchmarks on synthetic stories (no data needed)
+```
+
+**Needing the research repository and its TinyStories data** (`q-lm/data-ts`, prepared by
+`q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
+- `make parity`: engine against the Python reference;
+- `make bench-py`: engine against the reference on real data;
+- `python/bin/qlm_trace.py`: reproduce a trace.
+
+## Build and test (all targets)
 
 ```
 python3 -m venv --system-site-packages .venv

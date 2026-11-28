@@ -89,7 +89,7 @@ meta = dict(
     machine=platform.machine(), system=platform.system(), python=platform.python_version(),
     cores=os.cpu_count(), load_average=list(os.getloadavg()),
     engine_commit=git(os.path.join(HERE, "..", "..")), research_commit=git(RESEARCH), qlm_version=qlm.__version__,
-    data=f"{DATA} n={N}", lift_stories=len(lift_st), test_stories=len(flat),
+    data=f"q-lm/data-ts n={N}", lift_stories=len(lift_st), test_stories=len(flat),  # no machine-specific paths
 )
 os.makedirs(os.path.join(HERE, "..", "..", "bench", "results"), exist_ok=True)
 out = os.path.join(HERE, "..", "..", "bench", "results", meta["time"].replace(":", "") + ".json")
