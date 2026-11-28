@@ -232,6 +232,8 @@ pub struct FitOptions {
     /// Constrain every weight to be non-negative (positive-only log-linear decoding): active-set
     /// Newton with projection.
     pub nonneg: bool,
+    /// Constrained fits stop when the KKT residual per position falls below this.
+    pub kkt_tol: f64,
 }
 
 impl Default for FitOptions {
@@ -244,6 +246,7 @@ impl Default for FitOptions {
             l2: 0.0,
             chunk: 64,
             nonneg: false,
+            kkt_tol: 1e-6,
         }
     }
 }
@@ -356,6 +359,56 @@ impl Dataset {
                 }
                 alpha /= 2.0;
             }
+            if opt.nonneg && st2.ll <= st.ll {
+                // the projected Newton step stalled: fall back to a projected gradient (ascent) step
+                let gmax = st
+                    .grad
+                    .iter()
+                    .fold(0.0f64, |m, g| m.max(g.abs()))
+                    .max(1e-300);
+                let mut beta = 1.0 / gmax;
+                for _ in 0..40 {
+                    let wg: Vec<f64> = w
+                        .iter()
+                        .zip(&st.grad)
+                        .map(|(x, g)| (x + beta * g).max(0.0))
+                        .collect();
+                    let mut sg = self.stats(&wg, Some(bucket), opt.chunk);
+                    penal(&mut sg, &wg);
+                    if sg.ll > st.ll {
+                        w2 = wg;
+                        st2 = sg;
+                        alpha = -beta; // recorded as a negative step: a gradient step was taken
+                        break;
+                    }
+                    beta /= 2.0;
+                }
+            }
+            if opt.nonneg && st2.ll <= st.ll {
+                // neither step improves: stop without accepting a non-improving step
+                let gn = st.grad.iter().fold(0.0f64, |m, g| m.max(g.abs())) / n;
+                let kkt = (0..j)
+                    .map(|k| {
+                        if w[k] <= 0.0 {
+                            st.grad[k].max(0.0)
+                        } else {
+                            st.grad[k].abs()
+                        }
+                    })
+                    .fold(0.0f64, f64::max)
+                    / n;
+                let rec = Iteration {
+                    bucket,
+                    iteration: it + 1,
+                    ll_per_position: st.ll / n,
+                    grad_norm: gn,
+                    kkt,
+                    step: 0.0,
+                };
+                on_iter(&rec);
+                log.push(rec);
+                break;
+            }
             let improvement = st2.ll - st.ll;
             w = w2;
             st = st2;
@@ -380,7 +433,13 @@ impl Dataset {
             };
             on_iter(&rec);
             log.push(rec);
-            if improvement < opt.tol * n || gn < opt.grad_tol {
+            // Unconstrained: the reference's rule. Constrained: also require the KKT residual to be small.
+            let converged = if opt.nonneg {
+                kkt < opt.kkt_tol
+            } else {
+                improvement < opt.tol * n || gn < opt.grad_tol
+            };
+            if converged || (opt.nonneg && improvement < opt.tol * n && kkt < opt.kkt_tol) {
                 break;
             }
         }
@@ -592,5 +651,21 @@ mod nonneg_tests {
         assert!(wn.iter().all(|&x| x >= 0.0), "{wn:?}");
         assert!(d.stats(&wn, Some(0), 64).ll >= d.stats(&[0.5, 0.5], Some(0), 64).ll);
         assert!(d.stats(&wu, Some(0), 64).ll >= d.stats(&wn, Some(0), 64).ll - 1e-9);
+        let (_, logn) = d.fit_bucket(
+            0,
+            &[0.5, 0.5],
+            &FitOptions {
+                nonneg: true,
+                max_iters: 200,
+                ..FitOptions::default()
+            },
+            &cancel,
+            |_| {},
+        );
+        assert!(
+            logn.last().unwrap().kkt < 1e-6,
+            "the constrained fit converges on KKT: {:?}",
+            logn.last()
+        );
     }
 }
