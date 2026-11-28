@@ -143,6 +143,19 @@ impl Metrics {
     /// so merge in a fixed shard order (e.g. by shard id) for reproducible totals. Counts merge
     /// exactly. Refuses role statistics of a different model.
     pub fn merge(&mut self, o: &Metrics) -> Result<(), String> {
+        // Check everything that can refuse before changing anything: a refused merge leaves
+        // this accumulator unchanged.
+        if let (Some(m), Some(r)) = (&self.roles, &o.roles) {
+            if m.model != r.model || m.mass.len() != r.mass.len() {
+                return Err(format!(
+                    "role statistics of different models cannot merge ({:?} with {} states, {:?} with {})",
+                    m.model,
+                    m.mass.len(),
+                    r.model,
+                    r.mass.len()
+                ));
+            }
+        }
         for (k, s) in &o.groups {
             self.groups.entry(k.clone()).or_default().add(s);
         }
@@ -151,7 +164,7 @@ impl Metrics {
         }
         if let Some(r) = &o.roles {
             match &mut self.roles {
-                Some(m) => m.merge(r)?,
+                Some(m) => m.merge(r)?, // cannot fail: checked above
                 None => self.roles = Some(r.clone()),
             }
         }
@@ -469,6 +482,7 @@ pub struct RunDir {
     pub heartbeat_every: f64,
     state: &'static str,
     last: Value,
+    start_unix: f64,
 }
 
 impl RunDir {
@@ -510,6 +524,7 @@ impl RunDir {
             heartbeat_every: 10.0,
             state: "running",
             last: json!({}),
+            start_unix: now,
         };
         r.event("start", info.clone())?;
         r.status(&json!({}))?;
@@ -580,9 +595,14 @@ impl RunDir {
         std::fs::rename(tmp, self.dir.join("status.json"))
     }
 
-    /// True once a `cancel` file exists in the run directory.
+    /// True once a `cancel` file created after this run started exists (an older one, left by
+    /// an earlier run in the same directory, is ignored).
     pub fn cancelled(&self) -> bool {
-        self.dir.join("cancel").exists()
+        std::fs::metadata(self.dir.join("cancel"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .is_some_and(|d| d.as_secs_f64() >= self.start_unix)
     }
 
     /// End the run: `state` is completed, failed or cancelled. Releases the writer lock.
@@ -659,6 +679,40 @@ mod run_tests {
         let s = m.groups[&("all".to_string(), "all".to_string())];
         assert_eq!(s.gap(), Some(1.0));
         assert_eq!(s.mean(), Some(6.0));
+    }
+
+    #[test]
+    fn refused_merge_changes_nothing() {
+        let mut a = Metrics::new();
+        a.roles = Some(RoleStats::for_model(4, "hmm-a"));
+        let mut b = Metrics::new();
+        b.add_token(&TokenObs {
+            bits: 1.0,
+            ref_bits: None,
+            position: 0,
+            rank: None,
+            is_end: false,
+            seen_before: false,
+        });
+        b.roles = Some(RoleStats::for_model(4, "hmm-b"));
+        assert!(a.merge(&b).is_err());
+        assert!(a.groups.is_empty(), "a refused merge must not add groups");
+    }
+
+    #[test]
+    fn stale_cancel_file_is_ignored() {
+        let d = std::env::temp_dir().join(format!("qlm-run-stale-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("cancel"), "").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let mut r = RunDir::create(d.to_str().unwrap(), &json!({})).unwrap();
+        assert!(
+            !r.cancelled(),
+            "a cancel file older than the run must be ignored"
+        );
+        r.finish("completed", json!({})).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
