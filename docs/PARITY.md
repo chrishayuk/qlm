@@ -2,7 +2,7 @@
 
 The engine is bit-identical to the Python reference **in its deterministic mode**:
 
-- reference: `chrishayuk/q-lm` at commit `5d9d1ec`, file `v4/wgraph.py`;
+- reference: `chrishayuk/q-lm` at commit `ed18725` (first established at `5d9d1ec`; `ed18725` adds the empty-graph guard), file `v4/wgraph.py`;
 - with `wgraph.TIE = "node"`: equal addressing scores at the 64-node cut are ordered by
   node index.
 
