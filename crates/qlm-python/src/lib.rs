@@ -18,6 +18,7 @@ fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
             let v = match o.get(2).map(String::as_str) {
                 None | Some("w") => g::ValueKind::Word,
                 Some("succ") => g::ValueKind::Successor,
+                Some("c") => g::ValueKind::Class,
                 Some(x) => {
                     return Err(PyValueError::new_err(format!(
                         "unknown value kind {x:?} (w or succ)"
@@ -187,6 +188,7 @@ impl PyGraph {
                 match p.v {
                     g::ValueKind::Word => "w",
                     g::ValueKind::Successor => "succ",
+                    g::ValueKind::Class => "c",
                 },
             )?;
             d.set_item("query", p.query)?;
@@ -227,7 +229,8 @@ struct PyProgram {
 #[pymethods]
 impl PyProgram {
     #[new]
-    #[pyo3(signature = (ops, lifts, cls, end, frozen=false, predict="final", p_uni=None))]
+    /// max_addr: the result budget for addressed nodes per operation (default 64).
+    #[pyo3(signature = (ops, lifts, cls, end, frozen=false, predict="final", p_uni=None, max_addr=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         ops: Vec<Vec<String>>,
@@ -237,14 +240,22 @@ impl PyProgram {
         frozen: bool,
         predict: &str,
         p_uni: Option<Vec<f64>>,
+        max_addr: Option<usize>,
     ) -> PyResult<Self> {
         let ops = parse_ops(ops)?;
         if ops.len() != lifts.len() {
             return Err(PyValueError::new_err("one lift table per op"));
         }
         let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
+        let mut prog = g::Program::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?);
+        if let Some(m) = max_addr {
+            prog = prog.with_budgets(qlm_core::Budgets {
+                max_addr: m,
+                ..qlm_core::Budgets::default()
+            });
+        }
         Ok(PyProgram {
-            inner: g::Program::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?),
+            inner: prog,
             p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
         })
     }

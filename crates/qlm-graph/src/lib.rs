@@ -93,6 +93,8 @@ pub enum ValueKind {
     Word,
     /// The addressed node's successor (the token that followed it).
     Successor,
+    /// The addressed node's class (its "c" features).
+    Class,
 }
 
 /// One addressing operation, by feature-type name.
@@ -223,6 +225,8 @@ pub struct Program {
     types: Types,
     resolved: Vec<ResolvedOp>,
     rows: Vec<LiftRows>,
+    /// Result budgets for every graph of this program.
+    pub budgets: Budgets,
 }
 
 impl Program {
@@ -253,6 +257,7 @@ impl Program {
             .collect();
         let rows = lifts.iter().map(LiftRows::new).collect();
         Arc::new(Program {
+            budgets: Budgets::default(),
             ops: ops.to_vec(),
             lifts,
             cls,
@@ -262,6 +267,24 @@ impl Program {
             types,
             resolved,
             rows,
+        })
+    }
+}
+
+impl Program {
+    /// The same program with other result budgets (e.g. at most 4 addressed nodes).
+    pub fn with_budgets(self: &Arc<Self>, budgets: Budgets) -> Arc<Self> {
+        Arc::new(Program {
+            budgets,
+            ops: self.ops.clone(),
+            lifts: self.lifts.clone(),
+            cls: self.cls.clone(),
+            end: self.end,
+            frozen: self.frozen,
+            predict: self.predict,
+            types: self.types.clone(),
+            resolved: self.resolved.clone(),
+            rows: self.rows.clone(),
         })
     }
 }
@@ -334,7 +357,7 @@ impl Graph {
         let types = prog.types.clone();
         let (t_w, t_c, t_ps, t_ss) = (0, 1, 2, 3); // ORIGINAL, interned first
         Graph {
-            budgets: Budgets::default(),
+            budgets: prog.budgets,
             frozen: prog.frozen,
             predict: prog.predict,
             types,
@@ -585,6 +608,7 @@ impl Graph {
             for &(n, s) in &addr {
                 let read: Features = match v {
                     ValueKind::Word => self.nodes[n].get(self.t_w).cloned().unwrap_or_default(),
+                    ValueKind::Class => self.nodes[n].get(self.t_c).cloned().unwrap_or_default(),
                     ValueKind::Successor => {
                         let mut f = Features::new();
                         f.insert(

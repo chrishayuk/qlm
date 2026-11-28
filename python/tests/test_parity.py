@@ -63,6 +63,22 @@ configs = [
     ("2 passes, frozen", [("w", "w", "succ"), ("p1", "p1b")], [py1, py2], [rs1, rs2], True, "final"),
     ("3 passes", [("w", "w", "succ"), ("p1", "p1b"), ("p2", "w")], [py1, py2, py3], [rs1, rs2, rs3], False, "final"),
 ]
+print("class reads and a 4-node budget (BLOCK-001 S2-joint), frozen, 30 held-out stories")
+for v in ("c", "w"):
+    worst, feat_ok = 0.0, True
+    for story in test_st:
+        toks = [t for s in story for t in s + [END]]
+        gp = wgraph.Graph([("w", "w", v)], [py1], cls, True, "final", max_addr=4)
+        gr = qlm.Program([["w", "w", v]], [rs1], cls_list, END, True, "final", p_uni_list, max_addr=4).graph()
+        for tok in toks:
+            if gp.nodes:
+                gp.run(); gr.run()
+            gp.add(tok, END); gr.add(tok)
+        for i, nd in enumerate(gp.nodes):
+            if list(nd["f"].get("p1", {}).items()) != list(gr.features(i, "p1").items()):
+                feat_ok = False
+    check(f"value {v}, max_addr 4: every node's written reads identical", feat_ok)
+
 print("graph state and probabilities, 30 held-out stories")
 for name, ops, pl, rl, frozen, predict in configs:
     worst, n, tp, tr, feat_ok = 0.0, 0, 0.0, 0.0, True
