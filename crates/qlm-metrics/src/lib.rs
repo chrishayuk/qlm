@@ -30,7 +30,10 @@ pub enum Level {
 pub struct Sums {
     pub n: u64,
     pub bits: f64,
+    /// Tokens that also have a reference model's bits, the model's bits on exactly those
+    /// tokens, and the reference's: gaps are computed on matching tokens only.
     pub n_ref: u64,
+    pub bits_on_ref: f64,
     pub ref_bits: f64,
 }
 
@@ -39,7 +42,12 @@ impl Sums {
         self.n += o.n;
         self.bits += o.bits;
         self.n_ref += o.n_ref;
+        self.bits_on_ref += o.bits_on_ref;
         self.ref_bits += o.ref_bits;
+    }
+    /// Mean gap (model minus reference) over the tokens both scored.
+    pub fn gap(&self) -> Option<f64> {
+        (self.n_ref > 0).then(|| (self.bits_on_ref - self.ref_bits) / self.n_ref as f64)
     }
     pub fn mean(&self) -> Option<f64> {
         (self.n > 0).then(|| self.bits / self.n as f64)
@@ -117,6 +125,7 @@ impl Metrics {
             n: 1,
             bits: o.bits,
             n_ref: o.ref_bits.is_some() as u64,
+            bits_on_ref: if o.ref_bits.is_some() { o.bits } else { 0.0 },
             ref_bits: o.ref_bits.unwrap_or(0.0),
         };
         self.bump("all", "all", &s);
@@ -129,8 +138,11 @@ impl Metrics {
         );
     }
 
-    /// Exact merge (all fields are sums).
-    pub fn merge(&mut self, o: &Metrics) {
+    /// Merge another accumulator (all fields are sums). Floating-point addition is not
+    /// associative: merging the same shards in a different order may differ in the last bits,
+    /// so merge in a fixed shard order (e.g. by shard id) for reproducible totals. Counts merge
+    /// exactly. Refuses role statistics of a different model.
+    pub fn merge(&mut self, o: &Metrics) -> Result<(), String> {
         for (k, s) in &o.groups {
             self.groups.entry(k.clone()).or_default().add(s);
         }
@@ -139,10 +151,11 @@ impl Metrics {
         }
         if let Some(r) = &o.roles {
             match &mut self.roles {
-                Some(m) => m.merge(r),
+                Some(m) => m.merge(r)?,
                 None => self.roles = Some(r.clone()),
             }
         }
+        Ok(())
     }
 
     pub fn op(&mut self, name: &str, calls: u64, nanos: u64, items: u64) {
@@ -159,7 +172,7 @@ impl Metrics {
             .get(&("all".into(), "all".into()))
             .copied()
             .unwrap_or_default();
-        let gap_total = total.bits - total.ref_bits;
+        let gap_total = total.bits_on_ref - total.ref_bits;
         let mut groups = Vec::new();
         for ((g, v), s) in &self.groups {
             let mut m = Map::new();
@@ -198,7 +211,7 @@ impl Metrics {
             .get(&("all".into(), "all".into()))
             .copied()
             .unwrap_or_default();
-        let has_ref = total.n_ref == total.n && total.n > 0;
+        let has_ref = total.n_ref > 0;
         out += &format!(
             "{:<28} {:>8} {:>7} {:>9}{}\n",
             "group | value",
@@ -211,7 +224,7 @@ impl Metrics {
                 ""
             }
         );
-        let gap_total = total.bits - total.ref_bits;
+        let gap_total = total.bits_on_ref - total.ref_bits;
         let order = [
             "all",
             "position",
@@ -303,6 +316,9 @@ impl OpStats {
 /// posterior entropy, over tokens.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct RoleStats {
+    /// The model snapshot whose states these are (e.g. a file hash); only identical
+    /// snapshots, with the same number of states, may merge.
+    pub model: String,
     pub n: u64,
     pub mass: Vec<f64>,
     pub entropy_sum: f64,
@@ -311,9 +327,16 @@ pub struct RoleStats {
 impl RoleStats {
     pub fn new(k: usize) -> Self {
         RoleStats {
+            model: String::new(),
             n: 0,
             mass: vec![0.0; k],
             entropy_sum: 0.0,
+        }
+    }
+    pub fn for_model(k: usize, model: &str) -> Self {
+        RoleStats {
+            model: model.to_string(),
+            ..Self::new(k)
         }
     }
     pub fn add_posterior(&mut self, p: &[f64]) {
@@ -330,18 +353,26 @@ impl RoleStats {
         self.entropy_sum += h;
         self.n += 1;
     }
-    pub fn merge(&mut self, o: &RoleStats) {
-        if self.mass.len() < o.mass.len() {
-            self.mass.resize(o.mass.len(), 0.0);
+    /// Merge statistics of the same model snapshot; refuses different snapshots or state counts.
+    pub fn merge(&mut self, o: &RoleStats) -> Result<(), String> {
+        if self.model != o.model || self.mass.len() != o.mass.len() {
+            return Err(format!(
+                "role statistics of different models cannot merge ({:?} with {} states, {:?} with {})",
+                self.model,
+                self.mass.len(),
+                o.model,
+                o.mass.len()
+            ));
         }
         for (m, x) in self.mass.iter_mut().zip(&o.mass) {
             *m += x;
         }
         self.entropy_sum += o.entropy_sum;
         self.n += o.n;
+        Ok(())
     }
     pub fn to_json(&self) -> Value {
-        json!({"tokens": self.n, "mean_entropy_bits": self.entropy_sum / self.n.max(1) as f64,
+        json!({"model": self.model, "tokens": self.n, "mean_entropy_bits": self.entropy_sum / self.n.max(1) as f64,
                "states_used": self.mass.iter().filter(|&&m| m / self.n.max(1) as f64 > 1e-3).count(),
                "states": self.mass.len()})
     }
@@ -401,7 +432,7 @@ mod tests {
         let (mut a, mut b) = (Metrics::new(), Metrics::new());
         toks[..37].iter().for_each(|t| a.add_token(t));
         toks[37..].iter().for_each(|t| b.add_token(t));
-        a.merge(&b);
+        a.merge(&b).unwrap();
         for (k, s) in &one.groups {
             let m = a.groups[k];
             assert_eq!(s.n, m.n);
@@ -418,29 +449,70 @@ mod tests {
     }
 }
 
-/// A run directory that can be watched from outside while the run is going:
-/// - `events.jsonl`: one timestamped record per event, appended and flushed immediately;
-/// - `status.json`: the latest snapshot, replaced atomically (write then rename), so a reader
-///   never sees a partial file.
+/// A run directory that can be watched from outside while the run is going (the format the
+/// research repo's `v2/runlog.py` also writes):
+/// - `events.jsonl`: one timestamped record per event (with the run id), flushed immediately;
+/// - `status.json`: the latest snapshot, replaced atomically, with `state` (running,
+///   completed, failed, cancelled), `heartbeat` (Unix seconds) and `heartbeat_every`;
+/// - `writer.lock`: the single writer (run id, pid, host); a second writer is refused while the
+///   lock exists (a lock left by a crashed writer must be removed by hand: the engine does
+///   not guess);
+/// - `cancel`: if this file appears, `cancelled()` is true; the run stops at its next check.
+///
+/// The heartbeat is the caller's: call `heartbeat()` at least every `heartbeat_every` seconds
+/// (a watcher flags a running run whose heartbeat is older than three intervals as stale).
 pub struct RunDir {
     dir: std::path::PathBuf,
     events: std::fs::File,
     started: std::time::Instant,
+    pub run_id: String,
+    pub heartbeat_every: f64,
+    state: &'static str,
+    last: Value,
 }
 
 impl RunDir {
     pub fn create(dir: &str, info: &Value) -> std::io::Result<Self> {
         std::fs::create_dir_all(dir)?;
+        let p = std::path::Path::new(dir);
+        let now = Self::now();
+        let run_id = format!("{:.0}-{}", now * 1000.0, std::process::id());
+        let host = std::env::var("HOSTNAME").unwrap_or_default();
+        let lock = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(p.join("writer.lock"));
+        match lock {
+            Ok(mut f) => writeln!(
+                f,
+                "{}",
+                json!({"run_id": run_id, "pid": std::process::id(), "host": host})
+            )?,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                return Err(std::io::Error::new(
+                    e.kind(),
+                    format!(
+                        "{dir} already has a writer (writer.lock); remove it if that run is dead"
+                    ),
+                ))
+            }
+            Err(e) => return Err(e),
+        }
         let events = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(std::path::Path::new(dir).join("events.jsonl"))?;
+            .open(p.join("events.jsonl"))?;
         let mut r = RunDir {
             dir: dir.into(),
             events,
             started: std::time::Instant::now(),
+            run_id,
+            heartbeat_every: 10.0,
+            state: "running",
+            last: json!({}),
         };
         r.event("start", info.clone())?;
+        r.status(&json!({}))?;
         Ok(r)
     }
 
@@ -466,6 +538,7 @@ impl RunDir {
             "elapsed".into(),
             json!(self.started.elapsed().as_secs_f64()),
         );
+        m.insert("run_id".into(), json!(self.run_id));
         m.insert("kind".into(), json!(kind));
         writeln!(
             self.events,
@@ -475,13 +548,124 @@ impl RunDir {
         self.events.flush()
     }
 
-    /// Replace status.json atomically with the given snapshot.
-    pub fn status(&self, snapshot: &Value) -> std::io::Result<()> {
-        let tmp = self.dir.join(".status.json.tmp");
+    /// Replace status.json atomically with the given snapshot (plus state and heartbeat).
+    pub fn status(&mut self, snapshot: &Value) -> std::io::Result<()> {
+        self.last = snapshot.clone();
+        self.write_status()
+    }
+
+    /// Refresh the heartbeat (and the last snapshot).
+    pub fn heartbeat(&mut self) -> std::io::Result<()> {
+        self.write_status()
+    }
+
+    fn write_status(&self) -> std::io::Result<()> {
+        let mut m = match &self.last {
+            Value::Object(m) => m.clone(),
+            _ => Map::new(),
+        };
+        m.insert("run_id".into(), json!(self.run_id));
+        m.insert("state".into(), json!(self.state));
+        m.insert("heartbeat".into(), json!(Self::now()));
+        m.insert("heartbeat_every".into(), json!(self.heartbeat_every));
+        m.insert(
+            "elapsed".into(),
+            json!(self.started.elapsed().as_secs_f64()),
+        );
+        let tmp = self.dir.join(format!(".status.{}.tmp", std::process::id()));
         std::fs::write(
             &tmp,
-            serde_json::to_string_pretty(snapshot).expect("serialisable"),
+            serde_json::to_string_pretty(&Value::Object(m)).expect("serialisable"),
         )?;
         std::fs::rename(tmp, self.dir.join("status.json"))
+    }
+
+    /// True once a `cancel` file exists in the run directory.
+    pub fn cancelled(&self) -> bool {
+        self.dir.join("cancel").exists()
+    }
+
+    /// End the run: `state` is completed, failed or cancelled. Releases the writer lock.
+    pub fn finish(&mut self, state: &'static str, fields: Value) -> std::io::Result<()> {
+        if self.state != "running" {
+            return Ok(());
+        }
+        self.state = state;
+        let mut f = match fields {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        f.insert("state".into(), json!(state));
+        self.event("end", Value::Object(f))?;
+        self.write_status()?;
+        let _ = std::fs::remove_file(self.dir.join("writer.lock"));
+        Ok(())
+    }
+}
+
+impl Drop for RunDir {
+    /// A run dropped while still running did not finish cleanly: it is recorded as failed.
+    fn drop(&mut self) {
+        let _ = self.finish("failed", json!({"error": "dropped without finish"}));
+    }
+}
+
+#[cfg(test)]
+mod run_tests {
+    use super::*;
+
+    #[test]
+    fn single_writer_lifecycle_and_cancel() {
+        let d = std::env::temp_dir().join(format!("qlm-run-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let ds = d.to_str().unwrap();
+        let mut r = RunDir::create(ds, &json!({"model": "test"})).unwrap();
+        assert!(
+            RunDir::create(ds, &json!({})).is_err(),
+            "a second writer must be refused"
+        );
+        assert!(!r.cancelled());
+        std::fs::write(d.join("cancel"), "").unwrap();
+        assert!(r.cancelled());
+        r.status(&json!({"stage": "x"})).unwrap();
+        r.finish("cancelled", json!({})).unwrap();
+        let st: Value =
+            serde_json::from_str(&std::fs::read_to_string(d.join("status.json")).unwrap()).unwrap();
+        assert_eq!(st["state"], "cancelled");
+        assert_eq!(st["stage"], "x");
+        assert!(!d.join("writer.lock").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn gap_uses_matching_tokens_only() {
+        let mut m = Metrics::new();
+        m.add_token(&TokenObs {
+            bits: 10.0,
+            ref_bits: None,
+            position: 0,
+            rank: Some(1),
+            is_end: false,
+            seen_before: false,
+        });
+        m.add_token(&TokenObs {
+            bits: 2.0,
+            ref_bits: Some(1.0),
+            position: 0,
+            rank: Some(1),
+            is_end: false,
+            seen_before: false,
+        });
+        let s = m.groups[&("all".to_string(), "all".to_string())];
+        assert_eq!(s.gap(), Some(1.0));
+        assert_eq!(s.mean(), Some(6.0));
+    }
+
+    #[test]
+    fn roles_of_different_models_refuse_to_merge() {
+        let mut a = RoleStats::for_model(4, "hmm-a");
+        let b = RoleStats::for_model(4, "hmm-b");
+        assert!(a.merge(&b).is_err());
+        assert!(a.merge(&RoleStats::for_model(4, "hmm-a")).is_ok());
     }
 }

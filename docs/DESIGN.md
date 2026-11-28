@@ -128,11 +128,43 @@ with `v2/runlog.py`):
   directory and size, and where available corpus hashes (`file_sha256`), commits and
   hardware.
 
-**Watching from outside:** `python/bin/qlm_watch.py RUN_DIR [--interval S] [--once]`. It uses
+**Run contracts** (both writers implement them; tested in `qlm-metrics` and with the Python
+`runlog`):
+- **A unique run id** on every event and status.
+- **One writer per run directory:** `writer.lock` holds the run id, pid and host. A second
+  writer is refused. The Python writer replaces a lock whose pid is dead on the same host;
+  the engine refuses and asks for it to be removed.
+- **Lifecycle:** `state` is `running`, then `completed`, `failed` or `cancelled`, recorded
+  in status.json and in a final `end` event.
+  - The Python writer marks an uncaught exception `failed`, an interrupt `cancelled`, and a
+    normal exit `completed`.
+  - The engine marks a run dropped without `finish` as `failed`.
+- **Heartbeat:** `heartbeat` (Unix seconds) and `heartbeat_every` in status.json. The Python
+  writer refreshes them from a background thread every 10 seconds, with resources (maximum
+  RSS, CPU seconds). The engine's caller calls `heartbeat()`.
+- **Cancellation from outside:** create `RUN_DIR/cancel`. The run sees `cancelled()` and
+  stops at its next check, so processes are not killed blind.
+- **Reference coverage:** a gap is computed only over the tokens that have a reference
+  (`n_ref`, `bits_on_ref`). The report says when a reference covers part of a group.
+- **Role identity:** role statistics carry their model snapshot and state count, and
+  refuse to merge with another model's.
+- **Floating-point merging:** counts merge exactly. Sums of floats are deterministic only
+  for a fixed merge order, so merge shards in a fixed order (by shard id) for reproducible
+  totals.
+- **Levels are declared, not yet wired:** `Level` exists, but the engine's operations do not
+  yet consult it. Their instrumentation and overhead controls are still to be wired through.
+
+**Watching from outside:** `python/bin/qlm_watch.py RUN_DIR [--interval S] [--once]`. It shows state, heartbeat age (flagging STALE), resources, recent events and status. It uses
 the standard library only, so it can watch over a mount or on a copied directory.
 
-**Not yet built:** per-token computation traces (`Trace`), the native `qlm compare` and
-`qlm trace` commands, and a live dashboard beyond the terminal view.
+**Not yet built:**
+- per-token computation traces (`Trace`);
+- checkpoints and resume;
+- a registry of runs, with lineage (which run produced which artefact);
+- remote aggregation of many machines' run directories into one view;
+- the native `qlm compare` and `qlm trace` commands.
+
+The protocol comes first; dashboards of any kind read the same files.
 
 ## Phases
 

@@ -431,25 +431,35 @@ impl PyMetrics {
         Ok(())
     }
 
-    /// Add role posteriors (T x K): utilisation and entropy of contextual roles.
-    fn add_roles(&mut self, post: PyReadonlyArray2<'_, f64>) {
+    /// Add role posteriors (T x K): utilisation and entropy of contextual roles. model: the
+    /// snapshot the states belong to (e.g. its file hash); merges check it.
+    #[pyo3(signature = (post, model=""))]
+    fn add_roles(&mut self, post: PyReadonlyArray2<'_, f64>, model: &str) -> PyResult<()> {
         let a = post.as_array();
         let k = a.shape()[1];
         let r = self
             .inner
             .roles
-            .get_or_insert_with(|| qm::RoleStats::new(k));
+            .get_or_insert_with(|| qm::RoleStats::for_model(k, model));
+        if r.model != model || r.mass.len() != k {
+            return Err(PyValueError::new_err(
+                "role posteriors from a different model or state count",
+            ));
+        }
         for row in a.rows() {
             r.add_posterior(&row.to_vec());
         }
+        Ok(())
     }
 
     fn op(&mut self, name: &str, calls: u64, seconds: f64, items: u64) {
         self.inner.op(name, calls, (seconds * 1e9) as u64, items);
     }
 
-    fn merge(&mut self, other: &PyMetrics) {
-        self.inner.merge(&other.inner);
+    fn merge(&mut self, other: &PyMetrics) -> PyResult<()> {
+        self.inner
+            .merge(&other.inner)
+            .map_err(PyValueError::new_err)
     }
 
     fn report(&self, title: &str) -> String {
@@ -489,7 +499,7 @@ impl PyRun {
     /// Write a status snapshot; with metrics, its standard breakdown is included.
     #[pyo3(signature = (fields, metrics=None))]
     fn status(
-        &self,
+        &mut self,
         py: Python<'_>,
         fields: &Bound<'_, PyAny>,
         metrics: Option<&PyMetrics>,
@@ -505,6 +515,46 @@ impl PyRun {
         self.inner
             .status(&v)
             .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// Refresh the heartbeat (call at least every heartbeat_every seconds).
+    fn heartbeat(&mut self) -> PyResult<()> {
+        self.inner
+            .heartbeat()
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    /// True once RUN_DIR/cancel exists.
+    fn cancelled(&self) -> bool {
+        self.inner.cancelled()
+    }
+
+    /// End the run: "completed", "failed" or "cancelled". Releases the writer lock.
+    #[pyo3(signature = (state="completed", fields=None))]
+    fn finish(
+        &mut self,
+        py: Python<'_>,
+        state: &str,
+        fields: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<()> {
+        let st: &'static str = match state {
+            "completed" => "completed",
+            "failed" => "failed",
+            "cancelled" => "cancelled",
+            x => return Err(PyValueError::new_err(format!("unknown state {x:?}"))),
+        };
+        let v = match fields {
+            Some(f) => from_py_json(py, f)?,
+            None => serde_json::json!({}),
+        };
+        self.inner
+            .finish(st, v)
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
+    #[getter]
+    fn run_id(&self) -> String {
+        self.inner.run_id.clone()
     }
 }
 
