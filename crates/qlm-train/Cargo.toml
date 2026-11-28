@@ -1,0 +1,10 @@
+[package]
+name = "qlm-train"
+description = "Q-LM statistical learning: HMM contextual roles (forward pass, Baum-Welch), parallel and deterministic"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rayon.workspace = true
+qlm-core.workspace = true
