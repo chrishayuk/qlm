@@ -1,7 +1,7 @@
 # Parity contract
 
 **Publication note.** The `q-lm` reference revisions cited below (`5d9d1ec`, `ed18725`,
-and `d0092f6` for the traces) are not yet published in `chrishayuk/q-lm`. Until they are,
+and the `research_revision` recorded in each trace) are not yet published in `chrishayuk/q-lm`. Until they are,
 these checks can be run only where that repository's local history exists. The results are
 recorded here and in the traces.
 
