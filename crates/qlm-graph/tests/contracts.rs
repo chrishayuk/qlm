@@ -129,3 +129,31 @@ fn empty_graph_predicts_the_unigram() {
         assert!(d.explicit.is_empty() && d.rest == 1.0);
     }
 }
+
+#[test]
+fn tracing_does_not_change_computation() {
+    let c = synth::corpus(11, 30, 8, 500);
+    let prog = program(&c);
+    for toks in &c.flat()[20..25] {
+        let plain = Graph::from_program(prog.clone()).story_probs(toks, &c.p_uni);
+        let mut g = Graph::from_program(prog.clone());
+        g.tracing = true;
+        let traced = g.story_probs(toks, &c.p_uni);
+        assert_eq!(
+            plain, traced,
+            "probabilities must be bit-identical with tracing on"
+        );
+        let t = g.take_trace();
+        assert!(!t.is_empty() && t.iter().all(|p| p.pass >= 1 && p.pass <= 2));
+        // what was read sums to the write's input mass
+        for p in &t {
+            if p.total > 0.0 {
+                let read: f64 = p.read.iter().map(|r| r.2).sum();
+                assert!(
+                    (read - p.strength).abs() < 1e-9,
+                    "read weights sum to the strength"
+                );
+            }
+        }
+    }
+}

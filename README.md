@@ -17,7 +17,8 @@ crates/qlm-graph    working graph, addressing, writes, lift counting (+ syntheti
 crates/qlm-train    HMM contextual roles: forward pass, parallel Baum-Welch
 crates/qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
 crates/qlm-python   Python bindings: import qlm
-python/bin          qlm_watch.py: watch a run from outside while it is going
+python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
+traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
@@ -67,3 +68,11 @@ python3 python/bin/qlm_watch.py RUN_DIR --once   # one snapshot
 ```
 
 Metrics are kept as sums (`qlm.Metrics`), so shards and workers merge exactly.
+
+## Traces
+
+`Graph.tracing = True` records each pass of the working graph: what it addressed, what it
+read, what it wrote. Recording never changes the computation (a contract test checks that
+probabilities are bit-identical). `python/bin/qlm_trace.py` produces a trace verified
+against the Python reference; [`traces/README.md`](traces/README.md) has the golden example
+(FIND is not READ) and how to reproduce it.

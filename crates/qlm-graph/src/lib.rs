@@ -285,6 +285,35 @@ pub struct Graph {
     t_ss: TypeId,
     /// Index lookups made by addressing (a cost measure, as the reference's `lookups`).
     pub lookups: u64,
+    /// The `Trace` observability level: when set, every pass of `run` records what it did.
+    pub tracing: bool,
+    trace: Vec<PassTrace>,
+}
+
+/// One pass of one `run`, as computed (the `Trace` level). Recording copies values the
+/// computation already produced; it never changes them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PassTrace {
+    /// The query node (the current position).
+    pub node: NodeId,
+    /// The pass number (1-based) and its operation.
+    pub pass: usize,
+    pub q: String,
+    pub k: String,
+    pub v: ValueKind,
+    /// The query node's q-features.
+    pub query: Vec<(Value, f64)>,
+    /// Addressed nodes with their scores, in the order kept (score, then node index).
+    pub matches: Vec<(NodeId, f64)>,
+    /// Sum of the kept scores, and the write strength tot / (tot + 1).
+    pub total: f64,
+    pub strength: f64,
+    /// What was read: (addressed node, value read, weight contributed).
+    pub read: Vec<(NodeId, Value, f64)>,
+    /// The written feature on the query node after the write's bounds ("p{pass}").
+    pub written: Vec<(Value, f64)>,
+    /// Earlier nodes revised by the backward write ("p{pass}b"); empty when frozen.
+    pub revised: Vec<NodeId>,
 }
 
 impl Graph {
@@ -321,6 +350,8 @@ impl Graph {
             t_ps,
             t_ss,
             lookups: 0,
+            tracing: false,
+            trace: Vec::new(),
         }
     }
 
@@ -523,10 +554,33 @@ impl Graph {
             } = prog.resolved[p];
             addr = self.address_rows(q, k, &prog.rows[p]);
             let tot = py_sum(addr.iter().map(|x| x.1));
+            let mut pt = self.tracing.then(|| PassTrace {
+                node: qn,
+                pass: p + 1,
+                q: prog.ops[p].q.clone(),
+                k: prog.ops[p].k.clone(),
+                v,
+                query: self.nodes[qn]
+                    .get(q)
+                    .map(|f| f.iter().map(|(&a, &b)| (a, b)).collect())
+                    .unwrap_or_default(),
+                matches: addr.clone(),
+                total: tot,
+                strength: 0.0,
+                read: Vec::new(),
+                written: Vec::new(),
+                revised: Vec::new(),
+            });
             if tot <= 0.0 {
+                if let Some(pt) = pt {
+                    self.trace.push(pt);
+                }
                 continue;
             }
             let strength = tot / (tot + 1.0);
+            if let Some(pt) = pt.as_mut() {
+                pt.strength = strength;
+            }
             let mut wvals = Features::new();
             for &(n, s) in &addr {
                 let read: Features = match v {
@@ -543,10 +597,23 @@ impl Graph {
                     }
                 };
                 for (x, w) in read {
-                    *wvals.entry(x).or_insert(0.0) += strength * s / tot * w;
+                    let c = strength * s / tot * w;
+                    if let Some(pt) = pt.as_mut() {
+                        pt.read.push((n, x, c));
+                    }
+                    *wvals.entry(x).or_insert(0.0) += c;
                 }
             }
             self.write(qn, out_t, &wvals);
+            if let Some(pt) = pt.as_mut() {
+                pt.written = self.nodes[qn]
+                    .get(out_t)
+                    .map(|f| f.iter().map(|(&a, &b)| (a, b)).collect())
+                    .unwrap_or_default();
+                if !self.frozen {
+                    pt.revised = addr.iter().map(|x| x.0).collect();
+                }
+            }
             if !self.frozen {
                 let qw = self.nodes[qn].get(self.t_w).cloned().unwrap_or_default();
                 for &(n, s) in &addr {
@@ -560,8 +627,24 @@ impl Graph {
             for &(n, s) in &addr {
                 *self.all_addr.entry(n).or_insert(0.0) += s;
             }
+            if let Some(pt) = pt {
+                self.trace.push(pt);
+            }
         }
         addr
+    }
+
+    /// The recorded passes since the last call (empty unless `tracing`).
+    pub fn take_trace(&mut self) -> Vec<PassTrace> {
+        std::mem::take(&mut self.trace)
+    }
+
+    /// The token of node n (its word).
+    pub fn token(&self, n: NodeId) -> Option<Token> {
+        self.nodes
+            .get(n)
+            .and_then(|nd| nd.get(self.t_w))
+            .and_then(|f| f.keys().next().copied())
     }
 
     /// The next-token distribution at the current position (runs every pass once).

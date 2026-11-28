@@ -163,6 +163,49 @@ impl PyGraph {
         self.inner.successor(n)
     }
 
+    /// The Trace level: when true, every pass records what it did (take_trace()).
+    #[getter]
+    fn get_tracing(&self) -> bool {
+        self.inner.tracing
+    }
+    #[setter]
+    fn set_tracing(&mut self, on: bool) {
+        self.inner.tracing = on;
+    }
+
+    /// The passes recorded since the last call, as dicts (native trace semantics).
+    fn take_trace<'py>(&mut self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let mut out = Vec::new();
+        for p in self.inner.take_trace() {
+            let d = PyDict::new(py);
+            d.set_item("node", p.node)?;
+            d.set_item("pass", p.pass)?;
+            d.set_item("q", p.q)?;
+            d.set_item("k", p.k)?;
+            d.set_item(
+                "v",
+                match p.v {
+                    g::ValueKind::Word => "w",
+                    g::ValueKind::Successor => "succ",
+                },
+            )?;
+            d.set_item("query", p.query)?;
+            d.set_item("matches", p.matches)?;
+            d.set_item("total", p.total)?;
+            d.set_item("strength", p.strength)?;
+            d.set_item("read", p.read)?;
+            d.set_item("written", p.written)?;
+            d.set_item("revised", p.revised)?;
+            out.push(d);
+        }
+        Ok(out)
+    }
+
+    /// The token (word) of node n.
+    fn token(&self, n: usize) -> Option<i64> {
+        self.inner.token(n)
+    }
+
     #[getter]
     fn lookups(&self) -> u64 {
         self.inner.lookups

@@ -99,7 +99,16 @@ Every run should explain itself, and be watchable from outside while it is going
   - `Off`: nothing recorded;
   - `Basic`: loss and throughput;
   - `Detailed`: the capability breakdown and operation counters;
-  - `Trace`: per-token computation traces (reserved, not yet implemented).
+  - `Trace`: per-pass computation traces of the working graph (`Graph.tracing`,
+    `take_trace()`). Each pass records:
+    - the query node and its q-features;
+    - the addressed nodes with their scores (in kept order);
+    - the total and the write strength;
+    - what was read (node, value, weight);
+    - the written feature after its bounds;
+    - the nodes revised by the backward write.
+
+    First milestone; see `traces/README.md`.
 
 **The standard capability breakdown** (`Metrics::add_token`). Bits per token, optionally
 against a reference model's bits on the same tokens, by:
@@ -165,7 +174,7 @@ with `v2/runlog.py`):
 the standard library only, so it can watch over a mount or on a copied directory.
 
 **Not yet built:**
-- per-token computation traces (`Trace`);
+- traces of the other operations (the HMM, decoders, transformations);
 - checkpoints and resume;
 - a registry of runs, with lineage (which run produced which artefact);
 - remote aggregation of many machines' run directories into one view;
