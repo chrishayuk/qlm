@@ -359,3 +359,84 @@ fn a_line_search_without_decrease_rejects_its_step() {
         assert!(moved < 1e-7, "a rejected step moved the row by {moved}");
     }
 }
+
+#[test]
+fn colour_classes_partition_the_read_rows_into_independent_sets() {
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let classes = g.colour_classes();
+    let mut seen = vec![0usize; g.rows];
+    for class in &classes {
+        let mut at = std::collections::HashSet::new();
+        for &j in class {
+            seen[j] += 1;
+            for &t in g.consumers(j).0 {
+                assert!(at.insert(t), "two rows of a class share position {t}");
+            }
+        }
+    }
+    for j in 0..g.rows {
+        assert_eq!(
+            seen[j],
+            usize::from(!g.consumers(j).0.is_empty()),
+            "row {j}"
+        );
+    }
+}
+
+#[test]
+fn a_parallel_sweep_equals_the_sequential_walk_bit_for_bit_and_converges() {
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let v0 = table(&m);
+    let lambda = 0.05;
+    let classes = g.colour_classes();
+    for method in [Method::Newton, Method::Lbfgs { memory: 8 }] {
+        let o = RowOpts {
+            method,
+            lambda,
+            tol: 1e-9,
+            max_steps: 60,
+            max_cached: 3,
+        };
+        let mut par = v0.clone();
+        let st = g.sweep(&mut par, &v0, &o, &classes);
+        let mut seq = v0.clone();
+        let mut w = Work::default();
+        for &j in classes.iter().flatten() {
+            let (dl, _) = g.row_delta(j, &seq, &v0, &o, &mut w);
+            for k in 0..g.d {
+                seq[j * g.d + k] += dl[k];
+            }
+        }
+        assert_eq!(par, seq, "{method:?}");
+        assert_eq!(st.work, w);
+        assert_eq!(st.rows, classes.iter().map(Vec::len).sum::<usize>());
+        // the summed row decreases equal the decrease of F (rows in a class are independent,
+        // and each row's decrease is measured at the table it saw)
+        let df = g.objective(&v0, &v0, lambda).0 - g.objective(&par, &v0, lambda).0;
+        assert!(
+            (df - st.decrease).abs() < 1e-8 * df.abs().max(1.0),
+            "{df} vs {}",
+            st.decrease
+        );
+    }
+    // sweeps converge to the joint optimum
+    let reference = joint_newton(&g, &v0, lambda);
+    let fref = g.objective(&reference, &v0, lambda).0;
+    let o = RowOpts {
+        method: Method::Lbfgs { memory: 8 },
+        lambda,
+        tol: 1e-10,
+        max_steps: 100,
+        max_cached: usize::MAX,
+    };
+    let mut v = v0.clone();
+    for _ in 0..400 {
+        if g.sweep(&mut v, &v0, &o, &classes).decrease < 1e-13 {
+            break;
+        }
+    }
+    let f = g.objective(&v, &v0, lambda).0;
+    assert!((f - fref).abs() < 1e-9 * fref.abs(), "{f} vs {fref}");
+}

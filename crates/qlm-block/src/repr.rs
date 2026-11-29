@@ -344,7 +344,7 @@ impl ReadGraph {
     }
 
     /// Optimise one value row (all others fixed) by damped Newton over its consumers: the graph
-    /// walk's local correctness reference. The Hessian is formed once per accepted step, never for
+    /// walk's local correctness reference. The Hessian is formed once per accepted point, never for
     /// a line-search trial; a step that finds no sufficient decrease is rejected (the row keeps its
     /// best point and the result says it stalled). Updates `vals` in place.
     #[allow(clippy::too_many_arguments)]
@@ -359,61 +359,14 @@ impl ReadGraph {
         max_steps: usize,
         work: &mut Work,
     ) -> RowResult {
-        let d = self.d;
-        if self.consumers(j).0.is_empty() && vals[j * d..(j + 1) * d] == v0[j * d..(j + 1) * d] {
-            return RowResult::untouched();
-        }
-        let mut cache = Vec::new();
-        let mut delta = vec![0.0; d];
-        let (f0, mut gr, h) = self.row_eval(
-            j, vals, v0, lambda, &delta, true, max_cached, &mut cache, work,
-        );
-        let mut h = h.unwrap();
-        let (mut f, mut steps, mut evals) = (f0, 0, 1);
-        let mut status = Status::MaxSteps;
-        while steps < max_steps {
-            if norm(&gr) < tol {
-                status = Status::Converged;
-                break;
-            }
-            let dir: Vec<f64> = solve_spd(&h, &gr, d).iter().map(|x| -x).collect();
-            match self.backtrack(
-                j, vals, v0, lambda, &delta, f, &gr, &dir, max_cached, &mut cache, work,
-            ) {
-                Ok((trial, ft, gt, ne)) => {
-                    evals += ne;
-                    delta = trial;
-                    f = ft;
-                    gr = gt;
-                    h = self
-                        .row_eval(
-                            j, vals, v0, lambda, &delta, true, max_cached, &mut cache, work,
-                        )
-                        .2
-                        .unwrap();
-                    evals += 1;
-                    steps += 1;
-                }
-                Err(ne) => {
-                    evals += ne;
-                    status = Status::Stalled;
-                    break;
-                }
-            }
-        }
-        if status == Status::MaxSteps && norm(&gr) < tol {
-            status = Status::Converged;
-        }
-        for k in 0..d {
-            vals[j * d + k] += delta[k];
-        }
-        RowResult {
-            decrease: f0 - f,
-            steps,
-            evals,
-            grad_norm: norm(&gr),
-            status,
-        }
+        let o = RowOpts {
+            method: Method::Newton,
+            lambda,
+            tol,
+            max_steps,
+            max_cached,
+        };
+        self.row_apply(j, vals, v0, &o, work)
     }
 
     /// Optimise one value row by limited-memory BFGS (`memory` curvature pairs) over its
@@ -432,33 +385,113 @@ impl ReadGraph {
         memory: usize,
         work: &mut Work,
     ) -> RowResult {
+        let o = RowOpts {
+            method: Method::Lbfgs { memory },
+            lambda,
+            tol,
+            max_steps,
+            max_cached,
+        };
+        self.row_apply(j, vals, v0, &o, work)
+    }
+
+    fn row_apply(
+        &self,
+        j: usize,
+        vals: &mut [f64],
+        v0: &[f64],
+        o: &RowOpts,
+        work: &mut Work,
+    ) -> RowResult {
+        let (delta, r) = self.row_delta(j, vals, v0, o, work);
         let d = self.d;
+        vals[j * d..(j + 1) * d]
+            .iter_mut()
+            .zip(&delta)
+            .for_each(|(v, x)| *v += x);
+        r
+    }
+
+    /// The optimised change to row j (the table is read, not written).
+    pub fn row_delta(
+        &self,
+        j: usize,
+        vals: &[f64],
+        v0: &[f64],
+        o: &RowOpts,
+        work: &mut Work,
+    ) -> (Vec<f64>, RowResult) {
+        let d = self.d;
+        let lambda = o.lambda;
         if self.consumers(j).0.is_empty() && vals[j * d..(j + 1) * d] == v0[j * d..(j + 1) * d] {
-            return RowResult::untouched();
+            return (vec![0.0; d], RowResult::untouched());
         }
+        let newton = matches!(o.method, Method::Newton);
         let mut cache = Vec::new();
         let mut delta = vec![0.0; d];
-        let (f0, mut gr, _) = self.row_eval(
-            j, vals, v0, lambda, &delta, false, max_cached, &mut cache, work,
+        let (f0, mut gr, mut h) = self.row_eval(
+            j,
+            vals,
+            v0,
+            lambda,
+            &delta,
+            newton,
+            o.max_cached,
+            &mut cache,
+            work,
         );
+        let mut hist = Lbfgs::new(match o.method {
+            Method::Lbfgs { memory } => memory,
+            Method::Newton => 1,
+        });
         let (mut f, mut steps, mut evals) = (f0, 0, 1);
-        let mut hist = Lbfgs::new(memory);
         let mut status = Status::MaxSteps;
-        while steps < max_steps {
-            if norm(&gr) < tol {
+        while steps < o.max_steps {
+            if norm(&gr) < o.tol {
                 status = Status::Converged;
                 break;
             }
-            let dir = hist.direction(&gr);
+            let dir: Vec<f64> = match &h {
+                Some(h) => solve_spd(h, &gr, d).iter().map(|x| -x).collect(),
+                None => hist.direction(&gr),
+            };
             match self.backtrack(
-                j, vals, v0, lambda, &delta, f, &gr, &dir, max_cached, &mut cache, work,
+                j,
+                vals,
+                v0,
+                lambda,
+                &delta,
+                f,
+                &gr,
+                &dir,
+                o.max_cached,
+                &mut cache,
+                work,
             ) {
                 Ok((trial, ft, gt, ne)) => {
                     evals += ne;
-                    hist.push(sub(&trial, &delta), sub(&gt, &gr));
+                    if !newton {
+                        hist.push(sub(&trial, &delta), sub(&gt, &gr));
+                    }
                     delta = trial;
                     f = ft;
                     gr = gt;
+                    if newton {
+                        h = self
+                            .row_eval(
+                                j,
+                                vals,
+                                v0,
+                                lambda,
+                                &delta,
+                                true,
+                                o.max_cached,
+                                &mut cache,
+                                work,
+                            )
+                            .2;
+                        evals += 1;
+                    }
                     steps += 1;
                 }
                 Err(ne) => {
@@ -468,19 +501,88 @@ impl ReadGraph {
                 }
             }
         }
-        if status == Status::MaxSteps && norm(&gr) < tol {
+        if status == Status::MaxSteps && norm(&gr) < o.tol {
             status = Status::Converged;
         }
-        for k in 0..d {
-            vals[j * d + k] += delta[k];
-        }
-        RowResult {
+        let r = RowResult {
             decrease: f0 - f,
             steps,
             evals,
             grad_norm: norm(&gr),
             status,
+        };
+        (delta, r)
+    }
+
+    /// Colour classes of the value rows: no two rows in a class are read at a common position,
+    /// so their parts of F are independent and they can be optimised at once. Greedy, rows in
+    /// decreasing consumer count (ties by id); rows without consumers are left out.
+    pub fn colour_classes(&self) -> Vec<Vec<usize>> {
+        let mut order: Vec<usize> = (0..self.rows)
+            .filter(|&j| !self.consumers(j).0.is_empty())
+            .collect();
+        order.sort_by_key(|&j| (std::cmp::Reverse(self.consumers(j).0.len()), j));
+        let mut colour = vec![usize::MAX; self.rows];
+        let mut classes: Vec<Vec<usize>> = Vec::new();
+        let mut used = Vec::new();
+        for j in order {
+            used.clear();
+            for &t in self.consumers(j).0 {
+                let t = t as usize;
+                for e in self.fwd_ptr[t]..self.fwd_ptr[t + 1] {
+                    let c = colour[self.fwd_tok[e] as usize];
+                    if c != usize::MAX {
+                        used.push(c);
+                    }
+                }
+            }
+            used.sort_unstable();
+            used.dedup();
+            let c = used
+                .iter()
+                .enumerate()
+                .find(|(i, &c)| *i != c)
+                .map(|(i, _)| i)
+                .unwrap_or(used.len());
+            colour[j] = c;
+            if c == classes.len() {
+                classes.push(Vec::new());
+            }
+            classes[c].push(j);
         }
+        classes
+    }
+
+    /// One sweep: each class in turn, its rows optimised in parallel against the current table.
+    /// Equal, bit for bit, to optimising the rows one at a time in class order (rows in a class
+    /// share no position), and deterministic for any thread count.
+    pub fn sweep(
+        &self,
+        vals: &mut [f64],
+        v0: &[f64],
+        o: &RowOpts,
+        classes: &[Vec<usize>],
+    ) -> SweepStats {
+        let d = self.d;
+        let mut st = SweepStats::default();
+        for class in classes {
+            let out: Vec<(Vec<f64>, RowResult, Work)> = class
+                .par_iter()
+                .map(|&j| {
+                    let mut w = Work::default();
+                    let (dl, r) = self.row_delta(j, vals, v0, o, &mut w);
+                    (dl, r, w)
+                })
+                .collect();
+            for (&j, (dl, r, w)) in class.iter().zip(out) {
+                vals[j * d..(j + 1) * d]
+                    .iter_mut()
+                    .zip(&dl)
+                    .for_each(|(v, x)| *v += x);
+                st.add(&r, &w);
+            }
+        }
+        st
     }
 
     /// Armijo backtracking from delta along a descent direction: the accepted (delta, f, grad,
@@ -578,6 +680,63 @@ impl ReadGraph {
             grad_norm: norm(&gr),
             status,
         }
+    }
+}
+
+/// A row optimiser.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Method {
+    /// Damped Newton (the local correctness reference).
+    Newton,
+    /// Limited-memory BFGS with `memory` curvature pairs.
+    Lbfgs { memory: usize },
+}
+
+/// Options for row optimisation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowOpts {
+    pub method: Method,
+    /// The L2 anchor weight: F includes lambda |v_j - v0_j|^2.
+    pub lambda: f64,
+    /// Gradient-norm tolerance.
+    pub tol: f64,
+    /// Accepted steps per row.
+    pub max_steps: usize,
+    /// Consumers whose logits are cached; beyond it they are recomputed in chunks.
+    pub max_cached: usize,
+}
+
+/// A sweep's totals.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SweepStats {
+    /// Rows optimised (rows without consumers are not visited).
+    pub rows: usize,
+    /// Summed decrease of F (each row's decrease is exact for its own part).
+    pub decrease: f64,
+    pub steps: usize,
+    pub evals: usize,
+    pub converged: usize,
+    pub stalled: usize,
+    pub max_steps: usize,
+    /// The largest returned row gradient norm.
+    pub max_grad_norm: f64,
+    pub work: Work,
+}
+
+impl SweepStats {
+    fn add(&mut self, r: &RowResult, w: &Work) {
+        self.rows += 1;
+        self.decrease += r.decrease;
+        self.steps += r.steps;
+        self.evals += r.evals;
+        match r.status {
+            Status::Converged => self.converged += 1,
+            Status::Stalled => self.stalled += 1,
+            Status::MaxSteps => self.max_steps += 1,
+            Status::Untouched => {}
+        }
+        self.max_grad_norm = self.max_grad_norm.max(r.grad_norm);
+        self.work.add(w);
     }
 }
 

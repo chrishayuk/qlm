@@ -162,6 +162,103 @@ impl PyBlockModel {
         crate::to_py_json(py, &self.manifest)
     }
 
+    /// The value table reads take their vectors from (the embedding unless replaced), rows x d.
+    fn value_table<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let t = self.inner.value_table();
+        let data: Vec<f64> = (0..t.rows()).flat_map(|k| t.row(k)).collect();
+        Ok(
+            numpy::ndarray::Array2::from_shape_vec((t.rows(), t.d()), data)
+                .map_err(err)?
+                .into_pyarray(py),
+        )
+    }
+
+    /// The readout weights W, (D + 1) x V1 (the last row the bias).
+    fn readout<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let r = &self.inner.readout;
+        Ok(
+            numpy::ndarray::Array2::from_shape_vec((r.din + 1, r.v1), r.w.clone())
+                .map_err(err)?
+                .into_pyarray(py),
+        )
+    }
+
+    /// The same model with another value table (rows x d, the embedding's shape). Addressing
+    /// still uses the embedding, so routes are unchanged.
+    fn with_values(&self, vals: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
+        let (r, d) = vals.as_array().dim();
+        if (r, d) != (self.inner.embed.rows(), self.inner.d()) {
+            return Err(PyValueError::new_err(
+                "a value table has the embedding's shape",
+            ));
+        }
+        let data = slice2(&vals, "values")?.to_vec();
+        if data.iter().any(|x| !x.is_finite()) {
+            return Err(PyValueError::new_err("values must be finite"));
+        }
+        Ok(PyBlockModel {
+            inner: self
+                .inner
+                .clone()
+                .with_values(b::Embeddings::dense(d, data)),
+            manifest: self.manifest.clone(),
+        })
+    }
+
+    /// The same model with another readout W ((D + 1) x V1, the current shape).
+    fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
+        let r = &self.inner.readout;
+        if w.as_array().dim() != (r.din + 1, r.v1) {
+            return Err(PyValueError::new_err(
+                "the readout keeps its shape, (D + 1) x V1",
+            ));
+        }
+        let data = slice2(&w, "W")?.to_vec();
+        if data.iter().any(|x| !x.is_finite()) {
+            return Err(PyValueError::new_err("W must be finite"));
+        }
+        let mut inner = self.inner.clone();
+        inner.readout.w = data;
+        Ok(PyBlockModel {
+            inner,
+            manifest: self.manifest.clone(),
+        })
+    }
+
+    /// States (N x D, the readout's input) and targets for sentences under the threshold policy,
+    /// in sentence and position order.
+    fn states<'py>(
+        &self,
+        py: Python<'py>,
+        seqs: Vec<Vec<usize>>,
+    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<usize>)> {
+        for s in &seqs {
+            check_seq(&self.inner, s)?;
+        }
+        let m = &self.inner;
+        let dd = m.width();
+        let xs: Vec<Vec<f64>> = py.detach(|| {
+            seqs.par_iter()
+                .map(|s| {
+                    m.execute(s, &b::Policy::Threshold, b::Mode::Inspect)
+                        .trace
+                        .unwrap()
+                        .x
+                })
+                .collect()
+        });
+        let n: usize = seqs.iter().map(Vec::len).sum();
+        let data: Vec<f64> = xs.into_iter().flatten().collect();
+        assert_eq!(data.len(), n * dd);
+        let y = seqs.into_iter().flatten().collect();
+        Ok((
+            numpy::ndarray::Array2::from_shape_vec((n, dd), data)
+                .map_err(err)?
+                .into_pyarray(py),
+            y,
+        ))
+    }
+
     /// Run one sentence (token ids, END last): routes, reads, memory activations, states,
     /// logits and the target log-probabilities.
     #[pyo3(signature = (seq, policy=None))]
@@ -467,8 +564,184 @@ pub fn checkpoint_manifest(py: Python<'_>, path: &str) -> PyResult<Py<PyAny>> {
     crate::to_py_json(py, &ck.manifest)
 }
 
+/// The read graph of sentences under an F1 model's frozen threshold routes, for learning the
+/// value table by graph walk (`qlm_block::repr`). Tables are rows x d float64 arrays.
+#[pyclass(name = "ReadGraph", module = "qlm", skip_from_py_object)]
+pub struct PyReadGraph {
+    inner: b::ReadGraph,
+    classes: Vec<Vec<usize>>,
+}
+
+fn table<'a>(
+    g: &b::ReadGraph,
+    a: &'a PyReadonlyArray2<'_, f64>,
+    what: &str,
+) -> PyResult<&'a [f64]> {
+    if a.as_array().dim() != (g.rows, g.d) {
+        return Err(PyValueError::new_err(format!(
+            "{what} must be rows x d = {} x {}",
+            g.rows, g.d
+        )));
+    }
+    slice2(a, what)
+}
+
+fn work_dict<'py>(py: Python<'py>, w: &b::Work, o: &Bound<'py, PyDict>) -> PyResult<()> {
+    let _ = py;
+    o.set_item("positions", w.positions)?;
+    o.set_item("products", w.products)?;
+    o.set_item("updates", w.updates)?;
+    o.set_item("hessians", w.hessians)?;
+    Ok(())
+}
+
+#[pymethods]
+impl PyReadGraph {
+    #[new]
+    fn new(model: &PyBlockModel, seqs: Vec<Vec<usize>>) -> PyResult<Self> {
+        for s in &seqs {
+            check_seq(&model.inner, s)?;
+        }
+        let inner = b::ReadGraph::build(&model.inner, &seqs, &b::Policy::Threshold).map_err(err)?;
+        let classes = inner.colour_classes();
+        Ok(PyReadGraph { inner, classes })
+    }
+    #[getter]
+    fn n(&self) -> usize {
+        self.inner.n
+    }
+    #[getter]
+    fn rows(&self) -> usize {
+        self.inner.rows
+    }
+    #[getter]
+    fn d(&self) -> usize {
+        self.inner.d
+    }
+    #[getter]
+    fn nnz(&self) -> usize {
+        self.inner.fwd_tok.len()
+    }
+    /// Consumer positions per value row.
+    fn consumer_counts(&self) -> Vec<usize> {
+        (0..self.inner.rows)
+            .map(|j| self.inner.consumers(j).0.len())
+            .collect()
+    }
+    /// Sizes of the colour classes (rows optimised together in a sweep).
+    fn class_sizes(&self) -> Vec<usize> {
+        self.classes.iter().map(Vec::len).collect()
+    }
+
+    /// F(V) in nats summed over positions (with lambda |V - V0|^2), and its gradient.
+    fn objective<'py>(
+        &self,
+        py: Python<'py>,
+        vals: PyReadonlyArray2<'py, f64>,
+        v0: PyReadonlyArray2<'py, f64>,
+        lam: f64,
+    ) -> PyResult<(f64, Bound<'py, PyArray2<f64>>)> {
+        let (v, a) = (
+            table(&self.inner, &vals, "vals")?,
+            table(&self.inner, &v0, "v0")?,
+        );
+        let g = &self.inner;
+        let (f, grad, _) = py.detach(|| g.objective(v, a, lam));
+        Ok((
+            f,
+            numpy::ndarray::Array2::from_shape_vec((g.rows, g.d), grad)
+                .map_err(err)?
+                .into_pyarray(py),
+        ))
+    }
+
+    /// One graph-walk sweep over every read row (colour classes in turn, rows of a class in
+    /// parallel). method "lbfgs" or "newton". Returns (new table, stats).
+    #[pyo3(signature = (vals, v0, lam, method="lbfgs", tol=1e-6, max_steps=50, memory=8, max_cached=4096))]
+    #[allow(clippy::too_many_arguments)]
+    fn sweep<'py>(
+        &self,
+        py: Python<'py>,
+        vals: PyReadonlyArray2<'py, f64>,
+        v0: PyReadonlyArray2<'py, f64>,
+        lam: f64,
+        method: &str,
+        tol: f64,
+        max_steps: usize,
+        memory: usize,
+        max_cached: usize,
+    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyDict>)> {
+        let method = match method {
+            "lbfgs" => b::Method::Lbfgs { memory },
+            "newton" => b::Method::Newton,
+            _ => return Err(PyValueError::new_err("method is \"lbfgs\" or \"newton\"")),
+        };
+        let mut v = table(&self.inner, &vals, "vals")?.to_vec();
+        let a = table(&self.inner, &v0, "v0")?;
+        let o = b::RowOpts {
+            method,
+            lambda: lam,
+            tol,
+            max_steps,
+            max_cached,
+        };
+        let (g, cl) = (&self.inner, &self.classes);
+        let st = py.detach(|| g.sweep(&mut v, a, &o, cl));
+        let d = PyDict::new(py);
+        d.set_item("rows", st.rows)?;
+        d.set_item("decrease", st.decrease)?;
+        d.set_item("steps", st.steps)?;
+        d.set_item("evals", st.evals)?;
+        d.set_item("converged", st.converged)?;
+        d.set_item("stalled", st.stalled)?;
+        d.set_item("max_steps", st.max_steps)?;
+        d.set_item("max_grad_norm", st.max_grad_norm)?;
+        work_dict(py, &st.work, &d)?;
+        Ok((
+            numpy::ndarray::Array2::from_shape_vec((g.rows, g.d), v)
+                .map_err(err)?
+                .into_pyarray(py),
+            d,
+        ))
+    }
+
+    /// The joint reference: L-BFGS over the whole table from `vals`. Returns (table, stats).
+    #[pyo3(signature = (vals, v0, lam, tol=1e-6, max_steps=1000, memory=20))]
+    #[allow(clippy::too_many_arguments)]
+    fn joint_lbfgs<'py>(
+        &self,
+        py: Python<'py>,
+        vals: PyReadonlyArray2<'py, f64>,
+        v0: PyReadonlyArray2<'py, f64>,
+        lam: f64,
+        tol: f64,
+        max_steps: usize,
+        memory: usize,
+    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyDict>)> {
+        let mut v = table(&self.inner, &vals, "vals")?.to_vec();
+        let a = table(&self.inner, &v0, "v0")?;
+        let g = &self.inner;
+        let mut w = b::Work::default();
+        let r = py.detach(|| g.joint_lbfgs(&mut v, a, lam, tol, max_steps, memory, &mut w));
+        let d = PyDict::new(py);
+        d.set_item("decrease", r.decrease)?;
+        d.set_item("steps", r.steps)?;
+        d.set_item("evals", r.evals)?;
+        d.set_item("grad_norm", r.grad_norm)?;
+        d.set_item("status", format!("{:?}", r.status))?;
+        work_dict(py, &w, &d)?;
+        Ok((
+            numpy::ndarray::Array2::from_shape_vec((g.rows, g.d), v)
+                .map_err(err)?
+                .into_pyarray(py),
+            d,
+        ))
+    }
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBlockModel>()?;
+    m.add_class::<PyReadGraph>()?;
     m.add_function(wrap_pyfunction!(linear_nll_grad, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll, m)?)?;
     m.add_function(wrap_pyfunction!(checkpoint_manifest, m)?)?;
