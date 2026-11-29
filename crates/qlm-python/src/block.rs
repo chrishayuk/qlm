@@ -227,12 +227,8 @@ impl PyBlockModel {
         })
     }
 
-    /// The fitted relevance as (M (q1 x q1), bb (4,), qb (4 x q1 list, or None)).
-    #[allow(clippy::type_complexity)]
-    fn relevance<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>, Option<Vec<f64>>)> {
+    /// The fitted relevance as (M (q1 x q1), bb (4,)): the original interface.
+    fn relevance<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>)> {
         let r = &self.inner.relevance;
         let q1 = self.inner.address.q1;
         Ok((
@@ -240,8 +236,12 @@ impl PyBlockModel {
                 .map_err(err)?
                 .into_pyarray(py),
             r.bb.to_vec(),
-            r.qb.clone(),
         ))
+    }
+
+    /// The query-dependent band offsets qb (4 x q1, flat, row-major), or None.
+    fn relevance_qb(&self) -> Option<Vec<f64>> {
+        self.inner.relevance.qb.clone()
     }
 
     /// The same model with another relevance (M q1 x q1, bb of 4 band biases, optional qb of
