@@ -75,13 +75,28 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
                     }
                     assert_eq!(sess.push(tok), full.logp[t]);
                 }
-                let routes: Vec<Route> = sess.history().iter().map(|(r, _)| r.clone()).collect();
+                let routes: Vec<Route> = sess
+                    .history()
+                    .iter()
+                    .map(|h| h.as_ref().unwrap().0.clone())
+                    .collect();
                 assert_eq!(routes, full.routes);
+                assert_eq!(sess.total_logp(), Some(full.logp.iter().sum::<f64>()));
+                assert_eq!(sess.unscored(), 0);
             }
         }
     }
     let m = synth::model(synth::Sizes::SMALL, true, 1);
     assert!(Session::new(&m, Policy::Explicit(vec![])).is_err());
+    // a partially scored session never reports a loss
+    let mut s = Session::new(&m, Policy::Threshold).unwrap();
+    s.push(3);
+    s.push_unscored(4);
+    let lp = s.push(5);
+    assert!(lp.is_finite());
+    assert_eq!(s.total_logp(), None);
+    assert_eq!(s.unscored(), 1);
+    assert!(s.history().iter().flatten().all(|(_, l)| l.is_finite()));
 }
 
 #[test]

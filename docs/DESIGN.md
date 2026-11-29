@@ -425,3 +425,55 @@ addressing may read block b − 1's states. Dependency-aware invalidation then m
 incremental execution too.
 
 None of this is built until an experiment asks for heads or depth.
+
+## Representations as first-class, replaceable tables (a design; not implemented)
+
+**The motivation:**
+- the block reads the same static embedding for addressing, reading and transforming;
+- a transformer projects each token into separate query, key and value spaces;
+- the research question is whether learned, operation-specific representations (above all, value
+  representations: what a read returns) improve the block, without changing addressing or
+  routing.
+
+The engine should make each representation independently replaceable, measurable and
+intervenable. It does not choose how they are learned.
+
+**A node carries named representations,** each looked up by token and later by contextual state:
+
+| representation | used by | today |
+|---|---|---|
+| `base` | the current node's own block of the state | `ein` |
+| `query` | addressing, the current node's side | `eq1` (the first 16 dimensions of `ein`, renormalised, then 1) |
+| `key` | addressing, the candidate's side | `eq1` |
+| `value` | read: what a routed node contributes | `ein` |
+| `memory_input` | the memory's input u | [base; read] |
+
+**The contract:**
+1. **A representation table** is an immutable, hashed array in the checkpoint, (V + 2) × d_rep. The
+   manifest names which table each operation uses, so today's single `ein` is just every name
+   bound to the same table.
+2. **Versioned binding.** A checkpoint without bindings is today's model, bit for bit, as memory
+   v1 and v2 are versioned now.
+3. **Shapes are per operation.** The value width can differ from the base width; the readout's
+   read block then has the value width.
+4. **Interventions:** replace one token's row in one table (`RepresentationRow { table, token,
+   row }`). Replay recomputes:
+   - a query or key row: addressing and routes at the positions that see the token, then
+     everything after them;
+   - a value row: read onward, where the token is read;
+   - a base row: the state onward, where the token is current.
+5. **Attribution:** per table, the change in loss when the table is replaced by a control
+   (shuffled rows, or the base table). It is measured with Fast-mode evaluation, and it
+   measures predictive contribution without retraining.
+6. **Independent replacement:** a checkpoint can be derived by replacing only the value table,
+   with addressing, routes and memory fixed. That lets an experiment isolate READ from FIND,
+   without reopening routing credit.
+
+**What is not decided here:** how value or query and key representations are learned
+(predictive factorisation, alternating optimisation against the readout, contextual
+representations). Those are research arms, in Python first.
+
+**Storage note:** today a session stores only token ids (8 bytes per token), because reads take
+static input embeddings. Contextual representations, a node's computed state read by a later
+operation, would make the session hold per-node vectors, as a transformer's KV cache does. The
+session's cache and invalidation design (above) is where that cost would be accounted for.

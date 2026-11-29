@@ -17,8 +17,9 @@ pub struct Session<'m> {
     model: &'m Model,
     policy: Policy,
     tokens: Vec<usize>,
-    /// Per appended position: its route and the log-probability of the token appended there.
-    history: Vec<(Route, f64)>,
+    /// Per appended position: its route and the log-probability of the token appended there,
+    /// or `None` where the token was appended unscored ([`Session::push_unscored`]).
+    history: Vec<Option<(Route, f64)>>,
     /// The logits and route for the current prefix, computed at most once per prefix.
     pending: std::cell::RefCell<Option<(Vec<f64>, Route)>>,
 }
@@ -43,8 +44,22 @@ impl<'m> Session<'m> {
         &self.tokens
     }
 
-    pub fn history(&self) -> &[(Route, f64)] {
+    pub fn history(&self) -> &[Option<(Route, f64)>] {
         &self.history
+    }
+
+    /// The summed log-probability (nats) of the appended tokens, or `None` if any was appended
+    /// unscored: a partially scored session never reports a loss.
+    pub fn total_logp(&self) -> Option<f64> {
+        self.history
+            .iter()
+            .map(|h| h.as_ref().map(|(_, lp)| *lp))
+            .sum()
+    }
+
+    /// Positions appended unscored.
+    pub fn unscored(&self) -> usize {
+        self.history.iter().filter(|h| h.is_none()).count()
     }
 
     /// The logits for the next token given the prefix, and the route used.
@@ -76,7 +91,7 @@ impl<'m> Session<'m> {
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
         self.tokens.push(tok);
-        self.history.push((route, lp));
+        self.history.push(Some((route, lp)));
         lp
     }
 
@@ -85,7 +100,7 @@ impl<'m> Session<'m> {
         assert!(tok <= self.model.v, "token {tok} out of range");
         self.pending.borrow_mut().take();
         self.tokens.push(tok);
-        self.history.push((Vec::new(), f64::NAN));
+        self.history.push(None);
     }
 
     /// The next logits recomputed (bypassing the per-prefix cache), for benchmarks.
