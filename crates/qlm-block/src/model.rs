@@ -43,6 +43,9 @@ pub struct Model {
     /// Words; END = v (output only), START = v + 1 (input only).
     pub v: usize,
     pub embed: Embeddings,
+    /// The value table: what a read returns for each token. `None` means the embedding itself
+    /// (every model so far). Replaceable independently of addressing, routing and memory.
+    pub values: Option<Embeddings>,
     pub address: Addressing,
     pub relevance: Relevance,
     /// Read budget of the fitted routing rule.
@@ -173,6 +176,7 @@ impl Model {
             arm,
             v,
             embed: Embeddings::dense(d, ein.data.clone()),
+            values: None,
             address: Addressing {
                 q1: dq + 1,
                 eq1: eq1.data.clone(),
@@ -204,6 +208,22 @@ impl Model {
     /// The same model with sparse embedding storage (identical results).
     pub fn with_sparse_embeddings(mut self) -> Self {
         self.embed = self.embed.to_sparse();
+        self
+    }
+
+    /// The table reads take their vectors from.
+    pub fn value_table(&self) -> &Embeddings {
+        self.values.as_ref().unwrap_or(&self.embed)
+    }
+
+    /// The same model with another value table (same rows and width as the embedding).
+    pub fn with_values(mut self, values: Embeddings) -> Self {
+        assert_eq!(
+            (values.rows(), values.d()),
+            (self.embed.rows(), self.embed.d()),
+            "a value table has the embedding's shape"
+        );
+        self.values = Some(values);
         self
     }
 
@@ -279,7 +299,7 @@ impl Model {
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
-        let rt = read::read(&self.embed, seq, route);
+        let rt = read::read(self.value_table(), seq, route);
         let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
         x.extend(self.state(&ce, &rt, &ft));
         (rt, a, ft)
@@ -439,7 +459,16 @@ impl Model {
             .collect();
         let reads: Vec<Vec<f64>> = nodes
             .iter()
-            .map(|&j| read::substitute(&self.embed, &tr.seq, &tr.r[t], occ.weight, occ.node, j))
+            .map(|&j| {
+                read::substitute(
+                    self.value_table(),
+                    &tr.seq,
+                    &tr.r[t],
+                    occ.weight,
+                    occ.node,
+                    j,
+                )
+            })
             .collect();
         let lps = self.redecode_many(tr, t, &reads, self.memory.as_ref());
         (nodes, lps)
@@ -543,7 +572,7 @@ impl Model {
             let ce = &tr.x[t * self.width()..t * self.width() + self.d()];
             let rt = if s <= Stage::Read {
                 out.recomputed[Stage::Read as usize] += 1;
-                read::read(&self.embed, &tr.seq, &routes[t])
+                read::read(self.value_table(), &tr.seq, &routes[t])
             } else {
                 tr.r[t].clone()
             };

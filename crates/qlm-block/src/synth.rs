@@ -79,6 +79,7 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         arm,
         v,
         embed: Embeddings::dense(d, ein),
+        values: None,
         address: Addressing {
             q1: dq + 1,
             eq1,
