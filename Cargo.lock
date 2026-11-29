@@ -469,6 +469,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-cli"
+version = "0.1.0"
+dependencies = [
+ "indexmap",
+ "qlm-graph",
+ "serde_json",
+]
+
+[[package]]
 name = "qlm-core"
 version = "0.1.0"
 
