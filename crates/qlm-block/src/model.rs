@@ -109,14 +109,49 @@ impl Model {
             if keys.cols() != din || vals.cols() != d || keys.rows() != vals.rows() {
                 return bad("memory arrays have the wrong shapes".into());
             }
-            Some(Memory::new(
+            let tau = ck.array("tau")?;
+            if tau.data.len() != 1 {
+                return bad(format!("tau must hold one value, not {:?}", tau.shape));
+            }
+            let mem = Memory::new(
                 din,
                 d,
                 keys.data.clone(),
                 vals.data.clone(),
-                ck.array("tau")?.data[0],
+                tau.data[0],
                 cfg_usize(ck, "soft")?,
-            ))
+            );
+            let version = match ck.config("memory_semantics") {
+                None => 1, // absent: every checkpoint written before v2
+                Some(v) => v.as_u64().ok_or_else(|| {
+                    Error::Format(format!(
+                        "config.memory_semantics is malformed ({v}); an integer version is required"
+                    ))
+                })?,
+            };
+            match version {
+                1 => Some(mem),
+                2 => {
+                    let mem = mem.v2();
+                    let positions = ck
+                        .config("memory_positions")
+                        .and_then(|v| v.as_u64())
+                        .ok_or_else(|| {
+                            Error::Format(
+                                "memory v2 needs config.memory_positions (training positions assigned)"
+                                    .into(),
+                            )
+                        })?;
+                    mem.validate_v2(&ck.array("key_counts")?.data, positions as f64)
+                        .map_err(|e| Error::Format(format!("memory v2 contract: {e}")))?;
+                    Some(mem)
+                }
+                v => {
+                    return bad(format!(
+                        "memory semantics v{v} is not implemented by this engine (v1, v2)"
+                    ))
+                }
+            }
         } else {
             None
         };

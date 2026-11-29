@@ -74,7 +74,10 @@ fn parse_policy(p: Option<&Bound<'_, PyAny>>, q1: usize) -> PyResult<b::Policy> 
 fn parse_policies(p: Option<&Bound<'_, PyAny>>, q1: usize, n: usize) -> PyResult<Vec<b::Policy>> {
     if let Some(l) = p.and_then(|p| p.cast::<PyList>().ok()) {
         if l.len() != n {
-            return Err(PyValueError::new_err(format!("{} policies for {n} sequences", l.len())));
+            return Err(PyValueError::new_err(format!(
+                "{} policies for {n} sequences",
+                l.len()
+            )));
         }
         return l.iter().map(|x| parse_policy(Some(&x), q1)).collect();
     }
@@ -223,7 +226,11 @@ impl PyBlockModel {
         let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
         let m = &self.inner;
         let e = py.detach(|| {
-            let per: Vec<b::Eval> = seqs.par_iter().zip(&pols).map(|(s, p)| b::Eval::of(&m.run(s, p))).collect();
+            let per: Vec<b::Eval> = seqs
+                .par_iter()
+                .zip(&pols)
+                .map(|(s, p)| b::Eval::of(&m.run(s, p)))
+                .collect();
             let mut e = b::Eval::default();
             per.iter().for_each(|x| e.add(x));
             e

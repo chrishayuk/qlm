@@ -1,6 +1,13 @@
-//! **Transform.** An associative key-value memory over the input u = [e_cur; r]:
-//! the `soft` nearest keys (squared distance |u|² - 2 u.k + |k|², the reference's form),
-//! weights exp(-(d_k - d_0) / tau) normalised, output f = Σ w v_k.
+//! **Transform.** An associative key-value memory over the input u = [e_cur; r]: the nearest
+//! keys, weights exp(-(d_k - d_0) / tau) normalised, output f = Σ w v_k.
+//!
+//! Two versioned semantics (a checkpoint records which; specification in
+//! `q-lm/docs/qlm-block-parity-001-plan.md`, "Memory semantics v2"):
+//! - **v1** (every earlier model): the `soft` nearest keys by |u|² - 2 u.k + |k|² (the
+//!   reference's expansion), ties by key index.
+//! - **v2:** the min(`soft`, K) nearest keys by the direct distance Σ (u_i - k_i)², ties by key
+//!   index. Keys are unique, every key has training support, and tau is positive and finite
+//!   ([`Memory::validate_v2`]).
 //!
 //! Nearest-key lookup uses the same selection rule as attention ([`crate::address::top_k`]).
 
@@ -15,6 +22,8 @@ pub struct Memory {
     pub key_sq: Vec<f64>,
     pub tau: f64,
     pub soft: usize,
+    /// Memory semantics version (1 or 2).
+    pub semantics: u32,
 }
 
 /// A memory activation: the selected keys (nearest first) and their weights.
@@ -25,6 +34,7 @@ pub struct Activation {
 }
 
 impl Memory {
+    /// A v1 memory.
     pub fn new(
         din: usize,
         d: usize,
@@ -45,7 +55,75 @@ impl Memory {
             key_sq,
             tau,
             soft,
+            semantics: 1,
         }
+    }
+
+    /// The same memory under semantics v2.
+    pub fn v2(mut self) -> Self {
+        self.semantics = 2;
+        self
+    }
+
+    /// The v2 contract: a positive retrieval budget; finite keys and values; unique keys; every
+    /// key supported by a whole, finite number of training positions (>= 1), the counts summing
+    /// to `positions` (every assigned training position); tau positive and finite.
+    pub fn validate_v2(&self, counts: &[f64], positions: f64) -> Result<(), String> {
+        if self.is_empty() {
+            return Err("the memory has no keys".into());
+        }
+        if self.soft == 0 {
+            return Err("the retrieval budget (soft) is 0".into());
+        }
+        if let Some(i) = self.keys.iter().position(|x| !x.is_finite()) {
+            return Err(format!("key {} has a non-finite coordinate", i / self.din));
+        }
+        if let Some(i) = self.vals.iter().position(|x| !x.is_finite()) {
+            return Err(format!(
+                "value {} has a non-finite entry",
+                i / self.d.max(1)
+            ));
+        }
+        if counts.len() != self.len() {
+            return Err(format!(
+                "{} key counts for {} keys",
+                counts.len(),
+                self.len()
+            ));
+        }
+        if let Some(c) = counts
+            .iter()
+            .position(|&c| !(c.is_finite() && c >= 1.0 && c.fract() == 0.0))
+        {
+            return Err(format!(
+                "key {c} has no valid training support (count {}; a whole number >= 1 is required)",
+                counts[c]
+            ));
+        }
+        let total: f64 = counts.iter().sum();
+        if total != positions {
+            return Err(format!(
+                "key counts sum to {total}, but {positions} training positions were assigned"
+            ));
+        }
+        if !(self.tau > 0.0 && self.tau.is_finite()) {
+            return Err(format!("tau {} is not positive and finite", self.tau));
+        }
+        let row = |c: usize| &self.keys[c * self.din..(c + 1) * self.din];
+        let mut idx: Vec<usize> = (0..self.len()).collect();
+        idx.sort_by(|&a, &b| {
+            row(a)
+                .partial_cmp(row(b))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        if let Some(w) = idx.windows(2).find(|w| row(w[0]) == row(w[1])) {
+            return Err(format!(
+                "keys {} and {} are identical",
+                w[0].min(w[1]),
+                w[0].max(w[1])
+            ));
+        }
+        Ok(())
     }
 
     pub fn len(&self) -> usize {
@@ -65,9 +143,18 @@ impl Memory {
         self.vals[c * self.d..(c + 1) * self.d].copy_from_slice(v);
     }
 
-    pub fn activate(&self, u: &[f64]) -> Activation {
+    /// Negated distances to every key, under this memory's semantics.
+    fn neg_distances(&self, u: &[f64]) -> Vec<f64> {
+        if self.semantics == 2 {
+            return (0..self.len())
+                .map(|c| {
+                    let k = &self.keys[c * self.din..(c + 1) * self.din];
+                    -u.iter().zip(k).map(|(x, y)| (x - y) * (x - y)).sum::<f64>()
+                })
+                .collect();
+        }
         let usq: f64 = u.iter().map(|x| x * x).sum();
-        let neg: Vec<f64> = (0..self.len())
+        (0..self.len())
             .map(|c| {
                 let dot: f64 = u
                     .iter()
@@ -76,15 +163,24 @@ impl Memory {
                     .sum();
                 -(usq - 2.0 * dot + self.key_sq[c])
             })
-            .collect();
-        let keys = top_k(&neg, self.soft, |_, _| true);
+            .collect()
+    }
+
+    pub fn activate(&self, u: &[f64]) -> Activation {
+        let neg = self.neg_distances(u);
+        let s = if self.semantics == 2 {
+            self.soft.min(self.len())
+        } else {
+            self.soft
+        };
+        let keys = top_k(&neg, s, |_, _| true); // descending -distance, ties by key index
         let d0 = -neg[keys[0]];
         let mut w: Vec<f64> = keys
             .iter()
             .map(|&c| (-(-neg[c] - d0) / self.tau).exp())
             .collect();
-        let s: f64 = w.iter().sum();
-        w.iter_mut().for_each(|x| *x /= s);
+        let z: f64 = w.iter().sum();
+        w.iter_mut().for_each(|x| *x /= z);
         Activation { keys, weights: w }
     }
 
