@@ -14,6 +14,28 @@
 pub struct Relevance {
     pub m: Vec<f64>, // q1 x q1, row-major
     pub bb: [f64; 4],
+    /// Optional query-dependent band offsets (4 x q1, row-major): adds q · qb[band] to every
+    /// candidate's score, so a band's preference depends on the query (ATTENTION-LEARN-003).
+    /// `None` in every fitted checkpoint.
+    pub qb: Option<Vec<f64>>,
+}
+
+impl Relevance {
+    /// q · qb[b] for each band (zeros without qb).
+    fn band_offsets(&self, q: &[f64]) -> [f64; 4] {
+        let mut o = [0.0; 4];
+        if let Some(qb) = &self.qb {
+            let q1 = q.len();
+            for (b, ob) in o.iter_mut().enumerate() {
+                *ob = q
+                    .iter()
+                    .zip(&qb[b * q1..(b + 1) * q1])
+                    .map(|(a, c)| a * c)
+                    .sum();
+            }
+        }
+        o
+    }
 }
 
 /// Addressing vectors and the distance bands.
@@ -54,13 +76,16 @@ impl Addressing {
                 *o += qa * rel.m[a * q1 + c];
             }
         }
+        let bo = rel.band_offsets(self.vec(cur));
         (0..t - 1)
             .map(|j| {
+                let b = self.band(t - 1 - j);
                 qm.iter()
                     .zip(self.vec(seq[j]))
                     .map(|(a, b)| a * b)
                     .sum::<f64>()
-                    + rel.bb[self.band(t - 1 - j)]
+                    + rel.bb[b]
+                    + bo[b]
             })
             .collect()
     }
@@ -75,7 +100,8 @@ impl Addressing {
                 s += qa * rel.m[a * q1 + c] * kc;
             }
         }
-        s + rel.bb[self.band(dist)]
+        let b = self.band(dist);
+        s + rel.bb[b] + rel.band_offsets(self.vec(cur))[b]
     }
 }
 

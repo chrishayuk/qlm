@@ -88,6 +88,7 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         relevance: Relevance {
             m,
             bb: [0.05, -0.02, 0.01, -0.03],
+            qb: None,
         },
         top: 4,
         attention: crate::attention::AttentionConfig::legacy(4),

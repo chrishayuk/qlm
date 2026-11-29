@@ -69,6 +69,7 @@ fn policies(m: &Model) -> Vec<Policy> {
             .map(|_| synth::lcg(&mut s))
             .collect(),
         bb: [0.0, 0.1, -0.1, 0.2],
+        qb: None,
     };
     vec![Policy::Threshold, Policy::Matched(other)]
 }
@@ -325,4 +326,49 @@ fn selection_weighting_and_candidates_behave_as_specified() {
     let f = g.objective(&v0, &v0, 0.0).0;
     let nats = -run.logp.iter().sum::<f64>();
     assert!((f - nats).abs() <= 1e-10 * nats.abs(), "{f} vs {nats}");
+}
+
+#[test]
+fn query_dependent_band_offsets() {
+    let m = synth::model(synth::Sizes::SMALL, false, 21);
+    let seq = synth::sentence(25, m.v, 3);
+    let q1 = m.address.q1;
+    let mut s = 7u64;
+    let qb: Vec<f64> = (0..4 * q1).map(|_| synth::lcg(&mut s)).collect();
+    let mut x = m.clone();
+    x.relevance.qb = Some(qb.clone());
+    let vec = |tok: usize| m.address.eq1[tok * q1..(tok + 1) * q1].to_vec();
+    for t in 2..seq.len() {
+        let base = m.scores(&seq, t, &m.relevance);
+        let with = x.scores(&seq, t, &x.relevance);
+        let q = vec(seq[t - 1]);
+        for j in 0..t - 1 {
+            let b = m.address.band(t - 1 - j);
+            let off: f64 = q
+                .iter()
+                .zip(&qb[b * q1..(b + 1) * q1])
+                .map(|(a, c)| a * c)
+                .sum();
+            assert!((with[j] - base[j] - off).abs() < 1e-12, "t {t} j {j}");
+        }
+    }
+    // a qb on eq1's constant component only (its last entry is 1) is a plain band-bias shift
+    let mut c = vec![0.0; 4 * q1];
+    let shift = [0.3, -0.2, 0.5, -0.7];
+    for b in 0..4 {
+        c[b * q1 + q1 - 1] = shift[b];
+    }
+    let mut y = m.clone();
+    y.relevance.qb = Some(c);
+    let mut z = m.clone();
+    for b in 0..4 {
+        z.relevance.bb[b] += shift[b];
+    }
+    for t in 0..seq.len() {
+        let (a, b) = (
+            y.scores(&seq, t, &y.relevance),
+            z.scores(&seq, t, &z.relevance),
+        );
+        assert!(a.iter().zip(&b).all(|(p, q)| (p - q).abs() < 1e-12));
+    }
 }

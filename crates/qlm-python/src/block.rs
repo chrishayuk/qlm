@@ -52,6 +52,7 @@ fn parse_policy(p: Option<&Bound<'_, PyAny>>, q1: usize) -> PyResult<b::Policy> 
             Ok(b::Policy::Matched(b::Relevance {
                 m: ms,
                 bb: [bv[0], bv[1], bv[2], bv[3]],
+                qb: None,
             }))
         }
         "explicit" => {
@@ -226,8 +227,12 @@ impl PyBlockModel {
         })
     }
 
-    /// The fitted relevance as (M (q1 x q1), bb (4,)).
-    fn relevance<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>)> {
+    /// The fitted relevance as (M (q1 x q1), bb (4,), qb (4 x q1 list, or None)).
+    #[allow(clippy::type_complexity)]
+    fn relevance<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>, Option<Vec<f64>>)> {
         let r = &self.inner.relevance;
         let q1 = self.inner.address.q1;
         Ok((
@@ -235,11 +240,19 @@ impl PyBlockModel {
                 .map_err(err)?
                 .into_pyarray(py),
             r.bb.to_vec(),
+            r.qb.clone(),
         ))
     }
 
-    /// The same model with another relevance (M q1 x q1, bb of 4 band biases): s = q M k + bb[band].
-    fn with_relevance(&self, m: PyReadonlyArray2<'_, f64>, bb: Vec<f64>) -> PyResult<Self> {
+    /// The same model with another relevance (M q1 x q1, bb of 4 band biases, optional qb of
+    /// 4 x q1 query-dependent band offsets): s = q M k + bb[band] + q · qb[band].
+    #[pyo3(signature = (m, bb, qb=None))]
+    fn with_relevance(
+        &self,
+        m: PyReadonlyArray2<'_, f64>,
+        bb: Vec<f64>,
+        qb: Option<PyReadonlyArray2<'_, f64>>,
+    ) -> PyResult<Self> {
         let q1 = self.inner.address.q1;
         if m.as_array().dim() != (q1, q1) || bb.len() != 4 {
             return Err(PyValueError::new_err(format!(
@@ -247,13 +260,28 @@ impl PyBlockModel {
             )));
         }
         let mv = slice2(&m, "M")?.to_vec();
-        if mv.iter().chain(&bb).any(|x| !x.is_finite()) {
+        let qv = match &qb {
+            Some(a) => {
+                if a.as_array().dim() != (4, q1) {
+                    return Err(PyValueError::new_err(format!("qb must be 4 x {q1}")));
+                }
+                Some(slice2(a, "qb")?.to_vec())
+            }
+            None => None,
+        };
+        if mv
+            .iter()
+            .chain(&bb)
+            .chain(qv.iter().flatten())
+            .any(|x| !x.is_finite())
+        {
             return Err(PyValueError::new_err("relevance must be finite"));
         }
         let mut inner = self.inner.clone();
         inner.relevance = b::Relevance {
             m: mv,
             bb: [bb[0], bb[1], bb[2], bb[3]],
+            qb: qv,
         };
         Ok(PyBlockModel {
             inner,

@@ -189,6 +189,11 @@ impl Model {
             relevance: Relevance {
                 m: m.data.clone(),
                 bb: [bb.data[0], bb.data[1], bb.data[2], bb.data[3]],
+                qb: match ck.array("qb") {
+                    Ok(a) if a.shape == vec![4, dq + 1] => Some(a.data.clone()),
+                    Ok(a) => return bad(format!("qb must be 4 x {}, not {:?}", dq + 1, a.shape)),
+                    Err(_) => None,
+                },
             },
             top: cfg_usize(ck, "top")?,
             attention: match ck.config("attention") {

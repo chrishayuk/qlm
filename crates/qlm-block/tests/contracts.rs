@@ -62,6 +62,7 @@ fn matched_slots_keep_count_and_weights() {
     let other = Relevance {
         m: (0..16).map(|_| synth::lcg(&mut s)).collect(),
         bb: [0.0, 0.1, -0.1, 0.2],
+        qb: None,
     };
     let mt = m.run(&seq, &Policy::Matched(other));
     let mut changed = 0;
