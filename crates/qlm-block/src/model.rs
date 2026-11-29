@@ -3,11 +3,12 @@
 //! the state x = [e_cur; r; f] (the arm's blocks).
 
 use crate::address::{Addressing, Relevance};
+use crate::attention::{slots, AttentionConfig, Detail};
 use crate::embed::Embeddings;
 use crate::memory::{Activation, Memory};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
-use crate::route::{matched_route, weighted_route, Policy, Route, Weighting};
+use crate::route::{matched_route, Policy, Route, START_NODE};
 use crate::trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
 
 /// Rows decoded per readout product (results do not depend on it).
@@ -48,17 +49,11 @@ pub struct Model {
     pub values: Option<Embeddings>,
     pub address: Addressing,
     pub relevance: Relevance,
-    /// Read budget of the fitted routing rule.
+    /// Read budget of the fitted routing rule (the checkpoint's `top`).
     pub top: usize,
-    /// Optional prefix window: only the `window` candidates nearest the current node are read
-    /// (a diagnostic; `None`, the fitted model, considers the whole prefix).
-    pub window: Option<usize>,
-    /// How routed scores become weights (a diagnostic; the fitted rule is `Damped`).
-    pub weighting: Weighting,
-    /// Optional extra read candidates (diagnostics; both off in the fitted model): the current
-    /// node itself (distance 0) and START (distance t), scored by the same bilinear relevance.
-    pub read_self: bool,
-    pub read_start: bool,
+    /// How a position's read is formed: candidates, selection, weighting
+    /// ([`AttentionConfig`]). From the checkpoint's `attention` section, or the fitted rule.
+    pub attention: AttentionConfig,
     pub memory: Option<Memory>,
     pub readout: Readout,
 }
@@ -196,10 +191,10 @@ impl Model {
                 bb: [bb.data[0], bb.data[1], bb.data[2], bb.data[3]],
             },
             top: cfg_usize(ck, "top")?,
-            window: None,
-            weighting: Weighting::Damped,
-            read_self: false,
-            read_start: false,
+            attention: match ck.config("attention") {
+                None => AttentionConfig::legacy(cfg_usize(ck, "top")?),
+                Some(v) => AttentionConfig::from_json(v).map_err(Error::Format)?,
+            },
             memory,
             readout: Readout {
                 din,
@@ -269,40 +264,60 @@ impl Model {
         self.address.scores(cur, seq, t, rel)
     }
 
+    /// Every read candidate at position t with its relevance under the fitted addressing, as
+    /// (node, score): earlier words j < t - 1 (within the window, if any), then the current
+    /// node (self) and START when the attention configuration includes them.
+    pub fn candidates_at(&self, seq: &[usize], t: usize) -> Vec<(usize, f64)> {
+        let c = self.attention.candidates;
+        let mut out: Vec<(usize, f64)> = self
+            .scores(seq, t, &self.relevance)
+            .into_iter()
+            .enumerate()
+            .collect();
+        if let Some(w) = c.window {
+            // candidates j < t - 1 are at distance t - 1 - j >= 1; keep distances 1..=w
+            let lo = t.saturating_sub(1).saturating_sub(w);
+            out.retain(|&(j, _)| j >= lo);
+        }
+        if t >= 1 {
+            let cur = seq[t - 1];
+            if c.self_node {
+                out.push((t - 1, self.address.score(cur, cur, 0, &self.relevance)));
+            }
+            if c.start {
+                out.push((
+                    START_NODE,
+                    self.address.score(cur, self.start(), t, &self.relevance),
+                ));
+            }
+        }
+        out
+    }
+
+    /// The fitted policy's route at position t under the attention configuration.
+    pub fn attention_route(&self, seq: &[usize], t: usize) -> Route {
+        self.attention_at(seq, t).route
+    }
+
+    /// Position t's attention in full, for inspection: every candidate's score, the route, mass,
+    /// entropy and effective reads (the same computation as the route itself).
+    pub fn attention_at(&self, seq: &[usize], t: usize) -> Detail {
+        if !self.arm.attention {
+            return Detail::new(Vec::new(), Vec::new());
+        }
+        let cand = self.candidates_at(seq, t);
+        let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
+        let route = slots(self.attention.weigh(&scores), |i| cand[i].0);
+        Detail::new(cand, route)
+    }
+
     /// The route at one position (it depends only on `seq[..t]`). `Explicit` policies hold
     /// their routes; use [`Model::routes`] for them.
     pub fn route_at(&self, seq: &[usize], t: usize, policy: &Policy) -> Route {
         if !self.arm.attention {
             return Vec::new();
         }
-        let fitted = || {
-            let mut s = self.scores(seq, t, &self.relevance);
-            if let Some(w) = self.window {
-                // candidates are nodes j < t - 1 (the current node is the base), at distance t - 1 - j >= 1;
-                // keep distances 1..=w
-                let lo = t.saturating_sub(1).saturating_sub(w);
-                s.iter_mut().take(lo).for_each(|x| *x = f64::NEG_INFINITY);
-            }
-            let cur = if t == 0 { self.start() } else { seq[t - 1] };
-            if t >= 1 && (self.read_self || self.read_start) {
-                s.resize(t - 1, f64::NEG_INFINITY); // candidates 0..t-2 (empty when t < 2)
-                s.push(if self.read_self {
-                    self.address.score(cur, cur, 0, &self.relevance)
-                } else {
-                    f64::NEG_INFINITY
-                });
-                if self.read_start {
-                    s.push(self.address.score(cur, self.start(), t, &self.relevance));
-                }
-            }
-            let mut r = weighted_route(&s, self.top, self.weighting);
-            if self.read_start && t >= 1 {
-                for sl in r.iter_mut().filter(|sl| sl.node == t) {
-                    sl.node = crate::route::START_NODE; // index t of the extended scores is START
-                }
-            }
-            r
-        };
+        let fitted = || self.attention_route(seq, t);
         match policy {
             Policy::Explicit(r) => r[t].clone(),
             Policy::Threshold => fitted(),

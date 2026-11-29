@@ -29,6 +29,7 @@
 //! slots). f64 throughout; parity with numpy is to a stated tolerance, not bit-identity.
 
 pub mod address;
+pub mod attention;
 pub mod embed;
 pub mod memory;
 pub mod model;
@@ -41,14 +42,12 @@ pub mod synth;
 pub mod trace;
 
 pub use address::{top_k, Addressing, Relevance};
+pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use embed::Embeddings;
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
 pub use repr::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
-pub use route::{
-    matched_route, node_token, threshold_route, weighted_route, Policy, Route, Slot, Weighting,
-    START_NODE,
-};
+pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
 pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};

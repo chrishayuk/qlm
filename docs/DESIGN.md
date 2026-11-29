@@ -531,3 +531,44 @@ changes memory and work, never the iterate.
 - chunked and cached updates are identical;
 - Hessians are formed only at accepted points, and never by L-BFGS;
 - a search without decrease never moves the row.
+
+## Attention configuration (`attention.rs`)
+
+A position's read is four independent stages:
+
+| stage | options | default (the fitted model) |
+|---|---|---|
+| **address** | the fitted bilinear relevance s = (q M) · k + band bias | — |
+| **candidates** | earlier words; plus the current node (self, distance 0) and START (distance t, from position 1); optional window | earlier words |
+| **select** | all; positive; top k; positive top k | positive top `top` |
+| **weight** | damped s/(Σs + 1); unit-sum s/Σs; softmax exp(s/temp)/Z; uniform 1/n | damped |
+
+**Why they are separate.** They were one rule. Separating them is how QLM-ATTENTION-GAP-001 found,
+at 10k with matched readout refits:
+- the damping cost 0.083 bits;
+- dense softmax over every candidate gains 0.120;
+- uniform weighting over every earlier word matches the best softmax.
+
+**Checkpoint form.** `config.attention` holds
+`{"selection", "k", "weighting", "temp", "self", "start", "window"}`. The temperature is a
+string, because checkpoint ids hash canonical JSON with no floats. It is validated on load: for
+example, damped and unit-sum weighting need positive selection.
+- A checkpoint without the section keeps the fitted rule (`AttentionConfig::legacy(top)`), bit
+  for bit. A test checks this against `threshold_route`.
+- `v6/ckpt.py derive` writes a derived checkpoint with an attention section and its matched
+  readout. `ckpt/fblock-F1-10k-att-soft2t` reloads to reproduce its recorded scores to 6.9e-13.
+
+**Inspection.** `Model::attention_at(seq, t)` (Python: `BlockModel.attention(seq)`) returns:
+- every candidate's node and raw score;
+- the route;
+- the read mass;
+- the entropy of the weights, and the effective reads (2^entropy).
+
+It runs the same code as the route.
+
+**Parity.** The batch, Fast, Inspect, Replay and incremental-session paths agree bit for bit under
+every tested configuration: legacy, unit-sum, dense softmax, uniform, self + START, and a window
+with top k.
+
+**Python** adds `with_attention(dict)` and `attention_config()`. `with_reads(...)` remains as a
+shorthand onto the configuration, for the existing experiment scripts.

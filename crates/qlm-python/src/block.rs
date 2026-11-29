@@ -205,13 +205,67 @@ impl PyBlockModel {
         })
     }
 
-    /// The same model with another read budget and prefix window (diagnostics): `top` reads
-    /// (-1: every positively scored candidate), `window` the candidates nearest the current node
-    /// (-1: the whole prefix). Routes change; nothing else does.
-    /// `weighting`: "damped" (the fitted rule), "unit" (s / Σ s over the same nodes) or "softmax"
-    /// (exp(s / temp) over the top candidates of any sign; use top=-1 for every candidate).
-    /// `read_self` / `read_start` add the current node and START as read candidates (scored by
-    /// the same relevance at distance 0 and t); a START slot's node is reported as -1.
+    /// The same model with another attention configuration (the checkpoint form, as a dict:
+    /// selection "all" | "positive" | "top_k" | "positive_top_k" with k; weighting "damped" |
+    /// "unit_sum" | "softmax" (temp, a string or number) | "uniform"; self, start, window).
+    fn with_attention(&self, py: Python<'_>, config: &Bound<'_, PyAny>) -> PyResult<Self> {
+        let json = py
+            .import("json")?
+            .call_method1("dumps", (config,))?
+            .extract::<String>()?;
+        let mut v: serde_json::Value = serde_json::from_str(&json).map_err(err)?;
+        if let Some(t) = v.get("temp").and_then(|t| t.as_f64()) {
+            v["temp"] = serde_json::Value::String(format!("{t:?}"));
+        }
+        let cfg = b::AttentionConfig::from_json(&v).map_err(err)?;
+        let mut inner = self.inner.clone();
+        inner.attention = cfg;
+        Ok(PyBlockModel {
+            inner,
+            manifest: self.manifest.clone(),
+        })
+    }
+
+    /// The attention configuration (the checkpoint form).
+    fn attention_config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::to_py_json(py, &self.inner.attention.to_json())
+    }
+
+    /// Per position: every candidate's (node, score), the route, read mass, entropy (bits) and
+    /// effective reads, under the fitted policy (START's node is -1).
+    fn attention<'py>(&self, py: Python<'py>, seq: Vec<usize>) -> PyResult<Bound<'py, PyList>> {
+        check_seq(&self.inner, &seq)?;
+        let node = |n: usize| if n == b::START_NODE { -1 } else { n as i64 };
+        let out = PyList::empty(py);
+        for t in 0..seq.len() {
+            let d = self.inner.attention_at(&seq, t);
+            let o = PyDict::new(py);
+            o.set_item(
+                "candidates",
+                d.candidates
+                    .iter()
+                    .map(|&(n, s)| (node(n), s))
+                    .collect::<Vec<_>>(),
+            )?;
+            o.set_item(
+                "route",
+                d.route
+                    .iter()
+                    .map(|s| (node(s.node), s.weight))
+                    .collect::<Vec<_>>(),
+            )?;
+            o.set_item("mass", d.mass)?;
+            o.set_item("entropy_bits", d.entropy_bits)?;
+            o.set_item("effective_reads", d.effective_reads)?;
+            out.append(o)?;
+        }
+        Ok(out)
+    }
+
+    /// Diagnostics shorthand onto the attention configuration (kept for the existing experiment
+    /// scripts): `top` (-1: every candidate), `window` (-1: the whole prefix), `weighting`
+    /// "damped" | "unit" | "softmax" (with `temp`) | "uniform", `read_self`, `read_start`.
+    /// Damped and unit-sum select the positive top k; softmax and uniform the top k of any sign.
     #[pyo3(signature = (top=None, window=None, weighting=None, temp=1.0, read_self=None, read_start=None))]
     #[allow(clippy::too_many_arguments)]
     fn with_reads(
@@ -223,43 +277,54 @@ impl PyBlockModel {
         read_self: Option<bool>,
         read_start: Option<bool>,
     ) -> PyResult<Self> {
-        let mut inner = self.inner.clone();
-        if let Some(x) = read_self {
-            inner.read_self = x;
-        }
-        if let Some(x) = read_start {
-            inner.read_start = x;
+        let mut a = self.inner.attention;
+        let mut k = match a.selection {
+            b::Selection::All | b::Selection::Positive => usize::MAX,
+            b::Selection::TopK(k) | b::Selection::PositiveTopK(k) => k,
+        };
+        if let Some(t) = top {
+            k = match t {
+                t if t < 0 => usize::MAX,
+                0 => return Err(PyValueError::new_err("top >= 1 or -1")),
+                t => t as usize,
+            };
         }
         if let Some(w) = weighting {
-            inner.weighting = match w {
+            a.weighting = match w {
                 "damped" => b::Weighting::Damped,
                 "unit" => b::Weighting::UnitSum,
-                "softmax" if temp > 0.0 && temp.is_finite() => b::Weighting::Softmax { temp },
+                "softmax" => b::Weighting::Softmax { temp },
+                "uniform" => b::Weighting::Uniform,
                 _ => {
                     return Err(PyValueError::new_err(
-                        "weighting is damped, unit or softmax (temp > 0)",
+                        "weighting is damped, unit, softmax or uniform",
                     ))
                 }
             };
         }
-        if let Some(k) = top {
-            inner.top = if k < 0 {
-                usize::MAX
-            } else if k == 0 {
-                return Err(PyValueError::new_err("top >= 1 or -1"));
-            } else {
-                k as usize
-            };
-        }
+        let positive = matches!(a.weighting, b::Weighting::Damped | b::Weighting::UnitSum);
+        a.selection = match (positive, k == usize::MAX) {
+            (true, true) => b::Selection::Positive,
+            (true, false) => b::Selection::PositiveTopK(k),
+            (false, true) => b::Selection::All,
+            (false, false) => b::Selection::TopK(k),
+        };
         if let Some(w) = window {
-            inner.window = if w < 0 {
-                None
-            } else if w == 0 {
-                return Err(PyValueError::new_err("window >= 1 or -1"));
-            } else {
-                Some(w as usize)
+            a.candidates.window = match w {
+                w if w < 0 => None,
+                0 => return Err(PyValueError::new_err("window >= 1 or -1")),
+                w => Some(w as usize),
             };
         }
+        if let Some(x) = read_self {
+            a.candidates.self_node = x;
+        }
+        if let Some(x) = read_start {
+            a.candidates.start = x;
+        }
+        a.validate().map_err(err)?;
+        let mut inner = self.inner.clone();
+        inner.attention = a;
         Ok(PyBlockModel {
             inner,
             manifest: self.manifest.clone(),
@@ -268,12 +333,12 @@ impl PyBlockModel {
 
     /// The read budget and window as (top, window), -1 for unlimited.
     fn reads(&self) -> (i64, i64) {
-        let t = if self.inner.top == usize::MAX {
-            -1
-        } else {
-            self.inner.top as i64
+        let a = &self.inner.attention;
+        let t = match a.selection {
+            b::Selection::All | b::Selection::Positive => -1,
+            b::Selection::TopK(k) | b::Selection::PositiveTopK(k) => k as i64,
         };
-        (t, self.inner.window.map(|w| w as i64).unwrap_or(-1))
+        (t, a.candidates.window.map(|w| w as i64).unwrap_or(-1))
     }
 
     /// The same model with another readout W ((D + 1) x V1, the current shape).

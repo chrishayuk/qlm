@@ -14,10 +14,52 @@ fn models() -> Vec<Model> {
             if v2 {
                 m.memory = Some(m.memory.take().unwrap().v2());
             }
-            out.push(m);
+            // every attention configuration must keep batch, session and replay paths identical
+            for cfg in configs() {
+                let mut v = m.clone();
+                v.attention = cfg;
+                out.push(v);
+            }
         }
     }
     out
+}
+
+fn configs() -> Vec<AttentionConfig> {
+    let soft = Weighting::Softmax { temp: 0.05 };
+    let c = |self_node, start, window| Candidates {
+        self_node,
+        start,
+        window,
+    };
+    vec![
+        AttentionConfig::legacy(4),
+        AttentionConfig {
+            candidates: c(false, false, None),
+            selection: Selection::PositiveTopK(4),
+            weighting: Weighting::UnitSum,
+        },
+        AttentionConfig {
+            candidates: c(false, false, None),
+            selection: Selection::All,
+            weighting: soft,
+        },
+        AttentionConfig {
+            candidates: c(false, false, None),
+            selection: Selection::All,
+            weighting: Weighting::Uniform,
+        },
+        AttentionConfig {
+            candidates: c(true, true, None),
+            selection: Selection::All,
+            weighting: soft,
+        },
+        AttentionConfig {
+            candidates: c(false, false, Some(3)),
+            selection: Selection::TopK(2),
+            weighting: soft,
+        },
+    ]
 }
 
 fn policies(m: &Model) -> Vec<Policy> {
@@ -152,94 +194,134 @@ fn partial_top_k_equals_the_full_sort() {
 }
 
 #[test]
-fn read_budget_and_window_diagnostics() {
+fn the_legacy_configuration_is_the_fitted_rule() {
     let m = synth::model(synth::Sizes::SMALL, false, 21);
+    assert_eq!(m.attention, AttentionConfig::legacy(m.top));
     let seq = synth::sentence(40, m.v, 7);
-    let base = m.run(&seq, &Policy::Threshold);
-    // a window covering the whole prefix and the fitted budget change nothing
-    let mut w = m.clone();
-    w.window = Some(1000);
-    assert_eq!(w.run(&seq, &Policy::Threshold).logp, base.logp);
-    // a window of k: every read is within k candidates of the current node
-    for k in [1usize, 3, 8] {
-        w.window = Some(k);
-        for (t, r) in w.routes(&seq, &Policy::Threshold).iter().enumerate() {
-            assert!(
-                r.iter().all(|s| s.node < t - 1 && t - 1 - s.node <= k),
-                "t {t} k {k}"
-            );
-        }
-    }
-    // a larger budget reads a superset in rank order (the first `top` slots' nodes agree)
-    let mut b = m.clone();
-    b.top = usize::MAX;
-    for (r4, ra) in m
-        .routes(&seq, &Policy::Threshold)
-        .iter()
-        .zip(b.routes(&seq, &Policy::Threshold))
-    {
-        assert!(ra.len() >= r4.len());
-        assert!(r4.iter().zip(&ra).all(|(a, c)| a.node == c.node));
+    for t in 0..seq.len() {
+        let s = m.scores(&seq, t, &m.relevance);
+        assert_eq!(
+            m.attention_route(&seq, t),
+            threshold_route(&s, m.top),
+            "t {t}"
+        );
     }
 }
 
 #[test]
-fn weighting_diagnostics() {
+fn attention_configurations_round_trip_and_validate() {
+    for cfg in configs() {
+        let v = cfg.to_json();
+        assert!(
+            !v.to_string().contains("0.05,"),
+            "floats are stored as strings: {v}"
+        );
+        assert_eq!(AttentionConfig::from_json(&v).unwrap(), cfg);
+    }
+    let bad = |s: &str| AttentionConfig::from_json(&serde_json::from_str(s).unwrap()).is_err();
+    assert!(
+        bad(r#"{"selection": "all", "weighting": "damped"}"#),
+        "damped needs positive selection"
+    );
+    assert!(bad(
+        r#"{"selection": "all", "weighting": "softmax", "temp": "-1"}"#
+    ));
+    assert!(
+        bad(r#"{"selection": "all", "weighting": "softmax", "temp": 0.5}"#),
+        "temp must be a string"
+    );
+    assert!(
+        bad(r#"{"selection": "top_k", "weighting": "uniform"}"#),
+        "top_k needs k"
+    );
+    assert!(bad(r#"{"selection": "nearest", "weighting": "uniform"}"#));
+}
+
+#[test]
+fn selection_weighting_and_candidates_behave_as_specified() {
     let m = synth::model(synth::Sizes::SMALL, false, 21);
     let seq = synth::sentence(30, m.v, 9);
-    let base = m.routes(&seq, &Policy::Threshold);
-    let mut u = m.clone();
-    u.weighting = Weighting::UnitSum;
-    for (r, b) in u.routes(&seq, &Policy::Threshold).iter().zip(&base) {
-        // same nodes, unit mass
+    let with = |cfg: AttentionConfig| {
+        let mut x = m.clone();
+        x.attention = cfg;
+        x
+    };
+    let soft = Weighting::Softmax { temp: 1.0 };
+    let none = Candidates::default();
+    let unit = with(AttentionConfig {
+        candidates: none,
+        selection: Selection::PositiveTopK(4),
+        weighting: Weighting::UnitSum,
+    });
+    let dense = with(AttentionConfig {
+        candidates: none,
+        selection: Selection::All,
+        weighting: soft,
+    });
+    let uni = with(AttentionConfig {
+        candidates: none,
+        selection: Selection::All,
+        weighting: Weighting::Uniform,
+    });
+    let both = with(AttentionConfig {
+        candidates: Candidates {
+            self_node: true,
+            start: true,
+            window: None,
+        },
+        selection: Selection::All,
+        weighting: soft,
+    });
+    let win = with(AttentionConfig {
+        candidates: Candidates {
+            window: Some(3),
+            ..none
+        },
+        selection: Selection::All,
+        weighting: soft,
+    });
+    for t in 0..seq.len() {
+        let base = m.attention_route(&seq, t);
+        let unit_mass = |r: &Route| {
+            r.is_empty() || (r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12
+        };
+        // unit-sum: the fitted nodes, unit mass
+        let u = unit.attention_route(&seq, t);
         assert_eq!(
-            r.iter().map(|s| s.node).collect::<Vec<_>>(),
-            b.iter().map(|s| s.node).collect::<Vec<_>>()
+            u.iter().map(|s| s.node).collect::<Vec<_>>(),
+            base.iter().map(|s| s.node).collect::<Vec<_>>()
         );
-        if !r.is_empty() {
-            assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!(unit_mass(&u));
+        // dense softmax and uniform: every earlier word, unit mass; uniform weights equal
+        let n = t.saturating_sub(1);
+        let (d, un) = (dense.attention_route(&seq, t), uni.attention_route(&seq, t));
+        assert_eq!((d.len(), un.len()), (n, n));
+        assert!(unit_mass(&d) && unit_mass(&un));
+        assert!(un.iter().all(|s| (s.weight - 1.0 / n as f64).abs() < 1e-15));
+        // self and START: two more candidates from position 1
+        let b = both.attention_route(&seq, t);
+        assert_eq!(b.len(), if t == 0 { 0 } else { n + 2 }, "t {t}");
+        if t >= 1 {
+            assert!(b.iter().any(|s| s.node == t - 1) && b.iter().any(|s| s.node == START_NODE));
         }
+        // a window of 3: only distances 1..=3
+        assert!(win
+            .attention_route(&seq, t)
+            .iter()
+            .all(|s| t - 1 - s.node <= 3));
+        // inspection reports the same route, its mass, and an effective count within bounds
+        let det = both.attention_at(&seq, t);
+        assert_eq!(det.route, b);
+        assert!(det.route.is_empty() || (det.mass - 1.0).abs() < 1e-12);
+        assert!(det.effective_reads <= det.candidates.len() as f64 + 1e-9);
     }
-    let mut d = m.clone();
-    d.weighting = Weighting::Softmax { temp: 1.0 };
-    d.top = usize::MAX;
-    for (t, r) in d.routes(&seq, &Policy::Threshold).iter().enumerate() {
-        // every candidate (j < t - 1), unit mass, positive weights
-        assert_eq!(r.len(), t.saturating_sub(1), "t {t}");
-        if !r.is_empty() {
-            assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
-            assert!(r.iter().all(|s| s.weight > 0.0));
-        }
-    }
-}
-
-#[test]
-fn self_and_start_candidates() {
-    let m = synth::model(synth::Sizes::SMALL, false, 21);
-    let seq = synth::sentence(20, m.v, 4);
-    let mut d = m.clone();
-    d.weighting = Weighting::Softmax { temp: 1.0 };
-    d.top = usize::MAX;
-    let base = d.routes(&seq, &Policy::Threshold);
-    let mut e = d.clone();
-    e.read_self = true;
-    e.read_start = true;
-    for (t, r) in e.routes(&seq, &Policy::Threshold).iter().enumerate() {
-        if t == 0 {
-            assert!(r.is_empty());
-            continue;
-        }
-        // earlier words, self (node t - 1) and START, unit mass
-        assert_eq!(r.len(), base[t].len() + 2, "t {t}");
-        assert!(r.iter().any(|s| s.node == t - 1));
-        assert!(r.iter().any(|s| s.node == START_NODE));
-        assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
-    }
-    // the model runs (START reads its own row), and the read graph's objective is its own loss
-    let run = e.run(&seq, &Policy::Threshold);
+    // a START read reads START's row, and the read graph's objective is the model's own loss
+    let run = both.run(&seq, &Policy::Threshold);
     assert!(run.logp.iter().all(|x| x.is_finite()));
-    let g = ReadGraph::build(&e, std::slice::from_ref(&seq), &Policy::Threshold).unwrap();
-    let v0: Vec<f64> = (0..e.embed.rows()).flat_map(|k| e.embed.row(k)).collect();
+    let g = ReadGraph::build(&both, std::slice::from_ref(&seq), &Policy::Threshold).unwrap();
+    let v0: Vec<f64> = (0..both.embed.rows())
+        .flat_map(|k| both.embed.row(k))
+        .collect();
     let f = g.objective(&v0, &v0, 0.0).0;
     let nats = -run.logp.iter().sum::<f64>();
     assert!((f - nats).abs() <= 1e-10 * nats.abs(), "{f} vs {nats}");

@@ -40,57 +40,6 @@ pub enum Policy {
     Explicit(Vec<Route>),
 }
 
-/// How chosen nodes' scores become read weights (a diagnostic; the fitted model is `Damped`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Weighting {
-    /// The fitting rule: the top `top` nodes with s > 0, weight s / (Σ s + 1) (total mass < 1).
-    #[default]
-    Damped,
-    /// The same nodes, weight s / Σ s (unit mass).
-    UnitSum,
-    /// Softmax over the top `top` candidates of any sign, exp(s / temp) normalised (unit mass).
-    Softmax { temp: f64 },
-}
-
-/// Route by a weighting rule (see [`Weighting`]); `Damped` is [`threshold_route`].
-pub fn weighted_route(scores: &[f64], top: usize, w: Weighting) -> Route {
-    match w {
-        Weighting::Damped => threshold_route(scores, top),
-        Weighting::UnitSum => {
-            let r = threshold_route(scores, top);
-            let z: f64 = r.iter().map(|s| scores[s.node]).sum();
-            r.into_iter()
-                .map(|s| Slot {
-                    node: s.node,
-                    weight: scores[s.node] / z,
-                })
-                .collect()
-        }
-        Weighting::Softmax { temp } => {
-            let js = top_k(scores, top, |_, s| s.is_finite());
-            if js.is_empty() {
-                return Vec::new();
-            }
-            let mx = js
-                .iter()
-                .map(|&j| scores[j])
-                .fold(f64::NEG_INFINITY, f64::max);
-            let e: Vec<f64> = js
-                .iter()
-                .map(|&j| ((scores[j] - mx) / temp).exp())
-                .collect();
-            let z: f64 = e.iter().sum();
-            js.into_iter()
-                .zip(e)
-                .map(|(j, x)| Slot {
-                    node: j,
-                    weight: x / z,
-                })
-                .collect()
-        }
-    }
-}
-
 /// The fitting rule: the top `top` earlier nodes with s > 0, weights s / (Σ s + 1), in rank order.
 pub fn threshold_route(scores: &[f64], top: usize) -> Route {
     let js = top_k(scores, top, |_, s| s > 0.0);

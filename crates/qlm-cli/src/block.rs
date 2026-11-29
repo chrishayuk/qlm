@@ -155,6 +155,7 @@ pub fn main(args: &[String]) {
                 l.m.top,
                 l.m.address.bands
             );
+            println!("attention   {}", l.m.attention.to_json());
             if let Some(mem) = &l.m.memory {
                 println!(
                     "memory      semantics v{}, {} keys (max {}), retrieval {} nearest, tau {:.4e}",
