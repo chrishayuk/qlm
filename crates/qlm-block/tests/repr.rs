@@ -440,3 +440,93 @@ fn a_parallel_sweep_equals_the_sequential_walk_bit_for_bit_and_converges() {
     let f = g.objective(&v, &v0, lambda).0;
     assert!((f - fref).abs() < 1e-9 * fref.abs(), "{f} vs {fref}");
 }
+
+/// A deterministic class map for the fixture: token j -> class j % k (START and END included).
+fn classes(m: &Model, k: usize) -> Vec<usize> {
+    (0..m.embed.rows()).map(|j| (j * 7 + 3) % k).collect()
+}
+
+#[test]
+fn shared_class_corrections_are_the_models_own_loss_and_converge() {
+    let (m, seqs) = f1();
+    let k = 5;
+    let map = classes(&m, k);
+    let g = ReadGraph::build_mapped(&m, &seqs, &Policy::Threshold, Some((&map, k)), true).unwrap();
+    assert_eq!(g.rows, k);
+    let e = table(&m);
+    let d = m.d();
+    let zero = vec![0.0; k * d];
+    let mut s = 3u64;
+    let u: Vec<f64> = (0..k * d).map(|_| 0.3 * synth::lcg(&mut s)).collect();
+    for uu in [&zero, &u] {
+        // the model with value rows e_j + u_{c(j)}, routes frozen at the embedding's addressing
+        let vals: Vec<f64> = (0..m.embed.rows())
+            .flat_map(|j| (0..d).map(move |c| (j, c)))
+            .map(|(j, c)| e[j * d + c] + uu[map[j] * d + c])
+            .collect();
+        let mv = m.clone().with_values(Embeddings::dense(d, vals));
+        let nats: f64 = seqs
+            .iter()
+            .map(|q| {
+                -mv.run(q, &Policy::Explicit(m.routes(q, &Policy::Threshold)))
+                    .logp
+                    .iter()
+                    .sum::<f64>()
+            })
+            .sum();
+        let (f, _, _) = g.objective(uu, &zero, 0.0);
+        assert!((f - nats).abs() <= 1e-10 * nats.abs(), "{f} vs {nats}");
+    }
+    // the gradient is exact
+    let (_, grad, _) = g.objective(&u, &zero, 0.2);
+    for i in [0, 3, d + 1, k * d - 1] {
+        let h = 1e-6;
+        let (mut a, mut b) = (u.clone(), u.clone());
+        a[i] += h;
+        b[i] -= h;
+        let fd = (g.objective(&a, &zero, 0.2).0 - g.objective(&b, &zero, 0.2).0) / (2.0 * h);
+        assert!(
+            (fd - grad[i]).abs() < 1e-5 * (1.0 + fd.abs()),
+            "{i}: {fd} vs {}",
+            grad[i]
+        );
+    }
+    // graph-walk sweeps over class rows reach the joint optimum
+    let lambda = 0.05;
+    let reference = joint_newton(&g, &zero, lambda);
+    let fref = g.objective(&reference, &zero, lambda).0;
+    let o = RowOpts {
+        method: Method::Lbfgs { memory: 8 },
+        lambda,
+        tol: 1e-10,
+        max_steps: 100,
+        max_cached: usize::MAX,
+    };
+    let cl = g.colour_classes();
+    let mut v = zero.clone();
+    for _ in 0..400 {
+        if g.sweep(&mut v, &zero, &o, &cl).decrease < 1e-13 {
+            break;
+        }
+    }
+    let f = g.objective(&v, &zero, lambda).0;
+    assert!((f - fref).abs() < 1e-9 * fref.abs(), "{f} vs {fref}");
+}
+
+#[test]
+fn the_identity_map_without_a_fixed_part_is_the_plain_graph() {
+    let (m, seqs) = f1();
+    let id: Vec<usize> = (0..m.embed.rows()).collect();
+    let a = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let b = ReadGraph::build_mapped(&m, &seqs, &Policy::Threshold, Some((&id, id.len())), false)
+        .unwrap();
+    assert_eq!(
+        (a.fwd_tok.clone(), a.fwd_val.clone(), a.rev_pos.clone()),
+        (b.fwd_tok.clone(), b.fwd_val.clone(), b.rev_pos.clone())
+    );
+    let v0 = table(&m);
+    assert_eq!(a.objective(&v0, &v0, 0.1).0, b.objective(&v0, &v0, 0.1).0);
+    assert!(
+        ReadGraph::build_mapped(&m, &seqs, &Policy::Threshold, Some((&id[..3], 3)), false).is_err()
+    );
+}

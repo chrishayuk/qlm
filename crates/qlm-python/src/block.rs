@@ -637,12 +637,25 @@ fn work_dict<'py>(py: Python<'py>, w: &b::Work, o: &Bound<'py, PyDict>) -> PyRes
 
 #[pymethods]
 impl PyReadGraph {
+    /// `row_of` (one learned row per embedding row, e.g. its class) shares learned rows across
+    /// tokens; `fixed` keeps the model's own value table as a fixed part of every read, so the
+    /// learned rows are shared corrections.
     #[new]
-    fn new(model: &PyBlockModel, seqs: Vec<Vec<usize>>) -> PyResult<Self> {
+    #[pyo3(signature = (model, seqs, row_of=None, fixed=false))]
+    fn new(
+        model: &PyBlockModel,
+        seqs: Vec<Vec<usize>>,
+        row_of: Option<Vec<usize>>,
+        fixed: bool,
+    ) -> PyResult<Self> {
         for s in &seqs {
             check_seq(&model.inner, s)?;
         }
-        let inner = b::ReadGraph::build(&model.inner, &seqs, &b::Policy::Threshold).map_err(err)?;
+        let k = row_of.as_ref().map(|r| r.iter().max().map_or(0, |x| x + 1));
+        let ro = row_of.as_deref().zip(k);
+        let inner =
+            b::ReadGraph::build_mapped(&model.inner, &seqs, &b::Policy::Threshold, ro, fixed)
+                .map_err(err)?;
         let classes = inner.colour_classes();
         Ok(PyReadGraph { inner, classes })
     }

@@ -76,13 +76,31 @@ pub struct ReadGraph {
     pub w_c: Vec<f64>,
     pub w_r: Vec<f64>,
     pub bias: Vec<f64>,
-    /// The base embedding (for b_t), rows x d.
+    /// The base embedding (for b_t), embedding rows x d.
     pub base: Vec<f64>,
+    /// A fixed part of each read (n x d), when the learned rows are an addition to the model's
+    /// own value table (shared corrections): r_t = fixed_t + (A V)_t.
+    pub fixed: Option<Vec<f64>>,
 }
 
 impl ReadGraph {
     /// Build from an F1 model and sentences (token ids, END last) with routes fixed by `policy`.
+    /// The learned rows are the value table itself: token j reads row j.
     pub fn build(m: &Model, seqs: &[Vec<usize>], policy: &Policy) -> Result<Self, String> {
+        Self::build_mapped(m, seqs, policy, None, false)
+    }
+
+    /// Build with shared learned rows: token j reads learned row `row_of[j]` (for example its
+    /// learned class), A aggregated by learned row. With `fixed`, the model's own value table is
+    /// kept as a fixed part of every read, r_t = (A E)_t + (A_mapped U)_t, so the learned rows
+    /// are corrections shared by the tokens mapped to them (still affine in U: F stays convex).
+    pub fn build_mapped(
+        m: &Model,
+        seqs: &[Vec<usize>],
+        policy: &Policy,
+        row_of: Option<(&[usize], usize)>,
+        fixed: bool,
+    ) -> Result<Self, String> {
         if m.arm.memory {
             return Err("the memory makes the value objective non-convex; ReadGraph is for F1 (attention, no memory)".into());
         }
@@ -90,15 +108,37 @@ impl ReadGraph {
             return Err("an arm without attention has no reads".into());
         }
         let (d, v1) = (m.d(), m.v1());
-        let rows = m.embed.rows();
+        let erows = m.embed.rows();
+        let (map, rows): (Vec<usize>, usize) = match row_of {
+            None => ((0..erows).collect(), erows),
+            Some((r, k)) => {
+                if r.len() != erows || r.iter().any(|&x| x >= k) {
+                    return Err(format!(
+                        "row_of maps every embedding row ({erows}) into 0..{k}"
+                    ));
+                }
+                (r.to_vec(), k)
+            }
+        };
+        let vt = m.value_table();
+        let mut fixed_read = Vec::new();
         let (mut fwd_ptr, mut fwd_tok, mut fwd_val, mut y, mut cur) =
             (vec![0], Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for s in seqs {
             let routes = m.routes(s, policy);
             for t in 0..s.len() {
                 let mut acc: Vec<(u32, f64)> = Vec::new();
+                if fixed {
+                    let mut r = vec![0.0; d];
+                    for sl in &routes[t] {
+                        for (o, v) in r.iter_mut().zip(vt.row(s[sl.node])) {
+                            *o += sl.weight * v;
+                        }
+                    }
+                    fixed_read.extend(r);
+                }
                 for sl in &routes[t] {
-                    let tok = s[sl.node] as u32;
+                    let tok = map[s[sl.node]] as u32;
                     match acc.iter_mut().find(|(k, _)| *k == tok) {
                         Some(e) => e.1 += sl.weight,
                         None => acc.push((tok, sl.weight)),
@@ -135,7 +175,7 @@ impl ReadGraph {
             }
         }
         let w = &m.readout.w;
-        let base: Vec<f64> = (0..rows).flat_map(|k| m.embed.row(k)).collect();
+        let base: Vec<f64> = (0..erows).flat_map(|k| m.embed.row(k)).collect();
         Ok(ReadGraph {
             n,
             d,
@@ -153,6 +193,7 @@ impl ReadGraph {
             w_r: w[d * v1..2 * d * v1].to_vec(),
             bias: w[2 * d * v1..].to_vec(),
             base,
+            fixed: fixed.then_some(fixed_read),
         })
     }
 
@@ -173,9 +214,12 @@ impl ReadGraph {
         }
     }
 
-    /// The read r_t = (A V)_t.
+    /// The read r_t = fixed_t + (A V)_t.
     fn read(&self, t: usize, vals: &[f64]) -> Vec<f64> {
-        let mut r = vec![0.0; self.d];
+        let mut r = match &self.fixed {
+            Some(f) => f[t * self.d..(t + 1) * self.d].to_vec(),
+            None => vec![0.0; self.d],
+        };
         for e in self.fwd_ptr[t]..self.fwd_ptr[t + 1] {
             let k = self.fwd_tok[e] as usize;
             for (o, v) in r.iter_mut().zip(&vals[k * self.d..(k + 1) * self.d]) {
