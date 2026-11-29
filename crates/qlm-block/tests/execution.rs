@@ -182,3 +182,33 @@ fn read_budget_and_window_diagnostics() {
         assert!(r4.iter().zip(&ra).all(|(a, c)| a.node == c.node));
     }
 }
+
+#[test]
+fn weighting_diagnostics() {
+    let m = synth::model(synth::Sizes::SMALL, false, 21);
+    let seq = synth::sentence(30, m.v, 9);
+    let base = m.routes(&seq, &Policy::Threshold);
+    let mut u = m.clone();
+    u.weighting = Weighting::UnitSum;
+    for (r, b) in u.routes(&seq, &Policy::Threshold).iter().zip(&base) {
+        // same nodes, unit mass
+        assert_eq!(
+            r.iter().map(|s| s.node).collect::<Vec<_>>(),
+            b.iter().map(|s| s.node).collect::<Vec<_>>()
+        );
+        if !r.is_empty() {
+            assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
+        }
+    }
+    let mut d = m.clone();
+    d.weighting = Weighting::Softmax { temp: 1.0 };
+    d.top = usize::MAX;
+    for (t, r) in d.routes(&seq, &Policy::Threshold).iter().enumerate() {
+        // every candidate (j < t - 1), unit mass, positive weights
+        assert_eq!(r.len(), t.saturating_sub(1), "t {t}");
+        if !r.is_empty() {
+            assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
+            assert!(r.iter().all(|s| s.weight > 0.0));
+        }
+    }
+}

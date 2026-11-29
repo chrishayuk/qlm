@@ -7,7 +7,7 @@ use crate::embed::Embeddings;
 use crate::memory::{Activation, Memory};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
-use crate::route::{matched_route, threshold_route, Policy, Route};
+use crate::route::{matched_route, weighted_route, Policy, Route, Weighting};
 use crate::trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
 
 /// Rows decoded per readout product (results do not depend on it).
@@ -53,6 +53,8 @@ pub struct Model {
     /// Optional prefix window: only the `window` candidates nearest the current node are read
     /// (a diagnostic; `None`, the fitted model, considers the whole prefix).
     pub window: Option<usize>,
+    /// How routed scores become weights (a diagnostic; the fitted rule is `Damped`).
+    pub weighting: Weighting,
     pub memory: Option<Memory>,
     pub readout: Readout,
 }
@@ -191,6 +193,7 @@ impl Model {
             },
             top: cfg_usize(ck, "top")?,
             window: None,
+            weighting: Weighting::Damped,
             memory,
             readout: Readout {
                 din,
@@ -274,7 +277,7 @@ impl Model {
                 let lo = t.saturating_sub(1).saturating_sub(w);
                 s.iter_mut().take(lo).for_each(|x| *x = f64::NEG_INFINITY);
             }
-            threshold_route(&s, self.top)
+            weighted_route(&s, self.top, self.weighting)
         };
         match policy {
             Policy::Explicit(r) => r[t].clone(),

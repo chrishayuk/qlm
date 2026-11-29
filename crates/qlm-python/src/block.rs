@@ -208,9 +208,29 @@ impl PyBlockModel {
     /// The same model with another read budget and prefix window (diagnostics): `top` reads
     /// (-1: every positively scored candidate), `window` the candidates nearest the current node
     /// (-1: the whole prefix). Routes change; nothing else does.
-    #[pyo3(signature = (top=None, window=None))]
-    fn with_reads(&self, top: Option<i64>, window: Option<i64>) -> PyResult<Self> {
+    /// `weighting`: "damped" (the fitted rule), "unit" (s / Σ s over the same nodes) or "softmax"
+    /// (exp(s / temp) over the top candidates of any sign; use top=-1 for every candidate).
+    #[pyo3(signature = (top=None, window=None, weighting=None, temp=1.0))]
+    fn with_reads(
+        &self,
+        top: Option<i64>,
+        window: Option<i64>,
+        weighting: Option<&str>,
+        temp: f64,
+    ) -> PyResult<Self> {
         let mut inner = self.inner.clone();
+        if let Some(w) = weighting {
+            inner.weighting = match w {
+                "damped" => b::Weighting::Damped,
+                "unit" => b::Weighting::UnitSum,
+                "softmax" if temp > 0.0 && temp.is_finite() => b::Weighting::Softmax { temp },
+                _ => {
+                    return Err(PyValueError::new_err(
+                        "weighting is damped, unit or softmax (temp > 0)",
+                    ))
+                }
+            };
+        }
         if let Some(k) = top {
             inner.top = if k < 0 {
                 usize::MAX
@@ -265,26 +285,25 @@ impl PyBlockModel {
         })
     }
 
-    /// States (N x D, the readout's input) and targets for sentences under the threshold policy,
-    /// in sentence and position order.
+    /// States (N x D, the readout's input) and targets for sentences under a policy (default the
+    /// threshold rule; one policy, or a list with one per sentence), in sentence and position order.
+    #[pyo3(signature = (seqs, policy=None))]
     fn states<'py>(
         &self,
         py: Python<'py>,
         seqs: Vec<Vec<usize>>,
+        policy: Option<&Bound<'py, PyAny>>,
     ) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<usize>)> {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
+        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
         let m = &self.inner;
         let dd = m.width();
         let xs: Vec<Vec<f64>> = py.detach(|| {
             seqs.par_iter()
-                .map(|s| {
-                    m.execute(s, &b::Policy::Threshold, b::Mode::Inspect)
-                        .trace
-                        .unwrap()
-                        .x
-                })
+                .zip(&pols)
+                .map(|(s, p)| m.execute(s, p, b::Mode::Inspect).trace.unwrap().x)
                 .collect()
         });
         let n: usize = seqs.iter().map(Vec::len).sum();
