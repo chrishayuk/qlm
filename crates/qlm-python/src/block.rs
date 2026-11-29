@@ -226,6 +226,41 @@ impl PyBlockModel {
         })
     }
 
+    /// The fitted relevance as (M (q1 x q1), bb (4,)).
+    fn relevance<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<f64>)> {
+        let r = &self.inner.relevance;
+        let q1 = self.inner.address.q1;
+        Ok((
+            numpy::ndarray::Array2::from_shape_vec((q1, q1), r.m.clone())
+                .map_err(err)?
+                .into_pyarray(py),
+            r.bb.to_vec(),
+        ))
+    }
+
+    /// The same model with another relevance (M q1 x q1, bb of 4 band biases): s = q M k + bb[band].
+    fn with_relevance(&self, m: PyReadonlyArray2<'_, f64>, bb: Vec<f64>) -> PyResult<Self> {
+        let q1 = self.inner.address.q1;
+        if m.as_array().dim() != (q1, q1) || bb.len() != 4 {
+            return Err(PyValueError::new_err(format!(
+                "M must be {q1} x {q1} and bb 4 values"
+            )));
+        }
+        let mv = slice2(&m, "M")?.to_vec();
+        if mv.iter().chain(&bb).any(|x| !x.is_finite()) {
+            return Err(PyValueError::new_err("relevance must be finite"));
+        }
+        let mut inner = self.inner.clone();
+        inner.relevance = b::Relevance {
+            m: mv,
+            bb: [bb[0], bb[1], bb[2], bb[3]],
+        };
+        Ok(PyBlockModel {
+            inner,
+            manifest: self.manifest.clone(),
+        })
+    }
+
     /// The attention configuration (the checkpoint form).
     fn attention_config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         crate::to_py_json(py, &self.inner.attention.to_json())
