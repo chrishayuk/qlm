@@ -212,3 +212,35 @@ fn weighting_diagnostics() {
         }
     }
 }
+
+#[test]
+fn self_and_start_candidates() {
+    let m = synth::model(synth::Sizes::SMALL, false, 21);
+    let seq = synth::sentence(20, m.v, 4);
+    let mut d = m.clone();
+    d.weighting = Weighting::Softmax { temp: 1.0 };
+    d.top = usize::MAX;
+    let base = d.routes(&seq, &Policy::Threshold);
+    let mut e = d.clone();
+    e.read_self = true;
+    e.read_start = true;
+    for (t, r) in e.routes(&seq, &Policy::Threshold).iter().enumerate() {
+        if t == 0 {
+            assert!(r.is_empty());
+            continue;
+        }
+        // earlier words, self (node t - 1) and START, unit mass
+        assert_eq!(r.len(), base[t].len() + 2, "t {t}");
+        assert!(r.iter().any(|s| s.node == t - 1));
+        assert!(r.iter().any(|s| s.node == START_NODE));
+        assert!((r.iter().map(|s| s.weight).sum::<f64>() - 1.0).abs() < 1e-12);
+    }
+    // the model runs (START reads its own row), and the read graph's objective is its own loss
+    let run = e.run(&seq, &Policy::Threshold);
+    assert!(run.logp.iter().all(|x| x.is_finite()));
+    let g = ReadGraph::build(&e, std::slice::from_ref(&seq), &Policy::Threshold).unwrap();
+    let v0: Vec<f64> = (0..e.embed.rows()).flat_map(|k| e.embed.row(k)).collect();
+    let f = g.objective(&v0, &v0, 0.0).0;
+    let nats = -run.logp.iter().sum::<f64>();
+    assert!((f - nats).abs() <= 1e-10 * nats.abs(), "{f} vs {nats}");
+}

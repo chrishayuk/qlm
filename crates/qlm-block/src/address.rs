@@ -64,6 +64,19 @@ impl Addressing {
             })
             .collect()
     }
+
+    /// Relevance of one node token `tok` at distance `dist` for query token `cur` (the same
+    /// bilinear form; used for the optional self and START candidates).
+    pub fn score(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> f64 {
+        let q1 = self.q1;
+        let mut s = 0.0;
+        for (a, &qa) in self.vec(cur).iter().enumerate() {
+            for (c, &kc) in self.vec(tok).iter().enumerate() {
+                s += qa * rel.m[a * q1 + c] * kc;
+            }
+        }
+        s + rel.bb[self.band(dist)]
+    }
 }
 
 /// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.

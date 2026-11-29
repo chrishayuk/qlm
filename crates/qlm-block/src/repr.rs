@@ -131,14 +131,18 @@ impl ReadGraph {
                 if fixed {
                     let mut r = vec![0.0; d];
                     for sl in &routes[t] {
-                        for (o, v) in r.iter_mut().zip(vt.row(s[sl.node])) {
+                        for (o, v) in r.iter_mut().zip(vt.row(crate::route::node_token(
+                            s,
+                            sl.node,
+                            m.start(),
+                        ))) {
                             *o += sl.weight * v;
                         }
                     }
                     fixed_read.extend(r);
                 }
                 for sl in &routes[t] {
-                    let tok = map[s[sl.node]] as u32;
+                    let tok = map[crate::route::node_token(s, sl.node, m.start())] as u32;
                     match acc.iter_mut().find(|(k, _)| *k == tok) {
                         Some(e) => e.1 += sl.weight,
                         None => acc.push((tok, sl.weight)),

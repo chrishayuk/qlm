@@ -55,6 +55,10 @@ pub struct Model {
     pub window: Option<usize>,
     /// How routed scores become weights (a diagnostic; the fitted rule is `Damped`).
     pub weighting: Weighting,
+    /// Optional extra read candidates (diagnostics; both off in the fitted model): the current
+    /// node itself (distance 0) and START (distance t), scored by the same bilinear relevance.
+    pub read_self: bool,
+    pub read_start: bool,
     pub memory: Option<Memory>,
     pub readout: Readout,
 }
@@ -194,6 +198,8 @@ impl Model {
             top: cfg_usize(ck, "top")?,
             window: None,
             weighting: Weighting::Damped,
+            read_self: false,
+            read_start: false,
             memory,
             readout: Readout {
                 din,
@@ -277,7 +283,25 @@ impl Model {
                 let lo = t.saturating_sub(1).saturating_sub(w);
                 s.iter_mut().take(lo).for_each(|x| *x = f64::NEG_INFINITY);
             }
-            weighted_route(&s, self.top, self.weighting)
+            let cur = if t == 0 { self.start() } else { seq[t - 1] };
+            if t >= 1 && (self.read_self || self.read_start) {
+                s.resize(t - 1, f64::NEG_INFINITY); // candidates 0..t-2 (empty when t < 2)
+                s.push(if self.read_self {
+                    self.address.score(cur, cur, 0, &self.relevance)
+                } else {
+                    f64::NEG_INFINITY
+                });
+                if self.read_start {
+                    s.push(self.address.score(cur, self.start(), t, &self.relevance));
+                }
+            }
+            let mut r = weighted_route(&s, self.top, self.weighting);
+            if self.read_start && t >= 1 {
+                for sl in r.iter_mut().filter(|sl| sl.node == t) {
+                    sl.node = crate::route::START_NODE; // index t of the extended scores is START
+                }
+            }
+            r
         };
         match policy {
             Policy::Explicit(r) => r[t].clone(),

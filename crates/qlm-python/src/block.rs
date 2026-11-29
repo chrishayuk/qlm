@@ -210,15 +210,26 @@ impl PyBlockModel {
     /// (-1: the whole prefix). Routes change; nothing else does.
     /// `weighting`: "damped" (the fitted rule), "unit" (s / Σ s over the same nodes) or "softmax"
     /// (exp(s / temp) over the top candidates of any sign; use top=-1 for every candidate).
-    #[pyo3(signature = (top=None, window=None, weighting=None, temp=1.0))]
+    /// `read_self` / `read_start` add the current node and START as read candidates (scored by
+    /// the same relevance at distance 0 and t); a START slot's node is reported as -1.
+    #[pyo3(signature = (top=None, window=None, weighting=None, temp=1.0, read_self=None, read_start=None))]
+    #[allow(clippy::too_many_arguments)]
     fn with_reads(
         &self,
         top: Option<i64>,
         window: Option<i64>,
         weighting: Option<&str>,
         temp: f64,
+        read_self: Option<bool>,
+        read_start: Option<bool>,
     ) -> PyResult<Self> {
         let mut inner = self.inner.clone();
+        if let Some(x) = read_self {
+            inner.read_self = x;
+        }
+        if let Some(x) = read_start {
+            inner.read_start = x;
+        }
         if let Some(w) = weighting {
             inner.weighting = match w {
                 "damped" => b::Weighting::Damped,
@@ -334,7 +345,21 @@ impl PyBlockModel {
         let o = PyDict::new(py);
         let routes = PyList::empty(py);
         for r in &tr.routes {
-            routes.append(r.iter().map(|s| (s.node, s.weight)).collect::<Vec<_>>())?;
+            // a START slot (not a node of the sentence) is reported as node -1
+            routes.append(
+                r.iter()
+                    .map(|s| {
+                        (
+                            if s.node == b::START_NODE {
+                                -1
+                            } else {
+                                s.node as i64
+                            },
+                            s.weight,
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )?;
         }
         o.set_item("routes", routes)?;
         o.set_item(

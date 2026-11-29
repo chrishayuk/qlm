@@ -2,12 +2,13 @@
 //! slot order.
 
 use crate::embed::Embeddings;
-use crate::route::Route;
+use crate::route::{node_token, Route};
 
+/// The read; a START slot reads START's row, the table's last (rows = words + END + START).
 pub fn read(emb: &Embeddings, seq: &[usize], route: &Route) -> Vec<f64> {
     let mut r = vec![0.0; emb.d()];
     for s in route {
-        emb.axpy(seq[s.node], s.weight, &mut r);
+        emb.axpy(node_token(seq, s.node, emb.rows() - 1), s.weight, &mut r);
     }
     r
 }

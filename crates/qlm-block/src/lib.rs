@@ -46,6 +46,9 @@ pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
 pub use repr::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
-pub use route::{matched_route, threshold_route, weighted_route, Policy, Route, Slot, Weighting};
+pub use route::{
+    matched_route, node_token, threshold_route, weighted_route, Policy, Route, Slot, Weighting,
+    START_NODE,
+};
 pub use session::Session;
 pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};

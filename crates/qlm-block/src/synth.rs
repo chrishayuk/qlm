@@ -92,6 +92,8 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         top: 4,
         window: None,
         weighting: crate::route::Weighting::Damped,
+        read_self: false,
+        read_start: false,
         memory: mem,
         readout: Readout { din, v1: v + 1, w },
     }

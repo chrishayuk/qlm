@@ -87,7 +87,9 @@ fn ids(l: &Loaded, text: &str) -> Vec<usize> {
 }
 
 fn word(l: &Loaded, i: usize) -> &str {
-    if i == l.m.end() {
+    if i == l.m.start() {
+        "START"
+    } else if i == l.m.end() {
         "END"
     } else {
         &l.ck.vocab[i]
@@ -208,7 +210,13 @@ pub fn main(args: &[String]) {
             if !route.is_empty() {
                 let reads: Vec<String> = route
                     .iter()
-                    .map(|r| format!("{} ({:.3})", word(&l, prefix[r.node]), r.weight))
+                    .map(|r| {
+                        format!(
+                            "{} ({:.3})",
+                            word(&l, qlm_block::node_token(&prefix, r.node, l.m.start())),
+                            r.weight
+                        )
+                    })
                     .collect();
                 println!("  reads    {}", reads.join(", "));
             }
@@ -233,7 +241,13 @@ pub fn main(args: &[String]) {
                 total += bits;
                 let reads: Vec<String> = tr.routes[t]
                     .iter()
-                    .map(|r| format!("{}:{:.3}", word(&l, seq[r.node]), r.weight))
+                    .map(|r| {
+                        format!(
+                            "{}:{:.3}",
+                            word(&l, qlm_block::node_token(&seq, r.node, l.m.start())),
+                            r.weight
+                        )
+                    })
                     .collect();
                 let mem = tr.act[t]
                     .as_ref()

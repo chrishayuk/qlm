@@ -6,6 +6,18 @@
 
 use crate::address::{top_k, Relevance};
 
+/// The node index of the START read slot (START is not a node of the sentence).
+pub const START_NODE: usize = usize::MAX;
+
+/// The token a slot's node reads: `seq[node]`, or START (`start_tok`) for [`START_NODE`].
+pub fn node_token(seq: &[usize], node: usize, start_tok: usize) -> usize {
+    if node == START_NODE {
+        start_tok
+    } else {
+        seq[node]
+    }
+}
+
 /// One read slot.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slot {
