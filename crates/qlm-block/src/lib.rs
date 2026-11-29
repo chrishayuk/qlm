@@ -45,7 +45,7 @@ pub use embed::Embeddings;
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
-pub use repr::{ReadGraph, Work};
+pub use repr::{ReadGraph, RowResult, Status, Work};
 pub use route::{matched_route, threshold_route, Policy, Route, Slot};
 pub use session::Session;
 pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};

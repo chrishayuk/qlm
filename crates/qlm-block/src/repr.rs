@@ -15,9 +15,13 @@
 //!   in reverse (token -> consumers), with each position's base block and target.
 //! - [`ReadGraph::objective`]: F and its exact gradient (the joint reference), parallel and
 //!   deterministic.
-//! - [`ReadGraph::row_newton`]: one row's damped Newton optimisation over its consumers only, the
-//!   graph walk. Consumer logits are cached in bounded chunks; every step aggregates over every
-//!   chunk before updating, so chunking bounds memory without changing the algorithm.
+//! - Row optimisers, the graph walk (one row, all others fixed, over its consumers only):
+//!   [`ReadGraph::row_newton`] (damped Newton, the local correctness reference; Hessian
+//!   O(C d^2 V1), formed only at accepted points) and [`ReadGraph::row_lbfgs`] (loss and gradient
+//!   only, O(C d V1) per evaluation). Consumer logits are cached in bounded chunks; every
+//!   evaluation aggregates over every chunk, so chunking bounds memory without changing the
+//!   algorithm. Line searches reject steps without sufficient decrease.
+//! - [`ReadGraph::joint_lbfgs`]: L-BFGS over the whole table, the global reference.
 //! - [`Work`]: the computational work spent (positions visited, d x V products, V-length updates).
 //!
 //! The memory (F3) makes the objective non-convex in V; it is refused here.
@@ -36,6 +40,8 @@ pub struct Work {
     pub products: u64,
     /// Cached-logit updates (V1-length vector operations).
     pub updates: u64,
+    /// Per-consumer Hessian contributions (d^2 x V1 each: Newton's dominant cost).
+    pub hessians: u64,
 }
 
 impl Work {
@@ -43,6 +49,7 @@ impl Work {
         self.positions += o.positions;
         self.products += o.products;
         self.updates += o.updates;
+        self.hessians += o.hessians;
     }
 }
 
@@ -238,31 +245,40 @@ impl ReadGraph {
             positions: self.n as u64,
             products: 2 * self.n as u64,
             updates: 0,
+            hessians: 0,
         };
         (f, grad, w)
     }
 
-    /// The row's part of F (consumers' loss plus its penalty), its gradient and Hessian, at
-    /// v_j = start + delta, from consumer base logits (cached or recomputed in chunks).
+    /// The row's part of F (consumers' loss plus its penalty) and its gradient at
+    /// v_j = start + delta, and the Hessian only when `hess` (it costs O(d^2 V1) per consumer, so
+    /// it is never formed for a line-search trial). Consumer base logits are cached when there
+    /// are at most `max_cached` consumers, otherwise recomputed in chunks; every evaluation
+    /// aggregates over all consumers.
     #[allow(clippy::too_many_arguments)]
-    fn row_stats(
+    fn row_eval(
         &self,
         j: usize,
         vals: &[f64],
         v0: &[f64],
         lambda: f64,
         delta: &[f64],
+        hess: bool,
         max_cached: usize,
         cache: &mut Vec<Vec<f64>>,
         work: &mut Work,
-    ) -> (f64, Vec<f64>, Vec<f64>) {
+    ) -> (f64, Vec<f64>, Option<Vec<f64>>) {
         let (pos, a) = self.consumers(j);
         let d = self.d;
         // the shared projection of the change: g = delta W_R (one d x V1 product)
         let mut g = vec![0.0; self.v1];
         self.add_proj(delta, &self.w_r, &mut g);
         work.products += 1;
-        let (mut f, mut gr, mut h) = (0.0, vec![0.0; d], vec![0.0; d * d]);
+        let (mut f, mut gr) = (0.0, vec![0.0; d]);
+        let mut h = if hess { vec![0.0; d * d] } else { Vec::new() };
+        if hess {
+            work.hessians += pos.len() as u64;
+        }
         let cached = pos.len() <= max_cached;
         for (ci, chunk) in pos.chunks(max_cached.max(1)).enumerate() {
             for (i, &t) in chunk.iter().enumerate() {
@@ -285,7 +301,6 @@ impl ReadGraph {
                 let s = logsumexp(&z);
                 f += s - z[self.y[t] as usize];
                 z.iter_mut().for_each(|x| *x = (*x - s).exp()); // p
-                                                                // W_R p and W_R diag(p) W_R^T
                 let wp: Vec<f64> = (0..d)
                     .map(|k| {
                         self.w_r[k * self.v1..(k + 1) * self.v1]
@@ -295,19 +310,23 @@ impl ReadGraph {
                             .sum()
                     })
                     .collect();
-                let wy: Vec<f64> = (0..d)
-                    .map(|k| self.w_r[k * self.v1 + self.y[t] as usize])
-                    .collect();
+                let yt = self.y[t] as usize;
                 for k in 0..d {
-                    gr[k] += at * (wp[k] - wy[k]);
-                    let rk = &self.w_r[k * self.v1..(k + 1) * self.v1];
-                    for l in k..d {
-                        let rl = &self.w_r[l * self.v1..(l + 1) * self.v1];
-                        let s2: f64 = rk.iter().zip(rl).zip(&z).map(|((x, y), p)| x * y * p).sum();
-                        let v = at * at * (s2 - wp[k] * wp[l]);
-                        h[k * d + l] += v;
-                        if l != k {
-                            h[l * d + k] += v;
+                    gr[k] += at * (wp[k] - self.w_r[k * self.v1 + yt]);
+                }
+                if hess {
+                    // W_R diag(p) W_R^T - (W_R p)(W_R p)^T
+                    for k in 0..d {
+                        let rk = &self.w_r[k * self.v1..(k + 1) * self.v1];
+                        for l in k..d {
+                            let rl = &self.w_r[l * self.v1..(l + 1) * self.v1];
+                            let s2: f64 =
+                                rk.iter().zip(rl).zip(&z).map(|((x, y), p)| x * y * p).sum();
+                            let v = at * at * (s2 - wp[k] * wp[l]);
+                            h[k * d + l] += v;
+                            if l != k {
+                                h[l * d + k] += v;
+                            }
                         }
                     }
                 }
@@ -317,15 +336,17 @@ impl ReadGraph {
             let dv = vals[j * d + k] + delta[k] - v0[j * d + k];
             f += lambda * dv * dv;
             gr[k] += 2.0 * lambda * dv;
-            h[k * d + k] += 2.0 * lambda;
+            if hess {
+                h[k * d + k] += 2.0 * lambda;
+            }
         }
-        (f, gr, h)
+        (f, gr, hess.then_some(h))
     }
 
     /// Optimise one value row (all others fixed) by damped Newton over its consumers: the graph
-    /// walk. Updates `vals` in place; returns (objective decrease of the row's part, Newton steps).
-    /// `max_cached` bounds the consumers whose logits are cached; beyond it they are recomputed
-    /// in chunks, and every step still aggregates over all consumers.
+    /// walk's local correctness reference. The Hessian is formed once per accepted step, never for
+    /// a line-search trial; a step that finds no sufficient decrease is rejected (the row keeps its
+    /// best point and the result says it stalled). Updates `vals` in place.
     #[allow(clippy::too_many_arguments)]
     pub fn row_newton(
         &self,
@@ -337,46 +358,341 @@ impl ReadGraph {
         tol: f64,
         max_steps: usize,
         work: &mut Work,
-    ) -> (f64, usize) {
+    ) -> RowResult {
         let d = self.d;
         if self.consumers(j).0.is_empty() && vals[j * d..(j + 1) * d] == v0[j * d..(j + 1) * d] {
-            return (0.0, 0);
+            return RowResult::untouched();
         }
         let mut cache = Vec::new();
         let mut delta = vec![0.0; d];
-        let (f0, mut gr, mut h) =
-            self.row_stats(j, vals, v0, lambda, &delta, max_cached, &mut cache, work);
-        let mut f = f0;
-        let mut steps = 0;
+        let (f0, mut gr, h) = self.row_eval(
+            j, vals, v0, lambda, &delta, true, max_cached, &mut cache, work,
+        );
+        let mut h = h.unwrap();
+        let (mut f, mut steps, mut evals) = (f0, 0, 1);
+        let mut status = Status::MaxSteps;
         while steps < max_steps {
-            let gn = gr.iter().map(|x| x * x).sum::<f64>().sqrt();
-            if gn < tol {
+            if norm(&gr) < tol {
+                status = Status::Converged;
                 break;
             }
-            let step = solve_spd(&h, &gr, d);
-            let mut t = 1.0;
-            loop {
-                let trial: Vec<f64> = delta.iter().zip(&step).map(|(a, s)| a - t * s).collect();
-                let (ft, gt, ht) =
-                    self.row_stats(j, vals, v0, lambda, &trial, max_cached, &mut cache, work);
-                if ft <= f - 1e-4 * t * gr.iter().zip(&step).map(|(a, b)| a * b).sum::<f64>()
-                    || t < 1e-10
-                {
+            let dir: Vec<f64> = solve_spd(&h, &gr, d).iter().map(|x| -x).collect();
+            match self.backtrack(
+                j, vals, v0, lambda, &delta, f, &gr, &dir, max_cached, &mut cache, work,
+            ) {
+                Ok((trial, ft, gt, ne)) => {
+                    evals += ne;
                     delta = trial;
                     f = ft;
                     gr = gt;
-                    h = ht;
+                    h = self
+                        .row_eval(
+                            j, vals, v0, lambda, &delta, true, max_cached, &mut cache, work,
+                        )
+                        .2
+                        .unwrap();
+                    evals += 1;
+                    steps += 1;
+                }
+                Err(ne) => {
+                    evals += ne;
+                    status = Status::Stalled;
                     break;
                 }
-                t *= 0.5;
             }
-            steps += 1;
+        }
+        if status == Status::MaxSteps && norm(&gr) < tol {
+            status = Status::Converged;
         }
         for k in 0..d {
             vals[j * d + k] += delta[k];
         }
-        (f0 - f, steps)
+        RowResult {
+            decrease: f0 - f,
+            steps,
+            evals,
+            grad_norm: norm(&gr),
+            status,
+        }
     }
+
+    /// Optimise one value row by limited-memory BFGS (`memory` curvature pairs) over its
+    /// consumers: only the row's loss and gradient, O(C d V1) per evaluation, no Hessian. A step
+    /// without sufficient decrease is rejected, as in [`ReadGraph::row_newton`].
+    #[allow(clippy::too_many_arguments)]
+    pub fn row_lbfgs(
+        &self,
+        j: usize,
+        vals: &mut [f64],
+        v0: &[f64],
+        lambda: f64,
+        max_cached: usize,
+        tol: f64,
+        max_steps: usize,
+        memory: usize,
+        work: &mut Work,
+    ) -> RowResult {
+        let d = self.d;
+        if self.consumers(j).0.is_empty() && vals[j * d..(j + 1) * d] == v0[j * d..(j + 1) * d] {
+            return RowResult::untouched();
+        }
+        let mut cache = Vec::new();
+        let mut delta = vec![0.0; d];
+        let (f0, mut gr, _) = self.row_eval(
+            j, vals, v0, lambda, &delta, false, max_cached, &mut cache, work,
+        );
+        let (mut f, mut steps, mut evals) = (f0, 0, 1);
+        let mut hist = Lbfgs::new(memory);
+        let mut status = Status::MaxSteps;
+        while steps < max_steps {
+            if norm(&gr) < tol {
+                status = Status::Converged;
+                break;
+            }
+            let dir = hist.direction(&gr);
+            match self.backtrack(
+                j, vals, v0, lambda, &delta, f, &gr, &dir, max_cached, &mut cache, work,
+            ) {
+                Ok((trial, ft, gt, ne)) => {
+                    evals += ne;
+                    hist.push(sub(&trial, &delta), sub(&gt, &gr));
+                    delta = trial;
+                    f = ft;
+                    gr = gt;
+                    steps += 1;
+                }
+                Err(ne) => {
+                    evals += ne;
+                    status = Status::Stalled;
+                    break;
+                }
+            }
+        }
+        if status == Status::MaxSteps && norm(&gr) < tol {
+            status = Status::Converged;
+        }
+        for k in 0..d {
+            vals[j * d + k] += delta[k];
+        }
+        RowResult {
+            decrease: f0 - f,
+            steps,
+            evals,
+            grad_norm: norm(&gr),
+            status,
+        }
+    }
+
+    /// Armijo backtracking from delta along a descent direction: the accepted (delta, f, grad,
+    /// evaluations), or `Err(trials)` if no step of length >= 2^-LS_MAX gives sufficient (and strict:
+    /// a step that leaves F unchanged in floating point is not a decrease) decrease, or the
+    /// direction is not a descent direction. A rejected search changes nothing. Near the optimum
+    /// this is how the floating-point floor shows: decreases below F's precision cannot be
+    /// verified, and the result is `Stalled` with a small gradient norm.
+    #[allow(clippy::too_many_arguments)]
+    fn backtrack(
+        &self,
+        j: usize,
+        vals: &[f64],
+        v0: &[f64],
+        lambda: f64,
+        delta: &[f64],
+        f: f64,
+        gr: &[f64],
+        dir: &[f64],
+        max_cached: usize,
+        cache: &mut Vec<Vec<f64>>,
+        work: &mut Work,
+    ) -> Result<(Vec<f64>, f64, Vec<f64>, usize), usize> {
+        let slope: f64 = gr.iter().zip(dir).map(|(a, b)| a * b).sum();
+        if slope.is_nan() || slope >= 0.0 {
+            return Err(0);
+        }
+        let mut t = 1.0;
+        for k in 1..=LS_MAX {
+            let trial: Vec<f64> = delta.iter().zip(dir).map(|(a, s)| a + t * s).collect();
+            let (ft, gt, _) =
+                self.row_eval(j, vals, v0, lambda, &trial, false, max_cached, cache, work);
+            if ft.is_finite() && ft < f && ft <= f + 1e-4 * t * slope {
+                return Ok((trial, ft, gt, k));
+            }
+            t *= 0.5;
+        }
+        Err(LS_MAX)
+    }
+
+    /// The joint reference by L-BFGS over the whole table (every row at once), from `vals`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn joint_lbfgs(
+        &self,
+        vals: &mut [f64],
+        v0: &[f64],
+        lambda: f64,
+        tol: f64,
+        max_steps: usize,
+        memory: usize,
+        work: &mut Work,
+    ) -> RowResult {
+        let (f0, mut gr, w) = self.objective(vals, v0, lambda);
+        work.add(&w);
+        let (mut f, mut steps, mut evals) = (f0, 0, 1);
+        let mut hist = Lbfgs::new(memory);
+        let mut status = Status::MaxSteps;
+        'outer: while steps < max_steps {
+            if norm(&gr) < tol {
+                status = Status::Converged;
+                break;
+            }
+            let dir = hist.direction(&gr);
+            let slope: f64 = gr.iter().zip(&dir).map(|(a, b)| a * b).sum();
+            if slope.is_nan() || slope >= 0.0 {
+                status = Status::Stalled;
+                break;
+            }
+            let mut t = 1.0;
+            for _ in 0..LS_MAX {
+                let trial: Vec<f64> = vals.iter().zip(&dir).map(|(a, s)| a + t * s).collect();
+                let (ft, gt, w) = self.objective(&trial, v0, lambda);
+                work.add(&w);
+                evals += 1;
+                if ft.is_finite() && ft < f && ft <= f + 1e-4 * t * slope {
+                    hist.push(sub(&trial, vals), sub(&gt, &gr));
+                    vals.copy_from_slice(&trial);
+                    f = ft;
+                    gr = gt;
+                    steps += 1;
+                    continue 'outer;
+                }
+                t *= 0.5;
+            }
+            status = Status::Stalled;
+            break;
+        }
+        if status == Status::MaxSteps && norm(&gr) < tol {
+            status = Status::Converged;
+        }
+        RowResult {
+            decrease: f0 - f,
+            steps,
+            evals,
+            grad_norm: norm(&gr),
+            status,
+        }
+    }
+}
+
+/// Backtracking halvings before a step is rejected.
+pub const LS_MAX: usize = 40;
+
+/// How a row (or joint) optimisation ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// The gradient norm fell below the tolerance.
+    Converged,
+    /// The step budget ran out first.
+    MaxSteps,
+    /// A line search found no sufficient decrease; that step was rejected (also how the
+    /// floating-point floor shows near an optimum: check `grad_norm`).
+    Stalled,
+    /// The row has no consumers and sits at its anchor: nothing to do.
+    Untouched,
+}
+
+/// The outcome of one optimisation.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RowResult {
+    /// Decrease of the optimised part of F (never negative: rejected steps are not taken).
+    pub decrease: f64,
+    /// Accepted steps.
+    pub steps: usize,
+    /// Function evaluations (including rejected line-search trials).
+    pub evals: usize,
+    /// Gradient norm at the returned point.
+    pub grad_norm: f64,
+    pub status: Status,
+}
+
+impl RowResult {
+    fn untouched() -> Self {
+        RowResult {
+            decrease: 0.0,
+            steps: 0,
+            evals: 0,
+            grad_norm: 0.0,
+            status: Status::Untouched,
+        }
+    }
+}
+
+/// The L-BFGS two-loop recursion over the last `memory` curvature pairs (pairs with s.y <= 0
+/// are skipped, so the implied inverse Hessian stays positive definite).
+struct Lbfgs {
+    memory: usize,
+    s: std::collections::VecDeque<Vec<f64>>,
+    y: std::collections::VecDeque<Vec<f64>>,
+}
+
+impl Lbfgs {
+    fn new(memory: usize) -> Self {
+        Lbfgs {
+            memory: memory.max(1),
+            s: Default::default(),
+            y: Default::default(),
+        }
+    }
+
+    fn push(&mut self, s: Vec<f64>, y: Vec<f64>) {
+        if dot(&s, &y) > 1e-12 * norm(&s) * norm(&y) {
+            if self.s.len() == self.memory {
+                self.s.pop_front();
+                self.y.pop_front();
+            }
+            self.s.push_back(s);
+            self.y.push_back(y);
+        }
+    }
+
+    fn direction(&self, g: &[f64]) -> Vec<f64> {
+        let mut q = g.to_vec();
+        let k = self.s.len();
+        let mut alpha = vec![0.0; k];
+        for i in (0..k).rev() {
+            let rho = 1.0 / dot(&self.y[i], &self.s[i]);
+            alpha[i] = rho * dot(&self.s[i], &q);
+            q.iter_mut()
+                .zip(&self.y[i])
+                .for_each(|(a, b)| *a -= alpha[i] * b);
+        }
+        if k > 0 {
+            let gamma = dot(&self.s[k - 1], &self.y[k - 1]) / dot(&self.y[k - 1], &self.y[k - 1]);
+            q.iter_mut().for_each(|x| *x *= gamma);
+        } else {
+            // first step: a unit-length steepest descent step
+            let n = norm(g).max(1e-300);
+            q.iter_mut().for_each(|x| *x /= n);
+        }
+        for i in 0..k {
+            let rho = 1.0 / dot(&self.y[i], &self.s[i]);
+            let b = rho * dot(&self.y[i], &q);
+            q.iter_mut()
+                .zip(&self.s[i])
+                .for_each(|(a, s)| *a += (alpha[i] - b) * s);
+        }
+        q.iter_mut().for_each(|x| *x = -*x);
+        q
+    }
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn norm(a: &[f64]) -> f64 {
+    dot(a, a).sqrt()
+}
+
+fn sub(a: &[f64], b: &[f64]) -> Vec<f64> {
+    a.iter().zip(b).map(|(x, y)| x - y).collect()
 }
 
 /// Solve H x = g for a symmetric positive-definite H (Cholesky; d is small).

@@ -490,3 +490,44 @@ representations). Those are research arms, in Python first.
 static input embeddings. Contextual representations, a node's computed state read by a later
 operation, would make the session hold per-node vectors, as a transformer's KV cache does. The
 session's cache and invalidation design (above) is where that cost would be accounted for.
+
+## Value learning by graph walk (`repr.rs`)
+
+This is the infrastructure for QLM-REPRESENTATION-001. The learning policies (which rows, in what
+order, with what anchoring) stay in the research layer. This module provides exact, tested
+primitives.
+
+**F1 only.** With routes and the readout frozen, position t's logits are affine in the value
+table: z_t = b_t + (A V)_t W_R. So F(V) = Σ_t CE_t + λ‖V − V0‖² is jointly convex. F3's memory
+makes F non-convex, so `ReadGraph::build` refuses it.
+
+**The read graph.** A is stored forward (position to tokens, CSR) and in reverse (token to its
+consumers, CSC). Updating one row touches only its consumers.
+
+**Optimisers.** Each has a different role, and all report `Work` (positions, d×V products,
+V-length updates, d²×V Hessian contributions):
+
+| optimiser | role | cost per evaluation |
+|---|---|---|
+| `objective` | exact F and gradient (the joint reference) | O(N d V) |
+| `joint_lbfgs` | whole-table L-BFGS (the global reference) | O(N d V) |
+| `row_newton` | one row by damped Newton (the local correctness reference) | O(C d V); Hessian O(C d² V) only at accepted points |
+| `row_lbfgs` | one row by L-BFGS (the practical graph-walk step) | O(C d V), no Hessian |
+
+**Line searches** use Armijo backtracking with *strict* decrease. A step that finds no decrease
+within 40 halvings is rejected and the row keeps its best point (`Status::Stalled`). Near an
+optimum, that is how the floating-point floor shows: decreases below F's precision can't be
+verified, so a stall comes with a small `grad_norm`.
+
+**Consumer caching.** Consumer logits are cached for rows with at most `max_cached` consumers.
+Above that, they are recomputed in chunks. Every evaluation aggregates over all chunks, so chunking
+changes memory and work, never the iterate.
+
+**Qualified on synthetic fixtures:**
+- F equals the model's own loss with the value table swapped in;
+- the gradient matches finite differences;
+- row Newton sweeps, row L-BFGS sweeps and joint L-BFGS all reach an independent full-Hessian
+  Newton optimum (F within 1e-9 relative, V within 1e-5);
+- chunked and cached updates are identical;
+- Hessians are formed only at accepted points, and never by L-BFGS;
+- a search without decrease never moves the row.

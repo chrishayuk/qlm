@@ -1,6 +1,8 @@
 //! Value-representation learning by graph walk: the read graph's objective equals the model's own
 //! forward pass; its gradient is exact; row-wise Newton walks reach the joint optimum (an
-//! independent full-Hessian Newton solve); bounded consumer chunks do not change the algorithm.
+//! independent full-Hessian Newton solve), as do row-wise L-BFGS walks and joint L-BFGS; bounded
+//! consumer chunks do not change the algorithm; a line search that finds no decrease rejects its
+//! step.
 
 use qlm_block::*;
 
@@ -208,7 +210,7 @@ fn bounded_consumer_chunks_do_not_change_the_row_update() {
     for (x, y) in a.iter().zip(&b) {
         assert!((x - y).abs() < 1e-12);
     }
-    assert!((ra.0 - rb.0).abs() < 1e-10);
+    assert!((ra.decrease - rb.decrease).abs() < 1e-10 && ra.steps == rb.steps);
     assert!(
         wb.products > wa.products,
         "chunked recomputes logits: {wb:?} vs cached {wa:?}"
@@ -223,4 +225,137 @@ fn f3_is_refused() {
             .unwrap_err()
             .contains("non-convex")
     );
+}
+
+fn sweep_to_convergence(
+    g: &ReadGraph,
+    v0: &[f64],
+    lambda: f64,
+    mut step: impl FnMut(usize, &mut [f64], &mut Work) -> RowResult,
+) -> (Vec<f64>, Work) {
+    let mut v = v0.to_vec();
+    let mut work = Work::default();
+    let mut last = g.objective(&v, v0, lambda).0;
+    for _sweep in 0..400 {
+        for j in 0..g.rows {
+            let r = step(j, &mut v, &mut work);
+            assert!(
+                r.decrease >= 0.0,
+                "a row update never increases its part of F"
+            );
+            // a stall is accepted only at the floating-point floor (tiny gradient)
+            assert!(
+                r.status != Status::Stalled || r.grad_norm < 1e-6,
+                "row {j}: {r:?}"
+            );
+        }
+        let f = g.objective(&v, v0, lambda).0;
+        assert!(f <= last + 1e-12);
+        if last - f < 1e-13 {
+            break;
+        }
+        last = f;
+    }
+    (v, work)
+}
+
+#[test]
+fn row_lbfgs_walks_and_joint_lbfgs_reach_the_joint_newton_optimum() {
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let v0 = table(&m);
+    let lambda = 0.05;
+    let reference = joint_newton(&g, &v0, lambda);
+    let fref = g.objective(&reference, &v0, lambda).0;
+    let close = |v: &[f64], what: &str| {
+        let f = g.objective(v, &v0, lambda).0;
+        assert!(
+            (f - fref).abs() < 1e-9 * fref.abs(),
+            "{what}: {f} vs {fref}"
+        );
+        let dv = v
+            .iter()
+            .zip(&reference)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(dv < 1e-5, "{what}: max |V - V_ref| {dv}");
+    };
+    let (vn, wn) = sweep_to_convergence(&g, &v0, lambda, |j, v, w| {
+        g.row_newton(j, v, &v0, lambda, usize::MAX, 1e-10, 30, w)
+    });
+    close(&vn, "row Newton");
+    let (vl, wl) = sweep_to_convergence(&g, &v0, lambda, |j, v, w| {
+        g.row_lbfgs(j, v, &v0, lambda, usize::MAX, 1e-10, 100, 8, w)
+    });
+    close(&vl, "row L-BFGS");
+    let mut vj = v0.clone();
+    let mut wj = Work::default();
+    let r = g.joint_lbfgs(&mut vj, &v0, lambda, 1e-9, 5000, 20, &mut wj);
+    assert!(
+        r.status == Status::Converged || (r.status == Status::Stalled && r.grad_norm < 1e-6),
+        "{r:?}"
+    );
+    close(&vj, "joint L-BFGS");
+    // every optimiser reports its work
+    for w in [wn, wl, wj] {
+        assert!(w.positions > 0 && w.products > 0);
+    }
+}
+
+#[test]
+fn the_newton_hessian_is_formed_only_at_accepted_points() {
+    // with a full cache every evaluation visits each consumer once; the Hessian is formed once
+    // per accepted point (the start and after each accepted step), never for a trial
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let v0 = table(&m);
+    let j = (0..g.rows).max_by_key(|&j| g.consumers(j).0.len()).unwrap();
+    let c = g.consumers(j).0.len() as u64;
+    let mut v = v0.clone();
+    let mut w = Work::default();
+    let r = g.row_newton(j, &mut v, &v0, 0.05, usize::MAX, 1e-8, 30, &mut w);
+    assert_eq!(r.status, Status::Converged, "{r:?}");
+    assert_eq!(w.positions, r.evals as u64 * c);
+    assert_eq!(w.hessians, (r.steps as u64 + 1) * c);
+    assert!(r.evals > 2 * r.steps);
+    // L-BFGS never forms one
+    let mut wl = Work::default();
+    let mut vl = v0.clone();
+    g.row_lbfgs(j, &mut vl, &v0, 0.05, usize::MAX, 1e-8, 100, 8, &mut wl);
+    assert_eq!(wl.hessians, 0);
+}
+
+#[test]
+fn a_line_search_without_decrease_rejects_its_step() {
+    // at the row's optimum with an impossible tolerance, every further Newton or L-BFGS step is
+    // either converged or rejected; the row must not move and F must not increase
+    let (m, seqs) = f1();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let v0 = table(&m);
+    let lambda = 0.05;
+    let j = (0..g.rows).max_by_key(|&j| g.consumers(j).0.len()).unwrap();
+    let mut v = v0.clone();
+    let mut w = Work::default();
+    g.row_newton(j, &mut v, &v0, lambda, usize::MAX, 1e-14, 50, &mut w);
+    let f_opt = g.objective(&v, &v0, lambda).0;
+    for _ in 0..3 {
+        let before = v.clone();
+        let rn = g.row_newton(j, &mut v, &v0, lambda, usize::MAX, 0.0, 50, &mut w);
+        let rl = g.row_lbfgs(j, &mut v, &v0, lambda, usize::MAX, 0.0, 50, 5, &mut w);
+        for r in [rn, rl] {
+            assert!(r.decrease >= 0.0 && r.decrease < 1e-9, "{r:?}");
+            assert!(
+                matches!(r.status, Status::Stalled | Status::Converged),
+                "{r:?}"
+            );
+        }
+        let f = g.objective(&v, &v0, lambda).0;
+        assert!(f <= f_opt + 1e-12, "{f} > {f_opt}");
+        let moved = v
+            .iter()
+            .zip(&before)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f64::max);
+        assert!(moved < 1e-7, "a rejected step moved the row by {moved}");
+    }
 }
