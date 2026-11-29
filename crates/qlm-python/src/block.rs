@@ -205,6 +205,46 @@ impl PyBlockModel {
         })
     }
 
+    /// The same model with another read budget and prefix window (diagnostics): `top` reads
+    /// (-1: every positively scored candidate), `window` the candidates nearest the current node
+    /// (-1: the whole prefix). Routes change; nothing else does.
+    #[pyo3(signature = (top=None, window=None))]
+    fn with_reads(&self, top: Option<i64>, window: Option<i64>) -> PyResult<Self> {
+        let mut inner = self.inner.clone();
+        if let Some(k) = top {
+            inner.top = if k < 0 {
+                usize::MAX
+            } else if k == 0 {
+                return Err(PyValueError::new_err("top >= 1 or -1"));
+            } else {
+                k as usize
+            };
+        }
+        if let Some(w) = window {
+            inner.window = if w < 0 {
+                None
+            } else if w == 0 {
+                return Err(PyValueError::new_err("window >= 1 or -1"));
+            } else {
+                Some(w as usize)
+            };
+        }
+        Ok(PyBlockModel {
+            inner,
+            manifest: self.manifest.clone(),
+        })
+    }
+
+    /// The read budget and window as (top, window), -1 for unlimited.
+    fn reads(&self) -> (i64, i64) {
+        let t = if self.inner.top == usize::MAX {
+            -1
+        } else {
+            self.inner.top as i64
+        };
+        (t, self.inner.window.map(|w| w as i64).unwrap_or(-1))
+    }
+
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;
@@ -657,7 +697,9 @@ impl PyReadGraph {
 
     /// One graph-walk sweep over every read row (colour classes in turn, rows of a class in
     /// parallel). method "lbfgs" or "newton". Returns (new table, stats).
-    #[pyo3(signature = (vals, v0, lam, method="lbfgs", tol=1e-6, max_steps=50, memory=8, max_cached=4096))]
+    /// `cache_mb` is a global budget for cached consumer logits across all threads (each row's
+    /// limit is the budget divided by the thread count; rows beyond it recompute in chunks).
+    #[pyo3(signature = (vals, v0, lam, method="lbfgs", tol=1e-6, max_steps=50, memory=8, cache_mb=1024.0))]
     #[allow(clippy::too_many_arguments)]
     fn sweep<'py>(
         &self,
@@ -669,8 +711,11 @@ impl PyReadGraph {
         tol: f64,
         max_steps: usize,
         memory: usize,
-        max_cached: usize,
+        cache_mb: f64,
     ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyDict>)> {
+        let per_logits = (self.inner.v1 * 8) as f64;
+        let max_cached =
+            ((cache_mb * 1e6 / rayon::current_num_threads() as f64 / per_logits) as usize).max(1);
         let method = match method {
             "lbfgs" => b::Method::Lbfgs { memory },
             "newton" => b::Method::Newton,
@@ -696,6 +741,7 @@ impl PyReadGraph {
         d.set_item("stalled", st.stalled)?;
         d.set_item("max_steps", st.max_steps)?;
         d.set_item("max_grad_norm", st.max_grad_norm)?;
+        d.set_item("max_cached_per_row", max_cached)?;
         work_dict(py, &st.work, &d)?;
         Ok((
             numpy::ndarray::Array2::from_shape_vec((g.rows, g.d), v)

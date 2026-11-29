@@ -50,6 +50,9 @@ pub struct Model {
     pub relevance: Relevance,
     /// Read budget of the fitted routing rule.
     pub top: usize,
+    /// Optional prefix window: only the `window` candidates nearest the current node are read
+    /// (a diagnostic; `None`, the fitted model, considers the whole prefix).
+    pub window: Option<usize>,
     pub memory: Option<Memory>,
     pub readout: Readout,
 }
@@ -187,6 +190,7 @@ impl Model {
                 bb: [bb.data[0], bb.data[1], bb.data[2], bb.data[3]],
             },
             top: cfg_usize(ck, "top")?,
+            window: None,
             memory,
             readout: Readout {
                 din,
@@ -262,7 +266,16 @@ impl Model {
         if !self.arm.attention {
             return Vec::new();
         }
-        let fitted = || threshold_route(&self.scores(seq, t, &self.relevance), self.top);
+        let fitted = || {
+            let mut s = self.scores(seq, t, &self.relevance);
+            if let Some(w) = self.window {
+                // candidates are nodes j < t - 1 (the current node is the base), at distance t - 1 - j >= 1;
+                // keep distances 1..=w
+                let lo = t.saturating_sub(1).saturating_sub(w);
+                s.iter_mut().take(lo).for_each(|x| *x = f64::NEG_INFINITY);
+            }
+            threshold_route(&s, self.top)
+        };
         match policy {
             Policy::Explicit(r) => r[t].clone(),
             Policy::Threshold => fitted(),

@@ -90,6 +90,7 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
             bb: [0.05, -0.02, 0.01, -0.03],
         },
         top: 4,
+        window: None,
         memory: mem,
         readout: Readout { din, v1: v + 1, w },
     }

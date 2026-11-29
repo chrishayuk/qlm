@@ -150,3 +150,35 @@ fn partial_top_k_equals_the_full_sort() {
         }
     }
 }
+
+#[test]
+fn read_budget_and_window_diagnostics() {
+    let m = synth::model(synth::Sizes::SMALL, false, 21);
+    let seq = synth::sentence(40, m.v, 7);
+    let base = m.run(&seq, &Policy::Threshold);
+    // a window covering the whole prefix and the fitted budget change nothing
+    let mut w = m.clone();
+    w.window = Some(1000);
+    assert_eq!(w.run(&seq, &Policy::Threshold).logp, base.logp);
+    // a window of k: every read is within k candidates of the current node
+    for k in [1usize, 3, 8] {
+        w.window = Some(k);
+        for (t, r) in w.routes(&seq, &Policy::Threshold).iter().enumerate() {
+            assert!(
+                r.iter().all(|s| s.node < t - 1 && t - 1 - s.node <= k),
+                "t {t} k {k}"
+            );
+        }
+    }
+    // a larger budget reads a superset in rank order (the first `top` slots' nodes agree)
+    let mut b = m.clone();
+    b.top = usize::MAX;
+    for (r4, ra) in m
+        .routes(&seq, &Policy::Threshold)
+        .iter()
+        .zip(b.routes(&seq, &Policy::Threshold))
+    {
+        assert!(ra.len() >= r4.len());
+        assert!(r4.iter().zip(&ra).all(|(a, c)| a.node == c.node));
+    }
+}

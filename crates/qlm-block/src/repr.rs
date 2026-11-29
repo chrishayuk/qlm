@@ -36,7 +36,7 @@ use rayon::prelude::*;
 pub struct Work {
     /// Consumer positions whose logits were evaluated.
     pub positions: u64,
-    /// Full state-to-vocabulary products (D x V1 or d x V1).
+    /// Full state-to-vocabulary products (D x V1 or d x V1), forward and gradient projections.
     pub products: u64,
     /// Cached-logit updates (V1-length vector operations).
     pub updates: u64,
@@ -253,8 +253,8 @@ impl ReadGraph {
     /// The row's part of F (consumers' loss plus its penalty) and its gradient at
     /// v_j = start + delta, and the Hessian only when `hess` (it costs O(d^2 V1) per consumer, so
     /// it is never formed for a line-search trial). Consumer base logits are cached when there
-    /// are at most `max_cached` consumers, otherwise recomputed in chunks; every evaluation
-    /// aggregates over all consumers.
+    /// are at most `max_cached` consumers, otherwise recomputed per evaluation; every evaluation
+    /// aggregates over all consumers, in fixed blocks evaluated in parallel.
     #[allow(clippy::too_many_arguments)]
     fn row_eval(
         &self,
@@ -274,63 +274,89 @@ impl ReadGraph {
         let mut g = vec![0.0; self.v1];
         self.add_proj(delta, &self.w_r, &mut g);
         work.products += 1;
-        let (mut f, mut gr) = (0.0, vec![0.0; d]);
-        let mut h = if hess { vec![0.0; d * d] } else { Vec::new() };
         if hess {
             work.hessians += pos.len() as u64;
         }
         let cached = pos.len() <= max_cached;
-        for (ci, chunk) in pos.chunks(max_cached.max(1)).enumerate() {
-            for (i, &t) in chunk.iter().enumerate() {
-                let idx = ci * max_cached.max(1) + i;
-                let t = t as usize;
-                let z0 = if cached && cache.len() > idx {
-                    cache[idx].clone()
-                } else {
-                    work.products += 2;
-                    let z = self.logits(t, vals);
-                    if cached {
-                        cache.push(z.clone());
-                    }
-                    z
-                };
-                work.positions += 1;
-                work.updates += 1;
-                let at = a[idx];
-                let mut z: Vec<f64> = z0.iter().zip(&g).map(|(x, y)| x + at * y).collect();
-                let s = logsumexp(&z);
-                f += s - z[self.y[t] as usize];
-                z.iter_mut().for_each(|x| *x = (*x - s).exp()); // p
-                let wp: Vec<f64> = (0..d)
-                    .map(|k| {
-                        self.w_r[k * self.v1..(k + 1) * self.v1]
-                            .iter()
-                            .zip(&z)
-                            .map(|(w, p)| w * p)
-                            .sum()
-                    })
-                    .collect();
-                let yt = self.y[t] as usize;
-                for k in 0..d {
-                    gr[k] += at * (wp[k] - self.w_r[k * self.v1 + yt]);
-                }
-                if hess {
-                    // W_R diag(p) W_R^T - (W_R p)(W_R p)^T
+        if cached && cache.is_empty() && !pos.is_empty() {
+            // the consumers' base logits, once per row optimisation (parallel, in order)
+            *cache = pos
+                .par_iter()
+                .map(|&t| self.logits(t as usize, vals))
+                .collect();
+            work.products += 2 * pos.len() as u64;
+        }
+        if !cached {
+            work.products += 2 * pos.len() as u64; // recomputed for every evaluation
+        }
+        work.positions += pos.len() as u64;
+        work.updates += pos.len() as u64;
+        work.products += pos.len() as u64; // the gradient projection W_R p, per consumer
+                                           // fixed blocks of consumers, evaluated in parallel and summed in block order: the
+                                           // result is identical for any thread count
+        let nb = pos.len().div_ceil(CONSUMER_BLOCK);
+        let parts: Vec<(f64, Vec<f64>, Vec<f64>)> = (0..nb)
+            .into_par_iter()
+            .map(|bi| {
+                let (lo, hi) = (
+                    bi * CONSUMER_BLOCK,
+                    ((bi + 1) * CONSUMER_BLOCK).min(pos.len()),
+                );
+                let (mut f, mut gr) = (0.0, vec![0.0; d]);
+                let mut h = if hess { vec![0.0; d * d] } else { Vec::new() };
+                for idx in lo..hi {
+                    let t = pos[idx] as usize;
+                    let fresh;
+                    let z0: &[f64] = if cached {
+                        &cache[idx]
+                    } else {
+                        fresh = self.logits(t, vals);
+                        &fresh
+                    };
+                    let at = a[idx];
+                    let mut z: Vec<f64> = z0.iter().zip(&g).map(|(x, y)| x + at * y).collect();
+                    let s = logsumexp(&z);
+                    f += s - z[self.y[t] as usize];
+                    z.iter_mut().for_each(|x| *x = (*x - s).exp()); // p
+                    let wp: Vec<f64> = (0..d)
+                        .map(|k| {
+                            self.w_r[k * self.v1..(k + 1) * self.v1]
+                                .iter()
+                                .zip(&z)
+                                .map(|(w, p)| w * p)
+                                .sum()
+                        })
+                        .collect();
+                    let yt = self.y[t] as usize;
                     for k in 0..d {
-                        let rk = &self.w_r[k * self.v1..(k + 1) * self.v1];
-                        for l in k..d {
-                            let rl = &self.w_r[l * self.v1..(l + 1) * self.v1];
-                            let s2: f64 =
-                                rk.iter().zip(rl).zip(&z).map(|((x, y), p)| x * y * p).sum();
-                            let v = at * at * (s2 - wp[k] * wp[l]);
-                            h[k * d + l] += v;
-                            if l != k {
-                                h[l * d + k] += v;
+                        gr[k] += at * (wp[k] - self.w_r[k * self.v1 + yt]);
+                    }
+                    if hess {
+                        // W_R diag(p) W_R^T - (W_R p)(W_R p)^T
+                        for k in 0..d {
+                            let rk = &self.w_r[k * self.v1..(k + 1) * self.v1];
+                            for l in k..d {
+                                let rl = &self.w_r[l * self.v1..(l + 1) * self.v1];
+                                let s2: f64 =
+                                    rk.iter().zip(rl).zip(&z).map(|((x, y), p)| x * y * p).sum();
+                                let v = at * at * (s2 - wp[k] * wp[l]);
+                                h[k * d + l] += v;
+                                if l != k {
+                                    h[l * d + k] += v;
+                                }
                             }
                         }
                     }
                 }
-            }
+                (f, gr, h)
+            })
+            .collect();
+        let (mut f, mut gr) = (0.0, vec![0.0; d]);
+        let mut h = if hess { vec![0.0; d * d] } else { Vec::new() };
+        for (pf, pg, ph) in parts {
+            f += pf;
+            gr.iter_mut().zip(&pg).for_each(|(x, y)| *x += y);
+            h.iter_mut().zip(&ph).for_each(|(x, y)| *x += y);
         }
         for k in 0..d {
             let dv = vals[j * d + k] + delta[k] - v0[j * d + k];
@@ -739,6 +765,9 @@ impl SweepStats {
         self.work.add(w);
     }
 }
+
+/// Consumers per parallel block in a row evaluation (fixed, so sums are thread-count independent).
+pub const CONSUMER_BLOCK: usize = 64;
 
 /// Backtracking halvings before a step is rejected.
 pub const LS_MAX: usize = 40;
