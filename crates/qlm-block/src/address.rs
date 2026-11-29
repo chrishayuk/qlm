@@ -1,0 +1,80 @@
+//! **Address.** Bilinear query-key relevance between the current node and earlier nodes:
+//!
+//! s(t, j) = (q_cur M) . k_j + bb[band(t - 1 - j)]
+//!
+//! where q and k are the addressing vectors (`eq1`: the first DQ embedding dimensions
+//! renormalised, then a constant 1) and the band is the distance's bucket.
+//!
+//! [`top_k`] is the shared selection rule ("find the most relevant keys"), used by attention
+//! routing and by the memory's nearest-key lookup.
+
+/// The learned relevance: a bilinear form and band biases. Swappable, so the same addressing
+/// can rank by an alternative relevance (e.g. a refitted one) without changing the model.
+#[derive(Clone, Debug)]
+pub struct Relevance {
+    pub m: Vec<f64>, // q1 x q1, row-major
+    pub bb: [f64; 4],
+}
+
+/// Addressing vectors and the distance bands.
+#[derive(Clone, Debug)]
+pub struct Addressing {
+    pub q1: usize,     // DQ + 1
+    pub eq1: Vec<f64>, // tokens x q1
+    pub bands: [usize; 3],
+}
+
+impl Addressing {
+    pub fn band(&self, dist: usize) -> usize {
+        let b = &self.bands;
+        if dist <= b[0] {
+            0
+        } else if dist <= b[1] {
+            1
+        } else if dist <= b[2] {
+            2
+        } else {
+            3
+        }
+    }
+
+    fn vec(&self, tok: usize) -> &[f64] {
+        &self.eq1[tok * self.q1..(tok + 1) * self.q1]
+    }
+
+    /// Relevance of every earlier node j < t - 1 at position t, for query token `cur`.
+    pub fn scores(&self, cur: usize, seq: &[usize], t: usize, rel: &Relevance) -> Vec<f64> {
+        if t < 2 {
+            return Vec::new();
+        }
+        let q1 = self.q1;
+        let mut qm = vec![0.0; q1];
+        for (a, &qa) in self.vec(cur).iter().enumerate() {
+            for (c, o) in qm.iter_mut().enumerate() {
+                *o += qa * rel.m[a * q1 + c];
+            }
+        }
+        (0..t - 1)
+            .map(|j| {
+                qm.iter()
+                    .zip(self.vec(seq[j]))
+                    .map(|(a, b)| a * b)
+                    .sum::<f64>()
+                    + rel.bb[self.band(t - 1 - j)]
+            })
+            .collect()
+    }
+}
+
+/// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.
+pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
+    let mut c: Vec<usize> = (0..scores.len()).filter(|&j| keep(j, scores[j])).collect();
+    c.sort_by(|&a, &b| {
+        scores[b]
+            .partial_cmp(&scores[a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(&b))
+    });
+    c.truncate(k);
+    c
+}

@@ -458,6 +458,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-block"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "matrixmultiply",
+ "qlm-decode",
+ "qlm-format",
+ "rayon",
+]
+
+[[package]]
 name = "qlm-core"
 version = "0.1.0"
 
@@ -465,7 +476,16 @@ version = "0.1.0"
 name = "qlm-decode"
 version = "0.1.0"
 dependencies = [
+ "matrixmultiply",
  "rayon",
+]
+
+[[package]]
+name = "qlm-format"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -493,11 +513,14 @@ dependencies = [
  "indexmap",
  "numpy",
  "pyo3",
+ "qlm-block",
  "qlm-core",
  "qlm-decode",
+ "qlm-format",
  "qlm-graph",
  "qlm-metrics",
  "qlm-train",
+ "rayon",
  "serde_json",
 ]
 

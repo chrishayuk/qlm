@@ -1,0 +1,13 @@
+[package]
+name = "qlm-format"
+description = "Q-LM portable model format: immutable checkpoints (a hashed manifest, a vocabulary and .npy arrays)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json = "1.0"
+sha2 = "0.10"
+
+[lints]
+workspace = true

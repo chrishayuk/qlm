@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-python"]
+members = ["crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-format", "crates/qlm-block", "crates/qlm-python"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,15 @@ qlm-graph = { path = "crates/qlm-graph" }
 qlm-train = { path = "crates/qlm-train" }
 qlm-metrics = { path = "crates/qlm-metrics" }
 qlm-decode = { path = "crates/qlm-decode" }
+qlm-format = { path = "crates/qlm-format" }
+qlm-block = { path = "crates/qlm-block" }
+matrixmultiply = "0.3"
 
 [profile.release]
 debug = 1
+
+# Numerical kernels index several parallel arrays in one loop; index loops are the clearer form
+# there, and rewriting them would risk the parity contracts for no gain.
+[workspace.lints.clippy]
+needless_range_loop = "allow"
+type_complexity = "allow"

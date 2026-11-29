@@ -1,0 +1,41 @@
+{
+ "arm": "F3",
+ "checkpoint_id": "4a56eb1907606c9e149accbddf3128de88a3800cc89e49f538e99e67556c7775",
+ "threads": 16,
+ "machine": "arm64",
+ "load_average_start": [
+  13.2001953125,
+  13.69580078125,
+  13.5517578125
+ ],
+ "evaluate_dev_3000_4999": {
+  "sentences": 2000,
+  "reference_s": 4.060925006866455,
+  "engine_s": 0.5934548377990723,
+  "speedup": 6.842854330629577,
+  "bits_reference": 6.1400330090326225,
+  "bits_engine": 6.140033009032617
+ },
+ "same_slot_measurement": {
+  "fit_sentences": 500,
+  "comparisons_reference": 100727,
+  "comparisons_engine": 101724,
+  "reference_s": 13.453006982803345,
+  "engine_s": 2.4862167835235596,
+  "speedup": 5.4110353819336865
+ },
+ "readout_nll_grad": {
+  "positions": 140582,
+  "width": 96,
+  "classes": 8526,
+  "reference_s": 8.800720691680908,
+  "engine_s": 2.6680750846862793,
+  "speedup": 3.2985281194647205,
+  "relative_difference": 1.2745817328116058e-15
+ },
+ "load_average_end": [
+  11.525390625,
+  12.34326171875,
+  12.98779296875
+ ]
+}

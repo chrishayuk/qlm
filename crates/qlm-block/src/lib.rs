@@ -1,0 +1,46 @@
+//! The embedding-native block (FBLOCK), run natively from an immutable checkpoint.
+//!
+//! The code is laid out as the architecture. Each stage is a module with its own type, and
+//! the model ([`model::Model`]) is their composition:
+//!
+//! ```text
+//!  represent      address          route           read            transform        decode
+//!  embed.rs   ->  address.rs   ->  route.rs   ->   read.rs    ->   memory.rs   ->   readout.rs
+//!  Embeddings     Addressing       Slot/Route      r = Σ w e(j)     Memory           Readout
+//!  e(cur)         + Relevance      Policy                          f([e_cur; r])    softmax(x W)
+//!
+//!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay
+//! ```
+//!
+//! Per position t of a sentence (tokens, END last), predicting `seq[t]`:
+//! - **represent:** the current node (START at t = 0, else `seq[t-1]`), its embedding;
+//! - **address:** s(t, j) = (q_cur M) . k_j + band bias, for every earlier node j < t - 1;
+//! - **route:** read slots (node, weight) under a [`route::Policy`]: the fitted threshold
+//!   rule, matched slots ranked by another relevance, or explicit routes;
+//! - **read:** r = Σ weight · e(node);
+//! - **transform** (F2/F3): the key-value memory on [e_cur; r];
+//! - **decode:** the linear-softmax readout on x = [e_cur; r; f].
+//!
+//! The engine provides computation and counterfactual execution. It does not decide how the
+//! model learns: credit assignment and refits stay in the research layer.
+//!
+//! Reference: `q-lm/v6/fblock.py` (the block as fitted) and `q-lm/v6/t2r1.py` (matched
+//! slots). f64 throughout; parity with numpy is to a stated tolerance, not bit-identity.
+
+pub mod address;
+pub mod embed;
+pub mod memory;
+pub mod model;
+pub mod read;
+pub mod readout;
+pub mod route;
+pub mod synth;
+pub mod trace;
+
+pub use address::{top_k, Addressing, Relevance};
+pub use embed::Embeddings;
+pub use memory::{Activation, Memory};
+pub use model::{Arm, Model};
+pub use readout::Readout;
+pub use route::{matched_route, threshold_route, Policy, Route, Slot};
+pub use trace::{Eval, Intervention, Replay, Stage, Trace};

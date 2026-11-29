@@ -2,7 +2,7 @@ PY := .venv/bin/python
 RESEARCH ?= ../esoteric/q-lm
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test parity bench bench-py check watch
+.PHONY: build test parity parity-block bench bench-py bench-block check watch
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -13,13 +13,22 @@ test:             ## Rust unit tests
 parity: build     ## engine against the Python reference (graph bit-identical; HMM to 1e-12)
 	$(PY) python/tests/test_parity.py
 	$(PY) python/tests/test_hmm_parity.py
+	$(PY) python/tests/test_block_parity.py
+
+parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)
+	$(PY) python/tests/test_block_parity.py
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg
-	cargo bench -p qlm-graph
+	cargo bench -p qlm-graph -p qlm-block
 
 bench-py: build   ## engine against the reference on real data; JSON in bench/results/
 	$(PY) python/bench/bench_engine.py
+	$(PY) python/bench/bench_block.py --arm F3
+
+bench-block: build   ## the block against the reference on real data (evaluation, T2's measurement, readout objective)
+	$(PY) python/bench/bench_block.py --arm F1
+	$(PY) python/bench/bench_block.py --arm F3
 
 check:            ## format and lint
 	cargo fmt --check && cargo clippy --release -- -D warnings

@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 rayon.workspace = true
 qlm-core.workspace = true
+
+[lints]
+workspace = true

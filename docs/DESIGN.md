@@ -69,13 +69,15 @@ another:
 
 | crate | responsibility | status |
 |---|---|---|
-| `qlm-core` | feature values, token and node ids, budgets, smoothing constants | implemented |
-| `qlm-graph` | working graph: typed sparse features, inverted index, addressing, bounded writes, read-outs, lift counting, parallel scoring | implemented, parity-tested |
+| `qlm-core` | feature values, token and node ids, budgets, smoothing constants, Python-compatible summation (`py_sum`) | implemented |
+| `qlm-graph` | working graph: typed sparse features (`node`), programs (`program`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`) | implemented, parity-tested |
 | `qlm-train` | statistical learning: the HMM of contextual roles (forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction) | implemented, parity-tested (1e-12) |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
-| `qlm-decode` | signed log-linear decoding over structured evidence features; parallel Newton fitting | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`): `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256` | implemented |
-| `qlm-format` | portable model serialisation (vocabulary, tables, programs, provenance) | next |
+| `qlm-decode` | decoders: signed log-linear over structured evidence features with parallel Newton fitting (`signed`); the linear-softmax readout's objective and gradient (`linear`) | implemented, parity-tested |
+| `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
+| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay | implemented, parity-tested |
+| `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `checkpoint_manifest` | implemented |
+| `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
 | `qlm-train` (further) | decoders (signed log-linear, maximum entropy), n-gram and class models, structure selection | next, after Python validation |
@@ -248,6 +250,108 @@ fitting needs only their reduction.
 
 - The contextual conjunction decoder (WG-003). It is still a research result, so it
   stays configurable in Python until it is confirmed.
-- Factorised addressing and computational routing: Python prototypes first.
+- Factorised addressing: a Python prototype first.
+- Learning rules for routes and embeddings (T2, T3-lite): research hypotheses, kept in
+  Python. The engine provides their primitives (`slot_sweep`, `replay`, the matched-slot
+  policy).
 - The n-gram (already in Rust in the research repo, `qlm knprobs`), the class models and
   the mixture.
+
+## The embedding-native block (`qlm-block`)
+
+The FBLOCK architecture (research: `q-lm/v6/fblock.py`), run natively from a checkpoint. The
+code is laid out as the architecture: each stage is a module with its own type, and
+`Model` is their composition.
+
+| stage | module | computes |
+|---|---|---|
+| represent | `embed` | `Embeddings`, dense or sparse (CSR); identical results |
+| address | `address` | s(t, j) = (q_cur M) . k_j + band bias; `Relevance` is swappable |
+| route | `route` | read slots (node, weight) from a `Policy`: `Threshold` (as fitted), `Matched` (the fitted slot count and weights, filled by another relevance), `Explicit` |
+| read | `read` | r = Σ weight · e(node), in slot order |
+| transform | `memory` | the key-value memory on [e_cur; r]: nearest keys, softmax weights, weighted values |
+| decode | `readout` | the linear-softmax readout, including a delta form (z + Δx W) for changed states |
+| provenance | `trace` | `Trace`, `Intervention`, `Stage`, `Replay`, `Eval` |
+
+Attention routing and memory lookup share one selection rule (`address::top_k`: descending,
+ties by index).
+
+**Traced execution.** `Model::run` records every stage at every position: the routes, reads,
+memory activations, transform outputs, states and logits.
+
+**Dependency-aware replay.** A position's stages run in order (address, route, read,
+transform, decode). An intervention invalidates a stage and everything after it at the
+positions it touches, and `Model::replay` recomputes only those, counting what it
+recomputed:
+
+| intervention | recomputed |
+|---|---|
+| a read slot's node or weight, or a route (position t) | read, transform, decode at t |
+| a memory value | transform, decode where that key was active |
+| a memory key | transform, decode everywhere |
+| a decoder column | decode everywhere |
+
+When the readout is unchanged, decoding is a delta on the recorded logits: only the readout
+rows of the changed blocks (r, f) are multiplied, batched over candidates. Input embeddings
+are not yet an intervention: they reach addressing, routes and reads at every later
+position that sees the token.
+
+**What stays in Python.** Credit estimators (T2's centred same-slot values), refits, the
+embedding-intervention policies and every other learning rule. The engine supplies their raw
+material: `slot_sweep` (every slot × every alternative occupant) and `replay`.
+
+## Checkpoints (`qlm-format`)
+
+An FBLOCK checkpoint is a directory, written once:
+- `manifest.json`: the format and version, the configuration (arm, sizes, bands, budgets,
+  the embedding file's hash), the data identifiers (training-sentence count; sha256 of the
+  train, dev and vocabulary files), provenance (producer, arguments, the producer's hash, the
+  research commit and whether it was dirty), and a sha256 per file;
+- `vocab.txt`;
+- `arrays/*.npy`: float64, C order.
+
+**The checkpoint id** is the sha256 of the manifest's canonical JSON (keys sorted, no
+whitespace, ASCII escapes; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`),
+excluding `checkpoint_id` and `created`. Floats are not allowed in the hashed content
+(their text form is not portable), so continuous values live only in arrays.
+
+**Immutability.**
+- The writers (Rust `qlm_format::write`, Python `q-lm/v6/ckpt.py`) refuse an existing
+  directory, write through a temporary directory and a rename, and mark files read-only.
+- `Checkpoint::open` verifies the format, every file's hash and the id.
+
+Experiments load one checkpoint instead of refitting the base in every arm, so arms differ
+only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
+
+## The linear-softmax readout (`qlm-decode::linear`)
+
+The mean negative log-likelihood of softmax(x W[..D] + W[D]) and its gradient for the whole
+weight matrix: the expensive part of the readout fit. The optimiser stays in the research
+layer (SciPy's L-BFGS calls it).
+- Rows are split into a fixed number of groups (64), independent of the thread count. Each
+  group is summed in row order, and groups merge in group order, so results are
+  deterministic.
+- Matrix products use `matrixmultiply` (pure Rust), one call per 256-row chunk inside a group.
+
+## Block benchmarks
+
+Measured on Apple silicon with 16 cores, while ten research experiments were running (load
+average 11.5-15.6), so the absolute times are pessimistic.
+
+**Synthetic weights at the 10k model's sizes** (`make bench`,
+`bench/results/criterion-block-20261129.txt`):
+- replaying one read slot costs 0.30 ms (F1) and 0.60 ms (F3), against 2.0 and 5.0 ms for the
+  full re-run it replaces;
+- one slot's alternatives cost 1.0 ms (F1) and 3.2 ms (F3). They were 10.4 and 18.2 ms before
+  candidates were batched into one delta product.
+
+**Real data against the reference** (`make bench-block`, `bench/results/block-F3-*.json`, F3 at
+10k):
+
+| operation | reference | engine | speed-up |
+|---|---:|---:|---:|
+| evaluate dev 3000-4999 (2,000 sentences) | 4.06 s | 0.59 s | 6.8× |
+| T2's same-slot measurement (500 fit sentences, about 100k comparisons) | 13.5 s | 2.49 s | 5.4× |
+| readout objective and gradient (140,582 positions × 96 → 8,526) | 8.80 s | 2.67 s | 3.3× |
+
+The readout objective is the base fit's inner loop: about 130 evaluations per L-BFGS fit.

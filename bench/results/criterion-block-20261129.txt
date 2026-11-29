@@ -1,0 +1,13 @@
+cargo bench -p qlm-block (synthetic weights at the 10k TinyStories FBLOCK's sizes: V 8,525, d 32, DQ 16, 1,024 keys; 20-word sentence)
+machine: Apple silicon, 16 cores; load average { 14.64 15.56 14.05 } (10 research experiments running)
+after batching slot alternatives and delta decoding (before: F1 slot alternatives 10.36 ms, F3 18.17 ms; replay F1 643 us, F3 1.07 ms)
+
+F1 run (20 words)                    2.198 ms
+F1 replay one slot                   0.297 ms
+F1 full re-run for the same change   2.015 ms
+F1 slot alternatives (one slot)      1.026 ms
+F3 run (20 words)                    4.983 ms
+F3 replay one slot                   0.604 ms
+F3 full re-run for the same change   5.033 ms
+F3 slot alternatives (one slot)      3.181 ms
+linear readout (2,560 x 96 states, 8,526 classes): nll + gradient 117.0 ms; nll only 46.0 ms

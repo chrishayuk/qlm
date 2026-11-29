@@ -13,13 +13,23 @@ What it runs today:
   read-outs.
 - **Statistical learning:** lift counting, and an HMM of contextual roles (forward pass,
   parallel Baum-Welch).
+- **The embedding-native block (FBLOCK):** embeddings, bilinear addressing, read routes
+  (the fitted threshold rule, matched slots, explicit routes), weighted reads, an
+  associative key-value memory and a linear-softmax readout, loaded from an immutable
+  checkpoint. Every run is traced, and **counterfactual replay** re-executes only what an
+  intervention invalidates (a read slot, a memory key or value, a decoder column).
+- **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
+  arrays) written by the research layer and read by the engine, so experimental arms share
+  one exact fitted base.
 - **Observability:** mergeable metrics, a standard capability breakdown, run directories
   that can be watched from outside while a run is going, and verified per-pass computation
   traces.
 
 The research behind it lives in [`q-lm`](https://github.com/chrishayuk/q-lm). Its Python
 code is the engine's reference implementation: the working graph is bit-identical to it,
-and the HMM matches it to 1e-12 ([`docs/PARITY.md`](docs/PARITY.md)).
+the HMM matches it to 1e-12, and the embedding-native block matches it to 1e-12 (memory-
+dependent values to the reference's own measured floor) with identical routes and memory
+selections ([`docs/PARITY.md`](docs/PARITY.md)).
 - **Note:** the reference revisions cited in the parity contract and the traces are recent
   `q-lm` commits that are **not yet published**.
 - Until they are, the parity tests and the trace reproduction cannot be run from public
@@ -29,17 +39,58 @@ and the HMM matches it to 1e-12 ([`docs/PARITY.md`](docs/PARITY.md)).
 
 Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases).
 
+## Architecture
+
+The engine is layered: stable computational primitives in Rust, experiments in Python.
+
+```
+ research layer (Python, chrishayuk/q-lm)   experiment design, credit assignment, refits, optimisers
+ ───────────────────────────────────────── import qlm (qlm-python) ──────────────────────────────────
+ qlm-block    represent → address → route → read → transform → decode,  trace + replay
+ qlm-graph    working graph: typed sparse features, inverted index, addressing, writes, lifts
+ qlm-train    statistical learning: HMM of contextual roles (parallel Baum-Welch)
+ qlm-decode   decoders: signed log-linear (Newton fitting), linear-softmax objective/gradient
+ qlm-format   immutable checkpoints: hashed manifest, vocabulary, .npy arrays
+ qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
+ qlm-core     ids, budgets, smoothing constants, numerical contracts (py_sum)
+```
+
+**The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
+module with its own type, and the model is their composition:
+
+| stage | module | type | computes |
+|---|---|---|---|
+| represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
+| address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + band bias |
+| route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
+| read | `read.rs` | | r = Σ weight · e(node) |
+| transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
+| decode | `readout.rs` | `Readout` | softmax(x W) |
+| provenance | `trace.rs` | `Trace`, `Intervention`, `Stage`, `Replay` | what ran, and what an intervention invalidates |
+| composition | `model.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
+
+Attention routing and memory lookup share one selection rule (`address::top_k`).
+
+**Division of labour.** The engine provides operations, traces and counterfactual
+execution. It does not decide how the model learns: credit assignment, refits and learning
+policies stay in Python until they are established. The research layer can drive an
+optimiser (SciPy's L-BFGS) with the engine's objective and gradient
+(`qlm.linear_nll_grad`).
+
 ## Layout
 
 ```
-crates/qlm-core     types, budgets, constants
-crates/qlm-graph    working graph, addressing, writes, lift counting (+ synthetic data, benches)
+crates/qlm-core     types, budgets, constants, Python-compatible summation
+crates/qlm-graph    working graph: node.rs, program.rs, lift.rs, graph.rs (+ synthetic data, benches)
 crates/qlm-train    HMM contextual roles: forward pass, parallel Baum-Welch
-crates/qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
-crates/qlm-python   Python bindings: import qlm
+crates/qlm-decode   signed.rs (signed log-linear decoder), linear.rs (linear-softmax objective)
+crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
+crates/qlm-block    the embedding-native block: one module per stage, trace and replay (+ synth, benches)
+crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
+crates/qlm-python   Python bindings, one module per crate: import qlm
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
-python/tests        parity with the Python reference
+python/tests        parity with the Python reference (graph, HMM, block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
 ```
 
@@ -71,10 +122,11 @@ make bench        # criterion microbenchmarks on synthetic stories (no data need
 python3 -m venv --system-site-packages .venv
 make build        # maturin develop --release into .venv
 make test         # Rust contract tests
-make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 with v5/hmm.py
+make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 with v5/hmm.py;
+                  # block: routes, memory, logits, counterfactuals with v6/fblock.py and v6/t2r1.py
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
-make bench-py     # engine against the reference on TinyStories
+make bench-py     # engine against the reference on TinyStories (graph and block)
 ```
 
 ## Python
@@ -91,6 +143,15 @@ g.add(tok); dist, rest = g.dist()
 hmm = qlm.Hmm(pi, A, E)                      # contextual roles (numpy arrays)
 lls = hmm.baum_welch(sentences, iters=10)    # parallel, deterministic
 post, probs = hmm.forward(token_ids)         # role posteriors (T x K), token probabilities
+
+# the embedding-native block, from a checkpoint written by q-lm/v6/fblock_ckpt.py
+blk = qlm.BlockModel("ckpt/fblock-F3-10k")         # verified: format, hashes, id
+o = blk.run(seq)                                   # routes, states, memory keys, logits, logp
+e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, coverage, reads, mass
+e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
+sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
+rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
+f, g = qlm.linear_nll_grad(X, y, W)                # readout objective + gradient (for L-BFGS)
 
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)

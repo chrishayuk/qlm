@@ -1,0 +1,22 @@
+[package]
+name = "qlm-block"
+description = "Q-LM embedding-native block: embeddings, bilinear addressing, matched-slot routing, weighted reads, key-value memory, linear readout, traced execution and dependency-aware counterfactual replay"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+qlm-format.workspace = true
+qlm-decode.workspace = true
+rayon.workspace = true
+matrixmultiply.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "block"
+harness = false

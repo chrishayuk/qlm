@@ -61,3 +61,28 @@ pub const ORIGINAL: [&str; 4] = ["w", "c", "ps", "ss"];
 /// Position in sentence and sentence in story are capped at these values.
 pub const PS_CAP: i64 = 6;
 pub const SS_CAP: i64 = 3;
+
+/// Python's built-in `sum()` over floats (CPython 3.12+): Neumaier-compensated summation,
+/// the compensation added once at the end. The reference uses `sum()` for totals; plain
+/// `+=` accumulations elsewhere are matched with plain addition.
+pub fn py_sum<I: IntoIterator<Item = f64>>(xs: I) -> f64 {
+    let mut it = xs.into_iter();
+    let mut f = match it.next() {
+        Some(x) => 0.0 + x,
+        None => return 0.0,
+    };
+    let mut c = 0.0f64;
+    for x in it {
+        let t = f + x;
+        if f.abs() >= x.abs() {
+            c += (f - t) + x;
+        } else {
+            c += (x - t) + f;
+        }
+        f = t;
+    }
+    if c != 0.0 && c.is_finite() {
+        f += c;
+    }
+    f
+}

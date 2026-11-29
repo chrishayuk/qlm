@@ -1,0 +1,68 @@
+//! Node storage: sparse weighted features by type, and interned feature-type names.
+
+use indexmap::IndexMap;
+use qlm_core::{Token, TypeId, Value};
+use std::collections::HashMap;
+
+/// Sparse weighted features of one type, in insertion order.
+pub type Features = IndexMap<Value, f64>;
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Node {
+    pub(crate) feats: Vec<Features>, // by TypeId; an empty map is an absent type
+    pub(crate) disc: Vec<f64>,       // discarded mass by TypeId
+    pub(crate) succ: Option<Token>,
+}
+
+impl Node {
+    pub(crate) fn get(&self, t: TypeId) -> Option<&Features> {
+        self.feats.get(t as usize)
+    }
+    pub(crate) fn slot(&mut self, t: TypeId) -> &mut Features {
+        let t = t as usize;
+        if self.feats.len() <= t {
+            self.feats.resize_with(t + 1, Features::new);
+        }
+        &mut self.feats[t]
+    }
+    pub(crate) fn disc(&self, t: TypeId) -> f64 {
+        self.disc.get(t as usize).copied().unwrap_or(0.0)
+    }
+    pub(crate) fn set_disc(&mut self, t: TypeId, x: f64) {
+        let t = t as usize;
+        if self.disc.len() <= t {
+            self.disc.resize(t + 1, 0.0);
+        }
+        self.disc[t] = x;
+    }
+}
+
+/// Feature-type names, interned.
+#[derive(Clone, Debug, Default)]
+pub struct Types {
+    names: Vec<String>,
+    ids: HashMap<String, TypeId>,
+}
+
+impl Types {
+    pub fn id(&mut self, name: &str) -> TypeId {
+        if let Some(&i) = self.ids.get(name) {
+            return i;
+        }
+        let i = self.names.len() as TypeId;
+        self.names.push(name.to_string());
+        self.ids.insert(name.to_string(), i);
+        i
+    }
+    pub fn get(&self, name: &str) -> Option<TypeId> {
+        self.ids.get(name).copied()
+    }
+    pub fn name(&self, id: TypeId) -> &str {
+        &self.names[id as usize]
+    }
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+}
