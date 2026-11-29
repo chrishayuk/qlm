@@ -1,9 +1,8 @@
 # Parity contract
 
 **Publication note.** The `q-lm` reference revisions cited below (`5d9d1ec`, `ed18725`,
-and the `research_revision` recorded in each trace) are not yet published in `chrishayuk/q-lm`. Until they are,
-these checks can be run only where that repository's local history exists. The results are
-recorded here and in the traces.
+`b94e7c5`, and the `research_revision` recorded in each trace) are published in
+`chrishayuk/q-lm`.
 
 The engine is bit-identical to the Python reference **in its deterministic mode**:
 
@@ -69,7 +68,7 @@ deterministic for a given chunk size. Different chunk sizes group the sums diffe
 
 ## The embedding-native block (`qlm-block`, `python/tests/test_block_parity.py`)
 
-**Reference.** `chrishayuk/q-lm` at commit `b94e7c5` (not yet published): `v6/fblock.py` (the
+**Reference.** `chrishayuk/q-lm` at commit `b94e7c5`: `v6/fblock.py` (the
 block as fitted) and `v6/t2r1.py` (matched slots, same-slot counterfactuals). The test runs those files' own definitions, so it checks
 the functions the experiments use.
 

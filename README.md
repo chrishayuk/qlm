@@ -30,12 +30,8 @@ code is the engine's reference implementation: the working graph is bit-identica
 the HMM matches it to 1e-12, and the embedding-native block matches it to 1e-12 (memory-
 dependent values to the reference's own measured floor) with identical routes and memory
 selections ([`docs/PARITY.md`](docs/PARITY.md)).
-- **Note:** the reference revisions cited in the parity contract and the traces are recent
-  `q-lm` commits that are **not yet published**.
-- Until they are, the parity tests and the trace reproduction cannot be run from public
-  code.
-- The engine itself, its contract tests and benchmarks, and the recorded traces need nothing
-  unpublished.
+- The reference revisions cited in the parity contract and the traces are published in
+  `chrishayuk/q-lm`, so the parity tests and the trace reproduction run from public code.
 
 Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases).
 

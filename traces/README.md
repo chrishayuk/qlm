@@ -26,7 +26,7 @@ python3 python/bin/qlm_trace_vocab.py traces/golden-find-not-read.json
 
 The output is deterministic: sorted keys, no timestamps. A rerun at the same revisions is
 byte-identical. **Reproduction needs `q-lm` at the research revision recorded in the trace
-(recorded in the trace as `research_revision`), which is not yet published.** It provides the Python reference (`v4/wgraph.py`
+(recorded in the trace as `research_revision`), which is published in `chrishayuk/q-lm`.** It provides the Python reference (`v4/wgraph.py`
 with `TIE`) and the data preparation.
 
 **What these traces are, and are not:**

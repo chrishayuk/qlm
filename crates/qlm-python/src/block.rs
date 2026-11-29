@@ -70,6 +70,18 @@ fn parse_policy(p: Option<&Bound<'_, PyAny>>, q1: usize) -> PyResult<b::Policy> 
     }
 }
 
+/// One policy for every sequence, or a list with one per sequence.
+fn parse_policies(p: Option<&Bound<'_, PyAny>>, q1: usize, n: usize) -> PyResult<Vec<b::Policy>> {
+    if let Some(l) = p.and_then(|p| p.cast::<PyList>().ok()) {
+        if l.len() != n {
+            return Err(PyValueError::new_err(format!("{} policies for {n} sequences", l.len())));
+        }
+        return l.iter().map(|x| parse_policy(Some(&x), q1)).collect();
+    }
+    let one = parse_policy(p, q1)?;
+    Ok(vec![one; n])
+}
+
 fn parse_iv(o: &Bound<'_, PyAny>) -> PyResult<b::Intervention> {
     let t = o
         .cast::<PyTuple>()
@@ -197,6 +209,7 @@ impl PyBlockModel {
     }
 
     /// Summed statistics over sentences (parallel, deterministic): nats, n, bits, covered, reads, mass.
+    /// `policy` is one policy, or a list with one per sentence.
     #[pyo3(signature = (seqs, policy=None))]
     fn evaluate<'py>(
         &self,
@@ -207,8 +220,14 @@ impl PyBlockModel {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
-        let pol = parse_policy(policy, self.inner.address.q1)?;
-        let e = py.detach(|| self.inner.evaluate(&seqs, &pol));
+        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
+        let m = &self.inner;
+        let e = py.detach(|| {
+            let per: Vec<b::Eval> = seqs.par_iter().zip(&pols).map(|(s, p)| b::Eval::of(&m.run(s, p))).collect();
+            let mut e = b::Eval::default();
+            per.iter().for_each(|x| e.add(x));
+            e
+        });
         let o = PyDict::new(py);
         o.set_item("nats", e.nats)?;
         o.set_item("n", e.n)?;
@@ -223,6 +242,7 @@ impl PyBlockModel {
     /// alternative occupant in that slot (every earlier node not in another slot, the
     /// occupant included). Flat arrays: sent, pos, slot, weight, occupant, node, logp, base
     /// (base = the recorded log-probability). Parallel over sentences; in sentence order.
+    /// `policy` is one policy, or a list with one per sentence.
     #[pyo3(signature = (seqs, policy=None))]
     fn slot_sweep<'py>(
         &self,
@@ -233,14 +253,14 @@ impl PyBlockModel {
         for s in &seqs {
             check_seq(&self.inner, s)?;
         }
-        let pol = parse_policy(policy, self.inner.address.q1)?;
+        let pols = parse_policies(policy, self.inner.address.q1, seqs.len())?;
         let m = &self.inner;
         type Row = (usize, usize, usize, f64, usize, usize, f64, f64);
         let rows: Vec<Vec<Row>> = py.detach(|| {
             seqs.par_iter()
                 .enumerate()
                 .map(|(si, s)| {
-                    let tr = m.run(s, &pol);
+                    let tr = m.run(s, &pols[si]);
                     let mut out = Vec::new();
                     for t in 0..s.len() {
                         for (k, sl) in tr.routes[t].iter().enumerate() {
