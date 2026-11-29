@@ -474,6 +474,8 @@ name = "qlm-cli"
 version = "0.1.0"
 dependencies = [
  "indexmap",
+ "qlm-block",
+ "qlm-format",
  "qlm-graph",
  "serde_json",
 ]

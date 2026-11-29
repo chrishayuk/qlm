@@ -355,3 +355,73 @@ average 11.5-15.6), so the absolute times are pessimistic.
 | readout objective and gradient (140,582 positions × 96 → 8,526) | 8.80 s | 2.67 s | 3.3× |
 
 The readout objective is the base fit's inner loop: about 130 evaluations per L-BFGS fit.
+
+## Execution modes, incremental sessions and long context (`qlm-block`)
+
+**Modes** (`Model::execute(seq, policy, Mode)`). Every mode runs the same per-position code
+path, `Model::position`, so predictions are identical, bit for bit, in all three. That is
+checked in `tests/execution.rs`.
+
+| mode | records | for |
+|---|---|---|
+| `Fast` | predictions only | scoring, evaluation |
+| `Inspect` | routes, reads, memory activations and states, without the logits | inspection, route statistics (`evaluate`) |
+| `Replay` | everything, including per-position logits | counterfactual replay, slot sweeps |
+
+`replay` and `slot_alternatives` refuse a trace that is not replayable. Logits are decoded in
+fixed 64-row chunks; a row's result does not depend on the chunking.
+
+**Incremental sessions** (`Session`).
+- Appending a token computes only the new position: its addressing, read, transform and decode.
+- A position's state depends only on the tokens before it, because reads take earlier nodes'
+  input embeddings, not their states. So the tokens are the whole cache, and the per-prefix
+  logits are kept so sampling and appending compute them once.
+- A session reproduces full-prefix execution bit for bit: next-token distributions, token
+  log-probabilities and routes, on sentences up to 300 tokens, for F1 and F3 under v1 and v2
+  memory, with threshold and matched policies.
+- Explicit routes are whole-sentence and are refused.
+
+**Long context.** Stored context, search cost and the active budget are separate quantities.
+Synthetic F3 at the 10k model's sizes, v2 memory, one incremental step (`cargo bench -p
+qlm-block`, "session step against stored context"), measured under load average about 20
+during an experiment:
+
+| stored nodes | whole step | addressing alone (search) |
+|---:|---:|---:|
+| 128 | 2.1 ms | 4 µs |
+| 1,024 | 2.3 ms | 31 µs |
+| 10,240 | 3.0 ms | 0.33 ms |
+| 102,400 | 6.4 ms | 3.9 ms |
+
+- Stored context costs 8 bytes per token (the token ids).
+- The read budget (4 slots) and the memory budget (4 keys) are fixed.
+- The search cost is linear, about 37 ns per stored node. It overtakes the fixed cost (read,
+  transform, decode: about 2 ms, mostly the 8,526-class decode) near 50,000 nodes.
+- Bounding the search needs an index; exact and approximate backends are a later step, measured
+  by recall and prediction difference.
+
+**Selection.** `address::top_k` selects the top k partially, then sorts only those, whenever k
+is small against the candidates: a memory lookup of 4 keys from about 1,000. The order (descending
+score, ties by index) is total, so the result equals the full sort exactly. That is checked
+against `top_k_full_sort` on random, heavily tied and filtered inputs.
+
+**Parity of these changes with the published engine:** bit-identical on qualified checkpoints
+(F1, F2 v2 and F3 v2 at 10k, 300 select sentences): log-probabilities, routes, memory keys,
+evaluation sums and slot sweeps.
+
+**Composition, a design for later (not implemented).** The interfaces still assume one addressing
+operation and one transformation. Multiple heads and blocks need:
+- a `Head` as (addressing vectors, relevance, routing rule, budget);
+- a block as a list of heads, a read combiner (concatenation or a sum, its own block of the
+  state) and a transformation;
+- a checkpoint section per head and block, versioned like the memory.
+
+The per-position path (`position`) is the seam:
+- heads become a loop over route-and-read;
+- blocks become a fold, where block b's input is block b − 1's state at the same position.
+
+At that point a session's cache must hold earlier positions' block states, because block b's
+addressing may read block b − 1's states. Dependency-aware invalidation then matters for
+incremental execution too.
+
+None of this is built until an experiment asks for heads or depth.

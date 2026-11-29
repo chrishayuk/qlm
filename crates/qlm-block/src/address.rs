@@ -67,7 +67,32 @@ impl Addressing {
 }
 
 /// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.
+///
+/// The order (descending score, ties by index) is a total order on the candidates, so a partial
+/// selection followed by sorting only the selected ones gives exactly the full sort's first k.
+/// That is used when k is small against the candidates (memory lookups: 4 of ~1,000 keys).
 pub fn top_k(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
+    let mut c: Vec<usize> = (0..scores.len()).filter(|&j| keep(j, scores[j])).collect();
+    let order = |a: &usize, b: &usize| {
+        scores[*b]
+            .partial_cmp(&scores[*a])
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then(a.cmp(b))
+    };
+    if k == 0 {
+        return Vec::new();
+    }
+    if k < c.len() && c.len() > 4 * k {
+        c.select_nth_unstable_by(k - 1, order);
+        c.truncate(k);
+    }
+    c.sort_by(order);
+    c.truncate(k);
+    c
+}
+
+/// The reference selection (a full stable sort), kept for the contract tests.
+pub fn top_k_full_sort(scores: &[f64], k: usize, keep: impl Fn(usize, f64) -> bool) -> Vec<usize> {
     let mut c: Vec<usize> = (0..scores.len()).filter(|&j| keep(j, scores[j])).collect();
     c.sort_by(|&a, &b| {
         scores[b]

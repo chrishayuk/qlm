@@ -103,6 +103,20 @@ predicts  lily 89.3%
 `lift` shows what was counted: at a sentence end, the word that followed an earlier "named" was the
 next word 9.29 times as often as usual. This is one operation of Q-LM, not the whole model.
 
+## The embedding-native block from the command line
+
+`qlm block` runs a FBLOCK checkpoint (written by `q-lm/v6/fblock_ckpt.py`) without Python:
+
+```
+qlm block inspect  CKPT                                   # configuration, memory, provenance
+qlm block predict  CKPT "once upon a time , there was a little" --top 6
+qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
+qlm block generate CKPT --seed 42 --samples 4              # incremental sampling, reproducible
+qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
+```
+
+Text is normalised as the training data was (lowercase, word and punctuation tokens, `<unk>`).
+
 ## Layout
 
 ```

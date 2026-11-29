@@ -17,6 +17,24 @@
 use crate::memory::Activation;
 use crate::route::{self, Route};
 
+/// How much an execution records. Every mode computes identical predictions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// Predictions only: no per-position records.
+    Fast,
+    /// Routes, reads, memory activations and states, without the logits (not replayable).
+    Inspect,
+    /// Everything, including per-position logits, so the trace can be replayed.
+    Replay,
+}
+
+/// The result of [`crate::Model::execute`].
+#[derive(Clone, Debug)]
+pub struct Execution {
+    pub logp: Vec<f64>,
+    pub trace: Option<Trace>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Stage {
     Address = 0,
@@ -69,6 +87,13 @@ pub struct Trace {
     pub z: Vec<f64>, // L x V1 logits
     pub lse: Vec<f64>,
     pub logp: Vec<f64>,
+}
+
+impl Trace {
+    /// Whether the trace kept its logits (Replay mode), as replay and slot alternatives need.
+    pub fn replayable(&self) -> bool {
+        !self.z.is_empty() || self.seq.is_empty()
+    }
 }
 
 #[derive(Clone, Debug)]

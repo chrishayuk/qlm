@@ -12,4 +12,6 @@ path = "src/main.rs"
 [dependencies]
 indexmap.workspace = true
 qlm-graph.workspace = true
+qlm-block.workspace = true
+qlm-format.workspace = true
 serde_json = "1"

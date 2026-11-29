@@ -8,7 +8,10 @@ use crate::memory::{Activation, Memory};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
 use crate::route::{matched_route, threshold_route, Policy, Route};
-use crate::trace::{Eval, Intervention, Replay, Stage, Trace};
+use crate::trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
+
+/// Rows decoded per readout product (results do not depend on it).
+const DECODE_CHUNK: usize = 64;
 use qlm_format::{Checkpoint, Error, Result};
 use rayon::prelude::*;
 
@@ -233,28 +236,101 @@ impl Model {
         self.address.scores(cur, seq, t, rel)
     }
 
+    /// The route at one position (it depends only on `seq[..t]`). `Explicit` policies hold
+    /// their routes; use [`Model::routes`] for them.
+    pub fn route_at(&self, seq: &[usize], t: usize, policy: &Policy) -> Route {
+        if !self.arm.attention {
+            return Vec::new();
+        }
+        let fitted = || threshold_route(&self.scores(seq, t, &self.relevance), self.top);
+        match policy {
+            Policy::Explicit(r) => r[t].clone(),
+            Policy::Threshold => fitted(),
+            Policy::Matched(rank) => {
+                let tpl = fitted();
+                if tpl.is_empty() {
+                    tpl
+                } else {
+                    matched_route(&tpl, &self.scores(seq, t, rank))
+                }
+            }
+        }
+    }
+
     /// Address and route every position under a policy.
     pub fn routes(&self, seq: &[usize], policy: &Policy) -> Vec<Route> {
-        if !self.arm.attention {
-            return vec![Vec::new(); seq.len()];
+        if let Policy::Explicit(r) = policy {
+            assert_eq!(r.len(), seq.len(), "one route per position");
         }
-        let fitted = |t: usize| threshold_route(&self.scores(seq, t, &self.relevance), self.top);
-        match policy {
-            Policy::Explicit(r) => {
-                assert_eq!(r.len(), seq.len(), "one route per position");
-                r.clone()
+        (0..seq.len())
+            .map(|t| self.route_at(seq, t, policy))
+            .collect()
+    }
+
+    /// One position's computation, the single code path shared by every execution mode and by
+    /// incremental sessions: read, transform, and the state row x_t (appended to `x`).
+    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0).
+    pub(crate) fn position(
+        &self,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        x: &mut Vec<f64>,
+    ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
+        let cur = if t == 0 { self.start() } else { seq[t - 1] };
+        let ce = self.embed.row(cur);
+        let rt = read::read(&self.embed, seq, route);
+        let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
+        x.extend(self.state(&ce, &rt, &ft));
+        (rt, a, ft)
+    }
+
+    /// Target log-probabilities for rows of states, decoded in fixed chunks of rows (row results
+    /// do not depend on the chunking).
+    fn decode_logp(
+        &self,
+        x: &[f64],
+        seq: &[usize],
+        keep_logits: bool,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let (l, dd, v1) = (seq.len(), self.width(), self.v1());
+        let mut logp = Vec::with_capacity(l);
+        let mut lse = Vec::with_capacity(l);
+        let mut zall = if keep_logits {
+            Vec::with_capacity(l * v1)
+        } else {
+            Vec::new()
+        };
+        for a in (0..l).step_by(DECODE_CHUNK) {
+            let b = (a + DECODE_CHUNK).min(l);
+            let z = self.readout.logits(&x[a * dd..b * dd], b - a);
+            for (i, row) in z.chunks(v1).enumerate() {
+                let s = logsumexp(row);
+                lse.push(s);
+                logp.push(row[seq[a + i]] - s);
             }
-            Policy::Threshold => (0..seq.len()).map(fitted).collect(),
-            Policy::Matched(rank) => (0..seq.len())
-                .map(|t| {
-                    let tpl = fitted(t);
-                    if tpl.is_empty() {
-                        tpl
-                    } else {
-                        matched_route(&tpl, &self.scores(seq, t, rank))
-                    }
-                })
-                .collect(),
+            if keep_logits {
+                zall.extend_from_slice(&z);
+            }
+        }
+        (logp, lse, zall)
+    }
+
+    /// Execute a sentence in a mode. Every mode computes identical predictions.
+    pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
+        if mode == Mode::Fast {
+            let mut x = Vec::with_capacity(seq.len() * self.width());
+            for t in 0..seq.len() {
+                let route = self.route_at(seq, t, policy);
+                self.position(seq, t, &route, &mut x);
+            }
+            let (logp, _, _) = self.decode_logp(&x, seq, false);
+            return Execution { logp, trace: None };
+        }
+        let tr = self.trace(seq, policy, mode == Mode::Replay);
+        Execution {
+            logp: tr.logp.clone(),
+            trace: Some(tr),
         }
     }
 
@@ -290,8 +366,14 @@ impl Model {
         x
     }
 
-    /// Run a sentence (token ids, END last), recording every stage.
+    /// Run a sentence (token ids, END last), recording every stage (the `Replay` mode).
     pub fn run(&self, seq: &[usize], policy: &Policy) -> Trace {
+        self.trace(seq, policy, true)
+    }
+
+    /// The trace of a sentence. With `logits` false (the `Inspect` mode) the per-position
+    /// logits are not kept, so the trace cannot be replayed.
+    fn trace(&self, seq: &[usize], policy: &Policy, logits: bool) -> Trace {
         let l = seq.len();
         let cur = self.cur(seq);
         let routes = self.routes(seq, policy);
@@ -302,18 +384,12 @@ impl Model {
         );
         let mut x = Vec::with_capacity(l * self.width());
         for t in 0..l {
-            let ce = self.embed.row(cur[t]);
-            let rt = read::read(&self.embed, seq, &routes[t]);
-            let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
-            x.extend(self.state(&ce, &rt, &ft));
+            let (rt, a, ft) = self.position(seq, t, &routes[t], &mut x);
             r.push(rt);
             f.push(ft);
             act.push(a);
         }
-        let z = self.readout.logits(&x, l);
-        let v1 = self.v1();
-        let lse: Vec<f64> = z.chunks(v1).map(logsumexp).collect();
-        let logp = (0..l).map(|t| z[t * v1 + seq[t]] - lse[t]).collect();
+        let (logp, lse, z) = self.decode_logp(&x, seq, logits);
         Trace {
             seq: seq.to_vec(),
             cur,
@@ -332,7 +408,10 @@ impl Model {
     pub fn evaluate(&self, seqs: &[Vec<usize>], policy: &Policy) -> Eval {
         let per: Vec<Eval> = seqs
             .par_iter()
-            .map(|s| Eval::of(&self.run(s, policy)))
+            .map(|s| {
+                // routes are needed for the route statistics; logits are not kept
+                Eval::of(&self.trace(s, policy, false))
+            })
             .collect();
         let mut e = Eval::default();
         per.iter().for_each(|p| e.add(p));
@@ -343,6 +422,10 @@ impl Model {
     /// earlier node not occupying another slot (the current occupant included), at the slot's
     /// weight. Returns (nodes, log-probabilities). Recomputes read, transform, decode at t.
     pub fn slot_alternatives(&self, tr: &Trace, t: usize, slot: usize) -> (Vec<usize>, Vec<f64>) {
+        assert!(
+            tr.replayable(),
+            "slot alternatives need a Replay-mode trace (with logits)"
+        );
         let route = &tr.routes[t];
         let occ = route[slot];
         let others: Vec<usize> = route
@@ -390,6 +473,10 @@ impl Model {
 
     /// Apply interventions to a recorded run and recompute only what they invalidate.
     pub fn replay(&self, tr: &Trace, ivs: &[Intervention]) -> Replay {
+        assert!(
+            tr.replayable(),
+            "replay needs a Replay-mode trace (with logits)"
+        );
         let l = tr.seq.len();
         let mut routes = tr.routes.clone();
         let mut from: Vec<Option<Stage>> = vec![None; l];

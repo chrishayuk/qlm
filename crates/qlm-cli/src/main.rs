@@ -11,6 +11,8 @@
 //! reads and what the graph then predicts. `--passes` prints every pass. `lift` prints the counted
 //! lift for a query word and an earlier word. No neural network and no gradients are involved:
 //! the lift table was counted (`qlm_graph::count_lift`), and everything else is the graph.
+mod block;
+
 use indexmap::IndexMap;
 use qlm_graph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
 use serde_json::Value as Json;
@@ -166,6 +168,7 @@ fn main() {
             .cloned()
     };
     match args.first().map(String::as_str) {
+        Some("block") => block::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {
                 fail("give the text: qlm trace \"a girl named lily saw a cat .\"")

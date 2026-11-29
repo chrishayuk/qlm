@@ -3,7 +3,7 @@
 //! Replay is benchmarked against the full re-run it replaces.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use qlm_block::{synth, Intervention, Policy};
+use qlm_block::{synth, Intervention, Policy, Session};
 use qlm_decode::linear;
 
 fn bench(c: &mut Criterion) {
@@ -60,5 +60,29 @@ fn bench(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, bench);
+/// Long context: one incremental step's cost against the stored context. Stored context grows
+/// without bound; the read budget (4 slots) and memory budget (4 keys) are fixed; the search cost
+/// (scoring every stored node) grows linearly. Synthetic F3 (v2 memory) at the 10k model's sizes.
+fn long_context(c: &mut Criterion) {
+    let mut m = synth::model(synth::Sizes::TS10K, true, 4);
+    m.memory = Some(m.memory.take().unwrap().v2());
+    let mut g = c.benchmark_group("session step against stored context");
+    g.sample_size(10);
+    for n in [128usize, 1024, 10240, 102400] {
+        let ctx = synth::sentence(n, m.v, 5);
+        let mut s = Session::new(&m, Policy::Threshold).unwrap();
+        for &t in &ctx[..n] {
+            s.push_unscored(t);
+        }
+        g.bench_function(format!("{n} stored nodes"), |b| {
+            b.iter(|| black_box(s.next_logits_uncached()))
+        });
+        g.bench_function(format!("{n} stored nodes: addressing only"), |b| {
+            b.iter(|| black_box(m.route_at(s.tokens(), n, &Policy::Threshold)))
+        });
+    }
+    g.finish();
+}
+
+criterion_group!(benches, bench, long_context);
 criterion_main!(benches);

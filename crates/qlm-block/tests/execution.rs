@@ -1,0 +1,137 @@
+//! Execution modes, incremental sessions and the partial top-k selection: each must reproduce
+//! the reference path exactly (bit for bit), not to a tolerance.
+
+use qlm_block::*;
+
+fn models() -> Vec<Model> {
+    let mut out = Vec::new();
+    for mem in [false, true] {
+        for v2 in [false, true] {
+            if v2 && !mem {
+                continue;
+            }
+            let mut m = synth::model(synth::Sizes::SMALL, mem, 21);
+            if v2 {
+                m.memory = Some(m.memory.take().unwrap().v2());
+            }
+            out.push(m);
+        }
+    }
+    out
+}
+
+fn policies(m: &Model) -> Vec<Policy> {
+    let mut s = 5u64;
+    let other = Relevance {
+        m: (0..m.address.q1 * m.address.q1)
+            .map(|_| synth::lcg(&mut s))
+            .collect(),
+        bb: [0.0, 0.1, -0.1, 0.2],
+    };
+    vec![Policy::Threshold, Policy::Matched(other)]
+}
+
+#[test]
+fn every_mode_predicts_identically() {
+    for m in models() {
+        for pol in policies(&m) {
+            for k in 0..6 {
+                let seq = synth::sentence(3 + 7 * k, m.v, 40 + k as u64);
+                let full = m.run(&seq, &pol);
+                let fast = m.execute(&seq, &pol, Mode::Fast);
+                let insp = m.execute(&seq, &pol, Mode::Inspect);
+                let repl = m.execute(&seq, &pol, Mode::Replay);
+                assert_eq!(fast.logp, full.logp);
+                assert_eq!(insp.logp, full.logp);
+                assert_eq!(repl.logp, full.logp);
+                assert!(fast.trace.is_none());
+                let it = insp.trace.unwrap();
+                assert!(
+                    !it.replayable()
+                        && it.routes == full.routes
+                        && it.act == full.act
+                        && it.x == full.x
+                );
+                assert!(repl.trace.unwrap().replayable());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
+    for m in models() {
+        for pol in policies(&m) {
+            for (k, n) in [5usize, 20, 60, 300].into_iter().enumerate() {
+                let seq = synth::sentence(n, m.v, 90 + k as u64);
+                let full = m.run(&seq, &pol);
+                let mut sess = Session::new(&m, pol.clone()).unwrap();
+                for (t, &tok) in seq.iter().enumerate() {
+                    // the next-token distribution equals the full run's row at t
+                    let lp = sess.next_log_probs();
+                    let row = &full.z[t * m.v1()..(t + 1) * m.v1()];
+                    for (a, z) in lp.iter().zip(row) {
+                        assert_eq!(*a, z - full.lse[t]);
+                    }
+                    assert_eq!(sess.push(tok), full.logp[t]);
+                }
+                let routes: Vec<Route> = sess.history().iter().map(|(r, _)| r.clone()).collect();
+                assert_eq!(routes, full.routes);
+            }
+        }
+    }
+    let m = synth::model(synth::Sizes::SMALL, true, 1);
+    assert!(Session::new(&m, Policy::Explicit(vec![])).is_err());
+}
+
+#[test]
+#[should_panic(expected = "Replay-mode trace")]
+fn an_inspect_trace_cannot_be_replayed() {
+    let m = synth::model(synth::Sizes::SMALL, true, 2);
+    let seq = synth::sentence(12, m.v, 3);
+    let tr = m
+        .execute(&seq, &Policy::Threshold, Mode::Inspect)
+        .trace
+        .unwrap();
+    m.replay(
+        &tr,
+        &[Intervention::DecoderColumn {
+            class: 0,
+            column: vec![0.0; m.width() + 1],
+        }],
+    );
+}
+
+#[test]
+fn partial_top_k_equals_the_full_sort() {
+    let mut s = 11u64;
+    for n in [0usize, 1, 3, 17, 100, 1024, 5000] {
+        for ties in [false, true] {
+            let scores: Vec<f64> = (0..n)
+                .map(|_| {
+                    let x = synth::lcg(&mut s);
+                    if ties {
+                        (x * 8.0).round() / 8.0
+                    } else {
+                        x
+                    }
+                })
+                .collect();
+            for k in [0usize, 1, 2, 4, 7, 64, n] {
+                assert_eq!(
+                    top_k(&scores, k, |_, _| true),
+                    address::top_k_full_sort(&scores, k, |_, _| true),
+                    "n {n} k {k} ties {ties}"
+                );
+                assert_eq!(
+                    top_k(&scores, k, |_, v| v > 0.0),
+                    address::top_k_full_sort(&scores, k, |_, v| v > 0.0)
+                );
+                assert_eq!(
+                    top_k(&scores, k, |j, _| j % 3 != 1),
+                    address::top_k_full_sort(&scores, k, |j, _| j % 3 != 1)
+                );
+            }
+        }
+    }
+}

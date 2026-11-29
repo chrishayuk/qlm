@@ -9,7 +9,8 @@
 //!  Embeddings     Addressing       Slot/Route      r = Σ w e(j)     Memory           Readout
 //!  e(cur)         + Relevance      Policy                          f([e_cur; r])    softmax(x W)
 //!
-//!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay
+//!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay, Mode
+//!                       session.rs: Session (incremental append-token execution)
 //! ```
 //!
 //! Per position t of a sentence (tokens, END last), predicting `seq[t]`:
@@ -34,6 +35,7 @@ pub mod model;
 pub mod read;
 pub mod readout;
 pub mod route;
+pub mod session;
 pub mod synth;
 pub mod trace;
 
@@ -43,4 +45,5 @@ pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
 pub use route::{matched_route, threshold_route, Policy, Route, Slot};
-pub use trace::{Eval, Intervention, Replay, Stage, Trace};
+pub use session::Session;
+pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
