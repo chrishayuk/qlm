@@ -446,7 +446,20 @@ intervenable. It does not choose how they are learned.
 | `query` | addressing, the current node's side | `eq1` (the first 16 dimensions of `ein`, renormalised, then 1) |
 | `key` | addressing, the candidate's side | `eq1` |
 | `value` | read: what a routed node contributes | `ein` |
-| `memory_input` | the memory's input u | [base; read] |
+| (computed) memory input | the memory's input u | [base; read]: computed, not a table (below) |
+
+**Kinds of representation.** Only some of them are tables, and the engine must not conflate them:
+
+| kind | example | where it lives |
+|---|---|---|
+| static | the token embedding | a checkpoint table, indexed by token |
+| learned, operation-specific | query, key or value tables | checkpoint tables, indexed by token |
+| computed | a read result, the memory's input and output | produced per position, recorded in the trace |
+| contextual | the representation of one token occurrence | produced per position; an operation reading it depends on that position's computation |
+| persistent | a state kept for later computation (depth) | the session's cache, with dependency-aware invalidation |
+
+Only static and operation-specific tables are swapped by the table contract below. Computed and
+contextual representations are intervened on through the trace, as reads and memory are today.
 
 **The contract:**
 1. **A representation table** is an immutable, hashed array in the checkpoint, (V + 2) × d_rep. The
