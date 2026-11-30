@@ -1,0 +1,32 @@
+{
+ "engine_module": "/Users/christopherhay/chris-source/qlm-native-attn/bench/../target/pyrepr/qlm.so",
+ "d": 64,
+ "rep": 100000,
+ "att": 15000,
+ "mode": "native",
+ "threads": 16,
+ "load_average_start": [
+  30.4306640625,
+  19.59765625,
+  15.34033203125
+ ],
+ "params": "/Users/christopherhay/chris-source/esoteric/q-lm/runs/attnscale/100k/BC-100k-round3-params.npy",
+ "W": "/Users/christopherhay/chris-source/esoteric/q-lm/runs/attnscale/100k/BC-100k-round3-W.npy",
+ "rss_after_data_GB": 0.2891776,
+ "native_setup_s": 0.0013256669044494629,
+ "pairs": 1281175,
+ "positions": 199474,
+ "native": {
+  "states_s": 0.009615583112463355,
+  "grad_s": 0.007782291853800416,
+  "states_plus_grad_s": 0.01739787496626377,
+  "loss_grad_s": 7.112346916925162,
+  "deterministic_repeat": true,
+  "rss_peak_GB": 1.376649216
+ },
+ "load_average_end": [
+  38.54150390625,
+  22.24658203125,
+  16.41015625
+ ]
+}

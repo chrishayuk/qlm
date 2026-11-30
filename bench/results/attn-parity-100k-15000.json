@@ -1,0 +1,52 @@
+{
+ "engine_module": "/Users/christopherhay/chris-source/qlm-native-attn/bench/../target/pyrepr/qlm.so",
+ "d": 64,
+ "rep": 100000,
+ "att": 15000,
+ "mode": "parity",
+ "threads": 16,
+ "load_average_start": [
+  17.96533203125,
+  14.88623046875,
+  13.37744140625
+ ],
+ "params": "/Users/christopherhay/chris-source/esoteric/q-lm/runs/attnscale/100k/BC-100k-round3-params.npy",
+ "W": "/Users/christopherhay/chris-source/esoteric/q-lm/runs/attnscale/100k/BC-100k-round3-W.npy",
+ "rss_after_data_GB": 0.289079296,
+ "numpy_pairs_s": 0.4240811250638217,
+ "pairs": 1281175,
+ "positions": 199474,
+ "numpy": {
+  "attend_s": 1.4363735001534224,
+  "attn_grad_s": 0.9487453748006374,
+  "attend_plus_grad_s": 2.3851188749540597,
+  "loss_grad_s": 10.339668582892045,
+  "rss_peak_GB": 3.850616832
+ },
+ "native_setup_s": 0.0027177080046385527,
+ "native": {
+  "states_s": 0.02025337517261505,
+  "grad_s": 0.012141458922997117,
+  "states_plus_grad_s": 0.03239483409561217,
+  "loss_grad_s": 4.9206370420288295,
+  "deterministic_repeat": true,
+  "rss_peak_GB": 3.850616832
+ },
+ "parity": {
+  "states_max_rel_diff": 2.6910065916551153e-16,
+  "states_max_abs_diff": 2.220446049250313e-16,
+  "attn_grad_max_rel_diff": 1.2632079386131213e-14,
+  "loss_numpy_path": 2.9623935811527224,
+  "loss_native": 2.962393581152721,
+  "loss_rel_diff": 4.497267473256467e-16,
+  "loss_grad_max_rel_diff": 1.3016473549643672e-14,
+  "loss_grad_cosine": 1.0
+ },
+ "speedup_attention_plus_grad": 73.6265192133557,
+ "speedup_loss_grad": 2.101286580289794,
+ "load_average_end": [
+  26.46044921875,
+  17.58984375,
+  14.4580078125
+ ]
+}
