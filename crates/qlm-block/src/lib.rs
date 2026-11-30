@@ -12,6 +12,8 @@
 //!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay, Mode
 //!                       session.rs: Session (incremental append-token execution)
 //!                       explain.rs: Explanation (one prediction, stage by stage)
+//!                       learn_attn.rs: AttnStep (the attention step's forward pass and
+//!                                      parameter gradient, streamed, for learning)
 //! ```
 //!
 //! Per position t of a sentence (tokens, END last), predicting `seq[t]`:
@@ -34,6 +36,7 @@ pub mod address;
 pub mod attention;
 pub mod embed;
 pub mod explain;
+pub mod learn_attn;
 pub mod memory;
 pub mod model;
 pub mod read;
@@ -48,6 +51,7 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use embed::Embeddings;
 pub use explain::{Candidate, Explanation};
+pub use learn_attn::{AttnStep, Bands, Sequences};
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;

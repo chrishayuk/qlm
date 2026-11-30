@@ -75,8 +75,8 @@ another:
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-decode` | decoders: signed log-linear over structured evidence features with parallel Newton fitting (`signed`); the linear-softmax readout's objective and gradient (`linear`) | implemented, parity-tested |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
-| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest` | implemented |
+| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay; the attention step's forward pass and parameter gradient for learning (`learn_attn`) | implemented, parity-tested |
+| `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
 | `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
@@ -333,6 +333,70 @@ layer (SciPy's L-BFGS calls it).
   group is summed in row order, and groups merge in group order, so results are
   deterministic.
 - Matrix products use `matrixmultiply` (pure Rust), one call per 256-row chunk inside a group.
+
+## Learning attention (`qlm-block::learn_attn`)
+
+The attention step of the research layer's alternating fit (`q-lm/v6/lcurve.py`: `attend`,
+`states`, `attn_grad`, `loss_grad`), native. The optimiser (SciPy's L-BFGS) stays in Python;
+the engine supplies the objective's expensive parts.
+
+- **Mechanism.** For output position t, the query word is `cur[t]` and the candidates are every
+  earlier word `j < t - 1`. s = EQ[q]ᵀ M EQ[k] + bb[band] + EQ[q] · qb[band]; α = softmax;
+  r = Σ α EMB[k]; the state is [EMB[q]; r]. The gradient from the readout's credit g (n x d):
+  ds = α (g · EMB[k] - Σ α g · EMB[k]), dM = Σ ds EQ[q] EQ[k]ᵀ, dbb[band] += ds,
+  dqb[band] += ds EQ[q]. p = [M (q1 x q1), bb (nb), qb (nb x q1)].
+- **One code path for sentences and story chunks.** Sequences are a flat token array with
+  offsets, plus an explicit query word per position. `queries(seqs, START, reset)` builds it:
+  START at a sequence's start and, with `reset = END`, after an END inside a chunk
+  (STORY-CONTEXT-001); for sentences the two agree. Band edges are a list (`(1, 3, 7)` -> 4
+  bands; `(1, 3, 7, 15, 31, 63)` -> 7), so bb and qb have one row per band.
+- **Bounded memory.** No per-pair array: each position's scores, softmax and read are
+  computed in a per-group buffer as long as the longest sequence; the gradient recomputes the
+  scores instead of storing α; dM needs one q1-vector per position (Σ ds EQ[k]), whose outer
+  product with EQ[q] is formed once per position. Working memory is O(n · d) for the outputs
+  plus O(groups · max length). EQ[q]ᵀ M and bb + EQ[q] · qb are tabulated once per evaluation
+  for the distinct query words; against computing them per position this measured the same
+  within noise (about 0.02 s per sentence evaluation and 0.13-0.15 s per story evaluation
+  either way, under load), so the table stays for the cheaper arithmetic.
+- **Deterministic.** Sequences are split into at most 64 contiguous groups balanced by work
+  (positions + pairs), independent of the thread count; groups sum in position order and
+  merge in group order. Bit-identical across runs and across 1, 4, 7 (Rust test) and 1, 4, 16
+  (Python, `RAYON_NUM_THREADS`) threads, including the fused `loss_grad`.
+- **Fused objective.** `AttnStep::loss_grad` = `states`, then `linear::nll_grad_input` (the
+  readout's credit), then `grad`; it returns the mean NLL and the mean gradient, as the
+  reference's `loss_grad`. The pieces are exposed separately.
+
+Python: `cur = qlm.attn_queries(tok, offsets, start, end=None)`;
+`A = qlm.AttentionStep(EMB, EQ, tok, offsets, cur, edges=(1, 3, 7))`; `A.states(p)` (n x 2d),
+`A.read(p)` (n x d), `A.grad(p, g)` (summed over positions), `A.loss(p, W)`,
+`A.loss_grad(p, W)` (mean); properties `n`, `d`, `q1`, `n_params`, `n_bands`, `edges`, `pairs`.
+
+**Parity and speed** (`bench/attn_parity.py`, `bench/attn_story.py`, results in
+`bench/results/attn-*.json`). The reference is lcurve.py's own function source, executed on
+representations built as lcurve.py builds them. 16 cores shared with running experiments
+(load average 13-26), so times are pessimistic and noisy; each RSS figure is from a process
+running only that path.
+
+| workload | positions | pairs | states max rel diff | gradient max rel diff | numpy attend + attn_grad | native states + grad | peak RSS numpy / native |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1k cell (d 32, 1,000 sentences) | 14,124 | 95,366 | 2.8e-16 | 2.2e-15 | 0.078 s | 0.003 s | 0.66 / 0.56 GB |
+| 100k (d 64, 15,000 sentences, BC-100k round 3) | 199,474 | 1,281,175 | 2.7e-16 | 1.3e-14 | 2.4 s | 0.017-0.032 s | 3.89 / 1.38 GB |
+
+The 1k cell used the 10k d-32 BC round-3 relevance and readout (`runs/lcurve/check-10k-d32`,
+the same shapes), as no 1k parameters were saved. At 100k the mean NLL is
+2.962393581152721 native against 2.9623935811527224 on the reference path (the value in
+`docs/tables/attngrad-bench-100k.json`), and the whole `loss_grad` agrees to 1.3e-14. The
+whole `loss_grad` is now dominated by the vocabulary part (`nll_grad_input`, the same code in
+both paths), so its end-to-end time moved only by the attention's 2.4 s (measured 7.5 -> 7.1 s
+and 10.3 -> 4.9 s in two runs under different load); the native peak RSS at 100k is mostly the
+vocabulary pass.
+
+**Story level** (synthetic, V = 30,000, d = 64, 1,000 chunks of 200 tokens with END -> START
+resets, 200,000 positions, 19,701,000 pairs): native states 0.07 s and gradient 0.12 s per
+evaluation (about 9 ns per pair, 16 threads under load), peak RSS 0.67 GB of which 0.2 GB is
+the data and 0.3 GB the n x 2d states and n x d credit; with 7 bands, 0.10 + 0.10 s and 0.67 GB.
+The numpy reference needs about 1.5 KB per pair (1.84 GB at 0.99M pairs, 6.16 GB at 3.94M
+pairs, 1.2-2.0 µs per pair), so about 30 GB at this size; it was not run there.
 
 ## Block benchmarks
 

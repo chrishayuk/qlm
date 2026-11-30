@@ -1,0 +1,35 @@
+{
+ "mode": "numpy",
+ "chunks": 200,
+ "chunk_len": 200,
+ "V": 30000,
+ "d": 64,
+ "edges": [
+  1,
+  3,
+  7
+ ],
+ "end_start_resets": false,
+ "positions": 40000,
+ "threads": 16,
+ "load_average_start": [
+  22.76416015625,
+  20.6552734375,
+  16.20947265625
+ ],
+ "rss_after_data_GB": 0.10223616,
+ "pairs": 3940200,
+ "numpy": {
+  "pairs_build_s": 1.231253125006333,
+  "attend_s": 2.708163083065301,
+  "attn_grad_s": 2.0635133751202375,
+  "attend_plus_grad_s": 4.771676458185539,
+  "rss_peak_GB": 6.155370496,
+  "ns_per_pair_attend_plus_grad": 1211.0239221830209
+ },
+ "load_average_end": [
+  22.8330078125,
+  20.77001953125,
+  16.32763671875
+ ]
+}

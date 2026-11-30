@@ -1,0 +1,38 @@
+{
+ "mode": "native",
+ "chunks": 1000,
+ "chunk_len": 200,
+ "V": 30000,
+ "d": 64,
+ "edges": [
+  1,
+  3,
+  7,
+  15,
+  31,
+  63
+ ],
+ "end_start_resets": true,
+ "positions": 200000,
+ "threads": 16,
+ "load_average_start": [
+  24.3232421875,
+  20.86767578125,
+  16.23046875
+ ],
+ "rss_after_data_GB": 0.201883648,
+ "pairs": 19701000,
+ "native": {
+  "states_s": 0.09559183404780924,
+  "grad_s": 0.10162195912562311,
+  "states_plus_grad_s": 0.19721379317343235,
+  "deterministic_repeat": true,
+  "rss_peak_GB": 0.67207168,
+  "ns_per_pair_states_plus_grad": 10.01034430604702
+ },
+ "load_average_end": [
+  24.13671875,
+  20.88623046875,
+  16.26416015625
+ ]
+}
