@@ -124,6 +124,7 @@ qlm block inspect  CKPT                                   # configuration, prove
 qlm block predict  CKPT "once upon a time , there was a little" --top 6
 qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
 qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
+qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
 qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```

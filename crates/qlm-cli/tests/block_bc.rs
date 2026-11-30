@@ -144,3 +144,56 @@ fn prepared_text_keeps_unk_as_one_token() {
     let out = qlm(&["block", "trace", &ck, "the <unk> ran ."]);
     assert!(out.contains("over 5 tokens"), "{out}");
 }
+
+#[test]
+fn score_matches_trace() {
+    let ck = need_ckpt!();
+    let dir = std::env::temp_dir().join(format!("qlm-score-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, toks) = (dir.join("s.txt"), dir.join("t.txt"));
+    std::fs::write(
+        &file,
+        "he thanked his friends for helping him .\nthe <unk> ran .\n",
+    )
+    .unwrap();
+    let out = qlm(&[
+        "block",
+        "score",
+        &ck,
+        file.to_str().unwrap(),
+        "--tokens",
+        toks.to_str().unwrap(),
+    ]);
+    // 9 + 5 tokens, END included; <unk> stays one token
+    assert!(
+        out.starts_with("2 sentences, 14 tokens (END included): "),
+        "{out}"
+    );
+    let per: Vec<f64> = std::fs::read_to_string(&toks)
+        .unwrap()
+        .lines()
+        .map(|l| l.parse().unwrap())
+        .collect();
+    assert_eq!(per.len(), 14);
+    // the first sentence's total equals trace's, to trace's printed precision
+    let tr = qlm(&[
+        "block",
+        "trace",
+        &ck,
+        "he thanked his friends for helping him .",
+    ]);
+    let mean: f64 = tr
+        .lines()
+        .last()
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(
+        (per[..9].iter().sum::<f64>() / 9.0 - mean).abs() < 5e-4,
+        "{tr}"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
