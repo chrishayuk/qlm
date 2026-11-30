@@ -708,6 +708,45 @@ impl PyBlockModel {
     }
 }
 
+/// The L2-penalised readout objective: mean NLL (nats) + lam_w/2 ||W[:D]||^2 + lam_b/2 ||W[D]||^2,
+/// and its gradient, (D + 1) x V.
+#[pyfunction]
+pub fn linear_nll_grad_l2<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    y: PyReadonlyArray1<'py, i64>,
+    w: PyReadonlyArray2<'py, f64>,
+    lam_w: f64,
+    lam_b: f64,
+) -> PyResult<(f64, Bound<'py, PyArray2<f64>>)> {
+    let (n, dd) = x.as_array().dim();
+    let (wr, v) = w.as_array().dim();
+    if wr != dd + 1 || y.as_array().len() != n {
+        return Err(PyValueError::new_err("shapes: X N x D, y N, W (D + 1) x V"));
+    }
+    if !(lam_w >= 0.0 && lam_b >= 0.0) {
+        return Err(PyValueError::new_err("penalties must be non-negative"));
+    }
+    let xs = slice2(&x, "X")?;
+    let ws = slice2(&w, "W")?;
+    let ys: Vec<usize> = y
+        .as_slice()
+        .map_err(err)?
+        .iter()
+        .map(|&t| t as usize)
+        .collect();
+    if ys.iter().any(|&t| t >= v) {
+        return Err(PyValueError::new_err("a target is out of range"));
+    }
+    let (f, g) = py.detach(|| linear::nll_grad_l2(xs, &ys, dd, ws, v, lam_w, lam_b));
+    Ok((
+        f,
+        numpy::ndarray::Array2::from_shape_vec((dd + 1, v), g)
+            .map_err(err)?
+            .into_pyarray(py),
+    ))
+}
+
 /// Mean negative log-likelihood (nats) and gradient of the linear-softmax readout
 /// softmax(X W[:-1] + W[-1]); X is N x D, y N targets, W (D + 1) x V. Deterministic.
 #[pyfunction]
@@ -1013,6 +1052,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBlockModel>()?;
     m.add_class::<PyReadGraph>()?;
     m.add_function(wrap_pyfunction!(linear_nll_grad, m)?)?;
+    m.add_function(wrap_pyfunction!(linear_nll_grad_l2, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll_grad_input, m)?)?;
     m.add_function(wrap_pyfunction!(checkpoint_manifest, m)?)?;

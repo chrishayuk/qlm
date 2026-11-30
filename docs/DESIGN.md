@@ -76,7 +76,7 @@ another:
 | `qlm-decode` | decoders: signed log-linear over structured evidence features with parallel Newton fitting (`signed`); the linear-softmax readout's objective and gradient (`linear`) | implemented, parity-tested |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay | implemented, parity-tested |
-| `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `checkpoint_manifest` | implemented |
+| `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `checkpoint_manifest` | implemented |
 | `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |

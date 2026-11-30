@@ -220,6 +220,38 @@ pub fn nll_grad(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> (f64,
     (tot * inv, grad)
 }
 
+/// The L2-penalised readout objective and its gradient:
+/// f(W) = mean NLL (nats) + (lam_w / 2) ||W[..dd]||^2 + (lam_b / 2) ||W[dd]||^2,
+/// with separate strengths for the weight rows and the bias row (the last row). With
+/// lam_w > 0 and lam_b > 0 the objective is strictly convex and coercive, so its minimiser
+/// exists and is unique. Same grouping as `nll_grad`, so deterministic.
+pub fn nll_grad_l2(
+    x: &[f64],
+    y: &[usize],
+    dd: usize,
+    w: &[f64],
+    v: usize,
+    lam_w: f64,
+    lam_b: f64,
+) -> (f64, Vec<f64>) {
+    assert!(lam_w >= 0.0 && lam_b >= 0.0, "penalties must be non-negative");
+    let (mut f, mut g) = nll_grad(x, y, dd, w, v);
+    let (wr, br) = w.split_at(dd * v);
+    let (gw, gb) = g.split_at_mut(dd * v);
+    let mut sw = 0.0;
+    for (a, b) in gw.iter_mut().zip(wr) {
+        *a += lam_w * b;
+        sw += b * b;
+    }
+    let mut sb = 0.0;
+    for (a, b) in gb.iter_mut().zip(br) {
+        *a += lam_b * b;
+        sb += b * b;
+    }
+    f += 0.5 * (lam_w * sw + lam_b * sb);
+    (f, g)
+}
+
 /// Mean negative log-likelihood (nats) only (no gradient buffers).
 pub fn nll(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> f64 {
     let n = y.len();
@@ -367,5 +399,39 @@ mod tests {
         }
         assert_eq!(nll_grad_input(&x, &y, dd, &w, v, c0, c1).1, g);
         assert!(nll_grad_input(&x, &y, dd, &w, v, 3, 3).1.is_empty());
+    }
+
+    #[test]
+    fn penalised_matches_naive_and_finite_differences() {
+        let (n, dd, v) = (900, 4, 9);
+        let mut s = 23u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let w: Vec<f64> = (0..(dd + 1) * v).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 3 + i / 5) % v).collect();
+        let (lw, lb) = (0.3, 0.07);
+        let (f, g) = nll_grad_l2(&x, &y, dd, &w, v, lw, lb);
+        let (f0, g0) = naive(&x, &y, dd, &w, v);
+        let pen = |w: &[f64]| {
+            0.5 * lw * w[..dd * v].iter().map(|a| a * a).sum::<f64>()
+                + 0.5 * lb * w[dd * v..].iter().map(|a| a * a).sum::<f64>()
+        };
+        assert!((f - f0 - pen(&w)).abs() < 1e-13);
+        for (i, (a, b)) in g.iter().zip(&g0).enumerate() {
+            let want = b + if i < dd * v { lw } else { lb } * w[i];
+            assert!((a - want).abs() < 1e-13, "{a} {want}");
+        }
+        let obj = |w: &[f64]| nll(&x, &y, dd, w, v) + pen(w);
+        let h = 1e-6;
+        for i in [0, 5, dd * v - 1, dd * v, dd * v + 8] {
+            let mut wp = w.clone();
+            wp[i] += h;
+            let mut wm = w.clone();
+            wm[i] -= h;
+            let fd = (obj(&wp) - obj(&wm)) / (2.0 * h);
+            assert!((fd - g[i]).abs() < 1e-8, "{fd} {}", g[i]);
+        }
+        // zero penalties reduce to the unpenalised objective exactly
+        assert_eq!(nll_grad_l2(&x, &y, dd, &w, v, 0.0, 0.0), nll_grad(&x, &y, dd, &w, v));
+        assert_eq!(nll_grad_l2(&x, &y, dd, &w, v, lw, lb).1, g);
     }
 }
