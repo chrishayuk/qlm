@@ -4,6 +4,7 @@
 //! qlm block inspect  CKPT
 //! qlm block predict  CKPT "once upon a time" [--top 10]
 //! qlm block explain  CKPT "the girl named" [--top 5]
+//! qlm block probe    CKPT "the girl named lily ... named" --arm A0|A1|A2|A3a|A3b [--node J]
 //! qlm block trace    CKPT "a girl named lily saw a cat ."
 //! qlm block generate CKPT [--prompt "the dog"] [--seed 42] [--samples 5] [--max 40]
 //! qlm block score    CKPT FILE [--tokens OUT]
@@ -246,6 +247,17 @@ pub fn main(args: &[String]) {
             };
             explain(&l, &ids(&l, text), num("--top", 5));
         }
+        "probe" => {
+            let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
+                fail("give a prefix: qlm block probe CKPT \"the girl named\" --arm A2 --node 3")
+            };
+            let arm = value(args, "--arm").unwrap_or_else(|| "A0".into());
+            let node = value(args, "--node").map(|v| {
+                v.parse::<usize>()
+                    .unwrap_or_else(|_| fail("--node takes a 0-based position"))
+            });
+            probe(&l, &ids(&l, text), &arm, node);
+        }
         "trace" => {
             let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
                 fail("give a sentence: qlm block trace CKPT \"a girl named lily saw a cat .\"")
@@ -402,7 +414,7 @@ pub fn main(args: &[String]) {
                 e.bits()
             );
         }
-        _ => fail("subcommands: inspect, predict, explain, trace, score, generate, bench"),
+        _ => fail("subcommands: inspect, predict, explain, probe, trace, score, generate, bench"),
     }
 }
 
@@ -518,6 +530,99 @@ fn explain(l: &Loaded, prefix: &[usize], k: usize) {
             .collect::<Vec<_>>()
             .join(", ")
     );
+}
+
+/// A diagnostic for QLM-NAME-RECALL-002: the next-word prediction with one stage changed, printed
+/// for every class as tab-separated `word p current read bias`. Arms:
+/// - `A0` the model as fitted (`Model::explain`);
+/// - `A1` distance removed: band biases and query-dependent band offsets set to zero, content only;
+/// - `A2` the route forced to weight 1 on `--node`, read through the engine's own `read`;
+/// - `A3a` the read set to the value row of the token at `--node` (A2 must equal it exactly);
+/// - `A3b` the read set to the readout's read-block column for that token, at that row's norm.
+///
+/// Only inputs to the existing stages change; the logits are the engine's readout.
+fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>) {
+    let m = &l.m;
+    if m.arm.memory || !m.arm.attention {
+        fail("probe covers attention-only checkpoints (F1)");
+    }
+    let need_node = || {
+        let j = node.unwrap_or_else(|| fail(&format!("{arm} needs --node")));
+        if j + 1 >= prefix.len() {
+            fail("--node must be an earlier word (before the current word)");
+        }
+        j
+    };
+    let d = m.d();
+    let e = match arm {
+        "A0" => m.explain(prefix).unwrap_or_else(|x| fail(&x)),
+        "A1" => {
+            let mut m1 = m.clone();
+            m1.relevance.bb = [0.0; 4];
+            m1.relevance.qb = None;
+            m1.explain(prefix).unwrap_or_else(|x| fail(&x))
+        }
+        "A2" | "A3a" | "A3b" => {
+            let j = need_node();
+            let mut e = m.explain(prefix).unwrap_or_else(|x| fail(&x));
+            let read = match arm {
+                "A2" => qlm_block::read::read(
+                    m.value_table(),
+                    prefix,
+                    &vec![qlm_block::Slot {
+                        node: j,
+                        weight: 1.0,
+                    }],
+                ),
+                "A3a" => m.value_table().row(prefix[j]),
+                _ => {
+                    let tok = prefix[j];
+                    let v1 = m.readout.v1;
+                    let col: Vec<f64> = (0..d).map(|i| m.readout.w[(d + i) * v1 + tok]).collect();
+                    let cn = col.iter().map(|x| x * x).sum::<f64>().sqrt();
+                    let en = m
+                        .value_table()
+                        .row(tok)
+                        .iter()
+                        .map(|x| x * x)
+                        .sum::<f64>()
+                        .sqrt();
+                    col.iter().map(|x| x * en / cn.max(1e-300)).collect()
+                }
+            };
+            let mut x = e.current.clone();
+            x.extend_from_slice(&read);
+            e.logits = m.readout.logits(&x, 1);
+            e.read = read;
+            for c in e.candidates.iter_mut() {
+                c.weight = if c.node == j { 1.0 } else { 0.0 };
+            }
+            e
+        }
+        _ => fail("--arm is one of A0, A1, A2, A3a, A3b"),
+    };
+    let w_node = node
+        .and_then(|j| e.candidates.iter().find(|c| c.node == j))
+        .map(|c| c.weight);
+    println!(
+        "# arm {arm}; node {}; weight on node {}; checkpoint {}",
+        node.map(|j| j.to_string()).unwrap_or("-".into()),
+        w_node.map(|w| format!("{w:.6}")).unwrap_or("-".into()),
+        l.ck.id
+    );
+    println!("word\tp\tcurrent\tread\tbias");
+    let p = e.probs();
+    for (c, pc) in p.iter().enumerate() {
+        let [zc, zr, zb] = e.contributions(m, c);
+        println!(
+            "{}\t{:.9e}\t{:.9}\t{:.9}\t{:.9}",
+            word(l, c),
+            pc,
+            zc,
+            zr,
+            zb
+        );
+    }
 }
 
 #[cfg(test)]

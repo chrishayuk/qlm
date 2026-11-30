@@ -205,3 +205,46 @@ fn score_matches_trace() {
     assert!(!st.status.success());
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn probe_arms_keep_their_contracts() {
+    let ck = need_ckpt!();
+    let text = "the girl named lily had a red ball , and every day the girl named";
+    let row = |out: &str, w: &str| -> Vec<f64> {
+        out.lines()
+            .find(|l| l.split('\t').next() == Some(w))
+            .unwrap()
+            .split('\t')
+            .skip(1)
+            .map(|x| x.parse().unwrap())
+            .collect()
+    };
+    // A0 is the model as fitted: the same parts as explain
+    let a0 = qlm(&["block", "probe", &ck, text, "--arm", "A0", "--node", "3"]);
+    let lily = row(&a0, "lily");
+    assert!(
+        (lily[2] - 2.594).abs() < 5e-4 && (lily[0] - 0.2493).abs() < 5e-5,
+        "{lily:?}"
+    );
+    assert!(
+        a0.starts_with("# arm A0; node 3; weight on node 0.05"),
+        "{}",
+        &a0[..80]
+    );
+    // A2 (forced route through the engine's read) equals A3a (the value row) exactly
+    let a2 = qlm(&["block", "probe", &ck, text, "--arm", "A2", "--node", "3"]);
+    let a3a = qlm(&["block", "probe", &ck, text, "--arm", "A3a", "--node", "3"]);
+    let body = |s: &str| s.split_once('\n').unwrap().1.to_string();
+    assert_eq!(body(&a2), body(&a3a));
+    // A1 changes only where it looks: the current-word and bias parts are unchanged
+    let a1 = qlm(&["block", "probe", &ck, text, "--arm", "A1", "--node", "3"]);
+    let (r0, r1) = (row(&a0, "tim"), row(&a1, "tim"));
+    assert_eq!((r0[1], r0[3]), (r1[1], r1[3]));
+    assert_ne!(r0[2], r1[2]);
+    // A2 without --node is refused
+    let st = Command::new(env!("CARGO_BIN_EXE_qlm"))
+        .args(["block", "probe", &ck, text, "--arm", "A2"])
+        .output()
+        .unwrap();
+    assert!(!st.status.success());
+}
