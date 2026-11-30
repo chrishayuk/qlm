@@ -11,11 +11,13 @@
 //!
 //!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay, Mode
 //!                       session.rs: Session (incremental append-token execution)
+//!                       explain.rs: Explanation (one prediction, stage by stage)
 //! ```
 //!
 //! Per position t of a sentence (tokens, END last), predicting `seq[t]`:
 //! - **represent:** the current node (START at t = 0, else `seq[t-1]`), its embedding;
-//! - **address:** s(t, j) = (q_cur M) . k_j + band bias, for every earlier node j < t - 1;
+//! - **address:** s(t, j) = (q_cur M) . k_j + bb[band] + q_cur . qb[band] (qb optional), for
+//!   every earlier node j < t - 1;
 //! - **route:** read slots (node, weight) under a [`route::Policy`]: the fitted threshold
 //!   rule, matched slots ranked by another relevance, or explicit routes;
 //! - **read:** r = Σ weight · e(node);
@@ -31,6 +33,7 @@
 pub mod address;
 pub mod attention;
 pub mod embed;
+pub mod explain;
 pub mod memory;
 pub mod model;
 pub mod read;
@@ -44,6 +47,7 @@ pub mod trace;
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use embed::Embeddings;
+pub use explain::{Candidate, Explanation};
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;

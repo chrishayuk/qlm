@@ -1,0 +1,198 @@
+//! **Explain.** One next-word prediction, stage by stage, from the model's own computation:
+//!
+//! ```text
+//!   address   every earlier word's score, split into terms: content q M k, distance (the part
+//!             that depends only on the band), and distance-by-query (the rest of q · qb[band])
+//!   weigh     the attention weights the engine routes with (the fitted configuration)
+//!   read      r = Σ weight · value: the blended vector the position reads
+//!   decode    logits = current-word part + read part + bias, per word
+//!   ablate    the same position decoded with the read set to zero: a recomputation of the
+//!             state and the readout, not a subtraction from the logits
+//! ```
+//!
+//! Everything is computed by the engine's own functions ([`Model::attention_at`],
+//! [`crate::read::read`], [`crate::Readout::logits`]), so an explanation always matches what the
+//! model predicts (tested against [`crate::Session`]).
+//!
+//! Only checkpoints without the memory (F0, F1) are explained: with the memory the transform
+//! depends on the read, so "the read's part" is not one additive term.
+
+use crate::model::Model;
+use crate::readout::logsumexp;
+
+/// One read candidate: an earlier word, its score by term, and its weight.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate {
+    /// Its position in the prefix (0-based).
+    pub node: usize,
+    pub token: usize,
+    /// Distance from the current word, in words (1 = the word before it).
+    pub dist: usize,
+    pub band: usize,
+    /// q M k: depends on the candidate word.
+    pub content: f64,
+    /// bb[band] plus qb's term on the query's constant component: depends only on the band.
+    pub distance: f64,
+    /// The rest of q · qb[band]: how this query word shifts the band's preference.
+    pub by_query: f64,
+    /// The engine's score (content + distance + by_query, up to rounding).
+    pub score: f64,
+    /// The routed weight (0 if the candidate was not selected).
+    pub weight: f64,
+}
+
+/// One next-word prediction, stage by stage.
+#[derive(Clone, Debug)]
+pub struct Explanation {
+    /// The position predicted: the prefix's length.
+    pub t: usize,
+    /// The query: the current word (START at t = 0).
+    pub query: usize,
+    /// The earlier words, in prefix order.
+    pub candidates: Vec<Candidate>,
+    pub effective_reads: f64,
+    pub entropy_bits: f64,
+    /// The current word's embedding (the state's first block).
+    pub current: Vec<f64>,
+    /// The read: Σ weight · value (zeros without attention or candidates).
+    pub read: Vec<f64>,
+    /// Logits over words and END, as the model computes them.
+    pub logits: Vec<f64>,
+    /// Logits with the read set to zero, recomputed from the state.
+    pub logits_without_read: Vec<f64>,
+}
+
+impl Model {
+    /// Explain the prediction of the word after `prefix` (token ids, no END).
+    pub fn explain(&self, prefix: &[usize]) -> Result<Explanation, String> {
+        if self.arm.memory {
+            return Err(
+                "explain covers models without the memory (F0, F1): with the memory, the \
+                 transform depends on the read"
+                    .into(),
+            );
+        }
+        let t = prefix.len();
+        let query = if t == 0 { self.start() } else { prefix[t - 1] };
+        let det = self.attention_at(prefix, t);
+        let weight_of = |node: usize| {
+            det.route
+                .iter()
+                .filter(|s| s.node == node)
+                .map(|s| s.weight)
+                .sum::<f64>()
+        };
+        let mut candidates = Vec::new();
+        for &(node, score) in &det.candidates {
+            if node + 1 >= t {
+                return Err(
+                    "explain covers earlier-word candidates only (no self or START candidates)"
+                        .into(),
+                );
+            }
+            let dist = t - 1 - node;
+            let [content, distance, by_query] =
+                self.address
+                    .score_parts(query, prefix[node], dist, &self.relevance);
+            candidates.push(Candidate {
+                node,
+                token: prefix[node],
+                dist,
+                band: self.address.band(dist),
+                content,
+                distance,
+                by_query,
+                score,
+                weight: weight_of(node),
+            });
+        }
+        candidates.sort_by_key(|c| c.node);
+        let current = self.embed.row(query);
+        let d = self.d();
+        let read = if self.arm.attention {
+            crate::read::read(self.value_table(), prefix, &det.route)
+        } else {
+            vec![0.0; d]
+        };
+        let state = |r: &[f64]| {
+            let mut x = current.clone();
+            if self.arm.attention {
+                x.extend_from_slice(r);
+            }
+            x
+        };
+        let logits = self.readout.logits(&state(&read), 1);
+        let logits_without_read = self.readout.logits(&state(&vec![0.0; d]), 1);
+        Ok(Explanation {
+            t,
+            query,
+            candidates,
+            effective_reads: det.effective_reads,
+            entropy_bits: det.entropy_bits,
+            current,
+            read,
+            logits,
+            logits_without_read,
+        })
+    }
+}
+
+fn softmax(z: &[f64]) -> Vec<f64> {
+    let s = logsumexp(z);
+    z.iter().map(|x| (x - s).exp()).collect()
+}
+
+impl Explanation {
+    pub fn probs(&self) -> Vec<f64> {
+        softmax(&self.logits)
+    }
+
+    pub fn probs_without_read(&self) -> Vec<f64> {
+        softmax(&self.logits_without_read)
+    }
+
+    /// Word `c`'s logit split as `[current word, read, bias]`; they sum to `logits[c]`.
+    pub fn contributions(&self, m: &Model, c: usize) -> [f64; 3] {
+        let (w, v1, d) = (&m.readout.w, m.readout.v1, self.current.len());
+        let part = |lo: usize, xs: &[f64]| -> f64 {
+            xs.iter()
+                .enumerate()
+                .map(|(i, x)| x * w[(lo + i) * v1 + c])
+                .sum()
+        };
+        let read = if m.arm.attention {
+            part(d, &self.read)
+        } else {
+            0.0
+        };
+        [part(0, &self.current), read, w[m.readout.din * v1 + c]]
+    }
+
+    /// The `k` words (not END) whose value vectors are closest to the read, by cosine.
+    pub fn nearest_to_read(&self, m: &Model, k: usize) -> Vec<(usize, f64)> {
+        let rn = self.read.iter().map(|a| a * a).sum::<f64>().sqrt();
+        if rn == 0.0 {
+            return Vec::new();
+        }
+        let vt = m.value_table();
+        let mut cos: Vec<(usize, f64)> = (0..m.v)
+            .map(|w| {
+                let e = vt.row(w);
+                let en = e.iter().map(|a| a * a).sum::<f64>().sqrt();
+                let dot: f64 = e.iter().zip(&self.read).map(|(a, b)| a * b).sum();
+                (w, if en > 0.0 { dot / (en * rn) } else { 0.0 })
+            })
+            .collect();
+        cos.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        cos.truncate(k);
+        cos
+    }
+}
+
+/// Indices of the `k` largest values (ties by index).
+pub fn top(p: &[f64], k: usize) -> Vec<usize> {
+    let mut o: Vec<usize> = (0..p.len()).collect();
+    o.sort_by(|&a, &b| p[b].partial_cmp(&p[a]).unwrap().then(a.cmp(&b)));
+    o.truncate(k);
+    o
+}

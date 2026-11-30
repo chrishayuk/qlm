@@ -90,6 +90,34 @@ impl Addressing {
             .collect()
     }
 
+    /// One candidate's relevance split into its terms, for inspection: `[content, distance,
+    /// query-dependent distance]`.
+    /// - content: q M k, which depends on the candidate word;
+    /// - distance: the part that depends only on the band, the same for every query:
+    ///   bb[band] plus qb's term on the query's constant last component (eq1 ends in 1, so in
+    ///   ATTENTION-LEARN-003's B and BC, whose bb is 0, the band preference lives there);
+    /// - query-dependent distance: the rest of q · qb[band].
+    ///
+    /// Their sum equals [`Addressing::score`] up to rounding (summed in a different order).
+    pub fn score_parts(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> [f64; 3] {
+        let q1 = self.q1;
+        let q = self.vec(cur);
+        let mut content = 0.0;
+        for (a, &qa) in q.iter().enumerate() {
+            for (c, &kc) in self.vec(tok).iter().enumerate() {
+                content += qa * rel.m[a * q1 + c] * kc;
+            }
+        }
+        let b = self.band(dist);
+        let qband = rel.band_offsets(q)[b];
+        let constant = rel
+            .qb
+            .as_ref()
+            .map(|qb| q[q1 - 1] * qb[b * q1 + q1 - 1])
+            .unwrap_or(0.0);
+        [content, rel.bb[b] + constant, qband - constant]
+    }
+
     /// Relevance of one node token `tok` at distance `dist` for query token `cur` (the same
     /// bilinear form; used for the optional self and START candidates).
     pub fn score(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> f64 {

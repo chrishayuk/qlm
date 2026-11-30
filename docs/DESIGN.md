@@ -266,12 +266,13 @@ code is laid out as the architecture: each stage is a module with its own type, 
 | stage | module | computes |
 |---|---|---|
 | represent | `embed` | `Embeddings`, dense or sparse (CSR); identical results |
-| address | `address` | s(t, j) = (q_cur M) . k_j + band bias; `Relevance` is swappable |
+| address | `address` | s(t, j) = (q_cur M) . k_j + bb[band] + q_cur . qb[band] (qb optional, ATTENTION-LEARN-003); `Relevance` is swappable |
 | route | `route` | read slots (node, weight) from a `Policy`: `Threshold` (as fitted), `Matched` (the fitted slot count and weights, filled by another relevance), `Explicit` |
 | read | `read` | r = Σ weight · e(node), in slot order |
 | transform | `memory` | the key-value memory on [e_cur; r]: nearest keys, softmax weights, weighted values |
 | decode | `readout` | the linear-softmax readout, including a delta form (z + Δx W) for changed states |
 | provenance | `trace` | `Trace`, `Intervention`, `Stage`, `Replay`, `Eval` |
+| inspection | `explain` | `Explanation`: one prediction's scores by term (content, distance, by-query), weights, read, logit parts, and the read-ablated prediction recomputed from the state |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`: descending,
 ties by index).

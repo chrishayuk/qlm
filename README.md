@@ -2,10 +2,16 @@
 
 **An experimental graph-native language model engine and statistical learning runtime.**
 
-qlm runs the computation of Q-LM, a language model learned without neural networks or
-backpropagation: by counting, EM and selection by held-out gain. It is a research engine. It
-is **not** a competitive language model: Q-LM's best TinyStories model is still well short of
-a small transformer trained on the same data, and its stories are not yet coherent.
+qlm runs the computation of Q-LM, a language model built from explicit, independently learned
+operations that run on a CPU. Its parts are learned by counting, EM, selection by held-out gain,
+and, for the attention relevance and the readout, local gradients: each operation is fitted with
+its neighbours frozen, alternately, never by end-to-end backpropagation through a stack. It uses
+linear algebra (SVD embeddings, bilinear addressing, a linear-softmax readout); the claim is
+explicit, inspectable operations, not "no matrices".
+
+It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
+model is still short of a small transformer trained on the same data, and its stories are not
+yet coherent.
 
 What it runs today:
 - **The working graph:** a node per token occurrence, typed sparse features, an inverted
@@ -13,11 +19,15 @@ What it runs today:
   read-outs.
 - **Statistical learning:** lift counting, and an HMM of contextual roles (forward pass,
   parallel Baum-Welch).
-- **The embedding-native block (FBLOCK):** embeddings, bilinear addressing, read routes
-  (the fitted threshold rule, matched slots, explicit routes), weighted reads, an
+- **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
+  bands and optional query-dependent band offsets, a configurable attention (candidates,
+  selection, weighting: damped, unit-sum, softmax or uniform), read routes (the fitted
+  threshold rule, matched slots, explicit routes), weighted reads, an
   associative key-value memory and a linear-softmax readout, loaded from an immutable
   checkpoint. Every run is traced, and **counterfactual replay** re-executes only what an
-  intervention invalidates (a read slot, a memory key or value, a decoder column).
+  intervention invalidates (a read slot, a memory key or value, a decoder column). Any
+  prediction can be **explained** stage by stage: each earlier word's score by term, the
+  weights, the read, each word's logit by part, and the prediction with the read removed.
 - **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
   arrays) written by the research layer and read by the engine, so experimental arms share
   one exact fitted base.
@@ -49,7 +59,7 @@ The engine is layered: stable computational primitives in Rust, experiments in P
  qlm-format   immutable checkpoints: hashed manifest, vocabulary, .npy arrays
  qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
  qlm-core     ids, budgets, smoothing constants, numerical contracts (py_sum)
- qlm-cli      the qlm command (trace a sentence through the working graph)
+ qlm-cli      the qlm command (the working graph; a block checkpoint: predict, explain, generate)
 ```
 
 **The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
@@ -58,13 +68,14 @@ module with its own type, and the model is their composition:
 | stage | module | type | computes |
 |---|---|---|---|
 | represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
-| address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + band bias |
+| address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
 | read | `read.rs` | | r = Σ weight · e(node) |
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout.rs` | `Readout` | softmax(x W) |
 | provenance | `trace.rs` | `Trace`, `Intervention`, `Stage`, `Replay` | what ran, and what an intervention invalidates |
 | composition | `model.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
+| inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
@@ -105,17 +116,55 @@ next word 9.29 times as often as usual. This is one operation of Q-LM, not the w
 
 ## The embedding-native block from the command line
 
-`qlm block` runs a FBLOCK checkpoint (written by `q-lm/v6/fblock_ckpt.py`) without Python:
+`qlm block` runs a FBLOCK checkpoint (written by the research layer, `q-lm/v6/ckpt.py`) without
+Python:
 
 ```
-qlm block inspect  CKPT                                   # configuration, memory, provenance
+qlm block inspect  CKPT                                   # configuration, provenance, parameters
 qlm block predict  CKPT "once upon a time , there was a little" --top 6
+qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
 qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
-qlm block generate CKPT --seed 42 --samples 4              # incremental sampling, reproducible
+qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```
 
-Text is normalised as the training data was (lowercase, word and punctuation tokens, `<unk>`).
+Text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
+stays one token, so prepared text scores as in the research layer). The model is
+sentence-level: a prefix is the start of one sentence.
+
+**`explain`** shows the computation behind one next-word prediction, from the engine's own
+functions (`Model::explain`; its contract tests check every stage against the engine):
+- **where to look:** every earlier word's score, as content (q M k) + distance (the part that
+  depends only on the distance band) + by-query (how this query word shifts the band's
+  preference), and its attention weight;
+- **what it reads:** the weighted blend of those words' vectors, and the words closest to it;
+- **how it is used:** each top word's logit as current word + read + bias;
+- **without the read:** the same position with the read set to zero, recomputed through the
+  readout (an intervention, not a subtraction).
+
+On the learned-attention checkpoint of ATTENTION-SCALE-001 (BC-100k, in `q-lm/ckpt`; select
+4.6474 bits, reproduced by `qlm block trace` over the whole select split):
+
+```
+$ qlm block explain ckpt/fblock-F1-100k-att-learnBC "the dog wanted to play with the cat , so the dog ran to the" --top 3
+  ...
+what it reads   the weighted blend of those words' vectors (length 0.515)
+  closest words to the blend (cosine): ran 0.61, hopped 0.59, to 0.59, could 0.58, walked 0.58, would 0.57
+
+next word       logit = current word + read + bias
+  word               p   current     read     bias  without read
+  park           9.88%   +12.310   +5.679  -16.024         0.07%
+  boat           2.57%   +12.262   +1.940  -13.582         0.79%
+  store          2.50%   +10.580   +3.802  -13.791         0.12%
+  with the read removed (state recomputed with r = 0): little 8.39%, bird 3.34%, end 3.07%
+```
+
+`crates/qlm-cli/tests/block_bc.rs` pins these numbers; it runs when `QLM_BC_CKPT` points at
+the checkpoint and is skipped otherwise:
+
+```
+QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-cli --test block_bc
+```
 
 ## Layout
 
@@ -125,10 +174,10 @@ crates/qlm-graph    working graph: node.rs, program.rs, lift.rs, graph.rs (+ syn
 crates/qlm-train    HMM contextual roles: forward pass, parallel Baum-Welch
 crates/qlm-decode   signed.rs (signed log-linear decoder), linear.rs (linear-softmax objective)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
-crates/qlm-block    the embedding-native block: one module per stage, trace and replay (+ synth, benches)
+crates/qlm-block    the embedding-native block: one module per stage, trace, replay, explain (+ synth, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per crate: import qlm
-crates/qlm-cli      the qlm command: trace a sentence, look up a lift (WG-001 model built in)
+crates/qlm-cli      the qlm command: the working graph (WG-001 built in) and qlm block (a checkpoint)
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference (graph, HMM, block)
