@@ -1,0 +1,47 @@
+{
+ "mode": "parity",
+ "chunks": 20,
+ "chunk_len": 200,
+ "V": 30000,
+ "d": 64,
+ "edges": [
+  1,
+  3,
+  7
+ ],
+ "end_start_resets": false,
+ "positions": 4000,
+ "threads": 16,
+ "load_average_start": [
+  22.8330078125,
+  20.77001953125,
+  16.32763671875
+ ],
+ "rss_after_data_GB": 0.080822272,
+ "pairs": 394020,
+ "native": {
+  "states_s": 0.0026314170099794865,
+  "grad_s": 0.002701292047277093,
+  "states_plus_grad_s": 0.005332709057256579,
+  "deterministic_repeat": true,
+  "rss_peak_GB": 0.115933184,
+  "ns_per_pair_states_plus_grad": 13.534107551029336
+ },
+ "numpy": {
+  "pairs_build_s": 0.20190354203805327,
+  "attend_s": 0.6902939160354435,
+  "attn_grad_s": 0.20813120808452368,
+  "attend_plus_grad_s": 0.8984251241199672,
+  "rss_peak_GB": 0.764674048,
+  "ns_per_pair_attend_plus_grad": 2280.1510687781515
+ },
+ "parity": {
+  "states_max_rel_diff": 6.137614622574879e-16,
+  "grad_max_rel_diff": 3.77582397069278e-14
+ },
+ "load_average_end": [
+  22.8330078125,
+  20.77001953125,
+  16.32763671875
+ ]
+}
