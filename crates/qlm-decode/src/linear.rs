@@ -234,7 +234,10 @@ pub fn nll_grad_l2(
     lam_w: f64,
     lam_b: f64,
 ) -> (f64, Vec<f64>) {
-    assert!(lam_w >= 0.0 && lam_b >= 0.0, "penalties must be non-negative");
+    assert!(
+        lam_w >= 0.0 && lam_b >= 0.0,
+        "penalties must be non-negative"
+    );
     let (mut f, mut g) = nll_grad(x, y, dd, w, v);
     let (wr, br) = w.split_at(dd * v);
     let (gw, gb) = g.split_at_mut(dd * v);
@@ -381,7 +384,9 @@ mod tests {
             let zs: f64 = z.iter().map(|a| (a - mx).exp()).sum();
             for c in c0..c1 {
                 let want: f64 = (0..v)
-                    .map(|j| ((z[j] - mx).exp() / zs - if j == y[r] { 1.0 } else { 0.0 }) * w[c * v + j])
+                    .map(|j| {
+                        ((z[j] - mx).exp() / zs - if j == y[r] { 1.0 } else { 0.0 }) * w[c * v + j]
+                    })
                     .sum::<f64>()
                     / n as f64;
                 let got = g[r * nc + c - c0];
@@ -395,7 +400,11 @@ mod tests {
             let mut xm = x.clone();
             xm[r * dd + c] -= h;
             let fd = (nll(&xp, &y, dd, &w, v) - nll(&xm, &y, dd, &w, v)) / (2.0 * h);
-            assert!((fd - g[r * nc + c - c0]).abs() < 1e-9, "{fd} {}", g[r * nc + c - c0]);
+            assert!(
+                (fd - g[r * nc + c - c0]).abs() < 1e-9,
+                "{fd} {}",
+                g[r * nc + c - c0]
+            );
         }
         assert_eq!(nll_grad_input(&x, &y, dd, &w, v, c0, c1).1, g);
         assert!(nll_grad_input(&x, &y, dd, &w, v, 3, 3).1.is_empty());
@@ -431,7 +440,10 @@ mod tests {
             assert!((fd - g[i]).abs() < 1e-8, "{fd} {}", g[i]);
         }
         // zero penalties reduce to the unpenalised objective exactly
-        assert_eq!(nll_grad_l2(&x, &y, dd, &w, v, 0.0, 0.0), nll_grad(&x, &y, dd, &w, v));
+        assert_eq!(
+            nll_grad_l2(&x, &y, dd, &w, v, 0.0, 0.0),
+            nll_grad(&x, &y, dd, &w, v)
+        );
         assert_eq!(nll_grad_l2(&x, &y, dd, &w, v, lw, lb).1, g);
     }
 }
