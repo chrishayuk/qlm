@@ -742,6 +742,45 @@ pub fn linear_nll_grad<'py>(
     ))
 }
 
+/// Mean negative log-likelihood (nats) of the linear-softmax readout and its gradient with
+/// respect to the input columns c0..c1 of X (N x (c1 - c0)), the readout W fixed. Deterministic.
+#[pyfunction]
+pub fn linear_nll_grad_input<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    y: PyReadonlyArray1<'py, i64>,
+    w: PyReadonlyArray2<'py, f64>,
+    c0: usize,
+    c1: usize,
+) -> PyResult<(f64, Bound<'py, PyArray2<f64>>)> {
+    let (n, dd) = x.as_array().dim();
+    let (wr, v) = w.as_array().dim();
+    if wr != dd + 1 || y.as_array().len() != n {
+        return Err(PyValueError::new_err("shapes: X N x D, y N, W (D + 1) x V"));
+    }
+    if c0 > c1 || c1 > dd {
+        return Err(PyValueError::new_err("columns: need c0 <= c1 <= D"));
+    }
+    let xs = slice2(&x, "X")?;
+    let ws = slice2(&w, "W")?;
+    let ys: Vec<usize> = y
+        .as_slice()
+        .map_err(err)?
+        .iter()
+        .map(|&t| t as usize)
+        .collect();
+    if ys.iter().any(|&t| t >= v) {
+        return Err(PyValueError::new_err("a target is out of range"));
+    }
+    let (f, g) = py.detach(|| linear::nll_grad_input(xs, &ys, dd, ws, v, c0, c1));
+    Ok((
+        f,
+        numpy::ndarray::Array2::from_shape_vec((n, c1 - c0), g)
+            .map_err(err)?
+            .into_pyarray(py),
+    ))
+}
+
 /// Mean negative log-likelihood (nats) of the linear-softmax readout, without the gradient.
 #[pyfunction]
 pub fn linear_nll<'py>(
@@ -975,6 +1014,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyReadGraph>()?;
     m.add_function(wrap_pyfunction!(linear_nll_grad, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll, m)?)?;
+    m.add_function(wrap_pyfunction!(linear_nll_grad_input, m)?)?;
     m.add_function(wrap_pyfunction!(checkpoint_manifest, m)?)?;
     Ok(())
 }

@@ -88,6 +88,16 @@ fn group_bounds(n: usize) -> Vec<(usize, usize)> {
 
 /// Summed negative log-likelihood (nats) of rows lo..hi, and optionally the summed gradient.
 #[allow(clippy::too_many_arguments)]
+/// What a group pass accumulates besides the NLL.
+enum Mode<'a> {
+    Nll,
+    /// The weight gradient, (dd + 1) x v, accumulated.
+    W(&'a mut [f64]),
+    /// The input gradient for columns c0..c1 of this group's rows, (hi - lo) x (c1 - c0).
+    Input(&'a mut [f64], usize, usize),
+}
+
+#[allow(clippy::too_many_arguments)]
 fn group_stats(
     x: &[f64],
     y: &[usize],
@@ -96,11 +106,11 @@ fn group_stats(
     dd: usize,
     w: &[f64],
     v: usize,
-    grad: Option<&mut [f64]>,
+    mut mode: Mode<'_>,
 ) -> f64 {
     let mut tot = 0.0;
     let mut s = vec![0.0; CHUNK * v];
-    let mut g = grad;
+    let want_p = !matches!(mode, Mode::Nll);
     let mut r0 = lo;
     while r0 < hi {
         let m = CHUNK.min(hi - r0);
@@ -117,7 +127,7 @@ fn group_stats(
             }
             let yy = y[r0 + r];
             tot -= row[yy].ln() - z.ln();
-            if g.is_some() {
+            if want_p {
                 let inv = 1.0 / z;
                 for e in row.iter_mut() {
                     *e *= inv;
@@ -125,7 +135,32 @@ fn group_stats(
                 row[yy] -= 1.0;
             }
         }
-        if let Some(gr) = g.as_deref_mut() {
+        if let Mode::Input(o, c0, c1) = &mut mode {
+            // o[rows] = e (m x v) . W[c0..c1]^T (v x nc)
+            let nc = *c1 - *c0;
+            if nc > 0 {
+                let out = &mut o[(r0 - lo) * nc..(r0 - lo + m) * nc];
+                unsafe {
+                    matrixmultiply::dgemm(
+                        m,
+                        v,
+                        nc,
+                        1.0,
+                        sm.as_ptr(),
+                        v as isize,
+                        1,
+                        w.as_ptr().add(*c0 * v),
+                        1,
+                        v as isize,
+                        0.0,
+                        out.as_mut_ptr(),
+                        nc as isize,
+                        1,
+                    );
+                }
+            }
+        }
+        if let Mode::W(gr) = &mut mode {
             // grad[..dd] += xc^T (dd x m) . e (m x v); grad[dd] += column sums of e
             unsafe {
                 matrixmultiply::dgemm(
@@ -168,7 +203,7 @@ pub fn nll_grad(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> (f64,
         .into_par_iter()
         .map(|(lo, hi)| {
             let mut g = vec![0.0; (dd + 1) * v];
-            let t = group_stats(x, y, lo, hi, dd, w, v, Some(&mut g));
+            let t = group_stats(x, y, lo, hi, dd, w, v, Mode::W(&mut g));
             (t, g)
         })
         .collect();
@@ -191,9 +226,47 @@ pub fn nll(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> f64 {
     assert_eq!(x.len(), n * dd);
     let parts: Vec<f64> = group_bounds(n)
         .into_par_iter()
-        .map(|(lo, hi)| group_stats(x, y, lo, hi, dd, w, v, None))
+        .map(|(lo, hi)| group_stats(x, y, lo, hi, dd, w, v, Mode::Nll))
         .collect();
     parts.iter().sum::<f64>() / n.max(1) as f64
+}
+
+/// Mean negative log-likelihood (nats) and its gradient with respect to the input columns
+/// c0..c1 of X, with the readout fixed: dX[r, c - c0] = (1/n) sum_j (p_rj - [j = y_r]) W[c, j].
+/// Returned row-major, n x (c1 - c0). This is the readout's credit to whatever produced those
+/// columns (attention's read, in the alternating attention step). Same grouping as `nll_grad`,
+/// so deterministic.
+pub fn nll_grad_input(
+    x: &[f64],
+    y: &[usize],
+    dd: usize,
+    w: &[f64],
+    v: usize,
+    c0: usize,
+    c1: usize,
+) -> (f64, Vec<f64>) {
+    let n = y.len();
+    assert_eq!(x.len(), n * dd);
+    assert_eq!(w.len(), (dd + 1) * v);
+    assert!(c0 <= c1 && c1 <= dd, "columns out of range");
+    assert!(y.iter().all(|&t| t < v), "a target is out of range");
+    let nc = c1 - c0;
+    let parts: Vec<(f64, Vec<f64>)> = group_bounds(n)
+        .into_par_iter()
+        .map(|(lo, hi)| {
+            let mut o = vec![0.0; (hi - lo) * nc];
+            let t = group_stats(x, y, lo, hi, dd, w, v, Mode::Input(&mut o, c0, c1));
+            (t, o)
+        })
+        .collect();
+    let inv = 1.0 / n.max(1) as f64;
+    let mut tot = 0.0;
+    let mut out = Vec::with_capacity(n * nc);
+    for (t, o) in parts {
+        tot += t;
+        out.extend(o.into_iter().map(|a| a * inv));
+    }
+    (tot * inv, out)
 }
 
 #[cfg(test)]
@@ -254,5 +327,45 @@ mod tests {
         }
         // deterministic across calls
         assert_eq!(nll_grad(&x, &y, dd, &w, v).1, g);
+    }
+
+    #[test]
+    fn input_gradient_matches_naive_and_finite_differences() {
+        // n spans several groups and chunks, with a ragged last chunk
+        let (n, dd, v) = (1300, 6, 11);
+        let mut s = 11u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let w: Vec<f64> = (0..(dd + 1) * v).map(|_| 2.0 * lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 5 + i / 7) % v).collect();
+        let (c0, c1) = (2, 5);
+        let (f, g) = nll_grad_input(&x, &y, dd, &w, v, c0, c1);
+        assert!((f - nll(&x, &y, dd, &w, v)).abs() < 1e-15 * f.abs());
+        let nc = c1 - c0;
+        for r in [0, 1, 255, 256, 700, n - 1] {
+            let z: Vec<f64> = (0..v)
+                .map(|j| w[dd * v + j] + (0..dd).map(|k| x[r * dd + k] * w[k * v + j]).sum::<f64>())
+                .collect();
+            let mx = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            let zs: f64 = z.iter().map(|a| (a - mx).exp()).sum();
+            for c in c0..c1 {
+                let want: f64 = (0..v)
+                    .map(|j| ((z[j] - mx).exp() / zs - if j == y[r] { 1.0 } else { 0.0 }) * w[c * v + j])
+                    .sum::<f64>()
+                    / n as f64;
+                let got = g[r * nc + c - c0];
+                assert!((got - want).abs() < 1e-15, "{got} {want}");
+            }
+        }
+        let h = 1e-6;
+        for (r, c) in [(3, 2), (900, 4)] {
+            let mut xp = x.clone();
+            xp[r * dd + c] += h;
+            let mut xm = x.clone();
+            xm[r * dd + c] -= h;
+            let fd = (nll(&xp, &y, dd, &w, v) - nll(&xm, &y, dd, &w, v)) / (2.0 * h);
+            assert!((fd - g[r * nc + c - c0]).abs() < 1e-9, "{fd} {}", g[r * nc + c - c0]);
+        }
+        assert_eq!(nll_grad_input(&x, &y, dd, &w, v, c0, c1).1, g);
+        assert!(nll_grad_input(&x, &y, dd, &w, v, 3, 3).1.is_empty());
     }
 }
