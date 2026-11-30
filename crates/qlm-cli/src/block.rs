@@ -3,8 +3,10 @@
 //! ```text
 //! qlm block inspect  CKPT
 //! qlm block predict  CKPT "once upon a time" [--top 10]
+//! qlm block explain  CKPT "the girl named" [--top 5]
 //! qlm block trace    CKPT "a girl named lily saw a cat ."
 //! qlm block generate CKPT [--prompt "the dog"] [--seed 42] [--samples 5] [--max 40]
+//! qlm block score    CKPT FILE [--tokens OUT]
 //! qlm block bench    CKPT [--sentences 500] [--seed 1]
 //! ```
 //!
@@ -314,6 +316,43 @@ pub fn main(args: &[String]) {
                 );
             }
         }
+        "score" => {
+            // sentences, one per line (prepared text; END is appended to each), scored in
+            // order on one thread; per-token log2 costs at full precision with --tokens
+            let Some(file) = args.get(2).filter(|t| !t.starts_with("--")) else {
+                fail("give a file of sentences: qlm block score CKPT FILE [--tokens OUT]")
+            };
+            let text =
+                std::fs::read_to_string(file).unwrap_or_else(|e| fail(&format!("{file}: {e}")));
+            let mut out = value(args, "--tokens").map(|p| {
+                std::io::BufWriter::new(
+                    std::fs::File::create(&p).unwrap_or_else(|e| fail(&format!("{p}: {e}"))),
+                )
+            });
+            let (mut bits, mut n, mut sents) = (0.0f64, 0usize, 0usize);
+            for line in text.lines().filter(|l| !l.trim().is_empty()) {
+                let mut seq = ids(&l, line);
+                seq.push(l.m.end());
+                let lp = l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp;
+                for x in &lp {
+                    let b = -x / std::f64::consts::LN_2;
+                    bits += b;
+                    if let Some(o) = out.as_mut() {
+                        use std::io::Write;
+                        writeln!(o, "{b:.17e}").unwrap();
+                    }
+                }
+                n += lp.len();
+                sents += 1;
+            }
+            if sents == 0 {
+                fail(&format!("{file} has no sentences"));
+            }
+            println!(
+                "{sents} sentences, {n} tokens (END included): {:.6} bits per token",
+                bits / n as f64
+            );
+        }
         "bench" => {
             // sentences sampled from the model itself (no corpus needed), then scored
             let mut rng = Rng(num("--seed", 1) as u64);
@@ -363,7 +402,7 @@ pub fn main(args: &[String]) {
                 e.bits()
             );
         }
-        _ => fail("subcommands: inspect, predict, explain, trace, generate, bench"),
+        _ => fail("subcommands: inspect, predict, explain, trace, score, generate, bench"),
     }
 }
 
