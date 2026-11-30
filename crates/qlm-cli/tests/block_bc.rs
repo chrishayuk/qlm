@@ -175,7 +175,7 @@ fn score_matches_trace() {
         .map(|l| l.parse().unwrap())
         .collect();
     assert_eq!(per.len(), 14);
-    // the first sentence's total equals trace's, to trace's printed precision
+    // the first sentence's mean cost equals trace's, to trace's printed precision
     let tr = qlm(&[
         "block",
         "trace",
@@ -195,5 +195,13 @@ fn score_matches_trace() {
         (per[..9].iter().sum::<f64>() / 9.0 - mean).abs() < 5e-4,
         "{tr}"
     );
+    // a file with no sentences is refused, not scored as NaN
+    let empty = dir.join("e.txt");
+    std::fs::write(&empty, "\n\n").unwrap();
+    let st = Command::new(env!("CARGO_BIN_EXE_qlm"))
+        .args(["block", "score", &ck, empty.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!st.status.success());
     std::fs::remove_dir_all(&dir).ok();
 }

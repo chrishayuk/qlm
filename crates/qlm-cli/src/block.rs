@@ -345,6 +345,9 @@ pub fn main(args: &[String]) {
                 n += lp.len();
                 sents += 1;
             }
+            if sents == 0 {
+                fail(&format!("{file} has no sentences"));
+            }
             println!(
                 "{sents} sentences, {n} tokens (END included): {:.6} bits per token",
                 bits / n as f64
