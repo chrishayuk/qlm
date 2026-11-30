@@ -255,6 +255,70 @@ pub fn nll_grad_l2(
     (f, g)
 }
 
+/// The penalised readout objective over *grouped* classes, in (optionally) rescaled coordinates.
+///
+/// Class c stands for `mult[c]` interchangeable classes (classes unseen in training are
+/// interchangeable under the penalised objective, so at its unique optimum they share one column).
+/// With r_c = 1 / sqrt(mult[c]) when `rescale`, else 1, the parameters theta ((dd + 1) x v,
+/// row-major, last row the bias) map to W[.., c] = r_c theta[.., c] and the logit of each member
+/// of group c is x . W[..dd, c] + W[dd, c] + ln mult[c]. The objective is
+///     mean NLL (each target is one member of its group) + lam_w/2 sum_c mult[c] |W[..dd, c]|^2
+///                                                     + lam_b/2 sum_c mult[c] W[dd, c]^2,
+/// which equals the full-vocabulary `nll_grad_l2` objective at the expanded W (every member of a
+/// group given its group's column). Returns the objective and its gradient with respect to theta.
+/// Rescaling is an exact change of coordinates that equalises the curvature of large groups.
+#[allow(clippy::too_many_arguments)]
+pub fn grouped_nll_grad_l2(
+    x: &[f64],
+    y: &[usize],
+    dd: usize,
+    theta: &[f64],
+    v: usize,
+    mult: &[f64],
+    lam_w: f64,
+    lam_b: f64,
+    rescale: bool,
+) -> (f64, Vec<f64>) {
+    assert_eq!(theta.len(), (dd + 1) * v);
+    assert_eq!(mult.len(), v);
+    assert!(
+        mult.iter().all(|&m| m >= 1.0),
+        "multiplicities must be >= 1"
+    );
+    assert!(
+        lam_w >= 0.0 && lam_b >= 0.0,
+        "penalties must be non-negative"
+    );
+    let r: Vec<f64> = mult
+        .iter()
+        .map(|&m| if rescale { 1.0 / m.sqrt() } else { 1.0 })
+        .collect();
+    // W with the logit offsets folded into the bias row
+    let mut w = vec![0.0; (dd + 1) * v];
+    for k in 0..=dd {
+        for c in 0..v {
+            w[k * v + c] = r[c] * theta[k * v + c];
+        }
+    }
+    let (f0, mut g) = {
+        let mut wo = w.clone();
+        for c in 0..v {
+            wo[dd * v + c] += mult[c].ln();
+        }
+        nll_grad(x, y, dd, &wo, v)
+    };
+    let mut pen = 0.0;
+    for k in 0..=dd {
+        let lam = if k < dd { lam_w } else { lam_b };
+        for c in 0..v {
+            let i = k * v + c;
+            pen += 0.5 * lam * mult[c] * w[i] * w[i];
+            g[i] = r[c] * (g[i] + lam * mult[c] * w[i]);
+        }
+    }
+    (f0 + pen, g)
+}
+
 /// Mean negative log-likelihood (nats) only (no gradient buffers).
 pub fn nll(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> f64 {
     let n = y.len();
@@ -445,5 +509,66 @@ mod tests {
             nll_grad(&x, &y, dd, &w, v)
         );
         assert_eq!(nll_grad_l2(&x, &y, dd, &w, v, lw, lb).1, g);
+    }
+
+    #[test]
+    fn grouped_equals_full_objective_and_finite_differences() {
+        // classes 5..9 never occur as targets; group them as one class of multiplicity 4
+        let (n, dd, v) = (600, 3, 9);
+        let mut s = 31u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 7 + i / 4) % 5).collect();
+        let (lw, lb) = (0.05, 0.02);
+        let vg = 6;
+        let mult = [1.0, 1.0, 1.0, 1.0, 1.0, 4.0];
+        let theta: Vec<f64> = (0..(dd + 1) * vg).map(|_| lcg(&mut s)).collect();
+        for rescale in [false, true] {
+            let (f, g) = grouped_nll_grad_l2(&x, &y, dd, &theta, vg, &mult, lw, lb, rescale);
+            // expand to the full vocabulary and compare with nll_grad_l2
+            let r = |c: usize| if rescale { 1.0 / mult[c].sqrt() } else { 1.0 };
+            let mut wf = vec![0.0; (dd + 1) * v];
+            for k in 0..=dd {
+                for c in 0..v {
+                    let gc = c.min(5);
+                    wf[k * v + c] = r(gc) * theta[k * vg + gc];
+                }
+            }
+            let (ff, gf) = nll_grad_l2(&x, &y, dd, &wf, v, lw, lb);
+            assert!((f - ff).abs() < 1e-13 * ff.abs(), "{f} {ff}");
+            // chain rule: d/dtheta_gc = r_gc * sum over members of the full gradient
+            for k in 0..=dd {
+                for gc in 0..vg {
+                    let members: Vec<usize> = if gc < 5 { vec![gc] } else { (5..9).collect() };
+                    let want: f64 = r(gc) * members.iter().map(|&c| gf[k * v + c]).sum::<f64>();
+                    assert!(
+                        (g[k * vg + gc] - want).abs() < 1e-13,
+                        "{} {want}",
+                        g[k * vg + gc]
+                    );
+                }
+            }
+            let h = 1e-6;
+            for i in [0, 5, dd * vg - 1, dd * vg + 2, dd * vg + 5] {
+                let mut tp = theta.clone();
+                tp[i] += h;
+                let mut tm = theta.clone();
+                tm[i] -= h;
+                let fd = (grouped_nll_grad_l2(&x, &y, dd, &tp, vg, &mult, lw, lb, rescale).0
+                    - grouped_nll_grad_l2(&x, &y, dd, &tm, vg, &mult, lw, lb, rescale).0)
+                    / (2.0 * h);
+                assert!((fd - g[i]).abs() < 1e-8, "{fd} {}", g[i]);
+            }
+            assert_eq!(
+                grouped_nll_grad_l2(&x, &y, dd, &theta, vg, &mult, lw, lb, rescale).1,
+                g
+            );
+        }
+        // all multiplicities 1 and no rescaling: exactly the full penalised objective
+        let ones = vec![1.0; v];
+        let th: Vec<f64> = (0..(dd + 1) * v).map(|_| lcg(&mut s)).collect();
+        assert_eq!(
+            grouped_nll_grad_l2(&x, &y, dd, &th, v, &ones, lw, lb, false),
+            nll_grad_l2(&x, &y, dd, &th, v, lw, lb)
+        );
     }
 }
