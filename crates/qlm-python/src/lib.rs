@@ -6,7 +6,9 @@
 //! - [`decode`]: the signed log-linear decoder;
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (checkpoints, traced execution, counterfactual
-//!   replay) and the linear-softmax objective.
+//!   replay) and the linear-softmax objective;
+//! - [`learn_attn`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
+//!   `attn_queries`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,6 +16,7 @@ use pyo3::prelude::*;
 mod block;
 mod decode;
 mod graph;
+mod learn_attn;
 mod metrics;
 mod train;
 
@@ -36,6 +39,7 @@ fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     metrics::register(m)?;
     decode::register(m)?;
     block::register(m)?;
+    learn_attn::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
