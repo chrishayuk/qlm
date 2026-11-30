@@ -265,7 +265,9 @@ pub fn nll_grad_l2(
 ///     mean NLL (each target is one member of its group) + lam_w/2 sum_c mult[c] |W[..dd, c]|^2
 ///                                                     + lam_b/2 sum_c mult[c] W[dd, c]^2,
 /// which equals the full-vocabulary `nll_grad_l2` objective at the expanded W (every member of a
-/// group given its group's column). Returns the objective and its gradient with respect to theta.
+/// group given its group's column). A target in a group of multiplicity m is one particular member:
+/// its probability is the group's probability / m, so its loss carries + ln m (a constant, so the
+/// gradient is unchanged). Returns the objective and its gradient with respect to theta.
 /// Rescaling is an exact change of coordinates that equalises the curvature of large groups.
 #[allow(clippy::too_many_arguments)]
 pub fn grouped_nll_grad_l2(
@@ -316,7 +318,9 @@ pub fn grouped_nll_grad_l2(
             g[i] = r[c] * (g[i] + lam * mult[c] * w[i]);
         }
     }
-    (f0 + pen, g)
+    let n = y.len().max(1) as f64;
+    let member: f64 = y.iter().map(|&t| mult[t].ln()).sum::<f64>() / n;
+    (f0 + pen + member, g)
 }
 
 /// Mean negative log-likelihood (nats) only (no gradient buffers).
@@ -570,5 +574,30 @@ mod tests {
             grouped_nll_grad_l2(&x, &y, dd, &th, v, &ones, lw, lb, false),
             nll_grad_l2(&x, &y, dd, &th, v, lw, lb)
         );
+    }
+
+    #[test]
+    fn grouped_target_in_a_multi_member_group() {
+        // classes 3..6 form one group (multiplicity 3) and class 4 occurs as a target
+        let (n, dd, v) = (400, 2, 6);
+        let mut s = 47u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| [0, 1, 2, 4][(i * 3 + i / 5) % 4]).collect();
+        let yg: Vec<usize> = y.iter().map(|&t| t.min(3)).collect();
+        let mult = [1.0, 1.0, 1.0, 3.0];
+        let theta: Vec<f64> = (0..(dd + 1) * 4).map(|_| lcg(&mut s)).collect();
+        let (lw, lb) = (0.01, 0.03);
+        for rescale in [false, true] {
+            let (f, _) = grouped_nll_grad_l2(&x, &yg, dd, &theta, 4, &mult, lw, lb, rescale);
+            let r = |c: usize| if rescale { 1.0 / mult[c].sqrt() } else { 1.0 };
+            let mut wf = vec![0.0; (dd + 1) * v];
+            for k in 0..=dd {
+                for c in 0..v {
+                    wf[k * v + c] = r(c.min(3)) * theta[k * 4 + c.min(3)];
+                }
+            }
+            let ff = nll_grad_l2(&x, &y, dd, &wf, v, lw, lb).0;
+            assert!((f - ff).abs() < 1e-13 * ff.abs(), "{f} {ff}");
+        }
     }
 }
