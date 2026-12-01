@@ -1,9 +1,10 @@
 //! **Address.** Bilinear query-key relevance between the current node and earlier nodes:
 //!
-//! s(t, j) = (q_cur M) . k_j + bb[band(t - 1 - j)]
+//! `s(t, j) = (q_cur M) . k_j + bb[b] + q_cur . qb[b]`, where `b = band(t - 1 - j)`
 //!
-//! where q and k are the addressing vectors (`eq1`: the first DQ embedding dimensions
-//! renormalised, then a constant 1) and the band is the distance's bucket.
+//! Here q and k are the addressing vectors (`eq1`: the first DQ embedding dimensions
+//! renormalised, then a constant 1) and the band is the distance's bucket. The qb term is
+//! present only when the checkpoint has qb (see [`Relevance::qb`]).
 //!
 //! [`top_k`] is the shared selection rule ("find the most relevant keys"), used by attention
 //! routing and by the memory's nearest-key lookup.
@@ -14,7 +15,7 @@
 pub struct Relevance {
     pub m: Vec<f64>, // q1 x q1, row-major
     pub bb: [f64; 4],
-    /// Optional query-dependent band offsets (4 x q1, row-major): adds q · qb[band] to every
+    /// Optional query-dependent band offsets (4 x q1, row-major): adds `q · qb[band]` to every
     /// candidate's score, so a band's preference depends on the query (ATTENTION-LEARN-003).
     /// `None` in the original F-series checkpoints; present (4 x 17) in the learned-attention
     /// checkpoints derived by ATTENTION-SCALE-001 (e.g. fblock-F1-100k-att-learnBC, -learnB).
@@ -95,9 +96,9 @@ impl Addressing {
     /// query-dependent distance]`.
     /// - content: q M k, which depends on the candidate word;
     /// - distance: the part that depends only on the band, the same for every query:
-    ///   bb[band] plus qb's term on the query's constant last component (eq1 ends in 1, so in
+    ///   `bb[band]` plus qb's term on the query's constant last component (eq1 ends in 1, so in
     ///   ATTENTION-LEARN-003's B and BC, whose bb is 0, the band preference lives there);
-    /// - query-dependent distance: the rest of q · qb[band].
+    /// - query-dependent distance: the rest of `q · qb[band]`.
     ///
     /// Their sum equals [`Addressing::score`] up to rounding (summed in a different order).
     pub fn score_parts(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> [f64; 3] {
