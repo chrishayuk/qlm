@@ -1,0 +1,104 @@
+{
+ "module": "/Users/christopherhay/chris-source/qlm-tied/bench/../target/pyrepr/qlm.so",
+ "mode": "parity",
+ "U tied": {
+  "lam_t": 1e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.91535271737384,
+  "fit_objective": 2.9153527138228026,
+  "optimum": {
+   "f_rel": 4.569833431246262e-16,
+   "g_max_abs": 4.87114668613596e-19,
+   "g_max_numpy": 8.602234228588426e-08,
+   "gbeta_abs": 3.20313459631617e-18
+  },
+  "zero": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07068418437600307,
+   "gbeta_abs": 0.0
+  },
+  "random": {
+   "f_rel": 1.9484474329510021e-16,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07066352129549576,
+   "gbeta_abs": 1.734723475976807e-18
+  }
+ },
+ "U untied_same_penalty": {
+  "lam_t": 1e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.9183446084684954,
+  "fit_objective": 2.9183446080275166,
+  "optimum": {
+   "f_rel": 3.0434322843745256e-16,
+   "g_max_abs": 2.841506024823784e-19,
+   "g_max_numpy": 8.933458915763467e-08,
+   "gbeta_abs": 0.0026496976945094386
+  },
+  "zero": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07068418437600307,
+   "gbeta_abs": 0.0
+  },
+  "random": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07066352129549576,
+   "gbeta_abs": 7.176120251653134e-05
+  }
+ },
+ "U shuffled_prior": {
+  "lam_t": 1e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.917802081792693,
+  "fit_objective": 2.917802081590583,
+  "optimum": {
+   "f_rel": 4.56599725511172e-16,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 7.586391413834902e-08,
+   "gbeta_abs": 3.218985502965354e-19
+  },
+  "zero": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07068418437600307,
+   "gbeta_abs": 0.0
+  },
+  "random": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07066352129549576,
+   "gbeta_abs": 1.0408340855860843e-17
+  }
+ },
+ "BC tied": {
+  "lam_t": 3e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.9943076062770815,
+  "fit_objective": 2.9943076064200618,
+  "optimum": {
+   "f_rel": 0.0,
+   "g_max_abs": 1.6237224552170912e-19,
+   "g_max_numpy": 9.008197475175554e-08,
+   "gbeta_abs": 4.477747031431253e-18
+  },
+  "zero": {
+   "f_rel": 0.0,
+   "g_max_abs": 0.0,
+   "g_max_numpy": 0.07068418437600307,
+   "gbeta_abs": 0.0
+  },
+  "random": {
+   "f_rel": 0.0,
+   "g_max_abs": 1.734723475976807e-18,
+   "g_max_numpy": 0.0706623861273882,
+   "gbeta_abs": 8.153200337090993e-17
+  }
+ }
+}

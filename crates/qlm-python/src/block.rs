@@ -708,6 +708,80 @@ impl PyBlockModel {
     }
 }
 
+/// The soft-tied readout objective over grouped classes (see
+/// qlm_decode::linear::grouped_tied_nll_grad): theta (D + 1) x G in (optionally
+/// sqrt(mult)-rescaled) coordinates, mult G multiplicities, lam_rows D per-row penalties, lam_b
+/// the bias penalty, prior D x G (or None for none), beta the prior's scale. y targets in 0..G.
+/// Returns (objective, gradient with respect to theta, derivative with respect to beta).
+#[pyfunction]
+#[pyo3(signature = (x, y, theta, mult, lam_rows, lam_b, prior, beta, rescale))]
+#[allow(clippy::too_many_arguments)]
+pub fn linear_grouped_tied_nll_grad<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    y: PyReadonlyArray1<'py, i64>,
+    theta: PyReadonlyArray2<'py, f64>,
+    mult: PyReadonlyArray1<'py, f64>,
+    lam_rows: PyReadonlyArray1<'py, f64>,
+    lam_b: f64,
+    prior: Option<PyReadonlyArray2<'py, f64>>,
+    beta: f64,
+    rescale: bool,
+) -> PyResult<(f64, Bound<'py, PyArray2<f64>>, f64)> {
+    let (n, dd) = x.as_array().dim();
+    let (wr, v) = theta.as_array().dim();
+    if wr != dd + 1
+        || y.as_array().len() != n
+        || mult.as_array().len() != v
+        || lam_rows.as_array().len() != dd
+    {
+        return Err(PyValueError::new_err(
+            "shapes: X N x D, y N, theta (D + 1) x G, mult G, lam_rows D",
+        ));
+    }
+    if let Some(p) = &prior {
+        if p.as_array().dim() != (dd, v) {
+            return Err(PyValueError::new_err("shapes: prior D x G"));
+        }
+    }
+    let lr: Vec<f64> = lam_rows.as_array().iter().cloned().collect();
+    if !(lam_b >= 0.0 && lr.iter().all(|&l| l >= 0.0)) {
+        return Err(PyValueError::new_err("penalties must be non-negative"));
+    }
+    if !beta.is_finite() {
+        return Err(PyValueError::new_err("beta must be finite"));
+    }
+    let xs = slice2(&x, "X")?;
+    let ts = slice2(&theta, "theta")?;
+    let ps: &[f64] = match &prior {
+        Some(p) => slice2(p, "prior")?,
+        None => &[],
+    };
+    let ms: Vec<f64> = mult.as_array().iter().cloned().collect();
+    if ms.iter().any(|&m| m.is_nan() || m < 1.0) {
+        return Err(PyValueError::new_err("multiplicities must be >= 1"));
+    }
+    let ys: Vec<usize> = y
+        .as_slice()
+        .map_err(err)?
+        .iter()
+        .map(|&t| t as usize)
+        .collect();
+    if ys.iter().any(|&t| t >= v) {
+        return Err(PyValueError::new_err("a target is out of range"));
+    }
+    let (f, g, gb) = py.detach(|| {
+        linear::grouped_tied_nll_grad(xs, &ys, dd, ts, v, &ms, &lr, lam_b, ps, beta, rescale)
+    });
+    Ok((
+        f,
+        numpy::ndarray::Array2::from_shape_vec((dd + 1, v), g)
+            .map_err(err)?
+            .into_pyarray(py),
+        gb,
+    ))
+}
+
 /// The penalised readout objective over grouped classes (see qlm_decode::linear::grouped_nll_grad_l2):
 /// theta (D + 1) x G in (optionally sqrt(mult)-rescaled) coordinates, mult G multiplicities,
 /// y targets in 0..G. Returns the objective and its gradient with respect to theta.
@@ -1104,6 +1178,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(linear_nll_grad, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll_grad_l2, m)?)?;
     m.add_function(wrap_pyfunction!(linear_grouped_nll_grad_l2, m)?)?;
+    m.add_function(wrap_pyfunction!(linear_grouped_tied_nll_grad, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll_grad_input, m)?)?;
     m.add_function(wrap_pyfunction!(checkpoint_manifest, m)?)?;

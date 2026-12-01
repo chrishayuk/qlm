@@ -1,0 +1,49 @@
+{
+ "module": "/Users/christopherhay/chris-source/qlm-tied/bench/../target/pyrepr/qlm.so",
+ "mode": "converge",
+ "U tied": {
+  "lam_t": 1e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.91535271737384,
+  "stop": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+  "iterations": 543,
+  "seconds": 51.22400903701782,
+  "objective_full": 2.915352713856076,
+  "objective_minus_ref": -3.517763857985301e-09,
+  "beta": 2.239704230570911,
+  "ref_beta": 2.2421391406988223,
+  "full_grad_max": 9.198983336092243e-08,
+  "complete": true
+ },
+ "U shuffled_prior": {
+  "lam_t": 1e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.917802081792693,
+  "stop": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+  "iterations": 562,
+  "seconds": 54.27445888519287,
+  "objective_full": 2.917802081436577,
+  "objective_minus_ref": -3.561160255571849e-10,
+  "beta": 0.9474275198378665,
+  "ref_beta": 0.9478716030360661,
+  "full_grad_max": 5.830740380319624e-08,
+  "complete": true
+ },
+ "BC tied": {
+  "lam_t": 3e-05,
+  "groups": 1222,
+  "largest_group": 7305.0,
+  "ref_objective": 2.9943076062770815,
+  "stop": "CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL",
+  "iterations": 514,
+  "seconds": 48.72024917602539,
+  "objective_full": 2.994307606749809,
+  "objective_minus_ref": 4.727276348148735e-10,
+  "beta": 2.046891552616719,
+  "ref_beta": 2.0471284607362814,
+  "full_grad_max": 9.301247281837203e-08,
+  "complete": true
+ }
+}
