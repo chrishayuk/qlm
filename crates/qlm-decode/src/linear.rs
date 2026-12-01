@@ -323,6 +323,109 @@ pub fn grouped_nll_grad_l2(
     (f0 + pen + member, g)
 }
 
+/// The soft-tied readout objective over grouped classes: the grouped penalised objective with a
+/// per-row penalty pulled towards a scaled prior.
+///
+/// Same parameterisation as [`grouped_nll_grad_l2`] (theta is (dd + 1) x v, row-major, the last
+/// row the bias; `W[.., c] = r_c theta[.., c]` with `r_c = 1 / sqrt(mult[c])` when `rescale`,
+/// else 1; each member of group c has logit `x . W[..dd, c] + W[dd, c] + ln mult[c]`). The
+/// objective is
+///
+/// ```text
+/// mean NLL + sum_k lam_rows[k]/2 sum_c mult[c] (W[k, c] - beta P[k, c])^2
+///          + lam_b/2 sum_c mult[c] W[dd, c]^2
+/// ```
+///
+/// where P (dd x v, row-major) is the prior, one column per group, and beta a free scalar.
+///
+/// The soft tie of the q-lm reference (`v6/explore_tie_ctrl.py`, `fit_tied`) is
+/// W = [W_C; W_R; b] with lam_rows = lam_w on the D current-word rows and lam_t on the D read
+/// rows, and P = [0; E^T]. Then the penalty is
+/// `lam_w/2 |W_C|^2 + lam_t/2 |W_R - beta E^T|^2 + lam_b/2 |b|^2`. beta = 0 is the untied control with the same penalties, and a permuted
+/// prior is the shuffled control.
+///
+/// **Grouping.** The objective is strictly convex in W for fixed beta when every lam is
+/// positive. So classes that never occur as targets *and* share a prior column are
+/// interchangeable, and share one column at the optimum. Such a group, of multiplicity m, is one
+/// column here: its logit carries + ln m, and its penalty and its part of the beta gradient carry
+/// m. Classes with distinct priors must stay separate even if unseen. The caller builds the
+/// groups; P's column for a group is its members' common prior. With every multiplicity 1 and no
+/// rescaling this is exactly the full-vocabulary objective.
+///
+/// Returns (objective, gradient with respect to theta, derivative with respect to beta), where
+/// `d/dbeta = -sum_k lam_rows[k] sum_c mult[c] (W[k, c] - beta P[k, c]) P[k, c]`.
+///
+/// An empty `prior` means P = 0. With P = 0 (or beta = 0) and lam_rows all lam_w, the objective
+/// and gradient are bit-identical to [`grouped_nll_grad_l2`].
+#[allow(clippy::too_many_arguments)]
+pub fn grouped_tied_nll_grad(
+    x: &[f64],
+    y: &[usize],
+    dd: usize,
+    theta: &[f64],
+    v: usize,
+    mult: &[f64],
+    lam_rows: &[f64],
+    lam_b: f64,
+    prior: &[f64],
+    beta: f64,
+    rescale: bool,
+) -> (f64, Vec<f64>, f64) {
+    assert_eq!(theta.len(), (dd + 1) * v);
+    assert_eq!(mult.len(), v);
+    assert_eq!(lam_rows.len(), dd, "one penalty per weight row");
+    assert!(
+        prior.is_empty() || prior.len() == dd * v,
+        "the prior is dd x v (or empty for none)"
+    );
+    assert!(
+        mult.iter().all(|&m| m >= 1.0),
+        "multiplicities must be >= 1"
+    );
+    assert!(
+        lam_rows.iter().all(|&l| l >= 0.0) && lam_b >= 0.0,
+        "penalties must be non-negative"
+    );
+    assert!(beta.is_finite(), "beta must be finite");
+    let r: Vec<f64> = mult
+        .iter()
+        .map(|&m| if rescale { 1.0 / m.sqrt() } else { 1.0 })
+        .collect();
+    let mut w = vec![0.0; (dd + 1) * v];
+    for k in 0..=dd {
+        for c in 0..v {
+            w[k * v + c] = r[c] * theta[k * v + c];
+        }
+    }
+    let (f0, mut g) = {
+        let mut wo = w.clone();
+        for c in 0..v {
+            wo[dd * v + c] += mult[c].ln();
+        }
+        nll_grad(x, y, dd, &wo, v)
+    };
+    let mut pen = 0.0;
+    let mut gbeta = 0.0;
+    for k in 0..=dd {
+        let lam = if k < dd { lam_rows[k] } else { lam_b };
+        for c in 0..v {
+            let i = k * v + c;
+            let pk = if k < dd && !prior.is_empty() {
+                prior[i]
+            } else {
+                0.0
+            };
+            let d = w[i] - beta * pk;
+            pen += 0.5 * lam * mult[c] * d * d;
+            g[i] = r[c] * (g[i] + lam * mult[c] * d);
+            gbeta -= lam * mult[c] * d * pk;
+        }
+    }
+    let n = y.len().max(1) as f64;
+    let member: f64 = y.iter().map(|&t| mult[t].ln()).sum::<f64>() / n;
+    (f0 + pen + member, g, gbeta)
+}
+
 /// Mean negative log-likelihood (nats) only (no gradient buffers).
 pub fn nll(x: &[f64], y: &[usize], dd: usize, w: &[f64], v: usize) -> f64 {
     let n = y.len();
@@ -574,6 +677,206 @@ mod tests {
             grouped_nll_grad_l2(&x, &y, dd, &th, v, &ones, lw, lb, false),
             nll_grad_l2(&x, &y, dd, &th, v, lw, lb)
         );
+    }
+
+    /// The tied objective written out directly over the full vocabulary (no grouping):
+    /// the reference's `fit_tied` objective, with per-row penalties.
+    #[allow(clippy::too_many_arguments)]
+    fn naive_tied(
+        x: &[f64],
+        y: &[usize],
+        dd: usize,
+        w: &[f64],
+        v: usize,
+        lam_rows: &[f64],
+        lam_b: f64,
+        prior: &[f64],
+        beta: f64,
+    ) -> (f64, Vec<f64>, f64) {
+        let (mut f, mut g) = naive(x, y, dd, w, v);
+        let mut gb = 0.0;
+        for k in 0..dd {
+            for c in 0..v {
+                let i = k * v + c;
+                let d = w[i] - beta * prior[i];
+                f += 0.5 * lam_rows[k] * d * d;
+                g[i] += lam_rows[k] * d;
+                gb -= lam_rows[k] * d * prior[i];
+            }
+        }
+        for c in 0..v {
+            let i = dd * v + c;
+            f += 0.5 * lam_b * w[i] * w[i];
+            g[i] += lam_b * w[i];
+        }
+        (f, g, gb)
+    }
+
+    #[test]
+    fn tied_matches_naive_and_finite_differences() {
+        // two blocks of rows as in the readout: rows 0..2 untied (lam_w), rows 2..4 tied (lam_t)
+        let (n, dd, v) = (800, 4, 10);
+        let mut s = 53u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let w: Vec<f64> = (0..(dd + 1) * v).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 7 + i / 3) % v).collect();
+        let mut prior = vec![0.0; dd * v];
+        for p in prior[2 * v..].iter_mut() {
+            *p = 2.0 * lcg(&mut s);
+        }
+        let lam = [0.02, 0.02, 0.3, 0.3];
+        let (lb, beta) = (0.05, 0.7);
+        let ones = vec![1.0; v];
+        let (f, g, gb) =
+            grouped_tied_nll_grad(&x, &y, dd, &w, v, &ones, &lam, lb, &prior, beta, false);
+        let (f0, g0, gb0) = naive_tied(&x, &y, dd, &w, v, &lam, lb, &prior, beta);
+        assert!((f - f0).abs() < 1e-13 * f0.abs(), "{f} {f0}");
+        for (a, b) in g.iter().zip(&g0) {
+            assert!((a - b).abs() < 1e-13, "{a} {b}");
+        }
+        assert!((gb - gb0).abs() < 1e-13 * gb0.abs().max(1.0), "{gb} {gb0}");
+        let obj = |w: &[f64], beta: f64| {
+            grouped_tied_nll_grad(&x, &y, dd, w, v, &ones, &lam, lb, &prior, beta, false).0
+        };
+        let h = 1e-6;
+        for i in [0, 9, 2 * v + 3, dd * v - 1, dd * v + 4] {
+            let mut wp = w.clone();
+            wp[i] += h;
+            let mut wm = w.clone();
+            wm[i] -= h;
+            let fd = (obj(&wp, beta) - obj(&wm, beta)) / (2.0 * h);
+            assert!((fd - g[i]).abs() < 1e-8, "{fd} {}", g[i]);
+        }
+        let fd = (obj(&w, beta + h) - obj(&w, beta - h)) / (2.0 * h);
+        assert!((fd - gb).abs() < 1e-8, "beta: {fd} {gb}");
+        assert_ne!(gb, 0.0);
+    }
+
+    #[test]
+    fn tied_with_beta_zero_or_no_prior_is_the_grouped_l2_objective() {
+        let (n, dd, v) = (500, 3, 7);
+        let mut s = 59u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 5 + i / 3) % 5).collect();
+        let theta: Vec<f64> = (0..(dd + 1) * v).map(|_| lcg(&mut s)).collect();
+        let prior: Vec<f64> = (0..dd * v).map(|_| lcg(&mut s)).collect();
+        let mult = [1.0, 1.0, 1.0, 1.0, 1.0, 3.0, 2.0];
+        let (lw, lb) = (0.04, 0.01);
+        let lam = vec![lw; dd];
+        for rescale in [false, true] {
+            let want = grouped_nll_grad_l2(&x, &y, dd, &theta, v, &mult, lw, lb, rescale);
+            let (f, g, _) =
+                grouped_tied_nll_grad(&x, &y, dd, &theta, v, &mult, &lam, lb, &prior, 0.0, rescale);
+            assert_eq!((f, g), want, "beta = 0");
+            let (f, g, gb) =
+                grouped_tied_nll_grad(&x, &y, dd, &theta, v, &mult, &lam, lb, &[], 1.3, rescale);
+            assert_eq!((f, g), want, "no prior");
+            assert_eq!(gb, 0.0);
+        }
+    }
+
+    #[test]
+    fn tied_grouped_equals_full_with_shared_and_distinct_priors() {
+        // classes 0..4 occur as targets with their own priors; classes 4..8 are unseen and share
+        // one prior column (one group, multiplicity 4); classes 8 and 9 are unseen with distinct
+        // priors, so they stay separate groups (multiplicity 1)
+        let (n, dd, v) = (700, 4, 10);
+        let mut s = 61u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 7 + i / 4) % 4).collect();
+        let group = |c: usize| match c {
+            0..=3 => c,
+            4..=7 => 4,
+            8 => 5,
+            _ => 6,
+        };
+        let vg = 7;
+        let mult: [f64; 7] = [1.0, 1.0, 1.0, 1.0, 4.0, 1.0, 1.0];
+        let mut pg = vec![0.0; dd * vg];
+        for k in 2..dd {
+            for c in 0..vg {
+                pg[k * vg + c] = 2.0 * lcg(&mut s);
+            }
+        }
+        let mut pf = vec![0.0; dd * v];
+        for k in 0..dd {
+            for c in 0..v {
+                pf[k * v + c] = pg[k * vg + group(c)];
+            }
+        }
+        let lam = [0.03, 0.03, 0.2, 0.2];
+        let (lb, beta) = (0.02, 1.4);
+        let theta: Vec<f64> = (0..(dd + 1) * vg).map(|_| lcg(&mut s)).collect();
+        let ones = vec![1.0; v];
+        for rescale in [false, true] {
+            let r = |c: usize| if rescale { 1.0 / mult[c].sqrt() } else { 1.0 };
+            let (f, g, gb) =
+                grouped_tied_nll_grad(&x, &y, dd, &theta, vg, &mult, &lam, lb, &pg, beta, rescale);
+            let mut wf = vec![0.0; (dd + 1) * v];
+            for k in 0..=dd {
+                for c in 0..v {
+                    wf[k * v + c] = r(group(c)) * theta[k * vg + group(c)];
+                }
+            }
+            let (ff, gf, gbf) =
+                grouped_tied_nll_grad(&x, &y, dd, &wf, v, &ones, &lam, lb, &pf, beta, false);
+            assert!((f - ff).abs() < 1e-13 * ff.abs(), "{f} {ff}");
+            assert!((gb - gbf).abs() < 1e-12 * gbf.abs().max(1.0), "{gb} {gbf}");
+            for k in 0..=dd {
+                for gc in 0..vg {
+                    let want: f64 = r(gc)
+                        * (0..v)
+                            .filter(|&c| group(c) == gc)
+                            .map(|c| gf[k * v + c])
+                            .sum::<f64>();
+                    assert!(
+                        (g[k * vg + gc] - want).abs() < 1e-13,
+                        "{} {want}",
+                        g[k * vg + gc]
+                    );
+                }
+            }
+            let obj = |t: &[f64], b: f64| {
+                grouped_tied_nll_grad(&x, &y, dd, t, vg, &mult, &lam, lb, &pg, b, rescale).0
+            };
+            let h = 1e-6;
+            for i in [0, 3 * vg + 4, dd * vg - 1, dd * vg + 4] {
+                let mut tp = theta.clone();
+                tp[i] += h;
+                let mut tm = theta.clone();
+                tm[i] -= h;
+                let fd = (obj(&tp, beta) - obj(&tm, beta)) / (2.0 * h);
+                assert!((fd - g[i]).abs() < 1e-8, "{fd} {}", g[i]);
+            }
+            let fd = (obj(&theta, beta + h) - obj(&theta, beta - h)) / (2.0 * h);
+            assert!((fd - gb).abs() < 1e-8, "beta: {fd} {gb}");
+        }
+    }
+
+    #[test]
+    fn tied_is_identical_across_thread_counts() {
+        let (n, dd, v) = (3000, 4, 9);
+        let mut s = 67u64;
+        let x: Vec<f64> = (0..n * dd).map(|_| lcg(&mut s)).collect();
+        let y: Vec<usize> = (0..n).map(|i| (i * 7 + i / 3) % 7).collect();
+        let theta: Vec<f64> = (0..(dd + 1) * v).map(|_| lcg(&mut s)).collect();
+        let prior: Vec<f64> = (0..dd * v).map(|_| lcg(&mut s)).collect();
+        let mult = [1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 2.0, 5.0];
+        let lam = [0.01, 0.01, 0.1, 0.1];
+        let run = |threads: usize| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .unwrap()
+                .install(|| {
+                    grouped_tied_nll_grad(
+                        &x, &y, dd, &theta, v, &mult, &lam, 0.02, &prior, 0.9, true,
+                    )
+                })
+        };
+        let one = run(1);
+        assert_eq!(run(3), one);
+        assert_eq!(run(8), one);
     }
 
     #[test]
