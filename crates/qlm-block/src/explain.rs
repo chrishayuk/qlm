@@ -72,6 +72,12 @@ impl Model {
                     .into(),
             );
         }
+        if self.role.is_some() {
+            return Err(
+                "explain covers models without a role block: the role's part is not reported"
+                    .into(),
+            );
+        }
         let t = prefix.len();
         let query = if t == 0 { self.start() } else { prefix[t - 1] };
         let det = self.attention_at(prefix, t);
