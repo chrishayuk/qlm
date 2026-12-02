@@ -191,12 +191,12 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 
 ```
 crates/qlm-core     types, budgets, constants, Python-compatible summation
-crates/qlm-graph    working graph: node.rs, program.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
+crates/qlm-graph    working graph: node.rs, ops.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
                     decoder) (+ synthetic data, benches)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
                     trace, replay, explain, the HMM of contextual roles; fit/ (learning over a
-                    frozen model: attention, value tables, Baum-Welch) (+ synth, benches)
+                    frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)

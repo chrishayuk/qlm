@@ -15,20 +15,20 @@
 //! preserves insertion order, as Python dicts do. Equal addressing scores at the
 //! `max_addr` cut are broken by node index, matching the reference with `TIE = "node"`.
 
-//! Layout: [`node`] (feature storage), [`program`] (operations and the shared model),
+//! Layout: [`node`] (feature storage), [`ops`] (operations and the shared model: `Op`, `Program`),
 //! [`lift`] (lift tables and counting), [`graph`] (the working graph), [`decoder`] (the signed
 //! log-linear decoder over the graph's and other evidence, with its Newton fitting). The
 //! numerical rule for Python-compatible sums is [`qlm_core::py_sum`].
 
+pub mod bench_data;
 pub mod decoder;
 pub mod graph;
 pub mod lift;
 pub mod node;
-pub mod program;
-pub mod synth;
+pub mod ops;
 
 pub use graph::*;
 pub use lift::*;
 pub use node::*;
-pub use program::*;
+pub use ops::*;
 pub use qlm_core::py_sum;

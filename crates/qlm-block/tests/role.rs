@@ -14,7 +14,8 @@ const DIM: usize = 4;
 
 fn role(v: usize, kind: RoleKind, seed: u64) -> Role {
     let mut s = seed;
-    let mut pos = |n: usize| -> Vec<f64> { (0..n).map(|_| synth::lcg(&mut s) + 0.6).collect() };
+    let mut pos =
+        |n: usize| -> Vec<f64> { (0..n).map(|_| bench_data::lcg(&mut s) + 0.6).collect() };
     let norm = |mut x: Vec<f64>, cols: usize| {
         for row in x.chunks_mut(cols) {
             let z: f64 = row.iter().sum();
@@ -46,7 +47,7 @@ fn role(v: usize, kind: RoleKind, seed: u64) -> Role {
 }
 
 fn with_role(memory: bool, kind: RoleKind, seed: u64) -> Model {
-    let mut m = synth::model(synth::Sizes::SMALL, memory, seed);
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, memory, seed);
     let r = role(m.v, kind, seed + 100);
     let din = m.readout.din + DIM;
     let mut s = seed + 7;
@@ -54,7 +55,7 @@ fn with_role(memory: bool, kind: RoleKind, seed: u64) -> Model {
         din,
         v1: m.v + 1,
         w: (0..(din + 1) * (m.v + 1))
-            .map(|_| synth::lcg(&mut s))
+            .map(|_| bench_data::lcg(&mut s))
             .collect(),
     };
     m.role = Some(r);
@@ -88,7 +89,7 @@ fn a_session_reproduces_full_prefix_execution_with_roles() {
     for kind in [RoleKind::Occurrence, RoleKind::Static] {
         for memory in [false, true] {
             let m = with_role(memory, kind, 11);
-            let seq = synth::sentence(22, m.v, 5);
+            let seq = bench_data::sentence(22, m.v, 5);
             let tr = m.run(&seq, &Policy::Threshold);
             assert_eq!(tr.x.len(), seq.len() * m.width());
             let fast = m.execute(&seq, &Policy::Threshold, Mode::Fast);
@@ -106,7 +107,7 @@ fn a_session_reproduces_full_prefix_execution_with_roles() {
 fn the_occurrence_role_is_the_causal_forward_posterior() {
     let m = with_role(false, RoleKind::Occurrence, 3);
     let r = m.role.as_ref().unwrap();
-    let seq = synth::sentence(18, m.v, 9);
+    let seq = bench_data::sentence(18, m.v, 9);
     let g = m.role_features(&seq, seq.len());
     let dd = m.width();
     let tr = m.run(&seq, &Policy::Threshold);
@@ -147,7 +148,7 @@ fn the_occurrence_role_is_the_causal_forward_posterior() {
 fn the_static_role_is_a_table_lookup() {
     let m = with_role(false, RoleKind::Static, 4);
     let r = m.role.as_ref().unwrap();
-    let seq = synth::sentence(12, m.v, 2);
+    let seq = bench_data::sentence(12, m.v, 2);
     let g = m.role_features(&seq, seq.len());
     for t in 0..seq.len() {
         let cur = if t == 0 { m.start() } else { seq[t - 1] };
@@ -169,7 +170,7 @@ fn the_static_role_is_a_table_lookup() {
 #[test]
 fn intervention_with_a_role_block_equals_a_rerun() {
     let m = with_role(true, RoleKind::Occurrence, 8);
-    let seq = synth::sentence(25, m.v, 6);
+    let seq = bench_data::sentence(25, m.v, 6);
     let tr = m.run(&seq, &Policy::Threshold);
     let col: Vec<f64> = (0..m.width() + 1).map(|i| 0.01 * i as f64).collect();
     let rep = m.intervene(
@@ -292,7 +293,7 @@ fn the_role_section_round_trips_and_is_validated() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let load = |p: std::path::PathBuf| Model::from_checkpoint(&Checkpoint::open(p).unwrap());
-    let seq = synth::sentence(15, synth::Sizes::SMALL.v, 1);
+    let seq = bench_data::sentence(15, bench_data::Sizes::SMALL.v, 1);
     for kind in [RoleKind::Occurrence, RoleKind::Static] {
         let m = with_role(false, kind, 21);
         let got = load(checkpoint(&dir, &m, None, None)).unwrap();
@@ -303,7 +304,7 @@ fn the_role_section_round_trips_and_is_validated() {
         );
     }
     // no section: no role, the base width, unchanged results
-    let base = synth::model(synth::Sizes::SMALL, false, 21);
+    let base = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let got = load(checkpoint(&dir, &base, None, None)).unwrap();
     assert!(got.role.is_none());
     assert_eq!(got.width(), 2 * base.d());

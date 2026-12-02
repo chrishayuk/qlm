@@ -6,11 +6,11 @@
 use qlm_block::*;
 
 fn model(memory: bool, seed: u64) -> Model {
-    synth::model(synth::Sizes::SMALL, memory, seed)
+    bench_data::model(bench_data::Sizes::SMALL, memory, seed)
 }
 
 fn sentence(n: usize, v: usize, seed: u64) -> Vec<usize> {
-    synth::sentence(n, v, seed)
+    bench_data::sentence(n, v, seed)
 }
 
 fn close(a: &[f64], b: &[f64], tol: f64) {
@@ -60,7 +60,7 @@ fn matched_slots_keep_count_and_weights() {
     // ranked by another relevance: same counts and weights, different nodes
     let mut s = 99;
     let other = Relevance {
-        m: (0..16).map(|_| synth::lcg(&mut s)).collect(),
+        m: (0..16).map(|_| bench_data::lcg(&mut s)).collect(),
         bb: [0.0, 0.1, -0.1, 0.2],
         qb: None,
     };

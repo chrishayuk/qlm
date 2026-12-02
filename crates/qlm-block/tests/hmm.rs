@@ -9,7 +9,8 @@ const V1: usize = 9;
 
 fn hmm(seed: u64) -> Hmm {
     let mut s = seed;
-    let mut pos = |n: usize| -> Vec<f64> { (0..n).map(|_| synth::lcg(&mut s) + 0.6).collect() };
+    let mut pos =
+        |n: usize| -> Vec<f64> { (0..n).map(|_| bench_data::lcg(&mut s) + 0.6).collect() };
     let norm = |mut x: Vec<f64>, cols: usize| {
         for row in x.chunks_mut(cols) {
             let z: f64 = row.iter().sum();
@@ -26,7 +27,7 @@ fn hmm(seed: u64) -> Hmm {
 /// Sentences of words 0..V1-1, each ending with END (V1 - 1).
 fn sentences(n: usize, seed: u64) -> Vec<Vec<usize>> {
     (0..n)
-        .map(|i| synth::sentence(3 + i % 7, V1 - 1, seed + i as u64))
+        .map(|i| bench_data::sentence(3 + i % 7, V1 - 1, seed + i as u64))
         .collect()
 }
 

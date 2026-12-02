@@ -7,9 +7,9 @@
 use qlm_block::*;
 
 fn f1() -> (Model, Vec<Vec<usize>>) {
-    let m = synth::model(synth::Sizes::SMALL, false, 31);
+    let m = bench_data::model(bench_data::Sizes::SMALL, false, 31);
     let seqs: Vec<Vec<usize>> = (0..25)
-        .map(|i| synth::sentence(6 + i % 9, m.v, 300 + i as u64))
+        .map(|i| bench_data::sentence(6 + i % 9, m.v, 300 + i as u64))
         .collect();
     (m, seqs)
 }
@@ -27,7 +27,7 @@ fn the_objective_is_the_models_own_loss_with_the_value_table_swapped_in() {
     for vals in [
         v0.clone(),
         v0.iter()
-            .map(|x| x + 0.3 * synth::lcg(&mut s))
+            .map(|x| x + 0.3 * bench_data::lcg(&mut s))
             .collect::<Vec<f64>>(),
     ] {
         let (f, _, _) = g.objective(&vals, &v0, 0.0);
@@ -58,7 +58,10 @@ fn the_joint_gradient_is_exact() {
     let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
     let v0 = table(&m);
     let mut s = 4u64;
-    let vals: Vec<f64> = v0.iter().map(|x| x + 0.2 * synth::lcg(&mut s)).collect();
+    let vals: Vec<f64> = v0
+        .iter()
+        .map(|x| x + 0.2 * bench_data::lcg(&mut s))
+        .collect();
     let (_, grad, _) = g.objective(&vals, &v0, 0.3);
     let used: Vec<usize> = (0..g.rows)
         .filter(|&j| !g.consumers(j).0.is_empty())
@@ -219,9 +222,9 @@ fn bounded_consumer_chunks_do_not_change_the_row_update() {
 
 #[test]
 fn f3_is_refused() {
-    let m = synth::model(synth::Sizes::SMALL, true, 1);
+    let m = bench_data::model(bench_data::Sizes::SMALL, true, 1);
     assert!(
-        ReadGraph::build(&m, &[synth::sentence(5, m.v, 1)], &Policy::Threshold)
+        ReadGraph::build(&m, &[bench_data::sentence(5, m.v, 1)], &Policy::Threshold)
             .unwrap_err()
             .contains("non-convex")
     );
@@ -457,7 +460,7 @@ fn shared_class_corrections_are_the_models_own_loss_and_converge() {
     let d = m.d();
     let zero = vec![0.0; k * d];
     let mut s = 3u64;
-    let u: Vec<f64> = (0..k * d).map(|_| 0.3 * synth::lcg(&mut s)).collect();
+    let u: Vec<f64> = (0..k * d).map(|_| 0.3 * bench_data::lcg(&mut s)).collect();
     for uu in [&zero, &u] {
         // the model with value rows e_j + u_{c(j)}, routes frozen at the embedding's addressing
         let vals: Vec<f64> = (0..m.embed.rows())

@@ -47,6 +47,7 @@
 
 pub mod address;
 pub mod attention;
+pub mod bench_data;
 pub mod embed;
 pub mod explain;
 pub mod fit;
@@ -59,7 +60,6 @@ pub mod readout;
 pub mod role;
 pub mod route;
 pub mod session;
-pub mod synth;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
