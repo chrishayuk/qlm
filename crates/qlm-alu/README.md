@@ -18,12 +18,27 @@ acquired by learning, never written into it.
   - No implicit coercions.
   - `DIV` is exact. `QUOT` and `MOD` are Euclidean on integers.
   - `EQ` compares within a kind; `LT` and `GT` order numbers only.
-- **Errors:** every invalid application is an `AluError`: wrong arity, type mismatch, non-integer
-  operand, division by zero, an undetermined (unknown) operand, or a size limit exceeded. Nothing
-  panics on any input.
-- **Limits:** size limits are always supplied by the caller (`Limits::max_bits` or
-  `Limits::unbounded`), and there is no default. Products that must exceed the limit are refused
-  before they are computed.
+- **Errors:** every failed application is an `AluError` in one of three classes
+  (`AluError::class`):
+  - **invalid:** wrong arity, kind, a non-integer operand or a zero divisor. It can never succeed
+    with these operands.
+  - **undetermined:** an unknown operand. This is a gap in knowledge, not an invalid computation.
+  - **resource:** a caller bound was reached.
+- **Limits:** always supplied by the caller (`Limits::bounded(result_bits, work_bits)` or
+  `Limits::unbounded()`), with no default.
+  - The work bound is checked before computing, from operand sizes: rational add, multiply and
+    divide, and the cross-multiplications done for comparisons.
+  - An expensive intermediate is refused even when the reduced result would be small.
+- **Equality:** numbers compare by numeric value across integer and rational. Booleans compare with
+  booleans, and references with references (by identity). Any other pairing is a type mismatch,
+  not `false`.
+- **References:** the same identity as `qlm_core::NodeId` (a `usize` index), converted exactly with
+  `NodeId::from_index` and `NodeId::index`. There is no dependency on `qlm-core`.
+- **Text form:** canonical and versioned (`TEXT_FORMAT = "qlm-alu/1"`). For example `12`, `-7/3`,
+  `true`, `@5` and `?3`, plus operation names. Non-canonical spellings are rejected on parse.
+- **Panics:** `Alu::apply` does not panic for operands built through the public API. Under
+  `Limits::bounded`, intermediates are bounded by `work_bits`. Under `Limits::unbounded`, memory is
+  the only limit, and allocation failure aborts as usual in Rust.
 
 ## Tests (`cargo test -p qlm-alu`)
 
@@ -33,4 +48,4 @@ acquired by learning, never written into it.
 | `python_reference` | 6,000 cases computed by Python's `fractions` (independent implementation), operands up to 10^40; regenerate with `tests/fixtures/gen_reference.py` |
 | `type_matrix` | every op on every combination of operand kinds, against a specification written separately from the implementation; wrong arity for every op |
 | `laws` | commutativity, associativity, distributivity, inverses and trichotomy on rationals with hundreds of digits; the Euclidean identity on large integers |
-| unit tests | canonical form, coercion rules, unknowns, limits, op names round-trip |
+| unit tests | canonical form and text round-trip (rejecting non-canonical spellings), coercion rules, unknowns, error classes, work and result bounds (including an expensive product whose reduced result is 1), node-id conversion, op names round-trip |

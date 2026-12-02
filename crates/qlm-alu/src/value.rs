@@ -9,9 +9,22 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, Zero};
 
 /// Identity of a node in graph memory. Opaque to the ALU: references can only be compared for
-/// identity.
+/// identity. It is the same identity as `qlm_core::NodeId` (a `usize` node index), converted
+/// exactly by [`NodeId::from_index`] and [`NodeId::index`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u64);
+
+impl NodeId {
+    /// From a graph node index.
+    pub fn from_index(i: usize) -> NodeId {
+        NodeId(i as u64)
+    }
+
+    /// The graph node index, if it fits in `usize` on this platform.
+    pub fn index(self) -> Option<usize> {
+        usize::try_from(self.0).ok()
+    }
+}
 
 /// Identity of an unknown (a symbol whose value is not determined).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -162,6 +175,69 @@ impl fmt::Display for Value {
     }
 }
 
+/// A string that is not a value in canonical text form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ParseValueError(pub String);
+
+impl fmt::Display for ParseValueError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "not a value in canonical text form: {:?}", self.0)
+    }
+}
+
+impl std::error::Error for ParseValueError {}
+
+impl std::str::FromStr for Value {
+    type Err = ParseValueError;
+
+    /// Parses exactly the canonical form produced by `Display`. Non-canonical spellings (`4/2`,
+    /// `2/-3`, `+1`, `01`, spaces) are rejected, so a stored value has one spelling.
+    fn from_str(s: &str) -> Result<Value, ParseValueError> {
+        let err = || ParseValueError(s.to_string());
+        let int = |t: &str| -> Option<BigInt> {
+            let digits = t.strip_prefix('-').unwrap_or(t);
+            let canonical = !digits.is_empty()
+                && digits.bytes().all(|b| b.is_ascii_digit())
+                && (digits == "0" || !digits.starts_with('0'))
+                && t != "-0";
+            if canonical {
+                t.parse().ok()
+            } else {
+                None
+            }
+        };
+        let id = |t: &str| -> Option<u64> {
+            (!t.is_empty()
+                && t.bytes().all(|b| b.is_ascii_digit())
+                && (t == "0" || !t.starts_with('0')))
+            .then(|| t.parse().ok())
+            .flatten()
+        };
+        let v = match s {
+            "true" => Value::Bool(true),
+            "false" => Value::Bool(false),
+            _ if s.starts_with('@') => Value::Ref(NodeId(id(&s[1..]).ok_or_else(err)?)),
+            _ if s.starts_with('?') => Value::Unknown(SymbolId(id(&s[1..]).ok_or_else(err)?)),
+            _ => match s.split_once('/') {
+                Some((n, d)) => {
+                    let (n, d) = (int(n).ok_or_else(err)?, int(d).ok_or_else(err)?);
+                    if !d.is_positive() {
+                        return Err(err());
+                    }
+                    let v = Value::from_ratio(BigRational::new(n.clone(), d.clone()));
+                    // canonical only if already in lowest terms and not integral
+                    match &v {
+                        Value::Rat(r) if r.0.numer() == &n && r.0.denom() == &d => v,
+                        _ => return Err(err()),
+                    }
+                }
+                None => Value::Int(int(s).ok_or_else(err)?),
+            },
+        };
+        Ok(v)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,6 +268,34 @@ mod tests {
             Value::Ref(NodeId(1)).numeric_cmp(&Value::Ref(NodeId(1))),
             None
         );
+    }
+
+    #[test]
+    fn text_form_round_trips_and_rejects_non_canonical() {
+        for v in [
+            Value::int(0),
+            Value::int(-12),
+            Value::ratio(-7, 3).unwrap(),
+            Value::Bool(true),
+            Value::Bool(false),
+            Value::Ref(NodeId(5)),
+            Value::Unknown(SymbolId(0)),
+            Value::Int(BigInt::from(10u8).pow(50)),
+        ] {
+            assert_eq!(v.to_string().parse::<Value>(), Ok(v.clone()), "{v}");
+        }
+        for bad in [
+            "4/2", "2/-3", "6/4", "+1", "01", "-0", " 1", "1 ", "", "@", "?x", "@01", "1/0", "0/5",
+            "True",
+        ] {
+            assert!(bad.parse::<Value>().is_err(), "{bad:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn node_ids_convert_exactly_to_graph_indices() {
+        assert_eq!(NodeId::from_index(42).index(), Some(42));
+        assert_eq!(NodeId::from_index(usize::MAX).index(), Some(usize::MAX));
     }
 
     #[test]

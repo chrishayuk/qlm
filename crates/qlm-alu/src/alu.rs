@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 
-use num_bigint::BigInt;
 use num_traits::{Euclid, Zero};
 
 use crate::error::AluError;
@@ -58,8 +57,8 @@ impl Alu {
     }
 
     /// Applies `op` to `args`. Checks, in order: arity; that every known operand's kind is in the
-    /// operation's domain; unknown operands; kind compatibility (`Eq`); integrality (`Quot`,
-    /// `Mod`); zero divisors; the size limit.
+    /// operation's domain; unknown operands; the work bound; kind compatibility (`Eq`);
+    /// integrality (`Quot`, `Mod`); zero divisors; the result bound.
     pub fn apply(&self, op: AluOp, args: &[Value]) -> Result<Value, AluError> {
         if args.len() != op.arity() {
             return Err(AluError::Arity {
@@ -82,6 +81,7 @@ impl Alu {
                 symbol: *symbol,
             });
         }
+        self.check_work(op, args)?;
         let out = match op {
             AluOp::Add | AluOp::Sub | AluOp::Mul | AluOp::Div => {
                 self.arith(op, &args[0], &args[1])?
@@ -142,10 +142,7 @@ impl Alu {
             match op {
                 AluOp::Add => return Ok(Value::Int(x + y)),
                 AluOp::Sub => return Ok(Value::Int(x - y)),
-                AluOp::Mul => {
-                    self.precheck_mul(op, x, y)?;
-                    return Ok(Value::Int(x * y));
-                }
+                AluOp::Mul => return Ok(Value::Int(x * y)),
                 _ => {}
             }
         }
@@ -167,27 +164,60 @@ impl Alu {
         }))
     }
 
-    /// For non-zero integers the product has at least `bits(x) + bits(y) - 1` bits, so a product
-    /// that must exceed the limit is refused without being computed.
-    fn precheck_mul(&self, op: AluOp, x: &BigInt, y: &BigInt) -> Result<(), AluError> {
-        if let Some(limit) = self.limits.bit_limit() {
-            if !x.is_zero() && !y.is_zero() {
-                let lower = x.bits() + y.bits() - 1;
-                if lower > limit {
-                    return Err(AluError::ResourceExhausted {
-                        op,
-                        bits: lower,
-                        limit,
-                    });
-                }
+    /// Refuses an application whose intermediate quantities could exceed the work bound. The bound
+    /// is computed from operand bit lengths alone (cheap), as an upper bound on the largest
+    /// integer the operation forms:
+    ///
+    /// | operation | integers a, c | rationals a/b, c/d |
+    /// |---|---|---|
+    /// | ADD, SUB | max(a, c) + 1 | max(a + d, c + b) + 1, and b + d |
+    /// | MUL | a + c | a + c, b + d |
+    /// | DIV | (as rationals) | a + d, b + c |
+    /// | LT, GT, EQ | max(a, c) | a + d, c + b (cross-multiplication) |
+    /// | QUOT, MOD | max(a, c) | (integers only) |
+    /// | NEG | a | max(a, b) |
+    ///
+    /// (lengths in bits; an integer has denominator length 1.) Boolean and reference operations do
+    /// no numeric work and are never refused.
+    fn check_work(&self, op: AluOp, args: &[Value]) -> Result<(), AluError> {
+        let Some(limit) = self.limits.work_bits() else {
+            return Ok(());
+        };
+        let parts = |v: &Value| -> Option<(u64, u64)> {
+            match v {
+                Value::Int(i) => Some((i.bits(), 1)),
+                Value::Rat(r) => Some((r.get().numer().bits(), r.get().denom().bits())),
+                _ => None,
             }
+        };
+        let need = match (op, args) {
+            (AluOp::Neg, [x]) => parts(x).map(|(a, b)| a.max(b)),
+            (_, [x, y]) => match (parts(x), parts(y)) {
+                (Some((a, b)), Some((c, d))) => {
+                    let ints = b == 1 && d == 1;
+                    Some(match op {
+                        AluOp::Add | AluOp::Sub if ints => a.max(c) + 1,
+                        AluOp::Add | AluOp::Sub => ((a + d).max(c + b) + 1).max(b + d),
+                        AluOp::Mul => (a + c).max(b + d),
+                        AluOp::Div => (a + d).max(b + c),
+                        AluOp::Lt | AluOp::Gt | AluOp::Eq if ints => a.max(c),
+                        AluOp::Lt | AluOp::Gt | AluOp::Eq => (a + d).max(c + b),
+                        _ => a.max(c),
+                    })
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        match need {
+            Some(bits) if bits > limit => Err(AluError::WorkExceeded { op, bits, limit }),
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     fn check_size(&self, op: AluOp, v: &Value) -> Result<(), AluError> {
-        match self.limits.bit_limit() {
-            Some(limit) if v.bits() > limit => Err(AluError::ResourceExhausted {
+        match self.limits.result_bits() {
+            Some(limit) if v.bits() > limit => Err(AluError::ResultTooLarge {
                 op,
                 bits: v.bits(),
                 limit,
@@ -352,24 +382,79 @@ mod tests {
     }
 
     #[test]
-    fn size_limit_refuses_large_products_before_computing() {
-        let a = Alu::new(Limits::max_bits(64));
-        let big = Value::int(BigInt::from(1u64) << 40);
+    fn work_bound_refuses_before_computing() {
+        let a = Alu::new(Limits::bounded(64, 64));
+        let big = Value::int(num_bigint::BigInt::from(1u64) << 40);
         assert!(matches!(
             a.apply(AluOp::Mul, &[big.clone(), big.clone()]),
-            Err(AluError::ResourceExhausted {
-                bits: 81,
+            Err(AluError::WorkExceeded {
+                bits: 82,
                 limit: 64,
                 ..
             })
         ));
-        assert_eq!(a.apply(AluOp::Mul, &[big.clone(), i(0)]), Ok(i(0)));
-        assert!(a.apply(AluOp::Add, &[big.clone(), big]).is_ok());
-        // Rational results are bounded on numerator and denominator.
-        let tiny = Value::ratio(1, BigInt::from(1u64) << 60).unwrap();
+        assert!(a.apply(AluOp::Add, &[big.clone(), big.clone()]).is_ok());
+        // An expensive intermediate is refused even when the reduced result is small: (q/p) * (p/q) = 1.
+        let p = num_bigint::BigInt::from(3u64).pow(30);
+        let q = num_bigint::BigInt::from(2u64).pow(50);
+        let x = Value::ratio(q.clone(), p.clone()).unwrap();
+        let y = Value::ratio(p, q).unwrap();
         assert!(matches!(
-            a.apply(AluOp::Mul, &[tiny.clone(), tiny]),
-            Err(AluError::ResourceExhausted { .. })
+            a.apply(AluOp::Mul, &[x.clone(), y.clone()]),
+            Err(AluError::WorkExceeded { .. })
         ));
+        assert_eq!(
+            Alu::new(Limits::bounded(64, 256)).apply(AluOp::Mul, &[x.clone(), y.clone()]),
+            Ok(i(1))
+        );
+        // Comparisons of rationals cross-multiply, so they are bounded too.
+        assert!(matches!(
+            a.apply(AluOp::Lt, &[x.clone(), y.clone()]),
+            Err(AluError::WorkExceeded { .. })
+        ));
+        // Boolean and reference operations do no numeric work.
+        assert!(a
+            .apply(AluOp::Eq, &[Value::Bool(true), Value::Bool(true)])
+            .is_ok());
+    }
+
+    #[test]
+    fn result_bound_is_separate_from_work_bound() {
+        let a = Alu::new(Limits::bounded(8, 1024));
+        assert!(matches!(
+            a.apply(AluOp::Mul, &[i(1000), i(1000)]),
+            Err(AluError::ResultTooLarge {
+                bits: 20,
+                limit: 8,
+                ..
+            })
+        ));
+        assert_eq!(a.apply(AluOp::Sub, &[i(1000), i(999)]), Ok(i(1)));
+    }
+
+    #[test]
+    fn error_classes_separate_invalid_undetermined_and_resource() {
+        use crate::error::ErrorClass;
+        let a = Alu::new(Limits::bounded(8, 1024));
+        assert_eq!(
+            a.apply(AluOp::Div, &[i(1), i(0)]).unwrap_err().class(),
+            ErrorClass::Invalid
+        );
+        assert_eq!(
+            a.apply(AluOp::Add, &[i(1), Value::Unknown(SymbolId(0))])
+                .unwrap_err()
+                .class(),
+            ErrorClass::Undetermined
+        );
+        assert_eq!(
+            a.apply(AluOp::Mul, &[i(1000), i(1000)])
+                .unwrap_err()
+                .class(),
+            ErrorClass::Resource
+        );
+        assert_eq!(
+            a.apply(AluOp::Mul, &[i(1000), i(1000)]).unwrap_err().op(),
+            AluOp::Mul
+        );
     }
 }

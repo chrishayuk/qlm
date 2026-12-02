@@ -21,8 +21,51 @@ pub enum AluError {
     DivisionByZero { op: AluOp },
     /// An operand is an unknown; the ALU does not evaluate symbolically.
     Undetermined { op: AluOp, symbol: SymbolId },
-    /// The result would exceed the caller's size limit (checked before computing where possible).
-    ResourceExhausted { op: AluOp, bits: u64, limit: u64 },
+    /// The operation's intermediate work would exceed the caller's work bound (checked before
+    /// computing; `bits` is the bound derived from the operands' sizes).
+    WorkExceeded { op: AluOp, bits: u64, limit: u64 },
+    /// The result exceeds the caller's result bound.
+    ResultTooLarge { op: AluOp, bits: u64, limit: u64 },
+}
+
+/// The three ways an application can fail, which callers must treat differently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ErrorClass {
+    /// The application is meaningless (wrong arity, kind, integrality, or a zero divisor). Retrying
+    /// with the same operands can never succeed.
+    Invalid,
+    /// An operand is unknown: the application may be valid once the unknown is determined. This is
+    /// not a failure of the computation, only of what is known.
+    Undetermined,
+    /// A caller-supplied bound was reached. The application may be valid under other bounds.
+    Resource,
+}
+
+impl AluError {
+    /// Which of the three classes this error belongs to.
+    pub fn class(&self) -> ErrorClass {
+        match self {
+            AluError::Arity { .. }
+            | AluError::TypeMismatch { .. }
+            | AluError::NotInteger { .. }
+            | AluError::DivisionByZero { .. } => ErrorClass::Invalid,
+            AluError::Undetermined { .. } => ErrorClass::Undetermined,
+            AluError::WorkExceeded { .. } | AluError::ResultTooLarge { .. } => ErrorClass::Resource,
+        }
+    }
+
+    /// The operation that failed.
+    pub fn op(&self) -> AluOp {
+        match self {
+            AluError::Arity { op, .. }
+            | AluError::TypeMismatch { op, .. }
+            | AluError::NotInteger { op }
+            | AluError::DivisionByZero { op }
+            | AluError::Undetermined { op, .. }
+            | AluError::WorkExceeded { op, .. }
+            | AluError::ResultTooLarge { op, .. } => *op,
+        }
+    }
 }
 
 impl fmt::Display for AluError {
@@ -42,11 +85,14 @@ impl fmt::Display for AluError {
             AluError::Undetermined { op, symbol } => {
                 write!(f, "{op}: operand ?{} is undetermined", symbol.0)
             }
-            AluError::ResourceExhausted { op, bits, limit } => {
+            AluError::WorkExceeded { op, bits, limit } => {
                 write!(
                     f,
-                    "{op}: result needs at least {bits} bits, limit is {limit}"
+                    "{op}: needs intermediates of up to {bits} bits, work limit is {limit}"
                 )
+            }
+            AluError::ResultTooLarge { op, bits, limit } => {
+                write!(f, "{op}: result has {bits} bits, result limit is {limit}")
             }
         }
     }
