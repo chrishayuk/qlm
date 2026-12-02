@@ -71,16 +71,15 @@ another:
 |---|---|---|
 | `qlm-core` | feature values, token and node ids, budgets, smoothing constants, Python-compatible summation (`py_sum`) | implemented |
 | `qlm-graph` | working graph: typed sparse features (`node`), programs (`program`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`) | implemented, parity-tested |
-| `qlm-train` | statistical learning: the HMM of contextual roles (forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction) | implemented, parity-tested (1e-12) |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-decode` | decoders: signed log-linear over structured evidence features with parallel Newton fitting (`signed`); the linear-softmax readout's objective and gradient (`linear`) | implemented, parity-tested |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
-| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay; the attention step's forward pass and parameter gradient for learning (`learn_attn`) | implemented, parity-tested |
+| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); the attention step's forward pass and parameter gradient for learning (`learn_attn`) | implemented, parity-tested |
 | `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
 | `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
 | `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
-| `qlm-train` (further) | decoders (signed log-linear, maximum entropy), n-gram and class models, structure selection | next, after Python validation |
+| learning (further) | decoders (signed log-linear, maximum entropy), n-gram and class models, structure selection | next, after Python validation |
 | `qlm-distributed` | sharded counting with deterministic reduction; model shards | later |
 | `qlm-hub` | Hugging Face Hub distribution | with `qlm-format` |
 | `qlm-server`, `qlm-cli` | inference API, command line | later |

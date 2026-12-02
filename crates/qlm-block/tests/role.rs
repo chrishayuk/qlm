@@ -36,12 +36,8 @@ fn role(v: usize, kind: RoleKind, seed: u64) -> Role {
     });
     Role {
         kind,
-        k: K,
-        v1: v + 1,
+        hmm: Hmm::new(K, v + 1, pi, a, e),
         dim: DIM,
-        pi,
-        a,
-        e,
         p,
         mu,
         scl: 1.7,
@@ -67,13 +63,21 @@ fn with_role(memory: bool, kind: RoleKind, seed: u64) -> Model {
 
 /// The forward posterior after `ids`, from pi (the reference: v5/hmm.py's recursion).
 fn posterior(r: &Role, ids: &[usize]) -> Vec<f64> {
-    let mut pred = r.pi.clone();
-    let mut post = vec![0.0; r.k];
+    let mut pred = r.hmm.pi.clone();
+    let mut post = vec![0.0; r.hmm.k];
     for &y in ids {
-        let z: f64 = (0..r.k).map(|s| pred[s] * r.e[s * r.v1 + y]).sum();
-        post = (0..r.k).map(|s| pred[s] * r.e[s * r.v1 + y] / z).collect();
-        pred = (0..r.k)
-            .map(|j| (0..r.k).map(|i| post[i] * r.a[i * r.k + j]).sum())
+        let z: f64 = (0..r.hmm.k)
+            .map(|s| pred[s] * r.hmm.e[s * r.hmm.v1 + y])
+            .sum();
+        post = (0..r.hmm.k)
+            .map(|s| pred[s] * r.hmm.e[s * r.hmm.v1 + y] / z)
+            .collect();
+        pred = (0..r.hmm.k)
+            .map(|j| {
+                (0..r.hmm.k)
+                    .map(|i| post[i] * r.hmm.a[i * r.hmm.k + j])
+                    .sum()
+            })
             .collect();
     }
     post
@@ -234,18 +238,29 @@ fn checkpoint(
     );
     let mut cfg = serde_json::json!({"arm": "F1", "d": d, "dq": m.address.q1 - 1, "top": 4, "bands": [1, 3, 7], "soft": 4, "use_att": true, "use_ffn": false});
     if let Some(r) = &m.role {
-        cfg["role"] =
-            serde_json::json!({"kind": kind.unwrap_or(r.kind.name()), "dim": r.dim, "states": r.k});
-        ar.insert("role_pi".into(), Array::new(vec![r.k], r.pi.clone()));
-        ar.insert("role_a".into(), Array::new(vec![r.k, r.k], r.a.clone()));
-        ar.insert("role_e".into(), Array::new(vec![r.k, r.v1], r.e.clone()));
-        ar.insert("role_p".into(), Array::new(vec![r.k, r.dim], r.p.clone()));
+        cfg["role"] = serde_json::json!({"kind": kind.unwrap_or(r.kind.name()), "dim": r.dim, "states": r.hmm.k});
+        ar.insert(
+            "role_pi".into(),
+            Array::new(vec![r.hmm.k], r.hmm.pi.clone()),
+        );
+        ar.insert(
+            "role_a".into(),
+            Array::new(vec![r.hmm.k, r.hmm.k], r.hmm.a.clone()),
+        );
+        ar.insert(
+            "role_e".into(),
+            Array::new(vec![r.hmm.k, r.hmm.v1], r.hmm.e.clone()),
+        );
+        ar.insert(
+            "role_p".into(),
+            Array::new(vec![r.hmm.k, r.dim], r.p.clone()),
+        );
         ar.insert("role_mu".into(), Array::new(vec![r.dim], r.mu.clone()));
         ar.insert("role_scl".into(), Array::new(vec![1], vec![r.scl]));
         if let Some(t) = &r.table {
             ar.insert(
                 "role_table".into(),
-                Array::new(vec![m.v + 2, r.k], t.clone()),
+                Array::new(vec![m.v + 2, r.hmm.k], t.clone()),
             );
         }
     }

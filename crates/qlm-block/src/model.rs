@@ -5,6 +5,7 @@
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, AttentionConfig, Detail};
 use crate::embed::Embeddings;
+use crate::hmm::Hmm;
 use crate::memory::{Activation, Memory};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
@@ -259,12 +260,14 @@ impl Model {
         let scl = arr("role_scl", vec![1])?[0];
         Ok(Some(Role {
             kind,
-            k,
-            v1: v + 1,
+            hmm: Hmm::new(
+                k,
+                v + 1,
+                arr("role_pi", vec![k])?,
+                arr("role_a", vec![k, k])?,
+                arr("role_e", vec![k, v + 1])?,
+            ),
             dim,
-            pi: arr("role_pi", vec![k])?,
-            a: arr("role_a", vec![k, k])?,
-            e: arr("role_e", vec![k, v + 1])?,
             p: arr("role_p", vec![k, dim])?,
             mu: arr("role_mu", vec![dim])?,
             scl,

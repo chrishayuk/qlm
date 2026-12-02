@@ -49,7 +49,7 @@ difference 0.0).
 - Stable sorts where the reference sorts.
 - f64 throughout.
 
-## The HMM (`qlm-train`, `python/tests/test_hmm_parity.py`)
+## The HMM (`qlm_block::hmm`, `python/tests/test_hmm_parity.py`)
 
 Reference: `chrishayuk/q-lm` `v5/hmm.py`. The reference uses numpy's matrix products, whose
 summation order is BLAS's, so parity is **to a tolerance, not bit-identity**: 1e-12

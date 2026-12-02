@@ -175,7 +175,7 @@ pub fn main(args: &[String]) {
                 println!(
                     "role        {} ({} HMM states projected to {} columns, scale {:.4e})",
                     r.kind.name(),
-                    r.k,
+                    r.hmm.k,
                     r.dim,
                     r.scl
                 );

@@ -1,15 +1,23 @@
-//! A discrete HMM over tokens: start distribution `pi` (K), transitions `a` (K x K, row
-//! from-state), emissions `e` (K x V1, V1 = vocabulary + END). Dense row-major `Vec<f64>`.
+//! **The HMM of contextual roles** (QLM-BLOCK-001 S1): a discrete HMM over tokens with start
+//! distribution `pi` (K), transitions `a` (K x K, row from-state) and emissions `e` (K x V1,
+//! V1 = vocabulary + END). Dense row-major `Vec<f64>`.
 //!
 //! The semantics are `q-lm/v5/hmm.py`'s:
 //! - the predictive state before the first token is `pi`;
-//! - after reading token y: post = a_pred * E[:, y], normalised; next a_pred = post @ A;
-//! - P(y | prefix) = a_pred @ E[:, y].
+//! - after reading token y: post = pred * E[:, y], normalised; next pred = post @ A;
+//! - P(y | prefix) = pred @ E[:, y].
+//!
+//! [`Hmm::filter_step`] is the one implementation of that forward filter. The role block
+//! ([`crate::role::Role`]), the per-sentence forward pass, the full next-token distribution and
+//! Baum-Welch's scaled forward pass all run it.
 //!
 //! Baum-Welch accumulates expected counts per sentence (scaled forward-backward), adds
 //! smoothing (1e-3 for transitions and start, 1e-6 for emissions) and renormalises. The
 //! E-step runs over sentences in parallel. Per-chunk counts are merged in chunk order, so the
 //! result is deterministic for a given chunk size.
+//!
+//! The Python reference uses numpy's matrix products, whose summation order is BLAS's, so
+//! parity with it is to a tolerance (1e-12 relative), not bit-identity.
 
 use rayon::prelude::*;
 
@@ -41,7 +49,7 @@ impl Hmm {
         self.e[s * self.v1 + y]
     }
 
-    /// pred @ A
+    /// out = post @ A (rows with zero posterior are skipped).
     fn step(&self, post: &[f64], out: &mut [f64]) {
         out.iter_mut().for_each(|x| *x = 0.0);
         for (i, &p) in post.iter().enumerate() {
@@ -55,35 +63,39 @@ impl Hmm {
         }
     }
 
+    /// One step of the forward filter: read token `y` given the predictive state `pred`.
+    /// Writes the posterior after `y` into `post`, replaces `pred` with the next predictive
+    /// state (post @ A) and returns P(y | prefix), the posterior's normaliser.
+    pub fn filter_step(&self, pred: &mut [f64], post: &mut [f64], y: usize) -> f64 {
+        let mut z = 0.0;
+        for s in 0..self.k {
+            let v = pred[s] * self.emit(s, y);
+            post[s] = v;
+            z += v;
+        }
+        post.iter_mut().for_each(|x| *x /= z);
+        self.step(post, pred);
+        z
+    }
+
     pub fn forward(&self, ids: &[usize]) -> Forward {
-        let k = self.k;
         let mut pred = self.pi.clone();
-        let mut next = vec![0.0; k];
+        let mut post = vec![0.0; self.k];
         let (mut posteriors, mut probs) =
             (Vec::with_capacity(ids.len()), Vec::with_capacity(ids.len()));
         for &y in ids {
-            let mut post: Vec<f64> = (0..k).map(|s| pred[s] * self.emit(s, y)).collect();
-            let z: f64 = post.iter().sum();
-            probs.push(z);
-            post.iter_mut().for_each(|x| *x /= z);
-            self.step(&post, &mut next);
-            std::mem::swap(&mut pred, &mut next);
-            posteriors.push(post);
+            probs.push(self.filter_step(&mut pred, &mut post, y));
+            posteriors.push(post.clone());
         }
         Forward { posteriors, probs }
     }
 
     /// P(next token | sentence prefix) over all V1 tokens.
     pub fn full_dist(&self, prefix: &[usize]) -> Vec<f64> {
-        let k = self.k;
         let mut pred = self.pi.clone();
-        let mut next = vec![0.0; k];
+        let mut post = vec![0.0; self.k];
         for &y in prefix {
-            let mut post: Vec<f64> = (0..k).map(|s| pred[s] * self.emit(s, y)).collect();
-            let z: f64 = post.iter().sum();
-            post.iter_mut().for_each(|x| *x /= z);
-            self.step(&post, &mut next);
-            std::mem::swap(&mut pred, &mut next);
+            self.filter_step(&mut pred, &mut post, y);
         }
         let mut out = vec![0.0; self.v1];
         for (s, &p) in pred.iter().enumerate() {
@@ -142,33 +154,15 @@ impl Hmm {
         let mut c = Counts::new(k, self.v1);
         let mut al: Vec<f64> = Vec::new();
         let mut sc: Vec<f64> = Vec::new();
-        let mut tmp = vec![0.0; k];
+        let mut pred = vec![0.0; k];
         for ids in sents {
             let t_len = ids.len();
             al.resize(t_len * k, 0.0);
             sc.resize(t_len, 0.0);
-            // scaled forward
-            for s in 0..k {
-                al[s] = self.pi[s] * self.emit(s, ids[0]);
-            }
-            sc[0] = al[..k].iter().sum();
-            for s in 0..k {
-                al[s] /= sc[0];
-            }
-            for t in 1..t_len {
-                let (prev, cur) = al.split_at_mut(t * k);
-                self.step(&prev[(t - 1) * k..], &mut tmp);
-                let y = ids[t];
-                let mut z = 0.0;
-                for s in 0..k {
-                    let x = tmp[s] * self.emit(s, y);
-                    cur[s] = x;
-                    z += x;
-                }
-                sc[t] = z;
-                for x in cur[..k].iter_mut() {
-                    *x /= z;
-                }
+            // scaled forward: alpha_t is the filter's posterior, the scale its normaliser
+            pred.copy_from_slice(&self.pi);
+            for t in 0..t_len {
+                sc[t] = self.filter_step(&mut pred, &mut al[t * k..(t + 1) * k], ids[t]);
             }
             c.ll += sc.iter().map(|x| x.ln()).sum::<f64>();
             // scaled backward with expected counts

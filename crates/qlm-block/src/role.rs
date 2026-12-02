@@ -15,9 +15,12 @@
 //! - `Static`: the current word's row of a fixed table (its average occurrence role over the
 //!   readout's training occurrences; zero for START and unseen words).
 //!
-//! The filter runs one step per token ([`Role::push`]), so a session updates it incrementally
-//! and a full run uses the same steps: the role at t depends only on `seq[..t]`.
+//! The filter runs one step per token ([`Role::push`], which is [`Hmm::filter_step`]), so a
+//! session updates it incrementally and a full run uses the same steps: the role at t depends
+//! only on `seq[..t]`.
 //! Reference: `q-lm/v6/ctx10k.py` (arms H1 and K2).
+
+use crate::hmm::Hmm;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleKind {
@@ -37,17 +40,10 @@ impl RoleKind {
 #[derive(Clone, Debug)]
 pub struct Role {
     pub kind: RoleKind,
-    /// Hidden states K.
-    pub k: usize,
-    /// Emission columns (words and END).
-    pub v1: usize,
+    /// The HMM: K hidden states over V1 emission columns (words and END).
+    pub hmm: Hmm,
     /// Projected width (the state's role columns).
     pub dim: usize,
-    pub pi: Vec<f64>,
-    /// K x K, row from-state.
-    pub a: Vec<f64>,
-    /// K x V1.
-    pub e: Vec<f64>,
     /// K x dim.
     pub p: Vec<f64>,
     pub mu: Vec<f64>,
@@ -68,8 +64,8 @@ impl Role {
     /// The filter at a sentence start.
     pub fn start(&self) -> RoleFilter {
         RoleFilter {
-            pred: self.pi.clone(),
-            post: vec![0.0; self.k],
+            pred: self.hmm.pi.clone(),
+            post: vec![0.0; self.hmm.k],
         }
     }
 
@@ -78,22 +74,7 @@ impl Role {
         if self.kind == RoleKind::Static {
             return;
         }
-        let k = self.k;
-        let mut z = 0.0;
-        for s in 0..k {
-            let v = f.pred[s] * self.e[s * self.v1 + y];
-            f.post[s] = v;
-            z += v;
-        }
-        f.post.iter_mut().for_each(|x| *x /= z);
-        f.pred.iter_mut().for_each(|x| *x = 0.0);
-        for i in 0..k {
-            let pi = f.post[i];
-            let row = &self.a[i * k..(i + 1) * k];
-            for (o, &aij) in f.pred.iter_mut().zip(row) {
-                *o += pi * aij;
-            }
-        }
+        self.hmm.filter_step(&mut f.pred, &mut f.post, y);
     }
 
     /// The role columns g for the current node `cur` (START at t = 0) given the filter.
@@ -102,7 +83,7 @@ impl Role {
             RoleKind::Occurrence => &f.post,
             RoleKind::Static => {
                 let t = self.table.as_ref().expect("a static role has a table");
-                &t[cur * self.k..(cur + 1) * self.k]
+                &t[cur * self.hmm.k..(cur + 1) * self.hmm.k]
             }
         };
         let mut z = vec![0.0; self.dim];

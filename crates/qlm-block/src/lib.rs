@@ -12,6 +12,8 @@
 //!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay, Mode
 //!                       session.rs: Session (incremental append-token execution)
 //!                       explain.rs: Explanation (one prediction, stage by stage)
+//!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
+//!                               filter, used by role.rs; Baum-Welch)
 //!                       learn_attn.rs: AttnStep (the attention step's forward pass and
 //!                                      parameter gradient, streamed, for learning)
 //! ```
@@ -38,6 +40,7 @@ pub mod address;
 pub mod attention;
 pub mod embed;
 pub mod explain;
+pub mod hmm;
 pub mod learn_attn;
 pub mod memory;
 pub mod model;
@@ -54,6 +57,7 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use embed::Embeddings;
 pub use explain::{Candidate, Explanation};
+pub use hmm::Hmm;
 pub use learn_attn::{AttnStep, Bands, Sequences};
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};

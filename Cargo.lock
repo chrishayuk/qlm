@@ -578,7 +578,6 @@ dependencies = [
  "qlm-format",
  "qlm-graph",
  "qlm-metrics",
- "qlm-train",
  "rayon",
  "serde_json",
 ]
@@ -607,14 +606,6 @@ dependencies = [
  "qlm-step",
  "qlm-store",
  "serde_json",
-]
-
-[[package]]
-name = "qlm-train"
-version = "0.1.0"
-dependencies = [
- "qlm-core",
- "rayon",
 ]
 
 [[package]]
