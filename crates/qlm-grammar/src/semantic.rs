@@ -156,7 +156,7 @@ impl World {
             let mut ps: Vec<usize> = (0..PEOPLE).collect();
             shuffle(&mut ps, &mut r);
             let mut comp = BTreeSet::new();
-            let mut per = vec![0; CONTINENTS];
+            let mut per = [0; CONTINENTS];
             for &p in &ps {
                 if per[cont_of(p)] < 3 {
                     per[cont_of(p)] += 1;

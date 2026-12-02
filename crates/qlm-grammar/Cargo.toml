@@ -12,3 +12,6 @@ qsystems = { git = "https://github.com/chrishayuk/q-systems", rev = "627d421" }
 [[bin]]
 name = "qlm-grammar"
 path = "src/main.rs"
+
+[lints]
+workspace = true
