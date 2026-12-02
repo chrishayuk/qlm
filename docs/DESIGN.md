@@ -270,7 +270,7 @@ code is laid out as the architecture: each stage is a module with its own type, 
 | transform | `memory` | the key-value memory on [e_cur; r]: nearest keys, softmax weights, weighted values |
 | role (optional) | `role` | g = (u P - mu) · scl appended to the state: u the current word's HMM forward posterior given the prefix (`occurrence`; filter restarted at each sentence, one step per token, so sessions and full runs agree) or its row of an average-role table (`static`). Checkpoint: `config.role` {kind, dim, states} and arrays `role_pi`, `role_a`, `role_e` (K x V1), `role_p` (K x dim), `role_mu`, `role_scl` (1), `role_table` ((V + 2) x K, static only); absent means no role block (research: `q-lm/v6/ctx10k.py`, `v6/derive_ctx.py`) |
 | decode | `readout` | the linear-softmax readout, including a delta form (z + Δx W) for changed states |
-| provenance | `trace` | `Trace`, `Intervention`, `Stage`, `Replay`, `Eval` |
+| provenance | `provenance` | `Provenance`, `Intervention`, `Counterfactual`, `Stage`, `Eval` |
 | inspection | `explain` | `Explanation`: one prediction's scores by term (content, distance, by-query), weights, read, logit parts, and the read-ablated prediction recomputed from the state |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`: descending,
@@ -430,9 +430,9 @@ checked in `tests/execution.rs`.
 |---|---|---|
 | `Fast` | predictions only | scoring, evaluation |
 | `Inspect` | routes, reads, memory activations and states, without the logits | inspection, route statistics (`evaluate`) |
-| `Replay` | everything, including per-position logits | counterfactual replay, slot sweeps |
+| `Full` | everything, including per-position logits | interventions (`Model::intervene`, Python `replay`), slot sweeps |
 
-`replay` and `slot_alternatives` refuse a trace that is not replayable. Logits are decoded in
+`intervene` and `slot_alternatives` refuse a provenance without logits (not `Full` mode). Logits are decoded in
 fixed 64-row chunks; a row's result does not depend on the chunking.
 
 **Incremental sessions** (`Session`).
@@ -630,7 +630,7 @@ example, damped and unit-sum weighting need positive selection.
 
 It runs the same code as the route.
 
-**Parity.** The batch, Fast, Inspect, Replay and incremental-session paths agree bit for bit under
+**Parity.** The batch, Fast, Inspect, Full and incremental-session paths agree bit for bit under
 every tested configuration: legacy, unit-sum, dense softmax, uniform, self + START, and a window
 with top k.
 

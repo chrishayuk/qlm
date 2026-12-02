@@ -1,6 +1,6 @@
 //! Microbenchmarks of the embedding-native block at the 10k TinyStories FBLOCK's sizes
 //! (V 8,525, d 32, DQ 16, 1,024 memory keys), on synthetic weights and a 20-word sentence.
-//! Replay is benchmarked against the full re-run it replaces.
+//! Intervention is benchmarked against the full re-run it replaces.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use qlm_block::readout::linear;
@@ -23,9 +23,9 @@ fn bench(c: &mut Criterion) {
         c.bench_function(&format!("{name} run (20 words)"), |b| {
             b.iter(|| m.run(black_box(&seq), &Policy::Threshold))
         });
-        c.bench_function(&format!("{name} replay one slot"), |b| {
+        c.bench_function(&format!("{name} intervene one slot"), |b| {
             b.iter(|| {
-                m.replay(
+                m.intervene(
                     &tr,
                     &[Intervention::ReplaceSlot {
                         pos: t,

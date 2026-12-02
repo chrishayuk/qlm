@@ -1,6 +1,6 @@
 //! Contracts of the optional role block on synthetic models: a session reproduces full-prefix
 //! execution bit for bit; the role columns at a position depend only on the prefix (causal); the
-//! occurrence role restarts at each sentence; the static role is a table lookup; replay with a
+//! occurrence role restarts at each sentence; the static role is a table lookup; intervention with a
 //! role block equals a re-run; the checkpoint section round-trips and is validated; a model
 //! without the section is unchanged.
 
@@ -167,12 +167,12 @@ fn the_static_role_is_a_table_lookup() {
 }
 
 #[test]
-fn replay_with_a_role_block_equals_a_rerun() {
+fn intervention_with_a_role_block_equals_a_rerun() {
     let m = with_role(true, RoleKind::Occurrence, 8);
     let seq = synth::sentence(25, m.v, 6);
     let tr = m.run(&seq, &Policy::Threshold);
     let col: Vec<f64> = (0..m.width() + 1).map(|i| 0.01 * i as f64).collect();
-    let rep = m.replay(
+    let rep = m.intervene(
         &tr,
         &[Intervention::DecoderColumn {
             class: 3,
@@ -191,7 +191,7 @@ fn replay_with_a_role_block_equals_a_rerun() {
         .find(|&t| !tr.routes[t].is_empty() && free(t).is_some())
         .unwrap();
     let node = free(t).unwrap();
-    let rep = m.replay(
+    let rep = m.intervene(
         &tr,
         &[Intervention::ReplaceSlot {
             pos: t,

@@ -9,7 +9,8 @@
 //!  Embeddings     Addressing       Slot/Route      r = Σ w e(j)     Memory           Readout
 //!  e(cur)         + Relevance      Policy                          f([e_cur; r])    softmax(x W)
 //!
-//!                       trace.rs: Trace (every stage's output), Intervention, Stage, Replay, Mode
+//!                       provenance.rs: Provenance (every stage's output), Intervention,
+//!                                      Counterfactual, Stage, Mode
 //!                       session.rs: Session (incremental append-token execution)
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
@@ -52,13 +53,13 @@ pub mod fit;
 pub mod hmm;
 pub mod memory;
 pub mod model;
+pub mod provenance;
 pub mod read;
 pub mod readout;
 pub mod role;
 pub mod route;
 pub mod session;
 pub mod synth;
-pub mod trace;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
@@ -69,8 +70,8 @@ pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats,
 pub use hmm::Hmm;
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
+pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
-pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};

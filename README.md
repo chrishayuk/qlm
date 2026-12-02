@@ -92,8 +92,8 @@ module with its own type, and the model is their composition:
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
 | read | `read.rs` | | r = Σ weight · e(node) |
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
-| decode | `readout.rs` | `Readout` | softmax(x W) |
-| provenance | `trace.rs` | `Trace`, `Intervention`, `Stage`, `Replay` | what ran, and what an intervention invalidates |
+| decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
+| provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |
 | composition | `model.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 

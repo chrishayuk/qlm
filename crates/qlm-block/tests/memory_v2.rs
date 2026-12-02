@@ -154,14 +154,14 @@ fn direct_distance_orders_correctly_where_the_expansion_cancels() {
 }
 
 #[test]
-fn v2_memory_replay_equals_a_full_rerun() {
+fn v2_memory_intervention_equals_a_full_rerun() {
     let mut m = synth::model(synth::Sizes::SMALL, true, 9);
     m.memory = Some(m.memory.take().unwrap().v2());
     let seq = synth::sentence(22, m.v, 10);
     let tr = m.run(&seq, &Policy::Threshold);
     let key = tr.act[5].as_ref().unwrap().keys[0];
     let value: Vec<f64> = (0..m.d()).map(|i| 0.3 * i as f64 - 0.4).collect();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryValue {
             key,
@@ -174,7 +174,7 @@ fn v2_memory_replay_equals_a_full_rerun() {
         assert!((a - b).abs() < 1e-12);
     }
     let kv: Vec<f64> = tr.x[3 * m.width()..3 * m.width() + 2 * m.d()].to_vec();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryKey {
             key: 2,

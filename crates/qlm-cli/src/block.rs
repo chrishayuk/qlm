@@ -275,7 +275,7 @@ pub fn main(args: &[String]) {
             seq.push(l.m.end());
             let tr =
                 l.m.execute(&seq, &Policy::Threshold, Mode::Inspect)
-                    .trace
+                    .provenance
                     .unwrap();
             let mut total = 0.0;
             for t in 0..seq.len() {

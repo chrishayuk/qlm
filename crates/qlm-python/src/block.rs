@@ -442,7 +442,7 @@ impl PyBlockModel {
         let xs: Vec<Vec<f64>> = py.detach(|| {
             seqs.par_iter()
                 .zip(&pols)
-                .map(|(s, p)| m.execute(s, p, b::Mode::Inspect).trace.unwrap().x)
+                .map(|(s, p)| m.execute(s, p, b::Mode::Inspect).provenance.unwrap().x)
                 .collect()
         });
         let n: usize = seqs.iter().map(Vec::len).sum();
@@ -651,6 +651,7 @@ impl PyBlockModel {
         Ok(o)
     }
 
+    // Python keeps the name `replay`; in Rust this is `Model::intervene`.
     /// Run a sentence, apply interventions, recompute only what they invalidate. Returns
     /// base and new target log-probabilities, the gain (nats), the positions recomputed and
     /// recomputations by stage.
@@ -689,7 +690,7 @@ impl PyBlockModel {
                 _ => {}
             }
         }
-        let rp = py.detach(|| self.inner.replay(&tr, &ivs));
+        let rp = py.detach(|| self.inner.intervene(&tr, &ivs));
         let o = PyDict::new(py);
         o.set_item("base", tr.logp.clone().into_pyarray(py))?;
         o.set_item("logp", rp.logp.clone().into_pyarray(py))?;

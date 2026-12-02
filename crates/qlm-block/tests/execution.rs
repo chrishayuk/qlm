@@ -14,7 +14,7 @@ fn models() -> Vec<Model> {
             if v2 {
                 m.memory = Some(m.memory.take().unwrap().v2());
             }
-            // every attention configuration must keep batch, session and replay paths identical
+            // every attention configuration must keep batch, session and intervention paths identical
             for cfg in configs() {
                 let mut v = m.clone();
                 v.attention = cfg;
@@ -83,19 +83,19 @@ fn every_mode_predicts_identically() {
                 let full = m.run(&seq, &pol);
                 let fast = m.execute(&seq, &pol, Mode::Fast);
                 let insp = m.execute(&seq, &pol, Mode::Inspect);
-                let repl = m.execute(&seq, &pol, Mode::Replay);
+                let repl = m.execute(&seq, &pol, Mode::Full);
                 assert_eq!(fast.logp, full.logp);
                 assert_eq!(insp.logp, full.logp);
                 assert_eq!(repl.logp, full.logp);
-                assert!(fast.trace.is_none());
-                let it = insp.trace.unwrap();
+                assert!(fast.provenance.is_none());
+                let it = insp.provenance.unwrap();
                 assert!(
-                    !it.replayable()
+                    !it.intervenable()
                         && it.routes == full.routes
                         && it.act == full.act
                         && it.x == full.x
                 );
-                assert!(repl.trace.unwrap().replayable());
+                assert!(repl.provenance.unwrap().intervenable());
             }
         }
     }
@@ -143,15 +143,15 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
 }
 
 #[test]
-#[should_panic(expected = "Replay-mode trace")]
-fn an_inspect_trace_cannot_be_replayed() {
+#[should_panic(expected = "Full-mode provenance")]
+fn interventions_need_a_full_mode_provenance() {
     let m = synth::model(synth::Sizes::SMALL, true, 2);
     let seq = synth::sentence(12, m.v, 3);
     let tr = m
         .execute(&seq, &Policy::Threshold, Mode::Inspect)
-        .trace
+        .provenance
         .unwrap();
-    m.replay(
+    m.intervene(
         &tr,
         &[Intervention::DecoderColumn {
             class: 0,

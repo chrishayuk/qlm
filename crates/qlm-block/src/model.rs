@@ -7,11 +7,11 @@ use crate::attention::{slots, AttentionConfig, Detail};
 use crate::embed::Embeddings;
 use crate::hmm::Hmm;
 use crate::memory::{Activation, Memory};
+use crate::provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
 use crate::role::{Role, RoleFilter, RoleKind};
 use crate::route::{matched_route, Policy, Route, START_NODE};
-use crate::trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
 
 /// Rows decoded per readout product (results do not depend on it).
 const DECODE_CHUNK: usize = 64;
@@ -495,12 +495,15 @@ impl Model {
                 self.position(seq, t, &route, &g[t], &mut x);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
-            return Execution { logp, trace: None };
+            return Execution {
+                logp,
+                provenance: None,
+            };
         }
-        let tr = self.trace(seq, policy, mode == Mode::Replay);
+        let tr = self.provenance(seq, policy, mode == Mode::Full);
         Execution {
             logp: tr.logp.clone(),
-            trace: Some(tr),
+            provenance: Some(tr),
         }
     }
 
@@ -537,14 +540,14 @@ impl Model {
         x
     }
 
-    /// Run a sentence (token ids, END last), recording every stage (the `Replay` mode).
-    pub fn run(&self, seq: &[usize], policy: &Policy) -> Trace {
-        self.trace(seq, policy, true)
+    /// Run a sentence (token ids, END last), recording every stage (the `Full` mode).
+    pub fn run(&self, seq: &[usize], policy: &Policy) -> Provenance {
+        self.provenance(seq, policy, true)
     }
 
-    /// The trace of a sentence. With `logits` false (the `Inspect` mode) the per-position
-    /// logits are not kept, so the trace cannot be replayed.
-    fn trace(&self, seq: &[usize], policy: &Policy, logits: bool) -> Trace {
+    /// The provenance of a sentence. With `logits` false (the `Inspect` mode) the per-position
+    /// logits are not kept, so interventions cannot be applied to it.
+    fn provenance(&self, seq: &[usize], policy: &Policy, logits: bool) -> Provenance {
         let l = seq.len();
         let cur = self.cur(seq);
         let routes = self.routes(seq, policy);
@@ -562,7 +565,7 @@ impl Model {
             act.push(a);
         }
         let (logp, lse, z) = self.decode_logp(&x, seq, logits);
-        Trace {
+        Provenance {
             seq: seq.to_vec(),
             cur,
             routes,
@@ -582,7 +585,7 @@ impl Model {
             .par_iter()
             .map(|s| {
                 // routes are needed for the route statistics; logits are not kept
-                Eval::of(&self.trace(s, policy, false))
+                Eval::of(&self.provenance(s, policy, false))
             })
             .collect();
         let mut e = Eval::default();
@@ -593,10 +596,15 @@ impl Model {
     /// The log-probability of `seq[t]` with each alternative occupant of one slot: every
     /// earlier node not occupying another slot (the current occupant included), at the slot's
     /// weight. Returns (nodes, log-probabilities). Recomputes read, transform, decode at t.
-    pub fn slot_alternatives(&self, tr: &Trace, t: usize, slot: usize) -> (Vec<usize>, Vec<f64>) {
+    pub fn slot_alternatives(
+        &self,
+        tr: &Provenance,
+        t: usize,
+        slot: usize,
+    ) -> (Vec<usize>, Vec<f64>) {
         assert!(
-            tr.replayable(),
-            "slot alternatives need a Replay-mode trace (with logits)"
+            tr.intervenable(),
+            "slot alternatives need a Full-mode provenance (with logits)"
         );
         let route = &tr.routes[t];
         let occ = route[slot];
@@ -631,7 +639,7 @@ impl Model {
     /// batched product.
     fn redecode_many(
         &self,
-        tr: &Trace,
+        tr: &Provenance,
         t: usize,
         reads: &[Vec<f64>],
         mem: Option<&Memory>,
@@ -654,10 +662,10 @@ impl Model {
     }
 
     /// Apply interventions to a recorded run and recompute only what they invalidate.
-    pub fn replay(&self, tr: &Trace, ivs: &[Intervention]) -> Replay {
+    pub fn intervene(&self, tr: &Provenance, ivs: &[Intervention]) -> Counterfactual {
         assert!(
-            tr.replayable(),
-            "replay needs a Replay-mode trace (with logits)"
+            tr.intervenable(),
+            "intervention needs a Full-mode provenance (with logits)"
         );
         let l = tr.seq.len();
         let mut routes = tr.routes.clone();
@@ -714,7 +722,7 @@ impl Model {
         let mem = mem.as_ref().or(self.memory.as_ref());
         let changed_readout = readout.is_some();
         let readout = readout.as_ref().unwrap_or(&self.readout);
-        let mut out = Replay {
+        let mut out = Counterfactual {
             logp: tr.logp.clone(),
             recomputed: [0; 5],
             positions: Vec::new(),
