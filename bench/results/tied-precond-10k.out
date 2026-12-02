@@ -1,0 +1,6 @@
+none: 1648 it, 1714 ev, 6414s, objective 3.321579546776, beta 2.7030, full grad 9.3e-08; CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+block: 1173 it, 1216 ev, 4257s, objective 3.321579545574, beta 2.7030, full grad 4.8e-08; CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+row: 1001 it, 1031 ev, 3171s, objective 3.321579545950, beta 2.7030, full grad 4.0e-08; CONVERGENCE: NORM OF PROJECTED GRADIENT <= PGTOL
+none iterations to within 1e-9 of the best: None ; 1e-7: 1422
+block iterations to within 1e-9 of the best: 1089 ; 1e-7: 847
+row iterations to within 1e-9 of the best: 970 ; 1e-7: 746
