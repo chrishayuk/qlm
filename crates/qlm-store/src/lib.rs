@@ -4,8 +4,14 @@
 //! - a **register file** whose size is chosen by the caller (no fixed register architecture);
 //!   individual registers can be made read-only (for example, constants supplied as inputs);
 //! - **memory**: a map from addresses to values. An address is an integer or a graph-node
-//!   reference ([`Address`]), so the same store can hold arrays and graph-attached data. Its
-//!   capacity (number of cells) is supplied by the caller.
+//!   reference ([`Address`]), so the same store can hold arrays and graph-attached data.
+//! - a **capacity** ([`Capacity`]) supplied by the caller: a maximum number of memory cells and a
+//!   maximum total size in bits of everything held (register values, memory values and memory
+//!   addresses), so arbitrarily large integers or addresses cannot exhaust memory.
+//!
+//! Size accounting ([`size_bits`]): an integer counts its bit length (at least 1), a rational its
+//! numerator plus denominator, a boolean 1, a node reference or unknown 64; an integer address
+//! counts its bit length, a node address 64.
 //!
 //! # Semantics
 //! - Every register starts holding a value given by the caller; there is no implicit zero.
@@ -81,6 +87,35 @@ pub enum StoreError {
     NotAnAddress { value: Value },
     /// The batch would make memory hold more cells than its capacity.
     CapacityExceeded { cells: usize, capacity: usize },
+    /// The batch would make the store's total size exceed its bit capacity.
+    SizeExceeded { bits: u64, capacity: u64 },
+}
+
+/// Capacity of a store, always supplied by the caller (there is no default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capacity {
+    /// Maximum number of memory cells.
+    pub cells: usize,
+    /// Maximum total size in bits of register values, memory values and memory addresses.
+    pub bits: u64,
+}
+
+/// Accounted size of a value, in bits.
+pub fn size_bits(v: &Value) -> u64 {
+    match v {
+        Value::Int(i) => i.bits().max(1),
+        Value::Rat(r) => r.get().numer().bits().max(1) + r.get().denom().bits(),
+        Value::Bool(_) => 1,
+        Value::Ref(_) | Value::Unknown(_) => 64,
+    }
+}
+
+/// Accounted size of an address, in bits.
+pub fn address_bits(a: &Address) -> u64 {
+    match a {
+        Address::Index(i) => i.bits().max(1),
+        Address::Node(_) => 64,
+    }
 }
 
 impl fmt::Display for StoreError {
@@ -99,6 +134,9 @@ impl fmt::Display for StoreError {
             StoreError::CapacityExceeded { cells, capacity } => {
                 write!(f, "memory would hold {cells} cells, capacity {capacity}")
             }
+            StoreError::SizeExceeded { bits, capacity } => {
+                write!(f, "store would hold {bits} bits, capacity {capacity}")
+            }
         }
     }
 }
@@ -111,20 +149,29 @@ pub struct Store {
     regs: Vec<Value>,
     read_only: Vec<bool>,
     mem: BTreeMap<Address, Value>,
-    capacity: usize,
+    capacity: Capacity,
+    bits: u64,
 }
 
 impl Store {
-    /// A store whose registers hold `registers` (their number is the register count), with memory
-    /// of at most `capacity` cells, initially empty.
-    pub fn new(registers: Vec<Value>, capacity: usize) -> Store {
+    /// A store whose registers hold `registers` (their number is the register count), with empty
+    /// memory and the given capacity. Fails if the registers alone exceed the bit capacity.
+    pub fn new(registers: Vec<Value>, capacity: Capacity) -> Result<Store, StoreError> {
+        let bits: u64 = registers.iter().map(size_bits).sum();
+        if bits > capacity.bits {
+            return Err(StoreError::SizeExceeded {
+                bits,
+                capacity: capacity.bits,
+            });
+        }
         let n = registers.len();
-        Store {
+        Ok(Store {
             regs: registers,
             read_only: vec![false; n],
             mem: BTreeMap::new(),
             capacity,
-        }
+            bits,
+        })
     }
 
     /// Makes a register read-only (for inputs such as constants). Returns an error if it does not
@@ -140,14 +187,19 @@ impl Store {
         self.regs.len()
     }
 
-    /// Memory capacity in cells.
-    pub fn capacity(&self) -> usize {
+    /// The capacity this store was created with.
+    pub fn capacity(&self) -> Capacity {
         self.capacity
     }
 
     /// Number of memory cells written.
     pub fn cells(&self) -> usize {
         self.mem.len()
+    }
+
+    /// Current accounted size in bits (registers, memory values and memory addresses).
+    pub fn size(&self) -> u64 {
+        self.bits
     }
 
     /// Whether a register is read-only.
@@ -198,11 +250,14 @@ impl Store {
         self.mem.iter()
     }
 
-    /// Applies a batch of writes atomically: all are validated first (register exists and is
-    /// writable; resulting cell count within capacity); then all apply, in order. On error the
-    /// store is unchanged.
+    /// Applies a batch of writes atomically. Every write is validated first (the register exists
+    /// and is writable; the resulting cell count and total size are within capacity); then all
+    /// apply, in order, later writes to the same location winning. On error the store is
+    /// unchanged.
     pub fn commit(&mut self, batch: &[Write]) -> Result<(), StoreError> {
-        let mut new_cells = std::collections::BTreeSet::new();
+        // The final value of each location the batch touches.
+        let mut regs: BTreeMap<usize, &Value> = BTreeMap::new();
+        let mut mem: BTreeMap<&Address, &Value> = BTreeMap::new();
         for w in batch {
             match &w.to {
                 Location::Reg(r) => {
@@ -210,19 +265,37 @@ impl Store {
                     if self.read_only[r.0] {
                         return Err(StoreError::ReadOnly { reg: *r });
                     }
+                    regs.insert(r.0, &w.value);
                 }
                 Location::Mem(a) => {
-                    if !self.mem.contains_key(a) {
-                        new_cells.insert(a.clone());
-                    }
+                    mem.insert(a, &w.value);
                 }
             }
         }
-        let cells = self.mem.len() + new_cells.len();
-        if cells > self.capacity {
+        let new_cells = mem.keys().filter(|a| !self.mem.contains_key(**a)).count();
+        let cells = self.mem.len() + new_cells;
+        if cells > self.capacity.cells {
             return Err(StoreError::CapacityExceeded {
                 cells,
-                capacity: self.capacity,
+                capacity: self.capacity.cells,
+            });
+        }
+        let mut bits = self.bits as i128;
+        for (&r, v) in &regs {
+            bits += size_bits(v) as i128 - size_bits(&self.regs[r]) as i128;
+        }
+        for (a, v) in &mem {
+            bits += size_bits(v) as i128;
+            match self.mem.get(*a) {
+                Some(old) => bits -= size_bits(old) as i128,
+                None => bits += address_bits(a) as i128,
+            }
+        }
+        let bits = bits as u64;
+        if bits > self.capacity.bits {
+            return Err(StoreError::SizeExceeded {
+                bits,
+                capacity: self.capacity.bits,
             });
         }
         for w in batch {
@@ -233,6 +306,18 @@ impl Store {
                 }
             }
         }
+        self.bits = bits;
+        debug_assert_eq!(self.bits, self.recount());
         Ok(())
+    }
+
+    /// The accounted size recomputed from scratch (for checking the incremental count).
+    pub fn recount(&self) -> u64 {
+        self.regs.iter().map(size_bits).sum::<u64>()
+            + self
+                .mem
+                .iter()
+                .map(|(a, v)| address_bits(a) + size_bits(v))
+                .sum::<u64>()
     }
 }

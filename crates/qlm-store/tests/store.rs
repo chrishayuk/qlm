@@ -1,5 +1,11 @@
 use qlm_alu::{NodeId, SymbolId, Value};
-use qlm_store::{Address, Location, Reg, Store, StoreError, Write};
+use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
+
+const ROOMY: u64 = 1 << 20;
+
+fn store(regs: Vec<Value>, cells: usize) -> Store {
+    Store::new(regs, Capacity { cells, bits: ROOMY }).unwrap()
+}
 
 fn w_reg(r: usize, v: i64) -> Write {
     Write {
@@ -17,7 +23,7 @@ fn w_mem(a: i64, v: i64) -> Write {
 #[test]
 fn register_count_is_configurable_and_initial_values_are_explicit() {
     for n in [0usize, 1, 3, 17] {
-        let s = Store::new((0..n as i64).map(Value::int).collect(), 0);
+        let s = store((0..n as i64).map(Value::int).collect(), 0);
         assert_eq!(s.registers(), n);
         for i in 0..n {
             assert_eq!(s.reg(Reg(i)), Ok(&Value::int(i as i64)));
@@ -34,7 +40,7 @@ fn register_count_is_configurable_and_initial_values_are_explicit() {
 
 #[test]
 fn read_only_registers_reject_writes_and_the_batch_is_atomic() {
-    let mut s = Store::new(vec![Value::int(0), Value::int(1), Value::int(5)], 4);
+    let mut s = store(vec![Value::int(0), Value::int(1), Value::int(5)], 4);
     s.protect(Reg(1)).unwrap();
     let before = s.clone();
     // A valid write followed by a write to a read-only register: nothing applies.
@@ -56,7 +62,7 @@ fn read_only_registers_reject_writes_and_the_batch_is_atomic() {
 
 #[test]
 fn memory_capacity_is_enforced_atomically() {
-    let mut s = Store::new(vec![], 2);
+    let mut s = store(vec![], 2);
     s.commit(&[w_mem(0, 1), w_mem(1, 2)]).unwrap();
     let before = s.clone();
     // Overwriting existing cells uses no capacity; a third new cell does.
@@ -72,7 +78,7 @@ fn memory_capacity_is_enforced_atomically() {
     assert_eq!(s, before2);
     assert_ne!(before, before2);
     // The same new cell twice in one batch counts once.
-    let mut t = Store::new(vec![], 1);
+    let mut t = store(vec![], 1);
     t.commit(&[w_mem(9, 1), w_mem(9, 2)]).unwrap();
     assert_eq!(t.cells(), 1);
     assert_eq!(t.load(&Address::Index(9.into())), Ok(&Value::int(2)));
@@ -80,7 +86,7 @@ fn memory_capacity_is_enforced_atomically() {
 
 #[test]
 fn unset_cells_are_distinct_from_unknown_values() {
-    let mut s = Store::new(vec![], 4);
+    let mut s = store(vec![], 4);
     let a = Address::Index(3.into());
     assert_eq!(s.load(&a), Err(StoreError::Unset { address: a.clone() }));
     s.commit(&[Write {
@@ -93,7 +99,7 @@ fn unset_cells_are_distinct_from_unknown_values() {
 
 #[test]
 fn addresses_are_integers_or_nodes_only() {
-    let mut s = Store::new(vec![], 4);
+    let mut s = store(vec![], 4);
     let node = Address::Node(NodeId(7));
     s.commit(&[Write {
         to: Location::Mem(node.clone()),
@@ -143,7 +149,7 @@ fn randomised_batches_match_a_reference_model() {
     for _ in 0..200 {
         let n = (next() % 6) as usize;
         let cap = (next() % 6) as usize;
-        let mut s = Store::new((0..n).map(|i| Value::int(i as i64)).collect(), cap);
+        let mut s = store((0..n).map(|i| Value::int(i as i64)).collect(), cap);
         let ro: Vec<bool> = (0..n).map(|_| next() % 4 == 0).collect();
         for (i, &r) in ro.iter().enumerate() {
             if r {
@@ -225,4 +231,70 @@ fn randomised_batches_match_a_reference_model() {
             assert_eq!(gm, m);
         }
     }
+}
+
+#[test]
+fn total_size_is_bounded_and_accounted_exactly() {
+    let big = Value::Int(qlm_alu::BigInt::from(1u8) << 1000);
+    // Registers alone over the bit capacity: refused at construction.
+    assert!(matches!(
+        Store::new(
+            vec![big.clone()],
+            Capacity {
+                cells: 4,
+                bits: 100
+            }
+        ),
+        Err(StoreError::SizeExceeded { .. })
+    ));
+    let mut s = Store::new(
+        vec![Value::int(1)],
+        Capacity {
+            cells: 100,
+            bits: 1100,
+        },
+    )
+    .unwrap();
+    assert_eq!(s.size(), 1);
+    // One huge value fits; a second does not, and the failed batch changes nothing.
+    s.commit(&[Write {
+        to: Location::Mem(Address::Index(0.into())),
+        value: big.clone(),
+    }])
+    .unwrap();
+    assert_eq!(s.size(), 1 + 1 + 1001);
+    let before = s.clone();
+    assert!(matches!(
+        s.commit(&[Write {
+            to: Location::Reg(Reg(0)),
+            value: big.clone()
+        }]),
+        Err(StoreError::SizeExceeded { .. })
+    ));
+    assert_eq!(s, before);
+    // A huge address costs its own size.
+    let mut t = Store::new(
+        vec![],
+        Capacity {
+            cells: 10,
+            bits: 500,
+        },
+    )
+    .unwrap();
+    let far = Address::Index(qlm_alu::BigInt::from(1u8) << 600);
+    assert!(matches!(
+        t.commit(&[Write {
+            to: Location::Mem(far),
+            value: Value::Bool(true)
+        }]),
+        Err(StoreError::SizeExceeded { .. })
+    ));
+    // Overwriting with a smaller value frees size.
+    s.commit(&[Write {
+        to: Location::Mem(Address::Index(0.into())),
+        value: Value::int(3),
+    }])
+    .unwrap();
+    assert_eq!(s.size(), s.recount());
+    assert_eq!(s.size(), 1 + 1 + 2);
 }

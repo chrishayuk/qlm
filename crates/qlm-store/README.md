@@ -5,8 +5,8 @@ The *store* of the Q-LM compute engine: typed exact working state over `qlm-alu`
 - **Register file:** its size is chosen by the caller, so there is no fixed architecture. Every
   register is initialised explicitly, with no implicit zero, and any register can be made read-only
   (for example, constants given as inputs).
-- **Memory:** addresses are integers or graph-node references, and capacity in cells is supplied
-  by the caller. Reading a never-written cell is `Unset`, which is distinct from a cell holding an
+- **Memory:** addresses are integers or graph-node references. Capacity, in cells and in total bits
+  over everything held (values and addresses), is supplied by the caller. Reading a never-written cell is `Unset`, which is distinct from a cell holding an
   unknown value.
 - **Atomic batches:** `Store::commit` validates every write first, then applies all of them or
   none. A failed batch leaves the store exactly as it was, so a wrong program can't corrupt its
