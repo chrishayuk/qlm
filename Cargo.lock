@@ -568,6 +568,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-step"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+ "qlm-store",
+]
+
+[[package]]
 name = "qlm-store"
 version = "0.1.0"
 dependencies = [
