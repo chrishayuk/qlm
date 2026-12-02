@@ -10,7 +10,7 @@
 //! are correct, independently of agreement with Python. Nothing is re-learned or corrected.
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
-use qlm_rule::{parse_rules, run, verify_run, Recorded, Rule, RunError};
+use qlm_program::{parse_rules, run, verify_run, Recorded, Rule, RunError};
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 use std::collections::BTreeMap;

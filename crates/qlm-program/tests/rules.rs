@@ -1,5 +1,5 @@
 use qlm_alu::{Alu, Limits, SymbolId, Value};
-use qlm_rule::{parse_rule, parse_rules, run, verify_run, Recorded, RunError, Selection};
+use qlm_program::{parse_rule, parse_rules, run, verify_run, Recorded, RunError, Selection};
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Capacity, Reg, Store, StoreError};
 
@@ -32,7 +32,7 @@ fn machine(regs: Vec<Value>, steps: u64) -> Machine {
         },
     )
 }
-fn go(m: &mut Machine, rules: &[qlm_rule::Rule], start: &str) -> Result<String, RunError> {
+fn go(m: &mut Machine, rules: &[qlm_program::Rule], start: &str) -> Result<String, RunError> {
     run(m, rules, start, &mut Vec::new())
 }
 

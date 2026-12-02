@@ -1,4 +1,11 @@
-# qlm-rule
+# qlm-program
+
+Acquired programs as data. This crate holds what an acquired program IS: its representation
+(`graph`: program graphs, the single representation used for acquisition), its executable rule
+form and executor (`rules`), and, to come, register binding, composition and the library of
+acquired programs. How programs are ACQUIRED is `qlm-synth`. (Formerly `qlm-rule`.)
+
+## Rules
 
 Executes acquired rules over a `qlm-step` machine. The rules are data, loaded from text written by
 a learner. This crate contains no task-specific or algorithm-specific code.
@@ -24,7 +31,7 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
     missing register is `TestRead`. Both carry the label and the rule.
   - The machine's budget and atomicity apply to every instruction.
 
-## Tests (`cargo test -p qlm-rule`)
+## Tests (`cargo test -p qlm-program`)
 
 - **ENGINE-PARITY-001 (`tests/parity.rs`):** the rule sets MID-COMPUTE-001 induced in Python
   (`q-lm/mid/compute_rules.py`, exported by `q-lm/mid/export_rust_parity.py`) are run on the same
@@ -44,6 +51,8 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   - Every intermediate register state is reproduced (597,329, by checksum), and `verify_run`
     accepts every recorded run.
   - Mutating one acquired rule makes the test fail.
+- **Program graphs (`tests/graph.rs`):** a graph's rule form executes; an empty cell is `NoRule`,
+  never a guess; structural defects are reported.
 - **Unit tests:**
   - a loop written as rules, exact at lengths 0 to 1,000;
   - budget stopping;

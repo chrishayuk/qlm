@@ -4,8 +4,8 @@
 
 use crate::task::{Example, Frame, Task};
 use qlm_alu::{Alu, BigInt, Limits, Value};
-use qlm_rule::graph::ProgramGraph;
-use qlm_rule::run;
+use qlm_program::graph::ProgramGraph;
+use qlm_program::run;
 use qlm_step::{Budget, Machine};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 

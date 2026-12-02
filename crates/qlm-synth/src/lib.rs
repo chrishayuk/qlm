@@ -5,11 +5,11 @@
 //! machinery:
 //! - [`space`]: the candidates for one node, with provable duplicates removed;
 //! - [`search`]: exact-execution search, lazily guided by the examples' own executions;
-//! - [`exact`]: acceptance on the exact engine (`qlm-rule` over `qlm-step`/`qlm-alu`);
+//! - [`exact`]: acceptance on the exact engine (`qlm-program` over `qlm-step`/`qlm-alu`);
 //! - [`refine`]: counterexample-guided refinement, fewest nodes first.
 //!
 //! Learning here is search and refinement against observations: no neural network, no gradient,
-//! no algorithm templates. Acquired programs are data ([`qlm_rule::graph::ProgramGraph`]).
+//! no algorithm templates. Acquired programs are data ([`qlm_program::graph::ProgramGraph`]).
 
 pub mod eval;
 pub mod exact;

@@ -1,4 +1,4 @@
-//! The candidates for one node of a [`ProgramGraph`](qlm_rule::graph::ProgramGraph), built from the
+//! The candidates for one node of a [`ProgramGraph`](qlm_program::graph::ProgramGraph), built from the
 //! caller's frame and vocabulary: instructions (`qlm-step` [`Instr`]) and controls (graph
 //! [`Control`] with every cell empty).
 //!
@@ -17,7 +17,7 @@
 use crate::eval::{apply, SUPPORTED};
 use crate::task::Task;
 use qlm_alu::AluOp;
-use qlm_rule::graph::Control;
+use qlm_program::graph::Control;
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use std::collections::HashSet;

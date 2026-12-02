@@ -10,7 +10,7 @@ use crate::search::{search, Config, Stats, Status};
 use crate::space::Space;
 use crate::task::{Example, Task};
 use qlm_alu::Limits;
-use qlm_rule::graph::ProgramGraph;
+use qlm_program::graph::ProgramGraph;
 use std::sync::atomic::AtomicBool;
 
 /// Limits of an acquisition, all supplied by the caller.

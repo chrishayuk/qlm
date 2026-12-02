@@ -1,8 +1,8 @@
 //! Program graphs: structure checks, the rule form, and execution of a graph's rules.
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
-use qlm_rule::graph::{Control, GraphError, GraphNode, Next, ProgramGraph};
-use qlm_rule::{run, RunError};
+use qlm_program::graph::{Control, GraphError, GraphNode, Next, ProgramGraph};
+use qlm_program::{run, RunError};
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
 

@@ -9,7 +9,7 @@ license.workspace = true
 qlm-alu = { path = "../qlm-alu" }
 qlm-store = { path = "../qlm-store" }
 qlm-step = { path = "../qlm-step" }
-qlm-rule = { path = "../qlm-rule" }
+qlm-program = { path = "../qlm-program" }
 serde_json = "1.0"
 
 [lints]

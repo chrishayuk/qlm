@@ -21,7 +21,7 @@
 use crate::eval;
 use crate::space::Space;
 use crate::task::{Example, Task};
-use qlm_rule::graph::{Control, GraphNode, Next, ProgramGraph};
+use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Search limits, all supplied by the caller.
