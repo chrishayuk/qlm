@@ -133,6 +133,18 @@ fn test_order_within_a_rule_does_not_change_the_outcome() {
     assert!(matches!(rb, Err(RunError::Test { rule: 0, .. })), "{rb:?}");
 }
 
+/// Regression (re-review N2): which error is reported must not depend on test order either.
+#[test]
+fn the_reported_error_does_not_depend_on_test_order() {
+    let regs = || vec![Value::int(0), Value::Unknown(SymbolId(0))];
+    let a = parse_rules("IF a [r1 = #0] [r9 = #0] THEN HALT GOTO b\n", PL).unwrap();
+    let b = parse_rules("IF a [r9 = #0] [r1 = #0] THEN HALT GOTO b\n", PL).unwrap();
+    let ra = go(&mut machine(regs(), 5), &a, "a");
+    let rb = go(&mut machine(regs(), 5), &b, "a");
+    assert_eq!(ra, rb);
+    assert!(matches!(ra, Err(RunError::TestRead { .. })));
+}
+
 #[test]
 fn an_alu_failure_in_an_instruction_is_a_step_error_and_changes_nothing() {
     let rules = parse_rules("IF a THEN APPLY DIV r0 r0 #0 GOTO b\n", PL).unwrap();

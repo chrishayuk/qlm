@@ -227,7 +227,10 @@ pub struct Selection {
 fn evaluate(m: &Machine, idx: usize, rule: &Rule) -> Result<(bool, Vec<(Reg, Value)>), RunError> {
     let mut reads = Vec::new();
     let mut all = true;
-    let mut first_err = None;
+    // Errors are collected from every test, and the one reported is chosen independently of test
+    // order: a missing register (TestRead) before an ALU failure (Test), then by the canonical text
+    // of the failing test.
+    let mut errs: Vec<(u8, String, RunError)> = Vec::new();
     for t in &rule.tests {
         let mut get = |o: &Operand| -> Result<Value, RunError> {
             match o {
@@ -262,11 +265,17 @@ fn evaluate(m: &Machine, idx: usize, rule: &Rule) -> Result<(bool, Vec<(Reg, Val
             Ok(Value::Bool(true)) => {}
             Ok(_) => all = false,
             Err(e) => {
-                first_err.get_or_insert(e);
+                let rank = if matches!(e, RunError::TestRead { .. }) {
+                    0
+                } else {
+                    1
+                };
+                errs.push((rank, format!("{} {} {}", t.a, t.rel.symbol(), t.b), e));
             }
         }
     }
-    match first_err {
+    errs.sort_by(|x, y| (x.0, &x.1).cmp(&(y.0, &y.1)));
+    match errs.into_iter().next().map(|(_, _, e)| e) {
         Some(e) => Err(e),
         None => Ok((all, reads)),
     }
@@ -331,8 +340,10 @@ pub struct Recorded<'a> {
 
 /// Checks a recorded run: re-executes `rules` from `initial` under `alu` and `budget`, and
 /// requires the same rule selections (labels, rules, values read), the same machine trace, and
-/// the same result. Detects a changed rule set or a selection the rules would not make, even when
-/// the instructions coincide.
+/// the same result. Detects any rule set that would choose a different rule, read different
+/// registers or values, or produce different instructions on this run, and any forged selection.
+/// Two rule sets that make identical choices and reads on this run cannot be told apart by it
+/// (inherent to checking by re-execution).
 pub fn verify_run(
     initial: Store,
     alu: qlm_alu::Alu,
