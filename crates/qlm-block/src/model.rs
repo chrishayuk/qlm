@@ -1,6 +1,6 @@
 //! **The block:** the stages composed. The model holds one value per stage of the
 //! architecture and runs them in order; it adds no computation of its own beyond assembling
-//! the state x = [e_cur; r; f] (the arm's blocks).
+//! the state x = [e_cur; r; f; g] (the arm's blocks, and the optional role block g).
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::{slots, AttentionConfig, Detail};
@@ -8,6 +8,7 @@ use crate::embed::Embeddings;
 use crate::memory::{Activation, Memory};
 use crate::read;
 use crate::readout::{logsumexp, Readout};
+use crate::role::{Role, RoleFilter, RoleKind};
 use crate::route::{matched_route, Policy, Route, START_NODE};
 use crate::trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
 
@@ -55,6 +56,9 @@ pub struct Model {
     /// ([`AttentionConfig`]). From the checkpoint's `attention` section, or the fitted rule.
     pub attention: AttentionConfig,
     pub memory: Option<Memory>,
+    /// The optional role block ([`Role`]): the checkpoint's `role` section. `None` for every
+    /// checkpoint without one (their states and results are unchanged).
+    pub role: Option<Role>,
     pub readout: Readout,
 }
 
@@ -165,8 +169,9 @@ impl Model {
         } else {
             None
         };
+        let role = Self::role_from(ck, v)?;
         let w = ck.array("w")?;
-        let din = d * arm.blocks();
+        let din = d * arm.blocks() + role.as_ref().map_or(0, |r| r.dim);
         if w.shape != vec![din + 1, v + 1] {
             return bad(format!(
                 "readout is {:?}, expected [{}, {}]",
@@ -201,6 +206,7 @@ impl Model {
                 Some(v) => AttentionConfig::from_json(v).map_err(Error::Format)?,
             },
             memory,
+            role,
             readout: Readout {
                 din,
                 v1: v + 1,
@@ -216,6 +222,84 @@ impl Model {
             }
         }
         Ok(model)
+    }
+
+    /// The optional role block: `config.role` {kind, dim, states} with arrays role_pi (K),
+    /// role_a (K x K), role_e (K x V1), role_p (K x dim), role_mu (dim), role_scl (1), and for
+    /// the static kind role_table (V + 2 x K). Role arrays without the section are refused.
+    fn role_from(ck: &Checkpoint, v: usize) -> Result<Option<Role>> {
+        let Some(cfg) = ck.config("role") else {
+            if ck.arrays.keys().any(|k| k.starts_with("role_")) {
+                return bad("role arrays without config.role".into());
+            }
+            return Ok(None);
+        };
+        let kind = match cfg.get("kind").and_then(|x| x.as_str()) {
+            Some("occurrence") => RoleKind::Occurrence,
+            Some("static") => RoleKind::Static,
+            k => return bad(format!("config.role.kind {k:?}: occurrence or static")),
+        };
+        let num = |key: &str| {
+            cfg.get(key)
+                .and_then(|x| x.as_u64())
+                .map(|x| x as usize)
+                .ok_or(Error::Format(format!("config.role lacks {key}")))
+        };
+        let (dim, k) = (num("dim")?, num("states")?);
+        let arr = |name: &str, shape: Vec<usize>| -> Result<Vec<f64>> {
+            let a = ck.array(name)?;
+            if a.shape != shape {
+                return bad(format!("{name} is {:?}, expected {shape:?}", a.shape));
+            }
+            if a.data.iter().any(|x| !x.is_finite()) {
+                return bad(format!("{name} is not finite"));
+            }
+            Ok(a.data.clone())
+        };
+        let scl = arr("role_scl", vec![1])?[0];
+        Ok(Some(Role {
+            kind,
+            k,
+            v1: v + 1,
+            dim,
+            pi: arr("role_pi", vec![k])?,
+            a: arr("role_a", vec![k, k])?,
+            e: arr("role_e", vec![k, v + 1])?,
+            p: arr("role_p", vec![k, dim])?,
+            mu: arr("role_mu", vec![dim])?,
+            scl,
+            table: match kind {
+                RoleKind::Static => Some(arr("role_table", vec![v + 2, k])?),
+                RoleKind::Occurrence => None,
+            },
+        }))
+    }
+
+    /// The role columns at positions 0..n of `seq` (n <= seq.len() + 1): the filter reads
+    /// `seq[t - 1]` before position t, from a sentence start. Empty rows without a role block.
+    pub fn role_features(&self, seq: &[usize], n: usize) -> Vec<Vec<f64>> {
+        let Some(role) = &self.role else {
+            return vec![Vec::new(); n];
+        };
+        let mut f = role.start();
+        (0..n)
+            .map(|t| {
+                if t > 0 {
+                    role.push(&mut f, seq[t - 1]);
+                }
+                role.feature(&f, if t == 0 { self.start() } else { seq[t - 1] })
+            })
+            .collect()
+    }
+
+    /// A role filter at a sentence start (sessions), if the model has a role block.
+    pub(crate) fn role_filter(&self) -> Option<RoleFilter> {
+        self.role.as_ref().map(Role::start)
+    }
+
+    /// Width of the role columns (0 without a role block).
+    pub fn role_width(&self) -> usize {
+        self.role.as_ref().map_or(0, |r| r.dim)
     }
 
     /// The same model with sparse embedding storage (identical results).
@@ -349,19 +433,21 @@ impl Model {
 
     /// One position's computation, the single code path shared by every execution mode and by
     /// incremental sessions: read, transform, and the state row x_t (appended to `x`).
-    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0).
+    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0); `g` is
+    /// the position's role columns (empty without a role block), from the same prefix.
     pub(crate) fn position(
         &self,
         seq: &[usize],
         t: usize,
         route: &Route,
+        g: &[f64],
         x: &mut Vec<f64>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
         let rt = read::read(self.value_table(), seq, route);
         let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
-        x.extend(self.state(&ce, &rt, &ft));
+        x.extend(self.state(&ce, &rt, &ft, g));
         (rt, a, ft)
     }
 
@@ -400,9 +486,10 @@ impl Model {
     pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
         if mode == Mode::Fast {
             let mut x = Vec::with_capacity(seq.len() * self.width());
+            let g = self.role_features(seq, seq.len());
             for t in 0..seq.len() {
                 let route = self.route_at(seq, t, policy);
-                self.position(seq, t, &route, &mut x);
+                self.position(seq, t, &route, &g[t], &mut x);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution { logp, trace: None };
@@ -435,7 +522,7 @@ impl Model {
         }
     }
 
-    fn state(&self, ce: &[f64], r: &[f64], f: &[f64]) -> Vec<f64> {
+    fn state(&self, ce: &[f64], r: &[f64], f: &[f64], g: &[f64]) -> Vec<f64> {
         let mut x = ce.to_vec();
         if self.arm.attention {
             x.extend_from_slice(r);
@@ -443,6 +530,7 @@ impl Model {
         if self.arm.memory {
             x.extend_from_slice(f);
         }
+        x.extend_from_slice(g);
         x
     }
 
@@ -463,8 +551,9 @@ impl Model {
             Vec::with_capacity(l),
         );
         let mut x = Vec::with_capacity(l * self.width());
+        let g = self.role_features(seq, l);
         for t in 0..l {
-            let (rt, a, ft) = self.position(seq, t, &routes[t], &mut x);
+            let (rt, a, ft) = self.position(seq, t, &routes[t], &g[t], &mut x);
             r.push(rt);
             f.push(ft);
             act.push(a);
@@ -546,7 +635,7 @@ impl Model {
     ) -> Vec<f64> {
         let (d, dd) = (self.d(), self.width());
         let ce = &tr.x[t * dd..t * dd + d];
-        let k = dd - d; // the r and f blocks
+        let k = dd - d; // the r and f blocks, and the role block (unchanged by a read)
         let mut dx = Vec::with_capacity(reads.len() * k);
         for rt in reads {
             dx.extend(rt.iter().zip(&tr.r[t]).map(|(a, b)| a - b));
@@ -554,6 +643,7 @@ impl Model {
                 let (_, ft) = self.transform(mem, ce, rt);
                 dx.extend(ft.iter().zip(&tr.f[t]).map(|(a, b)| a - b));
             }
+            dx.extend(std::iter::repeat_n(0.0, self.role_width()));
         }
         let v1 = self.v1();
         self.readout
@@ -643,13 +733,17 @@ impl Model {
                 tr.f[t].clone()
             };
             out.recomputed[Stage::Decode as usize] += 1;
+            // the role columns depend only on the tokens: no intervention changes them
+            let dd = self.width();
+            let g = &tr.x[(t + 1) * dd - self.role_width()..(t + 1) * dd];
             out.logp[t] = if changed_readout {
-                readout.log_prob(&self.state(ce, &rt, &ft), tr.seq[t])
+                readout.log_prob(&self.state(ce, &rt, &ft, g), tr.seq[t])
             } else {
                 let mut dx: Vec<f64> = rt.iter().zip(&tr.r[t]).map(|(a, b)| a - b).collect();
                 if self.arm.memory {
                     dx.extend(ft.iter().zip(&tr.f[t]).map(|(a, b)| a - b));
                 }
+                dx.extend(std::iter::repeat_n(0.0, self.role_width()));
                 let v1 = self.v1();
                 self.readout.log_probs_delta(
                     &tr.z[t * v1..(t + 1) * v1],

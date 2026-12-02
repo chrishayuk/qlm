@@ -270,6 +270,7 @@ code is laid out as the architecture: each stage is a module with its own type, 
 | route | `route` | read slots (node, weight) from a `Policy`: `Threshold` (as fitted), `Matched` (the fitted slot count and weights, filled by another relevance), `Explicit` |
 | read | `read` | r = Σ weight · e(node), in slot order |
 | transform | `memory` | the key-value memory on [e_cur; r]: nearest keys, softmax weights, weighted values |
+| role (optional) | `role` | g = (u P - mu) · scl appended to the state: u the current word's HMM forward posterior given the prefix (`occurrence`; filter restarted at each sentence, one step per token, so sessions and full runs agree) or its row of an average-role table (`static`). Checkpoint: `config.role` {kind, dim, states} and arrays `role_pi`, `role_a`, `role_e` (K x V1), `role_p` (K x dim), `role_mu`, `role_scl` (1), `role_table` ((V + 2) x K, static only); absent means no role block (research: `q-lm/v6/ctx10k.py`, `v6/derive_ctx.py`) |
 | decode | `readout` | the linear-softmax readout, including a delta form (z + Δx W) for changed states |
 | provenance | `trace` | `Trace`, `Intervention`, `Stage`, `Replay`, `Eval` |
 | inspection | `explain` | `Explanation`: one prediction's scores by term (content, distance, by-query), weights, read, logit parts, and the read-ablated prediction recomputed from the state |
