@@ -1,7 +1,9 @@
 //! ENGINE-PARITY-001: the rule sets MID-COMPUTE-001 induced in Python, executed by this engine on
 //! the same 720 test problems, must reproduce every Python outcome: the answer and step count of
 //! each halted run, and the failure kind and step of each failed run (including the list-maximum
-//! rules' missing cells). The fixture is produced by q-lm's mid/export_rust_parity.py; nothing in
+//! rules' missing cells). It must also reproduce every INTERMEDIATE state: the register file after
+//! each executed action, rebuilt here from the engine's trace, must hash (FNV-1a-64 over one
+//! decimal line per action) to the Python run's digest, over the same number of actions. The fixture is produced by q-lm's mid/export_rust_parity.py; nothing in
 //! the rules is re-learned or corrected for the port.
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
@@ -10,6 +12,15 @@ use qlm_step::{Budget, Machine, StepError};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
 const CONSTANT_REGS: [usize; 2] = [6, 7]; // the Python machine's read-only zero and one
+
+fn fnv1a64(data: &[u8]) -> String {
+    let mut h: u64 = 0xCBF2_9CE4_8422_2325;
+    for &b in data {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01B3);
+    }
+    format!("{h:016x}")
+}
 
 fn ints(s: &str) -> Vec<BigInt> {
     if s == "-" {
@@ -23,7 +34,7 @@ fn engine_reproduces_mid_compute_001_outcomes() {
     let text = include_str!("fixtures/mid_compute_001.txt");
     let mut rule_sets: Vec<Vec<Rule>> = Vec::new();
     let mut lines = text.lines().peekable();
-    let (mut checked, mut halted, mut norule) = (0, 0, 0);
+    let (mut checked, mut halted, mut norule, mut states) = (0, 0, 0, 0usize);
     while let Some(line) = lines.next() {
         if line.starts_with("--") || line.is_empty() {
             continue;
@@ -71,6 +82,7 @@ fn engine_reproduces_mid_compute_001_outcomes() {
             .collect();
         store.commit(&writes).unwrap();
         let alu = Alu::new(Limits::unbounded());
+        let initial: Vec<Value> = store.register_values().to_vec();
         let mut m = Machine::new(store, alu, Budget { steps: budget });
         let result = run(&mut m, &alu, &rule_sets[seed], &format!("{task}:start"));
         let steps = m.steps_used();
@@ -81,8 +93,33 @@ fn engine_reproduces_mid_compute_001_outcomes() {
             Err(RunError::Step(_)) => format!("arith {steps}"),
             Err(e) => format!("other {e}"),
         };
-        let expect = f[8..].join(" ");
+        let expect = f[10..].join(" ");
         assert_eq!(got, expect, "{line}");
+        // Intermediate states, rebuilt from the trace's committed writes.
+        let mut regs = initial;
+        let mut text = String::new();
+        for rec in m.trace() {
+            assert!(rec.error.is_none(), "{line}: a failed machine step");
+            for w in &rec.writes {
+                if let Location::Reg(r) = &w.to {
+                    regs[r.0] = w.value.clone();
+                }
+            }
+            let row: Vec<String> = regs.iter().map(|v| v.to_string()).collect();
+            text.push_str(&row.join(","));
+            text.push('\n');
+        }
+        assert_eq!(
+            m.trace().len().to_string(),
+            f[9],
+            "{line}: number of actions"
+        );
+        assert_eq!(
+            fnv1a64(text.as_bytes()),
+            f[8],
+            "{line}: intermediate states differ"
+        );
+        states += m.trace().len();
         checked += 1;
         if expect.starts_with("ok") {
             halted += 1;
@@ -91,4 +128,5 @@ fn engine_reproduces_mid_compute_001_outcomes() {
         }
     }
     assert_eq!((checked, halted, norule), (720, 648, 72));
+    eprintln!("intermediate register states compared: {states}");
 }
