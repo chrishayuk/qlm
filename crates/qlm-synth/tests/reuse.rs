@@ -167,7 +167,7 @@ fn library_blocks_bind_by_constant_value() {
     let t = task(4);
     // 3 data registers into 4: 4 * 3 * 2 = 24 bindings
     assert_eq!(
-        Space::with_library(&t, &[mul.clone()])
+        Space::with_library(&t, std::slice::from_ref(&mul))
             .unwrap()
             .blocks
             .len(),
