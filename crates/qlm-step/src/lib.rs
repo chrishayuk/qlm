@@ -19,10 +19,10 @@
 //!   caller's step budget ([`Budget`]) and is recorded. A step refused because the budget is spent
 //!   ([`StepError::BudgetExhausted`]) or the machine has halted ([`StepError::Halted`]) is not
 //!   executed: it reads nothing, uses no budget and is not recorded.
-//! - **Trace memory:** every executed step stores its reads and writes, so the trace grows with
-//!   the step budget times the size of the values touched. It is not bounded by the store's
-//!   [`qlm_store::Capacity`] or the ALU's limits; size the budget accordingly, or drain it with
-//!   [`Machine::take_trace`].
+//! - **Trace memory:** bounded by the caller's [`Budget::trace_bits`]. Each record's size
+//!   ([`record_bits`]) is computed before the step commits; a step that would not fit is refused
+//!   ([`StepError::TraceFull`]) without executing, using budget or being recorded. Draining with
+//!   [`Machine::take_trace`] frees the space.
 //! - **Deterministic:** the same initial state and instructions give the same trace, and the trace
 //!   has a canonical text form ([`StepRecord`]'s `Display`).
 //! - **Replayable:** [`replay`] re-executes a trace from its initial state and checks every
@@ -79,10 +79,35 @@ pub enum Instr {
     Halt,
 }
 
-/// A step budget, supplied by the caller (no default).
+/// Resource budget of a machine, supplied by the caller (no default).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
+    /// Steps that may be executed.
     pub steps: u64,
+    /// Bits the retained trace may hold ([`record_bits`] per record). A step whose record would
+    /// exceed it is refused before it executes. Draining with [`Machine::take_trace`] frees it.
+    pub trace_bits: u64,
+}
+
+/// Accounted size of a trace record: 64 bits of overhead per record and per site, plus the sizes
+/// of every value read or written (as `qlm_store::size_bits`) and of every memory address.
+pub fn record_bits(reads: &[(Site, Value)], writes: &[Write]) -> u64 {
+    let site = |s: &Site| match s {
+        Site::Reg(_) => 64,
+        Site::Mem(a) => 64 + qlm_store::address_bits(a),
+    };
+    let loc = |l: &Location| match l {
+        Location::Reg(_) => 64,
+        Location::Mem(a) => 64 + qlm_store::address_bits(a),
+    };
+    64 + reads
+        .iter()
+        .map(|(s, v)| site(s) + qlm_store::size_bits(v))
+        .sum::<u64>()
+        + writes
+            .iter()
+            .map(|w| loc(&w.to) + qlm_store::size_bits(&w.value))
+            .sum::<u64>()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +122,10 @@ pub enum StepError {
     },
     /// The machine has halted; no further steps run.
     Halted,
+    /// Recording this step would exceed the trace budget (the step was not executed).
+    TraceFull {
+        bits: u64,
+    },
 }
 
 impl fmt::Display for StepError {
@@ -107,6 +136,7 @@ impl fmt::Display for StepError {
             StepError::NotAnAddress(v) => write!(f, "{v} cannot be used as an address"),
             StepError::BudgetExhausted { steps } => write!(f, "step budget of {steps} spent"),
             StepError::Halted => write!(f, "machine has halted"),
+            StepError::TraceFull { bits } => write!(f, "trace budget of {bits} bits full"),
         }
     }
 }
@@ -155,6 +185,7 @@ pub struct Machine {
     used: u64,
     halted: bool,
     trace: Vec<StepRecord>,
+    trace_used: u64,
 }
 
 impl Machine {
@@ -166,7 +197,13 @@ impl Machine {
             used: 0,
             halted: false,
             trace: Vec::new(),
+            trace_used: 0,
         }
+    }
+
+    /// Bits currently held by the retained trace.
+    pub fn trace_bits_used(&self) -> u64 {
+        self.trace_used
     }
 
     pub fn store(&self) -> &Store {
@@ -188,6 +225,7 @@ impl Machine {
 
     /// Removes and returns the trace recorded so far (step indices keep counting).
     pub fn take_trace(&mut self) -> Vec<StepRecord> {
+        self.trace_used = 0;
         std::mem::take(&mut self.trace)
     }
 
@@ -206,10 +244,17 @@ impl Machine {
                 steps: self.budget.steps,
             });
         }
-        let index = self.used;
-        self.used += 1;
         let mut reads = Vec::new();
         let planned = self.plan(instr, &mut reads);
+        // The record's size is known before anything is committed: refuse if it would not fit.
+        let need = record_bits(&reads, planned.as_deref().unwrap_or(&[]));
+        if self.trace_used + need > self.budget.trace_bits {
+            return Err(StepError::TraceFull {
+                bits: self.budget.trace_bits,
+            });
+        }
+        let index = self.used;
+        self.used += 1;
         let result = planned.and_then(|writes| {
             self.store.commit(&writes)?;
             Ok(writes)
@@ -221,6 +266,7 @@ impl Machine {
         if error.is_none() && *instr == Instr::Halt {
             self.halted = true;
         }
+        self.trace_used += record_bits(&reads, &writes);
         self.trace.push(StepRecord {
             index,
             instr: instr.clone(),
@@ -303,6 +349,7 @@ pub fn replay(initial: Store, alu: Alu, trace: &[StepRecord]) -> Result<Store, R
         alu,
         Budget {
             steps: trace.len() as u64,
+            trace_bits: u64::MAX,
         },
     );
     for rec in trace {

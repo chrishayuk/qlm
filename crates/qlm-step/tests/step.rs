@@ -3,6 +3,8 @@ use qlm_step::{
     parse_instr, replay, snapshot, Budget, Instr, Machine, Operand, ParseLimits, StepError, Target,
 };
 
+/// Trace budget for tests that do not exercise it.
+const TRACE: u64 = 1 << 40;
 const PL: ParseLimits = ParseLimits {
     max_literal_chars: 64,
 };
@@ -24,7 +26,10 @@ fn machine(regs: Vec<i64>, steps: u64) -> Machine {
     Machine::new(
         store,
         Alu::new(Limits::bounded(4096, 8192)),
-        Budget { steps },
+        Budget {
+            steps,
+            trace_bits: TRACE,
+        },
     )
 }
 
@@ -78,7 +83,14 @@ fn every_kind_of_failure_leaves_the_store_unchanged() {
     let m = machine(vec![1, 0, 2], 100);
     let mut s = m.store().clone();
     s.protect(Reg(2)).unwrap();
-    let mut m = Machine::new(s, Alu::new(Limits::bounded(64, 64)), Budget { steps: 100 });
+    let mut m = Machine::new(
+        s,
+        Alu::new(Limits::bounded(64, 64)),
+        Budget {
+            steps: 100,
+            trace_bits: TRACE,
+        },
+    );
     let before = m.store().clone();
     let failing = [
         (
@@ -227,7 +239,10 @@ fn driven_factorial(n: i64) -> (Machine, Value) {
     let mut m = Machine::new(
         store,
         Alu::new(Limits::bounded(1 << 16, 1 << 17)),
-        Budget { steps: 10_000 },
+        Budget {
+            steps: 10_000,
+            trace_bits: TRACE,
+        },
     );
     loop {
         m.step(&Instr::Apply {
@@ -295,7 +310,14 @@ fn replay_reproduces_and_detects_tampering() {
     let err = replay(initial.clone(), alu, &t).unwrap_err();
     assert_eq!(err.index, 4);
     // A failed step is replayed as a failure too.
-    let mut m2 = Machine::new(initial.clone(), alu, Budget { steps: 5 });
+    let mut m2 = Machine::new(
+        initial.clone(),
+        alu,
+        Budget {
+            steps: 5,
+            trace_bits: TRACE,
+        },
+    );
     let _ = m2.step(&Instr::Read {
         dst: Reg(0),
         addr: lit(3),
@@ -380,4 +402,57 @@ fn snapshot_is_canonical() {
     ])
     .unwrap();
     assert_eq!(snapshot(&s), "r0=0 r1!=1\n[-1]=true\n[5]=2\n[@2]=1/3");
+}
+
+#[test]
+fn trace_memory_is_bounded_and_refusal_changes_nothing() {
+    let store = Store::new(vec![Value::int(1), Value::int(2)], CAP).unwrap();
+    let add = Instr::Apply {
+        op: AluOp::Add,
+        dst: Reg(0),
+        args: vec![r(0), r(1)],
+    };
+    // Each record of this step reads two small registers and writes one: measure one record.
+    let mut probe = Machine::new(
+        store.clone(),
+        Alu::new(Limits::bounded(4096, 8192)),
+        Budget {
+            steps: 10,
+            trace_bits: TRACE,
+        },
+    );
+    probe.step(&add).unwrap();
+    let one = probe.trace_bits_used();
+    assert_eq!(
+        one,
+        qlm_step::record_bits(&probe.trace()[0].reads, &probe.trace()[0].writes)
+    );
+    // Room for exactly three records.
+    let mut m = Machine::new(
+        store,
+        Alu::new(Limits::bounded(4096, 8192)),
+        Budget {
+            steps: 100,
+            trace_bits: 3 * one + one / 2,
+        },
+    );
+    for _ in 0..3 {
+        m.step(&add).unwrap();
+    }
+    let before = m.store().clone();
+    assert_eq!(
+        m.step(&add),
+        Err(StepError::TraceFull {
+            bits: 3 * one + one / 2
+        })
+    );
+    assert_eq!(m.store(), &before, "a refused step changes nothing");
+    assert_eq!(m.steps_used(), 3, "a refused step uses no step budget");
+    assert_eq!(m.trace().len(), 3);
+    // Draining frees the space.
+    let drained = m.take_trace();
+    assert_eq!(drained.len(), 3);
+    assert_eq!(m.trace_bits_used(), 0);
+    m.step(&add).unwrap();
+    assert_eq!(m.trace()[0].index, 3, "indices keep counting after a drain");
 }

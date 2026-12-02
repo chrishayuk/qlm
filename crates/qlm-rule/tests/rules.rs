@@ -3,6 +3,8 @@ use qlm_rule::{parse_rule, parse_rules, run, verify_run, Recorded, RunError, Sel
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Capacity, Reg, Store, StoreError};
 
+/// Trace budget for tests that do not exercise it.
+const TRACE: u64 = 1 << 40;
 const PL: ParseLimits = ParseLimits {
     max_literal_chars: 64,
 };
@@ -21,7 +23,14 @@ fn store(regs: Vec<Value>) -> Store {
     .unwrap()
 }
 fn machine(regs: Vec<Value>, steps: u64) -> Machine {
-    Machine::new(store(regs), alu(), Budget { steps })
+    Machine::new(
+        store(regs),
+        alu(),
+        Budget {
+            steps,
+            trace_bits: TRACE,
+        },
+    )
 }
 fn go(m: &mut Machine, rules: &[qlm_rule::Rule], start: &str) -> Result<String, RunError> {
     run(m, rules, start, &mut Vec::new())
@@ -160,7 +169,10 @@ fn an_alu_failure_in_an_instruction_is_a_step_error_and_changes_nothing() {
 fn verify_run_checks_the_rule_choices_not_only_the_instructions() {
     let rules = parse_rules(COUNTDOWN, PL).unwrap();
     let initial = store(vec![Value::int(3), Value::int(0), Value::int(7)]);
-    let budget = Budget { steps: 100 };
+    let budget = Budget {
+        steps: 100,
+        trace_bits: TRACE,
+    };
     let mut m = Machine::new(initial.clone(), alu(), budget);
     let mut log: Vec<Selection> = Vec::new();
     let result = run(&mut m, &rules, "top", &mut log);

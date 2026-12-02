@@ -11,6 +11,8 @@ use qlm_rule::{parse_rules, run, Rule, RunError};
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
+/// Trace budget for tests that do not exercise it.
+const TRACE: u64 = 1 << 40;
 const CONSTANT_REGS: [usize; 2] = [6, 7]; // the Python machine's read-only zero and one
 
 fn fnv1a64(data: &[u8]) -> String {
@@ -92,7 +94,14 @@ fn engine_reproduces_mid_compute_001_outcomes() {
         // Bounded, as in deployment: 100! is 525 bits; 4096-bit results and 8192-bit work are ample.
         let alu = Alu::new(Limits::bounded(4096, 8192));
         let initial: Vec<Value> = store.register_values().to_vec();
-        let mut m = Machine::new(store, alu, Budget { steps: budget });
+        let mut m = Machine::new(
+            store,
+            alu,
+            Budget {
+                steps: budget,
+                trace_bits: TRACE,
+            },
+        );
         let result = run(
             &mut m,
             &rule_sets[seed],

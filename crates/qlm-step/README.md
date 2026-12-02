@@ -12,8 +12,10 @@ budget, and with a replayable trace.
 - **Budget:** every executed step, failed ones included, uses one unit of the caller's
   `Budget { steps }` and is recorded. A step refused because the budget is spent or the machine has
   halted is not executed: it reads nothing, uses nothing and isn't recorded.
-- **Trace memory:** grows with steps × size of the values touched. It isn't bounded by the store or
-  ALU limits, so size the budget accordingly, or drain it with `Machine::take_trace`.
+- **Trace memory:** bounded by the caller's `Budget { trace_bits }`. Each record's size
+  (`record_bits`) is computed before the step commits. A step whose record wouldn't fit is refused
+  (`TraceFull`) without executing, using step budget or being recorded. `Machine::take_trace`
+  drains the trace and frees the space.
 - **Parsing:** takes caller-supplied `ParseLimits` (maximum literal length, checked before any
   arithmetic).
 - **Trace:** each step records its instruction, every value read, its writes and its outcome.
