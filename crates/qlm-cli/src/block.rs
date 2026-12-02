@@ -7,7 +7,7 @@
 //! qlm block probe    CKPT "the girl named lily ... named" --arm A0|A1|A2|A3a|A3b [--node J]
 //! qlm block trace    CKPT "a girl named lily saw a cat ."
 //! qlm block generate CKPT [--prompt "the dog"] [--seed 42] [--samples 5] [--max 40]
-//! qlm block score    CKPT FILE [--tokens OUT]
+//! qlm block score    CKPT FILE [--tokens OUT] [--session]
 //! qlm block bench    CKPT [--sentences 500] [--seed 1]
 //! ```
 //!
@@ -171,6 +171,15 @@ pub fn main(args: &[String]) {
                 l.m.address.bands
             );
             println!("attention   {}", l.m.attention.to_json());
+            if let Some(r) = &l.m.role {
+                println!(
+                    "role        {} ({} HMM states projected to {} columns, scale {:.4e})",
+                    r.kind.name(),
+                    r.k,
+                    r.dim,
+                    r.scl
+                );
+            }
             if let Some(mem) = &l.m.memory {
                 println!(
                     "memory      semantics v{}, {} keys (max {}), retrieval {} nearest, tau {:.4e}",
@@ -330,7 +339,8 @@ pub fn main(args: &[String]) {
         }
         "score" => {
             // sentences, one per line (prepared text; END is appended to each), scored in
-            // order on one thread; per-token log2 costs at full precision with --tokens
+            // order on one thread; per-token log2 costs at full precision with --tokens;
+            // --session scores by incremental execution (one token appended at a time)
             let Some(file) = args.get(2).filter(|t| !t.starts_with("--")) else {
                 fail("give a file of sentences: qlm block score CKPT FILE [--tokens OUT]")
             };
@@ -345,7 +355,12 @@ pub fn main(args: &[String]) {
             for line in text.lines().filter(|l| !l.trim().is_empty()) {
                 let mut seq = ids(&l, line);
                 seq.push(l.m.end());
-                let lp = l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp;
+                let lp = if args.iter().any(|a| a == "--session") {
+                    let mut s = Session::new(&l.m, Policy::Threshold).unwrap();
+                    seq.iter().map(|&t| s.push(t)).collect()
+                } else {
+                    l.m.execute(&seq, &Policy::Threshold, Mode::Fast).logp
+                };
                 for x in &lp {
                     let b = -x / std::f64::consts::LN_2;
                     bits += b;

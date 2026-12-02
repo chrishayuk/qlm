@@ -24,7 +24,9 @@
 //!   rule, matched slots ranked by another relevance, or explicit routes;
 //! - **read:** r = Σ weight · e(node);
 //! - **transform** (F2/F3): the key-value memory on [e_cur; r];
-//! - **decode:** the linear-softmax readout on x = [e_cur; r; f].
+//! - **role** (optional): g = (u P - mu) * scl, u the current word's HMM occurrence role (the
+//!   forward posterior given the prefix) or its static average role ([`role::Role`]);
+//! - **decode:** the linear-softmax readout on x = [e_cur; r; f; g].
 //!
 //! The engine provides computation and counterfactual execution. It does not decide how the
 //! model learns: credit assignment and refits stay in the research layer.
@@ -42,6 +44,7 @@ pub mod model;
 pub mod read;
 pub mod readout;
 pub mod repr;
+pub mod role;
 pub mod route;
 pub mod session;
 pub mod synth;
@@ -56,6 +59,7 @@ pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
 pub use repr::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
+pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
 pub use trace::{Eval, Execution, Intervention, Mode, Replay, Stage, Trace};
