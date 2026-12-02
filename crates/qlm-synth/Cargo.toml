@@ -1,0 +1,16 @@
+[package]
+name = "qlm-synth"
+description = "Acquisition of executable program graphs from input/output examples by exact-execution search: lazy enumeration guided by the examples' own executions, sound canonical forms, counterexample refinement, deterministic budgets. No task-specific or algorithm-specific code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+qlm-alu = { path = "../qlm-alu" }
+qlm-store = { path = "../qlm-store" }
+qlm-step = { path = "../qlm-step" }
+qlm-rule = { path = "../qlm-rule" }
+serde_json = "1.0"
+
+[lints]
+workspace = true

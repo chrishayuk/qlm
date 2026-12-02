@@ -592,6 +592,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-synth"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+ "qlm-rule",
+ "qlm-step",
+ "qlm-store",
+ "serde_json",
+]
+
+[[package]]
 name = "qlm-train"
 version = "0.1.0"
 dependencies = [

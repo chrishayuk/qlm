@@ -1,0 +1,97 @@
+//! Counterexample-guided refinement with an Occam order.
+//!
+//! Search on the current examples with at most `k` nodes, starting from `k = 1`; when no program
+//! of that size is found (ruled out, or the query's budget is spent), allow one more node. When a
+//! program is found, check it exactly on the caller's pool; if it fails anywhere, add the
+//! smallest failing example (by the caller's `size`) and search again. Every query is logged.
+
+use crate::exact;
+use crate::search::{search, Config, Stats, Status};
+use crate::space::Space;
+use crate::task::{Example, Task};
+use qlm_alu::Limits;
+use qlm_rule::graph::ProgramGraph;
+use std::sync::atomic::AtomicBool;
+
+/// Limits of an acquisition, all supplied by the caller.
+#[derive(Clone, Copy, Debug)]
+pub struct Plan {
+    pub max_nodes: usize,
+    pub max_expansions_per_query: u64,
+    pub max_rounds: usize,
+    /// ALU limits for exact acceptance.
+    pub limits: Limits,
+}
+
+/// One search query.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Query {
+    pub nodes: usize,
+    pub examples: usize,
+    pub status: Status,
+    pub stats: Stats,
+}
+
+/// The result of an acquisition.
+#[derive(Clone, Debug)]
+pub struct Acquisition {
+    /// A program reproducing every example used AND every pool example, if one was found.
+    pub program: Option<ProgramGraph>,
+    pub examples_used: Vec<Example>,
+    pub queries: Vec<Query>,
+}
+
+/// Acquires a program for `task` from `initial` examples, refined against `pool`.
+pub fn acquire(
+    task: &Task,
+    space: &Space,
+    initial: &[Example],
+    pool: &[Example],
+    plan: Plan,
+    cancel: Option<&AtomicBool>,
+) -> Acquisition {
+    let mut used = initial.to_vec();
+    let mut queries = Vec::new();
+    let mut k = 1;
+    let mut rounds = 0;
+    while k <= plan.max_nodes && rounds < plan.max_rounds {
+        let config = Config {
+            max_nodes: k,
+            max_expansions: plan.max_expansions_per_query,
+        };
+        let (status, found, stats) = search(task, space, &used, config, cancel);
+        queries.push(Query {
+            nodes: k,
+            examples: used.len(),
+            status,
+            stats,
+        });
+        match (status, found) {
+            (Status::Found, Some(program)) => {
+                let failing = pool
+                    .iter()
+                    .chain(used.iter())
+                    .filter(|e| !exact::reproduces(task, &program, e, plan.limits))
+                    .min_by_key(|e| e.size);
+                match failing {
+                    None => {
+                        return Acquisition {
+                            program: Some(program),
+                            examples_used: used,
+                            queries,
+                        }
+                    }
+                    Some(e) => used.push(e.clone()),
+                }
+                rounds += 1;
+            }
+            (Status::Cancelled, _) => break,
+            _ => k += 1,
+        }
+    }
+    Acquisition {
+        program: None,
+        examples_used: used,
+        queries,
+    }
+}

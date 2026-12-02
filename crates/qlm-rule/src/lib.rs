@@ -26,11 +26,17 @@
 //! [`verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
 //! spent. Comparisons cost no machine steps.
 //!
+//! # Program graphs ([`graph`])
+//! The node-and-table form in which programs are acquired; [`graph::ProgramGraph::to_rules`] gives
+//! the equivalent rule set.
+//!
 //! # Text form
 //! One rule per line: `IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>`. Labels use
 //! `A-Z a-z 0-9 _ : | . -`. Blank lines and (optionally indented) lines starting with `--` are
 //! ignored. Parsing takes caller-supplied [`ParseLimits`] (literal length is checked before any
 //! arithmetic).
+
+pub mod graph;
 
 use std::fmt;
 
