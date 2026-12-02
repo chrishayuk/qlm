@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/qlm-alu", "crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-format", "crates/qlm-block", "crates/qlm-python", "crates/qlm-cli"]
+members = ["crates/qlm-alu", "crates/qlm-store", "crates/qlm-core", "crates/qlm-graph", "crates/qlm-train", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-format", "crates/qlm-block", "crates/qlm-python", "crates/qlm-cli"]
 
 [workspace.package]
 version = "0.1.0"
