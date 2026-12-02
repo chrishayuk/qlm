@@ -1,10 +1,10 @@
-//! Bindings for the working graph (`qlm-graph`): `LiftTable`, `Graph`, `Program`, `count_lift`.
+//! Bindings for the working graph (`qlm-wgraph`): `LiftTable`, `Graph`, `Program`, `count_lift`.
 
 use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
-use qlm_graph as g;
+use qlm_wgraph as g;
 
 fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
     ops.into_iter()
@@ -243,9 +243,9 @@ impl PyProgram {
         let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
         let mut prog = g::Program::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?);
         if let Some(m) = max_addr {
-            prog = prog.with_budgets(qlm_core::Budgets {
+            prog = prog.with_budgets(qlm_wgraph::types::Budgets {
                 max_addr: m,
-                ..qlm_core::Budgets::default()
+                ..qlm_wgraph::types::Budgets::default()
             });
         }
         Ok(PyProgram {

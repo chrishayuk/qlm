@@ -1,7 +1,7 @@
 //! Node storage: sparse weighted features by type, and interned feature-type names.
 
+use crate::types::{Token, TypeId, Value};
 use indexmap::IndexMap;
-use qlm_core::{Token, TypeId, Value};
 use std::collections::HashMap;
 
 /// Sparse weighted features of one type, in insertion order.

@@ -32,8 +32,8 @@ acquired by learning, never written into it.
 - **Equality:** numbers compare by numeric value across integer and rational. Booleans compare with
   booleans, and references with references (by identity). Any other pairing is a type mismatch,
   not `false`.
-- **References:** the same identity as `qlm_core::NodeId` (a `usize` index), converted exactly with
-  `NodeId::from_index` and `NodeId::index`. There is no dependency on `qlm-core`.
+- **References:** the same identity as `qlm_wgraph::types::NodeId` (a `usize` index), converted exactly with
+  `NodeId::from_index` and `NodeId::index`. There is no dependency on `qlm-wgraph`.
 - **Text form:** canonical and versioned (`TEXT_FORMAT = "qlm-alu/1"`). For example `12`, `-7/3`,
   `true`, `@5` and `?3`, plus operation names. Non-canonical spellings are rejected on parse.
 - **Panics:** `Alu::apply` does not panic for operands built through the public API. Under

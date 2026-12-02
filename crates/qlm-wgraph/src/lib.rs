@@ -18,7 +18,7 @@
 //! Layout: [`node`] (feature storage), [`ops`] (operations and the shared model: `Op`, `Program`),
 //! [`lift`] (lift tables and counting), [`graph`] (the working graph), [`decoder`] (the signed
 //! log-linear decoder over the graph's and other evidence, with its Newton fitting). The
-//! numerical rule for Python-compatible sums is [`qlm_core::py_sum`].
+//! numerical rule for Python-compatible sums is [`crate::types::py_sum`].
 
 pub mod bench_data;
 pub mod decoder;
@@ -26,9 +26,10 @@ pub mod graph;
 pub mod lift;
 pub mod node;
 pub mod ops;
+pub mod types;
 
+pub use crate::types::py_sum;
 pub use graph::*;
 pub use lift::*;
 pub use node::*;
 pub use ops::*;
-pub use qlm_core::py_sum;

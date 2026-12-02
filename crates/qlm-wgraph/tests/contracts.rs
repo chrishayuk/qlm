@@ -1,6 +1,6 @@
 //! Engine contracts that do not need the Python reference (see python/tests for parity).
 
-use qlm_graph::{
+use qlm_wgraph::{
     bench_data, count_lift, count_lift_parallel, py_sum, story_probs_many, Features, Graph, Op,
     Predict, Program, ValueKind,
 };

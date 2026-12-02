@@ -1,8 +1,8 @@
 //! The working graph of one story: addressing, bounded writes, read-outs and traces.
 
+use crate::types::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
 use crate::*;
 use indexmap::IndexMap;
-use qlm_core::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 

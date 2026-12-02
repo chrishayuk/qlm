@@ -1,6 +1,6 @@
-//! Q-LM fundamental types and numerical contracts.
+//! Q-LM fundamental types and numerical contracts (formerly the qlm-core crate).
 //!
-//! Everything above this crate agrees on these definitions: what a feature value
+//! Everything that uses this module agrees on these definitions: what a feature value
 //! is, how feature types are named, and the computational budgets. The budgets
 //! limit work per prediction, never stored context ("limit computation, not
 //! context").

@@ -1,10 +1,10 @@
-//! Bindings for the signed decoder (`qlm_graph::decoder`): `Decoder`.
+//! Bindings for the signed decoder (`qlm_wgraph::decoder`): `Decoder`.
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
-use qlm_graph::decoder as qd;
+use qlm_wgraph::decoder as qd;
 
 type FeatTuple<'py> = (
     f64,
@@ -38,7 +38,7 @@ fn to_feature(t: FeatTuple<'_>) -> qd::Feature {
     }
 }
 
-/// A signed log-linear decoder over structured evidence features (qlm_graph::decoder).
+/// A signed log-linear decoder over structured evidence features (qlm_wgraph::decoder).
 ///
 /// A feature is (cst, base_id, map_id, table, dense, override_tokens, override_values); use -1
 /// and None for absent parts. Its value for token y is dense[y] if given, else the override if

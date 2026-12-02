@@ -10,11 +10,11 @@
 //! at every position as in scoring, and prints what the last pass finds, how strongly, what it
 //! reads and what the graph then predicts. `--passes` prints every pass. `lift` prints the counted
 //! lift for a query word and an earlier word. No neural network and no gradients are involved:
-//! the lift table was counted (`qlm_graph::count_lift`), and everything else is the graph.
+//! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
 mod block;
 
 use indexmap::IndexMap;
-use qlm_graph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
+use qlm_wgraph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
 use serde_json::Value as Json;
 use std::process::exit;
 

@@ -1,5 +1,5 @@
 [package]
-name = "qlm-graph"
+name = "qlm-wgraph"
 description = "Q-LM working graph: typed sparse features, inverted index, learned addressing, bounded writes, lift counting; the signed log-linear decoder over structured evidence features"
 version.workspace = true
 edition.workspace = true
@@ -7,7 +7,6 @@ license.workspace = true
 
 [dependencies]
 indexmap.workspace = true
-qlm-core.workspace = true
 rayon.workspace = true
 
 [dev-dependencies]

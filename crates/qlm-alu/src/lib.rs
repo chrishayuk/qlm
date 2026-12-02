@@ -25,7 +25,7 @@
 //!   across the integer/rational distinction** (`EQ 2 4/2` is true; since rationals are canonical,
 //!   an integral value is always an `Int`, so this only matters for values built by other means).
 //!   Any other pairing is a type mismatch, not `false`. `Lt` and `Gt` order numbers only.
-//! - References are opaque node identities, the same identity as `qlm_core::NodeId` (a `usize`
+//! - References are opaque node identities, the same identity as `qlm_wgraph::types::NodeId` (a `usize`
 //!   index): see [`NodeId::from_index`] and [`NodeId::index`].
 //! - Any operation with an unknown operand fails with [`AluError::Undetermined`]: the ALU never
 //!   guesses. Symbolic evaluation is a separate, later component.
