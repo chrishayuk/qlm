@@ -97,7 +97,12 @@ impl Family {
                 return w;
             }
         };
-        let mut class = |name: &str, n: usize, r: &mut Rng| (name.to_string(), (0..n).map(|_| word(r)).collect::<Vec<_>>());
+        let mut class = |name: &str, n: usize, r: &mut Rng| {
+            (
+                name.to_string(),
+                (0..n).map(|_| word(r)).collect::<Vec<_>>(),
+            )
+        };
         let mut classes = vec![
             class("N", range(r, 3, 6), r),
             class("V", range(r, 2, 4), r),
@@ -153,7 +158,14 @@ impl Family {
         if kind != Kind::Centre {
             classes.retain(|(n, _)| n != "D");
         }
-        Family { kind, seed, s, x: xs, e, classes }
+        Family {
+            kind,
+            seed,
+            s,
+            x: xs,
+            e,
+            classes,
+        }
     }
 
     fn words_of(&self, class: &str) -> &[String] {
@@ -227,9 +239,19 @@ impl Family {
     /// (word class, argument slot, clause depth). The slot is the index of
     /// the X that holds the word among its clause's Xs (-1 outside any X),
     /// and the depth is the number of embeddings around the word.
-    pub fn labelled(&self, a: &Sym, d: usize, slot: i32, depth: usize) -> Vec<Vec<(String, String, i32, usize)>> {
+    pub fn labelled(
+        &self,
+        a: &Sym,
+        d: usize,
+        slot: i32,
+        depth: usize,
+    ) -> Vec<Vec<(String, String, i32, usize)>> {
         match a {
-            Sym::Class(n) => self.words_of(n).iter().map(|w| vec![(w.clone(), n.clone(), slot, depth)]).collect(),
+            Sym::Class(n) => self
+                .words_of(n)
+                .iter()
+                .map(|w| vec![(w.clone(), n.clone(), slot, depth)])
+                .collect(),
             Sym::Sub => {
                 if d == 0 {
                     vec![]
@@ -329,7 +351,10 @@ impl Family {
         let mut class_of: HashMap<&str, Vec<Sym>> = HashMap::new();
         for (name, ws) in &self.classes {
             for w in ws {
-                class_of.entry(w.as_str()).or_default().push(Sym::Class(name.clone()));
+                class_of
+                    .entry(w.as_str())
+                    .or_default()
+                    .push(Sym::Class(name.clone()));
             }
         }
         // chart[i][j]: symbol → least depth deriving words i..j. Partial
@@ -430,7 +455,10 @@ impl Family {
         for p in &self.x {
             t += &format!("X -> {}\n", show(p));
         }
-        t += &format!("E -> {}   (the S here is one level deeper)\n", show(&self.e));
+        t += &format!(
+            "E -> {}   (the S here is one level deeper)\n",
+            show(&self.e)
+        );
         for (n, ws) in &self.classes {
             t += &format!("{n} : {}\n", ws.join(" "));
         }
@@ -463,9 +491,19 @@ impl Family {
                     _ => e = syms,
                 }
             } else if let Some((n, ws)) = l.split_once(" : ") {
-                classes.push((n.to_string(), ws.split_whitespace().map(String::from).collect()));
+                classes.push((
+                    n.to_string(),
+                    ws.split_whitespace().map(String::from).collect(),
+                ));
             }
         }
-        Family { kind, seed, s, x, e, classes }
+        Family {
+            kind,
+            seed,
+            s,
+            x,
+            e,
+            classes,
+        }
     }
 }

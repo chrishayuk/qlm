@@ -27,7 +27,10 @@ fn prefix_probabilities_equal_listing() {
         }
     }
     let total: f64 = lang.values().sum();
-    assert!((total - 1.0).abs() < 1e-12, "the learned language should be all the probability: {lang:?}");
+    assert!(
+        (total - 1.0).abs() < 1e-12,
+        "the learned language should be all the probability: {lang:?}"
+    );
     assert_eq!(lang.len(), 4, "{lang:?}");
     let pf = Prefix::new(&g);
     for s in lang.keys() {
@@ -38,10 +41,15 @@ fn prefix_probabilities_equal_listing() {
             assert!((z - r.prob).abs() < 1e-12);
             let mut want: BTreeMap<String, f64> = BTreeMap::new();
             for (t, p) in lang.iter().filter(|(t, _)| t.starts_with(&s[..i])) {
-                *want.entry(t.get(i).cloned().unwrap_or(END.into())).or_insert(0.0) += p;
+                *want
+                    .entry(t.get(i).cloned().unwrap_or(END.into()))
+                    .or_insert(0.0) += p;
             }
             for (k, v) in &got {
-                assert!((v - want.get(k).copied().unwrap_or(0.0)).abs() < 1e-12, "{s:?} at {i}: {k} {v}");
+                assert!(
+                    (v - want.get(k).copied().unwrap_or(0.0)).abs() < 1e-12,
+                    "{s:?} at {i}: {k} {v}"
+                );
             }
             if i < s.len() {
                 pf.step(&mut r, g.word_id(&s[i]).unwrap());

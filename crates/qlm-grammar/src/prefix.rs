@@ -115,7 +115,12 @@ impl<'a> Prefix<'a> {
             }
             *list = m.into_iter().collect();
         }
-        Prefix { g, q, corner, by_pair }
+        Prefix {
+            g,
+            q,
+            corner,
+            by_pair,
+        }
     }
 
     pub fn start(&self) -> Reading {
@@ -165,7 +170,10 @@ impl<'a> Prefix<'a> {
         let mut out = BTreeMap::new();
         let j = r.words.len();
         if j > 0 {
-            out.insert(END.to_string(), r.inside[0][j].get(&self.g.start).copied().unwrap_or(0.0));
+            out.insert(
+                END.to_string(),
+                r.inside[0][j].get(&self.g.start).copied().unwrap_or(0.0),
+            );
         }
         for (w, &id) in &self.g.words {
             let col = self.column(r, id);

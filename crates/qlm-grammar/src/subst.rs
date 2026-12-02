@@ -110,7 +110,10 @@ impl Subst {
             let n = words.len() as u32;
             words.entry(w.clone()).or_insert(n);
         }
-        let enc: Vec<Vec<u32>> = sentences.iter().map(|s| s.iter().map(|w| words[w]).collect()).collect();
+        let enc: Vec<Vec<u32>> = sentences
+            .iter()
+            .map(|s| s.iter().map(|w| words[w]).collect())
+            .collect();
         let mut ids: HashMap<&[u32], u32> = HashMap::new();
         let mut ctx_ids: HashMap<(&[u32], &[u32]), u32> = HashMap::new();
         let mut fillers: Vec<Vec<u32>> = Vec::new(); // context -> distinct substrings
@@ -146,7 +149,11 @@ impl Subst {
             if f.len() <= 200 {
                 for a in 0..f.len() {
                     for b in a + 1..f.len() {
-                        let k = if f[a] < f[b] { (f[a], f[b]) } else { (f[b], f[a]) };
+                        let k = if f[a] < f[b] {
+                            (f[a], f[b])
+                        } else {
+                            (f[b], f[a])
+                        };
                         *shared.entry(k).or_insert(0) += 1;
                     }
                 }
@@ -169,8 +176,12 @@ impl Subst {
         for (&(a, b), &k) in &shared {
             let ok = match rule {
                 MergeRule::AtLeast(m) => k as usize >= m,
-                MergeRule::Overlap(theta) => k >= 2 && k as f64 / n_ctx[a as usize].min(n_ctx[b as usize]) as f64 >= theta,
-                MergeRule::Jaccard(theta) => k as f64 / (n_ctx[a as usize] + n_ctx[b as usize] - k) as f64 >= theta,
+                MergeRule::Overlap(theta) => {
+                    k >= 2 && k as f64 / n_ctx[a as usize].min(n_ctx[b as usize]) as f64 >= theta
+                }
+                MergeRule::Jaccard(theta) => {
+                    k as f64 / (n_ctx[a as usize] + n_ctx[b as usize] - k) as f64 >= theta
+                }
                 MergeRule::Single => true,
             };
             if ok {
@@ -184,7 +195,11 @@ impl Subst {
     }
 
     /// As `train`, recording every union in `log`, in the order made.
-    pub fn train_logged(sentences: &[Vec<String>], vocab: &[String], mut log: Option<&mut Vec<Merge>>) -> Subst {
+    pub fn train_logged(
+        sentences: &[Vec<String>],
+        vocab: &[String],
+        mut log: Option<&mut Vec<Merge>>,
+    ) -> Subst {
         let logging = log.is_some();
         let mut words: HashMap<String, u32> = HashMap::new();
         for w in vocab {
@@ -247,7 +262,12 @@ impl Subst {
 
     /// The grammar of a partition of the training substrings: categories,
     /// rule counts by occurrence, relative-frequency probabilities.
-    fn from_partition(enc: &[Vec<u32>], words: &HashMap<String, u32>, ids: HashMap<&[u32], u32>, mut parent: Vec<u32>) -> Subst {
+    fn from_partition(
+        enc: &[Vec<u32>],
+        words: &HashMap<String, u32>,
+        ids: HashMap<&[u32], u32>,
+        mut parent: Vec<u32>,
+    ) -> Subst {
         let words = words.clone();
         let mut strings: Vec<&[u32]> = vec![&[]; ids.len()];
         for (w, &id) in &ids {
@@ -347,7 +367,9 @@ impl Subst {
             expected: HashMap::new(),
             // Kept only when logging: it holds every training substring.
             category_of: if logging {
-                ids.iter().map(|(w, &id)| (w.to_vec(), cat[id as usize])).collect()
+                ids.iter()
+                    .map(|(w, &id)| (w.to_vec(), cat[id as usize]))
+                    .collect()
             } else {
                 HashMap::new()
             },
@@ -476,7 +498,11 @@ impl Subst {
         };
         let mut by_lhs: HashMap<u32, Vec<(Rhs, f64)>> = HashMap::new();
         for (&a, rs) in &self.rules {
-            let kept: Vec<(Rhs, f64)> = rs.iter().filter(|(r, _)| keep(a, r, &self.expected)).cloned().collect();
+            let kept: Vec<(Rhs, f64)> = rs
+                .iter()
+                .filter(|(r, _)| keep(a, r, &self.expected))
+                .cloned()
+                .collect();
             if !kept.is_empty() {
                 by_lhs.insert(a, kept);
             }

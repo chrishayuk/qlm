@@ -87,11 +87,13 @@ impl World {
     /// shortcut (`qlm shortcut`).
     pub fn with_holdout(seed: u64, by_city: bool) -> World {
         let mut nr = Rng(1000);
-        let mut used: BTreeSet<String> =
-            ["has", "capital", "the", "of", "is", "located", "in", "a", "city", "lies", "on", "lives", "from"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect();
+        let mut used: BTreeSet<String> = [
+            "has", "capital", "the", "of", "is", "located", "in", "a", "city", "lies", "on",
+            "lives", "from",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
         let countries = names(COUNTRIES, &mut nr, &mut used);
         let cities = names(COUNTRIES, &mut nr, &mut used);
         let continents = names(CONTINENTS, &mut nr, &mut used);
@@ -128,16 +130,29 @@ impl World {
         for &c in &order_c {
             cities_by_cont[continent[c]].push(capital[c]);
         }
-        let comp_cities: BTreeSet<usize> = cities_by_cont.iter().flat_map(|v| v[..2].iter().copied()).collect();
-        let new_cities: BTreeSet<usize> = order_c.iter().map(|&c| capital[c]).filter(|k| !comp_cities.contains(k)).take(2).collect();
+        let comp_cities: BTreeSet<usize> = cities_by_cont
+            .iter()
+            .flat_map(|v| v[..2].iter().copied())
+            .collect();
+        let new_cities: BTreeSet<usize> = order_c
+            .iter()
+            .map(|&c| capital[c])
+            .filter(|k| !comp_cities.contains(k))
+            .take(2)
+            .collect();
         let (held_composition, held_new) = if by_city {
             (
-                (0..PEOPLE).filter(|p| comp_cities.contains(&lives[*p])).collect::<BTreeSet<usize>>(),
-                (0..PEOPLE).filter(|p| new_cities.contains(&lives[*p])).collect::<BTreeSet<usize>>(),
+                (0..PEOPLE)
+                    .filter(|p| comp_cities.contains(&lives[*p]))
+                    .collect::<BTreeSet<usize>>(),
+                (0..PEOPLE)
+                    .filter(|p| new_cities.contains(&lives[*p]))
+                    .collect::<BTreeSet<usize>>(),
             )
         } else {
             // The first design: 3 people per continent, then 4 more people.
-            let cont_of = |p: usize| continent[capital.iter().position(|&k| k == lives[p]).unwrap()];
+            let cont_of =
+                |p: usize| continent[capital.iter().position(|&k| k == lives[p]).unwrap()];
             let mut ps: Vec<usize> = (0..PEOPLE).collect();
             shuffle(&mut ps, &mut r);
             let mut comp = BTreeSet::new();
@@ -148,10 +163,28 @@ impl World {
                     comp.insert(p);
                 }
             }
-            let new: BTreeSet<usize> = ps.iter().filter(|p| !comp.contains(p)).take(4).copied().collect();
+            let new: BTreeSet<usize> = ps
+                .iter()
+                .filter(|p| !comp.contains(p))
+                .take(4)
+                .copied()
+                .collect();
             (comp, new)
         };
-        World { countries, cities, continents, people, capital, continent, lives, held_phrasing, held_inverse, held_composition, held_new, born: None }
+        World {
+            countries,
+            cities,
+            continents,
+            people,
+            capital,
+            continent,
+            lives,
+            held_phrasing,
+            held_inverse,
+            held_composition,
+            held_new,
+            born: None,
+        }
     }
 
     /// Version 3: the version-2 world (same seed, same facts, same holdouts)
@@ -182,7 +215,12 @@ impl World {
     }
 
     pub fn render(&self, s: &Statement) -> String {
-        let (c, k, t, p) = (&self.countries, &self.cities, &self.continents, &self.people);
+        let (c, k, t, p) = (
+            &self.countries,
+            &self.cities,
+            &self.continents,
+            &self.people,
+        );
         match (s.rel, s.phrasing) {
             (Rel::Capital, 0) => format!("{} has capital {} .", c[s.subject], k[s.object]),
             (Rel::Capital, _) => format!("the capital of {} is {} .", c[s.subject], k[s.object]),
@@ -206,14 +244,25 @@ impl World {
             Rel::Continent => true,
             // A new-entity person keeps only the first lives phrasing.
             Rel::Lives => !(s.phrasing == 1 && self.held_new.contains(&s.subject)),
-            Rel::LivesOn => !self.held_composition.contains(&s.subject) && !self.held_new.contains(&s.subject),
+            Rel::LivesOn => {
+                !self.held_composition.contains(&s.subject) && !self.held_new.contains(&s.subject)
+            }
             Rel::Born => true,
         }
     }
 
     fn st(rel: Rel, subject: usize, object: usize, r: &mut Rng) -> Statement {
-        let phrasing = if rel == Rel::LivesOn { 0 } else { (r.draw() % 2) as usize };
-        Statement { rel, subject, object, phrasing }
+        let phrasing = if rel == Rel::LivesOn {
+            0
+        } else {
+            (r.draw() % 2) as usize
+        };
+        Statement {
+            rel,
+            subject,
+            object,
+            phrasing,
+        }
     }
 
     /// A random text of one to three true statements, every one allowed.
@@ -233,19 +282,38 @@ impl World {
                 2 => vec![World::st(Rel::Continent, c, t, r)],
                 3 => vec![World::st(Rel::Lives, p, self.lives[p], r)],
                 4 => vec![World::st(Rel::LivesOn, p, self.lives_on(p), r)],
-                5 => vec![World::st(Rel::Capital, c, k, r), World::st(Rel::Continent, c, t, r)],
-                6 => vec![World::st(Rel::Located, k, c, r), World::st(Rel::Continent, c, t, r)],
+                5 => vec![
+                    World::st(Rel::Capital, c, k, r),
+                    World::st(Rel::Continent, c, t, r),
+                ],
+                6 => vec![
+                    World::st(Rel::Located, k, c, r),
+                    World::st(Rel::Continent, c, t, r),
+                ],
                 7 => {
                     let k = self.lives[p];
                     let c = self.country_of(k);
-                    vec![World::st(Rel::Lives, p, k, r), World::st(Rel::Located, k, c, r), World::st(Rel::Continent, c, self.continent[c], r)]
+                    vec![
+                        World::st(Rel::Lives, p, k, r),
+                        World::st(Rel::Located, k, c, r),
+                        World::st(Rel::Continent, c, self.continent[c], r),
+                    ]
                 }
-                8 => vec![World::st(Rel::Lives, p, self.lives[p], r), World::st(Rel::LivesOn, p, self.lives_on(p), r)],
+                8 => vec![
+                    World::st(Rel::Lives, p, self.lives[p], r),
+                    World::st(Rel::LivesOn, p, self.lives_on(p), r),
+                ],
                 10 => vec![World::st(Rel::Born, p, self.born.as_ref().unwrap()[p], r)],
-                11 => vec![World::st(Rel::Lives, p, self.lives[p], r), World::st(Rel::Born, p, self.born.as_ref().unwrap()[p], r)],
+                11 => vec![
+                    World::st(Rel::Lives, p, self.lives[p], r),
+                    World::st(Rel::Born, p, self.born.as_ref().unwrap()[p], r),
+                ],
                 _ => {
                     let k = self.lives[p];
-                    vec![World::st(Rel::Lives, p, k, r), World::st(Rel::Located, k, self.country_of(k), r)]
+                    vec![
+                        World::st(Rel::Lives, p, k, r),
+                        World::st(Rel::Located, k, self.country_of(k), r),
+                    ]
                 }
             };
             let people_in: Vec<usize> = text
@@ -261,7 +329,9 @@ impl World {
                 .filter(|s| matches!(s.rel, Rel::Continent | Rel::LivesOn))
                 .map(|s| s.object)
                 .collect();
-            if people_in.iter().any(|q| self.held_composition.contains(q) && continents_in.contains(&self.lives_on(*q))) {
+            if people_in.iter().any(|q| {
+                self.held_composition.contains(q) && continents_in.contains(&self.lives_on(*q))
+            }) {
                 continue;
             }
             // A held-out inverse: the capital may never come before its
@@ -269,7 +339,8 @@ impl World {
             // version allowed "C has capital K . C is in T .", whose "K . C"
             // gave the inverse away: docs/qlm-semantic-001-plan.md.)
             let leaks = text.iter().enumerate().any(|(i, a)| {
-                matches!(a.rel, Rel::Capital) && self.held_inverse.contains(&a.subject)
+                matches!(a.rel, Rel::Capital)
+                    && self.held_inverse.contains(&a.subject)
                     && text[i + 1..].iter().any(|b| match b.rel {
                         Rel::Capital | Rel::Continent => b.subject == a.subject,
                         Rel::Located => b.object == a.subject,
@@ -283,7 +354,10 @@ impl World {
     }
 
     pub fn line(&self, text: &[Statement]) -> String {
-        text.iter().map(|s| self.render(s)).collect::<Vec<_>>().join(" ")
+        text.iter()
+            .map(|s| self.render(s))
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     /// `n` training texts, then the one lives statement of each new-entity
@@ -291,7 +365,12 @@ impl World {
     pub fn corpus(&self, n: usize, r: &mut Rng) -> Vec<String> {
         let mut out: Vec<String> = (0..n).map(|_| self.line(&self.text(r))).collect();
         for &p in &self.held_new {
-            out.push(self.render(&Statement { rel: Rel::Lives, subject: p, object: self.lives[p], phrasing: 0 }));
+            out.push(self.render(&Statement {
+                rel: Rel::Lives,
+                subject: p,
+                object: self.lives[p],
+                phrasing: 0,
+            }));
         }
         out
     }
@@ -300,17 +379,50 @@ impl World {
     /// facts are included as the control.
     pub fn tests(&self) -> Vec<(String, String, String, String)> {
         let mut t = Vec::new();
-        let (c, k, tt, p) = (&self.countries, &self.cities, &self.continents, &self.people);
+        let (c, k, tt, p) = (
+            &self.countries,
+            &self.cities,
+            &self.continents,
+            &self.people,
+        );
         for x in 0..COUNTRIES {
             let cap = &k[self.capital[x]];
-            let phr = if self.held_phrasing.contains(&x) { "phrasing" } else { "seen" };
-            t.push((phr.into(), format!("the capital of {} is", c[x]), cap.clone(), "city".into()));
+            let phr = if self.held_phrasing.contains(&x) {
+                "phrasing"
+            } else {
+                "seen"
+            };
+            t.push((
+                phr.into(),
+                format!("the capital of {} is", c[x]),
+                cap.clone(),
+                "city".into(),
+            ));
             if !self.held_phrasing.contains(&x) {
-                t.push(("seen".into(), format!("{} has capital", c[x]), cap.clone(), "city".into()));
+                t.push((
+                    "seen".into(),
+                    format!("{} has capital", c[x]),
+                    cap.clone(),
+                    "city".into(),
+                ));
             }
-            let inv = if self.held_inverse.contains(&x) { "inverse" } else { "seen" };
-            t.push((inv.into(), format!("{cap} is located in"), c[x].clone(), "country".into()));
-            t.push((inv.into(), format!("{cap} is a city of"), c[x].clone(), "country".into()));
+            let inv = if self.held_inverse.contains(&x) {
+                "inverse"
+            } else {
+                "seen"
+            };
+            t.push((
+                inv.into(),
+                format!("{cap} is located in"),
+                c[x].clone(),
+                "country".into(),
+            ));
+            t.push((
+                inv.into(),
+                format!("{cap} is a city of"),
+                c[x].clone(),
+                "country".into(),
+            ));
         }
         for q in 0..PEOPLE {
             let test = if self.held_composition.contains(&q) {
@@ -320,7 +432,12 @@ impl World {
             } else {
                 "seen"
             };
-            t.push((test.into(), format!("{} lives on", p[q]), tt[self.lives_on(q)].clone(), "continent".into()));
+            t.push((
+                test.into(),
+                format!("{} lives on", p[q]),
+                tt[self.lives_on(q)].clone(),
+                "continent".into(),
+            ));
         }
         t
     }

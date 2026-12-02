@@ -9,13 +9,20 @@ fn words(s: &str) -> Vec<String> {
 
 #[test]
 fn pruning_keeps_what_the_sentences_use() {
-    let train: Vec<Vec<String>> = ["A B", "A B", "A C", "D B", "A B B"].iter().map(|s| words(s)).collect();
+    let train: Vec<Vec<String>> = ["A B", "A B", "A C", "D B", "A B B"]
+        .iter()
+        .map(|s| words(s))
+        .collect();
     let vocab = words("A B C D");
     let mut g = Subst::train(&train, &vocab);
     g.em(&train, 5, 1e-3);
     let before = g.size();
     g.prune(0.5);
-    assert!(g.size() < before, "some rule should go: {before} rules before, {} after", g.size());
+    assert!(
+        g.size() < before,
+        "some rule should go: {before} rules before, {} after",
+        g.size()
+    );
     for s in &train {
         assert!(g.probability(s) > 0.0, "{s:?} should stay derivable");
     }

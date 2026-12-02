@@ -550,7 +550,11 @@ fn prefix(dir: &str, n: usize) {
     let train = read(&format!("{dir}/train.txt"));
     let dev = read(&format!("{dir}/dev.txt"));
     let deep_seen = read(&format!("{dir}/deep-seen.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let mut g = Subst::train(&train[..n], &vocab);
     g.em(&train[..n], 5, 1e-3);
     let t = Instant::now();
@@ -558,8 +562,12 @@ fn prefix(dir: &str, n: usize) {
     println!("{n} training sentences: {} categories, {} rules; P(derivation finishes) {:.9}; left-corner closure in {:.2} s", g.categories, g.size(), pf.q[&g.start], t.elapsed().as_secs_f64());
     // Identities: next-token probabilities (END included) sum to the prefix
     // probability; their product along a sentence is its inside probability.
-    let (mut norm, mut chain, mut tokens, mut secs, mut bits): (f64, f64, usize, f64, f64) = (0.0, 0.0, 0, 0.0, 0.0);
-    for (set, name) in [(&dev[..200], "development"), (&deep_seen[..100], "deeper, corpus words")] {
+    let (mut norm, mut chain, mut tokens, mut secs, mut bits): (f64, f64, usize, f64, f64) =
+        (0.0, 0.0, 0, 0.0, 0.0);
+    for (set, name) in [
+        (&dev[..200], "development"),
+        (&deep_seen[..100], "deeper, corpus words"),
+    ] {
         let (mut b, mut toks) = (0.0, 0);
         for s in set {
             let mut r = pf.start();
@@ -583,12 +591,20 @@ fn prefix(dir: &str, n: usize) {
             toks += s.len() + 1;
         }
         bits = b / toks as f64;
-        println!("  {name}: {} sentences, {:.4} bits/token read word by word", set.len(), bits);
+        println!(
+            "  {name}: {} sentences, {:.4} bits/token read word by word",
+            set.len(),
+            bits
+        );
     }
     let _ = bits;
     println!("  most a next-token distribution strays from the prefix probability (relative): {norm:.2e}");
     println!("  most the chain of next-token probabilities strays from the sentence probability: {chain:.2e} bits");
-    println!("  {:.2} ms per next-token distribution ({} distributions)", 1000.0 * secs / tokens as f64, tokens);
+    println!(
+        "  {:.2} ms per next-token distribution ({} distributions)",
+        1000.0 * secs / tokens as f64,
+        tokens
+    );
     // Sampling agreement: the first word, from 20,000 derivations drawn
     // directly, against the exact distribution.
     let exact = pf.next(&pf.start());
@@ -602,7 +618,11 @@ fn prefix(dir: &str, n: usize) {
             drawn += 1.0;
         }
     }
-    let tv: f64 = exact.iter().map(|(w, p)| (p / z - seen.get(w).copied().unwrap_or(0.0) / drawn).abs()).sum::<f64>() / 2.0;
+    let tv: f64 = exact
+        .iter()
+        .map(|(w, p)| (p / z - seen.get(w).copied().unwrap_or(0.0) / drawn).abs())
+        .sum::<f64>()
+        / 2.0;
     println!("  first word: total variation between exact and 20,000 direct samples {tv:.4} ({drawn} finished)");
 }
 
@@ -626,7 +646,11 @@ fn em_curve(dir: &str, n: usize) {
     let train = read(&format!("{dir}/train.txt"));
     let dev = read(&format!("{dir}/dev.txt"));
     let deep_seen = read(&format!("{dir}/deep-seen.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     let sub = &train[..n];
     let sub_set: BTreeSet<&Sentence> = sub.iter().collect();
@@ -642,12 +666,20 @@ fn em_curve(dir: &str, n: usize) {
         done = r;
         let tb = floored(&m, sub, v);
         let mut rng = Rng(SAMPLE_SEED);
-        let finished: Vec<Sentence> = (0..SAMPLES).filter_map(|_| m.sample(&mut rng, 200)).collect();
+        let finished: Vec<Sentence> = (0..SAMPLES)
+            .filter_map(|_| m.sample(&mut rng, 200))
+            .collect();
         let j = judge_all(&judge, &finished, &sub_set);
         println!(
             "| {r} | {tb:.4} | {:.4} | {:.4} | {:.6} | {} of {} | {} | {} | {:.0} |",
-            floored(&m, &dev[..200], v), floored(&m, &deep_seen[..100], v), m.termination(),
-            j.grammatical, finished.len(), j.novel_grammatical, j.deep_grammatical, t.elapsed().as_secs_f64()
+            floored(&m, &dev[..200], v),
+            floored(&m, &deep_seen[..100], v),
+            m.termination(),
+            j.grammatical,
+            finished.len(),
+            j.novel_grammatical,
+            j.deep_grammatical,
+            t.elapsed().as_secs_f64()
         );
     }
 }
@@ -656,17 +688,28 @@ fn em_curve(dir: &str, n: usize) {
 /// writes Colmerauer's (docs/qlm005-plan.md).
 fn family_data(dir: &str, kind: &str, seed: u64) {
     use qlm_grammar::family::{Family, Kind};
-    let f = Family::generate(Kind::parse(kind).expect("kind: right, centre or left"), seed);
+    let f = Family::generate(
+        Kind::parse(kind).expect("kind: right, centre or left"),
+        seed,
+    );
     fs::create_dir_all(dir).unwrap();
     fs::write(format!("{dir}/family.txt"), f.text()).unwrap();
     let (all, ambiguous) = f.corpus();
     let (train, held, confirm) = split(&all, SPLIT_SEED);
-    let j = |v: &Vec<Sentence>| v.iter().map(|s| s.join(" ")).collect::<Vec<_>>().into_iter();
+    let j = |v: &Vec<Sentence>| {
+        v.iter()
+            .map(|s| s.join(" "))
+            .collect::<Vec<_>>()
+            .into_iter()
+    };
     write(&format!("{dir}/train.txt"), j(&train));
     write(&format!("{dir}/dev.txt"), j(&held));
     write(&format!("{dir}/confirm.txt"), j(&confirm));
     for n in sizes(train.len()) {
-        write(&format!("{dir}/train-{n}.txt"), train.iter().take(n).map(|s| s.join(" ")));
+        write(
+            &format!("{dir}/train-{n}.txt"),
+            train.iter().take(n).map(|s| s.join(" ")),
+        );
     }
     // Deeper sentences: depth exactly 2 by the judge, at most 60 words.
     let seen: BTreeSet<&String> = train.iter().flatten().collect();
@@ -687,7 +730,10 @@ fn family_data(dir: &str, kind: &str, seed: u64) {
     let mut rng = Rng(DEEP_SEED + 100);
     while negative.len() < SAMPLES {
         let mut s = held[(rng.draw() as usize) % held.len()].clone();
-        let (a, b) = ((rng.draw() as usize) % s.len(), (rng.draw() as usize) % s.len());
+        let (a, b) = (
+            (rng.draw() as usize) % s.len(),
+            (rng.draw() as usize) % s.len(),
+        );
         if s[a] == s[b] {
             continue;
         }
@@ -697,11 +743,18 @@ fn family_data(dir: &str, kind: &str, seed: u64) {
         }
     }
     let vocab: BTreeSet<&String> = all.iter().flatten().chain(deep.iter().flatten()).collect();
-    write(&format!("{dir}/vocab.txt"), vocab.iter().map(|w| w.to_string()));
+    write(
+        &format!("{dir}/vocab.txt"),
+        vocab.iter().map(|w| w.to_string()),
+    );
     write(&format!("{dir}/deep.txt"), j(&deep));
     write(&format!("{dir}/deep-seen.txt"), j(&deep_seen));
     write(&format!("{dir}/negative.txt"), j(&negative));
-    fs::write(format!("{dir}/corpus-size.txt"), format!("{} {}\n", all.len(), ambiguous)).unwrap();
+    fs::write(
+        format!("{dir}/corpus-size.txt"),
+        format!("{} {}\n", all.len(), ambiguous),
+    )
+    .unwrap();
     print!("{}", f.text());
     println!(
         "{} sentences ({} trees share a sentence with another): {} to train on, {} for development, {} for confirmation; {} words",
@@ -719,7 +772,11 @@ fn compare(dir: &str) {
     let deep = read(&format!("{dir}/deep.txt"));
     let deep_seen = read(&format!("{dir}/deep-seen.txt"));
     let negative = read(&format!("{dir}/negative.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     let size: f64 = fs::read_to_string(format!("{dir}/corpus-size.txt"))
         .map(|t| t.split_whitespace().next().unwrap().parse().unwrap())
@@ -761,7 +818,9 @@ fn compare(dir: &str) {
         println!("| *{n} training sentences* | | | | | | | | | | | | |");
         let row = |name: String, m: &Subst, timed: bool| {
             let mut rng = Rng(SAMPLE_SEED);
-            let finished: Vec<Sentence> = (0..SAMPLES).filter_map(|_| m.sample(&mut rng, 200)).collect();
+            let finished: Vec<Sentence> = (0..SAMPLES)
+                .filter_map(|_| m.sample(&mut rng, 200))
+                .collect();
             let j = judge_all(&judge, &finished, &sub_set);
             println!(
                 "| {name} | {} | {} | {:.4} | {:.4} | {:.4} | {} | {} | {} | {} of {} | {} | {} | {} |",
@@ -793,7 +852,18 @@ fn compare(dir: &str) {
             if r == 5 {
                 base = Some(m.clone());
             }
-            row(format!("grammar, {r} rounds{}", if r == 20 { " (reported)" } else { " (diagnostic)" }), &m, r == 20);
+            row(
+                format!(
+                    "grammar, {r} rounds{}",
+                    if r == 20 {
+                        " (reported)"
+                    } else {
+                        " (diagnostic)"
+                    }
+                ),
+                &m,
+                r == 20,
+            );
         }
         // Pruning: the threshold by development bits; the description-length
         // choice beside it.
@@ -816,21 +886,36 @@ fn compare(dir: &str) {
                 by_dl = (g + data, tau, Some(p));
             }
         }
-        row(format!("grammar, pruned at {} (chosen by development)", by_dev.1), by_dev.2.as_ref().unwrap(), true);
-        row(format!("grammar, pruned at {} (shortest description)", by_dl.1), by_dl.2.as_ref().unwrap(), true);
+        row(
+            format!("grammar, pruned at {} (chosen by development)", by_dev.1),
+            by_dev.2.as_ref().unwrap(),
+            true,
+        );
+        row(
+            format!("grammar, pruned at {} (shortest description)", by_dl.1),
+            by_dl.2.as_ref().unwrap(),
+            true,
+        );
         let mut files: Vec<String> = fs::read_dir(dir)
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|f| {
-                ["transformer", "llama", "gpt2"].iter().any(|a| f.starts_with(&format!("{a}-{n}-"))) && f.ends_with(".bits")
+                ["transformer", "llama", "gpt2"]
+                    .iter()
+                    .any(|a| f.starts_with(&format!("{a}-{n}-")))
+                    && f.ends_with(".bits")
             })
             .collect();
         files.sort();
         for f in files {
             let model = f.trim_end_matches(".bits");
             let text = fs::read_to_string(format!("{dir}/{f}")).unwrap();
-            let x: Vec<f64> = text.split_whitespace().take(3).map(|t| t.parse().unwrap()).collect();
+            let x: Vec<f64> = text
+                .split_whitespace()
+                .take(3)
+                .map(|t| t.parse().unwrap())
+                .collect();
             let samples = read(&format!("{dir}/{model}.samples"));
             let j = judge_all(&judge, &samples, &sub_set);
             println!(
@@ -847,13 +932,21 @@ fn compare(dir: &str) {
 fn score(dir: &str, n: usize, rounds: usize, files: &[String]) {
     use qlm_grammar::subst::Subst;
     let train = read(&format!("{dir}/train.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     let mut m = Subst::train(&train[..n], &vocab);
     m.em(&train[..n], rounds, 1e-3);
     for f in files {
         let set = read(f);
-        println!("{f}: {} sentences, {:.4} bits/token", set.len(), floored(&m, &set, v));
+        println!(
+            "{f}: {} sentences, {:.4} bits/token",
+            set.len(),
+            floored(&m, &set, v)
+        );
     }
 }
 
@@ -865,14 +958,25 @@ fn trace(dir: &str, n: usize) {
     use qlm_grammar::family::{Family, Sym};
     use qlm_grammar::subst::{Merge, Subst};
     use std::collections::BTreeMap;
-    let f = Family::parse(&fs::read_to_string(format!("{dir}/family.txt")).expect("a family directory"));
+    let f = Family::parse(
+        &fs::read_to_string(format!("{dir}/family.txt")).expect("a family directory"),
+    );
     let train = read(&format!("{dir}/train.txt"));
     let negative = read(&format!("{dir}/negative.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let mut log: Vec<Merge> = Vec::new();
     let mut m = Subst::train_logged(&train[..n], &vocab, Some(&mut log));
     m.em(&train[..n], 20, 1e-3);
-    let words = |w: &[u32]| w.iter().map(|&t| m.word_list[t as usize].as_str()).collect::<Vec<_>>().join(" ");
+    let words = |w: &[u32]| {
+        w.iter()
+            .map(|&t| m.word_list[t as usize].as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
     let mut sig_cache: HashMap<Vec<u32>, String> = HashMap::new();
     let mut sig = |w: &[u32]| -> String {
         sig_cache
@@ -888,15 +992,29 @@ fn trace(dir: &str, n: usize) {
                     })
                     .collect();
                 t.sort();
-                if t.is_empty() { "none".into() } else { t.join("+") }
+                if t.is_empty() {
+                    "none".into()
+                } else {
+                    t.join("+")
+                }
             })
             .clone()
     };
-    println!("{n} training sentences: {} categories, {} rules, {} unions\n", m.categories, m.size(), log.len());
+    println!(
+        "{n} training sentences: {} categories, {} rules, {} unions\n",
+        m.categories,
+        m.size(),
+        log.len()
+    );
     // Categories by the true types of their members.
     let mut by_cat: BTreeMap<u32, BTreeMap<String, Vec<Vec<u32>>>> = BTreeMap::new();
     for (w, &c) in &m.category_of {
-        by_cat.entry(c).or_default().entry(sig(w)).or_default().push(w.clone());
+        by_cat
+            .entry(c)
+            .or_default()
+            .entry(sig(w))
+            .or_default()
+            .push(w.clone());
     }
     let mut mixed: Vec<(u32, usize, &BTreeMap<String, Vec<Vec<u32>>>)> = by_cat
         .iter()
@@ -904,13 +1022,25 @@ fn trace(dir: &str, n: usize) {
         .map(|(&c, t)| (c, t.values().map(|v| v.len()).sum(), t))
         .collect();
     mixed.sort_by_key(|x| std::cmp::Reverse(x.1));
-    println!("**Categories whose members have more than one true type: {} of {}.**\n", mixed.len(), by_cat.len());
+    println!(
+        "**Categories whose members have more than one true type: {} of {}.**\n",
+        mixed.len(),
+        by_cat.len()
+    );
     for (c, total, t) in mixed.iter().take(8) {
         println!("- category {c}, {total} members:");
         for (s, ws) in t.iter() {
             let mut ex: Vec<&Vec<u32>> = ws.iter().collect();
             ex.sort_by_key(|w| w.len());
-            println!("  - {s} ({}): {}", ws.len(), ex.iter().take(4).map(|w| format!("`{}`", words(w))).collect::<Vec<_>>().join(", "));
+            println!(
+                "  - {s} ({}): {}",
+                ws.len(),
+                ex.iter()
+                    .take(4)
+                    .map(|w| format!("`{}`", words(w)))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
         }
     }
     // Unions across true types, in the order made.
@@ -929,7 +1059,13 @@ fn trace(dir: &str, n: usize) {
     cr.sort_by_key(|x| std::cmp::Reverse(x.1 .0));
     for ((x, y), (count, first)) in cr.iter().take(12) {
         let mg = first.unwrap();
-        println!("- {x} with {y}: {count} unions; first `{}` with `{}` in `{} _ {}`", words(&mg.a), words(&mg.b), words(&mg.left), words(&mg.right));
+        println!(
+            "- {x} with {y}: {count} unions; first `{}` with `{}` in `{} _ {}`",
+            words(&mg.a),
+            words(&mg.b),
+            words(&mg.left),
+            words(&mg.right)
+        );
     }
     // The most probable derivation of accepted ungrammatical sentences.
     println!("\n**Ungrammatical sentences the grammar derives**, most probable derivation, each node with its span's true type:\n");
@@ -947,7 +1083,8 @@ fn trace(dir: &str, n: usize) {
         let ws: Vec<u32> = s.iter().map(|w| m.word_id(w).unwrap()).collect();
         let k = ws.len();
         // Viterbi: best[i][j][cat] = (prob, split, left cat, right cat).
-        let mut best: Vec<Vec<HashMap<u32, (f64, usize, u32, u32)>>> = vec![vec![HashMap::new(); k + 1]; k + 1];
+        let mut best: Vec<Vec<HashMap<u32, (f64, usize, u32, u32)>>> =
+            vec![vec![HashMap::new(); k + 1]; k + 1];
         for i in 0..k {
             for &(a, p) in m.lexical.get(&ws[i]).into_iter().flatten() {
                 best[i][i + 1].insert(a, (p, 0, u32::MAX, 0));
@@ -972,7 +1109,14 @@ fn trace(dir: &str, n: usize) {
                 best[i][j] = cell;
             }
         }
-        fn show(best: &[Vec<HashMap<u32, (f64, usize, u32, u32)>>], i: usize, j: usize, a: u32, depth: usize, out: &mut Vec<(usize, usize, usize, u32)>) {
+        fn show(
+            best: &[Vec<HashMap<u32, (f64, usize, u32, u32)>>],
+            i: usize,
+            j: usize,
+            a: u32,
+            depth: usize,
+            out: &mut Vec<(usize, usize, usize, u32)>,
+        ) {
             out.push((depth, i, j, a));
             let (_, mid, b, c) = best[i][j][&a];
             if b != u32::MAX {
@@ -986,12 +1130,20 @@ fn trace(dir: &str, n: usize) {
         println!("```");
         for (d, i, j, a) in nodes {
             if j - i > 1 {
-                println!("{}[{a}] {}   ({})", "  ".repeat(d), words(&ws[i..j]), sig(&ws[i..j]));
+                println!(
+                    "{}[{a}] {}   ({})",
+                    "  ".repeat(d),
+                    words(&ws[i..j]),
+                    sig(&ws[i..j])
+                );
             }
         }
         println!("```\n");
     }
-    println!("{accepted} of {} ungrammatical sentences derived.", negative.len());
+    println!(
+        "{accepted} of {} ungrammatical sentences derived.",
+        negative.len()
+    );
 }
 
 /// QLM-EQUIV-001: fresh ungrammatical sentences, unseen by any analysis so
@@ -999,14 +1151,20 @@ fn trace(dir: &str, n: usize) {
 /// Two words of a sentence swapped, kept only if the judge rejects it.
 fn negatives(dir: &str) {
     let judge = Judge::load(dir);
-    for (src, out, seed) in [("dev", "negative-dev", 501u64), ("confirm", "negative-confirm", 502)] {
+    for (src, out, seed) in [
+        ("dev", "negative-dev", 501u64),
+        ("confirm", "negative-confirm", 502),
+    ] {
         let set = read(&format!("{dir}/{src}.txt"));
         let mut rng = Rng(seed);
         let mut neg: Vec<Sentence> = Vec::new();
         let mut seen: BTreeSet<Sentence> = BTreeSet::new();
         while neg.len() < SAMPLES {
             let mut s = set[(rng.draw() as usize) % set.len()].clone();
-            let (a, b) = ((rng.draw() as usize) % s.len(), (rng.draw() as usize) % s.len());
+            let (a, b) = (
+                (rng.draw() as usize) % s.len(),
+                (rng.draw() as usize) % s.len(),
+            );
             if s[a] == s[b] {
                 continue;
             }
@@ -1038,7 +1196,10 @@ fn semantic_data(dir: &str, seed: u64, variant: &str) {
     let confirm: Vec<String> = (0..2_000).map(|_| w.line(&w.text(&mut r))).collect();
     write(&format!("{dir}/train.txt"), train.iter().cloned());
     for n in sizes(train.len()) {
-        write(&format!("{dir}/train-{n}.txt"), train.iter().take(n).cloned());
+        write(
+            &format!("{dir}/train-{n}.txt"),
+            train.iter().take(n).cloned(),
+        );
     }
     write(&format!("{dir}/dev.txt"), dev.into_iter());
     write(&format!("{dir}/confirm.txt"), confirm.into_iter());
@@ -1047,7 +1208,20 @@ fn semantic_data(dir: &str, seed: u64, variant: &str) {
     for c in 0..qlm_grammar::semantic::COUNTRIES {
         let k = w.capital[c];
         for ph in 0..2 {
-            for st in [Statement { rel: Rel::Capital, subject: c, object: k, phrasing: ph }, Statement { rel: Rel::Located, subject: k, object: c, phrasing: ph }] {
+            for st in [
+                Statement {
+                    rel: Rel::Capital,
+                    subject: c,
+                    object: k,
+                    phrasing: ph,
+                },
+                Statement {
+                    rel: Rel::Located,
+                    subject: k,
+                    object: c,
+                    phrasing: ph,
+                },
+            ] {
                 if !w.allowed(&st) {
                     held.push(w.render(&st));
                 }
@@ -1055,25 +1229,54 @@ fn semantic_data(dir: &str, seed: u64, variant: &str) {
         }
     }
     for p in 0..qlm_grammar::semantic::PEOPLE {
-        let st = Statement { rel: Rel::LivesOn, subject: p, object: w.lives_on(p), phrasing: 0 };
+        let st = Statement {
+            rel: Rel::LivesOn,
+            subject: p,
+            object: w.lives_on(p),
+            phrasing: 0,
+        };
         if !w.allowed(&st) {
             held.push(w.render(&st));
         }
     }
     write(&format!("{dir}/deep.txt"), held.iter().cloned());
     write(&format!("{dir}/deep-seen.txt"), held.iter().cloned());
-    let words: BTreeSet<String> = train.iter().chain(held.iter()).flat_map(|l| l.split(' ').map(String::from)).collect();
+    let words: BTreeSet<String> = train
+        .iter()
+        .chain(held.iter())
+        .flat_map(|l| l.split(' ').map(String::from))
+        .collect();
     write(&format!("{dir}/vocab.txt"), words.iter().cloned());
     let tests = w.tests();
-    write(&format!("{dir}/tests.tsv"), tests.iter().map(|(a, b, c, d)| format!("{a}\t{b}\t{c}\t{d}")));
-    let types = [("city", &w.cities), ("country", &w.countries), ("continent", &w.continents)];
-    write(&format!("{dir}/types.tsv"), types.iter().map(|(t, ns)| format!("{t}\t{}", ns.join(" "))));
+    write(
+        &format!("{dir}/tests.tsv"),
+        tests
+            .iter()
+            .map(|(a, b, c, d)| format!("{a}\t{b}\t{c}\t{d}")),
+    );
+    let types = [
+        ("city", &w.cities),
+        ("country", &w.countries),
+        ("continent", &w.continents),
+    ];
+    write(
+        &format!("{dir}/types.tsv"),
+        types.iter().map(|(t, ns)| format!("{t}\t{}", ns.join(" "))),
+    );
     let mut facts = format!("world seed {seed}\n");
     for c in 0..qlm_grammar::semantic::COUNTRIES {
-        facts += &format!("{} capital {} continent {}\n", w.countries[c], w.cities[w.capital[c]], w.continents[w.continent[c]]);
+        facts += &format!(
+            "{} capital {} continent {}\n",
+            w.countries[c], w.cities[w.capital[c]], w.continents[w.continent[c]]
+        );
     }
     for p in 0..qlm_grammar::semantic::PEOPLE {
-        facts += &format!("{} lives {} on {}\n", w.people[p], w.cities[w.lives[p]], w.continents[w.lives_on(p)]);
+        facts += &format!(
+            "{} lives {} on {}\n",
+            w.people[p],
+            w.cities[w.lives[p]],
+            w.continents[w.lives_on(p)]
+        );
         if let Some(b) = &w.born {
             facts += &format!("{} born {}\n", w.people[p], w.cities[b[p]]);
         }
@@ -1083,7 +1286,12 @@ fn semantic_data(dir: &str, seed: u64, variant: &str) {
     for t in &tests {
         *by.entry(t.0.as_str()).or_insert(0) += 1;
     }
-    println!("world {seed}: {} training texts, {} words, {} held-out statements; tests {by:?}", train.len(), words.len(), held.len());
+    println!(
+        "world {seed}: {} training texts, {} words, {} held-out statements; tests {by:?}",
+        train.len(),
+        words.len(),
+        held.len()
+    );
 }
 
 /// QLM-SEMANTIC-001: the fact tests, for the learned grammar (20 rounds) and
@@ -1094,7 +1302,11 @@ fn facts(dir: &str, n: usize) {
     use std::collections::BTreeMap;
     let train = read(&format!("{dir}/train.txt"));
     let sub = &train[..n.min(train.len())];
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let types: HashMap<String, Vec<String>> = fs::read_to_string(format!("{dir}/types.tsv"))
         .unwrap()
         .lines()
@@ -1103,7 +1315,11 @@ fn facts(dir: &str, n: usize) {
             (t.to_string(), ns.split(' ').map(String::from).collect())
         })
         .collect();
-    let tests: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/tests.tsv")).unwrap().lines().map(|l| l.split('\t').map(String::from).collect()).collect();
+    let tests: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/tests.tsv"))
+        .unwrap()
+        .lines()
+        .map(|l| l.split('\t').map(String::from).collect())
+        .collect();
     // Scores each test with next(prefix) -> word -> probability.
     let score = |name: &str, next: &mut dyn FnMut(&[String]) -> HashMap<String, f64>| {
         let mut agg: BTreeMap<String, (usize, usize, f64, f64, f64, usize)> = BTreeMap::new();
@@ -1115,17 +1331,28 @@ fn facts(dir: &str, n: usize) {
             // The usual floor: 0.999 of the model, 0.001 uniform. A prefix
             // the model cannot continue gets only the floor.
             let u = 0.001 / (vocab.len() as f64 + 1.0);
-            let p = |w: &String| u + if z > 0.0 { 0.999 * d.get(w).copied().unwrap_or(0.0) / z } else { 0.0 };
+            let p = |w: &String| {
+                u + if z > 0.0 {
+                    0.999 * d.get(w).copied().unwrap_or(0.0) / z
+                } else {
+                    0.0
+                }
+            };
             let truth = p(&t[2]).max(1e-300);
             let top = cands.iter().map(p).fold(0.0, f64::max);
             let tied = cands.iter().filter(|w| p(w) == top).count();
-            let false_mean = cands.iter().filter(|w| **w != t[2]).map(p).sum::<f64>() / (cands.len() - 1) as f64;
+            let false_mean =
+                cands.iter().filter(|w| **w != t[2]).map(p).sum::<f64>() / (cands.len() - 1) as f64;
             let e = agg.entry(t[0].clone()).or_insert((0, 0, 0.0, 0.0, 0.0, 0));
             e.0 += 1;
             // Strict: the answer alone at the top. Tie-adjusted: 1/(number
             // tied) when the answer is among the tied top candidates.
             e.1 += (p(&t[2]) == top && tied == 1) as usize;
-            e.4 += if p(&t[2]) == top { 1.0 / tied as f64 } else { 0.0 };
+            e.4 += if p(&t[2]) == top {
+                1.0 / tied as f64
+            } else {
+                0.0
+            };
             // An abstention: the model gives the prefix probability 0 and
             // cannot continue it, so only the floor answers.
             e.5 += (z <= 0.0) as usize;
@@ -1135,22 +1362,38 @@ fn facts(dir: &str, n: usize) {
         for (test, (count, right, bits, contrast, adjusted, abstain)) in agg {
             println!(
                 "| {name} | {test} | {count} | {abstain} | {:.1}% | {:.1}% | {:.2} | {:.2} |",
-                100.0 * right as f64 / count as f64, 100.0 * adjusted / count as f64, bits / count as f64, contrast / count as f64
+                100.0 * right as f64 / count as f64,
+                100.0 * adjusted / count as f64,
+                bits / count as f64,
+                contrast / count as f64
             );
         }
     };
-    println!("{} training texts; every probability floored (0.999 model + 0.001 uniform)\n", sub.len());
+    println!(
+        "{} training texts; every probability floored (0.999 model + 0.001 uniform)\n",
+        sub.len()
+    );
     println!("| model | test | items | abstained (prefix underivable) | accuracy, strict | accuracy, tie-adjusted | bits on the answer | contrast, bits |");
     println!("|---|---|---:|---:|---:|---:|---:|---:|");
     for order in [2, 3] {
         let m = KneserNey::train(sub, &vocab, order, 0.75);
-        let mut next = |prefix: &[String]| -> HashMap<String, f64> { vocab.iter().map(|w| (w.clone(), m.p(prefix, w))).collect() };
-        score(&format!("Kneser–Ney {order}-gram (shortcut baseline)"), &mut next);
+        let mut next = |prefix: &[String]| -> HashMap<String, f64> {
+            vocab.iter().map(|w| (w.clone(), m.p(prefix, w))).collect()
+        };
+        score(
+            &format!("Kneser–Ney {order}-gram (shortcut baseline)"),
+            &mut next,
+        );
     }
     let t = Instant::now();
     let mut g = Subst::train(sub, &vocab);
     g.em(sub, 20, 1e-3);
-    eprintln!("grammar: {} categories, {} rules, {:.1} s", g.categories, g.size(), t.elapsed().as_secs_f64());
+    eprintln!(
+        "grammar: {} categories, {} rules, {:.1} s",
+        g.categories,
+        g.size(),
+        t.elapsed().as_secs_f64()
+    );
     let pf = Prefix::new(&g);
     let mut next = |prefix: &[String]| -> HashMap<String, f64> {
         let mut r = pf.start();
@@ -1162,7 +1405,14 @@ fn facts(dir: &str, n: usize) {
         }
         pf.next(&r).into_iter().collect()
     };
-    score(&format!("grammar, 20 rounds ({} categories, {} rules)", g.categories, g.size()), &mut next);
+    score(
+        &format!(
+            "grammar, 20 rounds ({} categories, {} rules)",
+            g.categories,
+            g.size()
+        ),
+        &mut next,
+    );
 }
 
 /// QLM-SEMANTIC-001: the city-mate shortcut of the first design, tested at
@@ -1174,12 +1424,42 @@ fn shortcut(dir: &str) {
     use qlm_grammar::prefix::Prefix;
     use qlm_grammar::subst::Subst;
     let train = read(&format!("{dir}/train.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
-    let world: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/world.txt")).unwrap().lines().map(|l| l.split(' ').map(String::from).collect()).collect();
-    let lives: HashMap<&str, (&str, &str)> = world.iter().filter(|w| w.len() == 5 && w[1] == "lives").map(|w| (w[0].as_str(), (w[2].as_str(), w[4].as_str()))).collect();
-    let tests: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/tests.tsv")).unwrap().lines().map(|l| l.split('\t').map(String::from).collect()).collect();
-    let continents: Vec<String> = fs::read_to_string(format!("{dir}/types.tsv")).unwrap().lines().find(|l| l.starts_with("continent")).unwrap().split_once('\t').unwrap().1.split(' ').map(String::from).collect();
-    let held: BTreeSet<&str> = tests.iter().filter(|t| t[0] == "composition" || t[0] == "new entity").map(|t| t[1].split(' ').next().unwrap()).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    let world: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/world.txt"))
+        .unwrap()
+        .lines()
+        .map(|l| l.split(' ').map(String::from).collect())
+        .collect();
+    let lives: HashMap<&str, (&str, &str)> = world
+        .iter()
+        .filter(|w| w.len() == 5 && w[1] == "lives")
+        .map(|w| (w[0].as_str(), (w[2].as_str(), w[4].as_str())))
+        .collect();
+    let tests: Vec<Vec<String>> = fs::read_to_string(format!("{dir}/tests.tsv"))
+        .unwrap()
+        .lines()
+        .map(|l| l.split('\t').map(String::from).collect())
+        .collect();
+    let continents: Vec<String> = fs::read_to_string(format!("{dir}/types.tsv"))
+        .unwrap()
+        .lines()
+        .find(|l| l.starts_with("continent"))
+        .unwrap()
+        .split_once('\t')
+        .unwrap()
+        .1
+        .split(' ')
+        .map(String::from)
+        .collect();
+    let held: BTreeSet<&str> = tests
+        .iter()
+        .filter(|t| t[0] == "composition" || t[0] == "new entity")
+        .map(|t| t[1].split(' ').next().unwrap())
+        .collect();
     let mut log = Vec::new();
     let mut g = Subst::train_logged(&train, &vocab, Some(&mut log));
     g.em(&train, 20, 1e-3);
@@ -1190,7 +1470,11 @@ fn shortcut(dir: &str) {
     for t in tests.iter().filter(|t| t[0] == "composition") {
         let p = t[1].split(' ').next().unwrap();
         let (city, _) = lives[p];
-        let mate = lives.iter().find(|(q, (c, _))| *q != &p && *c == city).map(|(q, _)| *q).unwrap();
+        let mate = lives
+            .iter()
+            .find(|(q, (c, _))| *q != &p && *c == city)
+            .map(|(q, _)| *q)
+            .unwrap();
         let cat = |w: &str| g.category_of.get(&vec![g.word_id(w).unwrap()]).copied();
         let together = cat(p).is_some() && cat(p) == cat(mate);
         let mut r = pf.start();
@@ -1198,7 +1482,15 @@ fn shortcut(dir: &str) {
             pf.step(&mut r, g.word_id(w).unwrap());
         }
         let next = pf.next(&r);
-        let pred = continents.iter().max_by(|a, b| next.get(*a).unwrap_or(&0.0).partial_cmp(next.get(*b).unwrap_or(&0.0)).unwrap()).unwrap();
+        let pred = continents
+            .iter()
+            .max_by(|a, b| {
+                next.get(*a)
+                    .unwrap_or(&0.0)
+                    .partial_cmp(next.get(*b).unwrap_or(&0.0))
+                    .unwrap()
+            })
+            .unwrap();
         let right = *pred == t[2];
         if together {
             same += 1;
@@ -1215,7 +1507,11 @@ fn shortcut(dir: &str) {
                 *others.entry(on).or_insert(0) += 1;
             }
         }
-        println!("| {p} | {mate} | {} | {together} | {pred} | {} | {right} | {others:?} |", !held.contains(mate), t[2]);
+        println!(
+            "| {p} | {mate} | {} | {together} | {pred} | {} | {right} | {others:?} |",
+            !held.contains(mate),
+            t[2]
+        );
     }
     println!("\nIn one category with the city-mate: {same_right} of {same} right. Not: {diff_right} of {diff} right.");
 }
@@ -1238,16 +1534,31 @@ fn roles(dir: &str) {
     let dev = read(&format!("{dir}/dev.txt"));
     write(
         &format!("{dir}/roles.txt"),
-        dev.iter().take(1000).map(|s| by[s].iter().map(|(w, c, sl, d)| format!("{w} {c} {sl} {d}")).collect::<Vec<_>>().join("\t")),
+        dev.iter().take(1000).map(|s| {
+            by[s]
+                .iter()
+                .map(|(w, c, sl, d)| format!("{w} {c} {sl} {d}"))
+                .collect::<Vec<_>>()
+                .join("\t")
+        }),
     );
     let train = read(&format!("{dir}/train.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let mut g = Subst::train(&train, &vocab);
     g.em(&train, 20, 1e-3);
     write(
         &format!("{dir}/lexical.txt"),
         vocab.iter().map(|w| {
-            let best = g.word_id(w).and_then(|i| g.lexical.get(&i)).and_then(|cs| cs.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap())).map(|c| c.0 as i64).unwrap_or(-1);
+            let best = g
+                .word_id(w)
+                .and_then(|i| g.lexical.get(&i))
+                .and_then(|cs| cs.iter().max_by(|a, b| a.1.partial_cmp(&b.1).unwrap()))
+                .map(|c| c.0 as i64)
+                .unwrap_or(-1);
             format!("{w} {best}")
         }),
     );
@@ -1270,7 +1581,11 @@ fn equiv(dir: &str, n: usize) {
     let dev = read(&format!("{dir}/dev.txt"));
     let deep_seen = read(&format!("{dir}/deep-seen.txt"));
     let neg = read(&format!("{dir}/negative-dev.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     println!("## {dir}, {n} training sentences\n");
     println!("| arm | setting | categories | rules | description, bits | development | deeper, corpus words | deeper derivable | fresh ungrammatical derivable | grammatical samples | not in training | deeper samples | learned in |");
@@ -1315,7 +1630,11 @@ fn equiv(dir: &str, n: usize) {
                 for (rhs, _) in rs {
                     let r = match rhs {
                         qlm_grammar::subst::Rhs::Word(w) => format!("w{w}"),
-                        qlm_grammar::subst::Rhs::Pair(b, c) => format!("{:?}|{:?}", name.get(b).map(|v| &v[0]), name.get(c).map(|v| &v[0])),
+                        qlm_grammar::subst::Rhs::Pair(b, c) => format!(
+                            "{:?}|{:?}",
+                            name.get(b).map(|v| &v[0]),
+                            name.get(c).map(|v| &v[0])
+                        ),
                     };
                     rules.push((name[a].clone(), r));
                 }
@@ -1336,7 +1655,9 @@ fn equiv(dir: &str, n: usize) {
         let (g, d, _) = m.description_length(sub);
         let count = |set: &[Sentence]| set.iter().filter(|s| m.probability(s) > 0.0).count();
         let mut rng = Rng(SAMPLE_SEED);
-        let finished: Vec<Sentence> = (0..SAMPLES).filter_map(|_| m.sample(&mut rng, 200)).collect();
+        let finished: Vec<Sentence> = (0..SAMPLES)
+            .filter_map(|_| m.sample(&mut rng, 200))
+            .collect();
         let j = judge_all(&judge, &finished, &sub_set);
         let setting = format!("{rule:?}");
         println!(
@@ -1351,7 +1672,13 @@ fn equiv(dir: &str, n: usize) {
     }
     let mut arms: Vec<_> = best.into_iter().collect();
     arms.sort_by(|a, b| a.0.cmp(b.0));
-    println!("\nChosen by the shortest description: {}\n", arms.iter().map(|(a, (_, s))| format!("{a} {s}")).collect::<Vec<_>>().join("; "));
+    println!(
+        "\nChosen by the shortest description: {}\n",
+        arms.iter()
+            .map(|(a, (_, s))| format!("{a} {s}"))
+            .collect::<Vec<_>>()
+            .join("; ")
+    );
 }
 
 /// QLM-SCALE-001, kind 1: the present learner (arm A) on the first n training
@@ -1364,7 +1691,11 @@ fn scale(dir: &str, n: usize) {
     let n = n.min(train.len());
     let sub = &train[..n];
     let dev = read(&format!("{dir}/dev.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     let substrings: usize = {
         let mut set: std::collections::HashSet<&[String]> = std::collections::HashSet::new();
@@ -1391,7 +1722,9 @@ fn scale(dir: &str, n: usize) {
     // development sentence.
     let mut active: Vec<usize> = Vec::new();
     for s in dev.iter().take(200) {
-        let Some(ws): Option<Vec<u32>> = s.iter().map(|w| m.word_id(w)).collect() else { continue };
+        let Some(ws): Option<Vec<u32>> = s.iter().map(|w| m.word_id(w)).collect() else {
+            continue;
+        };
         let chart = m.inside(&ws);
         let k = ws.len();
         let mut used: std::collections::HashSet<(u32, u32, u32)> = std::collections::HashSet::new();
@@ -1444,7 +1777,11 @@ fn baselines(dir: &str) {
     let train = read(&format!("{dir}/train.txt"));
     let dev = read(&format!("{dir}/dev.txt"));
     let dev = &dev[..2000.min(dev.len())];
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     println!("| training sentences | unigram | bigram | trigram | 5-gram |");
     println!("|---:|---:|---:|---:|---:|");
     for n in [1_000usize, 10_000, 100_000, train.len()] {
@@ -1453,7 +1790,10 @@ fn baselines(dir: &str) {
             .iter()
             .map(|&o| {
                 let m = KneserNey::train(sub, &vocab, o, 0.75);
-                format!("{:.4}", per_token(dev, |prefix: &[String], t: &str| m.p(prefix, t)))
+                format!(
+                    "{:.4}",
+                    per_token(dev, |prefix: &[String], t: &str| m.p(prefix, t))
+                )
             })
             .collect();
         println!("| {} | {} |", sub.len(), cells.join(" | "));
@@ -1467,11 +1807,20 @@ fn baselines(dir: &str) {
 fn knprobs(dir: &str, n: usize, order: usize, out: &str) {
     let train = read(&format!("{dir}/train.txt"));
     let dev = read(&format!("{dir}/dev.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let m = KneserNey::train(&train[..n.min(train.len())], &vocab, order, 0.75);
     let lines = dev.iter().map(|s| {
         (0..=s.len())
-            .map(|i| format!("{:e}", m.p(&s[..i], s.get(i).map(|x| x.as_str()).unwrap_or(END))))
+            .map(|i| {
+                format!(
+                    "{:e}",
+                    m.p(&s[..i], s.get(i).map(|x| x.as_str()).unwrap_or(END))
+                )
+            })
             .collect::<Vec<_>>()
             .join(" ")
     });
@@ -1485,13 +1834,21 @@ fn knprobs(dir: &str, n: usize, order: usize, out: &str) {
 fn knserve(dir: &str, n: usize, order: usize) {
     use std::io::{BufRead, Write};
     let train = read(&format!("{dir}/train.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let m = KneserNey::train(&train[..n.min(train.len())], &vocab, order, 0.75);
     let stdin = std::io::stdin();
     let mut out = std::io::BufWriter::new(std::io::stdout());
     for line in stdin.lock().lines() {
         let hist: Vec<String> = line.unwrap().split_whitespace().map(String::from).collect();
-        let mut row: Vec<String> = vocab.iter().filter(|w| w.as_str() != END).map(|w| format!("{:e}", m.p(&hist, w))).collect();
+        let mut row: Vec<String> = vocab
+            .iter()
+            .filter(|w| w.as_str() != END)
+            .map(|w| format!("{:e}", m.p(&hist, w)))
+            .collect();
         row.push(format!("{:e}", m.p(&hist, END)));
         writeln!(out, "{}", row.join(" ")).unwrap();
         out.flush().unwrap();
@@ -1513,7 +1870,11 @@ fn mdl(dir: &str, n: usize) {
     let deep = read(&format!("{dir}/deep.txt"));
     let deep_seen = read(&format!("{dir}/deep-seen.txt"));
     let negative = read(&format!("{dir}/negative.txt"));
-    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt")).unwrap().lines().map(String::from).collect();
+    let vocab: Vec<String> = fs::read_to_string(format!("{dir}/vocab.txt"))
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
     let v = vocab.len() as f64 + 1.0;
     let sub = &train[..n];
     let sub_set: BTreeSet<&Sentence> = sub.iter().collect();
@@ -1544,7 +1905,9 @@ fn mdl(dir: &str, n: usize) {
             tokens += s.len() + 1;
         }
         let mut rng = Rng(SAMPLE_SEED);
-        let finished: Vec<Sentence> = (0..SAMPLES).filter_map(|_| m.sample(&mut rng, 200)).collect();
+        let finished: Vec<Sentence> = (0..SAMPLES)
+            .filter_map(|_| m.sample(&mut rng, 200))
+            .collect();
         let j = judge_all(&judge, &finished, &sub_set);
         // Next-token cost, as `qlm prefix`, on the first 50 development sentences.
         let pf = Prefix::new(&m);
@@ -1592,27 +1955,68 @@ fn main() {
         Some("judge") => judge(&args[2]),
         Some("family") => family_data(&args[2], &args[3], args[4].parse().unwrap()),
         Some("compare") => compare(&args[2]),
-        Some("score") => score(&args[2], args[3].parse().unwrap(), args[4].parse().unwrap(), &args[5..]),
-        Some("semantic") => semantic_data(&args[2], args[3].parse().unwrap(), args.get(4).map(String::as_str).unwrap_or("v2")),
+        Some("score") => score(
+            &args[2],
+            args[3].parse().unwrap(),
+            args[4].parse().unwrap(),
+            &args[5..],
+        ),
+        Some("semantic") => semantic_data(
+            &args[2],
+            args[3].parse().unwrap(),
+            args.get(4).map(String::as_str).unwrap_or("v2"),
+        ),
         Some("shortcut") => shortcut(&args[2]),
-        Some("facts") => facts(&args[2], args.get(3).and_then(|x| x.parse().ok()).unwrap_or(usize::MAX)),
+        Some("facts") => facts(
+            &args[2],
+            args.get(3)
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(usize::MAX),
+        ),
         Some("roles") => roles(&args[2]),
-        Some("knprobs") => knprobs(&args[2], args[3].parse().unwrap(), args[4].parse().unwrap(), &args[5]),
+        Some("knprobs") => knprobs(
+            &args[2],
+            args[3].parse().unwrap(),
+            args[4].parse().unwrap(),
+            &args[5],
+        ),
         Some("knserve") => knserve(&args[2], args[3].parse().unwrap(), args[4].parse().unwrap()),
         Some("baselines") => baselines(&args[2]),
         Some("scale") => scale(&args[2], args[3].parse().unwrap()),
-        Some("equiv") => equiv(&args[2], args.get(3).and_then(|x| x.parse().ok()).unwrap_or(usize::MAX)),
+        Some("equiv") => equiv(
+            &args[2],
+            args.get(3)
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(usize::MAX),
+        ),
         Some("negatives") => negatives(&args[2]),
-        Some("trace") => trace(&args[2], args.get(3).and_then(|x| x.parse().ok()).unwrap_or(usize::MAX).min(read(&format!("{}/train.txt", args[2])).len())),
-        Some("em") => em_curve(args.get(2).map(String::as_str).unwrap_or("data"), args.get(3).and_then(|x| x.parse().ok()).unwrap_or(1000)),
-        Some("mdl") => mdl(args.get(2).map(String::as_str).unwrap_or("data"), args.get(3).and_then(|x| x.parse().ok()).unwrap_or(1000)),
-        Some("prefix") => prefix(args.get(2).map(String::as_str).unwrap_or("data"), args.get(3).and_then(|x| x.parse().ok()).unwrap_or(10_000)),
+        Some("trace") => trace(
+            &args[2],
+            args.get(3)
+                .and_then(|x| x.parse().ok())
+                .unwrap_or(usize::MAX)
+                .min(read(&format!("{}/train.txt", args[2])).len()),
+        ),
+        Some("em") => em_curve(
+            args.get(2).map(String::as_str).unwrap_or("data"),
+            args.get(3).and_then(|x| x.parse().ok()).unwrap_or(1000),
+        ),
+        Some("mdl") => mdl(
+            args.get(2).map(String::as_str).unwrap_or("data"),
+            args.get(3).and_then(|x| x.parse().ok()).unwrap_or(1000),
+        ),
+        Some("prefix") => prefix(
+            args.get(2).map(String::as_str).unwrap_or("data"),
+            args.get(3).and_then(|x| x.parse().ok()).unwrap_or(10_000),
+        ),
         Some("subst") => subst(
             args.get(2).map(String::as_str).unwrap_or("data"),
             args.get(3)
                 .and_then(|x| x.parse().ok())
                 .unwrap_or(usize::MAX),
         ),
-        _ => eprintln!("usage: qlm-grammar data DIR | qlm-grammar report DIR | qlm-grammar judge FILE"),
+        _ => eprintln!(
+            "usage: qlm-grammar data DIR | qlm-grammar report DIR | qlm-grammar judge FILE"
+        ),
     }
 }
