@@ -28,7 +28,7 @@
 //! [`verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
 //! spent. Comparisons cost no machine steps.
 //!
-//! # Program graphs ([`graph`])
+//! # Program graphs ([`graph`]) and composition ([`compose`])
 //! The node-and-table form in which programs are acquired; [`graph::ProgramGraph::to_rules`] gives
 //! the equivalent rule set.
 //!
@@ -38,6 +38,7 @@
 //! ignored. Parsing takes caller-supplied [`ParseLimits`] (literal length is checked before any
 //! arithmetic).
 
+pub mod compose;
 pub mod graph;
 pub mod rules;
 

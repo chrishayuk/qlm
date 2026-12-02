@@ -27,7 +27,8 @@ fn main() {
     read.unwrap_or_else(|e| fail(e.to_string()));
     let value = serde_json::from_str(&text).unwrap_or_else(|e| fail(e.to_string()));
     let req = parse_request(&value).unwrap_or_else(|e| fail(e));
-    let space = Space::new(&req.task).unwrap_or_else(|e| fail(format!("{e:?}")));
+    let space =
+        Space::with_library(&req.task, &req.library).unwrap_or_else(|e| fail(format!("{e:?}")));
     let cancel = Arc::new(AtomicBool::new(false));
     if let Some(secs) = req.time_limit_secs {
         let flag = Arc::clone(&cancel);

@@ -4,6 +4,7 @@
 //! of instructions, the output register and the examples. This crate supplies only general
 //! machinery:
 //! - [`space`]: the candidates for one node, with provable duplicates removed;
+//! - [`library`]: previously acquired programs offered as reusable blocks (data, unnamed);
 //! - [`partial`]: nodes whose control is kept undecided until the examples tell controls apart;
 //! - [`run`]: every example executed on a partial program as far as it is defined;
 //! - [`search`]: exact-execution search, lazily guided by the examples' own executions;
@@ -17,6 +18,7 @@
 pub mod eval;
 pub mod exact;
 pub mod json;
+pub mod library;
 pub mod partial;
 pub mod refine;
 pub mod run;

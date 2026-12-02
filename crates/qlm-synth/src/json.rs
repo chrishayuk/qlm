@@ -8,19 +8,22 @@
 //!  "initial": [EXAMPLE, ...], "pool": [EXAMPLE, ...],
 //!  "plan": {"max_nodes": 4, "max_expansions_per_query": 100000000, "max_rounds": 10,
 //!           "result_bits": 4096, "work_bits": 8192, "order": "reuse_first"},
-//!  "time_limit_secs": 600}
+//!  "time_limit_secs": 600, "library": [{"frame": {...}, "nodes": [NODE, ...]}, ...]}
 //! ```
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required
 //! except `time_limit_secs` (a wall-clock cancellation; the expansion budget is the deterministic
-//! limit). The result gives the program as rule text and as nodes, every query, and timings.
+//! limit) and `library` (previously acquired programs, as a result's `program.nodes` with their
+//! frame; none if absent). The result gives the program as rule text and as nodes, every query, and timings.
 
+use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
 use crate::task::{Example, Frame, Task, Vocabulary};
 use qlm_alu::{AluOp, Limits};
-use qlm_program::graph::{Control, Next, ProgramGraph};
+use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
 use qlm_step::{Instr, Operand};
+use qlm_store::Reg;
 use serde_json::{json, Value};
 
 /// A parsed request.
@@ -31,6 +34,8 @@ pub struct Request {
     pub pool: Vec<Example>,
     pub plan: Plan,
     pub time_limit_secs: Option<f64>,
+    /// Previously acquired programs offered for reuse (`"library"`, optional: none if absent).
+    pub library: Vec<Entry>,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -126,13 +131,98 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         },
     };
     let time_limit_secs = v.get("time_limit_secs").and_then(Value::as_f64);
+    let library = match v.get("library") {
+        None => Vec::new(),
+        Some(l) => l
+            .as_array()
+            .ok_or("`library` must be an array")?
+            .iter()
+            .map(entry)
+            .collect::<Result<_, _>>()?,
+    };
     Ok(Request {
         task,
         initial: examples(v, "initial")?,
         pool: examples(v, "pool")?,
         plan,
         time_limit_secs,
+        library,
     })
+}
+
+fn frame(v: &Value) -> Result<Frame, String> {
+    Ok(Frame {
+        data: uint(v, "data")? as usize,
+        constants: ints(field(v, "constants")?, "constants")?,
+    })
+}
+
+/// A library entry: `{"frame": {...}, "nodes": [NODE, ...]}`, nodes as [`node_json`] writes them.
+fn entry(v: &Value) -> Result<Entry, String> {
+    let nodes = parse_nodes(field(v, "nodes")?)?;
+    let graph = ProgramGraph { nodes };
+    graph
+        .validate()
+        .map_err(|e| format!("library entry: {e:?}"))?;
+    Ok(Entry {
+        graph,
+        frame: frame(field(v, "frame")?)?,
+    })
+}
+
+/// Parses nodes written by [`node_json`] (the inverse, for register operands).
+pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
+    let items = v.as_array().ok_or("`nodes` must be an array")?;
+    let k = items.len() as u64;
+    let r = |x: &Value| {
+        x.as_u64()
+            .map(|n| Reg(n as usize))
+            .ok_or("a register must be an index")
+    };
+    items
+        .iter()
+        .map(|n| {
+            let f = n
+                .as_array()
+                .filter(|f| f.len() == 7)
+                .ok_or("a node is [op, dst, a, b, p, q, cells]")?;
+            let (dst, a, b, p, q) = (r(&f[1])?, r(&f[2])?, r(&f[3])?, r(&f[4])?, r(&f[5])?);
+            let instr = match f[0].as_str().ok_or("op must be a string")? {
+                "LOAD" => Instr::Read {
+                    dst,
+                    addr: Operand::Reg(a),
+                },
+                name => Instr::Apply {
+                    op: name
+                        .parse::<AluOp>()
+                        .map_err(|_| format!("unknown operation {name}"))?,
+                    dst,
+                    args: vec![Operand::Reg(a), Operand::Reg(b)],
+                },
+            };
+            let cells = f[6]
+                .as_array()
+                .filter(|c| c.len() == 3)
+                .ok_or("cells are [lt, eq, gt]")?;
+            let cell = |c: &Value| -> Result<Option<Next>, String> {
+                match c {
+                    Value::Null => Ok(None),
+                    c => match c.as_u64().ok_or("a cell is a node index or null")? {
+                        t if t == k => Ok(Some(Next::Halt)),
+                        t if t < k => Ok(Some(Next::Node(t as usize))),
+                        t => Err(format!("cell target {t} out of range")),
+                    },
+                }
+            };
+            let cells = [cell(&cells[0])?, cell(&cells[1])?, cell(&cells[2])?];
+            let control = if p == q && cells[0] == cells[1] && cells[1] == cells[2] {
+                Control::Always(cells[0])
+            } else {
+                Control::Compare { a: p, b: q, cells }
+            };
+            Ok(GraphNode { instr, control })
+        })
+        .collect()
 }
 
 fn reg(o: &Operand) -> Value {

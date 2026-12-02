@@ -15,6 +15,7 @@
 //! (comparing two constants always gives the same cell, which `Always` already covers).
 
 use crate::eval::{apply, SUPPORTED};
+use crate::library::{blocks, Block, Entry};
 use crate::task::Task;
 use qlm_alu::AluOp;
 use qlm_program::graph::Control;
@@ -27,6 +28,9 @@ use std::collections::HashSet;
 pub struct Space {
     pub instrs: Vec<Instr>,
     pub controls: Vec<Control>,
+    /// Previously acquired programs, under every binding (see [`crate::library`]); empty unless
+    /// the caller supplies a library.
+    pub blocks: Vec<Block>,
 }
 
 /// Why a space cannot be built.
@@ -134,6 +138,17 @@ impl Space {
                 }
             }
         }
-        Ok(Space { instrs, controls })
+        Ok(Space {
+            instrs,
+            controls,
+            blocks: Vec::new(),
+        })
+    }
+
+    /// The space for `task` with `library` offered as blocks.
+    pub fn with_library(task: &Task, library: &[Entry]) -> Result<Space, SpaceError> {
+        let mut space = Space::new(task)?;
+        space.blocks = blocks(library, &task.frame);
+        Ok(space)
     }
 }

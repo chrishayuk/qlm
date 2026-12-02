@@ -2,7 +2,8 @@
 //!
 //! The search runs the examples themselves on a PARTIAL graph (one whose cells may be empty) and
 //! makes a choice only when an execution reaches something undefined:
-//! - entering a node that does not exist yet: choose its instruction (from [`Space`]); its
+//! - entering a node that does not exist yet: choose its instruction (from [`Space`]), or a copy of
+//!   a previously acquired program (a library block, see [`crate::library`]); a new node's
 //!   control stays undecided, as the set of controls consistent with what examples do there
 //!   ([`crate::partial`]); nodes are created in order of first use, which removes relabellings;
 //! - leaving a node whose surviving controls do not determine the successor: choose it: `HALT`
@@ -69,6 +70,8 @@ struct Searcher<'a> {
     config: Config,
     cancel: Option<&'a AtomicBool>,
     nodes: Vec<PartialNode>,
+    /// How many of `nodes` were copied from library blocks (not counted against `max_nodes`).
+    copied: usize,
     stats: Stats,
     end: Option<Status>,
     found: Option<ProgramGraph>,
@@ -89,6 +92,7 @@ pub fn search(
         config,
         cancel,
         nodes: Vec::new(),
+        copied: 0,
         stats: Stats::default(),
         end: None,
         found: None,
@@ -155,6 +159,26 @@ impl Searcher<'_> {
                 return;
             }
         }
+        for block in &space.blocks {
+            if !self.expand() {
+                return;
+            }
+            let base = self.nodes.len();
+            let placed = block.place(base);
+            let len = placed.len();
+            self.nodes.extend(
+                placed
+                    .into_iter()
+                    .map(|n| PartialNode::new(n.instr, &[n.control])),
+            );
+            self.copied += len;
+            self.solve(runs.to_vec());
+            self.copied -= len;
+            self.nodes.truncate(base);
+            if self.end.is_some() {
+                return;
+            }
+        }
     }
 
     /// Chooses where example `i`, waiting at node `at`, goes next.
@@ -162,7 +186,7 @@ impl Searcher<'_> {
         let (ex, regs) = (&self.examples[i], &runs[i].regs);
         let halts = regs[self.task.output] == ex.output;
         let n = self.nodes.len();
-        let fresh = usize::from(n < self.config.max_nodes);
+        let fresh = usize::from(n - self.copied < self.config.max_nodes);
         let mut targets = match self.config.order {
             Order::HaltFirst => Vec::new(),
             Order::ReuseFirst => self.nodes[at].used(),
