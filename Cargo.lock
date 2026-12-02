@@ -501,6 +501,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-grammar"
+version = "0.1.0"
+dependencies = [
+ "qsystems",
+]
+
+[[package]]
 name = "qlm-graph"
 version = "0.1.0"
 dependencies = [
@@ -543,6 +550,11 @@ dependencies = [
  "qlm-core",
  "rayon",
 ]
+
+[[package]]
+name = "qsystems"
+version = "0.1.0"
+source = "git+https://github.com/chrishayuk/q-systems?rev=627d421#627d421f6790d3f6b544766378fa091a70061adc"
 
 [[package]]
 name = "quote"

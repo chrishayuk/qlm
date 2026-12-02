@@ -178,6 +178,7 @@ crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified
 crates/qlm-block    the embedding-native block: one module per stage, trace, replay, explain (+ synth, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per crate: import qlm
+crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)
 crates/qlm-cli      the qlm command: the working graph (WG-001 built in) and qlm block (a checkpoint)
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
