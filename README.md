@@ -47,20 +47,40 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 
 ## Architecture
 
-The engine is layered: stable computational primitives in Rust, experiments in Python.
+The engine is layered: stable, qualified mechanisms in Rust; experiments in Python. Two tracks
+share the formats, observability and interfaces: the **language model** and **computation**
+(executable knowledge acquired from examples).
 
 ```
- research layer (Python, chrishayuk/q-lm)   experiment design, credit assignment, refits, optimisers
- ───────────────────────────────────────── import qlm (qlm-python) ──────────────────────────────────
- qlm-block    represent → address → route → read → transform → decode,  trace + replay
- qlm-graph    working graph: typed sparse features, inverted index, addressing, writes, lifts
- qlm-train    statistical learning: HMM of contextual roles (parallel Baum-Welch)
- qlm-decode   decoders: signed log-linear (Newton fitting), linear-softmax objective/gradient
- qlm-format   immutable checkpoints: hashed manifest, vocabulary, .npy arrays
- qlm-metrics  mergeable metrics, capability breakdown, watchable run directories
- qlm-core     ids, budgets, smoothing constants, numerical contracts (py_sum)
- qlm-cli      the qlm command (the working graph; a block checkpoint: predict, explain, generate)
+ research layer (Python, chrishayuk/q-lm)  experiments, task generators, analysis, references (Z3 learner, Lean proofs), comparators
+ ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
+ language model                                                │ computation
+ qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
+              → decode, trace + replay                         │              search, counterexample refinement
+ qlm-graph    working graph: sparse features, addressing,      │ qlm-program  acquired programs as data: program graphs, their
+              writes, lifts                                    │              rule form and exact executor, replay verification
+ qlm-train    statistical learning: HMM of contextual roles    │ qlm-step     atomic, budgeted, traced instructions; replay
+ qlm-decode   decoders: signed log-linear, linear-softmax      │ qlm-store    registers and addressable memory, atomic writes
+              objective/gradient                               │ qlm-alu      exact values and operations, explicit errors
+ ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories) · qlm-core (types, contracts)
+ interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
+
+**Where code goes** (the rules for both tracks; see `AGENTS.md`):
+1. **Machinery in Rust, knowledge as data.** Qualified mechanisms live here; what a model learns
+   (checkpoints, lift tables, acquired programs) is loaded and stored as data, never compiled
+   into Rust functions.
+2. **Nothing task-specific in a crate.** Tasks, examples and expected answers live in tests,
+   fixtures or the research layer.
+3. **A crate is an architectural responsibility, not a technique.** Sub-concerns are modules; a
+   new crate needs a real dependency boundary.
+4. **One implementation per mechanism.** A deliberate fast path (the search evaluator in
+   `qlm-synth`) carries a parity test against the exact path.
+5. **Small files** (aim under ~500 lines), split by concern, and **names that say what**, with
+   no name meaning two things across the workspace.
+6. **Python is the reference and the harness.** A mechanism ported here is qualified against it
+   (parity tests); afterwards experiments call the engine rather than the Python copy.
 
 **The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
 module with its own type, and the model is their composition:
@@ -178,7 +198,13 @@ crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified
 crates/qlm-block    the embedding-native block: one module per stage, trace, replay, explain (+ synth, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per crate: import qlm
+crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)
 crates/qlm-cli      the qlm command: the working graph (WG-001 built in) and qlm block (a checkpoint)
+crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
+crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
+crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms
+crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs); parity fixtures
+crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference (graph, HMM, block)

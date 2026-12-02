@@ -1,0 +1,13 @@
+[package]
+name = "qlm-step"
+description = "Atomic, budgeted, traced execution of single instructions (read, write, apply an ALU operation, halt) over a qlm-store; canonical text for instructions, state and traces; replay. No control flow and no programs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+qlm-alu = { path = "../qlm-alu" }
+qlm-store = { path = "../qlm-store" }
+
+[lints]
+workspace = true

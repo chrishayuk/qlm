@@ -1,0 +1,44 @@
+//! `qlm-program`: what an acquired program IS: its representation, its executable form, and (to
+//! come) the binding, composition and library of acquired programs. How programs are ACQUIRED is
+//! `qlm-synth`. This crate executes acquired rules. The rules are data (text, loaded at run time). Nothing in
+//! this crate knows any task or algorithm.
+//!
+//! # Rules
+//! A [`Rule`] is a pattern and a transition:
+//! - **pattern:** a control label, plus zero or more comparisons `a REL b` between operands
+//!   (registers or literal values), where `REL` is `<`, `=` or `>`, evaluated by the ALU's `LT`,
+//!   `EQ` and `GT`;
+//! - **transition:** one instruction (see `qlm-step`) and the next control label.
+//!
+//! Loops are cycles among labels; branches are rules that share a label and differ in their
+//! comparisons; termination is a rule whose instruction is `HALT`. None of these is a construct
+//! of the executor.
+//!
+//! # Execution ([`run`])
+//! At each step exactly one rule must match the current label and state:
+//! - none matches: [`RunError::NoRule`];
+//! - more than one matches: [`RunError::Ambiguous`] (a rule set must be deterministic; the executor
+//!   never picks one);
+//! - a comparison the ALU cannot evaluate (for example an unknown operand): [`RunError::Test`];
+//!   a comparison reading a missing register: [`RunError::TestRead`]. All tests of all rules with
+//!   the current label are evaluated before choosing, so this does not depend on test order.
+//!
+//! Then the instruction runs through the `qlm-step` machine (atomic, budgeted, traced) and the label
+//! moves on. Every choice is logged ([`Selection`]: step, label, rule, values read), and
+//! [`verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
+//! spent. Comparisons cost no machine steps.
+//!
+//! # Program graphs ([`graph`])
+//! The node-and-table form in which programs are acquired; [`graph::ProgramGraph::to_rules`] gives
+//! the equivalent rule set.
+//!
+//! # Text form
+//! One rule per line: `IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>`. Labels use
+//! `A-Z a-z 0-9 _ : | . -`. Blank lines and (optionally indented) lines starting with `--` are
+//! ignored. Parsing takes caller-supplied [`ParseLimits`] (literal length is checked before any
+//! arithmetic).
+
+pub mod graph;
+pub mod rules;
+
+pub use rules::*;

@@ -1,0 +1,12 @@
+[package]
+name = "qlm-store"
+description = "Typed exact working state for learned computation: a configurable register file and generic addressable memory over qlm-alu values, with atomic batched writes and caller-supplied capacity. No instructions, no programs."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+qlm-alu = { path = "../qlm-alu" }
+
+[lints]
+workspace = true

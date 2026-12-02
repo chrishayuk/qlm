@@ -321,6 +321,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "num-bigint"
+version = "0.4.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
+dependencies = [
+ "num-integer",
+ "num-traits",
+]
+
+[[package]]
 name = "num-complex"
 version = "0.4.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -335,6 +345,17 @@ version = "0.1.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7ce2d95d4b3734dc35aa2f45e1aa22cd416814592a4f9d9205e11affd5b8e10b"
 dependencies = [
+ "num-traits",
+]
+
+[[package]]
+name = "num-rational"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f83d14da390562dca69fc84082e73e548e1ad308d24accdedd2720017cb37824"
+dependencies = [
+ "num-bigint",
+ "num-integer",
  "num-traits",
 ]
 
@@ -458,6 +479,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-alu"
+version = "0.1.0"
+dependencies = [
+ "num-bigint",
+ "num-integer",
+ "num-rational",
+ "num-traits",
+]
+
+[[package]]
 name = "qlm-block"
 version = "0.1.0"
 dependencies = [
@@ -501,6 +532,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-grammar"
+version = "0.1.0"
+dependencies = [
+ "qsystems",
+]
+
+[[package]]
 name = "qlm-graph"
 version = "0.1.0"
 dependencies = [
@@ -516,6 +554,15 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "sha2",
+]
+
+[[package]]
+name = "qlm-program"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+ "qlm-step",
+ "qlm-store",
 ]
 
 [[package]]
@@ -537,12 +584,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "qlm-step"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+ "qlm-store",
+]
+
+[[package]]
+name = "qlm-store"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+]
+
+[[package]]
+name = "qlm-synth"
+version = "0.1.0"
+dependencies = [
+ "qlm-alu",
+ "qlm-program",
+ "qlm-step",
+ "qlm-store",
+ "serde_json",
+]
+
+[[package]]
 name = "qlm-train"
 version = "0.1.0"
 dependencies = [
  "qlm-core",
  "rayon",
 ]
+
+[[package]]
+name = "qsystems"
+version = "0.1.0"
+source = "git+https://github.com/chrishayuk/q-systems?rev=627d421#627d421f6790d3f6b544766378fa091a70061adc"
 
 [[package]]
 name = "quote"
