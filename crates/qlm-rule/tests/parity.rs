@@ -8,7 +8,7 @@
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_rule::{parse_rules, run, Rule, RunError};
-use qlm_step::{Budget, Machine, StepError};
+use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
 const CONSTANT_REGS: [usize; 2] = [6, 7]; // the Python machine's read-only zero and one
@@ -49,7 +49,15 @@ fn engine_reproduces_mid_compute_001_outcomes() {
                 body.push('\n');
             }
             assert_eq!(seed.parse::<usize>().unwrap(), rule_sets.len());
-            rule_sets.push(parse_rules(&body).unwrap());
+            rule_sets.push(
+                parse_rules(
+                    &body,
+                    ParseLimits {
+                        max_literal_chars: 64,
+                    },
+                )
+                .unwrap(),
+            );
             continue;
         }
         let f: Vec<&str> = line.split(' ').collect();
@@ -81,17 +89,25 @@ fn engine_reproduces_mid_compute_001_outcomes() {
             })
             .collect();
         store.commit(&writes).unwrap();
-        let alu = Alu::new(Limits::unbounded());
+        // Bounded, as in deployment: 100! is 525 bits; 4096-bit results and 8192-bit work are ample.
+        let alu = Alu::new(Limits::bounded(4096, 8192));
         let initial: Vec<Value> = store.register_values().to_vec();
         let mut m = Machine::new(store, alu, Budget { steps: budget });
-        let result = run(&mut m, &alu, &rule_sets[seed], &format!("{task}:start"));
+        let result = run(
+            &mut m,
+            &rule_sets[seed],
+            &format!("{task}:start"),
+            &mut Vec::new(),
+        );
         let steps = m.steps_used();
         let got = match result {
             Ok(_) => format!("ok {} {steps}", m.store().reg(Reg(0)).unwrap()),
             Err(RunError::NoRule { .. }) => format!("norule {}", steps + 1),
             Err(RunError::Step(StepError::BudgetExhausted { .. })) => format!("budget {steps}"),
-            Err(RunError::Step(_)) => format!("arith {steps}"),
-            Err(e) => format!("other {e}"),
+            Err(RunError::Step(
+                StepError::Alu(_) | StepError::Store(_) | StepError::NotAnAddress(_),
+            )) => format!("arith {steps}"),
+            Err(e) => panic!("{line}: unexpected failure kind {e:?}"),
         };
         let expect = f[10..].join(" ");
         assert_eq!(got, expect, "{line}");

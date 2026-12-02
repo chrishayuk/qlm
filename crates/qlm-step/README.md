@@ -9,8 +9,13 @@ budget, and with a replayable trace.
 - **Atomic:** a step reads, computes, then commits all its writes as one store batch. Any failure
   leaves the store unchanged, whether from the ALU (invalid, undetermined or resource), the store
   (read-only, unset, capacity), or a non-address.
-- **Budget:** every attempted step, failed ones included, uses one unit of the caller's
-  `Budget { steps }`. When it is spent, steps are refused before anything is read.
+- **Budget:** every executed step, failed ones included, uses one unit of the caller's
+  `Budget { steps }` and is recorded. A step refused because the budget is spent or the machine has
+  halted is not executed: it reads nothing, uses nothing and isn't recorded.
+- **Trace memory:** grows with steps × size of the values touched. It isn't bounded by the store or
+  ALU limits, so size the budget accordingly, or drain it with `Machine::take_trace`.
+- **Parsing:** takes caller-supplied `ParseLimits` (maximum literal length, checked before any
+  arithmetic).
 - **Trace:** each step records its instruction, every value read, its writes and its outcome.
   `replay` re-executes a trace from its initial state and reports the first step that differs.
 - **Text:** canonical forms for instructions (`APPLY MUL r0 r0 r1`, `WRITE [r1] #-7/3`), trace lines

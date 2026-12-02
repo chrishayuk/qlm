@@ -15,9 +15,14 @@
 //! - **Atomic:** a step reads everything it needs, computes, then commits all its writes in one
 //!   store batch. If any part fails (ALU error, unset cell, read-only register, capacity), the
 //!   store is unchanged.
-//! - **Budgeted:** every attempted step, successful or not, consumes one unit of the caller's step
-//!   budget ([`Budget`]); when it is spent, further steps fail with
-//!   [`StepError::BudgetExhausted`] before reading anything.
+//! - **Budgeted:** every step that is executed, successful or not, consumes one unit of the
+//!   caller's step budget ([`Budget`]) and is recorded. A step refused because the budget is spent
+//!   ([`StepError::BudgetExhausted`]) or the machine has halted ([`StepError::Halted`]) is not
+//!   executed: it reads nothing, uses no budget and is not recorded.
+//! - **Trace memory:** every executed step stores its reads and writes, so the trace grows with
+//!   the step budget times the size of the values touched. It is not bounded by the store's
+//!   [`qlm_store::Capacity`] or the ALU's limits; size the budget accordingly, or drain it with
+//!   [`Machine::take_trace`].
 //! - **Deterministic:** the same initial state and instructions give the same trace, and the trace
 //!   has a canonical text form ([`StepRecord`]'s `Display`).
 //! - **Replayable:** [`replay`] re-executes a trace from its initial state and checks every
@@ -35,7 +40,7 @@ use std::fmt;
 use qlm_alu::{Alu, AluError, AluOp, Value};
 use qlm_store::{Address, Location, Reg, Store, StoreError, Write};
 
-pub use text::{parse_instr, snapshot, ParseError};
+pub use text::{parse_instr, parse_operand, snapshot, ParseError, ParseLimits};
 
 /// Version of the instruction, trace and snapshot text forms (includes the ALU's value form).
 pub const TEXT_FORMAT: &str = "qlm-step/1 (qlm-alu/1)";
@@ -179,6 +184,16 @@ impl Machine {
 
     pub fn trace(&self) -> &[StepRecord] {
         &self.trace
+    }
+
+    /// Removes and returns the trace recorded so far (step indices keep counting).
+    pub fn take_trace(&mut self) -> Vec<StepRecord> {
+        std::mem::take(&mut self.trace)
+    }
+
+    /// The ALU this machine applies (and that anything deciding its next instruction should use).
+    pub fn alu(&self) -> &Alu {
+        &self.alu
     }
 
     /// Executes one instruction atomically. Returns `Ok(())` on success (including `HALT`).

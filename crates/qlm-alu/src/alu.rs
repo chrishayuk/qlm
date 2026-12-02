@@ -432,6 +432,53 @@ mod tests {
         assert_eq!(a.apply(AluOp::Sub, &[i(1000), i(999)]), Ok(i(1)));
     }
 
+    /// Regression (independent review of PR #10): comparing rationals with long continued
+    /// fractions (ratios of consecutive Fibonacci numbers) recursed in num-rational and overflowed
+    /// a 2 MiB thread stack at about 4.9k-bit operands. Cross-multiplication makes it one product.
+    #[test]
+    fn comparing_huge_rationals_neither_recurses_nor_aborts() {
+        let handle = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(|| {
+                let (mut a, mut b) = (num_bigint::BigInt::from(1u8), num_bigint::BigInt::from(1u8));
+                let mut fib = vec![a.clone(), b.clone()];
+                for _ in 0..30_002 {
+                    let c = &a + &b;
+                    a = b;
+                    b = c;
+                    fib.push(b.clone());
+                }
+                let n = 30_000;
+                let x = Value::ratio(fib[n + 1].clone(), fib[n].clone()).unwrap();
+                let y = Value::ratio(fib[n + 2].clone(), fib[n + 1].clone()).unwrap();
+                let alu = Alu::new(Limits::bounded(1 << 20, 1 << 20));
+                // Consecutive Fibonacci ratios alternate around the golden ratio.
+                let lt = alu.apply(AluOp::Lt, &[x.clone(), y.clone()]).unwrap();
+                let gt = alu.apply(AluOp::Gt, &[x.clone(), y.clone()]).unwrap();
+                let eq = alu.apply(AluOp::Eq, &[x.clone(), y]).unwrap();
+                assert_ne!(lt, gt);
+                assert_eq!(eq, Value::Bool(false));
+                assert_eq!(
+                    alu.apply(AluOp::Eq, &[x.clone(), x]).unwrap(),
+                    Value::Bool(true)
+                );
+            })
+            .unwrap();
+        handle
+            .join()
+            .expect("comparison must not overflow the stack");
+    }
+
+    #[test]
+    fn parse_bounded_refuses_long_text_before_parsing() {
+        let long = "9".repeat(1001);
+        assert!(Value::parse_bounded(&long, 1000).is_err());
+        assert_eq!(
+            Value::parse_bounded("-7/3", 4),
+            Ok(Value::ratio(-7, 3).unwrap())
+        );
+    }
+
     #[test]
     fn error_classes_separate_invalid_undetermined_and_resource() {
         use crate::error::ErrorClass;

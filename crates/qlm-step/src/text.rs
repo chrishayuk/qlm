@@ -132,15 +132,26 @@ fn reg(t: &str) -> Option<Reg> {
         .flatten()
 }
 
-fn operand(t: &str) -> Option<Operand> {
+/// Limits on parsing untrusted text, supplied by the caller (no default).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParseLimits {
+    /// Longest literal value accepted, in characters; checked before any arithmetic.
+    pub max_literal_chars: usize,
+}
+
+/// Parses one operand: `rN` or `#` followed by a canonical value.
+pub fn parse_operand(t: &str, limits: ParseLimits) -> Option<Operand> {
     match t.strip_prefix('#') {
-        Some(v) => v.parse::<Value>().ok().map(Operand::Lit),
+        Some(v) => Value::parse_bounded(v, limits.max_literal_chars)
+            .ok()
+            .map(Operand::Lit),
         None => reg(t).map(Operand::Reg),
     }
 }
 
 /// Parses the canonical text of one instruction (as produced by `Display`).
-pub fn parse_instr(s: &str) -> Result<Instr, ParseError> {
+pub fn parse_instr(s: &str, limits: ParseLimits) -> Result<Instr, ParseError> {
+    let operand = |t: &str| parse_operand(t, limits);
     let err = || ParseError(s.to_string());
     let toks: Vec<&str> = s.split(' ').collect();
     let instr = match toks.as_slice() {

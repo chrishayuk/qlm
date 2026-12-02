@@ -1,5 +1,11 @@
 use qlm_alu::{Alu, AluError, AluOp, Limits, NodeId, SymbolId, Value};
-use qlm_step::{parse_instr, replay, snapshot, Budget, Instr, Machine, Operand, StepError, Target};
+use qlm_step::{
+    parse_instr, replay, snapshot, Budget, Instr, Machine, Operand, ParseLimits, StepError, Target,
+};
+
+const PL: ParseLimits = ParseLimits {
+    max_literal_chars: 64,
+};
 use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Write};
 
 const CAP: Capacity = Capacity {
@@ -336,7 +342,7 @@ fn instruction_text_round_trips_and_rejects_non_canonical() {
     ];
     for i in instrs {
         let t = i.to_string();
-        assert_eq!(parse_instr(&t), Ok(i), "{t}");
+        assert_eq!(parse_instr(&t, PL), Ok(i), "{t}");
     }
     for bad in [
         "halt",
@@ -350,7 +356,7 @@ fn instruction_text_round_trips_and_rejects_non_canonical() {
         "JUMP 3",
         "",
     ] {
-        assert!(parse_instr(bad).is_err(), "{bad:?}");
+        assert!(parse_instr(bad, PL).is_err(), "{bad:?}");
     }
 }
 

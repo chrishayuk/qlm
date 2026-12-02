@@ -12,9 +12,16 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   - Loops are cycles of labels, branches are rules sharing a label, and termination is a rule
     whose instruction is `HALT`.
   - None of these is a construct of the executor.
+- **Matching:** every test of every rule with the current label is evaluated before choosing, so
+  the outcome doesn't depend on the order of tests within a rule. Comparisons use the machine's own
+  ALU and limits.
+- **Replay of choices:** each choice is logged (`Selection`: step, label, rule, register values
+  read). `verify_run` re-executes a run and checks the choices as well as the machine trace and the
+  result.
 - **Errors:** exactly one rule must match at each step.
   - No match is `NoRule` and several are `Ambiguous`. The executor never guesses.
-  - A comparison the ALU can't decide (an unknown, a non-number) is reported.
+  - A comparison the ALU can't decide (an unknown, a non-number) is `Test`; a comparison reading a
+    missing register is `TestRead`. Both carry the label and the rule.
   - The machine's budget and atomicity apply to every instruction.
 
 ## Tests (`cargo test -p qlm-rule`)
@@ -24,10 +31,15 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   720 test problems.
   - Every Python outcome is reproduced: 648 halted runs (answer and step count) and 72 failures,
     the list-maximum rules' missing cells, at the same step.
+  - Every intermediate register state is reproduced: 94,452 states, compared by checksum, under
+    bounded ALU limits. Failure kinds are matched exhaustively.
   - Nothing was re-learned or corrected for the port.
 - **Unit tests:**
   - a loop written as rules, exact at lengths 0 to 1,000;
   - budget stopping;
   - no-rule and ambiguity as errors;
-  - undecidable comparisons;
+  - undecidable comparisons and missing registers;
+  - order-independence of tests (review regression);
+  - an ALU failure inside an instruction;
+  - `verify_run` detecting a changed rule set and a forged selection;
   - rule text round-trip and rejection of malformed lines.

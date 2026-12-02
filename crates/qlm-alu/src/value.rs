@@ -146,10 +146,25 @@ impl Value {
     }
 
     /// Numeric order of two numbers; `None` unless both are numbers.
+    ///
+    /// Rationals are compared by cross-multiplication (`a/b` against `c/d` as `a*d` against
+    /// `c*b`, denominators positive), one bounded multiplication each, never by the recursive
+    /// continued-fraction comparison of `num-rational`, whose depth and memory grow with operand
+    /// size.
     pub fn numeric_cmp(&self, other: &Value) -> Option<Ordering> {
+        let parts = |v: &Value| -> Option<(BigInt, BigInt)> {
+            match v {
+                Value::Int(i) => Some((i.clone(), BigInt::one())),
+                Value::Rat(r) => Some((r.0.numer().clone(), r.0.denom().clone())),
+                _ => None,
+            }
+        };
         match (self, other) {
             (Value::Int(a), Value::Int(b)) => Some(a.cmp(b)),
-            _ => Some(self.as_rational()?.cmp(&other.as_rational()?)),
+            _ => {
+                let ((a, b), (c, d)) = (parts(self)?, parts(other)?);
+                Some((a * &d).cmp(&(c * &b)))
+            }
         }
     }
 
@@ -187,10 +202,26 @@ impl fmt::Display for ParseValueError {
 
 impl std::error::Error for ParseValueError {}
 
+impl Value {
+    /// Parses canonical text like `FromStr`, but refuses text longer than `max_chars` before doing
+    /// any arithmetic (decimal conversion and reduction cost grow faster than linearly with
+    /// length). Use this for any text not produced by a trusted writer.
+    pub fn parse_bounded(s: &str, max_chars: usize) -> Result<Value, ParseValueError> {
+        if s.len() > max_chars {
+            return Err(ParseValueError(format!(
+                "{} characters, limit {max_chars}",
+                s.len()
+            )));
+        }
+        s.parse()
+    }
+}
+
 impl std::str::FromStr for Value {
     type Err = ParseValueError;
 
-    /// Parses exactly the canonical form produced by `Display`. Non-canonical spellings (`4/2`,
+    /// Parses exactly the canonical form produced by `Display`. Unbounded: see
+    /// [`Value::parse_bounded`] for untrusted text. Non-canonical spellings (`4/2`,
     /// `2/-3`, `+1`, `01`, spaces) are rejected, so a stored value has one spelling.
     fn from_str(s: &str) -> Result<Value, ParseValueError> {
         let err = || ParseValueError(s.to_string());
