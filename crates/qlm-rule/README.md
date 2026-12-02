@@ -34,6 +34,16 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   - Every intermediate register state is reproduced: 94,452 states, compared by checksum, under
     bounded ALU limits. Failure kinds are matched exhaustively.
   - Nothing was re-learned or corrected for the port.
+- **ENGINE-PARITY-002 (`tests/parity_io.rs`):** 29 programs acquired in Python from input/output
+  examples alone (q-lm MID-COMPUTE-004 and -007: multiplication from addition, list sum, list
+  maximum, pointer chasing, GCD, triangular numbers, n², 2^n and three formulas), exported by
+  `q-lm/mid/export_rust_c004.py`, run on their reported test problems (1,640, inputs up to 10^12,
+  values up to 2^200).
+  - Every outcome is reproduced: 1,639 halted runs (answer and action count; all answers correct)
+    and one budget exhaustion (the acquired GCD at 10^12, as reported in Python).
+  - Every intermediate register state is reproduced (597,329, by checksum), and `verify_run`
+    accepts every recorded run.
+  - Mutating one acquired rule makes the test fail.
 - **Unit tests:**
   - a loop written as rules, exact at lengths 0 to 1,000;
   - budget stopping;
