@@ -2,26 +2,27 @@
 //!
 //! The search runs the examples themselves on a PARTIAL graph (one whose cells may be empty) and
 //! makes a choice only when an execution reaches something undefined:
-//! - entering a node that does not exist yet: choose its instruction and control (from
-//!   [`Space`]); nodes are therefore created in order of first use, which removes relabellings;
-//! - reaching an empty cell: choose its successor: `HALT` (only if the output register already
-//!   holds the example's answer), an existing node, or a new node (while fewer than
-//!   `max_nodes` exist).
+//! - entering a node that does not exist yet: choose its instruction (from [`Space`]); its
+//!   control stays undecided, as the set of controls consistent with what examples do there
+//!   ([`crate::partial`]); nodes are created in order of first use, which removes relabellings;
+//! - leaving a node whose surviving controls do not determine the successor: choose it: `HALT`
+//!   (only if the output register already holds that example's answer), an existing node, or a
+//!   new node (while fewer than `max_nodes` exist); controls that contradict it are dropped.
 //!
-//! Cells and nodes that no example reaches stay empty: the program says nothing about cases it
-//! has not observed. An example fails when an instruction is undefined on it, when it halts with
-//! the wrong answer, or when it exceeds its step budget; the search then backtracks. Examples are
-//! taken in order: once one is reproduced, later choices only define parts it never used, so it
-//! stays reproduced. A comparison whose three cells end up identical is skipped (`Always` with that
-//! successor is the same program, and is searched).
+//! After EVERY choice all examples are advanced as far as the partial graph allows ([`crate::run`]),
+//! and the choice is abandoned as soon as any example fails (an undefined instruction, the wrong
+//! answer at `HALT`, its step budget exceeded). The next choice is the one the first blocked
+//! example needs. Cells and nodes that no example reaches stay empty: the program says nothing
+//! about cases it has not observed.
 //!
 //! Choices are tried in a fixed order, so the search is deterministic. It stops at the first
 //! program found, when the expansion budget is spent, or when `cancel` is set.
 
-use crate::eval;
+use crate::partial::PartialNode;
+use crate::run::{advance, follow, Blocked, Progress, Run};
 use crate::space::Space;
 use crate::task::{Example, Task};
-use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
+use qlm_program::graph::{Next, ProgramGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Search limits, all supplied by the caller.
@@ -49,20 +50,13 @@ pub struct Stats {
     pub steps: u64,
 }
 
-#[derive(Clone)]
-struct Run {
-    regs: Vec<i64>,
-    at: usize,
-    steps: u64,
-}
-
 struct Searcher<'a> {
     task: &'a Task,
     space: &'a Space,
     examples: &'a [Example],
     config: Config,
     cancel: Option<&'a AtomicBool>,
-    graph: ProgramGraph,
+    nodes: Vec<PartialNode>,
     stats: Stats,
     end: Option<Status>,
     found: Option<ProgramGraph>,
@@ -82,29 +76,14 @@ pub fn search(
         examples,
         config,
         cancel,
-        graph: ProgramGraph::default(),
+        nodes: Vec::new(),
         stats: Stats::default(),
         end: None,
         found: None,
     };
-    s.next_example(0);
+    let runs = examples.iter().map(|e| Run::start(task, e)).collect();
+    s.solve(runs);
     (s.end.unwrap_or(Status::Exhausted), s.found, s.stats)
-}
-
-/// The cell of `control` taken in state `regs`.
-fn cell(control: &Control, regs: &[i64]) -> usize {
-    match control {
-        Control::Always(_) => 0,
-        Control::Compare { a, b, .. } => eval::cell(regs[a.0], regs[b.0]),
-    }
-}
-
-/// The cells of `control`, mutably.
-fn cells_mut(control: &mut Control) -> &mut [Option<Next>] {
-    match control {
-        Control::Always(t) => std::slice::from_mut(t),
-        Control::Compare { cells, .. } => cells,
-    }
 }
 
 impl Searcher<'_> {
@@ -124,108 +103,73 @@ impl Searcher<'_> {
         self.end.is_none()
     }
 
-    fn next_example(&mut self, i: usize) {
-        if i == self.examples.len() {
-            self.found = Some(self.graph.clone());
-            self.end = Some(Status::Found);
-            return;
-        }
-        let regs = self.examples[i].registers(&self.task.frame);
-        self.explore(
-            i,
-            Run {
-                regs,
-                at: 0,
-                steps: 0,
-            },
-        );
-    }
-
-    /// Continues example `i` from `run` until it ends or a choice is needed.
-    fn explore(&mut self, i: usize, mut run: Run) {
-        let ex = &self.examples[i];
-        loop {
-            if run.at == self.graph.nodes.len() {
-                return self.define_node(i, run);
+    /// Advances every example under the current partial program and makes the next choice.
+    fn solve(&mut self, mut runs: Vec<Run>) {
+        match advance(
+            self.task,
+            &self.nodes,
+            self.examples,
+            &mut runs,
+            &mut self.stats.steps,
+        ) {
+            Progress::Failed => {}
+            Progress::Done => {
+                let nodes = self.nodes.iter().map(PartialNode::resolve).collect();
+                self.found = Some(ProgramGraph { nodes });
+                self.end = Some(Status::Found);
             }
-            let node = &self.graph.nodes[run.at];
-            if eval::execute(&node.instr, &mut run.regs, &ex.memory).is_none() {
-                return;
-            }
-            run.steps += 1;
-            self.stats.steps += 1;
-            if run.steps > ex.budget {
-                return;
-            }
-            let c = cell(&node.control, &run.regs);
-            match node.cell(c) {
-                Some(Next::Halt) => {
-                    if run.regs[self.task.output] == ex.output {
-                        self.next_example(i + 1);
-                    }
-                    return;
-                }
-                Some(Next::Node(j)) => run.at = j,
-                None => return self.choose_cell(i, run, c),
-            }
+            Progress::Blocked {
+                on: Blocked::NewNode,
+                ..
+            } => self.define_node(&runs),
+            Progress::Blocked {
+                example,
+                on: Blocked::Successor { node },
+            } => self.choose_successor(&runs, example, node),
         }
     }
 
-    fn define_node(&mut self, i: usize, run: Run) {
+    fn define_node(&mut self, runs: &[Run]) {
         let space = self.space;
         for instr in &space.instrs {
-            for control in &space.controls {
-                if !self.expand() {
-                    return;
-                }
-                let node = GraphNode {
-                    instr: instr.clone(),
-                    control: control.clone(),
-                };
-                self.graph.nodes.push(node);
-                self.explore(i, run.clone());
-                self.graph.nodes.pop();
+            if !self.expand() {
+                return;
+            }
+            self.nodes
+                .push(PartialNode::new(instr.clone(), &space.controls));
+            self.solve(runs.to_vec());
+            self.nodes.pop();
+            if self.end.is_some() {
+                return;
             }
         }
     }
 
-    fn choose_cell(&mut self, i: usize, run: Run, c: usize) {
-        let at = run.at;
-        let halts = run.regs[self.task.output] == self.examples[i].output;
-        let n = self.graph.nodes.len();
+    /// Chooses where example `i`, waiting at node `at`, goes next.
+    fn choose_successor(&mut self, runs: &[Run], i: usize, at: usize) {
+        let (ex, regs) = (&self.examples[i], &runs[i].regs);
+        let halts = regs[self.task.output] == ex.output;
+        let n = self.nodes.len();
         let fresh = usize::from(n < self.config.max_nodes);
         let targets = halts
             .then_some(Next::Halt)
             .into_iter()
             .chain((0..n + fresh).map(Next::Node));
         for t in targets {
-            let control = &mut self.graph.nodes[at].control;
-            let compare = matches!(control, Control::Compare { .. });
-            let others = cells_mut(control)
-                .iter()
-                .enumerate()
-                .filter(|(j, _)| *j != c);
-            if compare && others.clone().all(|(_, x)| *x == Some(t)) {
-                continue; // the same program as `Always(t)`, which is searched
-            }
-            if !self.expand() {
-                return;
-            }
-            cells_mut(&mut self.graph.nodes[at].control)[c] = Some(t);
-            match t {
-                Next::Halt => self.next_example(i + 1),
-                Next::Node(j) => self.explore(
-                    i,
-                    Run {
-                        at: j,
-                        ..run.clone()
-                    },
-                ),
+            let saved = self.nodes[at].clone();
+            if self.nodes[at].commit(regs, t) {
+                if !self.expand() {
+                    return;
+                }
+                let mut next = runs.to_vec();
+                if follow(self.task, ex, &mut next[i], t) {
+                    self.solve(next);
+                }
             }
             if self.end.is_some() {
                 return;
             }
-            cells_mut(&mut self.graph.nodes[at].control)[c] = None;
+            self.nodes[at] = saved;
         }
     }
 }
