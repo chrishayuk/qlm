@@ -1,9 +1,9 @@
-//! Bindings for statistical learning (`qlm-train`): `Hmm`.
+//! Bindings for the HMM of contextual roles (`qlm_block::hmm`): `Hmm`.
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use qlm_train::hmm;
+use qlm_block::hmm;
 
 /// A discrete HMM of contextual roles (QLM-BLOCK-001 S1): pi (K), A (K x K), E (K x V1).
 /// Same semantics as q-lm/v5/hmm.py; parity to 1e-12 relative (numpy sums in BLAS order).

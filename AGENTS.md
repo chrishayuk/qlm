@@ -60,8 +60,9 @@ how parameters are learned.
 ## Architecture
 
 Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
-- **Language model:** `qlm-block`, `qlm-graph`, `qlm-train`, `qlm-decode`; `qlm-grammar` holds the
-  earlier grammar-induction experiments on the Q-systems language (QLM-001 to QLM-005).
+- **Language model:** `qlm-block` (the block: inference stages, and learning in `fit`),
+  `qlm-graph` (the working graph and its signed decoder); `qlm-grammar` holds the earlier
+  grammar-induction experiments on the Q-systems language (QLM-001 to QLM-005).
 - **Computation:** `qlm-alu` → `qlm-store` → `qlm-step` → `qlm-program` → `qlm-synth`, strictly
   layered. Each crate's docs say what it deliberately does not do.
   - `qlm-program` is what an acquired program IS: program graphs (the single representation),

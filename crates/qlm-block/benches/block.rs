@@ -1,15 +1,15 @@
 //! Microbenchmarks of the embedding-native block at the 10k TinyStories FBLOCK's sizes
 //! (V 8,525, d 32, DQ 16, 1,024 memory keys), on synthetic weights and a 20-word sentence.
-//! Replay is benchmarked against the full re-run it replaces.
+//! Intervention is benchmarked against the full re-run it replaces.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
-use qlm_block::{synth, Intervention, Policy, Session};
-use qlm_decode::linear;
+use qlm_block::readout::linear;
+use qlm_block::{bench_data, Intervention, Policy, Session};
 
 fn bench(c: &mut Criterion) {
-    let seq = synth::sentence(20, synth::Sizes::TS10K.v, 1);
+    let seq = bench_data::sentence(20, bench_data::Sizes::TS10K.v, 1);
     for (name, mem) in [("F1", false), ("F3", true)] {
-        let m = synth::model(synth::Sizes::TS10K, mem, 2);
+        let m = bench_data::model(bench_data::Sizes::TS10K, mem, 2);
         let tr = m.run(&seq, &Policy::Threshold);
         let t = (2..seq.len())
             .rev()
@@ -23,9 +23,9 @@ fn bench(c: &mut Criterion) {
         c.bench_function(&format!("{name} run (20 words)"), |b| {
             b.iter(|| m.run(black_box(&seq), &Policy::Threshold))
         });
-        c.bench_function(&format!("{name} replay one slot"), |b| {
+        c.bench_function(&format!("{name} intervene one slot"), |b| {
             b.iter(|| {
-                m.replay(
+                m.intervene(
                     &tr,
                     &[Intervention::ReplaceSlot {
                         pos: t,
@@ -42,11 +42,11 @@ fn bench(c: &mut Criterion) {
             b.iter(|| m.slot_alternatives(&tr, t, 0))
         });
     }
-    let (n, dd, v) = (2560, 96, synth::Sizes::TS10K.v + 1);
+    let (n, dd, v) = (2560, 96, bench_data::Sizes::TS10K.v + 1);
     let mut s = 3;
-    let x: Vec<f64> = (0..n * dd).map(|_| synth::lcg(&mut s)).collect();
+    let x: Vec<f64> = (0..n * dd).map(|_| bench_data::lcg(&mut s)).collect();
     let w: Vec<f64> = (0..(dd + 1) * v)
-        .map(|_| 0.1 * synth::lcg(&mut s))
+        .map(|_| 0.1 * bench_data::lcg(&mut s))
         .collect();
     let y: Vec<usize> = (0..n).map(|i| (i * 31) % v).collect();
     let mut g = c.benchmark_group("linear readout (2,560 x 96 states, 8,526 classes)");
@@ -64,12 +64,12 @@ fn bench(c: &mut Criterion) {
 /// without bound; the read budget (4 slots) and memory budget (4 keys) are fixed; the search cost
 /// (scoring every stored node) grows linearly. Synthetic F3 (v2 memory) at the 10k model's sizes.
 fn long_context(c: &mut Criterion) {
-    let mut m = synth::model(synth::Sizes::TS10K, true, 4);
+    let mut m = bench_data::model(bench_data::Sizes::TS10K, true, 4);
     m.memory = Some(m.memory.take().unwrap().v2());
     let mut g = c.benchmark_group("session step against stored context");
     g.sample_size(10);
     for n in [128usize, 1024, 10240, 102400] {
-        let ctx = synth::sentence(n, m.v, 5);
+        let ctx = bench_data::sentence(n, m.v, 5);
         let mut s = Session::new(&m, Policy::Threshold).unwrap();
         for &t in &ctx[..n] {
             s.push_unscored(t);

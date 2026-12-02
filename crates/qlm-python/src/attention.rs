@@ -1,5 +1,5 @@
 //! Bindings for the attention step's forward pass and parameter gradient
-//! (`qlm-block::learn_attn`).
+//! (`qlm_block::fit::attention`).
 //!
 //! ```python
 //! cur = qlm.attn_queries(tok, offsets, start, end=None)   # END -> START resets with end=END
@@ -14,7 +14,7 @@
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use qlm_block::learn_attn as la;
+use qlm_block::fit::attention as la;
 
 fn verr(e: impl std::fmt::Display) -> PyErr {
     PyValueError::new_err(e.to_string())

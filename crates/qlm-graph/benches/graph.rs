@@ -1,4 +1,4 @@
-//! Core engine benchmarks on deterministic synthetic stories (see `synth`).
+//! Core engine benchmarks on deterministic synthetic stories (see `bench_data`).
 //!
 //!     cargo bench -p qlm-graph            (or: make bench)
 //!
@@ -7,13 +7,13 @@
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
 use qlm_graph::{
-    count_lift, count_lift_parallel, story_probs_many, synth, Graph, Op, Predict, Program,
+    bench_data, count_lift, count_lift_parallel, story_probs_many, Graph, Op, Predict, Program,
     ValueKind,
 };
 use std::hint::black_box;
 
-fn setup() -> (synth::Corpus, Vec<Op>, Vec<qlm_graph::LiftTable>) {
-    let c = synth::corpus(7, 120, 15, 4000);
+fn setup() -> (bench_data::Corpus, Vec<Op>, Vec<qlm_graph::LiftTable>) {
+    let c = bench_data::corpus(7, 120, 15, 4000);
     let lift_st = &c.stories[..60];
     let l1 = count_lift(lift_st, &[], &[], "w", "w", &c.cls, c.end, false);
     let op1 = Op::new("w", "w", ValueKind::Successor);

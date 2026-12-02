@@ -1,7 +1,8 @@
 //! **Decode.** The vocabulary projection: logits x W[..D] + W[D] over V1 classes (words and
-//! END), with exact log-probabilities. Fitting is in `qlm_decode::linear`.
+//! END), with exact log-probabilities ([`Readout`]). The same linear-softmax map's kernels and
+//! its fitting objective and gradients, for an external optimiser, are in [`linear`].
 
-use qlm_decode::linear;
+pub mod linear;
 
 #[derive(Clone, Debug)]
 pub struct Readout {

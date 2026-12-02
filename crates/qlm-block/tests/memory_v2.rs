@@ -154,14 +154,14 @@ fn direct_distance_orders_correctly_where_the_expansion_cancels() {
 }
 
 #[test]
-fn v2_memory_replay_equals_a_full_rerun() {
-    let mut m = synth::model(synth::Sizes::SMALL, true, 9);
+fn v2_memory_intervention_equals_a_full_rerun() {
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, true, 9);
     m.memory = Some(m.memory.take().unwrap().v2());
-    let seq = synth::sentence(22, m.v, 10);
+    let seq = bench_data::sentence(22, m.v, 10);
     let tr = m.run(&seq, &Policy::Threshold);
     let key = tr.act[5].as_ref().unwrap().keys[0];
     let value: Vec<f64> = (0..m.d()).map(|i| 0.3 * i as f64 - 0.4).collect();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryValue {
             key,
@@ -174,7 +174,7 @@ fn v2_memory_replay_equals_a_full_rerun() {
         assert!((a - b).abs() < 1e-12);
     }
     let kv: Vec<f64> = tr.x[3 * m.width()..3 * m.width() + 2 * m.d()].to_vec();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryKey {
             key: 2,
@@ -200,7 +200,7 @@ struct Ck {
 
 fn checkpoint(dir: &std::path::Path, c: Ck) -> std::path::PathBuf {
     static N: AtomicUsize = AtomicUsize::new(0);
-    let m = synth::model(synth::Sizes::SMALL, true, 3);
+    let m = bench_data::model(bench_data::Sizes::SMALL, true, 3);
     let mm = m.memory.as_ref().unwrap();
     let mut keys = mm.keys.clone();
     if c.dup_key {
@@ -262,7 +262,9 @@ fn the_loader_enforces_the_version_and_the_v2_contract() {
     let dir = std::env::temp_dir().join(format!("qlm-memv2-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let base = synth::model(synth::Sizes::SMALL, true, 3).memory.unwrap();
+    let base = bench_data::model(bench_data::Sizes::SMALL, true, 3)
+        .memory
+        .unwrap();
     let (k, tau) = (base.len(), base.tau);
     let v2 = |counts: Option<Vec<f64>>, positions: Option<u64>| Ck {
         semantics: Some(2.into()),

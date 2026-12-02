@@ -1,8 +1,8 @@
 //! Engine contracts that do not need the Python reference (see python/tests for parity).
 
 use qlm_graph::{
-    count_lift, count_lift_parallel, py_sum, story_probs_many, synth, Features, Graph, Op, Predict,
-    Program, ValueKind,
+    bench_data, count_lift, count_lift_parallel, py_sum, story_probs_many, Features, Graph, Op,
+    Predict, Program, ValueKind,
 };
 
 #[test]
@@ -39,7 +39,7 @@ fn write_bounds_and_discarded_mass() {
     assert!((g.discarded(2, "z") - 0.005).abs() < 1e-15);
 }
 
-fn program(c: &synth::Corpus) -> std::sync::Arc<Program> {
+fn program(c: &bench_data::Corpus) -> std::sync::Arc<Program> {
     let l1 = count_lift(&c.stories[..20], &[], &[], "w", "w", &c.cls, c.end, false);
     let op = Op::new("w", "w", ValueKind::Successor);
     let l2 = count_lift(
@@ -64,7 +64,7 @@ fn program(c: &synth::Corpus) -> std::sync::Arc<Program> {
 
 #[test]
 fn parallel_scoring_is_identical_to_sequential() {
-    let c = synth::corpus(3, 40, 8, 600);
+    let c = bench_data::corpus(3, 40, 8, 600);
     let prog = program(&c);
     let flat = c.flat();
     let par = story_probs_many(&prog, &flat[20..], &c.p_uni);
@@ -77,7 +77,7 @@ fn parallel_scoring_is_identical_to_sequential() {
 
 #[test]
 fn parallel_lift_counting_is_deterministic_and_close() {
-    let c = synth::corpus(5, 30, 8, 600);
+    let c = bench_data::corpus(5, 30, 8, 600);
     let a = count_lift_parallel(&c.stories, &[], &[], "w", "w", &c.cls, c.end, false);
     let b = count_lift_parallel(&c.stories, &[], &[], "w", "w", &c.cls, c.end, false);
     let s = count_lift(&c.stories, &[], &[], "w", "w", &c.cls, c.end, false);
@@ -90,7 +90,7 @@ fn parallel_lift_counting_is_deterministic_and_close() {
 
 #[test]
 fn distributions_sum_to_one_and_are_causal() {
-    let c = synth::corpus(9, 30, 8, 300);
+    let c = bench_data::corpus(9, 30, 8, 300);
     let prog = program(&c);
     let toks = &c.flat()[25];
     let mut g = Graph::from_program(prog.clone());
@@ -115,7 +115,7 @@ fn distributions_sum_to_one_and_are_causal() {
 
 #[test]
 fn empty_graph_predicts_the_unigram() {
-    let c = synth::corpus(1, 4, 3, 200);
+    let c = bench_data::corpus(1, 4, 3, 200);
     for predict in [Predict::Final, Predict::All, Predict::Identity] {
         let mut g = Graph::new(
             &[Op::new("w", "w", ValueKind::Successor)],
@@ -132,7 +132,7 @@ fn empty_graph_predicts_the_unigram() {
 
 #[test]
 fn tracing_does_not_change_computation() {
-    let c = synth::corpus(11, 30, 8, 500);
+    let c = bench_data::corpus(11, 30, 8, 500);
     let prog = program(&c);
     for toks in &c.flat()[20..25] {
         let plain = Graph::from_program(prog.clone()).story_probs(toks, &c.p_uni);

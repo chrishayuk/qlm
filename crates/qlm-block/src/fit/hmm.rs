@@ -1,110 +1,15 @@
-//! A discrete HMM over tokens: start distribution `pi` (K), transitions `a` (K x K, row
-//! from-state), emissions `e` (K x V1, V1 = vocabulary + END). Dense row-major `Vec<f64>`.
+//! **Fitting the HMM of contextual roles: Baum-Welch** (EM by expected counts, no gradient).
 //!
-//! The semantics are `q-lm/v5/hmm.py`'s:
-//! - the predictive state before the first token is `pi`;
-//! - after reading token y: post = a_pred * E[:, y], normalised; next a_pred = post @ A;
-//! - P(y | prefix) = a_pred @ E[:, y].
-//!
-//! Baum-Welch accumulates expected counts per sentence (scaled forward-backward), adds
-//! smoothing (1e-3 for transitions and start, 1e-6 for emissions) and renormalises. The
-//! E-step runs over sentences in parallel. Per-chunk counts are merged in chunk order, so the
-//! result is deterministic for a given chunk size.
+//! Each iteration accumulates expected counts per sentence (scaled forward-backward; the
+//! forward pass is the HMM's own filter, [`Hmm::filter_step`]), adds smoothing (1e-3 for
+//! transitions and start, 1e-6 for emissions) and renormalises. The E-step runs over sentences
+//! in parallel. Per-chunk counts are merged in chunk order, so the result is deterministic for
+//! a given chunk size. The reference is `q-lm/v5/hmm.py`.
 
+use crate::hmm::Hmm;
 use rayon::prelude::*;
 
-#[derive(Clone, Debug)]
-pub struct Hmm {
-    pub k: usize,
-    pub v1: usize,
-    pub pi: Vec<f64>,
-    pub a: Vec<f64>,
-    pub e: Vec<f64>,
-}
-
-/// One sentence's forward pass: role posteriors after each token, and each token's probability.
-pub struct Forward {
-    pub posteriors: Vec<Vec<f64>>,
-    pub probs: Vec<f64>,
-}
-
 impl Hmm {
-    pub fn new(k: usize, v1: usize, pi: Vec<f64>, a: Vec<f64>, e: Vec<f64>) -> Self {
-        assert_eq!(pi.len(), k);
-        assert_eq!(a.len(), k * k);
-        assert_eq!(e.len(), k * v1);
-        Hmm { k, v1, pi, a, e }
-    }
-
-    #[inline]
-    fn emit(&self, s: usize, y: usize) -> f64 {
-        self.e[s * self.v1 + y]
-    }
-
-    /// pred @ A
-    fn step(&self, post: &[f64], out: &mut [f64]) {
-        out.iter_mut().for_each(|x| *x = 0.0);
-        for (i, &p) in post.iter().enumerate() {
-            if p == 0.0 {
-                continue;
-            }
-            let row = &self.a[i * self.k..(i + 1) * self.k];
-            for (o, &aij) in out.iter_mut().zip(row) {
-                *o += p * aij;
-            }
-        }
-    }
-
-    pub fn forward(&self, ids: &[usize]) -> Forward {
-        let k = self.k;
-        let mut pred = self.pi.clone();
-        let mut next = vec![0.0; k];
-        let (mut posteriors, mut probs) =
-            (Vec::with_capacity(ids.len()), Vec::with_capacity(ids.len()));
-        for &y in ids {
-            let mut post: Vec<f64> = (0..k).map(|s| pred[s] * self.emit(s, y)).collect();
-            let z: f64 = post.iter().sum();
-            probs.push(z);
-            post.iter_mut().for_each(|x| *x /= z);
-            self.step(&post, &mut next);
-            std::mem::swap(&mut pred, &mut next);
-            posteriors.push(post);
-        }
-        Forward { posteriors, probs }
-    }
-
-    /// P(next token | sentence prefix) over all V1 tokens.
-    pub fn full_dist(&self, prefix: &[usize]) -> Vec<f64> {
-        let k = self.k;
-        let mut pred = self.pi.clone();
-        let mut next = vec![0.0; k];
-        for &y in prefix {
-            let mut post: Vec<f64> = (0..k).map(|s| pred[s] * self.emit(s, y)).collect();
-            let z: f64 = post.iter().sum();
-            post.iter_mut().for_each(|x| *x /= z);
-            self.step(&post, &mut next);
-            std::mem::swap(&mut pred, &mut next);
-        }
-        let mut out = vec![0.0; self.v1];
-        for (s, &p) in pred.iter().enumerate() {
-            if p == 0.0 {
-                continue;
-            }
-            for (o, &x) in out.iter_mut().zip(&self.e[s * self.v1..(s + 1) * self.v1]) {
-                *o += p * x;
-            }
-        }
-        out
-    }
-
-    /// Log-likelihood (natural log) of sentences (each including its END token).
-    pub fn log_likelihood(&self, sents: &[Vec<usize>]) -> f64 {
-        sents
-            .par_iter()
-            .map(|s| self.forward(s).probs.iter().map(|p| p.ln()).sum::<f64>())
-            .sum()
-    }
-
     /// One Baum-Welch iteration over sentences (each including its END token). Returns the
     /// training log-likelihood (natural log) under the parameters before the update.
     pub fn baum_welch_step(&mut self, sents: &[Vec<usize>], chunk: usize) -> f64 {
@@ -142,33 +47,15 @@ impl Hmm {
         let mut c = Counts::new(k, self.v1);
         let mut al: Vec<f64> = Vec::new();
         let mut sc: Vec<f64> = Vec::new();
-        let mut tmp = vec![0.0; k];
+        let mut pred = vec![0.0; k];
         for ids in sents {
             let t_len = ids.len();
             al.resize(t_len * k, 0.0);
             sc.resize(t_len, 0.0);
-            // scaled forward
-            for s in 0..k {
-                al[s] = self.pi[s] * self.emit(s, ids[0]);
-            }
-            sc[0] = al[..k].iter().sum();
-            for s in 0..k {
-                al[s] /= sc[0];
-            }
-            for t in 1..t_len {
-                let (prev, cur) = al.split_at_mut(t * k);
-                self.step(&prev[(t - 1) * k..], &mut tmp);
-                let y = ids[t];
-                let mut z = 0.0;
-                for s in 0..k {
-                    let x = tmp[s] * self.emit(s, y);
-                    cur[s] = x;
-                    z += x;
-                }
-                sc[t] = z;
-                for x in cur[..k].iter_mut() {
-                    *x /= z;
-                }
+            // scaled forward: alpha_t is the filter's posterior, the scale its normaliser
+            pred.copy_from_slice(&self.pi);
+            for t in 0..t_len {
+                sc[t] = self.filter_step(&mut pred, &mut al[t * k..(t + 1) * k], ids[t]);
             }
             c.ll += sc.iter().map(|x| x.ln()).sum::<f64>();
             // scaled backward with expected counts

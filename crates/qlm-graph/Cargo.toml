@@ -1,6 +1,6 @@
 [package]
 name = "qlm-graph"
-description = "Q-LM working graph: typed sparse features, inverted index, learned addressing, bounded writes, lift counting"
+description = "Q-LM working graph: typed sparse features, inverted index, learned addressing, bounded writes, lift counting; the signed log-linear decoder over structured evidence features"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

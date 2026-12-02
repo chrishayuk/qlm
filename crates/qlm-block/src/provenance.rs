@@ -1,8 +1,11 @@
-//! **Trace and replay.** Provenance for every prediction, and the interventions that replay
-//! can apply to it.
+//! **Provenance and intervention.** The provenance of every prediction (every stage's output
+//! at every position, [`Provenance`]), and the interventions that can be applied to it to get
+//! a [`Counterfactual`] ([`crate::Model::intervene`]).
+//!
+//! (These are not `qlm-step`'s instruction traces and replay, which verify a computation.)
 //!
 //! A position's stages run in dependency order ([`Stage`]); an intervention invalidates a stage
-//! and everything after it at the positions it touches, and replay recomputes only those:
+//! and everything after it at the positions it touches, and only those are recomputed:
 //!
 //! | intervention | recomputed |
 //! |---|---|
@@ -22,17 +25,17 @@ use crate::route::{self, Route};
 pub enum Mode {
     /// Predictions only: no per-position records.
     Fast,
-    /// Routes, reads, memory activations and states, without the logits (not replayable).
+    /// Routes, reads, memory activations and states, without the logits (not intervenable).
     Inspect,
-    /// Everything, including per-position logits, so the trace can be replayed.
-    Replay,
+    /// Everything, including per-position logits, so interventions can be applied.
+    Full,
 }
 
 /// The result of [`crate::Model::execute`].
 #[derive(Clone, Debug)]
 pub struct Execution {
     pub logp: Vec<f64>,
-    pub trace: Option<Trace>,
+    pub provenance: Option<Provenance>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -76,7 +79,7 @@ pub enum Intervention {
 
 /// A recorded run: every stage's output at every position.
 #[derive(Clone, Debug)]
-pub struct Trace {
+pub struct Provenance {
     pub seq: Vec<usize>,
     pub cur: Vec<usize>,
     pub routes: Vec<Route>,
@@ -89,24 +92,26 @@ pub struct Trace {
     pub logp: Vec<f64>,
 }
 
-impl Trace {
-    /// Whether the trace kept its logits (Replay mode), as replay and slot alternatives need.
-    pub fn replayable(&self) -> bool {
+impl Provenance {
+    /// Whether the provenance kept its logits (Full mode), as interventions and slot
+    /// alternatives need.
+    pub fn intervenable(&self) -> bool {
         !self.z.is_empty() || self.seq.is_empty()
     }
 }
 
+/// The predictions after interventions, and the work it took.
 #[derive(Clone, Debug)]
-pub struct Replay {
+pub struct Counterfactual {
     pub logp: Vec<f64>,
     /// Recomputations by stage (index = `Stage as usize`).
     pub recomputed: [usize; 5],
     pub positions: Vec<usize>,
 }
 
-impl Replay {
+impl Counterfactual {
     /// Change in summed log-probability (nats): positive when the intervention helps.
-    pub fn gain(&self, tr: &Trace) -> f64 {
+    pub fn gain(&self, tr: &Provenance) -> f64 {
         self.logp.iter().sum::<f64>() - tr.logp.iter().sum::<f64>()
     }
 }
@@ -122,7 +127,7 @@ pub struct Eval {
 }
 
 impl Eval {
-    pub fn of(tr: &Trace) -> Self {
+    pub fn of(tr: &Provenance) -> Self {
         let (covered, reads, mass) = route::stats(&tr.routes);
         Eval {
             nats: -tr.logp.iter().sum::<f64>(),

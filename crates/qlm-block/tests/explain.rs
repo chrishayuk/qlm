@@ -1,15 +1,15 @@
 //! Contracts of `Model::explain`: every stage agrees with the engine's own execution.
 
 use qlm_block::attention::{AttentionConfig, Candidates, Selection, Weighting};
-use qlm_block::{synth, Embeddings, Model, Policy, Session};
+use qlm_block::{bench_data, Embeddings, Model, Policy, Session};
 
 /// A synthetic F1 with query-dependent band offsets, under the fitted (damped) rule or dense
 /// softmax over every earlier word (the learned BC checkpoint's configuration).
 fn model(softmax: bool, seed: u64) -> Model {
-    let mut m = synth::model(synth::Sizes::SMALL, false, seed);
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, seed);
     let q1 = m.address.q1;
     let mut s = seed ^ 0x5eed;
-    m.relevance.qb = Some((0..4 * q1).map(|_| synth::lcg(&mut s)).collect());
+    m.relevance.qb = Some((0..4 * q1).map(|_| bench_data::lcg(&mut s)).collect());
     if softmax {
         m.attention = AttentionConfig {
             candidates: Candidates::default(),
@@ -31,7 +31,7 @@ fn explanation_matches_the_engine() {
     for softmax in [false, true] {
         for seed in [3u64, 11, 29] {
             let m = model(softmax, seed);
-            let seq = synth::sentence(14, m.v, seed + 1);
+            let seq = bench_data::sentence(14, m.v, seed + 1);
             for t in 0..seq.len() {
                 let prefix = &seq[..t];
                 let e = m.explain(prefix).unwrap();
@@ -83,7 +83,7 @@ fn removing_the_read_is_an_intervention() {
         let m = model(softmax, 7);
         let zero = Embeddings::dense(m.d(), vec![0.0; m.value_table().rows() * m.d()]);
         let ablated = m.clone().with_values(zero);
-        let seq = synth::sentence(12, m.v, 5);
+        let seq = bench_data::sentence(12, m.v, 5);
         for t in 0..seq.len() {
             let e = m.explain(&seq[..t]).unwrap();
             let lp = session_logp(&ablated, &seq[..t]);
@@ -103,7 +103,7 @@ fn removing_the_read_is_an_intervention() {
 fn distance_holds_the_band_constant() {
     // A qb on eq1's constant component only is a band bias: it must land in `distance`,
     // with nothing query-dependent left over.
-    let mut m = synth::model(synth::Sizes::SMALL, false, 13);
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 13);
     let q1 = m.address.q1;
     let shift = [0.3, -0.2, 0.5, -0.7];
     let mut qb = vec![0.0; 4 * q1];
@@ -111,7 +111,7 @@ fn distance_holds_the_band_constant() {
         qb[b * q1 + q1 - 1] = shift[b];
     }
     m.relevance.qb = Some(qb);
-    let seq = synth::sentence(15, m.v, 2);
+    let seq = bench_data::sentence(15, m.v, 2);
     let e = m.explain(&seq[..14]).unwrap();
     assert!(!e.candidates.is_empty());
     for c in &e.candidates {
@@ -122,14 +122,14 @@ fn distance_holds_the_band_constant() {
 
 #[test]
 fn memory_models_are_refused() {
-    let m = synth::model(synth::Sizes::SMALL, true, 1);
+    let m = bench_data::model(bench_data::Sizes::SMALL, true, 1);
     assert!(m.explain(&[1, 2, 3]).is_err());
 }
 
 #[test]
 fn nearest_to_read_is_ranked_cosine() {
     let m = model(true, 17);
-    let seq = synth::sentence(10, m.v, 9);
+    let seq = bench_data::sentence(10, m.v, 9);
     let e = m.explain(&seq[..9]).unwrap();
     let near = e.nearest_to_read(&m, 5);
     assert_eq!(near.len(), 5);

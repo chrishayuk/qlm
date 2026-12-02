@@ -1,16 +1,16 @@
 //! Contracts of the embedding-native block on a synthetic model (no data needed):
-//! replay equals a full re-run of the modified model; sparse and dense storage agree; matched
-//! slots ranked by the model's own relevance reproduce the threshold route; replay recomputes
+//! intervention equals a full re-run of the modified model; sparse and dense storage agree; matched
+//! slots ranked by the model's own relevance reproduce the threshold route; intervention recomputes
 //! only the invalidated stages.
 
 use qlm_block::*;
 
 fn model(memory: bool, seed: u64) -> Model {
-    synth::model(synth::Sizes::SMALL, memory, seed)
+    bench_data::model(bench_data::Sizes::SMALL, memory, seed)
 }
 
 fn sentence(n: usize, v: usize, seed: u64) -> Vec<usize> {
-    synth::sentence(n, v, seed)
+    bench_data::sentence(n, v, seed)
 }
 
 fn close(a: &[f64], b: &[f64], tol: f64) {
@@ -60,7 +60,7 @@ fn matched_slots_keep_count_and_weights() {
     // ranked by another relevance: same counts and weights, different nodes
     let mut s = 99;
     let other = Relevance {
-        m: (0..16).map(|_| synth::lcg(&mut s)).collect(),
+        m: (0..16).map(|_| bench_data::lcg(&mut s)).collect(),
         bb: [0.0, 0.1, -0.1, 0.2],
         qb: None,
     };
@@ -94,7 +94,7 @@ fn sparse_and_dense_embeddings_agree_exactly() {
 }
 
 #[test]
-fn slot_replay_equals_a_full_rerun() {
+fn slot_intervention_equals_a_full_rerun() {
     for ffn in [false, true] {
         let m = model(ffn, 7);
         let seq = sentence(24, m.v, 8);
@@ -107,7 +107,7 @@ fn slot_replay_equals_a_full_rerun() {
         let node = (0..t - 1)
             .find(|j| tr.routes[t].iter().all(|s| s.node != *j))
             .unwrap();
-        let rp = m.replay(
+        let rp = m.intervene(
             &tr,
             &[Intervention::ReplaceSlot {
                 pos: t,
@@ -123,7 +123,7 @@ fn slot_replay_equals_a_full_rerun() {
         assert_eq!(rp.recomputed[Stage::Read as usize], 1);
         assert_eq!(rp.recomputed[Stage::Transform as usize], ffn as usize);
         assert_eq!(rp.recomputed[Stage::Decode as usize], 1);
-        // the batched alternatives agree with replay, and include the occupant at its base value
+        // the batched alternatives agree with intervention, and include the occupant at its base value
         let (nodes, lps) = m.slot_alternatives(&tr, t, 0);
         let i = nodes.iter().position(|&j| j == node).unwrap();
         assert!((lps[i] - full.logp[t]).abs() < 1e-12);
@@ -139,14 +139,14 @@ fn slot_replay_equals_a_full_rerun() {
 }
 
 #[test]
-fn memory_and_decoder_replay_equal_a_full_rerun() {
+fn memory_and_decoder_interventions_equal_a_full_rerun() {
     let m = model(true, 9);
     let seq = sentence(22, m.v, 10);
     let tr = m.run(&seq, &Policy::Threshold);
     // a memory value: only positions where that key was active are recomputed
     let key = tr.act[5].as_ref().unwrap().keys[0];
     let value: Vec<f64> = (0..m.d()).map(|i| 0.3 * i as f64 - 0.4).collect();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryValue {
             key,
@@ -165,7 +165,7 @@ fn memory_and_decoder_replay_equal_a_full_rerun() {
     assert_eq!(rp.recomputed[Stage::Read as usize], 0);
     // a memory key
     let kv: Vec<f64> = tr.x[3 * m.width()..3 * m.width() + 2 * m.d()].to_vec();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::MemoryKey {
             key: 2,
@@ -177,7 +177,7 @@ fn memory_and_decoder_replay_equal_a_full_rerun() {
     close(&rp.logp, &m3.run(&seq, &Policy::Threshold).logp, 1e-12);
     // a decoder column: decode only
     let col: Vec<f64> = (0..m.width() + 1).map(|i| 0.1 * i as f64).collect();
-    let rp = m.replay(
+    let rp = m.intervene(
         &tr,
         &[Intervention::DecoderColumn {
             class: 3,

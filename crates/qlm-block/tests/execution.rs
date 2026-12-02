@@ -10,11 +10,11 @@ fn models() -> Vec<Model> {
             if v2 && !mem {
                 continue;
             }
-            let mut m = synth::model(synth::Sizes::SMALL, mem, 21);
+            let mut m = bench_data::model(bench_data::Sizes::SMALL, mem, 21);
             if v2 {
                 m.memory = Some(m.memory.take().unwrap().v2());
             }
-            // every attention configuration must keep batch, session and replay paths identical
+            // every attention configuration must keep batch, session and intervention paths identical
             for cfg in configs() {
                 let mut v = m.clone();
                 v.attention = cfg;
@@ -66,7 +66,7 @@ fn policies(m: &Model) -> Vec<Policy> {
     let mut s = 5u64;
     let other = Relevance {
         m: (0..m.address.q1 * m.address.q1)
-            .map(|_| synth::lcg(&mut s))
+            .map(|_| bench_data::lcg(&mut s))
             .collect(),
         bb: [0.0, 0.1, -0.1, 0.2],
         qb: None,
@@ -79,23 +79,23 @@ fn every_mode_predicts_identically() {
     for m in models() {
         for pol in policies(&m) {
             for k in 0..6 {
-                let seq = synth::sentence(3 + 7 * k, m.v, 40 + k as u64);
+                let seq = bench_data::sentence(3 + 7 * k, m.v, 40 + k as u64);
                 let full = m.run(&seq, &pol);
                 let fast = m.execute(&seq, &pol, Mode::Fast);
                 let insp = m.execute(&seq, &pol, Mode::Inspect);
-                let repl = m.execute(&seq, &pol, Mode::Replay);
+                let repl = m.execute(&seq, &pol, Mode::Full);
                 assert_eq!(fast.logp, full.logp);
                 assert_eq!(insp.logp, full.logp);
                 assert_eq!(repl.logp, full.logp);
-                assert!(fast.trace.is_none());
-                let it = insp.trace.unwrap();
+                assert!(fast.provenance.is_none());
+                let it = insp.provenance.unwrap();
                 assert!(
-                    !it.replayable()
+                    !it.intervenable()
                         && it.routes == full.routes
                         && it.act == full.act
                         && it.x == full.x
                 );
-                assert!(repl.trace.unwrap().replayable());
+                assert!(repl.provenance.unwrap().intervenable());
             }
         }
     }
@@ -106,7 +106,7 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
     for m in models() {
         for pol in policies(&m) {
             for (k, n) in [5usize, 20, 60, 300].into_iter().enumerate() {
-                let seq = synth::sentence(n, m.v, 90 + k as u64);
+                let seq = bench_data::sentence(n, m.v, 90 + k as u64);
                 let full = m.run(&seq, &pol);
                 let mut sess = Session::new(&m, pol.clone()).unwrap();
                 for (t, &tok) in seq.iter().enumerate() {
@@ -129,7 +129,7 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
             }
         }
     }
-    let m = synth::model(synth::Sizes::SMALL, true, 1);
+    let m = bench_data::model(bench_data::Sizes::SMALL, true, 1);
     assert!(Session::new(&m, Policy::Explicit(vec![])).is_err());
     // a partially scored session never reports a loss
     let mut s = Session::new(&m, Policy::Threshold).unwrap();
@@ -143,15 +143,15 @@ fn a_session_reproduces_full_prefix_execution_bit_for_bit() {
 }
 
 #[test]
-#[should_panic(expected = "Replay-mode trace")]
-fn an_inspect_trace_cannot_be_replayed() {
-    let m = synth::model(synth::Sizes::SMALL, true, 2);
-    let seq = synth::sentence(12, m.v, 3);
+#[should_panic(expected = "Full-mode provenance")]
+fn interventions_need_a_full_mode_provenance() {
+    let m = bench_data::model(bench_data::Sizes::SMALL, true, 2);
+    let seq = bench_data::sentence(12, m.v, 3);
     let tr = m
         .execute(&seq, &Policy::Threshold, Mode::Inspect)
-        .trace
+        .provenance
         .unwrap();
-    m.replay(
+    m.intervene(
         &tr,
         &[Intervention::DecoderColumn {
             class: 0,
@@ -167,7 +167,7 @@ fn partial_top_k_equals_the_full_sort() {
         for ties in [false, true] {
             let scores: Vec<f64> = (0..n)
                 .map(|_| {
-                    let x = synth::lcg(&mut s);
+                    let x = bench_data::lcg(&mut s);
                     if ties {
                         (x * 8.0).round() / 8.0
                     } else {
@@ -196,9 +196,9 @@ fn partial_top_k_equals_the_full_sort() {
 
 #[test]
 fn the_legacy_configuration_is_the_fitted_rule() {
-    let m = synth::model(synth::Sizes::SMALL, false, 21);
+    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     assert_eq!(m.attention, AttentionConfig::legacy(m.top));
-    let seq = synth::sentence(40, m.v, 7);
+    let seq = bench_data::sentence(40, m.v, 7);
     for t in 0..seq.len() {
         let s = m.scores(&seq, t, &m.relevance);
         assert_eq!(
@@ -240,8 +240,8 @@ fn attention_configurations_round_trip_and_validate() {
 
 #[test]
 fn selection_weighting_and_candidates_behave_as_specified() {
-    let m = synth::model(synth::Sizes::SMALL, false, 21);
-    let seq = synth::sentence(30, m.v, 9);
+    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    let seq = bench_data::sentence(30, m.v, 9);
     let with = |cfg: AttentionConfig| {
         let mut x = m.clone();
         x.attention = cfg;
@@ -330,11 +330,11 @@ fn selection_weighting_and_candidates_behave_as_specified() {
 
 #[test]
 fn query_dependent_band_offsets() {
-    let m = synth::model(synth::Sizes::SMALL, false, 21);
-    let seq = synth::sentence(25, m.v, 3);
+    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    let seq = bench_data::sentence(25, m.v, 3);
     let q1 = m.address.q1;
     let mut s = 7u64;
-    let qb: Vec<f64> = (0..4 * q1).map(|_| synth::lcg(&mut s)).collect();
+    let qb: Vec<f64> = (0..4 * q1).map(|_| bench_data::lcg(&mut s)).collect();
     let mut x = m.clone();
     x.relevance.qb = Some(qb.clone());
     let vec = |tok: usize| m.address.eq1[tok * q1..(tok + 1) * q1].to_vec();

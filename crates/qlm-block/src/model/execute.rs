@@ -1,0 +1,174 @@
+//! Execution: the one per-position code path shared by every mode and by sessions, the
+//! execution modes, and evaluation.
+
+use super::Model;
+use crate::memory::{Activation, Memory};
+use crate::provenance::{Eval, Execution, Mode, Provenance};
+use crate::read;
+use crate::readout::logsumexp;
+use crate::route::{Policy, Route};
+use rayon::prelude::*;
+
+/// Rows decoded per readout product (results do not depend on it).
+const DECODE_CHUNK: usize = 64;
+
+impl Model {
+    /// One position's computation, the single code path shared by every execution mode and by
+    /// incremental sessions: read, transform, and the state row x_t (appended to `x`).
+    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0); `g` is
+    /// the position's role columns (empty without a role block), from the same prefix.
+    pub(crate) fn position(
+        &self,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        g: &[f64],
+        x: &mut Vec<f64>,
+    ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
+        let cur = if t == 0 { self.start() } else { seq[t - 1] };
+        let ce = self.embed.row(cur);
+        let rt = read::read(self.value_table(), seq, route);
+        let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
+        x.extend(self.state(&ce, &rt, &ft, g));
+        (rt, a, ft)
+    }
+
+    /// Target log-probabilities for rows of states, decoded in fixed chunks of rows (row results
+    /// do not depend on the chunking).
+    pub(super) fn decode_logp(
+        &self,
+        x: &[f64],
+        seq: &[usize],
+        keep_logits: bool,
+    ) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+        let (l, dd, v1) = (seq.len(), self.width(), self.v1());
+        let mut logp = Vec::with_capacity(l);
+        let mut lse = Vec::with_capacity(l);
+        let mut zall = if keep_logits {
+            Vec::with_capacity(l * v1)
+        } else {
+            Vec::new()
+        };
+        for a in (0..l).step_by(DECODE_CHUNK) {
+            let b = (a + DECODE_CHUNK).min(l);
+            let z = self.readout.logits(&x[a * dd..b * dd], b - a);
+            for (i, row) in z.chunks(v1).enumerate() {
+                let s = logsumexp(row);
+                lse.push(s);
+                logp.push(row[seq[a + i]] - s);
+            }
+            if keep_logits {
+                zall.extend_from_slice(&z);
+            }
+        }
+        (logp, lse, zall)
+    }
+
+    /// Execute a sentence in a mode. Every mode computes identical predictions.
+    pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
+        if mode == Mode::Fast {
+            let mut x = Vec::with_capacity(seq.len() * self.width());
+            let g = self.role_features(seq, seq.len());
+            for t in 0..seq.len() {
+                let route = self.route_at(seq, t, policy);
+                self.position(seq, t, &route, &g[t], &mut x);
+            }
+            let (logp, _, _) = self.decode_logp(&x, seq, false);
+            return Execution {
+                logp,
+                provenance: None,
+            };
+        }
+        let tr = self.provenance(seq, policy, mode == Mode::Full);
+        Execution {
+            logp: tr.logp.clone(),
+            provenance: Some(tr),
+        }
+    }
+
+    pub(super) fn transform(
+        &self,
+        mem: Option<&Memory>,
+        ce: &[f64],
+        r: &[f64],
+    ) -> (Option<Activation>, Vec<f64>) {
+        match mem {
+            Some(m) => {
+                let u: Vec<f64> = if self.arm.attention {
+                    ce.iter().chain(r).cloned().collect()
+                } else {
+                    ce.to_vec()
+                };
+                let a = m.activate(&u);
+                let f = m.output(&a);
+                (Some(a), f)
+            }
+            None => (None, Vec::new()),
+        }
+    }
+
+    pub(super) fn state(&self, ce: &[f64], r: &[f64], f: &[f64], g: &[f64]) -> Vec<f64> {
+        let mut x = ce.to_vec();
+        if self.arm.attention {
+            x.extend_from_slice(r);
+        }
+        if self.arm.memory {
+            x.extend_from_slice(f);
+        }
+        x.extend_from_slice(g);
+        x
+    }
+
+    /// Run a sentence (token ids, END last), recording every stage (the `Full` mode).
+    pub fn run(&self, seq: &[usize], policy: &Policy) -> Provenance {
+        self.provenance(seq, policy, true)
+    }
+
+    /// The provenance of a sentence. With `logits` false (the `Inspect` mode) the per-position
+    /// logits are not kept, so interventions cannot be applied to it.
+    pub(super) fn provenance(&self, seq: &[usize], policy: &Policy, logits: bool) -> Provenance {
+        let l = seq.len();
+        let cur = self.cur(seq);
+        let routes = self.routes(seq, policy);
+        let (mut r, mut f, mut act) = (
+            Vec::with_capacity(l),
+            Vec::with_capacity(l),
+            Vec::with_capacity(l),
+        );
+        let mut x = Vec::with_capacity(l * self.width());
+        let g = self.role_features(seq, l);
+        for t in 0..l {
+            let (rt, a, ft) = self.position(seq, t, &routes[t], &g[t], &mut x);
+            r.push(rt);
+            f.push(ft);
+            act.push(a);
+        }
+        let (logp, lse, z) = self.decode_logp(&x, seq, logits);
+        Provenance {
+            seq: seq.to_vec(),
+            cur,
+            routes,
+            r,
+            act,
+            f,
+            x,
+            z,
+            lse,
+            logp,
+        }
+    }
+
+    /// Summed statistics over sentences (parallel; summed in sentence order: deterministic).
+    pub fn evaluate(&self, seqs: &[Vec<usize>], policy: &Policy) -> Eval {
+        let per: Vec<Eval> = seqs
+            .par_iter()
+            .map(|s| {
+                // routes are needed for the route statistics; logits are not kept
+                Eval::of(&self.provenance(s, policy, false))
+            })
+            .collect();
+        let mut e = Eval::default();
+        per.iter().for_each(|p| e.add(p));
+        e
+    }
+}
