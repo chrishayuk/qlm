@@ -1,0 +1,14 @@
+[package]
+name = "qlm-grammar"
+description = "Q-LM's grammar-induction experiments on the language of Colmerauer's Q-systems grammar (1970): learners given only sentences (n-gram, k-tails, prefix, substitution, families), judged against the reconstructed grammar. Moved from q-lm (QLM-001 to QLM-005)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+# The historical reconstruction, used for the reference models and as the judge.
+qsystems = { git = "https://github.com/chrishayuk/q-systems", rev = "627d421" }
+
+[[bin]]
+name = "qlm-grammar"
+path = "src/main.rs"
