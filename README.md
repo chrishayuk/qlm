@@ -198,7 +198,7 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     trace, replay, explain, the HMM of contextual roles; fit/ (learning over a
                     frozen model: attention, value tables, Baum-Welch) (+ synth, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
-crates/qlm-python   Python bindings, one module per crate: import qlm
+crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)
 crates/qlm-cli      the qlm command: the working graph (WG-001 built in) and qlm block (a checkpoint)
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations

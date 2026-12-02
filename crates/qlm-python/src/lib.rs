@@ -1,24 +1,29 @@
 //! Python bindings for the Q-LM engine: `import qlm`.
 //!
-//! One module per engine crate:
+//! One module per bound area:
 //! - [`graph`]: the working graph and lift counting (`q-lm/v4/wgraph.py` semantics, `TIE = "node"`);
-//! - [`train`]: the HMM of contextual roles;
-//! - [`decode`]: the signed log-linear decoder;
+//! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
+//! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
-//! - [`block`]: the embedding-native block (checkpoints, traced execution, counterfactual
-//!   replay) and the linear-softmax objective;
-//! - [`learn_attn`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
-//!   `attn_queries`).
+//! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
+//!   counterfactual replay) and `checkpoint_manifest`; [`block_io`] converts its arguments;
+//! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
+//! - [`attention`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
+//!   `attn_queries`);
+//! - [`values`]: value learning by graph walk (`ReadGraph`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+mod attention;
 mod block;
-mod decode;
+mod block_io;
+mod decoder;
 mod graph;
-mod learn_attn;
+mod hmm;
 mod metrics;
-mod train;
+mod readout;
+mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
     let json = py.import("json")?;
@@ -35,11 +40,13 @@ fn from_py_json(py: Python<'_>, o: &Bound<'_, PyAny>) -> PyResult<serde_json::Va
 #[pymodule]
 fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
-    train::register(m)?;
+    hmm::register(m)?;
     metrics::register(m)?;
-    decode::register(m)?;
+    decoder::register(m)?;
     block::register(m)?;
-    learn_attn::register(m)?;
+    readout::register(m)?;
+    values::register(m)?;
+    attention::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     Ok(())
 }
