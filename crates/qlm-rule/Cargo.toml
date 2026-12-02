@@ -1,0 +1,14 @@
+[package]
+name = "qlm-rule"
+description = "Executes acquired conditional transition rules, loaded as data, over a qlm-step machine: match a control label and comparisons, run one instruction, move to the next label. No task-specific code."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+qlm-alu = { path = "../qlm-alu" }
+qlm-store = { path = "../qlm-store" }
+qlm-step = { path = "../qlm-step" }
+
+[lints]
+workspace = true
