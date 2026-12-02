@@ -23,7 +23,7 @@ use qlm_store::Reg;
 use std::collections::HashSet;
 
 /// The candidates for any node, in a fixed order.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Space {
     pub instrs: Vec<Instr>,
     pub controls: Vec<Control>,

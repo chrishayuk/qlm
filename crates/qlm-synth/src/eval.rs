@@ -21,6 +21,9 @@ pub fn apply(op: AluOp, x: i64, y: i64) -> Option<i64> {
         AluOp::Sub => x.checked_sub(y),
         AluOp::Mul => x.checked_mul(y),
         AluOp::Quot if y != 0 => x.checked_div_euclid(y),
+        // `x mod -1` is 0 for every x; `checked_rem_euclid` refuses `i64::MIN mod -1` (its internal
+        // quotient overflows) though the remainder exists.
+        AluOp::Mod if y == -1 => Some(0),
         AluOp::Mod if y != 0 => x.checked_rem_euclid(y),
         _ => None,
     }

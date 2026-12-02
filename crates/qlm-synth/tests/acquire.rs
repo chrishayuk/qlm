@@ -72,3 +72,114 @@ fn acquires_repeated_addition() {
         );
     }
 }
+
+fn list(xs: &[i64], answer: i64) -> Example {
+    let n = xs.len() as i64;
+    Example {
+        inputs: vec![(2, n)],
+        memory: xs.to_vec(),
+        output: answer,
+        budget: 4 * n as u64 + 6,
+        size: n as u64,
+    }
+}
+
+fn lists(seed: u64, count: usize, max_len: usize, f: fn(&[i64]) -> i64) -> Vec<Example> {
+    let mut g = seed;
+    let mut next = move || {
+        g = g
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        g >> 33
+    };
+    (0..count)
+        .map(|_| {
+            let len = 1 + (next() as usize % max_len);
+            let xs: Vec<i64> = (0..len).map(|_| 1 + (next() % 99) as i64).collect();
+            list(&xs, f(&xs))
+        })
+        .collect()
+}
+
+fn acquire_list(
+    f: fn(&[i64]) -> i64,
+    max_nodes: usize,
+    budget: u64,
+) -> qlm_program::graph::ProgramGraph {
+    let t = task(vec![AluOp::Add, AluOp::Sub], true);
+    let space = Space::new(&t).unwrap();
+    let initial = [
+        list(&[4], f(&[4])),
+        list(&[3, 8], f(&[3, 8])),
+        list(&[9, 2, 5], f(&[9, 2, 5])),
+    ];
+    let pool = lists(1, 60, 6, f);
+    let p = Plan {
+        max_expansions_per_query: budget,
+        ..plan(max_nodes)
+    };
+    let a = acquire(&t, &space, &initial, &pool, p, None);
+    for q in &a.queries {
+        eprintln!("{q:?}");
+    }
+    let program = a.program.expect("acquired");
+    for e in lists(2, 20, 100, f) {
+        assert!(qlm_synth::exact::reproduces(
+            &t,
+            &program,
+            &e,
+            Limits::bounded(4096, 8192)
+        ));
+    }
+    program
+}
+
+#[test]
+fn acquires_list_sum_from_memory() {
+    acquire_list(|xs| xs.iter().sum(), 3, 300_000_000);
+}
+
+/// A benchmark more than a unit test: about 4 billion expansions in all, minutes of CPU.
+/// Run with `cargo test --release -p qlm-synth -- --ignored`.
+#[test]
+#[ignore]
+fn acquires_list_maximum_with_a_branch() {
+    let g = acquire_list(|xs| *xs.iter().max().unwrap(), 3, 2_000_000_000);
+    assert!(g
+        .nodes
+        .iter()
+        .any(|n| matches!(n.control, qlm_program::graph::Control::Compare { .. })));
+}
+
+#[test]
+fn exact_acceptance_rejects_wrong_and_over_budget() {
+    let t = task(vec![AluOp::Add, AluOp::Sub], false);
+    let space = Space::new(&t).unwrap();
+    let a = acquire(
+        &t,
+        &space,
+        &[product(2, 3), product(3, 4)],
+        &[],
+        plan(2),
+        None,
+    );
+    let g = a.program.unwrap();
+    assert!(!qlm_synth::exact::reproduces(
+        &t,
+        &g,
+        &Example {
+            output: 13,
+            ..product(3, 4)
+        },
+        Limits::bounded(64, 128)
+    ));
+    assert!(!qlm_synth::exact::reproduces(
+        &t,
+        &g,
+        &Example {
+            budget: 2,
+            ..product(30, 4)
+        },
+        Limits::bounded(64, 128)
+    ));
+}
