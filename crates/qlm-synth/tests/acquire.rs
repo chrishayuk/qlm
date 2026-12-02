@@ -23,6 +23,7 @@ fn plan(max_nodes: usize) -> Plan {
         max_expansions_per_query: 50_000_000,
         max_rounds: 20,
         limits: Limits::bounded(4096, 8192),
+        order: qlm_synth::search::Order::HaltFirst,
     }
 }
 

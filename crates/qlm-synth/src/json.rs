@@ -7,7 +7,7 @@
 //! {"frame": {"data": 3, "constants": [0, 1]}, "ops": ["ADD", "SUB"], "read": false, "output": 0,
 //!  "initial": [EXAMPLE, ...], "pool": [EXAMPLE, ...],
 //!  "plan": {"max_nodes": 4, "max_expansions_per_query": 100000000, "max_rounds": 10,
-//!           "result_bits": 4096, "work_bits": 8192},
+//!           "result_bits": 4096, "work_bits": 8192, "order": "reuse_first"},
 //!  "time_limit_secs": 600}
 //! ```
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
@@ -16,7 +16,7 @@
 //! limit). The result gives the program as rule text and as nodes, every query, and timings.
 
 use crate::refine::{Acquisition, Plan};
-use crate::search::Status;
+use crate::search::{Order, Status};
 use crate::task::{Example, Frame, Task, Vocabulary};
 use qlm_alu::{AluOp, Limits};
 use qlm_program::graph::{Control, Next, ProgramGraph};
@@ -119,6 +119,11 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         max_expansions_per_query: uint(p, "max_expansions_per_query")?,
         max_rounds: uint(p, "max_rounds")? as usize,
         limits: Limits::bounded(uint(p, "result_bits")?, uint(p, "work_bits")?),
+        order: match field(p, "order")?.as_str() {
+            Some("halt_first") => Order::HaltFirst,
+            Some("reuse_first") => Order::ReuseFirst,
+            _ => return Err("`order` must be \"halt_first\" or \"reuse_first\"".into()),
+        },
     };
     let time_limit_secs = v.get("time_limit_secs").and_then(Value::as_f64);
     Ok(Request {

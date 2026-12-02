@@ -25,12 +25,24 @@ use crate::task::{Example, Task};
 use qlm_program::graph::{Next, ProgramGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Search limits, all supplied by the caller.
+/// The order in which an open successor's candidates are tried: the learner's prior over
+/// programs consistent with the same examples (it decides which one is found first).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Order {
+    /// `HALT` (when the answer is already there), then existing nodes, then a new node.
+    HaltFirst,
+    /// A successor this node already uses (fewer distinct transitions: a shorter description),
+    /// then `HALT`, then other existing nodes, then a new node.
+    ReuseFirst,
+}
+
+/// Search limits and prior, all supplied by the caller.
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     pub max_nodes: usize,
     /// Choices tried (a deterministic budget).
     pub max_expansions: u64,
+    pub order: Order,
 }
 
 /// How a search ended.
@@ -151,10 +163,20 @@ impl Searcher<'_> {
         let halts = regs[self.task.output] == ex.output;
         let n = self.nodes.len();
         let fresh = usize::from(n < self.config.max_nodes);
-        let targets = halts
+        let mut targets = match self.config.order {
+            Order::HaltFirst => Vec::new(),
+            Order::ReuseFirst => self.nodes[at].used(),
+        };
+        let rest = halts
             .then_some(Next::Halt)
             .into_iter()
             .chain((0..n + fresh).map(Next::Node));
+        for t in rest {
+            if !targets.contains(&t) {
+                targets.push(t);
+            }
+        }
+        targets.retain(|t| *t != Next::Halt || halts);
         for t in targets {
             let saved = self.nodes[at].clone();
             if self.nodes[at].commit(regs, t) {

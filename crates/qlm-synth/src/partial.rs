@@ -85,6 +85,23 @@ impl PartialNode {
         !self.controls.is_empty()
     }
 
+    /// The distinct successors the surviving controls already use, in order of appearance.
+    pub fn used(&self) -> Vec<Next> {
+        let mut used = Vec::new();
+        for control in &self.controls {
+            let cells: &[Option<Next>] = match control {
+                Control::Always(t) => std::slice::from_ref(t),
+                Control::Compare { cells, .. } => cells,
+            };
+            for t in cells.iter().flatten() {
+                if !used.contains(t) {
+                    used.push(*t);
+                }
+            }
+        }
+        used
+    }
+
     /// The node, with the first surviving control.
     pub fn resolve(&self) -> GraphNode {
         GraphNode {

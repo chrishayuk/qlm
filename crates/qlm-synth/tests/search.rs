@@ -4,7 +4,7 @@ mod common;
 use common::{example, task};
 use qlm_alu::AluOp;
 use qlm_program::graph::{Control, Next};
-use qlm_synth::search::{search, Config, Status};
+use qlm_synth::search::{search, Config, Order, Status};
 use qlm_synth::space::Space;
 use qlm_synth::task::Example;
 use std::sync::atomic::AtomicBool;
@@ -21,6 +21,7 @@ fn config(max_nodes: usize, max_expansions: u64) -> Config {
     Config {
         max_nodes,
         max_expansions,
+        order: Order::HaltFirst,
     }
 }
 
@@ -105,4 +106,26 @@ fn wrong_answers_never_halt() {
     let ex = vec![example(&[(1, 1)], &[], 1_000_000, 3, 1)];
     let (status, _, _) = search(&t, &s, &ex, config(2, 10_000_000), None);
     assert_eq!(status, Status::Exhausted);
+}
+
+#[test]
+fn both_orders_find_consistent_programs() {
+    let t = task(&[AluOp::Add, AluOp::Sub], false);
+    let s = Space::new(&t).unwrap();
+    for order in [Order::HaltFirst, Order::ReuseFirst] {
+        let c = Config {
+            order,
+            ..config(2, 10_000_000)
+        };
+        let (status, g, _) = search(&t, &s, &sums(), c, None);
+        assert_eq!(status, Status::Found, "{order:?}");
+        for e in sums() {
+            assert!(qlm_synth::exact::reproduces(
+                &t,
+                g.as_ref().unwrap(),
+                &e,
+                common::limits()
+            ));
+        }
+    }
 }

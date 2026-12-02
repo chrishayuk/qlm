@@ -6,7 +6,7 @@
 //! smallest failing example (by the caller's `size`) and search again. Every query is logged.
 
 use crate::exact;
-use crate::search::{search, Config, Stats, Status};
+use crate::search::{search, Config, Order, Stats, Status};
 use crate::space::Space;
 use crate::task::{Example, Task};
 use qlm_alu::Limits;
@@ -21,6 +21,8 @@ pub struct Plan {
     pub max_rounds: usize,
     /// ALU limits for exact acceptance.
     pub limits: Limits,
+    /// The search's prior over consistent programs.
+    pub order: Order,
 }
 
 /// One search query.
@@ -58,6 +60,7 @@ pub fn acquire(
         let config = Config {
             max_nodes: k,
             max_expansions: plan.max_expansions_per_query,
+            order: plan.order,
         };
         let (status, found, stats) = search(task, space, &used, config, cancel);
         queries.push(Query {

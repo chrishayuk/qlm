@@ -14,7 +14,7 @@ fn request() -> Value {
         "frame": {"data": 3, "constants": [0, 1]}, "ops": ["ADD", "SUB"], "read": false, "output": 0,
         "initial": [ex(1, 2), ex(5, 0)], "pool": [ex(0, 7), ex(3, 3), ex(9, 4)],
         "plan": {"max_nodes": 3, "max_expansions_per_query": 10_000_000, "max_rounds": 10,
-                 "result_bits": 1024, "work_bits": 2048}
+                 "result_bits": 1024, "work_bits": 2048, "order": "halt_first"}
     })
 }
 
