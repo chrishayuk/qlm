@@ -1,12 +1,12 @@
 //! Bindings for the embedding-native block (`qlm-block`), checkpoints (`qlm-format`) and the
-//! linear-softmax objective (`qlm-decode::linear`).
+//! linear-softmax objective (`qlm_block::readout::linear`).
 
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use qlm_block as b;
-use qlm_decode::linear;
+use qlm_block::readout::linear;
 use rayon::prelude::*;
 
 fn slice2<'a>(a: &'a PyReadonlyArray2<'_, f64>, what: &str) -> PyResult<&'a [f64]> {
@@ -709,7 +709,7 @@ impl PyBlockModel {
 }
 
 /// The soft-tied readout objective over grouped classes (see
-/// qlm_decode::linear::grouped_tied_nll_grad): theta (D + 1) x G in (optionally
+/// qlm_block::readout::linear::grouped_tied_nll_grad): theta (D + 1) x G in (optionally
 /// sqrt(mult)-rescaled) coordinates, mult G multiplicities, lam_rows D per-row penalties, lam_b
 /// the bias penalty, prior D x G (or None for none), beta the prior's scale. y targets in 0..G.
 /// Returns (objective, gradient with respect to theta, derivative with respect to beta).
@@ -782,7 +782,7 @@ pub fn linear_grouped_tied_nll_grad<'py>(
     ))
 }
 
-/// The penalised readout objective over grouped classes (see qlm_decode::linear::grouped_nll_grad_l2):
+/// The penalised readout objective over grouped classes (see qlm_block::readout::linear::grouped_nll_grad_l2):
 /// theta (D + 1) x G in (optionally sqrt(mult)-rescaled) coordinates, mult G multiplicities,
 /// y targets in 0..G. Returns the objective and its gradient with respect to theta.
 #[pyfunction]
@@ -979,7 +979,7 @@ pub fn checkpoint_manifest(py: Python<'_>, path: &str) -> PyResult<Py<PyAny>> {
 }
 
 /// The read graph of sentences under an F1 model's frozen threshold routes, for learning the
-/// value table by graph walk (`qlm_block::repr`). Tables are rows x d float64 arrays.
+/// value table by graph walk (`qlm_block::fit::values`). Tables are rows x d float64 arrays.
 #[pyclass(name = "ReadGraph", module = "qlm", skip_from_py_object)]
 pub struct PyReadGraph {
     inner: b::ReadGraph,

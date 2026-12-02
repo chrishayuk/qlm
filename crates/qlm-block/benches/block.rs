@@ -3,8 +3,8 @@
 //! Replay is benchmarked against the full re-run it replaces.
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
+use qlm_block::readout::linear;
 use qlm_block::{synth, Intervention, Policy, Session};
-use qlm_decode::linear;
 
 fn bench(c: &mut Criterion) {
     let seq = synth::sentence(20, synth::Sizes::TS10K.v, 1);

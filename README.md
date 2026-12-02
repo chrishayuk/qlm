@@ -57,10 +57,10 @@ share the formats, observability and interfaces: the **language model** and **co
  language model                                                │ computation
  qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
               → decode, trace + replay; HMM of contextual roles │              search, counterexample refinement
- qlm-graph    working graph: sparse features, addressing,      │ qlm-program  acquired programs as data: program graphs, their
-              writes, lifts                                    │              rule form and exact executor, replay verification
- qlm-decode   decoders: signed log-linear, linear-softmax      │ qlm-step     atomic, budgeted, traced instructions; replay
-              objective/gradient                               │ qlm-store    registers and addressable memory, atomic writes
+              fit/: attention credit, value tables, Baum-Welch │ qlm-program  acquired programs as data: program graphs, their
+ qlm-graph    working graph: sparse features, addressing,      │              rule form and exact executor, replay verification
+              writes, lifts; signed log-linear decoder         │ qlm-step     atomic, budgeted, traced instructions; replay
+                                                               │ qlm-store    registers and addressable memory, atomic writes
                                                                │ qlm-alu      exact values and operations, explicit errors
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories) · qlm-core (types, contracts)
@@ -191,11 +191,12 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 
 ```
 crates/qlm-core     types, budgets, constants, Python-compatible summation
-crates/qlm-graph    working graph: node.rs, program.rs, lift.rs, graph.rs (+ synthetic data, benches)
-crates/qlm-decode   signed.rs (signed log-linear decoder), linear.rs (linear-softmax objective)
+crates/qlm-graph    working graph: node.rs, program.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
+                    decoder) (+ synthetic data, benches)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
-crates/qlm-block    the embedding-native block: one module per stage, trace, replay, explain, the HMM of
-                    contextual roles (forward filter, parallel Baum-Welch) (+ synth, benches)
+crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
+                    trace, replay, explain, the HMM of contextual roles; fit/ (learning over a
+                    frozen model: attention, value tables, Baum-Welch) (+ synth, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per crate: import qlm
 crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)

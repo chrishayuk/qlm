@@ -70,11 +70,10 @@ another:
 | crate | responsibility | status |
 |---|---|---|
 | `qlm-core` | feature values, token and node ids, budgets, smoothing constants, Python-compatible summation (`py_sum`) | implemented |
-| `qlm-graph` | working graph: typed sparse features (`node`), programs (`program`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`) | implemented, parity-tested |
+| `qlm-graph` | working graph: typed sparse features (`node`), programs (`program`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`); the signed log-linear decoder over structured evidence features with parallel Newton fitting (`decoder`) | implemented, parity-tested |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
-| `qlm-decode` | decoders: signed log-linear over structured evidence features with parallel Newton fitting (`signed`); the linear-softmax readout's objective and gradient (`linear`) | implemented, parity-tested |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
-| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); the attention step's forward pass and parameter gradient for learning (`learn_attn`) | implemented, parity-tested |
+| `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); learning over a frozen model in `fit`: the attention step's forward pass and parameter gradient (`fit::attention`), value learning by graph walk (`fit::values`), Baum-Welch (`fit::hmm`) | implemented, parity-tested |
 | `qlm-python` | Python bindings (`import qlm`), one module per crate: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
 | `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
 | `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
@@ -203,7 +202,7 @@ The protocol comes first; dashboards of any kind read the same files.
    exactly. Smoothing, pruning, class induction and EM do not, and need coordinated
    phases.
 
-## The signed decoder (`qlm-decode`)
+## The signed decoder (`qlm_graph::decoder`)
 
 P(y) ∝ exp(Σ_j θ_{j,b} f_j(y)), with signed weights per feature and position bucket. It is
 generic: it does not know where its evidence features come from (n-grams, class models,
@@ -324,7 +323,7 @@ excluding `checkpoint_id` and `created`. Floats are not allowed in the hashed co
 Experiments load one checkpoint instead of refitting the base in every arm, so arms differ
 only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
 
-## The linear-softmax readout (`qlm-decode::linear`)
+## The linear-softmax readout (`qlm_block::readout::linear`)
 
 The mean negative log-likelihood of softmax(x W[..D] + W[D]) and its gradient for the whole
 weight matrix: the expensive part of the readout fit. The optimiser stays in the research
@@ -334,7 +333,7 @@ layer (SciPy's L-BFGS calls it).
   deterministic.
 - Matrix products use `matrixmultiply` (pure Rust), one call per 256-row chunk inside a group.
 
-## Learning attention (`qlm-block::learn_attn`)
+## Learning attention (`qlm_block::fit::attention`)
 
 The attention step of the research layer's alternating fit (`q-lm/v6/lcurve.py`: `attend`,
 `states`, `attn_grad`, `loss_grad`), native. The optimiser (SciPy's L-BFGS) stays in Python;
@@ -556,7 +555,7 @@ static input embeddings. Contextual representations, a node's computed state rea
 operation, would make the session hold per-node vectors, as a transformer's KV cache does. The
 session's cache and invalidation design (above) is where that cost would be accounted for.
 
-## Value learning by graph walk (`repr.rs`)
+## Value learning by graph walk (`qlm_block::fit::values`)
 
 This is the infrastructure for QLM-REPRESENTATION-001. The learning policies (which rows, in what
 order, with what anchoring) stay in the research layer. This module provides exact, tested

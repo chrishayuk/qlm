@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/qlm-alu", "crates/qlm-store", "crates/qlm-step", "crates/qlm-program", "crates/qlm-synth", "crates/qlm-core", "crates/qlm-grammar", "crates/qlm-graph", "crates/qlm-metrics", "crates/qlm-decode", "crates/qlm-format", "crates/qlm-block", "crates/qlm-python", "crates/qlm-cli"]
+members = ["crates/qlm-alu", "crates/qlm-store", "crates/qlm-step", "crates/qlm-program", "crates/qlm-synth", "crates/qlm-core", "crates/qlm-grammar", "crates/qlm-graph", "crates/qlm-metrics", "crates/qlm-format", "crates/qlm-block", "crates/qlm-python", "crates/qlm-cli"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,7 +15,6 @@ numpy = "0.29"
 qlm-core = { path = "crates/qlm-core" }
 qlm-graph = { path = "crates/qlm-graph" }
 qlm-metrics = { path = "crates/qlm-metrics" }
-qlm-decode = { path = "crates/qlm-decode" }
 qlm-format = { path = "crates/qlm-format" }
 qlm-block = { path = "crates/qlm-block" }
 matrixmultiply = "0.3"

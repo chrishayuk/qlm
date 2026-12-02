@@ -5,7 +5,7 @@
 //!
 //! ```text
 //!  represent      address          route           read            transform        decode
-//!  embed.rs   ->  address.rs   ->  route.rs   ->   read.rs    ->   memory.rs   ->   readout.rs
+//!  embed.rs   ->  address.rs   ->  route.rs   ->   read.rs    ->   memory.rs   ->   readout/
 //!  Embeddings     Addressing       Slot/Route      r = Σ w e(j)     Memory           Readout
 //!  e(cur)         + Relevance      Policy                          f([e_cur; r])    softmax(x W)
 //!
@@ -13,9 +13,15 @@
 //!                       session.rs: Session (incremental append-token execution)
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
-//!                               filter, used by role.rs; Baum-Welch)
-//!                       learn_attn.rs: AttnStep (the attention step's forward pass and
-//!                                      parameter gradient, streamed, for learning)
+//!                               filter, used by role.rs)
+//!
+//!  learning (fit/, over a frozen model; inference never depends on it):
+//!                       fit/attention.rs: AttnStep (the attention step's forward pass and
+//!                                         parameter gradient, streamed)
+//!                       fit/values.rs: ReadGraph (value representations by graph walk)
+//!                       fit/hmm.rs: Baum-Welch for Hmm
+//!                       readout/linear.rs: the readout's objective and gradients, with its
+//!                                          forward kernels
 //! ```
 //!
 //! Per position t of a sentence (tokens, END last), predicting `seq[t]`:
@@ -30,8 +36,10 @@
 //!   forward posterior given the prefix) or its static average role ([`role::Role`]);
 //! - **decode:** the linear-softmax readout on x = [e_cur; r; f; g].
 //!
-//! The engine provides computation and counterfactual execution. It does not decide how the
-//! model learns: credit assignment and refits stay in the research layer.
+//! The engine provides computation and counterfactual execution, and the expensive parts of
+//! learning (objectives, gradients, EM, graph-walk optimisers in [`fit`]). It does not decide
+//! how the model learns: the schedule of credit assignment and refits stays in the research
+//! layer.
 //!
 //! Reference: `q-lm/v6/fblock.py` (the block as fitted) and `q-lm/v6/t2r1.py` (matched
 //! slots). f64 throughout; parity with numpy is to a stated tolerance, not bit-identity.
@@ -40,13 +48,12 @@ pub mod address;
 pub mod attention;
 pub mod embed;
 pub mod explain;
+pub mod fit;
 pub mod hmm;
-pub mod learn_attn;
 pub mod memory;
 pub mod model;
 pub mod read;
 pub mod readout;
-pub mod repr;
 pub mod role;
 pub mod route;
 pub mod session;
@@ -57,12 +64,12 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use embed::Embeddings;
 pub use explain::{Candidate, Explanation};
+pub use fit::attention::{AttnStep, Bands, Sequences};
+pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use hmm::Hmm;
-pub use learn_attn::{AttnStep, Bands, Sequences};
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use readout::Readout;
-pub use repr::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;

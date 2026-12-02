@@ -16,9 +16,11 @@
 //! `max_addr` cut are broken by node index, matching the reference with `TIE = "node"`.
 
 //! Layout: [`node`] (feature storage), [`program`] (operations and the shared model),
-//! [`lift`] (lift tables and counting), [`graph`] (the working graph). The numerical rule
-//! for Python-compatible sums is [`qlm_core::py_sum`].
+//! [`lift`] (lift tables and counting), [`graph`] (the working graph), [`decoder`] (the signed
+//! log-linear decoder over the graph's and other evidence, with its Newton fitting). The
+//! numerical rule for Python-compatible sums is [`qlm_core::py_sum`].
 
+pub mod decoder;
 pub mod graph;
 pub mod lift;
 pub mod node;

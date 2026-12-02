@@ -1,4 +1,6 @@
-//! The linear-softmax readout: P(y | x) = softmax(x W[..D] + W[D]) over V classes.
+//! The linear-softmax readout's kernels and fitting objective: P(y | x) =
+//! softmax(x W[..D] + W[D]) over V classes. [`super::Readout`] runs the forward pass with
+//! [`logits_into`].
 //!
 //! The objective is the mean negative log-likelihood and its gradient with respect to the
 //! whole (D + 1) x V weight matrix (the last row is the bias), as in the reference

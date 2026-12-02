@@ -32,7 +32,7 @@
 //! position order and groups merge in group order, so results are bit-identical across runs
 //! and thread counts. Parity with numpy is to a stated tolerance, not bit-identity.
 
-use qlm_decode::linear;
+use crate::readout::linear;
 use rayon::prelude::*;
 
 /// Fixed number of reduction groups (so results do not depend on the thread count).

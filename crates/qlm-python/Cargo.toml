@@ -15,7 +15,6 @@ pyo3 = { workspace = true, features = ["extension-module", "indexmap"] }
 qlm-core.workspace = true
 qlm-graph.workspace = true
 qlm-metrics.workspace = true
-qlm-decode.workspace = true
 qlm-format.workspace = true
 qlm-block.workspace = true
 rayon.workspace = true
