@@ -7,7 +7,7 @@ operation, (q, k) = (w, w), from WORKING-GRAPH-001, run under two value types:
 - v = "succ": read the addressed node's successor (WG-002's value)  -> reads "lily".
 
 The lift table is counted natively exactly as WG-001 counted it: TinyStories (the research
-repo's `data-ts`), the first 10,000 training sentences, the first 300 stories of their first
+repo's `data/ts`), the first 10,000 training sentences, the first 300 stories of their first
 90%. The engine's count is bit-identical to `v4/wgraph.py` (docs/PARITY.md). The input is
 read as the model reads it: lowercase tokens, a sentence end (END) after ".".
 
@@ -40,7 +40,7 @@ args = sys.argv[1:]
 text = args[args.index("--text") + 1] if "--text" in args else "a girl named lily saw a cat . the girl named"
 out = args[args.index("--out") + 1] if "--out" in args else os.path.join(ENGINE, "traces", "golden-find-not-read.json")
 N, LIFT_STORIES, TOP = 10000, 300, 10
-DATA = os.path.join(RESEARCH, "data-ts")
+DATA = os.path.join(RESEARCH, "data/ts")
 
 
 def sha(path):

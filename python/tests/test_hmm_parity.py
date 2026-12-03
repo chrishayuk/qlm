@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(RESEARCH, "v5"))
 import core, hmm  # noqa: E402
 import qlm  # noqa: E402
 
-core.setup(os.path.join(RESEARCH, "data-ts"), 10000)
+core.setup(os.path.join(RESEARCH, "data/ts"), 10000)
 hard, C, _ = core.learn(np.arange(core.V), 256, 1)
 enc = core.enc[:1000]
 sents = [s + [core.END] for s in enc]

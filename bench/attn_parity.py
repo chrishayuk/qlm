@@ -39,13 +39,13 @@ assert qlm.__file__.startswith(os.path.realpath(os.path.join(HERE, ".."))) or "q
 sys.path.insert(0, os.path.join(QLM_DIR, "v2"))
 import core  # noqa: E402
 
-core.setup(os.path.join(QLM_DIR, "data-ts"), 100000)
+core.setup(os.path.join(QLM_DIR, "data/ts"), 100000)
 END = len(core.vocab)
 train = [[core.wid[w] for w in s] + [END] for s in core.train[:max(args.rep, args.att)]]
 
 # --- representations, as lcurve.py builds them ---
 V = len(core.vocab)
-E = np.load(os.path.join(QLM_DIR, f"data-ts/embed-{args.rep}-svd-{args.d}.npz"))["matrix"].astype(np.float64)[:V]
+E = np.load(os.path.join(QLM_DIR, f"data/ts/embed-{args.rep}-svd-{args.d}.npz"))["matrix"].astype(np.float64)[:V]
 E /= np.maximum(np.linalg.norm(E, axis=1, keepdims=True), 1e-12)
 first = np.array([s[0] for s in train[:args.rep] if s])
 st = E[first].mean(0)

@@ -40,7 +40,7 @@ def reference(arm):
     src = src[: src.index("\nM, bb = M0.copy(), bb0.copy()")]
     old = os.getcwd()
     os.chdir(R)
-    sys.argv = [os.path.join(here, "t2r1.py"), "data-ts", "10000", "--embed", "data-ts/embed-10000-svd-32.npz", "--arm", arm, "--ml-sents", args.ml_sents]
+    sys.argv = [os.path.join(here, "t2r1.py"), "data/ts", "10000", "--embed", "data/ts/embed-10000-svd-32.npz", "--arm", arm, "--ml-sents", args.ml_sents]
     T = {"__name__": "t2r1_ref", "__file__": os.path.join(here, "t2r1.py")}
     try:
         exec(compile(src, "t2r1.py", "exec"), T)

@@ -17,7 +17,7 @@ before this contract (WORKING-GRAPH-001 to 003) used the insertion rule.
 
 ## What is checked (`make parity`, `python/tests/test_parity.py`)
 
-On TinyStories at 10,000 training sentences (research repo `data-ts`):
+On TinyStories at 10,000 training sentences (research repo `data/ts`):
 - lift tables (`count_lift`): identical keys, key order and values, after 0, 1 and 2
   passes (including counting through written features);
 - for 30 held-out stories, every token's probability and every node's written features

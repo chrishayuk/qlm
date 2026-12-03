@@ -18,7 +18,7 @@ import qlm  # noqa: E402
 
 wgraph.TIE = "node"
 n_st = int(sys.argv[sys.argv.index("--stories") + 1]) if "--stories" in sys.argv else 100
-DATA, N = os.path.join(RESEARCH, "data-ts"), 10000
+DATA, N = os.path.join(RESEARCH, "data/ts"), 10000
 core.setup(DATA, N)
 hard, _, _ = core.learn(np.arange(core.V), 256, 1)
 cls_list = [int(x) for x in hard]
