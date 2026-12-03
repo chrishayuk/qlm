@@ -21,8 +21,10 @@ fn plan(max_nodes: usize) -> Plan {
     Plan {
         max_nodes,
         max_expansions_per_query: 50_000_000,
+        max_steps_per_query: u64::MAX,
         max_rounds: 20,
         limits: Limits::bounded(4096, 8192),
+        order: qlm_synth::search::Order::HaltFirst,
     }
 }
 
@@ -139,10 +141,7 @@ fn acquires_list_sum_from_memory() {
     acquire_list(|xs| xs.iter().sum(), 3, 300_000_000);
 }
 
-/// A benchmark more than a unit test: about 4 billion expansions in all, minutes of CPU.
-/// Run with `cargo test --release -p qlm-synth -- --ignored`.
 #[test]
-#[ignore]
 fn acquires_list_maximum_with_a_branch() {
     let g = acquire_list(|xs| *xs.iter().max().unwrap(), 3, 2_000_000_000);
     assert!(g
