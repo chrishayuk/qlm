@@ -384,3 +384,40 @@ fn memory_access_survives_reload_and_must_be_declared() {
     r["read"] = json!(false);
     refused(&r, "a task that may not read");
 }
+
+/// Libraries made by different learners, merged as files: reloaded whole, and used from the store.
+#[test]
+fn capabilities_merge_and_are_used_from_the_store() {
+    use qlm_synth::json::{capabilities, merge};
+    let a = solved(&calling(plus(), 1, |x, y, _| x + y + 1));
+    let lib = |v: Vec<Value>| json!({"library": v});
+    let m1 = merge(&[lib(vec![double()])]).unwrap();
+    let m2 = merge(&[lib(vec![as_entry(&a, json!([1, 2])), plus()])]).unwrap();
+    let store = |m: &Value| json!({"capabilities": m["capabilities"]});
+    let ab = merge(&[store(&m1), store(&m2)]).unwrap();
+    let ba = merge(&[store(&m2), store(&m1), store(&m2)]).unwrap();
+    assert_eq!(ab["capabilities"], ba["capabilities"]);
+    assert_eq!(ab["capabilities"].as_object().unwrap().len(), 3); // double, plus, the program over plus
+    assert_eq!(capabilities(&ab).unwrap(), capabilities(&ba).unwrap());
+    // the text form carries the same identities
+    let text: Value = serde_json::from_str(&ab.to_string()).unwrap();
+    assert_eq!(capabilities(&text).unwrap(), capabilities(&ab).unwrap());
+    let ids = [&m1["ids"][0], &m2["ids"][0], &m2["ids"][1]];
+    for (id, out) in [
+        (ids[0], (|x, _, _| 2 * x) as fn(i64, i64, i64) -> i64),
+        (ids[1], |x, y, _| x + y + 1),
+        (ids[2], |x, y, _| x + y + 1),
+    ] {
+        let mut r = calling(json!({"capability": id}), 1, out);
+        r["capabilities"] = ab["capabilities"].clone();
+        assert!(called(&solved(&r)));
+    }
+    let mut r = calling(json!({"capability": "0".repeat(64)}), 1, |x, _, _| x);
+    r["capabilities"] = ab["capabilities"].clone();
+    refused(&r, "unresolved");
+    let mut broken = ab["capabilities"].clone();
+    let dep = m2["ids"][1].as_str().unwrap();
+    broken.as_object_mut().unwrap().remove(dep);
+    r["capabilities"] = broken;
+    refused(&r, "a dependency is missing");
+}

@@ -540,6 +540,7 @@ dependencies = [
  "qlm-alu",
  "qlm-step",
  "qlm-store",
+ "sha2",
 ]
 
 [[package]]

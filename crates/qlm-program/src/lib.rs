@@ -40,6 +40,7 @@
 //! ignored. Parsing takes caller-supplied [`ParseLimits`] (literal length is checked before any
 //! arithmetic).
 
+pub mod capability;
 pub mod compose;
 pub mod exec;
 pub mod graph;

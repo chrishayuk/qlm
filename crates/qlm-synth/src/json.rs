@@ -19,6 +19,8 @@
 //! `dst := L<j>(args)` (`j` counts promoted entries in order), executed by its own graph with that
 //! step allowance (see `qlm_program::exec`). An entry without one is offered as a block of
 //! structure to copy (see [`crate::library`]).
+//! `capabilities` (absent: none) holds operations by identity ([`qlm_program::capability`]); a library
+//! entry `{"capability": ID}` offers one. `qlm-synth merge FILE...` makes and merges such stores.
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
@@ -33,6 +35,7 @@ use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
 use crate::task::{check_limits, Example, Frame, Task, Vocabulary, MAX_REGISTERS};
 use qlm_alu::{AluOp, BigInt, Limits};
+use qlm_program::capability::{Capability, Id, Library};
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
@@ -151,6 +154,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             "plan",
             "time_limit_secs",
             "library",
+            "capabilities",
         ],
     )?;
     let ops = field(v, "ops")?
@@ -218,8 +222,15 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         })
         .transpose()?;
     let (mut library, mut operations) = (Vec::new(), Vec::new());
+    let store = capabilities(v)?;
     if let Some(l) = v.get("library") {
         for e in l.as_array().ok_or("`library` must be an array")? {
+            if let Some(id) = e.get("capability") {
+                only(e, "library entry", &["capability"])?;
+                let id = id_of(id)?;
+                operations.push(store.get(id).map_err(|e| format!("{e:?}"))?);
+                continue;
+            }
             match e.get("interface") {
                 None => library.push(entry(e)?),
                 Some(i) => operations.push(operation(e, i)?),
@@ -289,9 +300,7 @@ fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {
         .collect()
 }
 
-/// A promoted library entry (see the module documentation).
-fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
-    let Entry { graph, frame } = entry(v)?;
+fn interface_of(interface: &Value) -> Result<Interface, String> {
     only(
         interface,
         "interface",
@@ -299,14 +308,7 @@ fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
     )?;
     let steps = field(interface, "steps")?;
     only(steps, "steps", &["base", "per_unit", "max"])?;
-    let op = Operation {
-        graph,
-        data: frame.data,
-        constants: frame
-            .constants
-            .iter()
-            .map(|&c| qlm_alu::Value::Int(BigInt::from(c)))
-            .collect(),
+    Ok(Interface {
         inputs: regs(field(interface, "inputs")?, "inputs")?,
         output: Reg(uint(interface, "output")? as usize),
         steps: StepBound {
@@ -319,6 +321,21 @@ fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
             Some(Some("read_only")) => Memory::ReadOnly,
             Some(_) => return Err("`memory` must be \"none\" or \"read_only\"".into()),
         },
+    })
+}
+
+/// A promoted library entry (see the module documentation).
+fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
+    let Entry { graph, frame } = entry(v)?;
+    let i = interface_of(interface)?;
+    let op = Operation {
+        graph,
+        data: frame.data,
+        constants: frame.constants.iter().map(|&c| int_value(c)).collect(),
+        inputs: i.inputs,
+        output: i.output,
+        steps: i.steps,
+        memory: i.memory,
     };
     if op.inputs.is_empty() {
         return Err("an operation takes at least one argument".into());
@@ -474,27 +491,8 @@ fn program_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
 }
 
 fn operation_json(op: &Operation) -> Result<Value, String> {
-    let constants = op
-        .constants
-        .iter()
-        .map(|v| match v {
-            qlm_alu::Value::Int(i) => {
-                i64::try_from(i).map_err(|_| format!("a constant beyond 64 bits: {i}"))
-            }
-            other => Err(format!("a constant that is not an integer: {other}")),
-        })
-        .collect::<Result<_, _>>()?;
-    let frame = Frame {
-        data: op.data,
-        constants,
-    };
-    let mut v = program_json(&op.graph, &frame)?;
-    v["interface"] = json!({
-        "inputs": op.inputs.iter().map(|r| r.0).collect::<Vec<_>>(),
-        "output": op.output.0,
-        "steps": {"base": op.steps.base, "per_unit": op.steps.per_unit, "max": op.steps.max},
-        "memory": match op.memory { Memory::None => "none", Memory::ReadOnly => "read_only" },
-    });
+    let mut v = program_json(&op.graph, &int_frame(op.data, &op.constants)?)?;
+    v["interface"] = interface_json(&op.inputs, op.output, op.steps, op.memory);
     Ok(v)
 }
 
@@ -531,4 +529,117 @@ pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, Str
             "calls": q.stats.calls.calls, "call_hits": q.stats.calls.hits, "steps_saved": q.stats.calls.saved})).collect::<Vec<_>>(),
         "secs": secs,
     }))
+}
+
+fn id_of(v: &Value) -> Result<Id, String> {
+    v.as_str()
+        .ok_or("an id must be a string")?
+        .parse()
+        .map_err(|e| format!("{e:?}"))
+}
+
+/// The capabilities of `v` (`"capabilities": {ID: {"frame", "nodes", "dependencies": [ID, ...],
+/// "interface"}}`; none if absent), checked whole.
+pub fn capabilities(v: &Value) -> Result<Library, String> {
+    let Some(c) = v.get("capabilities") else {
+        return Ok(Library::new());
+    };
+    let entries = (c.as_object().ok_or("`capabilities` must be an object")?)
+        .iter()
+        .map(|(id, e)| {
+            only(
+                e,
+                "capability",
+                &["frame", "nodes", "dependencies", "interface"],
+            )?;
+            let interface = field(e, "interface")?;
+            let (frame, nodes) = (frame(field(e, "frame")?)?, parse_nodes(field(e, "nodes")?)?);
+            let i = interface_of(interface)?;
+            let dependencies = (field(e, "dependencies")?.as_array())
+                .ok_or("`dependencies` must be an array")?
+                .iter()
+                .map(id_of)
+                .collect::<Result<_, _>>()?;
+            let c = Capability {
+                nodes,
+                dependencies,
+                data: frame.data,
+                constants: frame.constants.iter().map(|&c| int_value(c)).collect(),
+                inputs: i.inputs,
+                output: i.output,
+                steps: i.steps,
+                memory: i.memory,
+            };
+            Ok((id_of(&json!(id))?, c))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Library::from_entries(entries).map_err(|e| format!("capabilities: {e:?}"))
+}
+
+/// A library of capabilities as JSON (read by [`capabilities`]).
+pub fn capabilities_json(l: &Library) -> Result<Value, String> {
+    let mut out = serde_json::Map::new();
+    for (id, c) in l.entries() {
+        let frame = int_frame(c.data, &c.constants)?;
+        let graph = ProgramGraph::new(c.nodes.clone());
+        let e = json!({
+            "frame": {"data": frame.data, "constants": frame.constants},
+            "nodes": node_json(&graph, &frame)?,
+            "dependencies": c.dependencies.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            "interface": interface_json(&c.inputs, c.output, c.steps, c.memory),
+        });
+        out.insert(id.to_string(), e);
+    }
+    Ok(Value::Object(out))
+}
+
+/// Merges documents: each may hold `capabilities` and a `library` of entries with interfaces, which are
+/// added. The result has every capability once, and the ids of the library entries, in order.
+pub fn merge(documents: &[Value]) -> Result<Value, String> {
+    let (mut all, mut ids) = (Library::new(), Vec::new());
+    for d in documents {
+        only(d, "document", &["capabilities", "library", "ids"])?;
+        all.merge(&capabilities(d)?).map_err(|e| format!("{e:?}"))?;
+        if let Some(l) = d.get("library") {
+            for e in l.as_array().ok_or("`library` must be an array")? {
+                let op = operation(e, field(e, "interface")?)?;
+                let id = all.insert(&op).map_err(|e| format!("{e:?}"))?;
+                ids.push(id.to_string());
+            }
+        }
+    }
+    Ok(json!({"capabilities": capabilities_json(&all)?, "ids": ids}))
+}
+
+struct Interface {
+    inputs: Vec<Reg>,
+    output: Reg,
+    steps: StepBound,
+    memory: Memory,
+}
+
+fn interface_json(inputs: &[Reg], output: Reg, steps: StepBound, memory: Memory) -> Value {
+    json!({
+        "inputs": inputs.iter().map(|r| r.0).collect::<Vec<_>>(),
+        "output": output.0,
+        "steps": {"base": steps.base, "per_unit": steps.per_unit, "max": steps.max},
+        "memory": match memory { Memory::None => "none", Memory::ReadOnly => "read_only" },
+    })
+}
+
+fn int_value(c: i64) -> qlm_alu::Value {
+    qlm_alu::Value::Int(BigInt::from(c))
+}
+
+fn int_frame(data: usize, constants: &[qlm_alu::Value]) -> Result<Frame, String> {
+    let constants = constants
+        .iter()
+        .map(|v| match v {
+            qlm_alu::Value::Int(i) => {
+                i64::try_from(i).map_err(|_| format!("a constant beyond 64 bits: {i}"))
+            }
+            other => Err(format!("a constant that is not an integer: {other}")),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Frame { data, constants })
 }
