@@ -47,6 +47,7 @@
 mod alu;
 mod error;
 mod limits;
+pub mod number;
 mod op;
 mod value;
 
