@@ -8,8 +8,9 @@
 use crate::exact;
 use crate::search::{search, Config, Order, Stats, Status};
 use crate::space::Space;
-use crate::task::{Example, Task};
+use crate::task::{check_limits, Example, InputError, Task};
 use qlm_alu::Limits;
+use qlm_program::exec::Work;
 use qlm_program::graph::ProgramGraph;
 use std::sync::atomic::AtomicBool;
 
@@ -45,7 +46,8 @@ pub struct Acquisition {
     pub queries: Vec<Query>,
 }
 
-/// Acquires a program for `task` from `initial` examples, refined against `pool`.
+/// Acquires a program for `task` from `initial` examples, refined against `pool`. A task or
+/// example that does not fit its frame is refused.
 pub fn acquire(
     task: &Task,
     space: &Space,
@@ -53,7 +55,9 @@ pub fn acquire(
     pool: &[Example],
     plan: Plan,
     cancel: Option<&AtomicBool>,
-) -> Acquisition {
+) -> Result<Acquisition, InputError> {
+    task.check_all(initial, pool)?;
+    check_limits(plan.limits)?;
     let mut used = initial.to_vec();
     let mut queries = Vec::new();
     let mut k = 1;
@@ -65,7 +69,7 @@ pub fn acquire(
             max_steps: plan.max_steps_per_query,
             order: plan.order,
         };
-        let (status, found, stats) = search(task, space, &used, config, cancel);
+        let (status, found, stats) = search(task, space, &used, config, cancel)?;
         queries.push(Query {
             nodes: k,
             examples: used.len(),
@@ -74,18 +78,39 @@ pub fn acquire(
         });
         match (status, found) {
             (Status::Found, Some(program)) => {
-                let failing = pool
-                    .iter()
-                    .chain(used.iter())
-                    .filter(|e| !exact::reproduces(task, &program, e, plan.limits))
-                    .min_by_key(|e| e.size);
+                let mut work = Work::new(plan.max_steps_per_query);
+                let mut failing: Option<&Example> = None;
+                for e in pool.iter().chain(used.iter()) {
+                    match exact::reproduces(task, &program, e, plan.limits, &mut work) {
+                        Ok(true) => {}
+                        Ok(false) if failing.is_some_and(|f| f.size <= e.size) => {}
+                        Ok(false) => failing = Some(e),
+                        Err(exact::WorkSpent) => {
+                            // not judged: neither accepted nor refuted
+                            queries.push(Query {
+                                nodes: k,
+                                examples: used.len(),
+                                status: Status::OutOfBudget,
+                                stats: Stats {
+                                    expansions: 0,
+                                    steps: work.used,
+                                },
+                            });
+                            return Ok(Acquisition {
+                                program: None,
+                                examples_used: used,
+                                queries,
+                            });
+                        }
+                    }
+                }
                 match failing {
                     None => {
-                        return Acquisition {
+                        return Ok(Acquisition {
                             program: Some(program),
                             examples_used: used,
                             queries,
-                        }
+                        })
                     }
                     Some(e) => used.push(e.clone()),
                 }
@@ -95,9 +120,9 @@ pub fn acquire(
             _ => k += 1,
         }
     }
-    Acquisition {
+    Ok(Acquisition {
         program: None,
         examples_used: used,
         queries,
-    }
+    })
 }

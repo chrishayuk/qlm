@@ -16,6 +16,29 @@ use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{Budget, Instr, Machine, Operand, StepError, Target};
 use qlm_store::{Capacity, Reg, Store, StoreError};
 
+/// Steps executed, those inside calls at every depth included, against a limit. A call's own
+/// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Work {
+    pub used: u64,
+    pub limit: u64,
+}
+
+impl Work {
+    pub fn new(limit: u64) -> Work {
+        Work { used: 0, limit }
+    }
+
+    /// Counts one step; false when the limit was already spent.
+    pub fn step(&mut self) -> bool {
+        if self.used >= self.limit {
+            return false;
+        }
+        self.used += 1;
+        true
+    }
+}
+
 /// Why execution stopped without halting.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ExecError {
@@ -29,6 +52,12 @@ pub enum ExecError {
     Read(StoreError),
     /// An instruction failed (including a spent step budget).
     Step(StepError),
+    /// The operation is malformed (see [`Operation::is_valid`]).
+    Operation,
+    /// The aggregate work limit is spent (see [`Work`]).
+    Work,
+    /// The wrong number of arguments.
+    Arity { expected: usize, given: usize },
     /// A called operation did not halt with a result (its own error inside).
     Call { node: usize, error: Box<ExecError> },
 }
@@ -69,8 +98,34 @@ pub fn allowance(op: &Operation, args: &[Value]) -> u64 {
 }
 
 /// Executes `op` on `args` exactly, under `alu` and a store of at most `bits` bits (no memory);
-/// its result, or why there is none.
-pub fn call(op: &Operation, args: &[Value], alu: &Alu, bits: u64) -> Result<Value, ExecError> {
+/// its result, or why there is none. The operation and the number of arguments are checked.
+pub fn call(
+    op: &Operation,
+    args: &[Value],
+    alu: &Alu,
+    bits: u64,
+    work: &mut Work,
+) -> Result<Value, ExecError> {
+    if !op.is_valid() {
+        return Err(ExecError::Operation);
+    }
+    if args.len() != op.inputs.len() {
+        return Err(ExecError::Arity {
+            expected: op.inputs.len(),
+            given: args.len(),
+        });
+    }
+    call_valid(op, args, alu, bits, work)
+}
+
+/// [`call`], for an operation and argument count already checked (a validated graph's calls).
+fn call_valid(
+    op: &Operation,
+    args: &[Value],
+    alu: &Alu,
+    bits: u64,
+    work: &mut Work,
+) -> Result<Value, ExecError> {
     let mut regs = vec![Value::Int(BigInt::from(0)); op.data];
     regs.extend(op.constants.iter().cloned());
     for (r, v) in op.inputs.iter().zip(args) {
@@ -85,11 +140,26 @@ pub fn call(op: &Operation, args: &[Value], alu: &Alu, bits: u64) -> Result<Valu
         trace_bits: u64::MAX,
     };
     let mut m = Machine::new(store, *alu, budget);
-    run(&mut m, &op.graph)?;
+    run_valid(&mut m, &op.graph, work)?;
     m.store().reg(op.output).cloned().map_err(ExecError::Read)
 }
 
-fn perform(m: &mut Machine, g: &ProgramGraph, node: usize) -> Result<(), ExecError> {
+fn perform(
+    m: &mut Machine,
+    g: &ProgramGraph,
+    node: usize,
+    work: &mut Work,
+) -> Result<(), ExecError> {
+    // a spent allowance refuses the step before it is counted as work, and before a call runs
+    let allowed = m.budget().steps;
+    if m.steps_used() >= allowed {
+        return Err(ExecError::Step(StepError::BudgetExhausted {
+            steps: allowed,
+        }));
+    }
+    if !work.step() {
+        return Err(ExecError::Work);
+    }
     match &g.nodes[node].action {
         Action::Instr(i) => m.step(i).map_err(ExecError::Step),
         Action::Call(Call {
@@ -102,12 +172,15 @@ fn perform(m: &mut Machine, g: &ProgramGraph, node: usize) -> Result<(), ExecErr
                 .map(|r| m.store().reg(*r).cloned().map_err(ExecError::Read))
                 .collect::<Result<Vec<_>, _>>()?;
             let bits = m.store().capacity().bits;
-            let v = call(&g.operations[*operation], &values, m.alu(), bits).map_err(|e| {
-                ExecError::Call {
-                    node,
-                    error: Box::new(e),
-                }
-            })?;
+            let v = call_valid(&g.operations[*operation], &values, m.alu(), bits, work).map_err(
+                |e| match e {
+                    ExecError::Work => ExecError::Work,
+                    e => ExecError::Call {
+                        node,
+                        error: Box::new(e),
+                    },
+                },
+            )?;
             m.step(&Instr::Write {
                 target: Target::Reg(*dst),
                 src: Operand::Lit(v),
@@ -117,12 +190,20 @@ fn perform(m: &mut Machine, g: &ProgramGraph, node: usize) -> Result<(), ExecErr
     }
 }
 
-/// Runs `graph` on `machine` from node 0 until `HALT` or an error.
-pub fn run(machine: &mut Machine, graph: &ProgramGraph) -> Result<(), ExecError> {
+/// Runs `graph` on `machine` from node 0 until `HALT` or an error, within `work`.
+pub fn run(machine: &mut Machine, graph: &ProgramGraph, work: &mut Work) -> Result<(), ExecError> {
     graph.validate().map_err(ExecError::Graph)?;
+    run_valid(machine, graph, work)
+}
+
+fn run_valid(
+    machine: &mut Machine,
+    graph: &ProgramGraph,
+    work: &mut Work,
+) -> Result<(), ExecError> {
     let mut at = 0;
     loop {
-        perform(machine, graph, at)?;
+        perform(machine, graph, at, work)?;
         let node = &graph.nodes[at];
         let c = cell(machine, &node.control, at)?;
         match node.cell(c) {

@@ -21,16 +21,16 @@ fn request() -> Value {
 #[test]
 fn round_trip() {
     let req = parse_request(&request()).unwrap();
-    assert_eq!(req.time_limit_secs, None);
+    assert_eq!(req.time_limit, None);
     let space = Space::new(&req.task).unwrap();
-    let a = acquire(&req.task, &space, &req.initial, &req.pool, req.plan, None);
-    let out = result_json(&req.task, &a, 0.5);
+    let a = acquire(&req.task, &space, &req.initial, &req.pool, req.plan, None).unwrap();
+    let out = result_json(&req.task, &a, 0.5).unwrap();
     assert_eq!(out["found"], json!(true));
     let nodes = out["program"]["nodes"].as_array().unwrap();
     assert_eq!(nodes.len(), a.program.as_ref().unwrap().nodes.len());
     assert_eq!(
         out["program"]["nodes"],
-        node_json(a.program.as_ref().unwrap(), &req.task)
+        node_json(a.program.as_ref().unwrap(), &req.task.frame).unwrap()
     );
     assert!(out["program"]["rules"][0]
         .as_str()

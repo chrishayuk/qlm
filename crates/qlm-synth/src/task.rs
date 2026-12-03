@@ -1,7 +1,7 @@
 //! What the caller supplies: the register frame, the vocabulary of instructions, the output
 //! register, and examples. Nothing here is specific to any task; every value comes from the caller.
 
-use qlm_alu::AluOp;
+use qlm_alu::{AluOp, Limits};
 
 /// The register file: `data` writable registers (`r0 .. r<data-1>`), followed by read-only
 /// registers holding the given constant values.
@@ -40,6 +40,86 @@ pub struct Task {
     pub output: usize,
 }
 
+/// The largest frame accepted (a limit of the engine, far beyond what can be searched).
+pub const MAX_REGISTERS: usize = 1024;
+
+/// The bits of a search value (a machine integer), and of a product of two.
+pub const MIN_RESULT_BITS: u64 = 64;
+pub const MIN_WORK_BITS: u64 = 128;
+
+/// Why a task or an example is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputError {
+    /// No data register, or more than [`MAX_REGISTERS`] registers.
+    FrameSize,
+    /// The output register is not a data register.
+    OutputNotData(usize),
+    /// An example's input register is not a data register (it would be out of range, or overwrite
+    /// a constant).
+    InputNotData(usize),
+    /// An example gives the same register twice.
+    InputTwice(usize),
+    /// An example's step budget is 0, or too large to count `HALT`.
+    Budget(u64),
+    /// ALU limits below what the search's 64-bit arithmetic forms ([`MIN_RESULT_BITS`],
+    /// [`MIN_WORK_BITS`]): it would find programs that exact acceptance must refuse.
+    Limits,
+    /// No example to search from.
+    NoExamples,
+}
+
+/// Whether exact arithmetic under `limits` covers everything the search can compute.
+pub fn check_limits(limits: Limits) -> Result<(), InputError> {
+    let below = |have: Option<u64>, need| have.is_some_and(|h| h < need);
+    if below(limits.result_bits(), MIN_RESULT_BITS) || below(limits.work_bits(), MIN_WORK_BITS) {
+        return Err(InputError::Limits);
+    }
+    Ok(())
+}
+
+impl Task {
+    /// Checks the frame and the output register.
+    pub fn validate(&self) -> Result<(), InputError> {
+        let n = self.frame.data.saturating_add(self.frame.constants.len());
+        if self.frame.data == 0 || n > MAX_REGISTERS {
+            return Err(InputError::FrameSize);
+        }
+        if self.output >= self.frame.data {
+            return Err(InputError::OutputNotData(self.output));
+        }
+        Ok(())
+    }
+
+    /// Checks one example against the frame.
+    pub fn check(&self, e: &Example) -> Result<(), InputError> {
+        for (i, &(r, _)) in e.inputs.iter().enumerate() {
+            if r >= self.frame.data {
+                return Err(InputError::InputNotData(r));
+            }
+            if e.inputs[..i].iter().any(|&(q, _)| q == r) {
+                return Err(InputError::InputTwice(r));
+            }
+        }
+        if e.budget == 0 || e.budget == u64::MAX {
+            return Err(InputError::Budget(e.budget));
+        }
+        Ok(())
+    }
+
+    /// Checks the task and every example: what `search` and `acquire` require.
+    pub fn check_all<'a>(
+        &self,
+        initial: &'a [Example],
+        more: &'a [Example],
+    ) -> Result<(), InputError> {
+        self.validate()?;
+        if initial.is_empty() {
+            return Err(InputError::NoExamples);
+        }
+        initial.iter().chain(more).try_for_each(|e| self.check(e))
+    }
+}
+
 /// One observation: initial data registers (others start at 0), memory contents, the correct
 /// answer, the step budget for this input (instructions executed, `HALT` not counted), and a
 /// size used only to order counterexamples (smallest first). All supplied by the caller.
@@ -53,7 +133,7 @@ pub struct Example {
 }
 
 impl Example {
-    /// The initial register file under `frame`.
+    /// The initial register file under `frame`, for an example that [`Task::check`] accepts.
     pub fn registers(&self, frame: &Frame) -> Vec<i64> {
         let mut regs = vec![0; frame.data];
         regs.extend_from_slice(&frame.constants);

@@ -39,11 +39,7 @@ fn run(request: &Value) -> Output {
 
 fn solved(request: &Value) -> Value {
     let o = run(request);
-    assert!(
-        o.status.success(),
-        "{}",
-        String::from_utf8_lossy(&o.stderr)
-    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let v: Value = serde_json::from_slice(&o.stdout).unwrap();
     assert_eq!(v["found"], json!(true), "{v}");
     v
@@ -195,12 +191,10 @@ fn plus() -> Value {
 
 /// A task acquired in one node by calling `op`: `out` of the inputs r1, r2, r3.
 fn calling(op: Value, nodes: u64, out: fn(i64, i64, i64) -> i64) -> Value {
-    let f = |a: i64, b: i64, c: i64| {
-        ex(json!([[1, a], [2, b], [3, c]]), out(a, b, c))
-    };
+    let f = |a: i64, b: i64, c: i64| ex(json!([[1, a], [2, b], [3, c]]), out(a, b, c));
     let mut r = request();
     r["frame"] = json!({"data": 4, "constants": [0, 1]});
-    r["ops"] = json!(["SUB"]);
+    r["ops"] = json!([]); // calls only: every answer comes through the library
     r["initial"] = json!([f(3, 5, 2), f(11, 2, 7), f(4, 9, 1)]);
     r["pool"] = json!([f(8, 1, 3), f(6, 6, 20), f(0, 13, 5)]);
     r["plan"]["max_nodes"] = json!(nodes);
@@ -244,12 +238,12 @@ fn a_program_with_a_two_argument_call_reloads() {
 }
 
 #[test]
-fn nested_calls_reload_to_any_depth() {
-    // 2x, then 4x from it, then 8x from that: three levels of acquired programs
+fn nested_calls_reload_through_four_levels() {
+    // 2x, then 4x by calling it twice, then 16x, then 256x: four levels of acquired programs
     let a = solved(&calling(double(), 1, |x, _, _| 2 * x));
     let b = solved(&calling(as_entry(&a, json!([1])), 2, |x, _, _| 4 * x));
-    let c = solved(&calling(as_entry(&b, json!([1])), 2, |x, _, _| 8 * x));
-    let d = solved(&calling(as_entry(&c, json!([1])), 2, |x, _, _| 64 * x));
+    let c = solved(&calling(as_entry(&b, json!([1])), 2, |x, _, _| 16 * x));
+    let d = solved(&calling(as_entry(&c, json!([1])), 2, |x, _, _| 256 * x));
     assert!(called(&b) && called(&c) && called(&d));
 }
 
@@ -291,9 +285,62 @@ fn acceptance_holds_every_value_the_search_can_hold() {
 #[test]
 fn arithmetic_limits_cover_what_the_search_computes() {
     refused(&with("/plan/result_bits", json!(63)), "results of 64 bits");
-    refused(&with("/plan/work_bits", json!(127)), "products of 64-bit values");
+    refused(
+        &with("/plan/work_bits", json!(127)),
+        "products of 64-bit values",
+    );
     let mut r = request();
     r["plan"]["result_bits"] = json!(64);
     r["plan"]["work_bits"] = json!(128);
     solved(&r);
+}
+
+/// Two libraries whose programs both call their own "L0": merged, each keeps its own operation.
+#[test]
+fn merging_libraries_does_not_rebind_calls() {
+    let a = solved(&calling(double(), 1, |x, _, _| 2 * x)); // its L0 is double
+    let b = solved(&calling(plus(), 1, |x, y, _| x + y + 1)); // its L0 is plus
+    for flip in [false, true] {
+        let (p, q) = (a["program"].clone(), b["program"].clone());
+        let library = if flip { json!([q, p]) } else { json!([p, q]) };
+        // as blocks: one node budgeted, so each answer must come from the right block
+        for out in [(|x, _, _| 2 * x) as fn(i64, i64, i64) -> i64, |x, y, _| {
+            x + y + 1
+        }] {
+            let mut r = calling(double(), 1, out);
+            r["library"] = library.clone();
+            solved(&r);
+        }
+    }
+    // as operations, in both orders: 2x needs a's, x + y + 1 needs b's
+    let (p, q) = (as_entry(&a, json!([1])), as_entry(&b, json!([1, 2])));
+    for library in [json!([p, q]), json!([q, p])] {
+        for out in [(|x, _, _| 2 * x) as fn(i64, i64, i64) -> i64, |x, y, _| {
+            x + y + 1
+        }] {
+            let mut r = calling(double(), 1, out);
+            r["library"] = library.clone();
+            solved(&r);
+        }
+    }
+}
+
+fn wrap(inner: Value) -> Value {
+    json!({"frame": {"data": 2, "constants": []}, "nodes": [["L0", 0, [1], null, 0, 0, [1, 1, 1]]],
+           "operations": [inner], "interface": {"inputs": [1], "output": 0, "steps": STEPS()}})
+}
+
+/// Nesting is bounded explicitly: accepted to a depth, then refused, never a stack overflow.
+#[test]
+fn nesting_depth_is_bounded() {
+    let mut e = double();
+    for _ in 0..8 {
+        e = wrap(e);
+    }
+    solved(&calling(e, 1, |x, _, _| 2 * x));
+    let mut e = double();
+    for _ in 0..100 {
+        e = wrap(e); // beyond what the JSON reader or the engine accepts
+    }
+    refused(&with_library(e), "too deep");
 }

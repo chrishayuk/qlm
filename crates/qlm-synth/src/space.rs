@@ -20,9 +20,9 @@
 
 use crate::eval::{apply, SUPPORTED};
 use crate::library::{blocks, Block, Entry};
-use crate::task::Task;
+use crate::task::{InputError, Task};
 use qlm_alu::AluOp;
-use qlm_program::graph::{Action, Call, Control, Operation};
+use qlm_program::graph::{Action, Call, Control, GraphError, Operation};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use std::collections::HashSet;
@@ -39,14 +39,23 @@ pub struct Space {
     pub operations: Vec<Operation>,
 }
 
+/// The most candidates for one node (a limit of the engine: they are enumerated before any search
+/// budget applies).
+pub const MAX_CANDIDATES: usize = 1_000_000;
+
 /// Why a space cannot be built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SpaceError {
     /// An operation the search evaluator does not support (refused, never ignored).
     Unsupported(AluOp),
-    /// The output register is not a data register.
-    OutputNotData(usize),
-    NoDataRegisters,
+    /// The task's frame or output register.
+    Task(InputError),
+    /// A library entry is malformed.
+    BadEntry { entry: usize, error: GraphError },
+    /// A supplied operation is malformed, or takes no argument.
+    BadOperation(usize),
+    /// More than [`MAX_CANDIDATES`] candidates for one node.
+    TooLarge,
 }
 
 /// What an instruction computes, up to the identities above.
@@ -94,11 +103,10 @@ fn reg(r: usize) -> Operand {
 impl Space {
     pub fn new(task: &Task) -> Result<Space, SpaceError> {
         let (n, data) = (task.frame.registers(), task.frame.data);
-        if data == 0 {
-            return Err(SpaceError::NoDataRegisters);
-        }
-        if task.output >= data {
-            return Err(SpaceError::OutputNotData(task.output));
+        task.validate().map_err(SpaceError::Task)?;
+        let size = [data, n, n, task.vocabulary.ops.len().max(1)];
+        if size.into_iter().fold(1, usize::saturating_mul) > MAX_CANDIDATES {
+            return Err(SpaceError::TooLarge);
         }
         let mut seen = HashSet::new();
         let mut instrs = Vec::new();
@@ -154,17 +162,33 @@ impl Space {
 
     /// The space for `task` with `library` offered as blocks.
     pub fn with_library(task: &Task, library: &[Entry]) -> Result<Space, SpaceError> {
-        let mut space = Space::new(task)?;
-        space.blocks = blocks(library, &task.frame);
-        Ok(space)
+        Space::build(task, library, &[])
     }
 
     /// The space for `task` with every call of `operations` added after the instructions (see
     /// the module documentation). Calls refer to operations by position in `operations`.
     pub fn with_operations(task: &Task, operations: &[Operation]) -> Result<Space, SpaceError> {
+        Space::build(task, &[], operations)
+    }
+
+    /// The space for `task` with calls of `operations`, and `library` as blocks. The operations
+    /// that the library's own programs call follow `operations` in the space's list; they are
+    /// reached only through those blocks.
+    pub fn build(
+        task: &Task,
+        library: &[Entry],
+        operations: &[Operation],
+    ) -> Result<Space, SpaceError> {
         let mut space = Space::new(task)?;
         let (n, data) = (task.frame.registers(), task.frame.data);
         for (j, op) in operations.iter().enumerate() {
+            if op.inputs.is_empty() || !op.is_valid() {
+                return Err(SpaceError::BadOperation(j));
+            }
+            let calls = (0..op.inputs.len()).fold(data, |acc, _| acc.saturating_mul(n));
+            if calls > MAX_CANDIDATES - space.actions.len().min(MAX_CANDIDATES) {
+                return Err(SpaceError::TooLarge);
+            }
             for dst in 0..data {
                 for args in tuples(op.inputs.len(), n) {
                     space.actions.push(Action::Call(Call {
@@ -175,7 +199,9 @@ impl Space {
                 }
             }
         }
-        space.operations = operations.to_vec();
+        let (placed, needed) = blocks(library, &task.frame, operations.len())?;
+        space.blocks = placed;
+        space.operations = operations.iter().cloned().chain(needed).collect();
         Ok(space)
     }
 }

@@ -4,13 +4,18 @@
 
 use crate::task::{Example, Frame, Task};
 use qlm_alu::{Alu, BigInt, Limits, Value};
-use qlm_program::exec;
+use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::ProgramGraph;
 use qlm_step::{Budget, Machine};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
 /// Trace allowance for acceptance runs (the trace is not kept; the step budget bounds the work).
 const TRACE_BITS: u64 = 1 << 40;
+
+/// Store allowance: no limit of its own. Each register is bounded by the ALU's `result_bits` (no
+/// instruction of a candidate writes anything else) and their number by the frame; a smaller total
+/// would refuse programs whose values the search holds.
+const STORE_BITS: u64 = u64::MAX >> 1;
 
 /// The machine for `example` under `frame`: constants read-only, memory loaded, a step budget of
 /// the example's instruction budget plus the halt.
@@ -20,12 +25,11 @@ fn machine(frame: &Frame, example: &Example, limits: Limits) -> Machine {
         .into_iter()
         .map(|v| Value::Int(BigInt::from(v)))
         .collect();
-    let bits = 64 * (example.memory.len() as u64 + 1);
     let mut store = Store::new(
         regs,
         Capacity {
             cells: example.memory.len(),
-            bits,
+            bits: STORE_BITS,
         },
     )
     .expect("store");
@@ -49,13 +53,25 @@ fn machine(frame: &Frame, example: &Example, limits: Limits) -> Machine {
     Machine::new(store, Alu::new(limits), budget)
 }
 
+/// The work limit was spent before the program could be judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorkSpent;
+
 /// Whether `program` halts on `example` with the correct answer, on the exact engine.
-pub fn reproduces(task: &Task, program: &ProgramGraph, example: &Example, limits: Limits) -> bool {
+pub fn reproduces(
+    task: &Task,
+    program: &ProgramGraph,
+    example: &Example,
+    limits: Limits,
+    work: &mut Work,
+) -> Result<bool, WorkSpent> {
     let mut m = machine(&task.frame, example, limits);
-    match exec::run(&mut m, program) {
-        Ok(_) => {
-            m.store().reg(Reg(task.output)).ok() == Some(&Value::Int(BigInt::from(example.output)))
+    match exec::run(&mut m, program, work) {
+        Ok(()) => {
+            Ok(m.store().reg(Reg(task.output)).ok()
+                == Some(&Value::Int(BigInt::from(example.output))))
         }
-        Err(_) => false,
+        Err(ExecError::Work) => Err(WorkSpent),
+        Err(_) => Ok(false),
     }
 }
