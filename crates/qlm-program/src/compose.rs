@@ -7,7 +7,7 @@
 //! registers to map where, and what to do on exit, is the caller's decision: this module knows no
 //! program and no task.
 
-use crate::graph::{Control, GraphNode, Next, ProgramGraph};
+use crate::graph::{Action, Call, Control, GraphNode, Next, ProgramGraph};
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 
@@ -41,6 +41,19 @@ pub fn rename(instr: &Instr, map: &impl Fn(Reg) -> Reg) -> Instr {
     }
 }
 
+/// `action` with its registers renamed by `map` (a call keeps its operation index: the operation
+/// list is the caller's to arrange).
+pub fn rename_action(action: &Action, map: &impl Fn(Reg) -> Reg) -> Action {
+    match action {
+        Action::Instr(i) => Action::Instr(rename(i, map)),
+        Action::Call(c) => Action::Call(Call {
+            operation: c.operation,
+            dst: map(c.dst),
+            args: c.args.iter().map(|r| map(*r)).collect(),
+        }),
+    }
+}
+
 /// A copy of `graph` for placement at node `base` of a host (see the module documentation).
 pub fn relabel(
     graph: &ProgramGraph,
@@ -57,7 +70,7 @@ pub fn relabel(
         .nodes
         .iter()
         .map(|n| GraphNode {
-            instr: rename(&n.instr, map),
+            action: rename_action(&n.action, map),
             control: match &n.control {
                 Control::Always(t) => Control::Always(next(*t)),
                 Control::Compare { a, b, cells } => Control::Compare {

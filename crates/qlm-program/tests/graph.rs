@@ -1,7 +1,7 @@
 //! Program graphs: structure checks, the rule form, and execution of a graph's rules.
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
-use qlm_program::graph::{Control, GraphError, GraphNode, Next, ProgramGraph};
+use qlm_program::graph::{Action, Control, GraphError, GraphNode, Next, ProgramGraph};
 use qlm_program::{run, RunError};
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
@@ -22,18 +22,16 @@ fn loop_graph() -> ProgramGraph {
         b: Reg(3),
         cells,
     };
-    ProgramGraph {
-        nodes: vec![
-            GraphNode {
-                instr: apply(AluOp::Sub, 1, 1, 4),
-                control: cmp([Some(Next::Halt), Some(Next::Node(1)), Some(Next::Node(1))]),
-            },
-            GraphNode {
-                instr: apply(AluOp::Add, 0, 0, 2),
-                control: cmp([Some(Next::Node(0)), Some(Next::Halt), Some(Next::Node(0))]),
-            },
-        ],
-    }
+    ProgramGraph::new(vec![
+        GraphNode {
+            action: Action::Instr(apply(AluOp::Sub, 1, 1, 4)),
+            control: cmp([Some(Next::Halt), Some(Next::Node(1)), Some(Next::Node(1))]),
+        },
+        GraphNode {
+            action: Action::Instr(apply(AluOp::Add, 0, 0, 2)),
+            control: cmp([Some(Next::Node(0)), Some(Next::Halt), Some(Next::Node(0))]),
+        },
+    ])
 }
 
 fn machine(regs: &[i64]) -> Machine {
@@ -94,6 +92,6 @@ fn structure_is_checked() {
         Err(GraphError::DanglingTarget { node: 0, target: 5 })
     );
     let mut g = loop_graph();
-    g.nodes[1].instr = Instr::Halt;
+    g.nodes[1].action = Action::Instr(Instr::Halt);
     assert_eq!(g.validate(), Err(GraphError::HaltInstruction(1)));
 }

@@ -3,7 +3,7 @@
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::compose::relabel;
-use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
+use qlm_program::graph::{Action, Control, GraphNode, Next, ProgramGraph};
 use qlm_program::run;
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
@@ -23,18 +23,16 @@ fn mul() -> ProgramGraph {
         b: Reg(3),
         cells,
     };
-    ProgramGraph {
-        nodes: vec![
-            GraphNode {
-                instr: apply(AluOp::Sub, 1, 1, 4),
-                control: cmp([Some(Next::Halt), Some(Next::Node(1)), Some(Next::Node(1))]),
-            },
-            GraphNode {
-                instr: apply(AluOp::Add, 0, 0, 2),
-                control: cmp([Some(Next::Node(0)), Some(Next::Halt), Some(Next::Node(0))]),
-            },
-        ],
-    }
+    ProgramGraph::new(vec![
+        GraphNode {
+            action: Action::Instr(apply(AluOp::Sub, 1, 1, 4)),
+            control: cmp([Some(Next::Halt), Some(Next::Node(1)), Some(Next::Node(1))]),
+        },
+        GraphNode {
+            action: Action::Instr(apply(AluOp::Add, 0, 0, 2)),
+            control: cmp([Some(Next::Node(0)), Some(Next::Halt), Some(Next::Node(0))]),
+        },
+    ])
 }
 
 fn run_regs(g: &ProgramGraph, regs: &[i64], constants: [usize; 2]) -> Vec<Value> {
@@ -65,9 +63,7 @@ fn int(v: i64) -> Value {
 
 #[test]
 fn identity_copy_is_the_same_program() {
-    let copy = ProgramGraph {
-        nodes: relabel(&mul(), &|r| r, 0, Some(Next::Halt)),
-    };
+    let copy = ProgramGraph::new(relabel(&mul(), &|r| r, 0, Some(Next::Halt)));
     assert_eq!(copy, mul());
 }
 
@@ -78,15 +74,15 @@ fn renamed_copy_inside_a_host() {
     // registers: 0..=5 data, 6 = 0, 7 = 1.
     let map = |r: Reg| Reg([5, 2, 1, 6, 7][r.0]);
     let mut nodes = vec![GraphNode {
-        instr: apply(AluOp::Sub, 5, 5, 5),
+        action: Action::Instr(apply(AluOp::Sub, 5, 5, 5)),
         control: Control::Always(Some(Next::Node(1))),
     }];
     nodes.extend(relabel(&mul(), &map, 1, Some(Next::Node(3))));
     nodes.push(GraphNode {
-        instr: apply(AluOp::Add, 0, 5, 6),
+        action: Action::Instr(apply(AluOp::Add, 0, 5, 6)),
         control: Control::Always(Some(Next::Halt)),
     });
-    let host = ProgramGraph { nodes };
+    let host = ProgramGraph::new(nodes);
     host.validate().unwrap();
     let regs = run_regs(&host, &[0, 7, 6, 0, 0, 99, 0, 1], [6, 7]);
     assert_eq!(regs[0], int(42));

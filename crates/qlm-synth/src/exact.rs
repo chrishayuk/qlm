@@ -1,11 +1,11 @@
-//! Exact execution of a [`ProgramGraph`] on an example: arbitrary precision values, the rule
-//! executor, the machine's budget. This, not the fast evaluator, decides
+//! Exact execution of a [`ProgramGraph`] on an example: arbitrary precision values, the graph
+//! executor (`qlm_program::exec`, calls included), the machine's budget. This, not the fast evaluator, decides
 //! whether a program reproduces an example.
 
 use crate::task::{Example, Frame, Task};
 use qlm_alu::{Alu, BigInt, Limits, Value};
+use qlm_program::exec;
 use qlm_program::graph::ProgramGraph;
-use qlm_program::run;
 use qlm_step::{Budget, Machine};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 
@@ -51,11 +51,8 @@ fn machine(frame: &Frame, example: &Example, limits: Limits) -> Machine {
 
 /// Whether `program` halts on `example` with the correct answer, on the exact engine.
 pub fn reproduces(task: &Task, program: &ProgramGraph, example: &Example, limits: Limits) -> bool {
-    let Ok(rules) = program.to_rules() else {
-        return false;
-    };
     let mut m = machine(&task.frame, example, limits);
-    match run(&mut m, &rules, "start", &mut Vec::new()) {
+    match exec::run(&mut m, program) {
         Ok(_) => {
             m.store().reg(Reg(task.output)).ok() == Some(&Value::Int(BigInt::from(example.output)))
         }

@@ -1,7 +1,7 @@
-//! `qlm-program`: what an acquired program IS: its representation, its executable form, and (to
-//! come) the binding, composition and library of acquired programs. How programs are ACQUIRED is
-//! `qlm-synth`. This crate executes acquired rules. The rules are data (text, loaded at run time). Nothing in
-//! this crate knows any task or algorithm.
+//! `qlm-program`: what an acquired program IS: its representation, its executable forms, its
+//! composition, and acquired programs promoted to operations. How programs are ACQUIRED is
+//! `qlm-synth`. Programs are data (graphs, or rule text loaded at run time). Nothing in this crate
+//! knows any task or algorithm.
 //!
 //! # Rules
 //! A [`Rule`] is a pattern and a transition:
@@ -30,7 +30,9 @@
 //!
 //! # Program graphs ([`graph`]) and composition ([`compose`])
 //! The node-and-table form in which programs are acquired; [`graph::ProgramGraph::to_rules`] gives
-//! the equivalent rule set.
+//! the equivalent rule set. A graph may call OPERATIONS (programs acquired earlier, promoted to one
+//! action `dst := L(args)` and carried by the graph as data); [`exec`] runs any graph exactly,
+//! calls included.
 //!
 //! # Text form
 //! One rule per line: `IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>`. Labels use
@@ -39,6 +41,7 @@
 //! arithmetic).
 
 pub mod compose;
+pub mod exec;
 pub mod graph;
 pub mod rules;
 

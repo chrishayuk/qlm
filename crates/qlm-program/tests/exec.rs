@@ -1,0 +1,229 @@
+//! Direct execution of program graphs: the same trace as the rule executor on graphs without
+//! calls; calls of operations (programs promoted to one action) executed exactly, nested calls,
+//! the callee's step allowance, and structural checks.
+
+use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
+use qlm_program::exec::{self, ExecError};
+use qlm_program::graph::{
+    Action, Call, Control, GraphError, GraphNode, Next, Operation, ProgramGraph, StepBound,
+};
+use qlm_step::{Budget, Instr, Machine, Operand};
+use qlm_store::{Capacity, Reg, Store};
+
+fn apply(op: AluOp, dst: usize, a: usize, b: usize) -> Action {
+    Action::Instr(Instr::Apply {
+        op,
+        dst: Reg(dst),
+        args: vec![Operand::Reg(Reg(a)), Operand::Reg(Reg(b))],
+    })
+}
+
+fn int(v: i64) -> Value {
+    Value::Int(BigInt::from(v))
+}
+
+/// r0 += r1 * r2 by repeated addition; registers 3 and 4 hold 0 and 1.
+fn mul() -> ProgramGraph {
+    let cmp = |cells| Control::Compare {
+        a: Reg(1),
+        b: Reg(3),
+        cells,
+    };
+    ProgramGraph::new(vec![
+        GraphNode {
+            action: apply(AluOp::Sub, 1, 1, 4),
+            control: cmp([Some(Next::Halt), Some(Next::Node(1)), Some(Next::Node(1))]),
+        },
+        GraphNode {
+            action: apply(AluOp::Add, 0, 0, 2),
+            control: cmp([Some(Next::Node(0)), Some(Next::Halt), Some(Next::Node(0))]),
+        },
+    ])
+}
+
+fn mul_operation(per_unit: u64) -> Operation {
+    Operation {
+        graph: mul(),
+        data: 3,
+        constants: vec![int(0), int(1)],
+        inputs: vec![Reg(1), Reg(2)],
+        output: Reg(0),
+        steps: StepBound {
+            base: 4,
+            per_unit,
+            max: 1 << 20,
+        },
+    }
+}
+
+fn machine(regs: &[i64], constants: &[usize], steps: u64) -> Machine {
+    let mut store = Store::new(
+        regs.iter().map(|&v| int(v)).collect(),
+        Capacity {
+            cells: 0,
+            bits: 1 << 16,
+        },
+    )
+    .unwrap();
+    for &r in constants {
+        store.protect(Reg(r)).unwrap();
+    }
+    let budget = Budget {
+        steps,
+        trace_bits: 1 << 30,
+    };
+    Machine::new(store, Alu::new(Limits::bounded(1024, 4096)), budget)
+}
+
+/// One node `r0 := L0(r1, r2)`, then halt; registers 0..=2 data, 3 = 0, 4 = 1.
+fn host(operation: Operation) -> ProgramGraph {
+    ProgramGraph {
+        nodes: vec![GraphNode {
+            action: Action::Call(Call {
+                operation: 0,
+                dst: Reg(0),
+                args: vec![Reg(1), Reg(2)],
+            }),
+            control: Control::Always(Some(Next::Halt)),
+        }],
+        operations: vec![operation],
+    }
+}
+
+#[test]
+fn same_trace_as_the_rule_executor_without_calls() {
+    for n in 0..6 {
+        for k in [-3, 0, 7] {
+            let regs = [0, n, k, 0, 1];
+            let mut a = machine(&regs, &[3, 4], 1000);
+            let mut b = machine(&regs, &[3, 4], 1000);
+            let ra = exec::run(&mut a, &mul());
+            let rb = qlm_program::run(&mut b, &mul().to_rules().unwrap(), "start", &mut Vec::new());
+            assert_eq!(ra.is_ok(), rb.is_ok());
+            assert_eq!(a.trace(), b.trace(), "n {n} k {k}");
+            assert_eq!(a.store().register_values(), b.store().register_values());
+        }
+    }
+}
+
+#[test]
+fn a_call_is_one_step_of_the_caller_and_exact() {
+    for (n, k) in [(0, 5), (3, 4), (6, -7)] {
+        let mut m = machine(&[0, n, k, 0, 1], &[3, 4], 2);
+        exec::run(&mut m, &host(mul_operation(4))).unwrap();
+        assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(n * k));
+        assert_eq!(m.steps_used(), 2, "the call's WRITE and the HALT");
+        // the caller's arguments are untouched: the callee ran in its own frame
+        assert_eq!(m.store().reg(Reg(1)).unwrap(), &int(n));
+    }
+}
+
+#[test]
+fn values_beyond_64_bits_are_exact() {
+    let big = 1i64 << 40;
+    let mut m = machine(&[0, 3, big, 0, 1], &[3, 4], 2);
+    exec::run(&mut m, &host(mul_operation(4))).unwrap();
+    assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(3 * big));
+}
+
+#[test]
+fn a_call_that_exceeds_its_allowance_fails() {
+    // per_unit 0: 4 steps, enough for n = 1 (3 steps) but not n = 5
+    let mut ok = machine(&[0, 1, 9, 0, 1], &[3, 4], 2);
+    exec::run(&mut ok, &host(mul_operation(0))).unwrap();
+    let mut m = machine(&[0, 5, 9, 0, 1], &[3, 4], 2);
+    let e = exec::run(&mut m, &host(mul_operation(0))).unwrap_err();
+    assert!(matches!(e, ExecError::Call { node: 0, .. }), "{e:?}");
+    assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(0), "nothing written");
+}
+
+#[test]
+fn a_call_is_bounded_by_its_maximum_whatever_its_arguments() {
+    // repeated addition counts down from 2^40: without `max` this call would run for 2^41 steps
+    let mut op = mul_operation(4);
+    op.steps.max = 1000;
+    assert_eq!(exec::allowance(&op, &[int(1 << 40), int(1)]), 1000);
+    let mut m = machine(&[0, 1 << 40, 1, 0, 1], &[3, 4], 2);
+    let e = exec::run(&mut m, &host(op)).unwrap_err();
+    assert!(matches!(e, ExecError::Call { node: 0, .. }), "{e:?}");
+}
+
+#[test]
+fn nested_calls() {
+    // square(x) = L0(x, x) with L0 = mul; the host calls square
+    let square = Operation {
+        graph: ProgramGraph {
+            nodes: vec![GraphNode {
+                action: Action::Call(Call {
+                    operation: 0,
+                    dst: Reg(0),
+                    args: vec![Reg(1), Reg(1)],
+                }),
+                control: Control::Always(Some(Next::Halt)),
+            }],
+            operations: vec![mul_operation(4)],
+        },
+        data: 2,
+        constants: vec![],
+        inputs: vec![Reg(1)],
+        output: Reg(0),
+        steps: StepBound {
+            base: 2,
+            per_unit: 0,
+            max: 1 << 20,
+        },
+    };
+    let g = ProgramGraph {
+        nodes: vec![GraphNode {
+            action: Action::Call(Call {
+                operation: 0,
+                dst: Reg(0),
+                args: vec![Reg(2)],
+            }),
+            control: Control::Always(Some(Next::Halt)),
+        }],
+        operations: vec![square],
+    };
+    let mut m = machine(&[0, 0, 12, 0, 1], &[3, 4], 2);
+    exec::run(&mut m, &g).unwrap();
+    assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(144));
+}
+
+#[test]
+fn an_empty_cell_is_no_rule() {
+    let mut g = mul();
+    g.nodes[0].control = Control::Compare {
+        a: Reg(1),
+        b: Reg(3),
+        cells: [None, Some(Next::Node(1)), Some(Next::Node(1))],
+    };
+    let mut m = machine(&[0, 0, 4, 0, 1], &[3, 4], 100);
+    assert_eq!(exec::run(&mut m, &g), Err(ExecError::NoRule { node: 0 }));
+}
+
+#[test]
+fn malformed_calls_are_refused() {
+    let mut wrong_arity = host(mul_operation(4));
+    if let Action::Call(c) = &mut wrong_arity.nodes[0].action {
+        c.args.pop();
+    }
+    assert_eq!(wrong_arity.validate(), Err(GraphError::BadCall(0)));
+    let mut missing = host(mul_operation(4));
+    missing.operations.clear();
+    assert_eq!(missing.validate(), Err(GraphError::BadCall(0)));
+    let mut bad_output = mul_operation(4);
+    bad_output.output = Reg(3);
+    assert_eq!(
+        host(bad_output).validate(),
+        Err(GraphError::BadOperation(0))
+    );
+    assert_eq!(
+        host(mul_operation(4)).to_rules(),
+        Err(GraphError::HasCalls(0))
+    );
+    let mut m = machine(&[0, 1, 1, 0, 1], &[3, 4], 10);
+    assert!(matches!(
+        exec::run(&mut m, &missing),
+        Err(ExecError::Graph(GraphError::BadCall(0)))
+    ));
+}

@@ -1,6 +1,6 @@
 //! A node under construction whose CONTROL is not yet decided.
 //!
-//! A node's instruction is chosen when the node is created, but its control (always the same
+//! A node's action is chosen when the node is created, but its control (always the same
 //! successor, or one of the register comparisons) is not: the node keeps every control that is
 //! still consistent with what the examples have done there, each with its own cells. When an
 //! example arrives (its instruction executed), every surviving control puts the state in one of
@@ -14,13 +14,12 @@
 //! control (in the space's order, so `Always` when it survives) is its control.
 
 use crate::run::cell;
-use qlm_program::graph::{Control, GraphNode, Next};
-use qlm_step::Instr;
+use qlm_program::graph::{Action, Control, GraphNode, Next};
 
 /// A node under construction.
 #[derive(Clone, Debug)]
 pub struct PartialNode {
-    pub instr: Instr,
+    pub action: Action,
     /// The controls still consistent with every visit, with the cells those visits fixed.
     pub controls: Vec<Control>,
 }
@@ -49,9 +48,9 @@ fn get(control: &Control, c: usize) -> Option<Next> {
 }
 
 impl PartialNode {
-    pub fn new(instr: Instr, controls: &[Control]) -> PartialNode {
+    pub fn new(action: Action, controls: &[Control]) -> PartialNode {
         PartialNode {
-            instr,
+            action,
             controls: controls.to_vec(),
         }
     }
@@ -105,7 +104,7 @@ impl PartialNode {
     /// The node, with the first surviving control.
     pub fn resolve(&self) -> GraphNode {
         GraphNode {
-            instr: self.instr.clone(),
+            action: self.action.clone(),
             control: self.controls[0].clone(),
         }
     }

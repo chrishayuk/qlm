@@ -1,12 +1,14 @@
 //! Cumulative acquisition: a program acquired from examples is reused, as data, to acquire a
 //! program whose primitives alone make it harder. Every program here is acquired from examples:
 //! multiplication (ADD, SUB) first; then power and factorial with ADD and SUB only, with the
-//! acquired multiplication offered as an anonymous library entry. Test data only.
+//! acquired multiplication offered either as structure to copy (a spliced block) or PROMOTED to an
+//! operation the search can call in one node (executed by its own graph). Test data only.
 
 mod common;
 use common::limits;
 use qlm_alu::AluOp;
-use qlm_program::graph::ProgramGraph;
+use qlm_alu::{BigInt, Value};
+use qlm_program::graph::{Action, Operation, ProgramGraph, StepBound};
 use qlm_synth::exact::reproduces;
 use qlm_synth::library::Entry;
 use qlm_synth::refine::{acquire, Plan};
@@ -32,6 +34,7 @@ fn plan(max_nodes: usize, budget: u64) -> Plan {
     Plan {
         max_nodes,
         max_expansions_per_query: budget,
+        max_steps_per_query: 20_000_000_000,
         max_rounds: 30,
         limits: limits(),
         order: Order::ReuseFirst,
@@ -85,11 +88,24 @@ fn run(
 ) -> Option<ProgramGraph> {
     let t = task(4);
     let space = Space::with_library(&t, library).unwrap();
+    run_in(name, &space, initial, pool, tests, 300_000_000)
+}
+
+fn run_in(
+    name: &str,
+    space: &Space,
+    initial: &[Example],
+    pool: &[Example],
+    tests: &[Example],
+    budget: u64,
+) -> Option<ProgramGraph> {
+    let t = task(4);
+    let library = &space.operations;
     let start = std::time::Instant::now();
-    let a = acquire(&t, &space, initial, pool, plan(4, 300_000_000), None);
+    let a = acquire(&t, space, initial, pool, plan(4, budget), None);
     let expansions: u64 = a.queries.iter().map(|q| q.stats.expansions).sum();
     eprintln!(
-        "{name}: library entries {}, blocks {}, found {}, {:.1}s, {} expansions, {} examples",
+        "{name}: operations {}, blocks {}, found {}, {:.1}s, {} expansions, {} examples",
         library.len(),
         space.blocks.len(),
         a.program.is_some(),
@@ -97,9 +113,15 @@ fn run(
         expansions,
         a.examples_used.len()
     );
+    for q in &a.queries {
+        eprintln!(
+            "    k={} examples={} {:?} expansions={} steps={}",
+            q.nodes, q.examples, q.status, q.stats.expansions, q.stats.steps
+        );
+    }
     let g = a.program?;
-    for r in g.to_rules().unwrap() {
-        eprintln!("    {r}");
+    for (i, n) in g.nodes.iter().enumerate() {
+        eprintln!("    n{i}: {:?} {:?}", n.action, n.control);
     }
     for e in tests {
         assert!(
@@ -180,4 +202,89 @@ fn library_blocks_bind_by_constant_value() {
         .unwrap()
         .blocks
         .is_empty());
+}
+
+/// A program acquired in the frame of `task(3)` (inputs r1, r2; answer r0), promoted to an
+/// operation. Its step allowance has the same generic form as every example's budget here,
+/// linear in the size of its input: 6 + 4 * (|x| + |y|), at most 2^18 steps.
+fn promoted(graph: ProgramGraph) -> Operation {
+    Operation {
+        graph,
+        data: 3,
+        constants: vec![Value::Int(BigInt::from(0)), Value::Int(BigInt::from(1))],
+        inputs: vec![qlm_store::Reg(1), qlm_store::Reg(2)],
+        output: qlm_store::Reg(0),
+        steps: StepBound {
+            base: 6,
+            per_unit: 4,
+            max: 1 << 18,
+        },
+    }
+}
+
+fn calls(g: &ProgramGraph) -> usize {
+    g.nodes
+        .iter()
+        .filter(|n| matches!(n.action, Action::Call(_)))
+        .count()
+}
+
+/// The acquired multiplication, promoted to an operation, makes power and factorial (ADD and SUB
+/// only) acquirable: each is found as a small graph that calls it, exact on held-out inputs.
+#[test]
+fn power_and_factorial_by_calling_promoted_multiplication() {
+    let t = task(4);
+    let space = Space::with_operations(&t, &[promoted(acquired_multiplication())]).unwrap();
+    let (i, p, tests) = power_sets();
+    let g = run_in("power, promoted", &space, &i, &p, &tests, 100_000_000).expect("power");
+    assert!(calls(&g) > 0, "power uses the acquired multiplication");
+    let (i, p, tests) = factorial_sets();
+    let g = run_in("factorial, promoted", &space, &i, &p, &tests, 100_000_000).expect("factorial");
+    assert!(calls(&g) > 0, "factorial uses the acquired multiplication");
+}
+
+/// A program acquired for something else (r0 = r1 + r2 + 1), from ADD and SUB.
+fn acquired_increment_sum() -> ProgramGraph {
+    let t = task(3);
+    let f = |a: i64, b: i64| example(&[(1, a), (2, b)], a + b + 1, (a + b) as u64);
+    let initial = [f(0, 0), f(1, 2), f(3, 1), f(2, 5)];
+    let pool: Vec<Example> = (0..=6)
+        .flat_map(|a| (0..=6).map(move |b| f(a, b)))
+        .collect();
+    let a = acquire(
+        &t,
+        &Space::new(&t).unwrap(),
+        &initial,
+        &pool,
+        plan(3, 10_000_000),
+        None,
+    );
+    a.program.expect("a + b + 1 acquired")
+}
+
+/// The control: an irrelevant promoted program in place of multiplication, the same budget.
+/// Run with `--ignored`; result recorded in q-lm `docs/mid/compute-010.md`.
+#[test]
+#[ignore]
+fn power_and_factorial_with_an_irrelevant_operation() {
+    let t = task(4);
+    let space = Space::with_operations(&t, &[promoted(acquired_increment_sum())]).unwrap();
+    let (i, p, tests) = power_sets();
+    run_in(
+        "power, irrelevant operation",
+        &space,
+        &i,
+        &p,
+        &tests,
+        100_000_000,
+    );
+    let (i, p, tests) = factorial_sets();
+    run_in(
+        "factorial, irrelevant operation",
+        &space,
+        &i,
+        &p,
+        &tests,
+        100_000_000,
+    );
 }

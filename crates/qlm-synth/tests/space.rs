@@ -3,11 +3,22 @@
 mod common;
 use common::{task, Gen};
 use qlm_alu::AluOp;
-use qlm_program::graph::Control;
+use qlm_program::graph::{Action, Control};
 use qlm_step::{Instr, Operand};
 use qlm_synth::eval;
 use qlm_synth::space::{Space, SpaceError};
 use qlm_synth::task::{Frame, Task, Vocabulary};
+
+/// The space's instructions (no calls in these spaces).
+fn instrs(s: &Space) -> Vec<&Instr> {
+    s.actions
+        .iter()
+        .map(|a| match a {
+            Action::Instr(i) => i,
+            Action::Call(_) => panic!("no operations supplied"),
+        })
+        .collect()
+}
 
 fn regs(i: &Instr) -> (usize, Vec<usize>) {
     match i {
@@ -56,7 +67,7 @@ fn canonical_forms() {
     let s = Space::new(&task(&[AluOp::Add, AluOp::Sub, AluOp::Mul], true)).unwrap();
     let mut noops = 0;
     let mut constants = std::collections::HashSet::new();
-    for i in &s.instrs {
+    for i in instrs(&s) {
         let (dst, args) = regs(i);
         assert!(dst < 3, "writes a constant register: {i:?}");
         if let Instr::Apply {
@@ -118,7 +129,7 @@ fn nothing_lost() {
             })
             .collect()
     };
-    let kept: Vec<_> = s.instrs.iter().map(effect).collect();
+    let kept: Vec<_> = instrs(&s).into_iter().map(effect).collect();
     let reg = |r| Operand::Reg(qlm_store::Reg(r));
     for &op in &t.vocabulary.ops {
         for dst in 0..3 {
@@ -148,5 +159,5 @@ fn constants_by_value() {
     swapped.frame.constants = vec![1, 0];
     let a = Space::new(&task(&[AluOp::Add, AluOp::Sub, AluOp::Mul], false)).unwrap();
     let b = Space::new(&swapped).unwrap();
-    assert_eq!(a.instrs.len(), b.instrs.len());
+    assert_eq!(a.actions.len(), b.actions.len());
 }

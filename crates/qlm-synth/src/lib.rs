@@ -3,7 +3,8 @@
 //! The caller supplies everything task-related ([`task`]): the register frame, the vocabulary
 //! of instructions, the output register and the examples. This crate supplies only general
 //! machinery:
-//! - [`space`]: the candidates for one node, with provable duplicates removed;
+//! - [`space`]: the candidates for one node, with provable duplicates removed, including calls of
+//!   previously acquired programs promoted to operations (data, unnamed; executed by their graphs);
 //! - [`library`]: previously acquired programs offered as reusable blocks (data, unnamed);
 //! - [`partial`]: nodes whose control is kept undecided until the examples tell controls apart;
 //! - [`run`]: every example executed on a partial program as far as it is defined;

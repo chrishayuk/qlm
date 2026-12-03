@@ -10,7 +10,7 @@
 use crate::eval;
 use crate::partial::{Decision, PartialNode};
 use crate::task::{Example, Task};
-use qlm_program::graph::{Control, Next};
+use qlm_program::graph::{Control, Next, Operation};
 
 /// One example's execution.
 #[derive(Clone, Debug)]
@@ -65,9 +65,11 @@ pub fn cell(control: &Control, regs: &[i64]) -> usize {
 }
 
 /// Advances one example; `Ok(None)` when it halted correctly, `Ok(Some(b))` when blocked on `b`,
-/// `Err(())` when it failed. Counts executed steps in `steps`.
+/// `Err(())` when it failed. Counts executed steps in `steps`, those inside
+/// calls included.
 fn advance_one(
     task: &Task,
+    operations: &[Operation],
     nodes: &[PartialNode],
     ex: &Example,
     run: &mut Run,
@@ -78,9 +80,8 @@ fn advance_one(
             let Some(node) = nodes.get(run.at) else {
                 return Ok(Some(Blocked::NewNode));
             };
-            eval::execute(&node.instr, &mut run.regs, &ex.memory).ok_or(())?;
+            eval::perform(&node.action, &mut run.regs, &ex.memory, operations, steps).ok_or(())?;
             run.steps += 1;
-            *steps += 1;
             if run.steps > ex.budget {
                 return Err(());
             }
@@ -111,9 +112,11 @@ pub fn follow(task: &Task, ex: &Example, run: &mut Run, t: Next) -> bool {
     true
 }
 
-/// Advances every unfinished example (see the module documentation).
+/// Advances every unfinished example (see the module documentation); `operations` are those the
+/// nodes' calls refer to.
 pub fn advance(
     task: &Task,
+    operations: &[Operation],
     nodes: &[PartialNode],
     examples: &[Example],
     runs: &mut [Run],
@@ -124,7 +127,7 @@ pub fn advance(
         if run.done {
             continue;
         }
-        match advance_one(task, nodes, ex, run, steps) {
+        match advance_one(task, operations, nodes, ex, run, steps) {
             Err(()) => return Progress::Failed,
             Ok(Some(on)) if first.is_none() => first = Some(Progress::Blocked { example: i, on }),
             Ok(_) => {}

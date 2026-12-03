@@ -1,6 +1,6 @@
 //! The candidates for one node of a [`ProgramGraph`](qlm_program::graph::ProgramGraph), built from the
-//! caller's frame and vocabulary: instructions (`qlm-step` [`Instr`]) and controls (graph
-//! [`Control`] with every cell empty).
+//! caller's frame and vocabulary: actions (`qlm-step` [`Instr`]s, and calls of any operations the
+//! caller supplies) and controls (graph [`Control`] with every cell empty).
 //!
 //! Only provable duplicates are removed (an identity of the ALU's integer semantics that holds for
 //! every input), so no behaviour is lost:
@@ -11,6 +11,10 @@
 //! - instructions that always fail (a constant zero divisor) are dropped;
 //! - every instruction that leaves the state unchanged (`r := r`) is the same no-op: one is kept.
 //!
+//! Calls: `dst := L(args)` for every operation `L` the caller supplies (a previously acquired
+//! program, see [`Space::with_operations`]), every data register `dst` and every choice of argument
+//! registers. Nothing is known about what an operation computes, so no call is removed.
+//!
 //! Controls: `Always`, then every comparison of two registers that are not both constants
 //! (comparing two constants always gives the same cell, which `Always` already covers).
 
@@ -18,7 +22,7 @@ use crate::eval::{apply, SUPPORTED};
 use crate::library::{blocks, Block, Entry};
 use crate::task::Task;
 use qlm_alu::AluOp;
-use qlm_program::graph::Control;
+use qlm_program::graph::{Action, Call, Control, Operation};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use std::collections::HashSet;
@@ -26,11 +30,13 @@ use std::collections::HashSet;
 /// The candidates for any node, in a fixed order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Space {
-    pub instrs: Vec<Instr>,
+    pub actions: Vec<Action>,
     pub controls: Vec<Control>,
     /// Previously acquired programs, under every binding (see [`crate::library`]); empty unless
     /// the caller supplies a library.
     pub blocks: Vec<Block>,
+    /// The operations that calls among `actions` refer to (empty unless the caller supplies some).
+    pub operations: Vec<Operation>,
 }
 
 /// Why a space cannot be built.
@@ -104,11 +110,11 @@ impl Space {
                 for a in 0..n {
                     for b in 0..n {
                         if form(task, op, dst, a, b).is_some_and(|f| seen.insert(f)) {
-                            instrs.push(Instr::Apply {
+                            instrs.push(Action::Instr(Instr::Apply {
                                 op,
                                 dst: Reg(dst),
                                 args: vec![reg(a), reg(b)],
-                            });
+                            }));
                         }
                     }
                 }
@@ -118,10 +124,10 @@ impl Space {
             for dst in 0..data {
                 for addr in 0..n {
                     if seen.insert(Form::Read(dst, addr)) {
-                        instrs.push(Instr::Read {
+                        instrs.push(Action::Instr(Instr::Read {
                             dst: Reg(dst),
                             addr: reg(addr),
-                        });
+                        }));
                     }
                 }
             }
@@ -139,9 +145,10 @@ impl Space {
             }
         }
         Ok(Space {
-            instrs,
+            actions: instrs,
             controls,
             blocks: Vec::new(),
+            operations: Vec::new(),
         })
     }
 
@@ -151,4 +158,39 @@ impl Space {
         space.blocks = blocks(library, &task.frame);
         Ok(space)
     }
+
+    /// The space for `task` with every call of `operations` added after the instructions (see
+    /// the module documentation). Calls refer to operations by position in `operations`.
+    pub fn with_operations(task: &Task, operations: &[Operation]) -> Result<Space, SpaceError> {
+        let mut space = Space::new(task)?;
+        let (n, data) = (task.frame.registers(), task.frame.data);
+        for (j, op) in operations.iter().enumerate() {
+            for dst in 0..data {
+                for args in tuples(op.inputs.len(), n) {
+                    space.actions.push(Action::Call(Call {
+                        operation: j,
+                        dst: Reg(dst),
+                        args: args.into_iter().map(Reg).collect(),
+                    }));
+                }
+            }
+        }
+        space.operations = operations.to_vec();
+        Ok(space)
+    }
+}
+
+/// Every `k`-tuple over `0..n`, in lexicographic order.
+fn tuples(k: usize, n: usize) -> Vec<Vec<usize>> {
+    (0..k).fold(vec![Vec::new()], |acc, _| {
+        acc.into_iter()
+            .flat_map(|t| {
+                (0..n).map(move |r| {
+                    let mut t = t.clone();
+                    t.push(r);
+                    t
+                })
+            })
+            .collect()
+    })
 }

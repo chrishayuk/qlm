@@ -6,22 +6,32 @@
 //! ```json
 //! {"frame": {"data": 3, "constants": [0, 1]}, "ops": ["ADD", "SUB"], "read": false, "output": 0,
 //!  "initial": [EXAMPLE, ...], "pool": [EXAMPLE, ...],
-//!  "plan": {"max_nodes": 4, "max_expansions_per_query": 100000000, "max_rounds": 10,
+//!  "plan": {"max_nodes": 4, "max_expansions_per_query": 100000000,
+//!           "max_steps_per_query": 10000000000, "max_rounds": 10,
 //!           "result_bits": 4096, "work_bits": 8192, "order": "reuse_first"},
 //!  "time_limit_secs": 600, "library": [{"frame": {...}, "nodes": [NODE, ...]}, ...]}
 //! ```
+//! A library entry with an `"interface": {"inputs": [r, ...], "output": r, "steps": {"base": n,
+//! "per_unit": n, "max": n}}` is PROMOTED to an operation: the search may call it as one action
+//! `dst := L<j>(args)` (`j` counts promoted entries in order), executed by its own graph with that
+//! step allowance (see `qlm_program::exec`). An entry without one is offered as a block of
+//! structure to copy (see [`crate::library`]).
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required
-//! except `time_limit_secs` (a wall-clock cancellation; the expansion budget is the deterministic
-//! limit) and `library` (previously acquired programs, as a result's `program.nodes` with their
-//! frame; none if absent). The result gives the program as rule text and as nodes, every query, and timings.
+//! except `time_limit_secs` (a wall-clock cancellation; the expansion and step budgets are the
+//! deterministic limits) and `library` (previously acquired programs, as a result's `program.nodes` with their
+//! frame; none if absent). The result gives the program as nodes (a call is written with op
+//! `L<j>`, its arguments as `a` and `b`), as rule text when it has no calls, every query, and
+//! timings.
 
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
 use crate::task::{Example, Frame, Task, Vocabulary};
-use qlm_alu::{AluOp, Limits};
-use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
+use qlm_alu::{AluOp, BigInt, Limits};
+use qlm_program::graph::{
+    Action, Call, Control, GraphNode, Next, Operation, ProgramGraph, StepBound,
+};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use serde_json::{json, Value};
@@ -34,8 +44,10 @@ pub struct Request {
     pub pool: Vec<Example>,
     pub plan: Plan,
     pub time_limit_secs: Option<f64>,
-    /// Previously acquired programs offered for reuse (`"library"`, optional: none if absent).
+    /// Previously acquired programs offered as blocks (`"library"` entries without an interface).
     pub library: Vec<Entry>,
+    /// Previously acquired programs promoted to operations (entries with an interface).
+    pub operations: Vec<Operation>,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -122,6 +134,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
     let plan = Plan {
         max_nodes: uint(p, "max_nodes")? as usize,
         max_expansions_per_query: uint(p, "max_expansions_per_query")?,
+        max_steps_per_query: uint(p, "max_steps_per_query")?,
         max_rounds: uint(p, "max_rounds")? as usize,
         limits: Limits::bounded(uint(p, "result_bits")?, uint(p, "work_bits")?),
         order: match field(p, "order")?.as_str() {
@@ -131,15 +144,15 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         },
     };
     let time_limit_secs = v.get("time_limit_secs").and_then(Value::as_f64);
-    let library = match v.get("library") {
-        None => Vec::new(),
-        Some(l) => l
-            .as_array()
-            .ok_or("`library` must be an array")?
-            .iter()
-            .map(entry)
-            .collect::<Result<_, _>>()?,
-    };
+    let (mut library, mut operations) = (Vec::new(), Vec::new());
+    if let Some(l) = v.get("library") {
+        for e in l.as_array().ok_or("`library` must be an array")? {
+            match e.get("interface") {
+                None => library.push(entry(e)?),
+                Some(i) => operations.push(operation(e, i)?),
+            }
+        }
+    }
     Ok(Request {
         task,
         initial: examples(v, "initial")?,
@@ -147,6 +160,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         plan,
         time_limit_secs,
         library,
+        operations,
     })
 }
 
@@ -160,7 +174,7 @@ fn frame(v: &Value) -> Result<Frame, String> {
 /// A library entry: `{"frame": {...}, "nodes": [NODE, ...]}`, nodes as [`node_json`] writes them.
 fn entry(v: &Value) -> Result<Entry, String> {
     let nodes = parse_nodes(field(v, "nodes")?)?;
-    let graph = ProgramGraph { nodes };
+    let graph = ProgramGraph::new(nodes);
     graph
         .validate()
         .map_err(|e| format!("library entry: {e:?}"))?;
@@ -168,6 +182,46 @@ fn entry(v: &Value) -> Result<Entry, String> {
         graph,
         frame: frame(field(v, "frame")?)?,
     })
+}
+
+fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {
+    ints(v, what)?
+        .into_iter()
+        .map(|r| {
+            usize::try_from(r)
+                .map(Reg)
+                .map_err(|_| format!("`{what}`: bad register"))
+        })
+        .collect()
+}
+
+/// A promoted library entry (see the module documentation).
+fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
+    let Entry { graph, frame } = entry(v)?;
+    let steps = field(interface, "steps")?;
+    let op = Operation {
+        graph,
+        data: frame.data,
+        constants: frame
+            .constants
+            .iter()
+            .map(|&c| qlm_alu::Value::Int(BigInt::from(c)))
+            .collect(),
+        inputs: regs(field(interface, "inputs")?, "inputs")?,
+        output: Reg(uint(interface, "output")? as usize),
+        steps: StepBound {
+            base: uint(steps, "base")?,
+            per_unit: uint(steps, "per_unit")?,
+            max: uint(steps, "max")?,
+        },
+    };
+    if op.inputs.is_empty() || op.inputs.len() > 2 {
+        return Err("an operation takes one or two arguments".into());
+    }
+    if !op.is_valid() {
+        return Err("library operation: an interface register is not a data register".into());
+    }
+    Ok(op)
 }
 
 /// Parses nodes written by [`node_json`] (the inverse, for register operands).
@@ -187,18 +241,27 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
                 .filter(|f| f.len() == 7)
                 .ok_or("a node is [op, dst, a, b, p, q, cells]")?;
             let (dst, a, b, p, q) = (r(&f[1])?, r(&f[2])?, r(&f[3])?, r(&f[4])?, r(&f[5])?);
-            let instr = match f[0].as_str().ok_or("op must be a string")? {
-                "LOAD" => Instr::Read {
+            let name = f[0].as_str().ok_or("op must be a string")?;
+            let call = name
+                .strip_prefix('L')
+                .filter(|j| !j.is_empty() && j.bytes().all(|c| c.is_ascii_digit()));
+            let action = match name {
+                "LOAD" => Action::Instr(Instr::Read {
                     dst,
                     addr: Operand::Reg(a),
-                },
-                name => Instr::Apply {
+                }),
+                _ if call.is_some() => Action::Call(Call {
+                    operation: call.and_then(|j| j.parse().ok()).ok_or("bad call")?,
+                    dst,
+                    args: vec![a, b],
+                }),
+                name => Action::Instr(Instr::Apply {
                     op: name
                         .parse::<AluOp>()
                         .map_err(|_| format!("unknown operation {name}"))?,
                     dst,
                     args: vec![Operand::Reg(a), Operand::Reg(b)],
-                },
+                }),
             };
             let cells = f[6]
                 .as_array()
@@ -220,7 +283,7 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
             } else {
                 Control::Compare { a: p, b: q, cells }
             };
-            Ok(GraphNode { instr, control })
+            Ok(GraphNode { action, control })
         })
         .collect()
 }
@@ -249,12 +312,22 @@ pub fn node_json(graph: &ProgramGraph, task: &Task) -> Value {
             .nodes
             .iter()
             .map(|n| {
-                let (op, dst, a, b) = match &n.instr {
-                    Instr::Apply { op, dst, args } => {
-                        (op.name(), dst.0, reg(&args[0]), reg(&args[1]))
+                let (op, dst, a, b) = match &n.action {
+                    Action::Instr(Instr::Apply { op, dst, args }) => {
+                        (op.name().to_string(), dst.0, reg(&args[0]), reg(&args[1]))
                     }
-                    Instr::Read { dst, addr } => ("LOAD", dst.0, reg(addr), reg(addr)),
-                    other => ("?", 0, json!(other.to_string()), Value::Null),
+                    Action::Instr(Instr::Read { dst, addr }) => {
+                        ("LOAD".to_string(), dst.0, reg(addr), reg(addr))
+                    }
+                    Action::Call(c) => (
+                        format!("L{}", c.operation),
+                        c.dst.0,
+                        json!(c.args[0].0),
+                        json!(c.args[c.args.len() - 1].0),
+                    ),
+                    Action::Instr(other) => {
+                        ("?".to_string(), 0, json!(other.to_string()), Value::Null)
+                    }
                 };
                 let (p, q, cells) = match &n.control {
                     Control::Always(t) => (c0, c0, [*t; 3]),

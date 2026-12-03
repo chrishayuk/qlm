@@ -18,6 +18,8 @@ use std::sync::atomic::AtomicBool;
 pub struct Plan {
     pub max_nodes: usize,
     pub max_expansions_per_query: u64,
+    /// Steps executed per query, those inside calls included (see [`Config`]).
+    pub max_steps_per_query: u64,
     pub max_rounds: usize,
     /// ALU limits for exact acceptance.
     pub limits: Limits,
@@ -60,6 +62,7 @@ pub fn acquire(
         let config = Config {
             max_nodes: k,
             max_expansions: plan.max_expansions_per_query,
+            max_steps: plan.max_steps_per_query,
             order: plan.order,
         };
         let (status, found, stats) = search(task, space, &used, config, cancel);

@@ -2,7 +2,8 @@
 //!
 //! The search runs the examples themselves on a PARTIAL graph (one whose cells may be empty) and
 //! makes a choice only when an execution reaches something undefined:
-//! - entering a node that does not exist yet: choose its instruction (from [`Space`]), or a copy of
+//! - entering a node that does not exist yet: choose its action (from [`Space`]: an instruction,
+//!   or a call of an operation the caller supplied), or a copy of
 //!   a previously acquired program (a library block, see [`crate::library`]); a new node's
 //!   control stays undecided, as the set of controls consistent with what examples do there
 //!   ([`crate::partial`]); nodes are created in order of first use, which removes relabellings;
@@ -43,6 +44,9 @@ pub struct Config {
     pub max_nodes: usize,
     /// Choices tried (a deterministic budget).
     pub max_expansions: u64,
+    /// Steps executed, those inside calls included (a deterministic bound on the work: a choice
+    /// that calls operations can cost far more than one that does not).
+    pub max_steps: u64,
     pub order: Order,
 }
 
@@ -109,11 +113,11 @@ impl Searcher<'_> {
             return false;
         }
         self.stats.expansions += 1;
-        if self.stats.expansions > self.config.max_expansions {
-            self.end = Some(Status::OutOfBudget);
-        } else if self.stats.expansions.is_multiple_of(4096)
-            && self.cancel.is_some_and(|c| c.load(Ordering::Relaxed))
+        if self.stats.expansions > self.config.max_expansions
+            || self.stats.steps > self.config.max_steps
         {
+            self.end = Some(Status::OutOfBudget);
+        } else if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             self.end = Some(Status::Cancelled);
         }
         self.end.is_none()
@@ -123,6 +127,7 @@ impl Searcher<'_> {
     fn solve(&mut self, mut runs: Vec<Run>) {
         match advance(
             self.task,
+            &self.space.operations,
             &self.nodes,
             self.examples,
             &mut runs,
@@ -131,7 +136,10 @@ impl Searcher<'_> {
             Progress::Failed => {}
             Progress::Done => {
                 let nodes = self.nodes.iter().map(PartialNode::resolve).collect();
-                self.found = Some(ProgramGraph { nodes });
+                self.found = Some(ProgramGraph {
+                    nodes,
+                    operations: self.space.operations.clone(),
+                });
                 self.end = Some(Status::Found);
             }
             Progress::Blocked {
@@ -147,12 +155,12 @@ impl Searcher<'_> {
 
     fn define_node(&mut self, runs: &[Run]) {
         let space = self.space;
-        for instr in &space.instrs {
+        for action in &space.actions {
             if !self.expand() {
                 return;
             }
             self.nodes
-                .push(PartialNode::new(instr.clone(), &space.controls));
+                .push(PartialNode::new(action.clone(), &space.controls));
             self.solve(runs.to_vec());
             self.nodes.pop();
             if self.end.is_some() {
@@ -169,7 +177,7 @@ impl Searcher<'_> {
             self.nodes.extend(
                 placed
                     .into_iter()
-                    .map(|n| PartialNode::new(n.instr, &[n.control])),
+                    .map(|n| PartialNode::new(n.action, &[n.control])),
             );
             self.copied += len;
             self.solve(runs.to_vec());

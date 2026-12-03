@@ -93,7 +93,7 @@ pub fn blocks(entries: &[Entry], host: &Frame) -> Vec<Block> {
             out.push(Block {
                 entry: e,
                 binding: binding.clone(),
-                graph: ProgramGraph { nodes },
+                graph: ProgramGraph::new(nodes),
             });
         }
     }

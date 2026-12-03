@@ -1,5 +1,9 @@
 //! Fast evaluation of one instruction on machine integers, for search only.
 //!
+//! A call of an operation (a previously acquired program promoted to one action) runs the
+//! operation's own graph here too, on machine integers, under the operation's step allowance: the
+//! same semantics as `qlm_program::exec` (one caller step; the callee in its own frame).
+//!
 //! Agrees with the exact ALU (`qlm-alu`) wherever it returns a value: `ADD SUB MUL` are integer
 //! arithmetic; `QUOT` and `MOD` are Euclidean (`0 <= r < |y|`) and undefined for a zero divisor.
 //! It returns `None` where the ALU would fail AND where an `i64` would overflow: a candidate that
@@ -8,6 +12,7 @@
 //! engine (`crate::exact`).
 
 use qlm_alu::{AluOp, Value};
+use qlm_program::graph::{Action, Control, Next, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 
@@ -68,4 +73,77 @@ pub fn execute(instr: &Instr, regs: &mut [i64], memory: &[i64]) -> Option<()> {
     };
     *regs.get_mut(dst)? = value;
     Some(())
+}
+
+/// Performs `action` on `regs`: an instruction (see [`execute`]) or a call of one of `operations`.
+/// `work` counts every step executed here, those inside calls included.
+pub fn perform(
+    action: &Action,
+    regs: &mut [i64],
+    memory: &[i64],
+    operations: &[Operation],
+    work: &mut u64,
+) -> Option<()> {
+    *work += 1;
+    match action {
+        Action::Instr(i) => execute(i, regs, memory),
+        Action::Call(c) => {
+            let args = c
+                .args
+                .iter()
+                .map(|r| regs.get(r.0).copied())
+                .collect::<Option<Vec<_>>>()?;
+            let v = call(operations.get(c.operation)?, &args, work)?;
+            *regs.get_mut(c.dst.0)? = v;
+            Some(())
+        }
+    }
+}
+
+fn int(v: &Value) -> Option<i64> {
+    match v {
+        Value::Int(i) => i64::try_from(i).ok(),
+        _ => None,
+    }
+}
+
+/// The result of `op` on `args`, or `None` (undefined, an empty cell, its allowance exceeded, or a
+/// value outside `i64`).
+pub fn call(op: &Operation, args: &[i64], work: &mut u64) -> Option<i64> {
+    let units = args
+        .iter()
+        .fold(0u64, |acc, v| acc.saturating_add(v.unsigned_abs()));
+    let allowance = op.steps.allowance(units);
+    let mut regs = vec![0; op.data];
+    for c in &op.constants {
+        regs.push(int(c)?);
+    }
+    for (r, v) in op.inputs.iter().zip(args) {
+        *regs.get_mut(r.0)? = *v;
+    }
+    run(&op.graph, &mut regs, allowance, work)?;
+    regs.get(op.output.0).copied()
+}
+
+/// Runs a complete graph (no memory) until it halts within `allowance` steps (`HALT` included).
+fn run(g: &ProgramGraph, regs: &mut [i64], allowance: u64, work: &mut u64) -> Option<()> {
+    let (mut at, mut steps) = (0, 0u64);
+    loop {
+        let node = g.nodes.get(at)?;
+        steps += 1;
+        if steps > allowance {
+            return None;
+        }
+        perform(&node.action, regs, &[], &g.operations, work)?;
+        let c = match &node.control {
+            Control::Always(_) => 0,
+            Control::Compare { a, b, .. } => cell(*regs.get(a.0)?, *regs.get(b.0)?),
+        };
+        match node.cell(c)? {
+            Next::Halt => {
+                return (steps < allowance).then_some(());
+            }
+            Next::Node(j) => at = j,
+        }
+    }
 }

@@ -21,6 +21,7 @@ fn config(max_nodes: usize, max_expansions: u64) -> Config {
     Config {
         max_nodes,
         max_expansions,
+        max_steps: u64::MAX,
         order: Order::HaltFirst,
     }
 }

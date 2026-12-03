@@ -21,6 +21,7 @@ fn plan(max_nodes: usize) -> Plan {
     Plan {
         max_nodes,
         max_expansions_per_query: 50_000_000,
+        max_steps_per_query: u64::MAX,
         max_rounds: 20,
         limits: Limits::bounded(4096, 8192),
         order: qlm_synth::search::Order::HaltFirst,
