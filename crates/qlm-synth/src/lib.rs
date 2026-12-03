@@ -13,12 +13,15 @@
 //! - [`refine`]: counterexample-guided refinement, fewest nodes first;
 //! - [`term`], [`observe`], [`enumerate`]: compositions without control flow, searched bottom up over
 //!   retained results and lowered to program graphs;
+//! - [`address`]: which acquired capabilities to offer, by their executions on the examples;
 //! - [`budget`]: one account of work across stages;
+//! - [`stages`]: selection, terms and graphs on one account;
 //! - [`json`]: the request/result interface of the `qlm-synth` binary.
 //!
 //! Learning here is search and refinement against observations: no neural network, no gradient,
 //! no algorithm templates. Acquired programs are data ([`qlm_program::graph::ProgramGraph`]).
 
+pub mod address;
 pub mod budget;
 pub mod cache;
 pub mod enumerate;
@@ -32,5 +35,6 @@ pub mod refine;
 pub mod run;
 pub mod search;
 pub mod space;
+pub mod stages;
 pub mod task;
 pub mod term;

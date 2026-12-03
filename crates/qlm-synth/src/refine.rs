@@ -5,6 +5,7 @@
 //! program is found, check it exactly on the caller's pool; if it fails anywhere, add the
 //! smallest failing example (by the caller's `size`) and search again. Every query is logged.
 
+use crate::budget::Meter;
 use crate::cache::CallStats;
 use crate::exact;
 use crate::search::{search, Config, Order, Stats, Status};
@@ -59,21 +60,41 @@ pub fn acquire(
     plan: Plan,
     cancel: Option<&AtomicBool>,
 ) -> Result<Acquisition, InputError> {
+    let mut meter = Meter::new(u64::MAX, u64::MAX);
+    acquire_within(task, space, initial, pool, plan, &mut meter, cancel)
+}
+
+/// [`acquire`], drawing on `meter`: no query may use more than `plan` allows it or than is left, and what each
+/// query and each exact acceptance used is charged. Ends when nothing is left.
+pub fn acquire_within(
+    task: &Task,
+    space: &Space,
+    initial: &[Example],
+    pool: &[Example],
+    plan: Plan,
+    meter: &mut Meter,
+    cancel: Option<&AtomicBool>,
+) -> Result<Acquisition, InputError> {
     task.check_all(initial, pool)?;
     check_limits(plan.limits)?;
     let mut used = initial.to_vec();
     let mut queries = Vec::new();
     let mut k = 1;
     let mut rounds = 0;
-    while k <= plan.max_nodes && rounds < plan.max_rounds {
+    while k <= plan.max_nodes
+        && rounds < plan.max_rounds
+        && meter.expansions_left() > 0
+        && meter.steps_left() > 0
+    {
         let config = Config {
             max_nodes: k,
-            max_expansions: plan.max_expansions_per_query,
-            max_steps: plan.max_steps_per_query,
+            max_expansions: plan.max_expansions_per_query.min(meter.expansions_left()),
+            max_steps: plan.max_steps_per_query.min(meter.steps_left()),
             order: plan.order,
             call_slots: plan.call_slots,
         };
         let (status, found, stats) = search(task, space, &used, config, cancel)?;
+        meter.charge(stats.expansions, stats.steps);
         queries.push(Query {
             nodes: k,
             examples: used.len(),
@@ -82,7 +103,7 @@ pub fn acquire(
         });
         match (status, found) {
             (Status::Found, Some(program)) => {
-                let mut work = Work::new(plan.max_steps_per_query);
+                let mut work = Work::new(plan.max_steps_per_query.min(meter.steps_left()));
                 let mut failing: Option<&Example> = None;
                 for e in pool.iter().chain(used.iter()) {
                     match exact::reproduces(task, &program, e, plan.limits, &mut work) {
@@ -90,6 +111,7 @@ pub fn acquire(
                         Ok(false) if failing.is_some_and(|f| f.size <= e.size) => {}
                         Ok(false) => failing = Some(e),
                         Err(exact::WorkSpent) => {
+                            meter.charge(0, work.used);
                             // not judged: neither accepted nor refuted
                             queries.push(Query {
                                 nodes: k,
@@ -109,6 +131,7 @@ pub fn acquire(
                         }
                     }
                 }
+                meter.charge(0, work.used);
                 match failing {
                     None => {
                         return Ok(Acquisition {
