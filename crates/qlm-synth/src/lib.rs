@@ -16,6 +16,7 @@
 //! Learning here is search and refinement against observations: no neural network, no gradient,
 //! no algorithm templates. Acquired programs are data ([`qlm_program::graph::ProgramGraph`]).
 
+pub mod cache;
 pub mod eval;
 pub mod exact;
 pub mod json;

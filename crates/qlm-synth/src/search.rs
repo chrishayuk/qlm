@@ -20,6 +20,7 @@
 //! Choices are tried in a fixed order, so the search is deterministic. It stops at the first
 //! program found, when the expansion budget is spent, or when `cancel` is set.
 
+use crate::cache::{CallStats, Calls};
 use crate::partial::PartialNode;
 use crate::run::{advance, follow, Blocked, Progress, Run};
 use crate::space::Space;
@@ -49,6 +50,8 @@ pub struct Config {
     /// that calls operations can cost far more than one that does not).
     pub max_steps: u64,
     pub order: Order,
+    /// Calls remembered during the search (see [`crate::cache`]; 0: none). Changes no outcome.
+    pub call_slots: usize,
 }
 
 /// How a search ended.
@@ -66,6 +69,7 @@ pub enum Status {
 pub struct Stats {
     pub expansions: u64,
     pub steps: u64,
+    pub calls: CallStats,
 }
 
 struct Searcher<'a> {
@@ -79,6 +83,7 @@ struct Searcher<'a> {
     copied: usize,
     stats: Stats,
     work: Work,
+    calls: Calls,
     end: Option<Status>,
     found: Option<ProgramGraph>,
 }
@@ -103,12 +108,14 @@ pub fn search(
         copied: 0,
         stats: Stats::default(),
         work: Work::new(config.max_steps),
+        calls: Calls::new(config.call_slots),
         end: None,
         found: None,
     };
     let runs = examples.iter().map(|e| Run::start(task, e)).collect();
     s.solve(runs);
     s.stats.steps = s.work.used;
+    s.stats.calls = s.calls.stats;
     // a run cut short by the limit is not a refutation: nothing is ruled out
     let spent = s.work.used >= s.work.limit && s.found.is_none();
     let end = match s.end {
@@ -142,6 +149,7 @@ impl Searcher<'_> {
             self.examples,
             &mut runs,
             &mut self.work,
+            &mut self.calls,
         ) {
             Progress::Failed => {}
             Progress::Done => {

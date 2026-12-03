@@ -22,7 +22,8 @@
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
-//! deterministic limits) and `library` (none if absent). The result gives the program as an ENTRY (nodes, frame,
+//! deterministic limits) and `plan.call_slots`
+//! (calls remembered per query, [`crate::cache`]; 0 if absent; changes no outcome), `library` (none if absent). The result gives the program as an ENTRY (nodes, frame,
 //! operations), as rule text when it has no calls (`null` otherwise), every query, and timings. A
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
@@ -39,6 +40,9 @@ use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use serde_json::{json, Value};
 use std::time::Duration;
+
+/// The most calls a request may ask to remember (a limit of the engine).
+pub const MAX_CALL_SLOTS: usize = 1 << 26;
 
 /// A parsed request.
 #[derive(Debug)]
@@ -182,6 +186,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             "result_bits",
             "work_bits",
             "order",
+            "call_slots",
         ],
     )?;
     let plan = Plan {
@@ -190,6 +195,13 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         max_steps_per_query: limit(p, "max_steps_per_query")?,
         max_rounds: limit(p, "max_rounds")? as usize,
         limits: Limits::bounded(limit(p, "result_bits")?, limit(p, "work_bits")?),
+        call_slots: match p.get("call_slots") {
+            None => 0,
+            Some(_) => usize::try_from(uint(p, "call_slots")?)
+                .ok()
+                .filter(|n| *n <= MAX_CALL_SLOTS)
+                .ok_or("`call_slots` is too large")?,
+        },
         order: match field(p, "order")?.as_str() {
             Some("halt_first") => Order::HaltFirst,
             Some("reuse_first") => Order::ReuseFirst,
@@ -505,7 +517,8 @@ pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, Str
         "examples_used": a.examples_used.len(),
         "queries": a.queries.iter().map(|q| json!({
             "nodes": q.nodes, "examples": q.examples, "status": status(q.status),
-            "expansions": q.stats.expansions, "steps": q.stats.steps})).collect::<Vec<_>>(),
+            "expansions": q.stats.expansions, "steps": q.stats.steps,
+            "calls": q.stats.calls.calls, "call_hits": q.stats.calls.hits, "steps_saved": q.stats.calls.saved})).collect::<Vec<_>>(),
         "secs": secs,
     }))
 }
