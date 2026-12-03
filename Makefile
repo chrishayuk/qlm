@@ -20,7 +20,7 @@ parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg
-	cargo bench -p qlm-graph -p qlm-block
+	cargo bench -p qlm-wgraph -p qlm-block
 
 bench-py: build   ## engine against the reference on real data; JSON in bench/results/
 	$(PY) python/bench/bench_engine.py

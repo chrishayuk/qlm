@@ -1,8 +1,8 @@
 //! Programs: the immutable, shared part of a working graph (operations, their lift tables,
 //! token classes, the read-out rule and the budgets).
 
+use crate::types::{Budgets, Token, TypeId, Value};
 use crate::*;
-use qlm_core::{Budgets, Token, TypeId, Value};
 use std::sync::Arc;
 
 /// What an operation reads from the nodes it addresses.
@@ -81,7 +81,7 @@ impl Program {
     ) -> Arc<Self> {
         assert_eq!(ops.len(), lifts.len(), "one lift table per operation");
         let mut types = Types::default();
-        for t in qlm_core::ORIGINAL {
+        for t in crate::types::ORIGINAL {
             types.id(t);
         }
         let resolved = ops

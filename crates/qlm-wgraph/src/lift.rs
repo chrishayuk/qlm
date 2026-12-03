@@ -1,8 +1,8 @@
 //! Lift tables (learned addressing) and lift counting, sequential and parallel.
 
+use crate::types::{smoothing, Token, Value};
 use crate::*;
 use indexmap::IndexMap;
-use qlm_core::{smoothing, Token, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 

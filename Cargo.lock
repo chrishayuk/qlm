@@ -506,13 +506,9 @@ dependencies = [
  "indexmap",
  "qlm-block",
  "qlm-format",
- "qlm-graph",
+ "qlm-wgraph",
  "serde_json",
 ]
-
-[[package]]
-name = "qlm-core"
-version = "0.1.0"
 
 [[package]]
 name = "qlm-format"
@@ -527,16 +523,6 @@ name = "qlm-grammar"
 version = "0.1.0"
 dependencies = [
  "qsystems",
-]
-
-[[package]]
-name = "qlm-graph"
-version = "0.1.0"
-dependencies = [
- "criterion",
- "indexmap",
- "qlm-core",
- "rayon",
 ]
 
 [[package]]
@@ -564,10 +550,9 @@ dependencies = [
  "numpy",
  "pyo3",
  "qlm-block",
- "qlm-core",
  "qlm-format",
- "qlm-graph",
  "qlm-metrics",
+ "qlm-wgraph",
  "rayon",
  "serde_json",
 ]
@@ -596,6 +581,15 @@ dependencies = [
  "qlm-step",
  "qlm-store",
  "serde_json",
+]
+
+[[package]]
+name = "qlm-wgraph"
+version = "0.1.0"
+dependencies = [
+ "criterion",
+ "indexmap",
+ "rayon",
 ]
 
 [[package]]

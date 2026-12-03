@@ -1,18 +1,18 @@
 //! Core engine benchmarks on deterministic synthetic stories (see `bench_data`).
 //!
-//!     cargo bench -p qlm-graph            (or: make bench)
+//!     cargo bench -p qlm-wgraph            (or: make bench)
 //!
 //! Throughput is reported per token. Results on a loaded machine are comparable to each
 //! other only; `make bench` records the load average beside them.
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use qlm_graph::{
+use qlm_wgraph::{
     bench_data, count_lift, count_lift_parallel, story_probs_many, Graph, Op, Predict, Program,
     ValueKind,
 };
 use std::hint::black_box;
 
-fn setup() -> (bench_data::Corpus, Vec<Op>, Vec<qlm_graph::LiftTable>) {
+fn setup() -> (bench_data::Corpus, Vec<Op>, Vec<qlm_wgraph::LiftTable>) {
     let c = bench_data::corpus(7, 120, 15, 4000);
     let lift_st = &c.stories[..60];
     let l1 = count_lift(lift_st, &[], &[], "w", "w", &c.cls, c.end, false);

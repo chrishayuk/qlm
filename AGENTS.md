@@ -61,7 +61,7 @@ how parameters are learned.
 
 Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
 - **Language model:** `qlm-block` (the block: inference stages, and learning in `fit`),
-  `qlm-graph` (the working graph and its signed decoder); `qlm-grammar` holds the earlier
+  `qlm-wgraph` (the working graph and its signed decoder); `qlm-grammar` holds the earlier
   grammar-induction experiments on the Q-systems language (QLM-001 to QLM-005).
 - **Computation:** `qlm-alu` → `qlm-store` → `qlm-step` → `qlm-program` → `qlm-synth`, strictly
   layered. Each crate's docs say what it deliberately does not do.
@@ -71,7 +71,7 @@ Two tracks over shared formats, observability and interfaces (diagram in `README
   - `qlm-synth` is how programs are ACQUIRED: search, refinement, and later rule induction and
     mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
     knowledge (semantic, grammatical) shares those mechanisms.
-- **Shared:** `qlm-format`, `qlm-metrics`, `qlm-core`. **Interfaces:** `qlm-python`, `qlm-cli`.
+- **Shared:** `qlm-format`, `qlm-metrics` (the shared types, budgets and contracts are `qlm-wgraph::types`). **Interfaces:** `qlm-python`, `qlm-cli`.
 
 ## Where code goes
 
