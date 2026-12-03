@@ -14,9 +14,10 @@
 //! decides where the host continues. Copied nodes are not counted against the node budget: the
 //! budget measures what is being acquired now.
 
+use crate::space::{SpaceError, MAX_CANDIDATES};
 use crate::task::Frame;
 use qlm_program::compose::relabel;
-use qlm_program::graph::{GraphNode, ProgramGraph};
+use qlm_program::graph::{Action, GraphError, GraphNode, Next, Operation, ProgramGraph};
 use qlm_store::Reg;
 
 /// A previously acquired program.
@@ -33,7 +34,8 @@ pub struct Block {
     pub entry: usize,
     /// Host register of each of the entry's data registers.
     pub binding: Vec<usize>,
-    /// The entry with its registers renamed (node indices and `HALT` cells as acquired).
+    /// The entry with its registers renamed (node indices and `HALT` cells as acquired); its calls
+    /// refer to the space's operations.
     pub graph: ProgramGraph,
 }
 
@@ -65,10 +67,35 @@ fn injections(k: usize, n: usize) -> Vec<Vec<usize>> {
     out
 }
 
-/// Every binding of every entry into the host frame.
-pub fn blocks(entries: &[Entry], host: &Frame) -> Vec<Block> {
-    let mut out = Vec::new();
+/// The number of injective maps from `k` items into `0..n` (saturating).
+fn injection_count(k: usize, n: usize) -> usize {
+    if k > n {
+        return 0;
+    }
+    (n - k + 1..=n).fold(1, usize::saturating_mul)
+}
+
+impl Entry {
+    /// Checks the graph, what it depends on, and every register it names against its frame.
+    pub fn validate(&self) -> Result<(), GraphError> {
+        self.graph.validate()?;
+        self.graph
+            .validate_frame(self.frame.data, self.frame.constants.len())
+    }
+}
+
+/// Every binding of every entry into the host frame, and the operations the entries' calls refer
+/// to: a block's calls name them by position in a list that already holds `first` operations.
+pub fn blocks(
+    entries: &[Entry],
+    host: &Frame,
+    first: usize,
+) -> Result<(Vec<Block>, Vec<Operation>), SpaceError> {
+    let (mut out, mut operations) = (Vec::new(), Vec::new());
     for (e, entry) in entries.iter().enumerate() {
+        entry
+            .validate()
+            .map_err(|error| SpaceError::BadEntry { entry: e, error })?;
         let constants: Option<Vec<usize>> = entry
             .frame
             .constants
@@ -81,6 +108,11 @@ pub fn blocks(entries: &[Entry], host: &Frame) -> Vec<Block> {
             })
             .collect();
         let Some(constants) = constants else { continue };
+        if injection_count(entry.frame.data, host.data) > MAX_CANDIDATES - out.len() {
+            return Err(SpaceError::TooLarge);
+        }
+        let offset = first + operations.len();
+        operations.extend(entry.graph.operations.iter().cloned());
         for binding in injections(entry.frame.data, host.data) {
             let map = |r: Reg| {
                 Reg(if r.0 < entry.frame.data {
@@ -89,7 +121,12 @@ pub fn blocks(entries: &[Entry], host: &Frame) -> Vec<Block> {
                     constants[r.0 - entry.frame.data]
                 })
             };
-            let nodes = relabel(&entry.graph, &map, 0, Some(qlm_program::graph::Next::Halt));
+            let mut nodes = relabel(&entry.graph, &map, 0, Some(Next::Halt));
+            for n in &mut nodes {
+                if let Action::Call(c) = &mut n.action {
+                    c.operation += offset;
+                }
+            }
             out.push(Block {
                 entry: e,
                 binding: binding.clone(),
@@ -97,5 +134,5 @@ pub fn blocks(entries: &[Entry], host: &Frame) -> Vec<Block> {
             });
         }
     }
-    out
+    Ok((out, operations))
 }

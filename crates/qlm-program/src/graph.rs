@@ -20,7 +20,7 @@
 
 use crate::{Rel, Rule, Test};
 use qlm_alu::Value;
-use qlm_step::{Instr, Operand};
+use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 
 /// Where a cell leads.
@@ -117,11 +117,21 @@ pub enum GraphError {
     },
     /// A call names an operation that does not exist, or passes the wrong number of arguments.
     BadCall(usize),
-    /// An operation is malformed (its own graph, or an interface register outside its frame).
+    /// An operation is malformed (its own graph, its registers, or its interface).
     BadOperation(usize),
+    /// A node names a register that the frame does not have.
+    BadRegister(usize),
+    /// A node writes one of the frame's constants.
+    WritesConstant(usize),
+    /// Operations are nested more than [`MAX_DEPTH`] deep.
+    TooDeep,
     /// The rule form has no calls ([`ProgramGraph::to_rules`]).
     HasCalls(usize),
 }
+
+/// The deepest nesting of operations accepted (a limit of the engine: execution and validation
+/// recurse once per level).
+pub const MAX_DEPTH: usize = 64;
 
 const RELS: [Rel; 3] = [Rel::Lt, Rel::Eq, Rel::Gt];
 
@@ -130,12 +140,23 @@ fn label(i: usize) -> String {
 }
 
 impl Operation {
-    /// Whether the operation is well formed: a valid graph, and its interface registers are data
-    /// registers of its frame.
+    /// Whether the operation is well formed: a valid graph that names only its frame's registers
+    /// and writes no constant; interface registers that are data registers, no two arguments in
+    /// the same one.
     pub fn is_valid(&self) -> bool {
-        self.graph.validate().is_ok()
+        self.fits(MAX_DEPTH - 1)
+    }
+
+    /// [`Operation::is_valid`], with at most `depth` further levels of operations below.
+    fn fits(&self, depth: usize) -> bool {
+        self.graph.validate_to(depth).is_ok()
+            && self
+                .graph
+                .validate_frame(self.data, self.constants.len())
+                .is_ok()
             && self.output.0 < self.data
             && self.inputs.iter().all(|r| r.0 < self.data)
+            && (1..self.inputs.len()).all(|i| !self.inputs[..i].contains(&self.inputs[i]))
     }
 }
 
@@ -150,10 +171,17 @@ impl ProgramGraph {
 
     /// Checks the structure (not behaviour), operations included.
     pub fn validate(&self) -> Result<(), GraphError> {
+        self.validate_to(MAX_DEPTH)
+    }
+
+    fn validate_to(&self, depth: usize) -> Result<(), GraphError> {
+        if depth == 0 && !self.operations.is_empty() {
+            return Err(GraphError::TooDeep);
+        }
         if self.nodes.is_empty() {
             return Err(GraphError::Empty);
         }
-        if let Some(j) = self.operations.iter().position(|o| !o.is_valid()) {
+        if let Some(j) = (self.operations.iter()).position(|o| !o.fits(depth - 1)) {
             return Err(GraphError::BadOperation(j));
         }
         for (i, n) in self.nodes.iter().enumerate() {
@@ -175,6 +203,25 @@ impl ProgramGraph {
                         return Err(GraphError::DanglingTarget { node: i, target: j });
                     }
                 }
+            }
+        }
+        Ok(())
+    }
+
+    /// Checks every register the nodes name against a frame of `data` writable registers followed
+    /// by `constants` read-only ones.
+    pub fn validate_frame(&self, data: usize, constants: usize) -> Result<(), GraphError> {
+        let total = data.saturating_add(constants);
+        for (i, n) in self.nodes.iter().enumerate() {
+            let (written, mut read) = n.action.registers();
+            if let Control::Compare { a, b, .. } = &n.control {
+                read.extend([*a, *b]);
+            }
+            if read.iter().chain(&written).any(|r| r.0 >= total) {
+                return Err(GraphError::BadRegister(i));
+            }
+            if written.is_some_and(|r| r.0 >= data) {
+                return Err(GraphError::WritesConstant(i));
             }
         }
         Ok(())
@@ -245,6 +292,33 @@ impl ProgramGraph {
             }
         }
         Ok(rules)
+    }
+}
+
+impl Action {
+    /// The register written, if any, and the registers read.
+    pub fn registers(&self) -> (Option<Reg>, Vec<Reg>) {
+        let reg = |o: &Operand| match o {
+            Operand::Reg(r) => Some(*r),
+            Operand::Lit(_) => None,
+        };
+        match self {
+            Action::Call(c) => (Some(c.dst), c.args.clone()),
+            Action::Instr(Instr::Apply { dst, args, .. }) => {
+                (Some(*dst), args.iter().filter_map(reg).collect())
+            }
+            Action::Instr(Instr::Read { dst, addr }) => {
+                (Some(*dst), reg(addr).into_iter().collect())
+            }
+            Action::Instr(Instr::Write { target, src }) => {
+                let (dst, addr) = match target {
+                    Target::Reg(r) => (Some(*r), None),
+                    Target::Mem(a) => (None, reg(a)),
+                };
+                (dst, addr.into_iter().chain(reg(src)).collect())
+            }
+            Action::Instr(Instr::Halt) => (None, vec![]),
+        }
     }
 }
 

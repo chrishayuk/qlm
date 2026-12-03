@@ -10,6 +10,7 @@
 use crate::eval;
 use crate::partial::{Decision, PartialNode};
 use crate::task::{Example, Task};
+use qlm_program::exec::Work;
 use qlm_program::graph::{Control, Next, Operation};
 
 /// One example's execution.
@@ -65,22 +66,22 @@ pub fn cell(control: &Control, regs: &[i64]) -> usize {
 }
 
 /// Advances one example; `Ok(None)` when it halted correctly, `Ok(Some(b))` when blocked on `b`,
-/// `Err(())` when it failed. Counts executed steps in `steps`, those inside
-/// calls included.
+/// `Err(())` when it failed. Counts executed steps in `work`, those inside
+/// calls included; fails when it is spent.
 fn advance_one(
     task: &Task,
     operations: &[Operation],
     nodes: &[PartialNode],
     ex: &Example,
     run: &mut Run,
-    steps: &mut u64,
+    work: &mut Work,
 ) -> Result<Option<Blocked>, ()> {
     loop {
         if !run.pending {
             let Some(node) = nodes.get(run.at) else {
                 return Ok(Some(Blocked::NewNode));
             };
-            eval::perform(&node.action, &mut run.regs, &ex.memory, operations, steps).ok_or(())?;
+            eval::perform(&node.action, &mut run.regs, &ex.memory, operations, work).ok_or(())?;
             run.steps += 1;
             if run.steps > ex.budget {
                 return Err(());
@@ -120,14 +121,14 @@ pub fn advance(
     nodes: &[PartialNode],
     examples: &[Example],
     runs: &mut [Run],
-    steps: &mut u64,
+    work: &mut Work,
 ) -> Progress {
     let mut first = None;
     for (i, (ex, run)) in examples.iter().zip(runs.iter_mut()).enumerate() {
         if run.done {
             continue;
         }
-        match advance_one(task, operations, nodes, ex, run, steps) {
+        match advance_one(task, operations, nodes, ex, run, work) {
             Err(()) => return Progress::Failed,
             Ok(Some(on)) if first.is_none() => first = Some(Progress::Blocked { example: i, on }),
             Ok(_) => {}

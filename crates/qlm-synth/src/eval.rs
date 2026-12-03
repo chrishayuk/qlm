@@ -12,6 +12,7 @@
 //! engine (`crate::exact`).
 
 use qlm_alu::{AluOp, Value};
+use qlm_program::exec::Work;
 use qlm_program::graph::{Action, Control, Next, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
@@ -76,15 +77,17 @@ pub fn execute(instr: &Instr, regs: &mut [i64], memory: &[i64]) -> Option<()> {
 }
 
 /// Performs `action` on `regs`: an instruction (see [`execute`]) or a call of one of `operations`.
-/// `work` counts every step executed here, those inside calls included.
+/// `work` counts every step executed here, those inside calls included; `None` when it is spent.
 pub fn perform(
     action: &Action,
     regs: &mut [i64],
     memory: &[i64],
     operations: &[Operation],
-    work: &mut u64,
+    work: &mut Work,
 ) -> Option<()> {
-    *work += 1;
+    if !work.step() {
+        return None;
+    }
     match action {
         Action::Instr(i) => execute(i, regs, memory),
         Action::Call(c) => {
@@ -100,6 +103,15 @@ pub fn perform(
     }
 }
 
+/// The register `action` writes, if it is one this evaluator runs.
+fn written(action: &Action) -> Option<Reg> {
+    match action {
+        Action::Instr(Instr::Apply { dst, .. } | Instr::Read { dst, .. }) => Some(*dst),
+        Action::Call(c) => Some(c.dst),
+        Action::Instr(_) => None,
+    }
+}
+
 fn int(v: &Value) -> Option<i64> {
     match v {
         Value::Int(i) => i64::try_from(i).ok(),
@@ -107,9 +119,12 @@ fn int(v: &Value) -> Option<i64> {
     }
 }
 
-/// The result of `op` on `args`, or `None` (undefined, an empty cell, its allowance exceeded, or a
+/// The result of `op` on `args`, or `None` (the wrong number of arguments, undefined, an empty cell, its allowance exceeded, or a
 /// value outside `i64`).
-pub fn call(op: &Operation, args: &[i64], work: &mut u64) -> Option<i64> {
+pub fn call(op: &Operation, args: &[i64], work: &mut Work) -> Option<i64> {
+    if args.len() != op.inputs.len() {
+        return None;
+    }
     let units = args
         .iter()
         .fold(0u64, |acc, v| acc.saturating_add(v.unsigned_abs()));
@@ -121,17 +136,26 @@ pub fn call(op: &Operation, args: &[i64], work: &mut u64) -> Option<i64> {
     for (r, v) in op.inputs.iter().zip(args) {
         *regs.get_mut(r.0)? = *v;
     }
-    run(&op.graph, &mut regs, allowance, work)?;
+    run(&op.graph, op.data, &mut regs, allowance, work)?;
     regs.get(op.output.0).copied()
 }
 
-/// Runs a complete graph (no memory) until it halts within `allowance` steps (`HALT` included).
-fn run(g: &ProgramGraph, regs: &mut [i64], allowance: u64, work: &mut u64) -> Option<()> {
+/// Runs a complete graph (no memory; registers from `data` on are read-only, as on the machine) until it halts within `allowance` steps (`HALT` included).
+fn run(
+    g: &ProgramGraph,
+    data: usize,
+    regs: &mut [i64],
+    allowance: u64,
+    work: &mut Work,
+) -> Option<()> {
     let (mut at, mut steps) = (0, 0u64);
     loop {
         let node = g.nodes.get(at)?;
         steps += 1;
         if steps > allowance {
+            return None;
+        }
+        if written(&node.action).is_none_or(|r| r.0 >= data) {
             return None;
         }
         perform(&node.action, regs, &[], &g.operations, work)?;

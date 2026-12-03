@@ -214,6 +214,11 @@ impl Machine {
         self.halted
     }
 
+    /// The budget the machine was given.
+    pub fn budget(&self) -> Budget {
+        self.budget
+    }
+
     /// Steps attempted so far (including failed steps).
     pub fn steps_used(&self) -> u64 {
         self.used

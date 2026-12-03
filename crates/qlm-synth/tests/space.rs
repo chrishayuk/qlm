@@ -7,7 +7,7 @@ use qlm_program::graph::{Action, Control};
 use qlm_step::{Instr, Operand};
 use qlm_synth::eval;
 use qlm_synth::space::{Space, SpaceError};
-use qlm_synth::task::{Frame, Task, Vocabulary};
+use qlm_synth::task::{Frame, InputError, Task, Vocabulary};
 
 /// The space's instructions (no calls in these spaces).
 fn instrs(s: &Space) -> Vec<&Instr> {
@@ -47,7 +47,10 @@ fn refusals() {
     );
     let mut t = task(&[AluOp::Add], false);
     t.output = 3;
-    assert_eq!(Space::new(&t).err(), Some(SpaceError::OutputNotData(3)));
+    assert_eq!(
+        Space::new(&t).err(),
+        Some(SpaceError::Task(InputError::OutputNotData(3)))
+    );
     let t = Task {
         frame: Frame {
             data: 0,
@@ -59,7 +62,10 @@ fn refusals() {
         },
         output: 0,
     };
-    assert_eq!(Space::new(&t).err(), Some(SpaceError::NoDataRegisters));
+    assert_eq!(
+        Space::new(&t).err(),
+        Some(SpaceError::Task(InputError::FrameSize))
+    );
 }
 
 #[test]

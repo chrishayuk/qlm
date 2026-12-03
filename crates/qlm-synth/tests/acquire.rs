@@ -48,7 +48,7 @@ fn acquires_repeated_addition() {
         .flat_map(|n| (1..=9).map(move |k| product(n, k)))
         .collect();
     let start = std::time::Instant::now();
-    let a = acquire(&t, &space, &initial, &pool, plan(3), None);
+    let a = acquire(&t, &space, &initial, &pool, plan(3), None).unwrap();
     let secs = start.elapsed().as_secs_f64();
     for q in &a.queries {
         eprintln!("{q:?}");
@@ -69,7 +69,14 @@ fn acquires_repeated_addition() {
             ..product(n, k)
         };
         assert!(
-            qlm_synth::exact::reproduces(&t, &program, &e, Limits::bounded(4096, 8192)),
+            qlm_synth::exact::reproduces(
+                &t,
+                &program,
+                &e,
+                Limits::bounded(4096, 8192),
+                &mut qlm_program::exec::Work::new(1 << 32)
+            )
+            .unwrap(),
             "{n} {k}"
         );
     }
@@ -120,7 +127,7 @@ fn acquire_list(
         max_expansions_per_query: budget,
         ..plan(max_nodes)
     };
-    let a = acquire(&t, &space, &initial, &pool, p, None);
+    let a = acquire(&t, &space, &initial, &pool, p, None).unwrap();
     for q in &a.queries {
         eprintln!("{q:?}");
     }
@@ -130,8 +137,10 @@ fn acquire_list(
             &t,
             &program,
             &e,
-            Limits::bounded(4096, 8192)
-        ));
+            Limits::bounded(4096, 8192),
+            &mut qlm_program::exec::Work::new(1 << 32)
+        )
+        .unwrap());
     }
     program
 }
@@ -161,7 +170,8 @@ fn exact_acceptance_rejects_wrong_and_over_budget() {
         &[],
         plan(2),
         None,
-    );
+    )
+    .unwrap();
     let g = a.program.unwrap();
     assert!(!qlm_synth::exact::reproduces(
         &t,
@@ -170,8 +180,10 @@ fn exact_acceptance_rejects_wrong_and_over_budget() {
             output: 13,
             ..product(3, 4)
         },
-        Limits::bounded(64, 128)
-    ));
+        Limits::bounded(64, 128),
+        &mut qlm_program::exec::Work::new(1 << 32)
+    )
+    .unwrap());
     assert!(!qlm_synth::exact::reproduces(
         &t,
         &g,
@@ -179,6 +191,8 @@ fn exact_acceptance_rejects_wrong_and_over_budget() {
             budget: 2,
             ..product(30, 4)
         },
-        Limits::bounded(64, 128)
-    ));
+        Limits::bounded(64, 128),
+        &mut qlm_program::exec::Work::new(1 << 32)
+    )
+    .unwrap());
 }

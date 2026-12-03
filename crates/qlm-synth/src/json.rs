@@ -9,32 +9,36 @@
 //!  "plan": {"max_nodes": 4, "max_expansions_per_query": 100000000,
 //!           "max_steps_per_query": 10000000000, "max_rounds": 10,
 //!           "result_bits": 4096, "work_bits": 8192, "order": "reuse_first"},
-//!  "time_limit_secs": 600, "library": [{"frame": {...}, "nodes": [NODE, ...]}, ...]}
+//!  "time_limit_secs": 600, "library": [ENTRY, ...]}
 //! ```
+//! An ENTRY is a previously acquired program as a result's `program` gives it: `{"frame": {...},
+//! "nodes": [NODE, ...], "operations": [ENTRY with an interface, ...]}` (`operations`: what its calls
+//! refer to, in order; none if absent; `rules` is allowed and ignored).
 //! A library entry with an `"interface": {"inputs": [r, ...], "output": r, "steps": {"base": n,
 //! "per_unit": n, "max": n}}` is PROMOTED to an operation: the search may call it as one action
 //! `dst := L<j>(args)` (`j` counts promoted entries in order), executed by its own graph with that
 //! step allowance (see `qlm_program::exec`). An entry without one is offered as a block of
 //! structure to copy (see [`crate::library`]).
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
-//! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required
-//! except `time_limit_secs` (a wall-clock cancellation; the expansion and step budgets are the
-//! deterministic limits) and `library` (previously acquired programs, as a result's `program.nodes` with their
-//! frame; none if absent). The result gives the program as nodes (a call is written with op
-//! `L<j>`, its arguments as `a` and `b`), as rule text when it has no calls, every query, and
-//! timings.
+//! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
+//! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
+//! deterministic limits) and `library` (none if absent). The result gives the program as an ENTRY (nodes, frame,
+//! operations), as rule text when it has no calls (`null` otherwise), every query, and timings. A
+//! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
+//! with `b` null.
 
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
-use crate::task::{Example, Frame, Task, Vocabulary};
+use crate::task::{check_limits, Example, Frame, Task, Vocabulary, MAX_REGISTERS};
 use qlm_alu::{AluOp, BigInt, Limits};
 use qlm_program::graph::{
-    Action, Call, Control, GraphNode, Next, Operation, ProgramGraph, StepBound,
+    Action, Call, Control, GraphError, GraphNode, Next, Operation, ProgramGraph, StepBound,
 };
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use serde_json::{json, Value};
+use std::time::Duration;
 
 /// A parsed request.
 #[derive(Debug)]
@@ -43,7 +47,7 @@ pub struct Request {
     pub initial: Vec<Example>,
     pub pool: Vec<Example>,
     pub plan: Plan,
-    pub time_limit_secs: Option<f64>,
+    pub time_limit: Option<Duration>,
     /// Previously acquired programs offered as blocks (`"library"` entries without an interface).
     pub library: Vec<Entry>,
     /// Previously acquired programs promoted to operations (entries with an interface).
@@ -52,6 +56,25 @@ pub struct Request {
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
     v.get(key).ok_or_else(|| format!("missing field `{key}`"))
+}
+
+/// Refuses any field of the object `v` that is not in `known`.
+fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), String> {
+    let o = v
+        .as_object()
+        .ok_or_else(|| format!("{what} must be an object"))?;
+    match o.keys().find(|k| !known.contains(&k.as_str())) {
+        Some(k) => Err(format!("{what}: unknown field `{k}`")),
+        None => Ok(()),
+    }
+}
+
+/// A limit: a positive integer.
+fn limit(v: &Value, key: &str) -> Result<u64, String> {
+    match uint(v, key)? {
+        0 => Err(format!("`{key}` must be positive")),
+        n => Ok(n),
+    }
 }
 
 fn uint(v: &Value, key: &str) -> Result<u64, String> {
@@ -74,6 +97,11 @@ fn ints(v: &Value, what: &str) -> Result<Vec<i64>, String> {
 }
 
 fn example(v: &Value) -> Result<Example, String> {
+    only(
+        v,
+        "example",
+        &["inputs", "memory", "output", "budget", "size"],
+    )?;
     let inputs = field(v, "inputs")?
         .as_array()
         .ok_or("`inputs` must be an array")?
@@ -106,7 +134,21 @@ fn examples(v: &Value, key: &str) -> Result<Vec<Example>, String> {
 
 /// Parses a request.
 pub fn parse_request(v: &Value) -> Result<Request, String> {
-    let frame = field(v, "frame")?;
+    only(
+        v,
+        "request",
+        &[
+            "frame",
+            "ops",
+            "read",
+            "output",
+            "initial",
+            "pool",
+            "plan",
+            "time_limit_secs",
+            "library",
+        ],
+    )?;
     let ops = field(v, "ops")?
         .as_array()
         .ok_or("`ops` must be an array")?
@@ -118,10 +160,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         })
         .collect::<Result<_, _>>()?;
     let task = Task {
-        frame: Frame {
-            data: uint(frame, "data")? as usize,
-            constants: ints(field(frame, "constants")?, "constants")?,
-        },
+        frame: frame(field(v, "frame")?)?,
         vocabulary: Vocabulary {
             ops,
             read: field(v, "read")?
@@ -130,20 +169,42 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         },
         output: uint(v, "output")? as usize,
     };
+    task.validate().map_err(|e| format!("{e:?}"))?;
     let p = field(v, "plan")?;
+    only(
+        p,
+        "plan",
+        &[
+            "max_nodes",
+            "max_expansions_per_query",
+            "max_steps_per_query",
+            "max_rounds",
+            "result_bits",
+            "work_bits",
+            "order",
+        ],
+    )?;
     let plan = Plan {
-        max_nodes: uint(p, "max_nodes")? as usize,
-        max_expansions_per_query: uint(p, "max_expansions_per_query")?,
-        max_steps_per_query: uint(p, "max_steps_per_query")?,
-        max_rounds: uint(p, "max_rounds")? as usize,
-        limits: Limits::bounded(uint(p, "result_bits")?, uint(p, "work_bits")?),
+        max_nodes: limit(p, "max_nodes")? as usize,
+        max_expansions_per_query: limit(p, "max_expansions_per_query")?,
+        max_steps_per_query: limit(p, "max_steps_per_query")?,
+        max_rounds: limit(p, "max_rounds")? as usize,
+        limits: Limits::bounded(limit(p, "result_bits")?, limit(p, "work_bits")?),
         order: match field(p, "order")?.as_str() {
             Some("halt_first") => Order::HaltFirst,
             Some("reuse_first") => Order::ReuseFirst,
             _ => return Err("`order` must be \"halt_first\" or \"reuse_first\"".into()),
         },
     };
-    let time_limit_secs = v.get("time_limit_secs").and_then(Value::as_f64);
+    check_limits(plan.limits).map_err(|e| format!("`result_bits`, `work_bits`: {e:?}"))?;
+    let time_limit = v
+        .get("time_limit_secs")
+        .map(|t| {
+            t.as_f64()
+                .and_then(|s| Duration::try_from_secs_f64(s).ok())
+                .ok_or("`time_limit_secs` must be a finite, non-negative number")
+        })
+        .transpose()?;
     let (mut library, mut operations) = (Vec::new(), Vec::new());
     if let Some(l) = v.get("library") {
         for e in l.as_array().ok_or("`library` must be an array")? {
@@ -153,35 +214,56 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             }
         }
     }
+    let (initial, pool) = (examples(v, "initial")?, examples(v, "pool")?);
+    task.check_all(&initial, &pool)
+        .map_err(|e| format!("{e:?}"))?;
     Ok(Request {
         task,
-        initial: examples(v, "initial")?,
-        pool: examples(v, "pool")?,
+        initial,
+        pool,
         plan,
-        time_limit_secs,
+        time_limit,
         library,
         operations,
     })
 }
 
 fn frame(v: &Value) -> Result<Frame, String> {
+    only(v, "frame", &["data", "constants"])?;
     Ok(Frame {
         data: uint(v, "data")? as usize,
         constants: ints(field(v, "constants")?, "constants")?,
     })
 }
 
-/// A library entry: `{"frame": {...}, "nodes": [NODE, ...]}`, nodes as [`node_json`] writes them.
+/// A library entry (see the module documentation), nodes as [`node_json`] writes them.
 fn entry(v: &Value) -> Result<Entry, String> {
-    let nodes = parse_nodes(field(v, "nodes")?)?;
-    let graph = ProgramGraph::new(nodes);
-    graph
-        .validate()
-        .map_err(|e| format!("library entry: {e:?}"))?;
-    Ok(Entry {
-        graph,
+    only(
+        v,
+        "library entry",
+        &["frame", "nodes", "operations", "rules", "interface"],
+    )?;
+    let operations = match v.get("operations") {
+        None => Vec::new(),
+        Some(o) => o
+            .as_array()
+            .ok_or("`operations` must be an array")?
+            .iter()
+            .map(|o| operation(o, field(o, "interface")?))
+            .collect::<Result<_, _>>()?,
+    };
+    let e = Entry {
+        graph: ProgramGraph {
+            nodes: parse_nodes(field(v, "nodes")?)?,
+            operations,
+        },
         frame: frame(field(v, "frame")?)?,
-    })
+    };
+    if e.frame.data.saturating_add(e.frame.constants.len()) > MAX_REGISTERS {
+        return Err("library entry: frame too large".into());
+    }
+    e.validate().map_err(|e| format!("library entry: {e:?}"))?;
+    Ok(e)
 }
 
 fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {
@@ -198,7 +280,9 @@ fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {
 /// A promoted library entry (see the module documentation).
 fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
     let Entry { graph, frame } = entry(v)?;
+    only(interface, "interface", &["inputs", "output", "steps"])?;
     let steps = field(interface, "steps")?;
+    only(steps, "steps", &["base", "per_unit", "max"])?;
     let op = Operation {
         graph,
         data: frame.data,
@@ -212,14 +296,14 @@ fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
         steps: StepBound {
             base: uint(steps, "base")?,
             per_unit: uint(steps, "per_unit")?,
-            max: uint(steps, "max")?,
+            max: limit(steps, "max")?,
         },
     };
-    if op.inputs.is_empty() || op.inputs.len() > 2 {
-        return Err("an operation takes one or two arguments".into());
+    if op.inputs.is_empty() {
+        return Err("an operation takes at least one argument".into());
     }
     if !op.is_valid() {
-        return Err("library operation: an interface register is not a data register".into());
+        return Err("library operation: its interface does not fit its frame".into());
     }
     Ok(op)
 }
@@ -240,27 +324,33 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
                 .as_array()
                 .filter(|f| f.len() == 7)
                 .ok_or("a node is [op, dst, a, b, p, q, cells]")?;
-            let (dst, a, b, p, q) = (r(&f[1])?, r(&f[2])?, r(&f[3])?, r(&f[4])?, r(&f[5])?);
+            let (dst, p, q) = (r(&f[1])?, r(&f[4])?, r(&f[5])?);
             let name = f[0].as_str().ok_or("op must be a string")?;
             let call = name
                 .strip_prefix('L')
                 .filter(|j| !j.is_empty() && j.bytes().all(|c| c.is_ascii_digit()));
             let action = match name {
-                "LOAD" => Action::Instr(Instr::Read {
+                "LOAD" if f[2] == f[3] => Action::Instr(Instr::Read {
                     dst,
-                    addr: Operand::Reg(a),
+                    addr: Operand::Reg(r(&f[2])?),
                 }),
+                "LOAD" => return Err("LOAD has one address: a and b must be equal".to_string()),
                 _ if call.is_some() => Action::Call(Call {
                     operation: call.and_then(|j| j.parse().ok()).ok_or("bad call")?,
                     dst,
-                    args: vec![a, b],
+                    args: match &f[2] {
+                        Value::Array(list) if f[3].is_null() => {
+                            list.iter().map(r).collect::<Result<_, _>>()?
+                        }
+                        _ => vec![r(&f[2])?, r(&f[3])?],
+                    },
                 }),
                 name => Action::Instr(Instr::Apply {
                     op: name
                         .parse::<AluOp>()
                         .map_err(|_| format!("unknown operation {name}"))?,
                     dst,
-                    args: vec![Operand::Reg(a), Operand::Reg(b)],
+                    args: vec![Operand::Reg(r(&f[2])?), Operand::Reg(r(&f[3])?)],
                 }),
             };
             let cells = f[6]
@@ -288,10 +378,10 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
         .collect()
 }
 
-fn reg(o: &Operand) -> Value {
+fn reg(o: &Operand) -> Result<Value, String> {
     match o {
-        Operand::Reg(r) => json!(r.0),
-        Operand::Lit(v) => json!(v.to_string()),
+        Operand::Reg(r) => Ok(json!(r.0)),
+        Operand::Lit(v) => Err(format!("a literal operand has no JSON form: {v}")),
     }
 }
 
@@ -299,52 +389,91 @@ fn reg(o: &Operand) -> Value {
 /// nodes for HALT, or null for an empty cell. `Always(t)` is written as a comparison of the first
 /// constant register with itself whose three cells are `t` (the same behaviour); `READ` is written
 /// as op `LOAD` with `b` = `a`.
-pub fn node_json(graph: &ProgramGraph, task: &Task) -> Value {
+pub fn node_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
     let k = graph.nodes.len();
     let target = |t: Option<Next>| match t {
         None => Value::Null,
         Some(Next::Halt) => json!(k),
         Some(Next::Node(j)) => json!(j),
     };
-    let c0 = task.frame.data;
-    Value::Array(
-        graph
-            .nodes
-            .iter()
-            .map(|n| {
-                let (op, dst, a, b) = match &n.action {
-                    Action::Instr(Instr::Apply { op, dst, args }) => {
-                        (op.name().to_string(), dst.0, reg(&args[0]), reg(&args[1]))
-                    }
-                    Action::Instr(Instr::Read { dst, addr }) => {
-                        ("LOAD".to_string(), dst.0, reg(addr), reg(addr))
-                    }
-                    Action::Call(c) => (
-                        format!("L{}", c.operation),
-                        c.dst.0,
-                        json!(c.args[0].0),
-                        json!(c.args[c.args.len() - 1].0),
-                    ),
-                    Action::Instr(other) => {
-                        ("?".to_string(), 0, json!(other.to_string()), Value::Null)
-                    }
-                };
-                let (p, q, cells) = match &n.control {
-                    Control::Always(t) => (c0, c0, [*t; 3]),
-                    Control::Compare { a, b, cells } => (a.0, b.0, *cells),
-                };
-                json!([
-                    op,
-                    dst,
-                    a,
-                    b,
-                    p,
-                    q,
-                    cells.iter().map(|t| target(*t)).collect::<Vec<_>>()
-                ])
-            })
-            .collect(),
-    )
+    // any register serves: an `Always` node compares it with itself
+    let c0 = if frame.constants.is_empty() {
+        0
+    } else {
+        frame.data
+    };
+    let nodes: Result<Vec<Value>, String> = (graph.nodes.iter())
+        .map(|n| {
+            let (op, dst, a, b) = match &n.action {
+                Action::Instr(Instr::Apply { op, dst, args }) if args.len() == 2 => {
+                    (op.name().to_string(), dst.0, reg(&args[0])?, reg(&args[1])?)
+                }
+                Action::Instr(Instr::Read { dst, addr }) => {
+                    ("LOAD".to_string(), dst.0, reg(addr)?, reg(addr)?)
+                }
+                Action::Call(c) => {
+                    let args: Vec<usize> = c.args.iter().map(|r| r.0).collect();
+                    let (a, b) = match args[..] {
+                        [x, y] => (json!(x), json!(y)),
+                        _ => (json!(args), Value::Null),
+                    };
+                    (format!("L{}", c.operation), c.dst.0, a, b)
+                }
+                Action::Instr(other) => {
+                    return Err(format!("an instruction with no JSON form: {other}"))
+                }
+            };
+            let (p, q, cells) = match &n.control {
+                Control::Always(t) => (c0, c0, [*t; 3]),
+                Control::Compare { a, b, cells } => (a.0, b.0, *cells),
+            };
+            Ok(json!([
+                op,
+                dst,
+                a,
+                b,
+                p,
+                q,
+                cells.iter().map(|t| target(*t)).collect::<Vec<_>>()
+            ]))
+        })
+        .collect();
+    nodes.map(Value::Array)
+}
+
+/// `graph` in `frame`, with the operations its calls refer to, as a library entry.
+fn program_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
+    let operations: Result<Vec<Value>, String> =
+        graph.operations.iter().map(operation_json).collect();
+    Ok(json!({
+        "frame": {"data": frame.data, "constants": frame.constants},
+        "nodes": node_json(graph, frame)?,
+        "operations": operations?,
+    }))
+}
+
+fn operation_json(op: &Operation) -> Result<Value, String> {
+    let constants = op
+        .constants
+        .iter()
+        .map(|v| match v {
+            qlm_alu::Value::Int(i) => {
+                i64::try_from(i).map_err(|_| format!("a constant beyond 64 bits: {i}"))
+            }
+            other => Err(format!("a constant that is not an integer: {other}")),
+        })
+        .collect::<Result<_, _>>()?;
+    let frame = Frame {
+        data: op.data,
+        constants,
+    };
+    let mut v = program_json(&op.graph, &frame)?;
+    v["interface"] = json!({
+        "inputs": op.inputs.iter().map(|r| r.0).collect::<Vec<_>>(),
+        "output": op.output.0,
+        "steps": {"base": op.steps.base, "per_unit": op.steps.per_unit, "max": op.steps.max},
+    });
+    Ok(v)
 }
 
 fn status(s: Status) -> &'static str {
@@ -357,15 +486,20 @@ fn status(s: Status) -> &'static str {
 }
 
 /// The result of an acquisition as JSON.
-pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Value {
-    let program = a.program.as_ref().map(|g| {
-        let rules: Vec<String> = g
-            .to_rules()
-            .map(|r| r.iter().map(ToString::to_string).collect())
-            .unwrap_or_default();
-        json!({"nodes": node_json(g, task), "rules": rules})
-    });
-    json!({
+pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, String> {
+    let program = match &a.program {
+        None => None,
+        Some(g) => {
+            let mut v = program_json(g, &task.frame)?;
+            v["rules"] = match g.to_rules() {
+                Ok(rules) => json!(rules.iter().map(ToString::to_string).collect::<Vec<_>>()),
+                Err(GraphError::HasCalls(_)) => Value::Null,
+                Err(e) => return Err(format!("{e:?}")),
+            };
+            Some(v)
+        }
+    };
+    Ok(json!({
         "found": program.is_some(),
         "program": program,
         "examples_used": a.examples_used.len(),
@@ -373,5 +507,5 @@ pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Value {
             "nodes": q.nodes, "examples": q.examples, "status": status(q.status),
             "expansions": q.stats.expansions, "steps": q.stats.steps})).collect::<Vec<_>>(),
         "secs": secs,
-    })
+    }))
 }

@@ -3,7 +3,7 @@
 //! the callee's step allowance, and structural checks.
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
-use qlm_program::exec::{self, ExecError};
+use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Next, Operation, ProgramGraph, StepBound,
 };
@@ -97,7 +97,7 @@ fn same_trace_as_the_rule_executor_without_calls() {
             let regs = [0, n, k, 0, 1];
             let mut a = machine(&regs, &[3, 4], 1000);
             let mut b = machine(&regs, &[3, 4], 1000);
-            let ra = exec::run(&mut a, &mul());
+            let ra = exec::run(&mut a, &mul(), &mut Work::new(1 << 24));
             let rb = qlm_program::run(&mut b, &mul().to_rules().unwrap(), "start", &mut Vec::new());
             assert_eq!(ra.is_ok(), rb.is_ok());
             assert_eq!(a.trace(), b.trace(), "n {n} k {k}");
@@ -110,7 +110,7 @@ fn same_trace_as_the_rule_executor_without_calls() {
 fn a_call_is_one_step_of_the_caller_and_exact() {
     for (n, k) in [(0, 5), (3, 4), (6, -7)] {
         let mut m = machine(&[0, n, k, 0, 1], &[3, 4], 2);
-        exec::run(&mut m, &host(mul_operation(4))).unwrap();
+        exec::run(&mut m, &host(mul_operation(4)), &mut Work::new(1 << 24)).unwrap();
         assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(n * k));
         assert_eq!(m.steps_used(), 2, "the call's WRITE and the HALT");
         // the caller's arguments are untouched: the callee ran in its own frame
@@ -122,7 +122,7 @@ fn a_call_is_one_step_of_the_caller_and_exact() {
 fn values_beyond_64_bits_are_exact() {
     let big = 1i64 << 40;
     let mut m = machine(&[0, 3, big, 0, 1], &[3, 4], 2);
-    exec::run(&mut m, &host(mul_operation(4))).unwrap();
+    exec::run(&mut m, &host(mul_operation(4)), &mut Work::new(1 << 24)).unwrap();
     assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(3 * big));
 }
 
@@ -130,9 +130,9 @@ fn values_beyond_64_bits_are_exact() {
 fn a_call_that_exceeds_its_allowance_fails() {
     // per_unit 0: 4 steps, enough for n = 1 (3 steps) but not n = 5
     let mut ok = machine(&[0, 1, 9, 0, 1], &[3, 4], 2);
-    exec::run(&mut ok, &host(mul_operation(0))).unwrap();
+    exec::run(&mut ok, &host(mul_operation(0)), &mut Work::new(1 << 24)).unwrap();
     let mut m = machine(&[0, 5, 9, 0, 1], &[3, 4], 2);
-    let e = exec::run(&mut m, &host(mul_operation(0))).unwrap_err();
+    let e = exec::run(&mut m, &host(mul_operation(0)), &mut Work::new(1 << 24)).unwrap_err();
     assert!(matches!(e, ExecError::Call { node: 0, .. }), "{e:?}");
     assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(0), "nothing written");
 }
@@ -144,7 +144,7 @@ fn a_call_is_bounded_by_its_maximum_whatever_its_arguments() {
     op.steps.max = 1000;
     assert_eq!(exec::allowance(&op, &[int(1 << 40), int(1)]), 1000);
     let mut m = machine(&[0, 1 << 40, 1, 0, 1], &[3, 4], 2);
-    let e = exec::run(&mut m, &host(op)).unwrap_err();
+    let e = exec::run(&mut m, &host(op), &mut Work::new(1 << 24)).unwrap_err();
     assert!(matches!(e, ExecError::Call { node: 0, .. }), "{e:?}");
 }
 
@@ -185,7 +185,7 @@ fn nested_calls() {
         operations: vec![square],
     };
     let mut m = machine(&[0, 0, 12, 0, 1], &[3, 4], 2);
-    exec::run(&mut m, &g).unwrap();
+    exec::run(&mut m, &g, &mut Work::new(1 << 24)).unwrap();
     assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(144));
 }
 
@@ -198,7 +198,10 @@ fn an_empty_cell_is_no_rule() {
         cells: [None, Some(Next::Node(1)), Some(Next::Node(1))],
     };
     let mut m = machine(&[0, 0, 4, 0, 1], &[3, 4], 100);
-    assert_eq!(exec::run(&mut m, &g), Err(ExecError::NoRule { node: 0 }));
+    assert_eq!(
+        exec::run(&mut m, &g, &mut Work::new(1 << 24)),
+        Err(ExecError::NoRule { node: 0 })
+    );
 }
 
 #[test]
@@ -223,7 +226,113 @@ fn malformed_calls_are_refused() {
     );
     let mut m = machine(&[0, 1, 1, 0, 1], &[3, 4], 10);
     assert!(matches!(
-        exec::run(&mut m, &missing),
+        exec::run(&mut m, &missing, &mut Work::new(1 << 24)),
         Err(ExecError::Graph(GraphError::BadCall(0)))
     ));
+}
+
+/// The public entry point refuses a malformed interface or a wrong argument count: no panic, and
+/// never a missing argument taken as 0 (finding 5).
+#[test]
+fn a_direct_call_checks_the_interface_and_the_argument_count() {
+    let alu = Alu::new(Limits::bounded(1024, 4096));
+    let good = mul_operation(4);
+    assert_eq!(
+        exec::call(
+            &good,
+            &[int(3), int(4)],
+            &alu,
+            1 << 16,
+            &mut Work::new(1 << 24)
+        ),
+        Ok(int(12))
+    );
+    for args in [vec![], vec![int(3)], vec![int(3), int(4), int(5)]] {
+        assert!(
+            exec::call(&good, &args, &alu, 1 << 16, &mut Work::new(1 << 24)).is_err(),
+            "{} arguments",
+            args.len()
+        );
+    }
+    for input in [Reg(3), Reg(99)] {
+        let mut bad = mul_operation(4);
+        bad.inputs[0] = input; // a constant; past the end
+        assert!(exec::call(
+            &bad,
+            &[int(3), int(4)],
+            &alu,
+            1 << 16,
+            &mut Work::new(1 << 24)
+        )
+        .is_err());
+        assert!(!bad.is_valid());
+    }
+    let mut twice = mul_operation(4);
+    twice.inputs = vec![Reg(1), Reg(1)];
+    assert!(!twice.is_valid(), "two arguments in one register");
+}
+
+/// An operation's own registers: it names none outside its frame and writes no constant.
+#[test]
+fn an_operation_names_only_its_own_registers_and_writes_no_constant() {
+    for (dst, a) in [(3, 1), (9, 1), (0, 9)] {
+        let mut op = mul_operation(4);
+        op.graph.nodes[0].action = apply(AluOp::Add, dst, a, 1);
+        assert!(!op.is_valid(), "dst {dst}, operand {a}");
+        assert_eq!(host(op).validate(), Err(GraphError::BadOperation(0)));
+    }
+    let mut op = mul_operation(4);
+    op.graph.nodes[0].control = Control::Compare {
+        a: Reg(1),
+        b: Reg(9),
+        cells: [None; 3],
+    };
+    assert!(!op.is_valid(), "comparison outside the frame");
+}
+
+fn wrapped(inner: Operation) -> Operation {
+    Operation {
+        graph: ProgramGraph {
+            nodes: vec![GraphNode {
+                action: Action::Call(Call {
+                    operation: 0,
+                    dst: Reg(0),
+                    args: vec![Reg(1), Reg(2)],
+                }),
+                control: Control::Always(Some(Next::Halt)),
+            }],
+            operations: vec![inner],
+        },
+        ..mul_operation(4)
+    }
+}
+
+/// Nesting is bounded for callers of the library too.
+#[test]
+fn nesting_beyond_the_limit_is_refused() {
+    let nest = |n: usize| (0..n).fold(mul_operation(4), |op, _| wrapped(op));
+    let depth = qlm_program::graph::MAX_DEPTH;
+    assert!(host(nest(depth - 1)).validate().is_ok());
+    assert!(host(nest(depth)).validate().is_err());
+    let mut m = machine(&[0, 3, 4, 0, 1], &[3, 4], 2);
+    exec::run(&mut m, &host(nest(depth - 1)), &mut Work::new(1 << 24)).unwrap();
+    assert_eq!(m.store().reg(Reg(0)).unwrap(), &int(12));
+}
+
+/// The work of a whole nested computation is bounded, whatever each call's own allowance is, and
+/// the limit is exact: one step less fails, and fails as a spent limit, not as a wrong program.
+#[test]
+fn aggregate_work_is_bounded_across_nested_calls() {
+    let g = host(wrapped(wrapped(mul_operation(4))));
+    let run = |limit| {
+        let mut m = machine(&[0, 50, 4, 0, 1], &[3, 4], 2);
+        let mut work = Work::new(limit);
+        let r = exec::run(&mut m, &g, &mut work);
+        (r, work.used)
+    };
+    let (ok, used) = run(1 << 20);
+    ok.unwrap();
+    assert!(used > 100, "the steps inside the calls are counted: {used}");
+    assert_eq!(run(used).0, Ok(()));
+    assert_eq!(run(used - 1).0, Err(ExecError::Work));
 }

@@ -7,7 +7,7 @@ use qlm_synth::space::Space;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 fn main() {
     let path = std::env::args().nth(1).unwrap_or_else(|| {
@@ -27,17 +27,13 @@ fn main() {
     read.unwrap_or_else(|e| fail(e.to_string()));
     let value = serde_json::from_str(&text).unwrap_or_else(|e| fail(e.to_string()));
     let req = parse_request(&value).unwrap_or_else(|e| fail(e));
-    let space = Space::with_operations(&req.task, &req.operations)
-        .map(|mut s| {
-            s.blocks = qlm_synth::library::blocks(&req.library, &req.task.frame);
-            s
-        })
+    let space = Space::build(&req.task, &req.library, &req.operations)
         .unwrap_or_else(|e| fail(format!("{e:?}")));
     let cancel = Arc::new(AtomicBool::new(false));
-    if let Some(secs) = req.time_limit_secs {
+    if let Some(limit) = req.time_limit {
         let flag = Arc::clone(&cancel);
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_secs_f64(secs));
+            std::thread::sleep(limit);
             flag.store(true, Ordering::Relaxed);
         });
     }
@@ -49,9 +45,8 @@ fn main() {
         &req.pool,
         req.plan,
         Some(&cancel),
-    );
-    println!(
-        "{}",
-        result_json(&req.task, &a, start.elapsed().as_secs_f64())
-    );
+    )
+    .unwrap_or_else(|e| fail(format!("{e:?}")));
+    let result = result_json(&req.task, &a, start.elapsed().as_secs_f64());
+    println!("{}", result.unwrap_or_else(|e| fail(e)));
 }

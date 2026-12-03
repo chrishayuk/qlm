@@ -23,7 +23,8 @@
 use crate::partial::PartialNode;
 use crate::run::{advance, follow, Blocked, Progress, Run};
 use crate::space::Space;
-use crate::task::{Example, Task};
+use crate::task::{Example, InputError, Task};
+use qlm_program::exec::Work;
 use qlm_program::graph::{Next, ProgramGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -77,18 +78,21 @@ struct Searcher<'a> {
     /// How many of `nodes` were copied from library blocks (not counted against `max_nodes`).
     copied: usize,
     stats: Stats,
+    work: Work,
     end: Option<Status>,
     found: Option<ProgramGraph>,
 }
 
-/// Searches for a graph reproducing every example: the outcome, the graph if found, counters.
+/// Searches for a graph reproducing every example: the outcome, the graph if found, counters. A
+/// task or example that does not fit its frame is refused.
 pub fn search(
     task: &Task,
     space: &Space,
     examples: &[Example],
     config: Config,
     cancel: Option<&AtomicBool>,
-) -> (Status, Option<ProgramGraph>, Stats) {
+) -> Result<(Status, Option<ProgramGraph>, Stats), InputError> {
+    task.check_all(examples, &[])?;
     let mut s = Searcher {
         task,
         space,
@@ -98,12 +102,20 @@ pub fn search(
         nodes: Vec::new(),
         copied: 0,
         stats: Stats::default(),
+        work: Work::new(config.max_steps),
         end: None,
         found: None,
     };
     let runs = examples.iter().map(|e| Run::start(task, e)).collect();
     s.solve(runs);
-    (s.end.unwrap_or(Status::Exhausted), s.found, s.stats)
+    s.stats.steps = s.work.used;
+    // a run cut short by the limit is not a refutation: nothing is ruled out
+    let spent = s.work.used >= s.work.limit && s.found.is_none();
+    let end = match s.end {
+        None if spent => Status::OutOfBudget,
+        end => end.unwrap_or(Status::Exhausted),
+    };
+    Ok((end, s.found, s.stats))
 }
 
 impl Searcher<'_> {
@@ -113,9 +125,7 @@ impl Searcher<'_> {
             return false;
         }
         self.stats.expansions += 1;
-        if self.stats.expansions > self.config.max_expansions
-            || self.stats.steps > self.config.max_steps
-        {
+        if self.stats.expansions > self.config.max_expansions || self.work.used >= self.work.limit {
             self.end = Some(Status::OutOfBudget);
         } else if self.cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
             self.end = Some(Status::Cancelled);
@@ -131,7 +141,7 @@ impl Searcher<'_> {
             &self.nodes,
             self.examples,
             &mut runs,
-            &mut self.stats.steps,
+            &mut self.work,
         ) {
             Progress::Failed => {}
             Progress::Done => {

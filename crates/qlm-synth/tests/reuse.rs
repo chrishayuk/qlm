@@ -67,7 +67,8 @@ fn acquired_multiplication() -> ProgramGraph {
         &pool,
         plan(2, 10_000_000),
         None,
-    );
+    )
+    .unwrap();
     a.program.expect("multiplication acquired")
 }
 
@@ -102,7 +103,7 @@ fn run_in(
     let t = task(4);
     let library = &space.operations;
     let start = std::time::Instant::now();
-    let a = acquire(&t, space, initial, pool, plan(4, budget), None);
+    let a = acquire(&t, space, initial, pool, plan(4, budget), None).unwrap();
     let expansions: u64 = a.queries.iter().map(|q| q.stats.expansions).sum();
     eprintln!(
         "{name}: operations {}, blocks {}, found {}, {:.1}s, {} expansions, {} examples",
@@ -125,7 +126,14 @@ fn run_in(
     }
     for e in tests {
         assert!(
-            reproduces(&t, &g, e, limits()),
+            reproduces(
+                &t,
+                &g,
+                e,
+                limits(),
+                &mut qlm_program::exec::Work::new(1 << 32)
+            )
+            .unwrap(),
             "{name}: fails on {:?}",
             e.inputs
         );
@@ -260,7 +268,8 @@ fn acquired_increment_sum() -> ProgramGraph {
         &pool,
         plan(3, 10_000_000),
         None,
-    );
+    )
+    .unwrap();
     a.program.expect("a + b + 1 acquired")
 }
 

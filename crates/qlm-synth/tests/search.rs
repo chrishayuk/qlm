@@ -30,12 +30,19 @@ fn config(max_nodes: usize, max_expansions: u64) -> Config {
 fn finds_and_reproduces() {
     let t = task(&[AluOp::Add, AluOp::Sub], false);
     let s = Space::new(&t).unwrap();
-    let (status, g, stats) = search(&t, &s, &sums(), config(2, 10_000_000), None);
+    let (status, g, stats) = search(&t, &s, &sums(), config(2, 10_000_000), None).unwrap();
     assert_eq!(status, Status::Found);
     let g = g.unwrap();
     assert!(g.nodes.len() <= 2 && stats.expansions > 0);
     for e in sums() {
-        assert!(qlm_synth::exact::reproduces(&t, &g, &e, common::limits()));
+        assert!(qlm_synth::exact::reproduces(
+            &t,
+            &g,
+            &e,
+            common::limits(),
+            &mut qlm_program::exec::Work::new(1 << 32)
+        )
+        .unwrap());
     }
 }
 
@@ -43,8 +50,8 @@ fn finds_and_reproduces() {
 fn deterministic() {
     let t = task(&[AluOp::Add, AluOp::Sub], false);
     let s = Space::new(&t).unwrap();
-    let a = search(&t, &s, &sums(), config(2, 10_000_000), None);
-    let b = search(&t, &s, &sums(), config(2, 10_000_000), None);
+    let a = search(&t, &s, &sums(), config(2, 10_000_000), None).unwrap();
+    let b = search(&t, &s, &sums(), config(2, 10_000_000), None).unwrap();
     assert_eq!(a, b);
 }
 
@@ -53,7 +60,7 @@ fn exhausted_when_too_few_nodes() {
     // a + b + 1 needs two additions: no 1-node program, and the whole space is ruled out
     let t = task(&[AluOp::Add, AluOp::Sub], false);
     let s = Space::new(&t).unwrap();
-    let (status, g, _) = search(&t, &s, &sums(), config(1, 10_000_000), None);
+    let (status, g, _) = search(&t, &s, &sums(), config(1, 10_000_000), None).unwrap();
     assert_eq!((status, g), (Status::Exhausted, None));
 }
 
@@ -61,10 +68,10 @@ fn exhausted_when_too_few_nodes() {
 fn budget_and_cancellation() {
     let t = task(&[AluOp::Add, AluOp::Sub], false);
     let s = Space::new(&t).unwrap();
-    let (status, _, stats) = search(&t, &s, &sums(), config(3, 100), None);
+    let (status, _, stats) = search(&t, &s, &sums(), config(3, 100), None).unwrap();
     assert_eq!((status, stats.expansions), (Status::OutOfBudget, 101));
     let cancel = AtomicBool::new(true);
-    let (status, _, stats) = search(&t, &s, &sums(), config(3, u64::MAX), Some(&cancel));
+    let (status, _, stats) = search(&t, &s, &sums(), config(3, u64::MAX), Some(&cancel)).unwrap();
     assert_eq!(status, Status::Cancelled);
     assert!(stats.expansions <= 4096);
 }
@@ -77,7 +84,7 @@ fn unobserved_cells_stay_empty() {
     let ex: Vec<Example> = (0..4)
         .map(|a| example(&[(1, a)], &[], a + 1, 6, 1))
         .collect();
-    let (status, g, _) = search(&t, &s, &ex, config(2, 10_000_000), None);
+    let (status, g, _) = search(&t, &s, &ex, config(2, 10_000_000), None).unwrap();
     assert_eq!(status, Status::Found);
     let g = g.unwrap();
     let observed: usize = g
@@ -105,7 +112,7 @@ fn wrong_answers_never_halt() {
     let t = task(&[AluOp::Add], false);
     let s = Space::new(&t).unwrap();
     let ex = vec![example(&[(1, 1)], &[], 1_000_000, 3, 1)];
-    let (status, _, _) = search(&t, &s, &ex, config(2, 10_000_000), None);
+    let (status, _, _) = search(&t, &s, &ex, config(2, 10_000_000), None).unwrap();
     assert_eq!(status, Status::Exhausted);
 }
 
@@ -118,15 +125,17 @@ fn both_orders_find_consistent_programs() {
             order,
             ..config(2, 10_000_000)
         };
-        let (status, g, _) = search(&t, &s, &sums(), c, None);
+        let (status, g, _) = search(&t, &s, &sums(), c, None).unwrap();
         assert_eq!(status, Status::Found, "{order:?}");
         for e in sums() {
             assert!(qlm_synth::exact::reproduces(
                 &t,
                 g.as_ref().unwrap(),
                 &e,
-                common::limits()
-            ));
+                common::limits(),
+                &mut qlm_program::exec::Work::new(1 << 32)
+            )
+            .unwrap());
         }
     }
 }
