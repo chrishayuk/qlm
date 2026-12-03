@@ -84,7 +84,7 @@ pub fn locate<S: AsRef<str>>(
 pub fn write(v: &Value, max_places: usize) -> Option<String> {
     match v {
         Value::Int(i) => Some(i.to_string()),
-        Value::Rational(r) => {
+        Value::Rat(r) => {
             let (n, d) = (r.get().numer(), r.get().denom());
             let ten = BigInt::from(10);
             let mut scale = BigInt::from(1);
