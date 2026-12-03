@@ -275,3 +275,25 @@ fn a_call_without_its_operation_is_refused() {
     e["operations"] = json!([double()]); // one argument, called with two
     refused(&with_library(e), "wrong argument count");
 }
+
+// Found while matching numerical domains: acceptance gave every register of a task without memory
+// 64 bits in total, so larger values were refused (or the run panicked) though the search has them.
+#[test]
+fn acceptance_holds_every_value_the_search_can_hold() {
+    let big = 1i64 << 40;
+    let f = |a: i64, b: i64| ex(json!([[1, a], [2, b]]), a + b + 1);
+    let mut r = request();
+    r["initial"] = json!([f(big, 2), f(5, big)]);
+    r["pool"] = json!([f(big, big), f(3, i64::MAX - 10), f(-big, 7), f(i64::MIN, 1)]);
+    solved(&r);
+}
+
+#[test]
+fn arithmetic_limits_cover_what_the_search_computes() {
+    refused(&with("/plan/result_bits", json!(63)), "results of 64 bits");
+    refused(&with("/plan/work_bits", json!(127)), "products of 64-bit values");
+    let mut r = request();
+    r["plan"]["result_bits"] = json!(64);
+    r["plan"]["work_bits"] = json!(128);
+    solved(&r);
+}
