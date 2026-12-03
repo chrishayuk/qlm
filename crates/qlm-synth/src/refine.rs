@@ -5,6 +5,7 @@
 //! program is found, check it exactly on the caller's pool; if it fails anywhere, add the
 //! smallest failing example (by the caller's `size`) and search again. Every query is logged.
 
+use crate::cache::CallStats;
 use crate::exact;
 use crate::search::{search, Config, Order, Stats, Status};
 use crate::space::Space;
@@ -26,6 +27,8 @@ pub struct Plan {
     pub limits: Limits,
     /// The search's prior over consistent programs.
     pub order: Order,
+    /// Calls remembered during each query (0: none). Changes no outcome.
+    pub call_slots: usize,
 }
 
 /// One search query.
@@ -68,6 +71,7 @@ pub fn acquire(
             max_expansions: plan.max_expansions_per_query,
             max_steps: plan.max_steps_per_query,
             order: plan.order,
+            call_slots: plan.call_slots,
         };
         let (status, found, stats) = search(task, space, &used, config, cancel)?;
         queries.push(Query {
@@ -94,6 +98,7 @@ pub fn acquire(
                                 stats: Stats {
                                     expansions: 0,
                                     steps: work.used,
+                                    calls: CallStats::default(),
                                 },
                             });
                             return Ok(Acquisition {

@@ -38,6 +38,7 @@ fn plan(max_nodes: usize, budget: u64) -> Plan {
         max_rounds: 30,
         limits: limits(),
         order: Order::ReuseFirst,
+        call_slots: 0,
     }
 }
 

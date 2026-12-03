@@ -25,6 +25,7 @@ fn plan(max_nodes: usize) -> Plan {
         max_rounds: 20,
         limits: Limits::bounded(4096, 8192),
         order: qlm_synth::search::Order::HaltFirst,
+        call_slots: 0,
     }
 }
 

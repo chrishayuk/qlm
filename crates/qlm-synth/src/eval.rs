@@ -11,6 +11,7 @@
 //! can only lose candidates, never accept a wrong one). Acceptance is always decided by the exact
 //! engine (`crate::exact`).
 
+use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Action, Control, Next, Operation, ProgramGraph};
@@ -78,12 +79,14 @@ pub fn execute(instr: &Instr, regs: &mut [i64], memory: &[i64]) -> Option<()> {
 
 /// Performs `action` on `regs`: an instruction (see [`execute`]) or a call of one of `operations`.
 /// `work` counts every step executed here, those inside calls included; `None` when it is spent.
+/// `calls` may answer a call (see [`crate::cache`]).
 pub fn perform(
     action: &Action,
     regs: &mut [i64],
     memory: &[i64],
     operations: &[Operation],
     work: &mut Work,
+    calls: &mut Calls,
 ) -> Option<()> {
     if !work.step() {
         return None;
@@ -96,7 +99,8 @@ pub fn perform(
                 .iter()
                 .map(|r| regs.get(r.0).copied())
                 .collect::<Option<Vec<_>>>()?;
-            let v = call(operations.get(c.operation)?, &args, work)?;
+            let op = operations.get(c.operation)?;
+            let v = calls.call(c.operation, &args, work, |work| call(op, &args, work))?;
             *regs.get_mut(c.dst.0)? = v;
             Some(())
         }
@@ -158,7 +162,14 @@ fn run(
         if written(&node.action).is_none_or(|r| r.0 >= data) {
             return None;
         }
-        perform(&node.action, regs, &[], &g.operations, work)?;
+        perform(
+            &node.action,
+            regs,
+            &[],
+            &g.operations,
+            work,
+            &mut Calls::new(0),
+        )?;
         let c = match &node.control {
             Control::Always(_) => 0,
             Control::Compare { a, b, .. } => cell(*regs.get(a.0)?, *regs.get(b.0)?),

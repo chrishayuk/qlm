@@ -7,6 +7,7 @@
 //! after every choice, a choice is refuted by ANY example as soon as that example's execution
 //! contradicts it, not only after the earlier examples have been completed.
 
+use crate::cache::Calls;
 use crate::eval;
 use crate::partial::{Decision, PartialNode};
 use crate::task::{Example, Task};
@@ -75,13 +76,22 @@ fn advance_one(
     ex: &Example,
     run: &mut Run,
     work: &mut Work,
+    calls: &mut Calls,
 ) -> Result<Option<Blocked>, ()> {
     loop {
         if !run.pending {
             let Some(node) = nodes.get(run.at) else {
                 return Ok(Some(Blocked::NewNode));
             };
-            eval::perform(&node.action, &mut run.regs, &ex.memory, operations, work).ok_or(())?;
+            eval::perform(
+                &node.action,
+                &mut run.regs,
+                &ex.memory,
+                operations,
+                work,
+                calls,
+            )
+            .ok_or(())?;
             run.steps += 1;
             if run.steps > ex.budget {
                 return Err(());
@@ -122,13 +132,14 @@ pub fn advance(
     examples: &[Example],
     runs: &mut [Run],
     work: &mut Work,
+    calls: &mut Calls,
 ) -> Progress {
     let mut first = None;
     for (i, (ex, run)) in examples.iter().zip(runs.iter_mut()).enumerate() {
         if run.done {
             continue;
         }
-        match advance_one(task, operations, nodes, ex, run, work) {
+        match advance_one(task, operations, nodes, ex, run, work, calls) {
             Err(()) => return Progress::Failed,
             Ok(Some(on)) if first.is_none() => first = Some(Progress::Blocked { example: i, on }),
             Ok(_) => {}
