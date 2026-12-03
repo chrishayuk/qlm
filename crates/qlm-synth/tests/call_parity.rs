@@ -75,3 +75,23 @@ fn fast_calls_agree_with_exact_calls() {
     // both outcomes are exercised: results, and allowances too small
     assert!(agreed.0 > 500 && agreed.1 > 500, "{agreed:?}");
 }
+
+/// Both executors refuse a write to one of the operation's constants (finding 3) and a wrong number
+/// of arguments (finding 5).
+#[test]
+fn both_refuse_a_constant_write_and_a_wrong_argument_count() {
+    let alu = Alu::new(Limits::bounded(4096, 8192));
+    let int = |v: i64| Value::Int(BigInt::from(v));
+    let mut writes = mul(30, 4);
+    writes.graph = ProgramGraph::new(vec![GraphNode {
+        action: apply(AluOp::Add, 4, 1, 2), // register 4 is the constant 1
+        control: Control::Always(Some(Next::Halt)),
+    }]);
+    assert!(exec::call(&writes, &[int(2), int(3)], &alu, 1 << 20).is_err());
+    assert_eq!(eval::call(&writes, &[2, 3], &mut 0), None);
+    let op = mul(30, 2);
+    for args in [&[][..], &[2], &[2, 3, 4]] {
+        assert_eq!(eval::call(&op, args, &mut 0), None, "{args:?}");
+    }
+    assert_eq!(eval::call(&op, &[2, 3], &mut 0), Some(6));
+}

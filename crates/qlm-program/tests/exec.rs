@@ -227,3 +227,49 @@ fn malformed_calls_are_refused() {
         Err(ExecError::Graph(GraphError::BadCall(0)))
     ));
 }
+
+/// The public entry point refuses a malformed interface or a wrong argument count: no panic, and
+/// never a missing argument taken as 0 (finding 5).
+#[test]
+fn a_direct_call_checks_the_interface_and_the_argument_count() {
+    let alu = Alu::new(Limits::bounded(1024, 4096));
+    let good = mul_operation(4);
+    assert_eq!(
+        exec::call(&good, &[int(3), int(4)], &alu, 1 << 16),
+        Ok(int(12))
+    );
+    for args in [vec![], vec![int(3)], vec![int(3), int(4), int(5)]] {
+        assert!(
+            exec::call(&good, &args, &alu, 1 << 16).is_err(),
+            "{} arguments",
+            args.len()
+        );
+    }
+    for input in [Reg(3), Reg(99)] {
+        let mut bad = mul_operation(4);
+        bad.inputs[0] = input; // a constant; past the end
+        assert!(exec::call(&bad, &[int(3), int(4)], &alu, 1 << 16).is_err());
+        assert!(!bad.is_valid());
+    }
+    let mut twice = mul_operation(4);
+    twice.inputs = vec![Reg(1), Reg(1)];
+    assert!(!twice.is_valid(), "two arguments in one register");
+}
+
+/// An operation's own registers: it names none outside its frame and writes no constant.
+#[test]
+fn an_operation_names_only_its_own_registers_and_writes_no_constant() {
+    for (dst, a) in [(3, 1), (9, 1), (0, 9)] {
+        let mut op = mul_operation(4);
+        op.graph.nodes[0].action = apply(AluOp::Add, dst, a, 1);
+        assert!(!op.is_valid(), "dst {dst}, operand {a}");
+        assert_eq!(host(op).validate(), Err(GraphError::BadOperation(0)));
+    }
+    let mut op = mul_operation(4);
+    op.graph.nodes[0].control = Control::Compare {
+        a: Reg(1),
+        b: Reg(9),
+        cells: [None; 3],
+    };
+    assert!(!op.is_valid(), "comparison outside the frame");
+}
