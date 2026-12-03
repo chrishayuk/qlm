@@ -12,6 +12,8 @@
 //! - **A call cut short by the work limit is never stored:** its outcome belongs to that limit.
 //! - **Bounded:** a fixed number of slots, supplied by the caller (0: no memory); a new entry
 //!   replaces the one in its slot. Deterministic.
+//! - **Operations that read memory are not remembered:** their result depends on it, and the key does not
+//!   hold it.
 //! - Calls with more than [`MAX_ARGS`] arguments are not stored.
 
 use qlm_program::exec::Work;
@@ -70,6 +72,12 @@ impl Calls {
             h ^= h >> 29;
         }
         h as usize & (self.slots.len() - 1)
+    }
+
+    /// A call that is never remembered (it reads memory); counted among the calls.
+    pub fn forgotten<T>(&mut self, execute: impl FnOnce() -> T) -> T {
+        self.stats.calls += 1;
+        execute()
     }
 
     /// The outcome of calling operation number `operation` on `args` under `work`: `execute` run, or

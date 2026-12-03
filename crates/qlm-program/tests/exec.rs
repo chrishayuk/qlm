@@ -5,7 +5,7 @@
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::exec::{self, ExecError, Work};
 use qlm_program::graph::{
-    Action, Call, Control, GraphError, GraphNode, Next, Operation, ProgramGraph, StepBound,
+    Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
@@ -53,6 +53,7 @@ fn mul_operation(per_unit: u64) -> Operation {
             per_unit,
             max: 1 << 20,
         },
+        memory: Memory::None,
     }
 }
 
@@ -172,6 +173,7 @@ fn nested_calls() {
             per_unit: 0,
             max: 1 << 20,
         },
+        memory: Memory::None,
     };
     let g = ProgramGraph {
         nodes: vec![GraphNode {
@@ -243,13 +245,14 @@ fn a_direct_call_checks_the_interface_and_the_argument_count() {
             &[int(3), int(4)],
             &alu,
             1 << 16,
+            None,
             &mut Work::new(1 << 24)
         ),
         Ok(int(12))
     );
     for args in [vec![], vec![int(3)], vec![int(3), int(4), int(5)]] {
         assert!(
-            exec::call(&good, &args, &alu, 1 << 16, &mut Work::new(1 << 24)).is_err(),
+            exec::call(&good, &args, &alu, 1 << 16, None, &mut Work::new(1 << 24)).is_err(),
             "{} arguments",
             args.len()
         );
@@ -262,6 +265,7 @@ fn a_direct_call_checks_the_interface_and_the_argument_count() {
             &[int(3), int(4)],
             &alu,
             1 << 16,
+            None,
             &mut Work::new(1 << 24)
         )
         .is_err());

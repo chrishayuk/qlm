@@ -6,12 +6,13 @@
 //! tested). An empty cell is [`ExecError::NoRule`], never a guess.
 //!
 //! A [`Call`] is one step of the caller: the operation's own graph runs on a fresh machine (its
-//! frame, the arguments in its input registers, the caller's ALU limits and store size, no memory,
+//! frame, the arguments in its input registers, the caller's ALU limits and store size, a read-only
+//! view of the caller's memory if the operation declares it and otherwise no memory,
 //! the operation's step allowance for these arguments), and its result is written to `dst` by one `WRITE`. What happens
 //! inside the call is not in the caller's trace; the call is exact and deterministic, so it can be
 //! re-executed from the arguments the trace shows.
 
-use crate::graph::{Action, Call, Control, Next, Operation, ProgramGraph};
+use crate::graph::{Action, Call, Control, Memory, Next, Operation, ProgramGraph};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{Budget, Instr, Machine, Operand, StepError, Target};
 use qlm_store::{Capacity, Reg, Store, StoreError};
@@ -52,6 +53,8 @@ pub enum ExecError {
     Read(StoreError),
     /// An instruction failed (including a spent step budget).
     Step(StepError),
+    /// The operation reads memory and there is no caller whose memory it could read.
+    NoMemory,
     /// The operation is malformed (see [`Operation::is_valid`]).
     Operation,
     /// The aggregate work limit is spent (see [`Work`]).
@@ -97,13 +100,15 @@ pub fn allowance(op: &Operation, args: &[Value]) -> u64 {
     op.steps.allowance(units)
 }
 
-/// Executes `op` on `args` exactly, under `alu` and a store of at most `bits` bits (no memory);
+/// Executes `op` on `args` exactly, under `alu` and a store of at most `bits` bits, with the
+/// memory of `caller` if the operation declares that it reads it (an error if there is no caller);
 /// its result, or why there is none. The operation and the number of arguments are checked.
 pub fn call(
     op: &Operation,
     args: &[Value],
     alu: &Alu,
     bits: u64,
+    caller: Option<&Store>,
     work: &mut Work,
 ) -> Result<Value, ExecError> {
     if !op.is_valid() {
@@ -115,7 +120,7 @@ pub fn call(
             given: args.len(),
         });
     }
-    call_valid(op, args, alu, bits, work)
+    call_valid(op, args, alu, bits, caller, work)
 }
 
 /// [`call`], for an operation and argument count already checked (a validated graph's calls).
@@ -124,6 +129,7 @@ fn call_valid(
     args: &[Value],
     alu: &Alu,
     bits: u64,
+    caller: Option<&Store>,
     work: &mut Work,
 ) -> Result<Value, ExecError> {
     let mut regs = vec![Value::Int(BigInt::from(0)); op.data];
@@ -131,7 +137,12 @@ fn call_valid(
     for (r, v) in op.inputs.iter().zip(args) {
         regs[r.0] = v.clone();
     }
-    let mut store = Store::new(regs, Capacity { cells: 0, bits }).map_err(ExecError::Read)?;
+    let mut store = match (op.memory, caller) {
+        (Memory::None, _) => Store::new(regs, Capacity { cells: 0, bits }),
+        (Memory::ReadOnly, Some(owner)) => Store::viewing(owner, regs, bits),
+        (Memory::ReadOnly, None) => return Err(ExecError::NoMemory),
+    }
+    .map_err(ExecError::Read)?;
     for r in op.data..op.data + op.constants.len() {
         store.protect(Reg(r)).map_err(ExecError::Read)?;
     }
@@ -172,15 +183,21 @@ fn perform(
                 .map(|r| m.store().reg(*r).cloned().map_err(ExecError::Read))
                 .collect::<Result<Vec<_>, _>>()?;
             let bits = m.store().capacity().bits;
-            let v = call_valid(&g.operations[*operation], &values, m.alu(), bits, work).map_err(
-                |e| match e {
-                    ExecError::Work => ExecError::Work,
-                    e => ExecError::Call {
-                        node,
-                        error: Box::new(e),
-                    },
+            let v = call_valid(
+                &g.operations[*operation],
+                &values,
+                m.alu(),
+                bits,
+                Some(m.store()),
+                work,
+            )
+            .map_err(|e| match e {
+                ExecError::Work => ExecError::Work,
+                e => ExecError::Call {
+                    node,
+                    error: Box::new(e),
                 },
-            )?;
+            })?;
             m.step(&Instr::Write {
                 target: Target::Reg(*dst),
                 src: Operand::Lit(v),

@@ -84,9 +84,21 @@ impl StepBound {
     }
 }
 
+/// What an operation may do with its caller's memory. Declared, checked against everything the
+/// operation's program does (the operations it calls included), and part of what it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Memory {
+    /// Nothing: its result depends on its arguments alone.
+    #[default]
+    None,
+    /// Read it. Never write it.
+    ReadOnly,
+}
+
 /// A program promoted to an operation: its graph, its own register frame (`data` writable
 /// registers, zero unless they receive an argument, then read-only `constants`), the registers that
-/// receive the arguments, the register holding the result when it halts, and its step allowance.
+/// receive the arguments, the register holding the result when it halts, its step allowance, and
+/// its access to the caller's memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
     pub graph: ProgramGraph,
@@ -95,6 +107,7 @@ pub struct Operation {
     pub inputs: Vec<Reg>,
     pub output: Reg,
     pub steps: StepBound,
+    pub memory: Memory,
 }
 
 /// A program graph and the operations its calls refer to.
@@ -150,6 +163,8 @@ impl Operation {
     /// [`Operation::is_valid`], with at most `depth` further levels of operations below.
     fn fits(&self, depth: usize) -> bool {
         self.graph.validate_to(depth).is_ok()
+            && !self.graph.writes_memory()
+            && (self.memory == Memory::ReadOnly || !self.graph.reads_memory())
             && self
                 .graph
                 .validate_frame(self.data, self.constants.len())
@@ -225,6 +240,24 @@ impl ProgramGraph {
             }
         }
         Ok(())
+    }
+
+    /// Whether some node reads memory, itself or by calling an operation that does.
+    pub fn reads_memory(&self) -> bool {
+        self.nodes.iter().any(|n| match &n.action {
+            Action::Instr(i) => matches!(i, Instr::Read { .. }),
+            Action::Call(c) => {
+                (self.operations.get(c.operation)).is_some_and(|o| o.memory == Memory::ReadOnly)
+            }
+        })
+    }
+
+    /// Whether some node writes memory itself (no operation may).
+    pub fn writes_memory(&self) -> bool {
+        self.nodes.iter().any(|n| {
+            let to_memory = |t: &Target| matches!(t, Target::Mem(_));
+            matches!(&n.action, Action::Instr(Instr::Write { target, .. }) if to_memory(target))
+        })
     }
 
     /// Whether some node calls an operation.

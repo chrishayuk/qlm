@@ -15,7 +15,7 @@
 //! "nodes": [NODE, ...], "operations": [ENTRY with an interface, ...]}` (`operations`: what its calls
 //! refer to, in order; none if absent; `rules` is allowed and ignored).
 //! A library entry with an `"interface": {"inputs": [r, ...], "output": r, "steps": {"base": n,
-//! "per_unit": n, "max": n}}` is PROMOTED to an operation: the search may call it as one action
+//! "per_unit": n, "max": n}, "memory": "none" | "read_only"}` (`memory`: `none` if absent) is PROMOTED to an operation: the search may call it as one action
 //! `dst := L<j>(args)` (`j` counts promoted entries in order), executed by its own graph with that
 //! step allowance (see `qlm_program::exec`). An entry without one is offered as a block of
 //! structure to copy (see [`crate::library`]).
@@ -34,7 +34,7 @@ use crate::search::{Order, Status};
 use crate::task::{check_limits, Example, Frame, Task, Vocabulary, MAX_REGISTERS};
 use qlm_alu::{AluOp, BigInt, Limits};
 use qlm_program::graph::{
-    Action, Call, Control, GraphError, GraphNode, Next, Operation, ProgramGraph, StepBound,
+    Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
@@ -292,7 +292,11 @@ fn regs(v: &Value, what: &str) -> Result<Vec<Reg>, String> {
 /// A promoted library entry (see the module documentation).
 fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
     let Entry { graph, frame } = entry(v)?;
-    only(interface, "interface", &["inputs", "output", "steps"])?;
+    only(
+        interface,
+        "interface",
+        &["inputs", "output", "steps", "memory"],
+    )?;
     let steps = field(interface, "steps")?;
     only(steps, "steps", &["base", "per_unit", "max"])?;
     let op = Operation {
@@ -309,6 +313,11 @@ fn operation(v: &Value, interface: &Value) -> Result<Operation, String> {
             base: uint(steps, "base")?,
             per_unit: uint(steps, "per_unit")?,
             max: limit(steps, "max")?,
+        },
+        memory: match interface.get("memory").map(Value::as_str) {
+            None | Some(Some("none")) => Memory::None,
+            Some(Some("read_only")) => Memory::ReadOnly,
+            Some(_) => return Err("`memory` must be \"none\" or \"read_only\"".into()),
         },
     };
     if op.inputs.is_empty() {
@@ -484,6 +493,7 @@ fn operation_json(op: &Operation) -> Result<Value, String> {
         "inputs": op.inputs.iter().map(|r| r.0).collect::<Vec<_>>(),
         "output": op.output.0,
         "steps": {"base": op.steps.base, "per_unit": op.steps.per_unit, "max": op.steps.max},
+        "memory": match op.memory { Memory::None => "none", Memory::ReadOnly => "read_only" },
     });
     Ok(v)
 }

@@ -3,7 +3,9 @@
 
 use qlm_alu::{AluOp, BigInt, Limits, Value};
 use qlm_program::exec::Work;
-use qlm_program::graph::{Action, Control, GraphNode, Next, Operation, ProgramGraph, StepBound};
+use qlm_program::graph::{
+    Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
+};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use qlm_synth::cache::Calls;
@@ -48,6 +50,7 @@ fn mul() -> Operation {
             per_unit: 4,
             max: 1 << 12,
         },
+        memory: Memory::None,
     }
 }
 
@@ -160,15 +163,15 @@ fn acquisition_is_identical_with_and_without_memory() {
 fn a_remembered_call_never_succeeds_where_an_executed_one_would_not() {
     let op = mul();
     let mut full = Work::new(u64::MAX);
-    let want = eval::call(&op, &[9, 7], &mut full);
+    let want = eval::call(&op, &[9, 7], &[], &mut full);
     assert_eq!(want, Some(63));
     for limit in 0..full.used + 3 {
         let mut plain = Work::new(limit);
-        let r = eval::call(&op, &[9, 7], &mut plain);
+        let r = eval::call(&op, &[9, 7], &[], &mut plain);
         // remembered under an ample limit, then asked under this one
         let mut m = Calls::new(8);
         m.call(0, &[9, 7], &mut Work::new(u64::MAX), |w| {
-            eval::call(&op, &[9, 7], w)
+            eval::call(&op, &[9, 7], &[], w)
         });
         let mut w = Work::new(limit);
         let hit = m.call(0, &[9, 7], &mut w, |_| unreachable!("remembered"));
@@ -176,10 +179,10 @@ fn a_remembered_call_never_succeeds_where_an_executed_one_would_not() {
         // asked under this limit first, then under an ample one
         let mut m = Calls::new(8);
         m.call(0, &[9, 7], &mut Work::new(limit), |w| {
-            eval::call(&op, &[9, 7], w)
+            eval::call(&op, &[9, 7], &[], w)
         });
         let mut w = Work::new(u64::MAX);
-        let after = m.call(0, &[9, 7], &mut w, |w| eval::call(&op, &[9, 7], w));
+        let after = m.call(0, &[9, 7], &mut w, |w| eval::call(&op, &[9, 7], &[], w));
         assert_eq!((after, w.used), (want, full.used), "limit {limit}");
     }
 }
@@ -189,11 +192,13 @@ fn a_remembered_call_never_succeeds_where_an_executed_one_would_not() {
 fn own_allowance_failures_are_remembered() {
     let op = mul();
     let mut plain = Work::new(u64::MAX);
-    assert_eq!(eval::call(&op, &[5000, 1], &mut plain), None);
+    assert_eq!(eval::call(&op, &[5000, 1], &[], &mut plain), None);
     let mut m = Calls::new(8);
     for _ in 0..2 {
         let mut w = Work::new(u64::MAX);
-        let r = m.call(0, &[5000, 1], &mut w, |w| eval::call(&op, &[5000, 1], w));
+        let r = m.call(0, &[5000, 1], &mut w, |w| {
+            eval::call(&op, &[5000, 1], &[], w)
+        });
         assert_eq!((r, w.used), (None, plain.used));
     }
     assert_eq!(m.stats.hits, 1);

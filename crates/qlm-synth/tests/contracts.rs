@@ -344,3 +344,43 @@ fn nesting_depth_is_bounded() {
     }
     refused(&with_library(e), "too deep");
 }
+
+/// L(s, k): the cell reached from s after k reads; declares that it reads memory.
+fn hops() -> Value {
+    json!({"frame": {"data": 3, "constants": [0, 1]},
+           "nodes": [["LOAD", 0, 1, 1, 2, 3, [null, 2, 1]], ["SUB", 2, 2, 4, 2, 3, [null, 3, 2]],
+                     ["ADD", 1, 0, 3, 2, 3, [null, 3, 0]]],
+           "interface": {"inputs": [1, 2], "output": 0, "steps": STEPS(), "memory": "read_only"}})
+}
+
+#[test]
+fn memory_access_survives_reload_and_must_be_declared() {
+    let f = |s: i64, k: i64, memory: Value, out: i64| json!({"inputs": [[1, s], [2, k]], "memory": memory, "output": out, "budget": 8, "size": 1});
+    let m = || json!([3, 0, 4, 2, 1]); // 0 -> 3 -> 2 -> 4 -> 1 -> 0
+    let mut r = calling(hops(), 1, |_, _, _| 0);
+    r["read"] = json!(true);
+    r["initial"] = json!([f(0, 2, m(), 2), f(3, 2, m(), 4), f(4, 3, m(), 3)]);
+    r["pool"] = json!([f(1, 1, m(), 0), f(2, 4, m(), 3)]);
+    let a = solved(&r);
+    assert!(called(&a));
+    let saved = &a["program"]["operations"][0]["interface"]["memory"];
+    assert_eq!(saved, &json!("read_only"));
+    // the acquired program, reloaded as an operation that declares its transitive access
+    let mut e = as_entry(&a, json!([1, 2]));
+    let mut again = r.clone();
+    again["library"] = json!([e]);
+    refused(&again, "calls a reader without declaring it");
+    e["interface"]["memory"] = json!("read_only");
+    again["library"] = json!([e]);
+    assert!(called(&solved(&again)));
+    // undeclared, unknown, and a task that may not read
+    let mut bad = hops();
+    bad["interface"]["memory"] = json!("none");
+    again["library"] = json!([bad]);
+    refused(&again, "reads without declaring it");
+    bad["interface"]["memory"] = json!("write");
+    again["library"] = json!([bad]);
+    refused(&again, "unknown access");
+    r["read"] = json!(false);
+    refused(&r, "a task that may not read");
+}
