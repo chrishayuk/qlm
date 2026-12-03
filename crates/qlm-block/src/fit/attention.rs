@@ -17,6 +17,17 @@
 //! read), a = g · EMB[k], ds = α (a - Σ α a), and
 //! dM = Σ ds EQ[q] EQ[k]ᵀ, dbb[band] += ds, dqb[band] += ds EQ[q].
 //!
+//! **Values separate from keys** ([`AttnStep::with_values`]). By default the read's value is
+//! the addressing embedding, v(k) = EMB[k]. An optional value table VAL (rows x dv, the same
+//! token rows as EMB, any width dv >= 1) replaces it in the read and the gradient only:
+//! `read` is r = Σ α VAL[k] (n x dv), and `grad` takes g as n x dv with a = g · VAL[k]. This is
+//! the credit for a read whose value is augmented (e.g. [EMB[k]; s T[k] P], an embedding read
+//! and an attended static-role read with the same weights), through a frozen readout. `states`
+//! is always [EMB[q]; Σ α EMB[k]] (compatibility); `loss` and `loss_grad` are the embedding
+//! readout's objective, so they refuse a value table that differs from EMB (the engine does not
+//! build the augmented state). Without a value table, or with VAL = EMB, every result is
+//! bit-identical to the default.
+//!
 //! A sentence and a story chunk are the same mechanism; only the query words differ
 //! ([`queries`] builds both). The band edges are a list (`(1, 3, 7)` gives 4 bands; any
 //! strictly increasing list works), so the parameter vector is
@@ -115,6 +126,11 @@ pub struct AttnStep {
     groups: Vec<(usize, usize)>,
     /// Distinct query words, ascending.
     distinct_queries: Vec<usize>,
+    /// The value table (rows x dv), when set ([`AttnStep::with_values`]); else EMB is the value.
+    vals: Option<Vec<f64>>,
+    dv: usize,
+    /// Whether the value table differs from EMB (then `loss` and `loss_grad` refuse).
+    vals_differ: bool,
 }
 
 /// Per-query-word quantities: EQ[q]ᵀ M (q1) and bb[b] + EQ[q] · qb[b] (nb).
@@ -173,6 +189,9 @@ impl AttnStep {
             max_len,
             groups,
             distinct_queries,
+            vals: None,
+            dv: d,
+            vals_differ: false,
         })
     }
 
@@ -306,9 +325,19 @@ impl AttnStep {
         parts
     }
 
-    /// Forward pass into `out` (n x width): the read at columns c0..c0 + d of each row, and,
-    /// when `with_cur`, EMB[q] at columns 0..d.
-    fn forward_into(&self, p: &[f64], out: &mut [f64], width: usize, c0: usize, with_cur: bool) {
+    /// Forward pass into `out` (n x width): the read of `tab` (rows x tw) at columns
+    /// c0..c0 + tw of each row, and, when `with_cur`, EMB[q] at columns 0..d.
+    #[allow(clippy::too_many_arguments)]
+    fn forward_into(
+        &self,
+        p: &[f64],
+        out: &mut [f64],
+        width: usize,
+        c0: usize,
+        with_cur: bool,
+        tab: &[f64],
+        tw: usize,
+    ) {
         self.check_p(p);
         let qt = self.query_table(p);
         let d = self.d;
@@ -327,12 +356,13 @@ impl AttnStep {
                         if with_cur {
                             row[..d].copy_from_slice(self.embv(self.cur[o + t]));
                         }
-                        let r = &mut row[c0..c0 + d];
+                        let r = &mut row[c0..c0 + tw];
                         r.iter_mut().for_each(|x| *x = 0.0);
                         let c = self.weights(&qt, o, t, &mut buf);
                         for j in 0..c {
                             let al = buf[j];
-                            for (x, &e) in r.iter_mut().zip(self.embv(self.seqs.tok[o + j])) {
+                            let k = self.seqs.tok[o + j];
+                            for (x, &e) in r.iter_mut().zip(&tab[k * tw..(k + 1) * tw]) {
                                 *x += al * e;
                             }
                         }
@@ -341,27 +371,37 @@ impl AttnStep {
             });
     }
 
-    /// The reads (n x d, row-major): r = Σ α EMB[k] per position.
+    /// The reads (n x dv, row-major): r = Σ α v(k) per position, v = VAL when set, else EMB.
     pub fn read(&self, p: &[f64]) -> Vec<f64> {
-        let mut out = vec![0.0; self.n() * self.d];
-        self.forward_into(p, &mut out, self.d, 0, false);
+        let mut out = vec![0.0; self.n() * self.dv];
+        self.forward_into(p, &mut out, self.dv, 0, false, self.val_table(), self.dv);
         out
     }
 
-    /// The readout's states (n x 2d, row-major): [EMB[q]; r] per position.
+    /// The readout's states (n x 2d, row-major): [EMB[q]; Σ α EMB[k]] per position. Always
+    /// the embedding read, whether or not a value table is set.
     pub fn states(&self, p: &[f64]) -> Vec<f64> {
-        let mut out = vec![0.0; self.n() * 2 * self.d];
-        self.forward_into(p, &mut out, 2 * self.d, self.d, true);
+        let d = self.d;
+        let mut out = vec![0.0; self.n() * 2 * d];
+        self.forward_into(p, &mut out, 2 * d, d, true, &self.emb, d);
         out
     }
 
-    /// The attention-parameter gradient from the readout's credit `g` (n x d, row-major),
-    /// summed over positions (not averaged), laid out as `p`.
+    /// The attention-parameter gradient from the readout's credit `g` (n x dv, row-major: the
+    /// loss gradient with respect to each position's read), summed over positions (not
+    /// averaged), laid out as `p`. Pair j's credit is a_j = g_pos · v(k_j).
     pub fn grad(&self, p: &[f64], g: &[f64]) -> Vec<f64> {
         self.check_p(p);
-        assert_eq!(g.len(), self.n() * self.d, "g must be n x d");
+        assert_eq!(
+            g.len(),
+            self.n() * self.dv,
+            "g must be n x dv ({} x {})",
+            self.n(),
+            self.dv
+        );
         let qt = self.query_table(p);
-        let (d, q1, nb) = (self.d, self.q1, self.bands.count());
+        let (d, q1, nb) = (self.dv, self.q1, self.bands.count());
+        let tab = self.val_table();
         let np = self.n_params();
         let off = &self.seqs.offsets;
         let parts: Vec<Vec<f64>> = self
@@ -383,7 +423,8 @@ impl AttnStep {
                         let gp = &g[(o + t) * d..(o + t + 1) * d];
                         let mut abar = 0.0;
                         for j in 0..c {
-                            let aj = dot(gp, self.embv(self.seqs.tok[o + j]));
+                            let k = self.seqs.tok[o + j];
+                            let aj = dot(gp, &tab[k * d..(k + 1) * d]);
                             av[j] = aj;
                             abar += buf[j] * aj;
                         }
@@ -424,6 +465,11 @@ impl AttnStep {
     }
 
     fn targets_check(&self, w: &[f64], v: usize) {
+        assert!(
+            !self.vals_differ,
+            "loss and loss_grad are the embedding readout's objective; they refuse a value table \
+             that differs from EMB (compose read, the readout's credit and grad instead)"
+        );
         assert_eq!(w.len(), (2 * self.d + 1) * v, "W must be (2d + 1) x V");
         assert!(
             self.seqs.tok.iter().all(|&t| t < v),
@@ -433,6 +479,7 @@ impl AttnStep {
 
     /// The attention step's objective with the readout W ((2d + 1) x v) fixed: the mean
     /// negative log-likelihood (nats) of each position's token under softmax(x W).
+    /// Refuses (panics) when a value table that differs from EMB is set.
     pub fn loss(&self, p: &[f64], w: &[f64], v: usize) -> f64 {
         self.targets_check(w, v);
         let x = self.states(p);
@@ -442,6 +489,7 @@ impl AttnStep {
     /// The objective and its gradient with respect to p (mean over positions), as the
     /// reference's `loss_grad`: forward, the readout's credit to the read
     /// (`linear::nll_grad_input`), then [`AttnStep::grad`].
+    /// Refuses (panics) when a value table that differs from EMB is set.
     pub fn loss_grad(&self, p: &[f64], w: &[f64], v: usize) -> (f64, Vec<f64>) {
         self.targets_check(w, v);
         let d = self.d;
@@ -488,5 +536,9 @@ fn work_groups(off: &[usize]) -> Vec<(usize, usize)> {
     groups
 }
 
+mod value_table;
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod value_table_tests;

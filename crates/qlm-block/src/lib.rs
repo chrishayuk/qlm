@@ -18,7 +18,8 @@
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
-//!                                         parameter gradient, streamed)
+//!                                         parameter gradient, streamed; optional value
+//!                                         table separate from the keys: value_table.rs)
 //!                       fit/values.rs: ReadGraph (value representations by graph walk)
 //!                       fit/hmm.rs: Baum-Welch for Hmm
 //!                       readout/linear.rs: the readout's objective and gradients, with its

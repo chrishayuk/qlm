@@ -366,9 +366,20 @@ the engine supplies the objective's expensive parts.
   reference's `loss_grad`. The pieces are exposed separately.
 
 Python: `cur = qlm.attn_queries(tok, offsets, start, end=None)`;
-`A = qlm.AttentionStep(EMB, EQ, tok, offsets, cur, edges=(1, 3, 7))`; `A.states(p)` (n x 2d),
-`A.read(p)` (n x d), `A.grad(p, g)` (summed over positions), `A.loss(p, W)`,
-`A.loss_grad(p, W)` (mean); properties `n`, `d`, `q1`, `n_params`, `n_bands`, `edges`, `pairs`.
+`A = qlm.AttentionStep(EMB, EQ, tok, offsets, cur, edges=(1, 3, 7), values=None)`;
+`A.states(p)` (n x 2d), `A.read(p)` (n x dv), `A.grad(p, g)` (g n x dv, summed over
+positions), `A.loss(p, W)`, `A.loss_grad(p, W)` (mean); properties `n`, `d`, `dv`,
+`has_values`, `q1`, `n_params`, `n_bands`, `edges`, `pairs`.
+
+**Values separate from keys** (`AttnStep::with_values`, Python `values=`). An optional value
+table VAL (rows x dv, the same token rows as EMB, finite) replaces EMB as the read's value:
+`read` = Σ α VAL[k] and `grad` credits pair j with a = g · VAL[k] (g n x dv). Addressing is
+unchanged. This is the cooperative attention credit through a frozen readout when the state
+holds several reads with the same weights, e.g. VAL = [EMB; s T P] for an embedding read and an
+attended static-role read (q-lm `v6/coop_attn.py`; parity `tools/attn_values_parity.py`).
+`states` stays [EMB[q]; Σ α EMB[k]]; `loss` and `loss_grad` (the embedding readout's objective)
+refuse a VAL that differs from EMB. Without a value table, or with VAL = EMB, every result is
+bit-identical to the default.
 
 **Parity and speed** (`bench/attn_parity.py`, `bench/attn_story.py`, results in
 `bench/results/attn-*.json`). The reference is lcurve.py's own function source, executed on

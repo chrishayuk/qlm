@@ -1,6 +1,6 @@
 use super::*;
 
-fn lcg(seed: &mut u64) -> f64 {
+pub(super) fn lcg(seed: &mut u64) -> f64 {
     *seed = seed
         .wrapping_mul(6364136223846793005)
         .wrapping_add(1442695040888963407);
@@ -42,14 +42,14 @@ fn sentences(lens: &[usize], words: usize, seed: &mut u64) -> Sequences {
 }
 
 /// The reference, pair by pair as lcurve.py's `pairs`/`attend`/`attn_grad`.
-struct Naive {
-    pos: Vec<usize>,
+pub(super) struct Naive {
+    pub(super) pos: Vec<usize>,
     q: Vec<usize>,
-    k: Vec<usize>,
+    pub(super) k: Vec<usize>,
     b: Vec<usize>,
 }
 
-fn naive_pairs(st: &AttnStep) -> Naive {
+pub(super) fn naive_pairs(st: &AttnStep) -> Naive {
     let mut nv = Naive {
         pos: vec![],
         q: vec![],
@@ -71,7 +71,7 @@ fn naive_pairs(st: &AttnStep) -> Naive {
     nv
 }
 
-fn naive_attend(st: &AttnStep, nv: &Naive, p: &[f64]) -> (Vec<f64>, Vec<f64>) {
+pub(super) fn naive_attend(st: &AttnStep, nv: &Naive, p: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let (q1, d, nb, n) = (st.q1, st.d, st.bands.count(), st.n());
     let m = &p[..q1 * q1];
     let bb = &p[q1 * q1..q1 * q1 + nb];
@@ -134,14 +134,14 @@ fn naive_grad(st: &AttnStep, nv: &Naive, al: &[f64], g: &[f64]) -> Vec<f64> {
     out
 }
 
-struct Case {
-    st: AttnStep,
-    p: Vec<f64>,
-    g: Vec<f64>,
-    words: usize,
+pub(super) struct Case {
+    pub(super) st: AttnStep,
+    pub(super) p: Vec<f64>,
+    pub(super) g: Vec<f64>,
+    pub(super) words: usize,
 }
 
-fn case(lens: &[usize], edges: Vec<usize>, story: bool, seed: u64) -> Case {
+pub(super) fn case(lens: &[usize], edges: Vec<usize>, story: bool, seed: u64) -> Case {
     let mut s = seed;
     let (words, d, dq) = (23, 7, 4);
     let (emb, eq) = vocab(words, d, dq, &mut s);
@@ -162,7 +162,7 @@ fn case(lens: &[usize], edges: Vec<usize>, story: bool, seed: u64) -> Case {
     Case { st, p, g, words }
 }
 
-fn assert_close(a: &[f64], b: &[f64], tol: f64, what: &str) {
+pub(super) fn assert_close(a: &[f64], b: &[f64], tol: f64, what: &str) {
     assert_eq!(a.len(), b.len());
     let scale = b.iter().fold(0.0f64, |m, x| m.max(x.abs())).max(1.0);
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
@@ -170,7 +170,7 @@ fn assert_close(a: &[f64], b: &[f64], tol: f64, what: &str) {
     }
 }
 
-const LENS: [usize; 12] = [1, 2, 3, 9, 14, 5, 22, 2, 0, 17, 8, 30];
+pub(super) const LENS: [usize; 12] = [1, 2, 3, 9, 14, 5, 22, 2, 0, 17, 8, 30];
 
 fn check_against_naive(c: &Case) {
     let nv = naive_pairs(&c.st);
