@@ -1,7 +1,7 @@
 //! Programs: the immutable, shared part of a working graph (operations, their lift tables,
 //! token classes, the read-out rule and the budgets).
 
-use crate::types::{Budgets, Token, TypeId, Value};
+use crate::basics::{Budgets, Token, TypeId, Value};
 use crate::*;
 use std::sync::Arc;
 
@@ -81,7 +81,7 @@ impl Program {
     ) -> Arc<Self> {
         assert_eq!(ops.len(), lifts.len(), "one lift table per operation");
         let mut types = Types::default();
-        for t in crate::types::ORIGINAL {
+        for t in crate::basics::ORIGINAL {
             types.id(t);
         }
         let resolved = ops

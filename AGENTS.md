@@ -71,7 +71,7 @@ Two tracks over shared formats, observability and interfaces (diagram in `README
   - `qlm-synth` is how programs are ACQUIRED: search, refinement, and later rule induction and
     mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
     knowledge (semantic, grammatical) shares those mechanisms.
-- **Shared:** `qlm-format`, `qlm-metrics` (the shared types, budgets and contracts are `qlm-wgraph::types`). **Interfaces:** `qlm-python`, `qlm-cli`.
+- **Shared:** `qlm-format`, `qlm-metrics` (the working graph's own ids, budgets and constants are `qlm-wgraph::basics`, scoped to that subsystem; extract a shared crate only when real shared use appears). **Interfaces:** `qlm-python`, `qlm-cli`.
 
 ## Where code goes
 

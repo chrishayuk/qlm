@@ -9,7 +9,7 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, Zero};
 
 /// Identity of a node in graph memory. Opaque to the ALU: references can only be compared for
-/// identity. It is the same identity as `qlm_wgraph::types::NodeId` (a `usize` node index), converted
+/// identity. It is the same identity as `qlm_wgraph::basics::NodeId` (a `usize` node index), converted
 /// exactly by [`NodeId::from_index`] and [`NodeId::index`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(pub u64);

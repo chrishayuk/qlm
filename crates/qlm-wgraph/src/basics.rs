@@ -1,6 +1,8 @@
-//! Q-LM fundamental types and numerical contracts (formerly the qlm-core crate).
+//! The working graph's basic types and numerical contracts (formerly the qlm-core crate).
 //!
-//! Everything that uses this module agrees on these definitions: what a feature value
+//! These belong to the working-graph subsystem (this crate and its bindings), not to the
+//! whole engine: the computation track (`qlm-alu` onwards) does not depend on them. Every
+//! user of the working graph agrees on these definitions: what a feature value
 //! is, how feature types are named, and the computational budgets. The budgets
 //! limit work per prediction, never stored context ("limit computation, not
 //! context").

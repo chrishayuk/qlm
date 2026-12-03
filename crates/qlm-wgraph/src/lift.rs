@@ -1,6 +1,6 @@
 //! Lift tables (learned addressing) and lift counting, sequential and parallel.
 
-use crate::types::{smoothing, Token, Value};
+use crate::basics::{smoothing, Token, Value};
 use crate::*;
 use indexmap::IndexMap;
 use std::collections::HashMap;
