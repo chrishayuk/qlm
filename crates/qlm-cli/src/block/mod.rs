@@ -110,11 +110,11 @@ pub fn main(args: &[String]) {
                 l.m.address.bands
             );
             println!("attention   {}", l.m.attention.to_json());
-            if let Some(r) = &l.m.role {
+            for r in &l.m.roles {
                 println!(
                     "role        {} ({} HMM states projected to {} columns, scale {:.4e})",
                     r.kind.name(),
-                    r.hmm.k,
+                    r.states(),
                     r.dim,
                     r.scl
                 );

@@ -8,9 +8,10 @@
 //! predictions equal full-prefix execution (checked bit for bit in the contract tests).
 //!
 //! A session predicts within one sentence (END ends it), as the model is sentence-level.
-//! With a role block the session also carries the role filter ([`crate::role::RoleFilter`]),
-//! started at the sentence start and advanced one token per append: the same steps as a full
-//! run, so the role columns are identical too.
+//! With role blocks the session also carries their filters ([`crate::role::RoleFilter`]), started
+//! at the sentence start and advanced one token per append: the same steps as a full run. The
+//! role columns themselves are formed in the shared per-position code path (an attended block
+//! from the position's route), so they are identical too.
 
 use crate::model::Model;
 use crate::readout::logsumexp;
@@ -26,8 +27,8 @@ pub struct Session<'m> {
     history: Vec<Option<(Route, f64)>>,
     /// The logits and route for the current prefix, computed at most once per prefix.
     pending: std::cell::RefCell<Option<(Vec<f64>, Route)>>,
-    /// The role filter after the appended tokens (models with a role block).
-    role: Option<RoleFilter>,
+    /// The role blocks' filters after the appended tokens (empty without role blocks).
+    roles: Vec<RoleFilter>,
 }
 
 impl<'m> Session<'m> {
@@ -43,7 +44,7 @@ impl<'m> Session<'m> {
             tokens: Vec::new(),
             history: Vec::new(),
             pending: std::cell::RefCell::new(None),
-            role: model.role_filter(),
+            roles: model.role_filters(),
         })
     }
 
@@ -77,18 +78,8 @@ impl<'m> Session<'m> {
         let t = self.tokens.len();
         let route = self.model.route_at(&self.tokens, t, &self.policy);
         let mut x = Vec::with_capacity(self.model.width());
-        let g = match (&self.model.role, &self.role) {
-            (Some(r), Some(f)) => r.feature(
-                f,
-                if t == 0 {
-                    self.model.start()
-                } else {
-                    self.tokens[t - 1]
-                },
-            ),
-            _ => Vec::new(),
-        };
-        self.model.position(&self.tokens, t, &route, &g, &mut x);
+        self.model
+            .position(&self.tokens, t, &route, &self.roles, &mut x);
         let out = (self.model.readout.logits(&x, 1), route);
         *self.pending.borrow_mut() = Some(out.clone());
         out
@@ -124,9 +115,7 @@ impl<'m> Session<'m> {
     }
 
     fn advance_role(&mut self, tok: usize) {
-        if let (Some(r), Some(f)) = (&self.model.role, self.role.as_mut()) {
-            r.push(f, tok);
-        }
+        self.model.advance_roles(&mut self.roles, tok);
     }
 
     /// The next logits recomputed (bypassing the per-prefix cache), for benchmarks.

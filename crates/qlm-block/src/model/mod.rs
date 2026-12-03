@@ -1,6 +1,7 @@
 //! **The block:** the stages composed. The model holds one value per stage of the
 //! architecture and runs them in order; it adds no computation of its own beyond assembling
-//! the state x = [e_cur; r; f; g] (the arm's blocks, and the optional role block g).
+//! the state x = [e_cur; r; f; g_1; ...; g_n] (the arm's blocks, then the role blocks in
+//! order: none for most checkpoints).
 //!
 //! Layout: this module holds the model's parts and accessors; `load` (from a checkpoint),
 //! `routing` (addressing and routes), `execute` (the per-position code path, execution modes,
@@ -17,6 +18,7 @@ use crate::embed::Embeddings;
 use crate::memory::Memory;
 use crate::readout::Readout;
 use crate::role::{Role, RoleFilter};
+use crate::route::{Policy, Route};
 
 /// Which stages the block uses (the FBLOCK arms: F0 [e], F1 [e; r], F2 [e; f(e)], F3 [e; r; f([e; r])]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,38 +59,92 @@ pub struct Model {
     /// ([`AttentionConfig`]). From the checkpoint's `attention` section, or the fitted rule.
     pub attention: AttentionConfig,
     pub memory: Option<Memory>,
-    /// The optional role block ([`Role`]): the checkpoint's `role` section. `None` for every
-    /// checkpoint without one (their states and results are unchanged).
-    pub role: Option<Role>,
+    /// The role blocks ([`Role`]), in state order: the checkpoint's `roles` list, or its legacy
+    /// single `role` section. Empty for every checkpoint without one (their states and results
+    /// are unchanged).
+    pub roles: Vec<Role>,
     pub readout: Readout,
 }
 
 impl Model {
-    /// The role columns at positions 0..n of `seq` (n <= seq.len() + 1): the filter reads
-    /// `seq[t - 1]` before position t, from a sentence start. Empty rows without a role block.
-    pub fn role_features(&self, seq: &[usize], n: usize) -> Vec<Vec<f64>> {
-        let Some(role) = &self.role else {
-            return vec![Vec::new(); n];
-        };
-        let mut f = role.start();
+    /// The role columns at positions 0..n of `seq` (n <= seq.len() + 1), every block's in order:
+    /// the filters read `seq[t - 1]` before position t, from a sentence start, and attended
+    /// blocks read the position's route under `policy`. Empty rows without role blocks.
+    pub fn role_features(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<f64>> {
+        let mut fs = self.role_filters();
         (0..n)
             .map(|t| {
                 if t > 0 {
-                    role.push(&mut f, seq[t - 1]);
+                    self.advance_roles(&mut fs, seq[t - 1]);
                 }
-                role.feature(&f, if t == 0 { self.start() } else { seq[t - 1] })
+                let route = if self.roles_read_route() {
+                    self.route_at(seq, t, policy)
+                } else {
+                    Route::new()
+                };
+                self.role_columns(&fs, seq, t, &route)
             })
             .collect()
     }
 
-    /// A role filter at a sentence start (sessions), if the model has a role block.
-    pub(crate) fn role_filter(&self) -> Option<RoleFilter> {
-        self.role.as_ref().map(Role::start)
+    /// The role filters at a sentence start, one per block.
+    pub(crate) fn role_filters(&self) -> Vec<RoleFilter> {
+        self.roles.iter().map(Role::start).collect()
     }
 
-    /// Width of the role columns (0 without a role block).
+    /// Advance every block's filter by token `tok` (the current node of the next position).
+    pub(crate) fn advance_roles(&self, fs: &mut [RoleFilter], tok: usize) {
+        for (r, f) in self.roles.iter().zip(fs) {
+            r.push(f, tok);
+        }
+    }
+
+    /// Position t's role columns g = [g_1; ...; g_n] given the filters (advanced over
+    /// `seq[..t]`) and the position's route.
+    pub(crate) fn role_columns(
+        &self,
+        fs: &[RoleFilter],
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+    ) -> Vec<f64> {
+        let mut g = Vec::with_capacity(self.role_width());
+        for (r, f) in self.roles.iter().zip(fs) {
+            g.extend(r.feature(f, seq, t, self.start(), route));
+        }
+        g
+    }
+
+    /// Recorded role columns `g` at position t with the route-dependent blocks recomputed for
+    /// another route (the other blocks depend only on the tokens, so they are kept).
+    pub(crate) fn reroute_roles(
+        &self,
+        g: &[f64],
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+    ) -> Vec<f64> {
+        let mut out = g.to_vec();
+        let mut at = 0;
+        for r in &self.roles {
+            if r.reads_route() {
+                // an attended block has no filter state
+                let col = r.feature(&r.start(), seq, t, self.start(), route);
+                out[at..at + r.dim].copy_from_slice(&col);
+            }
+            at += r.dim;
+        }
+        out
+    }
+
+    /// Whether any role block's columns depend on the route.
+    pub fn roles_read_route(&self) -> bool {
+        self.roles.iter().any(Role::reads_route)
+    }
+
+    /// Width of the role columns (0 without role blocks).
     pub fn role_width(&self) -> usize {
-        self.role.as_ref().map_or(0, |r| r.dim)
+        self.roles.iter().map(|r| r.dim).sum()
     }
 
     /// The same model with sparse embedding storage (identical results).

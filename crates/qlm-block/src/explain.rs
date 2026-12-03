@@ -72,7 +72,7 @@ impl Model {
                     .into(),
             );
         }
-        if self.role.is_some() {
+        if !self.roles.is_empty() {
             return Err(
                 "explain covers models without a role block: the role's part is not reported"
                     .into(),
