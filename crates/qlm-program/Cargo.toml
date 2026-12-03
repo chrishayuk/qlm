@@ -9,6 +9,7 @@ license.workspace = true
 qlm-alu = { path = "../qlm-alu" }
 qlm-store = { path = "../qlm-store" }
 qlm-step = { path = "../qlm-step" }
+sha2 = "0.10"
 
 [lints]
 workspace = true
