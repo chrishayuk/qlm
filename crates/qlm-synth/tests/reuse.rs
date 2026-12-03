@@ -8,7 +8,7 @@ mod common;
 use common::limits;
 use qlm_alu::AluOp;
 use qlm_alu::{BigInt, Value};
-use qlm_program::graph::{Action, Operation, ProgramGraph, StepBound};
+use qlm_program::graph::{Action, Memory, Operation, ProgramGraph, StepBound};
 use qlm_synth::exact::reproduces;
 use qlm_synth::library::Entry;
 use qlm_synth::refine::{acquire, Plan};
@@ -228,6 +228,7 @@ fn promoted(graph: ProgramGraph) -> Operation {
             per_unit: 4,
             max: 1 << 18,
         },
+        memory: Memory::None,
     }
 }
 

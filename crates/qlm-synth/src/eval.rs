@@ -14,7 +14,7 @@
 use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
-use qlm_program::graph::{Action, Control, Next, Operation, ProgramGraph};
+use qlm_program::graph::{Action, Control, Memory, Next, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 
@@ -100,7 +100,13 @@ pub fn perform(
                 .map(|r| regs.get(r.0).copied())
                 .collect::<Option<Vec<_>>>()?;
             let op = operations.get(c.operation)?;
-            let v = calls.call(c.operation, &args, work, |work| call(op, &args, work))?;
+            let v = match op.memory {
+                Memory::None => {
+                    calls.call(c.operation, &args, work, |work| call(op, &args, &[], work))
+                }
+                // its result depends on memory, which the key of a remembered call does not hold
+                Memory::ReadOnly => calls.forgotten(|| call(op, &args, memory, work)),
+            }?;
             *regs.get_mut(c.dst.0)? = v;
             Some(())
         }
@@ -123,9 +129,9 @@ fn int(v: &Value) -> Option<i64> {
     }
 }
 
-/// The result of `op` on `args`, or `None` (the wrong number of arguments, undefined, an empty cell, its allowance exceeded, or a
+/// The result of `op` on `args` and, if it declares that it reads it, `memory`; or `None` (the wrong number of arguments, undefined, an empty cell, its allowance exceeded, or a
 /// value outside `i64`).
-pub fn call(op: &Operation, args: &[i64], work: &mut Work) -> Option<i64> {
+pub fn call(op: &Operation, args: &[i64], memory: &[i64], work: &mut Work) -> Option<i64> {
     if args.len() != op.inputs.len() {
         return None;
     }
@@ -140,15 +146,20 @@ pub fn call(op: &Operation, args: &[i64], work: &mut Work) -> Option<i64> {
     for (r, v) in op.inputs.iter().zip(args) {
         *regs.get_mut(r.0)? = *v;
     }
-    run(&op.graph, op.data, &mut regs, allowance, work)?;
+    let memory = match op.memory {
+        Memory::None => &[],
+        Memory::ReadOnly => memory,
+    };
+    run(&op.graph, op.data, &mut regs, memory, allowance, work)?;
     regs.get(op.output.0).copied()
 }
 
-/// Runs a complete graph (no memory; registers from `data` on are read-only, as on the machine) until it halts within `allowance` steps (`HALT` included).
+/// Runs a complete graph (on `memory`, read only; registers from `data` on are read-only, as on the machine) until it halts within `allowance` steps (`HALT` included).
 fn run(
     g: &ProgramGraph,
     data: usize,
     regs: &mut [i64],
+    memory: &[i64],
     allowance: u64,
     work: &mut Work,
 ) -> Option<()> {
@@ -165,7 +176,7 @@ fn run(
         perform(
             &node.action,
             regs,
-            &[],
+            memory,
             &g.operations,
             work,
             &mut Calls::new(0),

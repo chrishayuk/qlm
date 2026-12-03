@@ -27,6 +27,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
 use qlm_alu::{NodeId, Value};
 
@@ -81,6 +82,8 @@ pub enum StoreError {
     NoRegister { reg: Reg, registers: usize },
     /// The register is read-only.
     ReadOnly { reg: Reg },
+    /// A write to memory through a read-only view ([`Store::viewing`]).
+    ReadOnlyMemory,
     /// A memory cell that has never been written.
     Unset { address: Address },
     /// A value that cannot be an address (only integers and node references can).
@@ -126,6 +129,7 @@ impl fmt::Display for StoreError {
                 "register {} does not exist ({registers} registers)",
                 reg.0
             ),
+            StoreError::ReadOnlyMemory => write!(f, "memory is a read-only view"),
             StoreError::ReadOnly { reg } => write!(f, "register {} is read-only", reg.0),
             StoreError::Unset { address } => {
                 write!(f, "memory cell {address} has never been written")
@@ -148,7 +152,10 @@ impl std::error::Error for StoreError {}
 pub struct Store {
     regs: Vec<Value>,
     read_only: Vec<bool>,
-    mem: BTreeMap<Address, Value>,
+    /// Shared with the stores that view it; copied only if written while shared.
+    mem: Arc<BTreeMap<Address, Value>>,
+    /// Whether `mem` is a read-only view of another store's memory (not counted in `bits`).
+    view: bool,
     capacity: Capacity,
     bits: u64,
 }
@@ -168,10 +175,21 @@ impl Store {
         Ok(Store {
             regs: registers,
             read_only: vec![false; n],
-            mem: BTreeMap::new(),
+            mem: Arc::default(),
+            view: false,
             capacity,
             bits,
         })
+    }
+
+    /// A store with its own `registers` and a READ-ONLY VIEW of `owner`'s memory: nothing is copied,
+    /// a write to memory is [`StoreError::ReadOnlyMemory`], and the viewed memory does not count
+    /// towards this store's `bits` (it is the owner's).
+    pub fn viewing(owner: &Store, registers: Vec<Value>, bits: u64) -> Result<Store, StoreError> {
+        let mut s = Store::new(registers, Capacity { cells: 0, bits })?;
+        s.mem = Arc::clone(&owner.mem);
+        s.view = true;
+        Ok(s)
     }
 
     /// Makes a register read-only (for inputs such as constants). Returns an error if it does not
@@ -267,6 +285,7 @@ impl Store {
                     }
                     regs.insert(r.0, &w.value);
                 }
+                Location::Mem(_) if self.view => return Err(StoreError::ReadOnlyMemory),
                 Location::Mem(a) => {
                     mem.insert(a, &w.value);
                 }
@@ -274,7 +293,7 @@ impl Store {
         }
         let new_cells = mem.keys().filter(|a| !self.mem.contains_key(**a)).count();
         let cells = self.mem.len() + new_cells;
-        if cells > self.capacity.cells {
+        if !self.view && cells > self.capacity.cells {
             return Err(StoreError::CapacityExceeded {
                 cells,
                 capacity: self.capacity.cells,
@@ -302,7 +321,7 @@ impl Store {
             match &w.to {
                 Location::Reg(r) => self.regs[r.0] = w.value.clone(),
                 Location::Mem(a) => {
-                    self.mem.insert(a.clone(), w.value.clone());
+                    Arc::make_mut(&mut self.mem).insert(a.clone(), w.value.clone());
                 }
             }
         }
@@ -313,10 +332,12 @@ impl Store {
 
     /// The accounted size recomputed from scratch (for checking the incremental count).
     pub fn recount(&self) -> u64 {
+        let own = !self.view;
         self.regs.iter().map(size_bits).sum::<u64>()
             + self
                 .mem
                 .iter()
+                .filter(|_| own)
                 .map(|(a, v)| address_bits(a) + size_bits(v))
                 .sum::<u64>()
     }

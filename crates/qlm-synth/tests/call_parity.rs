@@ -6,7 +6,9 @@ mod common;
 use common::Gen;
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::exec::{self, Work};
-use qlm_program::graph::{Action, Control, GraphNode, Next, Operation, ProgramGraph, StepBound};
+use qlm_program::graph::{
+    Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
+};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use qlm_synth::eval;
@@ -47,6 +49,7 @@ fn mul(base: u64, per_unit: u64) -> Operation {
             per_unit,
             max: 60,
         },
+        memory: Memory::None,
     }
 }
 
@@ -58,9 +61,9 @@ fn fast_calls_agree_with_exact_calls() {
     for _ in 0..4000 {
         let (x, y) = (g.range(-3, 40), g.range(-1000, 1000));
         let op = mul(g.range(0, 30) as u64, g.range(0, 2) as u64);
-        let fast = eval::call(&op, &[x, y], &mut Work::new(1 << 24));
+        let fast = eval::call(&op, &[x, y], &[], &mut Work::new(1 << 24));
         let args = [Value::Int(BigInt::from(x)), Value::Int(BigInt::from(y))];
-        let exact = exec::call(&op, &args, &alu, 1 << 20, &mut Work::new(1 << 24)).ok();
+        let exact = exec::call(&op, &args, &alu, 1 << 20, None, &mut Work::new(1 << 24)).ok();
         assert_eq!(
             fast.map(|v| Value::Int(BigInt::from(v))),
             exact,
@@ -93,19 +96,26 @@ fn both_refuse_a_constant_write_and_a_wrong_argument_count() {
         &[int(2), int(3)],
         &alu,
         1 << 20,
+        None,
         &mut Work::new(1 << 24)
     )
     .is_err());
-    assert_eq!(eval::call(&writes, &[2, 3], &mut Work::new(1 << 24)), None);
+    assert_eq!(
+        eval::call(&writes, &[2, 3], &[], &mut Work::new(1 << 24)),
+        None
+    );
     let op = mul(30, 2);
     for args in [&[][..], &[2], &[2, 3, 4]] {
         assert_eq!(
-            eval::call(&op, args, &mut Work::new(1 << 24)),
+            eval::call(&op, args, &[], &mut Work::new(1 << 24)),
             None,
             "{args:?}"
         );
     }
-    assert_eq!(eval::call(&op, &[2, 3], &mut Work::new(1 << 24)), Some(6));
+    assert_eq!(
+        eval::call(&op, &[2, 3], &[], &mut Work::new(1 << 24)),
+        Some(6)
+    );
 }
 
 /// Random operations over the supported vocabulary, nested two deep: the two executors give the
@@ -162,8 +172,8 @@ fn fast_and_exact_agree_on_random_nested_operations() {
         };
         let limit = g.range(1, 80) as u64;
         let (mut wf, mut we) = (Work::new(limit), Work::new(limit));
-        let fast = eval::call(&op, &[x, y], &mut wf);
-        let exact = exec::call(&op, &[int(x), int(y)], &alu, u64::MAX >> 1, &mut we).ok();
+        let fast = eval::call(&op, &[x, y], &[], &mut wf);
+        let exact = exec::call(&op, &[int(x), int(y)], &alu, u64::MAX >> 1, None, &mut we).ok();
         // a third evaluation, in wide integers, says whether any value formed leaves 64 bits
         match shadow(&op, &[x as i128, y as i128], &mut Work::new(limit)) {
             Err(Outside) => assert_eq!(fast, None, "outside i64 is refused: {op:?} {x} {y}"),

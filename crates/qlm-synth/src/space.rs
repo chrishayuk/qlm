@@ -22,7 +22,7 @@ use crate::eval::{apply, SUPPORTED};
 use crate::library::{blocks, Block, Entry};
 use crate::task::{InputError, Task};
 use qlm_alu::AluOp;
-use qlm_program::graph::{Action, Call, Control, GraphError, Operation};
+use qlm_program::graph::{Action, Call, Control, GraphError, Memory, Operation};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use std::collections::HashSet;
@@ -52,7 +52,8 @@ pub enum SpaceError {
     Task(InputError),
     /// A library entry is malformed.
     BadEntry { entry: usize, error: GraphError },
-    /// A supplied operation is malformed, or takes no argument.
+    /// A supplied operation is malformed, takes no argument, or reads memory in a task whose
+    /// programs may not.
     BadOperation(usize),
     /// More than [`MAX_CANDIDATES`] candidates for one node.
     TooLarge,
@@ -182,7 +183,8 @@ impl Space {
         let mut space = Space::new(task)?;
         let (n, data) = (task.frame.registers(), task.frame.data);
         for (j, op) in operations.iter().enumerate() {
-            if op.inputs.is_empty() || !op.is_valid() {
+            let undeclared = op.memory == Memory::ReadOnly && !task.vocabulary.read;
+            if op.inputs.is_empty() || !op.is_valid() || undeclared {
                 return Err(SpaceError::BadOperation(j));
             }
             let calls = (0..op.inputs.len()).fold(data, |acc, _| acc.saturating_mul(n));
