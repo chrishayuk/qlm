@@ -21,6 +21,9 @@
 //! structure to copy (see [`crate::library`]).
 //! `capabilities` (absent: none) holds operations by identity ([`qlm_program::capability`]); a library
 //! entry `{"capability": ID}` offers one. `qlm-synth merge FILE...` makes and merges such stores.
+//! `terms` (absent: the graph search) searches terms (see [`crate::enumerate`]): `{"max_applications": n,
+//! "keep": "distinct" | "every", "max_terms": n, "max_bytes": n}`; the plan's expansions and steps are then the whole
+//! search's, and the resulting program has its own frame.
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
@@ -30,6 +33,8 @@
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 
+use crate::budget::{Meter, Spent};
+use crate::enumerate::{Keep, TermAcquisition, TermPlan, TermStatus};
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
@@ -47,6 +52,9 @@ use std::time::Duration;
 /// The most calls a request may ask to remember (a limit of the engine).
 pub const MAX_CALL_SLOTS: usize = 1 << 26;
 
+/// The most bytes a request may ask a term search to hold (a limit of the engine).
+pub const MAX_TERM_BYTES: u64 = 1 << 36;
+
 /// A parsed request.
 #[derive(Debug)]
 pub struct Request {
@@ -59,6 +67,8 @@ pub struct Request {
     pub library: Vec<Entry>,
     /// Previously acquired programs promoted to operations (entries with an interface).
     pub operations: Vec<Operation>,
+    /// Search terms instead of program graphs (`"terms"`), and the account it draws on.
+    pub terms: Option<(TermPlan, Meter)>,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -155,6 +165,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             "time_limit_secs",
             "library",
             "capabilities",
+            "terms",
         ],
     )?;
     let ops = field(v, "ops")?
@@ -237,6 +248,10 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             }
         }
     }
+    let terms = v.get("terms").map(|t| terms(t, &plan)).transpose()?;
+    if terms.is_some() && !library.is_empty() {
+        return Err("a term search takes no blocks: every library entry needs an interface".into());
+    }
     let (initial, pool) = (examples(v, "initial")?, examples(v, "pool")?);
     task.check_all(&initial, &pool)
         .map_err(|e| format!("{e:?}"))?;
@@ -248,7 +263,66 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         time_limit,
         library,
         operations,
+        terms,
     })
+}
+
+/// The plan of a term search: its own limits, and `plan`'s for the rest (the expansions and steps of
+/// ONE query are here the whole search's).
+fn terms(v: &Value, plan: &Plan) -> Result<(TermPlan, Meter), String> {
+    only(
+        v,
+        "terms",
+        &["max_applications", "keep", "max_terms", "max_bytes"],
+    )?;
+    let t = TermPlan {
+        max_applications: limit(v, "max_applications")? as usize,
+        keep: match field(v, "keep")?.as_str() {
+            Some("every") => Keep::Every,
+            Some("distinct") => Keep::Distinct,
+            _ => return Err("`keep` must be \"every\" or \"distinct\"".into()),
+        },
+        max_terms: limit(v, "max_terms")? as usize,
+        max_bytes: limit(v, "max_bytes")?.min(MAX_TERM_BYTES) as usize,
+        max_rounds: plan.max_rounds,
+        limits: plan.limits,
+        call_slots: plan.call_slots,
+    };
+    let meter = Meter::new(plan.max_expansions_per_query, plan.max_steps_per_query);
+    Ok((t, meter))
+}
+
+fn term_status(s: TermStatus) -> &'static str {
+    match s {
+        TermStatus::Found => "found",
+        TermStatus::Exhausted => "exhausted",
+        TermStatus::Spent(Spent::Expansions) => "out_of_budget: expansions",
+        TermStatus::Spent(Spent::Steps) => "out_of_budget: steps",
+        TermStatus::Full => "out_of_budget: terms kept",
+        TermStatus::Rounds => "out_of_budget: rounds",
+        TermStatus::Cancelled => "cancelled",
+        TermStatus::Disagreed => "disagreed",
+    }
+}
+
+/// The result of a term acquisition as JSON: `program` as for any acquisition, in its own frame.
+pub fn term_result_json(a: &TermAcquisition, meter: &Meter, secs: f64) -> Result<Value, String> {
+    let program = (a.program.as_ref())
+        .map(|p| program_json(&p.graph, &p.frame))
+        .transpose()?;
+    Ok(json!({
+        "found": program.is_some(),
+        "status": term_status(a.status),
+        "program": program,
+        "examples_used": a.examples_used.len(),
+        "expansions": meter.expansions,
+        "steps": meter.work.used,
+        "queries": a.queries.iter().map(|q| json!({
+            "applications": q.applications, "examples": q.examples, "status": term_status(q.status),
+            "kept": q.kept, "bytes": q.bytes, "expansions": q.expansions, "steps": q.steps,
+            "calls": q.calls.calls, "call_hits": q.calls.hits, "steps_saved": q.calls.saved})).collect::<Vec<_>>(),
+        "secs": secs,
+    }))
 }
 
 fn frame(v: &Value) -> Result<Frame, String> {

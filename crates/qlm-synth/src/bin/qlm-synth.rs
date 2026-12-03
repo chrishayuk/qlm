@@ -2,13 +2,14 @@
 //! `qlm_synth::json`) and prints the result as JSON on stdout. `-` reads the request from stdin.
 //! `qlm-synth merge FILE...`: merges libraries of acquired programs (`qlm_synth::json::merge`).
 
-use qlm_synth::json::{parse_request, result_json};
+use qlm_synth::enumerate;
+use qlm_synth::json::{parse_request, result_json, term_result_json};
 use qlm_synth::refine::acquire;
 use qlm_synth::space::Space;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -32,16 +33,26 @@ fn main() {
     read.unwrap_or_else(|e| fail(e.to_string()));
     let value = serde_json::from_str(&text).unwrap_or_else(|e| fail(e.to_string()));
     let req = parse_request(&value).unwrap_or_else(|e| fail(e));
+    if let Some((plan, mut meter)) = req.terms {
+        let cancel = timer(req.time_limit);
+        let start = Instant::now();
+        let a = enumerate::acquire(
+            &req.task,
+            &req.operations,
+            &req.initial,
+            &req.pool,
+            plan,
+            &mut meter,
+            Some(&cancel),
+        )
+        .unwrap_or_else(|e| fail(format!("{e:?}")));
+        let result = term_result_json(&a, &meter, start.elapsed().as_secs_f64());
+        println!("{}", result.unwrap_or_else(|e| fail(e)));
+        return;
+    }
     let space = Space::build(&req.task, &req.library, &req.operations)
         .unwrap_or_else(|e| fail(format!("{e:?}")));
-    let cancel = Arc::new(AtomicBool::new(false));
-    if let Some(limit) = req.time_limit {
-        let flag = Arc::clone(&cancel);
-        std::thread::spawn(move || {
-            std::thread::sleep(limit);
-            flag.store(true, Ordering::Relaxed);
-        });
-    }
+    let cancel = timer(req.time_limit);
     let start = Instant::now();
     let a = acquire(
         &req.task,
@@ -54,6 +65,19 @@ fn main() {
     .unwrap_or_else(|e| fail(format!("{e:?}")));
     let result = result_json(&req.task, &a, start.elapsed().as_secs_f64());
     println!("{}", result.unwrap_or_else(|e| fail(e)));
+}
+
+/// A flag set after `limit` (never, if there is none).
+fn timer(limit: Option<Duration>) -> Arc<AtomicBool> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    if let Some(limit) = limit {
+        let flag = Arc::clone(&cancel);
+        std::thread::spawn(move || {
+            std::thread::sleep(limit);
+            flag.store(true, Ordering::Relaxed);
+        });
+    }
+    cancel
 }
 
 fn merge_files(files: &[String]) {
