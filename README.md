@@ -227,7 +227,7 @@ make test         # Rust contract tests (no data needed)
 make bench        # criterion microbenchmarks on synthetic stories (no data needed)
 ```
 
-**Needing the research repository and its TinyStories data** (`q-lm/data-ts`, prepared by
+**Needing the research repository and its TinyStories data** (`q-lm/data/ts`, prepared by
 `q-lm/tools/ts_prep.py`; set `RESEARCH=` or `QLM_RESEARCH=` to its path):
 - `make parity`: engine against the Python reference;
 - `make bench-py`: engine against the reference on real data;

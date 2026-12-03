@@ -35,7 +35,7 @@ here = os.path.join(R, "v6")
 src = open(os.path.join(here, "t2r1.py")).read()
 src = src[: src.index("\nM, bb = M0.copy(), bb0.copy()")]
 os.chdir(R)
-sys.argv = [os.path.join(here, "t2r1.py"), "data-ts", "10000", "--embed", "data-ts/embed-10000-svd-32.npz", "--arm", args.arm,
+sys.argv = [os.path.join(here, "t2r1.py"), "data/ts", "10000", "--embed", "data/ts/embed-10000-svd-32.npz", "--arm", args.arm,
             "--ml-sents", args.ml_sents, "--fit-sents", str(args.fit_sents)]
 T = {"__name__": "t2r1_bench", "__file__": os.path.join(here, "t2r1.py")}
 exec(compile(src, "t2r1.py", "exec"), T)

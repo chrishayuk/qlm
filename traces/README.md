@@ -15,7 +15,7 @@ position. Each is verified in the same run against the Python reference (`q-lm`
 **Inspecting** a trace needs nothing but the JSON: every node, score, weight, value read,
 written feature and decoder output is in the file, with the token text.
 
-**Reproduce** (needs the research repo's `data-ts`, prepared by `q-lm/tools/ts_prep.py`; the
+**Reproduce** (needs the research repo's `data/ts`, prepared by `q-lm/tools/ts_prep.py`; the
 data files are identified by SHA-256 in each trace):
 
 ```
