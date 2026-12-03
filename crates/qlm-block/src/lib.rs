@@ -33,9 +33,10 @@
 //!   rule, matched slots ranked by another relevance, or explicit routes;
 //! - **read:** r = Σ weight · e(node);
 //! - **transform** (F2/F3): the key-value memory on [e_cur; r];
-//! - **role** (optional): g = (u P - mu) * scl, u the current word's HMM occurrence role (the
-//!   forward posterior given the prefix) or its static average role ([`role::Role`]);
-//! - **decode:** the linear-softmax readout on x = [e_cur; r; f; g].
+//! - **role** (optional, any number of blocks in order): g = (u P - mu) * scl, u the current
+//!   word's HMM occurrence role (the forward posterior given the prefix), its static average
+//!   role, or the average roles of the routed nodes, read through the route ([`role::Role`]);
+//! - **decode:** the linear-softmax readout on x = [e_cur; r; f; g_1; ...].
 //!
 //! The engine provides computation and counterfactual execution, and the expensive parts of
 //! learning (objectives, gradients, EM, graph-walk optimisers in [`fit`]). It does not decide

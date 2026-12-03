@@ -6,6 +6,7 @@ use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
 use crate::read;
 use crate::readout::logsumexp;
+use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use rayon::prelude::*;
 
@@ -15,21 +16,24 @@ const DECODE_CHUNK: usize = 64;
 impl Model {
     /// One position's computation, the single code path shared by every execution mode and by
     /// incremental sessions: read, transform, and the state row x_t (appended to `x`).
-    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0); `g` is
-    /// the position's role columns (empty without a role block), from the same prefix.
+    /// It reads only `seq[..t]` (the current node is `seq[t - 1]`, or START at t = 0); `roles`
+    /// holds the role blocks' filters advanced over the same prefix (empty without role
+    /// blocks). The role columns are formed here, from the filters and the route the read
+    /// uses (the attended block reads through it).
     pub(crate) fn position(
         &self,
         seq: &[usize],
         t: usize,
         route: &Route,
-        g: &[f64],
+        roles: &[RoleFilter],
         x: &mut Vec<f64>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
         let rt = read::read(self.value_table(), seq, route);
         let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
-        x.extend(self.state(&ce, &rt, &ft, g));
+        let g = self.role_columns(roles, seq, t, route);
+        x.extend(self.state(&ce, &rt, &ft, &g));
         (rt, a, ft)
     }
 
@@ -68,10 +72,13 @@ impl Model {
     pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
         if mode == Mode::Fast {
             let mut x = Vec::with_capacity(seq.len() * self.width());
-            let g = self.role_features(seq, seq.len());
+            let mut fs = self.role_filters();
             for t in 0..seq.len() {
+                if t > 0 {
+                    self.advance_roles(&mut fs, seq[t - 1]);
+                }
                 let route = self.route_at(seq, t, policy);
-                self.position(seq, t, &route, &g[t], &mut x);
+                self.position(seq, t, &route, &fs, &mut x);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution {
@@ -136,9 +143,12 @@ impl Model {
             Vec::with_capacity(l),
         );
         let mut x = Vec::with_capacity(l * self.width());
-        let g = self.role_features(seq, l);
+        let mut fs = self.role_filters();
         for t in 0..l {
-            let (rt, a, ft) = self.position(seq, t, &routes[t], &g[t], &mut x);
+            if t > 0 {
+                self.advance_roles(&mut fs, seq[t - 1]);
+            }
+            let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut x);
             r.push(rt);
             f.push(ft);
             act.push(a);

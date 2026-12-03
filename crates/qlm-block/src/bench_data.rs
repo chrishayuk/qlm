@@ -93,7 +93,7 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         top: 4,
         attention: crate::attention::AttentionConfig::legacy(4),
         memory: mem,
-        role: None,
+        roles: Vec::new(),
         readout: Readout { din, v1: v + 1, w },
     }
 }

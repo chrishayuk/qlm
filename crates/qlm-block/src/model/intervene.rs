@@ -5,6 +5,7 @@ use crate::memory::Memory;
 use crate::provenance::{Counterfactual, Intervention, Provenance, Stage};
 use crate::read;
 use crate::readout::Readout;
+use crate::route::Route;
 
 impl Model {
     /// earlier node not occupying another slot (the current occupant included), at the slot's
@@ -43,35 +44,57 @@ impl Model {
                 )
             })
             .collect();
-        let lps = self.redecode_many(tr, t, &reads, self.memory.as_ref());
+        let routes: Vec<Route> = nodes
+            .iter()
+            .map(|&j| {
+                let mut r = route.clone();
+                r[slot].node = j;
+                r
+            })
+            .collect();
+        let lps = self.redecode_many(tr, t, &reads, &routes, self.memory.as_ref());
         (nodes, lps)
     }
 
-    /// Position t's log-probability for each alternative read (and the memory given), as a
-    /// change to the recorded logits: only the readout rows of r and f are multiplied, in one
-    /// batched product.
+    /// Position t's log-probability for each alternative read (with its route, and the memory
+    /// given), as a change to the recorded logits: only the readout rows of r, f and the
+    /// route-dependent role columns are multiplied, in one batched product.
     pub(super) fn redecode_many(
         &self,
         tr: &Provenance,
         t: usize,
         reads: &[Vec<f64>],
+        routes: &[Route],
         mem: Option<&Memory>,
     ) -> Vec<f64> {
         let (d, dd) = (self.d(), self.width());
         let ce = &tr.x[t * dd..t * dd + d];
-        let k = dd - d; // the r and f blocks, and the role block (unchanged by a read)
+        let k = dd - d; // the r and f blocks, and the role blocks
         let mut dx = Vec::with_capacity(reads.len() * k);
-        for rt in reads {
+        for (rt, route) in reads.iter().zip(routes) {
             dx.extend(rt.iter().zip(&tr.r[t]).map(|(a, b)| a - b));
             if self.arm.memory {
                 let (_, ft) = self.transform(mem, ce, rt);
                 dx.extend(ft.iter().zip(&tr.f[t]).map(|(a, b)| a - b));
             }
-            dx.extend(std::iter::repeat_n(0.0, self.role_width()));
+            self.role_delta(tr, t, route, &mut dx);
         }
         let v1 = self.v1();
         self.readout
             .log_probs_delta(&tr.z[t * v1..(t + 1) * v1], &dx, reads.len(), d, tr.seq[t])
+    }
+
+    /// Append position t's change of role columns under another route to `dx`: zeros unless a
+    /// block reads the route.
+    fn role_delta(&self, tr: &Provenance, t: usize, route: &Route, dx: &mut Vec<f64>) {
+        let dd = self.width();
+        let g0 = &tr.x[(t + 1) * dd - self.role_width()..(t + 1) * dd];
+        if self.roles_read_route() {
+            let g = self.reroute_roles(g0, &tr.seq, t, route);
+            dx.extend(g.iter().zip(g0).map(|(a, b)| a - b));
+        } else {
+            dx.extend(std::iter::repeat_n(0.0, g0.len()));
+        }
     }
 
     /// Apply interventions to a recorded run and recompute only what they invalidate.
@@ -157,17 +180,24 @@ impl Model {
                 tr.f[t].clone()
             };
             out.recomputed[Stage::Decode as usize] += 1;
-            // the role columns depend only on the tokens: no intervention changes them
+            // role columns: the occurrence and static blocks depend only on the tokens, so no
+            // intervention changes them; an attended block follows a changed route
             let dd = self.width();
-            let g = &tr.x[(t + 1) * dd - self.role_width()..(t + 1) * dd];
+            let g0 = &tr.x[(t + 1) * dd - self.role_width()..(t + 1) * dd];
+            let rerouted = s <= Stage::Read && self.roles_read_route();
+            let g = if rerouted {
+                self.reroute_roles(g0, &tr.seq, t, &routes[t])
+            } else {
+                g0.to_vec()
+            };
             out.logp[t] = if changed_readout {
-                readout.log_prob(&self.state(ce, &rt, &ft, g), tr.seq[t])
+                readout.log_prob(&self.state(ce, &rt, &ft, &g), tr.seq[t])
             } else {
                 let mut dx: Vec<f64> = rt.iter().zip(&tr.r[t]).map(|(a, b)| a - b).collect();
                 if self.arm.memory {
                     dx.extend(ft.iter().zip(&tr.f[t]).map(|(a, b)| a - b));
                 }
-                dx.extend(std::iter::repeat_n(0.0, self.role_width()));
+                dx.extend(g.iter().zip(g0).map(|(a, b)| a - b));
                 let v1 = self.v1();
                 self.readout.log_probs_delta(
                     &tr.z[t * v1..(t + 1) * v1],

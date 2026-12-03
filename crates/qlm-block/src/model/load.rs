@@ -1,4 +1,6 @@
 //! Loading a model from an immutable checkpoint, validating every array and option.
+//! Role blocks come from the legacy single `config.role` section (every older checkpoint, loaded
+//! exactly as before) or the `config.roles` list of prefixed blocks; see `Model::roles_from`.
 
 use super::{Arm, Model};
 use crate::address::{Addressing, Relevance};
@@ -117,9 +119,9 @@ impl Model {
         } else {
             None
         };
-        let role = Self::role_from(ck, v)?;
+        let roles = Self::roles_from(ck, v, arm)?;
         let w = ck.array("w")?;
-        let din = d * arm.blocks() + role.as_ref().map_or(0, |r| r.dim);
+        let din = d * arm.blocks() + roles.iter().map(|r| r.dim).sum::<usize>();
         if w.shape != vec![din + 1, v + 1] {
             return bad(format!(
                 "readout is {:?}, expected [{}, {}]",
@@ -154,7 +156,7 @@ impl Model {
                 Some(v) => AttentionConfig::from_json(v).map_err(Error::Format)?,
             },
             memory,
-            role,
+            roles,
             readout: Readout {
                 din,
                 v1: v + 1,
@@ -172,56 +174,214 @@ impl Model {
         Ok(model)
     }
 
-    /// The optional role block: `config.role` {kind, dim, states} with arrays role_pi (K),
-    /// role_a (K x K), role_e (K x V1), role_p (K x dim), role_mu (dim), role_scl (1), and for
-    /// the static kind role_table (V + 2 x K). Role arrays without the section are refused.
-    pub(super) fn role_from(ck: &Checkpoint, v: usize) -> Result<Option<Role>> {
-        let Some(cfg) = ck.config("role") else {
-            if ck.arrays.keys().any(|k| k.starts_with("role_")) {
-                return bad("role arrays without config.role".into());
+    /// The role blocks, in state order, from one of two sections (never both):
+    ///
+    /// - legacy `config.role` {kind, dim, states}: one block, kind `occurrence` or `static`,
+    ///   with arrays role_pi (K), role_a (K x K), role_e (K x V1), role_p (K x dim), role_mu
+    ///   (dim), role_scl (1), and for the static kind role_table ((V + 2) x K). Every checkpoint
+    ///   written before `config.roles` uses it and loads exactly as before.
+    /// - `config.roles`: a non-empty list of {kind, dim, states, prefix} (other keys are
+    ///   provenance, not read), in the order of their columns in the state. A block's arrays
+    ///   are named `<prefix>_<name>`: p (K x dim), mu (dim), scl (1); for `occurrence` the HMM
+    ///   pi (K), a (K x K), e (K x V1); for `static` and `attended` the table ((V + 2) x K).
+    ///
+    /// Refused: both sections; an empty or malformed list; an unknown kind; dim or states 0; a
+    /// missing, misshapen or non-finite array; prefixes that repeat or nest (one a prefix of
+    /// another's `<prefix>_`); an array under a block's prefix that its kind does not use;
+    /// `role_*` arrays that no section claims; an attended block on a model without
+    /// attention, or one whose table's START row is not zero (a START read slot reads it).
+    pub(super) fn roles_from(ck: &Checkpoint, v: usize, arm: Arm) -> Result<Vec<Role>> {
+        let (legacy, list) = (ck.config("role"), ck.config("roles"));
+        let roles = match (legacy, list) {
+            (Some(_), Some(_)) => {
+                return bad("config.role and config.roles are both present: use one".into())
             }
-            return Ok(None);
-        };
-        let kind = match cfg.get("kind").and_then(|x| x.as_str()) {
-            Some("occurrence") => RoleKind::Occurrence,
-            Some("static") => RoleKind::Static,
-            k => return bad(format!("config.role.kind {k:?}: occurrence or static")),
-        };
-        let num = |key: &str| {
-            cfg.get(key)
-                .and_then(|x| x.as_u64())
-                .map(|x| x as usize)
-                .ok_or(Error::Format(format!("config.role lacks {key}")))
-        };
-        let (dim, k) = (num("dim")?, num("states")?);
-        let arr = |name: &str, shape: Vec<usize>| -> Result<Vec<f64>> {
-            let a = ck.array(name)?;
-            if a.shape != shape {
-                return bad(format!("{name} is {:?}, expected {shape:?}", a.shape));
+            (None, None) => Vec::new(),
+            (Some(cfg), None) => {
+                let kind = match cfg.get("kind").and_then(|x| x.as_str()) {
+                    Some("occurrence") => RoleKind::Occurrence,
+                    Some("static") => RoleKind::Static,
+                    Some("attended") => {
+                        return bad("config.role.kind \"attended\": attended blocks are declared in config.roles".into())
+                    }
+                    k => return bad(format!("config.role.kind {k:?}: occurrence or static")),
+                };
+                let at = "config.role";
+                let (dim, k) = (role_num(cfg, at, "dim")?, role_num(cfg, at, "states")?);
+                vec![role_block(ck, v, kind, dim, k, "role", true)?]
             }
-            if a.data.iter().any(|x| !x.is_finite()) {
-                return bad(format!("{name} is not finite"));
+            (None, Some(list)) => {
+                let Some(list) = list.as_array().filter(|l| !l.is_empty()) else {
+                    return bad(format!(
+                        "config.roles must be a non-empty list of role blocks, not {list}"
+                    ));
+                };
+                let mut prefixes: Vec<&str> = Vec::new();
+                let mut out = Vec::new();
+                for (i, cfg) in list.iter().enumerate() {
+                    let at = format!("config.roles[{i}]");
+                    if !cfg.is_object() {
+                        return bad(format!("{at} must be an object, not {cfg}"));
+                    }
+                    let kind = match cfg.get("kind").and_then(|x| x.as_str()) {
+                        Some(k) => RoleKind::from_name(k).ok_or_else(|| {
+                            Error::Format(format!(
+                                "{at}.kind {k:?}: occurrence, static or attended"
+                            ))
+                        })?,
+                        None => return bad(format!("{at} lacks kind")),
+                    };
+                    let prefix = match cfg.get("prefix").and_then(|x| x.as_str()) {
+                        Some(p)
+                            if !p.is_empty()
+                                && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') =>
+                        {
+                            p
+                        }
+                        p => {
+                            return bad(format!(
+                                "{at}.prefix {p:?}: a non-empty name of letters, digits and _"
+                            ))
+                        }
+                    };
+                    if let Some(q) = prefixes.iter().find(|q| nests(q, prefix)) {
+                        return bad(format!(
+                            "{at}.prefix {prefix:?} repeats or nests with {q:?}: the blocks' arrays would be ambiguous"
+                        ));
+                    }
+                    if kind == RoleKind::Attended && !arm.attention {
+                        return bad(format!(
+                            "{at} is an attended role block on a model without attention (use_att false): there is no route to read through"
+                        ));
+                    }
+                    let (dim, k) = (role_num(cfg, &at, "dim")?, role_num(cfg, &at, "states")?);
+                    let with_hmm = kind == RoleKind::Occurrence;
+                    let role = role_block(ck, v, kind, dim, k, prefix, with_hmm)?;
+                    if kind == RoleKind::Attended {
+                        let t = role
+                            .table
+                            .as_deref()
+                            .expect("an attended block has a table");
+                        if t[(v + 1) * k..(v + 2) * k].iter().any(|&x| x != 0.0) {
+                            return bad(format!(
+                                "{prefix}_table: an attended table's START row (row {}) must be zero",
+                                v + 1
+                            ));
+                        }
+                    }
+                    let used = block_arrays(kind, with_hmm);
+                    let under = format!("{prefix}_");
+                    for name in ck.arrays.keys() {
+                        if let Some(rest) = name.strip_prefix(&under) {
+                            if !used.contains(&rest) {
+                                return bad(format!(
+                                    "array {name} is under {at}'s prefix, but the {} kind does not use it",
+                                    kind.name()
+                                ));
+                            }
+                        }
+                    }
+                    prefixes.push(prefix);
+                    out.push(role);
+                }
+                out
             }
-            Ok(a.data.clone())
         };
-        let scl = arr("role_scl", vec![1])?[0];
-        Ok(Some(Role {
-            kind,
-            hmm: Hmm::new(
-                k,
-                v + 1,
-                arr("role_pi", vec![k])?,
-                arr("role_a", vec![k, k])?,
-                arr("role_e", vec![k, v + 1])?,
-            ),
-            dim,
-            p: arr("role_p", vec![k, dim])?,
-            mu: arr("role_mu", vec![dim])?,
-            scl,
-            table: match kind {
-                RoleKind::Static => Some(arr("role_table", vec![v + 2, k])?),
-                RoleKind::Occurrence => None,
-            },
-        }))
+        if legacy.is_none() {
+            let claimed = prefixes_of(list);
+            if let Some(name) = ck.arrays.keys().find(|k| {
+                k.starts_with("role_") && !claimed.iter().any(|p| k.starts_with(&format!("{p}_")))
+            }) {
+                return bad(format!(
+                    "role arrays without config.role (or a config.roles block claiming them): {name}"
+                ));
+            }
+        }
+        Ok(roles)
     }
+}
+
+/// Whether two block prefixes are equal or one nests in the other's `<prefix>_` namespace.
+fn nests(a: &str, b: &str) -> bool {
+    a == b || a.starts_with(&format!("{b}_")) || b.starts_with(&format!("{a}_"))
+}
+
+/// A role section's integer field, at least 1.
+fn role_num(cfg: &serde_json::Value, at: &str, key: &str) -> Result<usize> {
+    match cfg.get(key).and_then(|x| x.as_u64()) {
+        Some(0) => bad(format!("{at}.{key} must be at least 1")),
+        Some(x) => Ok(x as usize),
+        None => bad(format!("{at} lacks {key}")),
+    }
+}
+
+/// The array names (after `<prefix>_`) a block of `kind` uses.
+fn block_arrays(kind: RoleKind, with_hmm: bool) -> Vec<&'static str> {
+    let mut a = vec!["p", "mu", "scl"];
+    if with_hmm {
+        a.extend(["pi", "a", "e"]);
+    }
+    if kind != RoleKind::Occurrence {
+        a.push("table");
+    }
+    a
+}
+
+/// The prefixes a `config.roles` list declares (empty without one).
+fn prefixes_of(list: Option<&serde_json::Value>) -> Vec<&str> {
+    list.and_then(|l| l.as_array())
+        .map(|l| {
+            l.iter()
+                .filter_map(|c| c.get("prefix").and_then(|x| x.as_str()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// One role block from arrays `<prefix>_<name>`, each checked for shape and finiteness.
+/// `with_hmm`: the block stores an HMM (occurrence blocks, and every legacy block).
+fn role_block(
+    ck: &Checkpoint,
+    v: usize,
+    kind: RoleKind,
+    dim: usize,
+    k: usize,
+    prefix: &str,
+    with_hmm: bool,
+) -> Result<Role> {
+    let arr = |name: &str, shape: Vec<usize>| -> Result<Vec<f64>> {
+        let name = format!("{prefix}_{name}");
+        let a = ck.array(&name)?;
+        if a.shape != shape {
+            return bad(format!("{name} is {:?}, expected {shape:?}", a.shape));
+        }
+        if a.data.iter().any(|x| !x.is_finite()) {
+            return bad(format!("{name} is not finite"));
+        }
+        Ok(a.data.clone())
+    };
+    let scl = arr("scl", vec![1])?[0];
+    let hmm = if with_hmm {
+        Some(Hmm::new(
+            k,
+            v + 1,
+            arr("pi", vec![k])?,
+            arr("a", vec![k, k])?,
+            arr("e", vec![k, v + 1])?,
+        ))
+    } else {
+        None
+    };
+    Ok(Role {
+        kind,
+        hmm,
+        dim,
+        p: arr("p", vec![k, dim])?,
+        mu: arr("mu", vec![dim])?,
+        scl,
+        table: match kind {
+            RoleKind::Static | RoleKind::Attended => Some(arr("table", vec![v + 2, k])?),
+            RoleKind::Occurrence => None,
+        },
+    })
 }
