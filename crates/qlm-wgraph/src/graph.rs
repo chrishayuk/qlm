@@ -1,6 +1,6 @@
 //! The working graph of one story: addressing, bounded writes, read-outs and traces.
 
-use crate::types::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
+use crate::basics::{smoothing, Budgets, NodeId, Token, TypeId, Value, PS_CAP, SS_CAP};
 use crate::*;
 use indexmap::IndexMap;
 use std::collections::BTreeSet;

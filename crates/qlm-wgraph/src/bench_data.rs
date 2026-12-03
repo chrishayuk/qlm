@@ -3,7 +3,7 @@
 //! Tokens are Zipf-distributed over a vocabulary; each story has a few topic tokens
 //! (its "characters") that recur, so addressing finds real matches, as in TinyStories.
 
-use crate::types::{Token, Value};
+use crate::basics::{Token, Value};
 
 /// A small deterministic generator (SplitMix64).
 pub struct Rng(u64);

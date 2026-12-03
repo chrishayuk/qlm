@@ -1,6 +1,6 @@
 //! Node storage: sparse weighted features by type, and interned feature-type names.
 
-use crate::types::{Token, TypeId, Value};
+use crate::basics::{Token, TypeId, Value};
 use indexmap::IndexMap;
 use std::collections::HashMap;
 

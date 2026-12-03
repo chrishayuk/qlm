@@ -190,7 +190,7 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 ## Layout
 
 ```
-crates/qlm-wgraph   working graph: types.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
+crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
                     decoder) (+ synthetic data, benches)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),

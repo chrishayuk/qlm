@@ -15,20 +15,21 @@
 //! preserves insertion order, as Python dicts do. Equal addressing scores at the
 //! `max_addr` cut are broken by node index, matching the reference with `TIE = "node"`.
 
-//! Layout: [`node`] (feature storage), [`ops`] (operations and the shared model: `Op`, `Program`),
+//! Layout: [`basics`] (the working graph's ids, feature values, budgets, smoothing constants and
+//! `py_sum`), [`node`] (feature storage), [`ops`] (operations and the shared model: `Op`, `Program`),
 //! [`lift`] (lift tables and counting), [`graph`] (the working graph), [`decoder`] (the signed
 //! log-linear decoder over the graph's and other evidence, with its Newton fitting). The
-//! numerical rule for Python-compatible sums is [`crate::types::py_sum`].
+//! numerical rule for Python-compatible sums is [`crate::basics::py_sum`].
 
+pub mod basics;
 pub mod bench_data;
 pub mod decoder;
 pub mod graph;
 pub mod lift;
 pub mod node;
 pub mod ops;
-pub mod types;
 
-pub use crate::types::py_sum;
+pub use crate::basics::py_sum;
 pub use graph::*;
 pub use lift::*;
 pub use node::*;

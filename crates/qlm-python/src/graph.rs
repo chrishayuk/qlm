@@ -243,9 +243,9 @@ impl PyProgram {
         let lifts = lifts.iter().map(|l| l.inner.clone()).collect();
         let mut prog = g::Program::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?);
         if let Some(m) = max_addr {
-            prog = prog.with_budgets(qlm_wgraph::types::Budgets {
+            prog = prog.with_budgets(qlm_wgraph::basics::Budgets {
                 max_addr: m,
-                ..qlm_wgraph::types::Budgets::default()
+                ..qlm_wgraph::basics::Budgets::default()
             });
         }
         Ok(PyProgram {
