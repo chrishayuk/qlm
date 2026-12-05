@@ -1,6 +1,8 @@
 //! Shared test fixtures: synthetic story memories.
 #![allow(dead_code)]
 
+pub mod roles;
+
 use qlm_block::bench_data::lcg;
 use qlm_block::story::SparseRows;
 use qlm_block::{Classes, StoryMemory, StoryParams};
