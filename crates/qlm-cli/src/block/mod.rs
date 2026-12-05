@@ -3,7 +3,7 @@
 //! ```text
 //! qlm block inspect  CKPT
 //! qlm block predict  CKPT "once upon a time" [--top 10]
-//! qlm block explain  CKPT "the girl named" [--top 5]
+//! qlm block explain  CKPT "the girl named" [--top 5] [--attend J]
 //! qlm block probe    CKPT "the girl named lily ... named" --arm A0|A1|A2|A3a|A3b [--node J]
 //! qlm block trace    CKPT "a girl named lily saw a cat ."
 //! qlm block generate CKPT [--prompt "the dog"] [--seed 42] [--samples 5] [--max 40]
@@ -209,7 +209,11 @@ pub fn main(args: &[String]) {
             let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
                 fail("give a prefix: qlm block explain CKPT \"the girl named\"")
             };
-            explain(&l, &ids(&l, text), num("--top", 5));
+            let attend = value(args, "--attend").map(|v| {
+                v.parse::<usize>()
+                    .unwrap_or_else(|_| fail("--attend takes a 1-based position"))
+            });
+            explain(&l, &ids(&l, text), num("--top", 5), attend);
         }
         "probe" => {
             let Some(text) = args.get(2).filter(|t| !t.starts_with("--")) else {
