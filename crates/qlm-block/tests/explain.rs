@@ -1,7 +1,7 @@
 //! Contracts of `Model::explain`: every stage agrees with the engine's own execution.
 
 use qlm_block::attention::{AttentionConfig, Candidates, Selection, Weighting};
-use qlm_block::{bench_data, Embeddings, Model, Policy, Session};
+use qlm_block::{bench_data, Embeddings, Model, Policy, Session, Slot};
 
 /// A synthetic F1 with query-dependent band offsets, under the fitted (damped) rule or dense
 /// softmax over every earlier word (the learned BC checkpoint's configuration).
@@ -191,4 +191,68 @@ fn explanation_with_role_blocks_matches_the_engine() {
             }
         }
     }
+}
+
+#[test]
+fn an_intervened_route_is_decoded_as_the_engine_decodes() {
+    use common::roles::with_roles;
+    use qlm_block::RoleKind::{Attended, Occurrence};
+    let mut m = with_roles(false, &[Occurrence, Attended], 9);
+    m.attention = model(true, 9).attention;
+    let seq = bench_data::sentence(12, m.v, 4);
+    for t in 2..seq.len() {
+        let prefix = &seq[..t];
+        // the engine's own route reproduces the plain explanation exactly
+        let own = m.attention_route(prefix, t);
+        let a = m.explain(prefix).unwrap();
+        let b = m.explain_with_route(prefix, &own).unwrap();
+        assert_eq!(a.logits, b.logits);
+        assert_eq!(a.roles, b.roles);
+        // weight 1 on one earlier word: the read is that word's value row, the attended block
+        // reads its table row, and the logits are the readout of that state
+        for j in 0..t - 1 {
+            let route = vec![Slot {
+                node: j,
+                weight: 1.0,
+            }];
+            let e = m.explain_with_route(prefix, &route).unwrap();
+            assert_eq!(e.read, m.value_table().row(prefix[j]));
+            let w: Vec<f64> = e.candidates.iter().map(|c| c.weight).collect();
+            assert_eq!(w.iter().sum::<f64>(), 1.0);
+            assert_eq!(
+                e.candidates.iter().find(|c| c.node == j).unwrap().weight,
+                1.0
+            );
+            let g = &m.role_features(&seq, t + 1, &Policy::Explicit(vec![route.clone(); t + 1]))[t];
+            assert_eq!(&e.roles, g);
+            let mut x = e.current.clone();
+            x.extend_from_slice(&e.read);
+            x.extend_from_slice(&e.roles);
+            assert_eq!(m.readout.logits(&x, 1), e.logits);
+            // the ablation does not depend on the route
+            assert_eq!(e.logits_without_read, a.logits_without_read);
+        }
+    }
+}
+
+#[test]
+fn an_intervened_route_is_validated() {
+    let m = model(true, 2);
+    let seq = bench_data::sentence(8, m.v, 1);
+    let p = &seq[..6];
+    let one = |node, weight| vec![Slot { node, weight }];
+    assert!(m.explain_with_route(p, &one(4, 1.0)).is_ok());
+    assert!(
+        m.explain_with_route(p, &one(5, 1.0)).is_err(),
+        "the current word"
+    );
+    assert!(
+        m.explain_with_route(p, &one(9, 1.0)).is_err(),
+        "beyond the prefix"
+    );
+    assert!(m.explain_with_route(p, &one(1, -0.5)).is_err());
+    assert!(m.explain_with_route(p, &one(1, f64::NAN)).is_err());
+    let mut none = bench_data::model(bench_data::Sizes::SMALL, false, 2);
+    none.arm.attention = false;
+    assert!(none.explain_with_route(p, &one(1, 1.0)).is_err());
 }
