@@ -3,12 +3,16 @@
  "note": "Published checkpoints for `qlm pull NAME`. An entry without a url is not published yet. Each archive is a .tar.gz of one checkpoint directory; `qlm pull` checks the archive's sha256, then opens the checkpoint, which verifies every file's sha256 and its id.",
  "checkpoints": {
   "bc": {
+   "url": "https://github.com/chrishayuk/qlm/releases/download/v0.2.0/qlm-checkpoint-bc.tar.gz",
+   "sha256": "0c766adacfe511049372f4b5fd945c69e2458f699d1ee5f9b3e61efaa18254e8",
    "checkpoint_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
    "description": "BC-100k: the first embedding-native block with learned attention (ATTENTION-SCALE-001); select 4.6474 bits per token",
    "licence": "Derived from TinyStories (CDLA-Sharing-1.0); shared under CDLA-Sharing-1.0",
    "attribution": "Trained on TinyStories (Eldan & Li, 2023, roneneldan/TinyStories), CDLA-Sharing-1.0"
   },
   "fr": {
+   "url": "https://github.com/chrishayuk/qlm/releases/download/v0.2.0/qlm-checkpoint-fr.tar.gz",
+   "sha256": "fdaf98cc9be7c39cc03ad75047df271589ff245b6f7a615359be069b40976510",
    "checkpoint_id": "5082d7da21961f26a1e4b428e41c25d43b674ed61ccea67f45a0e0076f56f81f",
    "description": "FR: role blocks (occurrence H1, attended K4), 30k-sentence readout, cooperative fitting; select 4.4106 bits per token (sentence level)",
    "licence": "Derived from TinyStories (CDLA-Sharing-1.0); shared under CDLA-Sharing-1.0",
