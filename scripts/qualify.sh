@@ -34,8 +34,10 @@ step() {
 }
 
 REV=$(git rev-parse HEAD)
-TREE=$(git stash create 2>/dev/null || true)
-echo "revision $REV$([ -z "$TREE" ] || echo ' (dirty)')"
+tree() { { git status --porcelain; git diff HEAD; } | shasum | cut -c1-16; }
+TREE=$(tree)
+DIRTY=$([ -z "$(git status --porcelain)" ] || echo ' (dirty)')
+echo "revision $REV$DIRTY"
 step fmt cargo fmt --all --check
 step clippy cargo clippy --release --all-targets -- -D warnings
 step test cargo test --release
@@ -50,8 +52,8 @@ for t in python/tests/test_*.py; do
     step "$(basename "$t" .py)" env PYTHONPATH="$EXT" "$PY" "$t"
 done
 # the checkout must not have moved under the run (a branch switch or an edit would qualify a mixture)
-if [ "$(git rev-parse HEAD)" != "$REV" ] || [ "$(git stash create 2>/dev/null || true)" != "$TREE" ]; then
+if [ "$(git rev-parse HEAD)" != "$REV" ] || [ "$(tree)" != "$TREE" ]; then
     echo "FAIL the checkout changed during the run; nothing is qualified"
     exit 1
 fi
-echo "QUALIFIED $REV$([ -z "$TREE" ] || echo ' (dirty)')"
+echo "QUALIFIED $REV$DIRTY"
