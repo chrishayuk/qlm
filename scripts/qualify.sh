@@ -48,8 +48,14 @@ step build cargo build --release -p qlm-python -p qlm-cli
 EXT="$LOG_DIR/ext"
 mkdir -p "$EXT"
 cp "$TARGET/release/libqlm.dylib" "$EXT/qlm.so" 2>/dev/null || cp "$TARGET/release/libqlm.so" "$EXT/qlm.so"
+# the installable package (qlm/ with the engine as qlm/_engine), which every suite imports: its
+# re-exports are the research API, so the suites also check that compatibility
+PKG="$LOG_DIR/pkg"
+rm -rf "$PKG" && mkdir -p "$PKG"
+cp -R crates/qlm-python/python/qlm "$PKG/qlm"
+cp "$EXT/qlm.so" "$PKG/qlm/_engine.so"
 for t in python/tests/test_*.py; do
-    step "$(basename "$t" .py)" env PYTHONPATH="$EXT" "$PY" "$t"
+    step "$(basename "$t" .py)" env PYTHONPATH="$PKG" "$PY" "$t"
 done
 # the checkout must not have moved under the run (a branch switch or an edit would qualify a mixture)
 if [ "$(git rev-parse HEAD)" != "$REV" ] || [ "$(tree)" != "$TREE" ]; then

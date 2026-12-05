@@ -76,7 +76,7 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
-pub use explain::{Candidate, Explanation};
+pub use explain::{softmax, Candidate, Explanation};
 pub use fit::attention::{AttnStep, Bands, Sequences};
 pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use hmm::Hmm;

@@ -23,6 +23,34 @@ pub struct Relevance {
 }
 
 impl Relevance {
+    /// The content term `q M k` of a query and a key (addressing vectors, q1 each).
+    pub fn content(&self, q: &[f64], k: &[f64]) -> f64 {
+        let q1 = q.len();
+        let mut content = 0.0;
+        for (a, &qa) in q.iter().enumerate() {
+            for (c, &kc) in k.iter().enumerate() {
+                content += qa * self.m[a * q1 + c] * kc;
+            }
+        }
+        content
+    }
+
+    /// The distance term of band `b`: `bb[b]` plus qb's constant column (addressing vectors
+    /// end in a constant 1, so that column does not depend on the query).
+    pub fn distance(&self, b: usize, q1: usize) -> f64 {
+        self.bb[b] + self.qb.as_ref().map_or(0.0, |qb| qb[b * q1 + q1 - 1])
+    }
+
+    /// The distance-by-query term of band `b`: `q . qb[b]` without the constant column.
+    pub fn by_query(&self, q: &[f64], b: usize) -> f64 {
+        let q1 = q.len();
+        self.band_offsets(q)[b]
+            - self
+                .qb
+                .as_ref()
+                .map_or(0.0, |qb| q[q1 - 1] * qb[b * q1 + q1 - 1])
+    }
+
     /// q · qb[b] for each band (zeros without qb).
     fn band_offsets(&self, q: &[f64]) -> [f64; 4] {
         let mut o = [0.0; 4];
@@ -102,22 +130,23 @@ impl Addressing {
     ///
     /// Their sum equals [`Addressing::score`] up to rounding (summed in a different order).
     pub fn score_parts(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> [f64; 3] {
-        let q1 = self.q1;
         let q = self.vec(cur);
-        let mut content = 0.0;
-        for (a, &qa) in q.iter().enumerate() {
-            for (c, &kc) in self.vec(tok).iter().enumerate() {
-                content += qa * rel.m[a * q1 + c] * kc;
-            }
-        }
+        debug_assert_eq!(
+            q[self.q1 - 1],
+            1.0,
+            "addressing vectors end in a constant 1"
+        );
         let b = self.band(dist);
-        let qband = rel.band_offsets(q)[b];
-        let constant = rel
-            .qb
-            .as_ref()
-            .map(|qb| q[q1 - 1] * qb[b * q1 + q1 - 1])
-            .unwrap_or(0.0);
-        [content, rel.bb[b] + constant, qband - constant]
+        [
+            rel.content(q, self.vec(tok)),
+            rel.distance(b, self.q1),
+            rel.by_query(q, b),
+        ]
+    }
+
+    /// The addressing vector (query or key) of a token: its `eq1` row.
+    pub fn vector(&self, tok: usize) -> &[f64] {
+        self.vec(tok)
     }
 
     /// Relevance of one node token `tok` at distance `dist` for query token `cur` (the same

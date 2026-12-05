@@ -188,7 +188,8 @@ impl Model {
     }
 }
 
-fn softmax(z: &[f64]) -> Vec<f64> {
+/// exp(z - logsumexp(z)): the probabilities `explain` reports.
+pub fn softmax(z: &[f64]) -> Vec<f64> {
     let s = logsumexp(z);
     z.iter().map(|x| (x - s).exp()).collect()
 }
@@ -242,16 +243,24 @@ impl Explanation {
 
     /// The `k` words (not END) whose value vectors are closest to the read, by cosine.
     pub fn nearest_to_read(&self, m: &Model, k: usize) -> Vec<(usize, f64)> {
-        let rn = self.read.iter().map(|a| a * a).sum::<f64>().sqrt();
+        m.nearest_values(&self.read, k)
+    }
+}
+
+impl Model {
+    /// The `k` words (not END) whose value vectors are closest to `v` by cosine (ties by index);
+    /// empty for a zero vector.
+    pub fn nearest_values(&self, v: &[f64], k: usize) -> Vec<(usize, f64)> {
+        let rn = v.iter().map(|a| a * a).sum::<f64>().sqrt();
         if rn == 0.0 {
             return Vec::new();
         }
-        let vt = m.value_table();
-        let mut cos: Vec<(usize, f64)> = (0..m.v)
+        let vt = self.value_table();
+        let mut cos: Vec<(usize, f64)> = (0..self.v)
             .map(|w| {
                 let e = vt.row(w);
                 let en = e.iter().map(|a| a * a).sum::<f64>().sqrt();
-                let dot: f64 = e.iter().zip(&self.read).map(|(a, b)| a * b).sum();
+                let dot: f64 = e.iter().zip(v).map(|(a, b)| a * b).sum();
                 (w, if en > 0.0 { dot / (en * rn) } else { 0.0 })
             })
             .collect();
