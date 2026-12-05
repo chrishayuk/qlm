@@ -62,7 +62,15 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// The next token's log-probabilities over words and END, story corrections applied.
     pub fn next_log_probs(&self) -> Vec<f64> {
-        let (z, _) = self.sentence.next_logits();
+        self.log_probs_from(self.sentence.next_logits().0)
+    }
+
+    /// The story corrections applied to caller-supplied sentence logits `z` (V1) at the current
+    /// position: what [`StorySession::next_log_probs`] does with the block's own logits. For
+    /// research sentence models evaluated outside the engine; `next_log_probs()` equals
+    /// `log_probs_from(base_logits())`.
+    pub fn log_probs_from(&self, z: Vec<f64>) -> Vec<f64> {
+        assert_eq!(z.len(), self.model.v1(), "logits over another vocabulary");
         match (&self.model.story, &self.terms) {
             (Some(mem), Some(t)) => mem.log_probs(z, t, &self.state),
             _ => {
