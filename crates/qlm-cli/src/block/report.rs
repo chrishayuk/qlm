@@ -90,25 +90,46 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize) {
 
     // 3. how it is used, and the prediction with the read removed (recomputed)
     let (p, p0) = (e.probs(), e.probs_without_read());
-    println!("\nnext word       logit = current word + read + bias");
-    println!(
-        "  {:<12} {:>7}  {:>8} {:>8} {:>8}  {:>12}",
-        "word", "p", "current", "read", "bias", "without read"
-    );
+    if m.roles.is_empty() {
+        println!("\nnext word       logit = current word + read + bias");
+        println!(
+            "  {:<12} {:>7}  {:>8} {:>8} {:>8}  {:>12}",
+            "word", "p", "current", "read", "bias", "without read"
+        );
+    } else {
+        let kinds: Vec<&str> = m.roles.iter().map(|r| r.kind.name()).collect();
+        println!(
+            "\nnext word       logit = current word + read + role blocks ({}) + bias",
+            kinds.join(", ")
+        );
+        print!(
+            "  {:<12} {:>7}  {:>8} {:>8}",
+            "word", "p", "current", "read"
+        );
+        kinds.iter().for_each(|k| print!(" {k:>10}"));
+        println!(" {:>8}  {:>12}", "bias", "without read");
+    }
     for c in qlm_block::explain::top(&p, k) {
         let [zc, zr, zb] = e.contributions(m, c);
-        println!(
-            "  {:<12} {:>6.2}%  {:>+8.3} {:>+8.3} {:>+8.3}  {:>11.2}%",
+        print!(
+            "  {:<12} {:>6.2}%  {:>+8.3} {:>+8.3}",
             word(l, c),
             100.0 * p[c],
             zc,
-            zr,
-            zb,
-            100.0 * p0[c]
+            zr
         );
+        e.role_contributions(m, c)
+            .iter()
+            .for_each(|z| print!(" {z:>+10.3}"));
+        println!(" {:>+8.3}  {:>11.2}%", zb, 100.0 * p0[c]);
     }
+    let how = if m.roles_read_route() {
+        "state recomputed with r = 0 and the attended role block reading nothing"
+    } else {
+        "state recomputed with r = 0"
+    };
     println!(
-        "  with the read removed (state recomputed with r = 0): {}",
+        "  with the read removed ({how}): {}",
         qlm_block::explain::top(&p0, k)
             .into_iter()
             .map(|c| format!("{} {:.2}%", word(l, c), 100.0 * p0[c]))
