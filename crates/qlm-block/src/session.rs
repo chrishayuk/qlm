@@ -17,9 +17,12 @@ use crate::model::Model;
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
+use std::ops::Deref;
 
-pub struct Session<'m> {
-    model: &'m Model,
+/// `M` is how the session holds its model: a borrow (`&Model`, the usual case) or a shared owner
+/// (`Arc<Model>`, for a session that outlives the caller's borrow, as in the Python bindings).
+pub struct Session<M: Deref<Target = Model>> {
+    model: M,
     policy: Policy,
     tokens: Vec<usize>,
     /// Per appended position: its route and the log-probability of the token appended there,
@@ -31,21 +34,33 @@ pub struct Session<'m> {
     roles: Vec<RoleFilter>,
 }
 
-impl<'m> Session<'m> {
+impl<M: Deref<Target = Model>> Session<M> {
     /// A new empty prefix. `Explicit` policies hold whole-sentence routes and cannot be used
     /// incrementally.
-    pub fn new(model: &'m Model, policy: Policy) -> Result<Self, String> {
+    pub fn new(model: M, policy: Policy) -> Result<Self, String> {
         if matches!(policy, Policy::Explicit(_)) {
             return Err("explicit routes cover a whole sentence; a session needs a threshold or matched policy".into());
         }
+        let roles = model.role_filters();
         Ok(Session {
             model,
             policy,
             tokens: Vec::new(),
             history: Vec::new(),
             pending: std::cell::RefCell::new(None),
-            roles: model.role_filters(),
+            roles,
         })
+    }
+
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+
+    /// The role blocks' inputs u after the appended tokens, one vector per block: what the next
+    /// position's occurrence blocks read (static and attended blocks keep no filter state, so
+    /// theirs are empty).
+    pub fn role_state(&self) -> Vec<Vec<f64>> {
+        self.roles.iter().map(|f| f.posterior().to_vec()).collect()
     }
 
     pub fn tokens(&self) -> &[usize] {

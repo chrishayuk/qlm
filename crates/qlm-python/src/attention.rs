@@ -223,6 +223,20 @@ impl PyAttentionStep {
         self.rows(py, r, self.inner.dv())
     }
 
+    /// Every position's attention weights α: (alpha, starts), alpha flattened in position order
+    /// (position t of a sequence has t - 1 candidates, its earlier tokens in order) and starts
+    /// each position's offset into it (n + 1 entries). The kernel the reads use.
+    fn weights<'py>(
+        &self,
+        py: Python<'py>,
+        p: PyReadonlyArray1<'py, f64>,
+    ) -> PyResult<(Bound<'py, PyArray1<f64>>, Bound<'py, PyArray1<u64>>)> {
+        let ps = self.p(&p)?;
+        let (al, starts) = py.detach(|| self.inner.weights_of(ps));
+        let starts: Vec<u64> = starts.into_iter().map(|s| s as u64).collect();
+        Ok((al.into_pyarray(py), starts.into_pyarray(py)))
+    }
+
     /// The readout's states [EMB[cur]; Σ α EMB[k]], n x 2d (lcurve.py's `states`); always the
     /// embedding read, whether or not a value table was given.
     fn states<'py>(

@@ -6,23 +6,25 @@
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
 //! - [`block`]: the embedding-native block (`BlockModel`: checkpoints, traced execution,
-//!   counterfactual replay) and `checkpoint_manifest`; [`block_io`] converts its arguments;
+//!   counterfactual replay) and `checkpoint_manifest`; [`args`] converts its arguments;
 //! - [`readout`]: the linear-softmax readout's objective and gradients (`linear_*`);
 //! - [`attention`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
 //!   `attn_queries`);
-//! - [`values`]: value learning by graph walk (`ReadGraph`).
+//! - [`values`]: value learning by graph walk (`ReadGraph`);
+//! - [`state`]: execution state: incremental sessions (`Session`) and role-block state.
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+mod args;
 mod attention;
 mod block;
-mod block_io;
 mod decoder;
 mod graph;
 mod hmm;
 mod metrics;
 mod readout;
+mod state;
 mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
@@ -47,6 +49,7 @@ fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     readout::register(m)?;
     values::register(m)?;
     attention::register(m)?;
+    state::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

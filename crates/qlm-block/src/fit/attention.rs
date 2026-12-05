@@ -378,6 +378,29 @@ impl AttnStep {
         out
     }
 
+    /// Every position's attention weights α, flattened in position order (position t of a
+    /// sequence has t - 1 candidates, the sequence's earlier tokens in order), with each
+    /// position's start offset (n + 1 entries, the last the total, [`AttnStep::pairs`]). The same
+    /// kernel as the reads, so Σ α v(k) over a position's slice is its read.
+    pub fn weights_of(&self, p: &[f64]) -> (Vec<f64>, Vec<usize>) {
+        self.check_p(p);
+        let qt = self.query_table(p);
+        let off = &self.seqs.offsets;
+        let mut alpha = Vec::with_capacity(self.pairs() as usize);
+        let mut starts = Vec::with_capacity(self.n() + 1);
+        let mut buf = vec![0.0; self.max_len];
+        for si in 0..off.len() - 1 {
+            let o = off[si];
+            for t in 0..off[si + 1] - o {
+                starts.push(alpha.len());
+                let c = self.weights(&qt, o, t, &mut buf);
+                alpha.extend_from_slice(&buf[..c]);
+            }
+        }
+        starts.push(alpha.len());
+        (alpha, starts)
+    }
+
     /// The readout's states (n x 2d, row-major): [EMB[q]; Σ α EMB[k]] per position. Always
     /// the embedding read, whether or not a value table is set.
     pub fn states(&self, p: &[f64]) -> Vec<f64> {

@@ -1,8 +1,9 @@
 //! Bindings for the linear-softmax readout's objective and gradients
 //! (`qlm_block::readout::linear`): `linear_nll`, `linear_nll_grad`, `linear_nll_grad_input`,
-//! `linear_nll_grad_l2`, `linear_grouped_nll_grad_l2`, `linear_grouped_tied_nll_grad`.
+//! `linear_nll_grad_l2`, `linear_grouped_nll_grad_l2`, `linear_grouped_tied_nll_grad`; and its
+//! forward map for given states: `linear_logits`, `linear_log_probs`.
 
-use crate::block_io::{err, slice2};
+use crate::args::{err, slice2};
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -271,7 +272,69 @@ pub fn linear_nll<'py>(
     Ok(py.detach(|| linear::nll(xs, &ys, dd, ws, v)))
 }
 
+/// Logits X W[..D] + W[D] for N states (X N x D, W (D + 1) x V), by the engine's readout kernel
+/// (`qlm_block::readout::linear::logits_into`, the one `BlockModel` decodes with); with
+/// `log_probs`, each row minus its log-sum-exp. Rows are independent: computed in parallel
+/// blocks, identical to one sequential pass.
+fn decode<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    w: PyReadonlyArray2<'py, f64>,
+    log_probs: bool,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    use rayon::prelude::*;
+    let (n, dd) = x.as_array().dim();
+    let (wr, v) = w.as_array().dim();
+    if wr != dd + 1 || v == 0 {
+        return Err(PyValueError::new_err(
+            "shapes: X N x D, W (D + 1) x V with V >= 1",
+        ));
+    }
+    let (xs, ws) = (slice2(&x, "X")?, slice2(&w, "W")?);
+    let mut out = vec![0.0; n * v];
+    const BLOCK: usize = 256;
+    py.detach(|| {
+        out.par_chunks_mut(BLOCK * v)
+            .enumerate()
+            .for_each(|(bi, o)| {
+                let (r0, rows) = (bi * BLOCK, o.len() / v);
+                linear::logits_into(&xs[r0 * dd..(r0 + rows) * dd], rows, dd, ws, v, o);
+                if log_probs {
+                    for row in o.chunks_mut(v) {
+                        let s = qlm_block::readout::logsumexp(row);
+                        row.iter_mut().for_each(|z| *z -= s);
+                    }
+                }
+            })
+    });
+    Ok(numpy::ndarray::Array2::from_shape_vec((n, v), out)
+        .map_err(err)?
+        .into_pyarray(py))
+}
+
+/// The readout's logits for given states: X (N x D), W ((D + 1) x V, last row the bias) -> N x V.
+#[pyfunction]
+pub fn linear_logits<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    w: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    decode(py, x, w, false)
+}
+
+/// The readout's log-probabilities (log-softmax of `linear_logits`) for given states -> N x V.
+#[pyfunction]
+pub fn linear_log_probs<'py>(
+    py: Python<'py>,
+    x: PyReadonlyArray2<'py, f64>,
+    w: PyReadonlyArray2<'py, f64>,
+) -> PyResult<Bound<'py, PyArray2<f64>>> {
+    decode(py, x, w, true)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(linear_logits, m)?)?;
+    m.add_function(wrap_pyfunction!(linear_log_probs, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll_grad, m)?)?;
     m.add_function(wrap_pyfunction!(linear_nll_grad_l2, m)?)?;
     m.add_function(wrap_pyfunction!(linear_grouped_nll_grad_l2, m)?)?;

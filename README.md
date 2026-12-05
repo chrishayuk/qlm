@@ -270,6 +270,16 @@ sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternat
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
 f, g = qlm.linear_nll_grad(X, y, W)                # readout objective + gradient (for L-BFGS)
 
+# ask the engine for its state instead of rebuilding it (python/tests/test_native_state.py)
+blk.roles()                                        # role blocks: kind, P, mu, scl, table / HMM
+u = blk.role_inputs(seq)                           # per block: HMM posteriors / table reads (T x K)
+g = blk.role_features(seq)                         # (u P - mu) * scl, the states' role columns
+s = blk.session()                                  # incremental: equals run() bit for bit
+lp = s.push(tok); z, route = s.next_logits(); s.role_state(); s.sample(u01)
+Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
+alpha, starts = step.weights(p)                    # AttentionStep: per-pair attention weights
+qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
+
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
 print(m.report("model vs reference"))

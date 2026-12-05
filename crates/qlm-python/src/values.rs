@@ -1,7 +1,7 @@
 //! Bindings for value learning by graph walk (`qlm_block::fit::values`): `ReadGraph`.
 
+use crate::args::{check_seq, err, slice2};
 use crate::block::PyBlockModel;
-use crate::block_io::{check_seq, err, slice2};
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
