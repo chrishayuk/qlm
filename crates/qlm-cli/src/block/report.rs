@@ -149,8 +149,9 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize) {
 /// Only inputs to the existing stages change; the logits are the engine's readout.
 pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>) {
     let m = &l.m;
-    if m.arm.memory || !m.arm.attention {
-        fail("probe covers attention-only checkpoints (F1)");
+    if m.arm.memory || !m.arm.attention || !m.roles.is_empty() {
+        // its arms rebuild the state as [current word; read], so role columns would be dropped
+        fail("probe covers attention-only checkpoints (F1) without role blocks");
     }
     let need_node = || {
         let j = node.unwrap_or_else(|| fail(&format!("{arm} needs --node")));
