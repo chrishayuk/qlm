@@ -16,6 +16,12 @@
 //!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
 //!                               filter, used by role.rs)
 //!
+//!  story level (above the sentence block; the block itself is sentence-level):
+//!                       story/: StoryState (counts over the story's sentences), StoryMemory
+//!                               (fixed tables, fitted coefficients) -> corrections
+//!                       correct.rs: the corrections: additive evidence on the logits, softmax,
+//!                                   class-preserving redistribution, in an explicit order
+//!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
 //!                                         parameter gradient, streamed; optional value
@@ -50,6 +56,7 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+pub mod correct;
 pub mod embed;
 pub mod explain;
 pub mod fit;
@@ -62,9 +69,11 @@ pub mod readout;
 pub mod role;
 pub mod route;
 pub mod session;
+pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
+pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
 pub use explain::{Candidate, Explanation};
 pub use fit::attention::{AttnStep, Bands, Sequences};
@@ -77,3 +86,4 @@ pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
+pub use story::{StoryLimits, StoryMemory, StoryParams, StoryState};
