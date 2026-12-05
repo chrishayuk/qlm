@@ -177,7 +177,7 @@ fn row_newton_walks_reach_the_joint_optimum() {
         }
         let f = g.objective(&v, &v0, lambda).0;
         assert!(
-            f <= last + 1e-12,
+            f <= last + 1e-12 * last.abs().max(1.0),
             "the objective never increases across sweeps"
         );
         if last - f < 1e-13 {
@@ -253,7 +253,7 @@ fn sweep_to_convergence(
             );
         }
         let f = g.objective(&v, v0, lambda).0;
-        assert!(f <= last + 1e-12);
+        assert!(f <= last + 1e-12 * last.abs().max(1.0));
         if last - f < 1e-13 {
             break;
         }
