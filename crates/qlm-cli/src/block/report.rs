@@ -18,9 +18,24 @@ fn band_name(l: &Loaded, b: usize) -> String {
 }
 
 /// Print every stage of one next-word prediction ([`qlm_block::Model::explain`]).
-pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize) {
+/// With `attend` (a 1-based position, as printed), the engine's route is replaced by weight 1 on
+/// that earlier word ([`qlm_block::Model::explain_with_route`]): an intervention on attention.
+pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usize>) {
     let m = &l.m;
-    let e = m.explain(prefix).unwrap_or_else(|err| fail(&err));
+    let e = match attend {
+        None => m.explain(prefix),
+        Some(j) => {
+            if j == 0 || j > prefix.len() {
+                fail("--attend takes a position of the prefix (1-based, as printed)");
+            }
+            let route = vec![qlm_block::Slot {
+                node: j - 1,
+                weight: 1.0,
+            }];
+            m.explain_with_route(prefix, &route)
+        }
+    }
+    .unwrap_or_else(|err| fail(&err));
     println!(
         "prefix   {}",
         prefix
@@ -34,6 +49,12 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize) {
         word(l, e.query),
         e.t + 1
     );
+    if let Some(j) = attend {
+        println!(
+            "intervention   attention replaced: weight 1 on position {j} ({}), 0 on every other word",
+            word(l, prefix[j - 1])
+        );
+    }
 
     // 1. where to look
     if !m.arm.attention {
@@ -136,6 +157,17 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize) {
             .collect::<Vec<_>>()
             .join(", ")
     );
+    if attend.is_some() {
+        let p1 = m.explain(prefix).unwrap_or_else(|err| fail(&err)).probs();
+        println!(
+            "  without the intervention (the engine's own route): {}",
+            qlm_block::explain::top(&p1, k)
+                .into_iter()
+                .map(|c| format!("{} {:.2}%", word(l, c), 100.0 * p1[c]))
+                .collect::<Vec<_>>()
+                .join(", ")
+        );
+    }
 }
 
 /// A diagnostic for QLM-NAME-RECALL-002: the next-word prediction with one stage changed, printed

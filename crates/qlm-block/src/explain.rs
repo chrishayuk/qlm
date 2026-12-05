@@ -74,6 +74,46 @@ pub struct Explanation {
 impl Model {
     /// Explain the prediction of the word after `prefix` (token ids, no END).
     pub fn explain(&self, prefix: &[usize]) -> Result<Explanation, String> {
+        self.explain_routed(prefix, None)
+    }
+
+    /// Explain the prediction under an intervention on attention: `route` replaces the
+    /// engine's route at this position (the scores are still reported as the engine computes
+    /// them; the weights, read, attended role blocks and prediction follow `route`). Every slot
+    /// must be an earlier word (before the current word) with a finite, non-negative weight.
+    /// The ablation (`logits_without_read`) is unchanged: it does not depend on the route.
+    pub fn explain_with_route(
+        &self,
+        prefix: &[usize],
+        route: &Route,
+    ) -> Result<Explanation, String> {
+        let t = prefix.len();
+        for s in route {
+            if s.node + 1 >= t {
+                return Err(format!(
+                    "an intervened route reads earlier words only: node {} is not before the \
+                     current word (prefix of {t})",
+                    s.node
+                ));
+            }
+            if !(s.weight.is_finite() && s.weight >= 0.0) {
+                return Err(format!(
+                    "weight {} is not finite and non-negative",
+                    s.weight
+                ));
+            }
+        }
+        if !self.arm.attention {
+            return Err("this checkpoint has no attention to intervene on".into());
+        }
+        self.explain_routed(prefix, Some(route))
+    }
+
+    fn explain_routed(
+        &self,
+        prefix: &[usize],
+        route: Option<&Route>,
+    ) -> Result<Explanation, String> {
         if self.arm.memory {
             return Err(
                 "explain covers models without the memory (F0, F1): with the memory, the \
@@ -83,7 +123,10 @@ impl Model {
         }
         let t = prefix.len();
         let query = if t == 0 { self.start() } else { prefix[t - 1] };
-        let det = self.attention_at(prefix, t);
+        let mut det = self.attention_at(prefix, t);
+        if let Some(r) = route {
+            det = crate::attention::Detail::new(det.candidates, r.clone());
+        }
         let weight_of = |node: usize| {
             det.route
                 .iter()
