@@ -48,5 +48,7 @@ fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     values::register(m)?;
     attention::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    // The engine source revision this module was built from (checkpoint provenance).
+    m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
     Ok(())
 }

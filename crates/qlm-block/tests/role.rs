@@ -752,3 +752,45 @@ fn the_roles_list_is_validated() {
     assert!(e.contains("readout is"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_memory_flag_and_required_features_are_validated() {
+    let dir = tmp("flags");
+    let seq = bench_data::sentence(15, bench_data::Sizes::SMALL.v, 1);
+    let base = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    let want = base.run(&seq, &Policy::Threshold).logp;
+    let with =
+        |edit: &dyn Fn(&mut Value)| load(checkpoint(&dir, &base, Section::Legacy, |c, _| edit(c)));
+    // the current name, alone or with an agreeing legacy name, loads the same model
+    for edit in [
+        &(|c: &mut Value| {
+            c.as_object_mut().unwrap().remove("use_ffn");
+            c["use_memory"] = json!(false);
+        }) as &dyn Fn(&mut Value),
+        &|c: &mut Value| c["use_memory"] = json!(false),
+    ] {
+        assert_eq!(with(edit).unwrap().run(&seq, &Policy::Threshold).logp, want);
+    }
+    let err = |edit: &dyn Fn(&mut Value)| with(edit).unwrap_err().to_string();
+    assert!(err(&|c| c["use_memory"] = json!(true)).contains("disagree"));
+    assert!(err(&|c| c["use_memory"] = json!("no")).contains("must be a boolean"));
+    assert!(err(&|c| {
+        c.as_object_mut().unwrap().remove("use_ffn");
+    })
+    .contains("lacks use_memory"));
+    // a feature this engine does not implement is refused, not ignored
+    let e = err(&|c| c["requires"] = json!(["story/1"]));
+    assert!(
+        e.contains("story/1") && e.contains("does not implement"),
+        "{e}"
+    );
+    assert!(err(&|c| c["requires"] = json!("story/1")).contains("list of strings"));
+    assert_eq!(
+        with(&|c| c["requires"] = json!([]))
+            .unwrap()
+            .run(&seq, &Policy::Threshold)
+            .logp,
+        want
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

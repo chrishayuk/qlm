@@ -1,0 +1,260 @@
+//! Opening, verifying and writing checkpoints.
+
+use crate::canonical::{body_of, canonical};
+use crate::npy::{npy_bytes, npy_parse};
+use crate::{bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
+
+/// An opened, verified checkpoint.
+#[derive(Debug, Clone)]
+pub struct Checkpoint {
+    pub path: PathBuf,
+    pub id: String,
+    pub manifest: Value,
+    pub vocab: Vec<String>,
+    pub arrays: BTreeMap<String, Array>,
+}
+
+/// A file named by a manifest: a relative path inside the checkpoint directory (no `..`, no root).
+fn inside(dir: &Path, file: &str, what: &str) -> Result<PathBuf> {
+    let p = Path::new(file);
+    if file.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
+        return bad(format!(
+            "{what}: file {file:?} is not a relative path inside the checkpoint"
+        ));
+    }
+    Ok(dir.join(p))
+}
+
+impl Checkpoint {
+    /// Open and verify a checkpoint: its format and version, its id, every file's sha256 (each a
+    /// relative path inside the checkpoint), and every array's dtype and shape against the
+    /// manifest.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let mp = path.join("manifest.json");
+        let man: Value = serde_json::from_slice(&io(&mp, fs::read(&mp))?)
+            .map_err(|e| Error::Format(format!("{}: {e}", mp.display())))?;
+        let obj = man
+            .as_object()
+            .ok_or(Error::Format("manifest is not an object".into()))?;
+        if obj.get("format").and_then(Value::as_str) != Some(FORMAT)
+            || obj.get("format_version").and_then(Value::as_u64) != Some(VERSION)
+        {
+            return bad(format!(
+                "{}: not a {FORMAT} v{VERSION} checkpoint",
+                path.display()
+            ));
+        }
+        let id = obj
+            .get("checkpoint_id")
+            .and_then(Value::as_str)
+            .ok_or(Error::Format("manifest lacks checkpoint_id".into()))?
+            .to_string();
+        let got = sha256_hex(canonical(&body_of(obj))?.as_bytes());
+        if got != id {
+            return bad(format!(
+                "{}: manifest does not match its checkpoint id ({got} != {id})",
+                path.display()
+            ));
+        }
+        let read_checked = |m: &Value, what: &str| -> Result<Vec<u8>> {
+            let file = m
+                .get("file")
+                .and_then(Value::as_str)
+                .ok_or(Error::Format(format!("{what}: no file")))?;
+            let want = m
+                .get("sha256")
+                .and_then(Value::as_str)
+                .ok_or(Error::Format(format!("{what}: no sha256")))?;
+            let fp = inside(&path, file, what)?;
+            let mut b = Vec::new();
+            io(
+                &fp,
+                fs::File::open(&fp).and_then(|mut f| f.read_to_end(&mut b)),
+            )?;
+            if sha256_hex(&b) != want {
+                return bad(format!(
+                    "{what} ({}) does not match its sha256",
+                    fp.display()
+                ));
+            }
+            Ok(b)
+        };
+        let vm = obj
+            .get("vocab")
+            .ok_or(Error::Format("manifest lacks vocab".into()))?;
+        let size = vm
+            .get("size")
+            .and_then(Value::as_u64)
+            .ok_or(Error::Format("vocab: no size".into()))? as usize;
+        let vt = String::from_utf8(read_checked(vm, "vocab")?)
+            .map_err(|_| Error::Format("vocab is not UTF-8".into()))?;
+        let vocab: Vec<String> = vt.split('\n').take(size).map(str::to_string).collect();
+        if vocab.len() != size {
+            return bad("vocab is shorter than its stated size");
+        }
+        let mut arrays = BTreeMap::new();
+        for (name, m) in obj
+            .get("arrays")
+            .and_then(Value::as_object)
+            .ok_or(Error::Format("manifest lacks arrays".into()))?
+        {
+            if let Some(dt) = m.get("dtype") {
+                if dt.as_str() != Some("<f8") {
+                    return bad(format!("{name}: dtype {dt} (only \"<f8\")"));
+                }
+            }
+            let shape: Vec<usize> = m
+                .get("shape")
+                .and_then(Value::as_array)
+                .and_then(|s| {
+                    s.iter()
+                        .map(|x| x.as_u64().map(|x| x as usize))
+                        .collect::<Option<_>>()
+                })
+                .ok_or(Error::Format(format!(
+                    "{name}: the manifest gives no shape (a list of sizes)"
+                )))?;
+            let a = npy_parse(&read_checked(m, name)?)?;
+            if shape != a.shape {
+                return bad(format!(
+                    "{name}: shape {:?} differs from the manifest's {shape:?}",
+                    a.shape
+                ));
+            }
+            arrays.insert(name.clone(), a);
+        }
+        Ok(Checkpoint {
+            path,
+            id,
+            manifest: man,
+            vocab,
+            arrays,
+        })
+    }
+
+    pub fn array(&self, name: &str) -> Result<&Array> {
+        self.arrays
+            .get(name)
+            .ok_or(Error::Format(format!("checkpoint has no array {name:?}")))
+    }
+
+    /// A configuration value (`manifest.config[key]`).
+    pub fn config(&self, key: &str) -> Option<&Value> {
+        self.manifest.get("config").and_then(|c| c.get(key))
+    }
+
+    /// The manifest's provenance section (`Null` if it has none).
+    pub fn provenance(&self) -> &Value {
+        self.manifest.get("provenance").unwrap_or(&Value::Null)
+    }
+
+    /// The features the checkpoint requires of the engine that executes it (`config.requires`, a
+    /// list of strings such as `"story/1"`; empty when absent). A model whose meaning depends on
+    /// a section an older engine would not read declares it here, so that engine refuses it
+    /// instead of silently computing something else.
+    pub fn requires(&self) -> Result<Vec<String>> {
+        match self.config("requires") {
+            None => Ok(Vec::new()),
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|x| {
+                    x.as_str().map(str::to_string).ok_or(Error::Format(
+                        "config.requires must be a list of strings".into(),
+                    ))
+                })
+                .collect(),
+            Some(_) => bad("config.requires must be a list of strings"),
+        }
+    }
+
+    /// Refuse a checkpoint that requires a feature not in `supported`.
+    pub fn check_requires(&self, supported: &[&str]) -> Result<()> {
+        let missing: Vec<String> = self
+            .requires()?
+            .into_iter()
+            .filter(|r| !supported.contains(&r.as_str()))
+            .collect();
+        if missing.is_empty() {
+            Ok(())
+        } else {
+            bad(format!(
+                "{}: requires {missing:?}, which this engine ({ENGINE_REVISION}) does not implement",
+                self.path.display()
+            ))
+        }
+    }
+}
+
+/// Write a new checkpoint. Refuses an existing `out`. Returns the checkpoint id.
+/// `config`, `data` and `provenance` must not contain floats (they are hashed canonically).
+/// An object `provenance` without `engine_revision` gets this build's ([`ENGINE_REVISION`]).
+pub fn write(
+    out: impl AsRef<Path>,
+    arrays: &BTreeMap<String, Array>,
+    vocab: &[String],
+    config: Value,
+    data: Value,
+    provenance: Value,
+    created: &str,
+) -> Result<String> {
+    let out = out.as_ref();
+    if out.exists() {
+        return bad(format!(
+            "checkpoint {} exists: checkpoints are immutable",
+            out.display()
+        ));
+    }
+    let mut provenance = provenance;
+    if let Value::Object(p) = &mut provenance {
+        p.entry("engine_revision")
+            .or_insert_with(|| ENGINE_REVISION.into());
+    }
+    let tmp = out.with_extension(format!("partial-{}", std::process::id()));
+    io(&tmp, fs::create_dir_all(tmp.join("arrays")))?;
+    let mut meta = Map::new();
+    for (name, a) in arrays {
+        let b = npy_bytes(a);
+        let fp = tmp.join("arrays").join(format!("{name}.npy"));
+        io(&fp, fs::write(&fp, &b))?;
+        meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": "<f8", "shape": a.shape, "sha256": sha256_hex(&b)}));
+    }
+    let vt = vocab.join("\n") + "\n";
+    let vp = tmp.join("vocab.txt");
+    io(&vp, fs::write(&vp, vt.as_bytes()))?;
+    let mut body = Map::new();
+    body.insert("format".into(), FORMAT.into());
+    body.insert("format_version".into(), VERSION.into());
+    body.insert("config".into(), config);
+    body.insert("data".into(), data);
+    body.insert("provenance".into(), provenance);
+    body.insert("vocab".into(), serde_json::json!({"file": "vocab.txt", "size": vocab.len(), "sha256": sha256_hex(vt.as_bytes())}));
+    body.insert("arrays".into(), Value::Object(meta));
+    let id = sha256_hex(canonical(&Value::Object(body.clone()))?.as_bytes());
+    let mut man = body;
+    man.insert("checkpoint_id".into(), id.clone().into());
+    man.insert("created".into(), created.into());
+    let mp = tmp.join("manifest.json");
+    let text = serde_json::to_string_pretty(&Value::Object(man)).unwrap();
+    io(
+        &mp,
+        fs::File::create(&mp).and_then(|mut f| f.write_all(text.as_bytes())),
+    )?;
+    for e in io(&tmp, fs::read_dir(tmp.join("arrays")))?.flatten() {
+        let mut p = io(&e.path(), fs::metadata(e.path()))?.permissions();
+        p.set_readonly(true);
+        let _ = fs::set_permissions(e.path(), p);
+    }
+    for f in [&mp, &vp] {
+        let mut p = io(f, fs::metadata(f))?.permissions();
+        p.set_readonly(true);
+        let _ = fs::set_permissions(f, p);
+    }
+    io(out, fs::rename(&tmp, out))?;
+    Ok(id)
+}
