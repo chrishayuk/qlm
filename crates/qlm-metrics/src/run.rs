@@ -85,6 +85,13 @@ impl RunDir {
             }
             Err(e) => return Err(e),
         }
+        // the start as the filesystem records it: `cancelled` compares a cancel file's mtime with
+        // it, and file times can be coarser than (and lag) the system clock (Linux)
+        let start_unix = std::fs::metadata(p.join("writer.lock"))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(now, |d| d.as_secs_f64().min(now));
         let events = std::fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -97,7 +104,7 @@ impl RunDir {
             heartbeat_every: 10.0,
             state: "running",
             last: json!({}),
-            start_unix: now,
+            start_unix,
         };
         r.event("start", info.clone())?;
         r.status(&json!({}))?;
