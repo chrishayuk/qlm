@@ -14,17 +14,34 @@
 //! checkpoints. [`Checkpoint::open`] verifies the format, every file's hash and the id.
 //! [`write`] refuses an existing directory and writes through a temporary directory and a
 //! rename, so a reader never sees a partial checkpoint.
+//!
+//! Layout: [`npy`] (array files), [`canonical`] (the hashed JSON form), [`checkpoint`]
+//! (open, verify, write).
+//!
+//! **Compatibility.** `config.requires` lists features whose meaning an engine must implement
+//! to execute the checkpoint ([`Checkpoint::check_requires`]); an engine refuses a checkpoint
+//! requiring one it lacks rather than silently ignoring a section. Checkpoints without it load
+//! as before. **Provenance** records the research revision (Python writer) and, from this
+//! version, the engine revision ([`ENGINE_REVISION`]).
 
-use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+
+pub mod canonical;
+pub mod checkpoint;
+pub mod npy;
+
+pub use canonical::canonical;
+pub use checkpoint::{write, Checkpoint};
+pub use npy::{npy_bytes, npy_parse};
 
 pub const FORMAT: &str = "qlm-fblock-checkpoint";
 pub const VERSION: u64 = 1;
+
+/// The engine source revision this build was compiled from: `git describe`-style
+/// `<commit>[-dirty]`, or `unknown` outside a git checkout (set by `build.rs`).
+pub const ENGINE_REVISION: &str = env!("QLM_ENGINE_REVISION");
 
 #[derive(Debug)]
 pub enum Error {
@@ -45,11 +62,11 @@ impl std::error::Error for Error {}
 
 pub type Result<T> = std::result::Result<T, Error>;
 
-fn io<T>(p: &Path, r: std::io::Result<T>) -> Result<T> {
+pub(crate) fn io<T>(p: &Path, r: std::io::Result<T>) -> Result<T> {
     r.map_err(|e| Error::Io(p.to_path_buf(), e))
 }
 
-fn bad<T>(s: impl Into<String>) -> Result<T> {
+pub(crate) fn bad<T>(s: impl Into<String>) -> Result<T> {
     Err(Error::Format(s.into()))
 }
 
@@ -87,374 +104,11 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-// --- .npy (versions 1.0 to 3.0; '<f8' only) -------------------------------------------------------
-
-/// Parse a .npy file holding a little-endian float64 C-order array.
-pub fn npy_parse(bytes: &[u8]) -> Result<Array> {
-    if bytes.len() < 10 || &bytes[..6] != b"\x93NUMPY" {
-        return bad("not a .npy file");
-    }
-    let major = bytes[6];
-    let (hlen, start) = match major {
-        1 => (u16::from_le_bytes([bytes[8], bytes[9]]) as usize, 10),
-        2 | 3 => {
-            if bytes.len() < 12 {
-                return bad("truncated .npy header");
-            }
-            (
-                u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]) as usize,
-                12,
-            )
-        }
-        v => return bad(format!(".npy version {v} not supported")),
-    };
-    let header = std::str::from_utf8(
-        bytes
-            .get(start..start + hlen)
-            .ok_or(Error::Format("truncated .npy header".into()))?,
-    )
-    .map_err(|_| Error::Format(".npy header is not text".into()))?;
-    let field = |k: &str| -> Result<&str> {
-        let i = header
-            .find(&format!("'{k}'"))
-            .ok_or(Error::Format(format!(".npy header lacks {k}")))?;
-        Ok(header[i + k.len() + 2..]
-            .trim_start()
-            .trim_start_matches(':')
-            .trim_start())
-    };
-    let descr = field("descr")?;
-    if !(descr.starts_with("'<f8'") || descr.starts_with("'float64'")) {
-        return bad(format!(
-            ".npy dtype {} (only '<f8')",
-            &descr[..descr.find(',').unwrap_or(descr.len())]
-        ));
-    }
-    if !field("fortran_order")?.starts_with("False") {
-        return bad(".npy array is Fortran-ordered");
-    }
-    let sh = field("shape")?;
-    let close = sh.find(')').ok_or(Error::Format(".npy shape".into()))?;
-    let shape: Vec<usize> = sh[1..close]
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(|s| {
-            s.parse()
-                .map_err(|_| Error::Format(format!(".npy shape {s:?}")))
-        })
-        .collect::<Result<_>>()?;
-    let n: usize = shape.iter().product();
-    let body = &bytes[start + hlen..];
-    if body.len() != 8 * n {
-        return bad(format!(
-            ".npy body holds {} bytes, shape needs {}",
-            body.len(),
-            8 * n
-        ));
-    }
-    let (chunks, _) = body.as_chunks::<8>();
-    let data = chunks.iter().map(|c| f64::from_le_bytes(*c)).collect();
-    Ok(Array { shape, data })
-}
-
-/// Serialise as a version 1.0 .npy (what `np.save` writes for small headers).
-pub fn npy_bytes(a: &Array) -> Vec<u8> {
-    let shape = match a.shape.len() {
-        0 => "()".to_string(),
-        1 => format!("({},)", a.shape[0]),
-        _ => format!(
-            "({})",
-            a.shape
-                .iter()
-                .map(|s| s.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    };
-    let mut h = format!("{{'descr': '<f8', 'fortran_order': False, 'shape': {shape}, }}");
-    let pad = 64 - (10 + h.len() + 1) % 64;
-    h.push_str(&" ".repeat(pad % 64));
-    h.push('\n');
-    let mut out = b"\x93NUMPY\x01\x00".to_vec();
-    out.extend_from_slice(&(h.len() as u16).to_le_bytes());
-    out.extend_from_slice(h.as_bytes());
-    for x in &a.data {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out
-}
-
-// --- canonical JSON (Python's json.dumps(sort_keys=True, separators=(",", ":"))) ------------------
-
-fn canon_str(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            c if (c as u32) < 0x20 || (c as u32) > 0x7f => {
-                // ensure_ascii: escape as UTF-16 code units
-                let mut buf = [0u16; 2];
-                for u in c.encode_utf16(&mut buf) {
-                    out.push_str(&format!("\\u{u:04x}"));
-                }
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-/// Canonical JSON matching Python's `json.dumps(o, sort_keys=True, separators=(",", ":"))`.
-/// Floats are not supported in hashed content (their text form is not portable); manifests
-/// hold only strings, integers, booleans, null, lists and objects there.
-pub fn canonical(v: &Value) -> Result<String> {
-    fn go(v: &Value, out: &mut String) -> Result<()> {
-        match v {
-            Value::Null => out.push_str("null"),
-            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-            Value::Number(n) => {
-                if n.is_f64() {
-                    return bad("floats are not allowed in a checkpoint's hashed manifest");
-                }
-                out.push_str(&n.to_string())
-            }
-            Value::String(s) => canon_str(s, out),
-            Value::Array(a) => {
-                out.push('[');
-                for (i, x) in a.iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    go(x, out)?;
-                }
-                out.push(']');
-            }
-            Value::Object(m) => {
-                out.push('{');
-                let sorted: BTreeMap<&String, &Value> = m.iter().collect();
-                for (i, (k, x)) in sorted.into_iter().enumerate() {
-                    if i > 0 {
-                        out.push(',');
-                    }
-                    canon_str(k, out);
-                    out.push(':');
-                    go(x, out)?;
-                }
-                out.push('}');
-            }
-        }
-        Ok(())
-    }
-    let mut s = String::new();
-    go(v, &mut s)?;
-    Ok(s)
-}
-
-fn body_of(man: &Map<String, Value>) -> Value {
-    Value::Object(
-        man.iter()
-            .filter(|(k, _)| k.as_str() != "checkpoint_id" && k.as_str() != "created")
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .collect(),
-    )
-}
-
-// --- checkpoints ---------------------------------------------------------------------------------
-
-/// An opened, verified checkpoint.
-#[derive(Debug, Clone)]
-pub struct Checkpoint {
-    pub path: PathBuf,
-    pub id: String,
-    pub manifest: Value,
-    pub vocab: Vec<String>,
-    pub arrays: BTreeMap<String, Array>,
-}
-
-impl Checkpoint {
-    /// Open and verify a checkpoint: its format and version, every file's sha256, and its id.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
-        let mp = path.join("manifest.json");
-        let man: Value = serde_json::from_slice(&io(&mp, fs::read(&mp))?)
-            .map_err(|e| Error::Format(format!("{}: {e}", mp.display())))?;
-        let obj = man
-            .as_object()
-            .ok_or(Error::Format("manifest is not an object".into()))?;
-        if obj.get("format").and_then(Value::as_str) != Some(FORMAT)
-            || obj.get("format_version").and_then(Value::as_u64) != Some(VERSION)
-        {
-            return bad(format!(
-                "{}: not a {FORMAT} v{VERSION} checkpoint",
-                path.display()
-            ));
-        }
-        let id = obj
-            .get("checkpoint_id")
-            .and_then(Value::as_str)
-            .ok_or(Error::Format("manifest lacks checkpoint_id".into()))?
-            .to_string();
-        let got = sha256_hex(canonical(&body_of(obj))?.as_bytes());
-        if got != id {
-            return bad(format!(
-                "{}: manifest does not match its checkpoint id ({got} != {id})",
-                path.display()
-            ));
-        }
-        let read_checked = |m: &Value, what: &str| -> Result<Vec<u8>> {
-            let file = m
-                .get("file")
-                .and_then(Value::as_str)
-                .ok_or(Error::Format(format!("{what}: no file")))?;
-            let want = m
-                .get("sha256")
-                .and_then(Value::as_str)
-                .ok_or(Error::Format(format!("{what}: no sha256")))?;
-            let fp = path.join(file);
-            let mut b = Vec::new();
-            io(
-                &fp,
-                fs::File::open(&fp).and_then(|mut f| f.read_to_end(&mut b)),
-            )?;
-            if sha256_hex(&b) != want {
-                return bad(format!(
-                    "{what} ({}) does not match its sha256",
-                    fp.display()
-                ));
-            }
-            Ok(b)
-        };
-        let vm = obj
-            .get("vocab")
-            .ok_or(Error::Format("manifest lacks vocab".into()))?;
-        let size = vm
-            .get("size")
-            .and_then(Value::as_u64)
-            .ok_or(Error::Format("vocab: no size".into()))? as usize;
-        let vt = String::from_utf8(read_checked(vm, "vocab")?)
-            .map_err(|_| Error::Format("vocab is not UTF-8".into()))?;
-        let vocab: Vec<String> = vt.split('\n').take(size).map(str::to_string).collect();
-        if vocab.len() != size {
-            return bad("vocab is shorter than its stated size");
-        }
-        let mut arrays = BTreeMap::new();
-        for (name, m) in obj
-            .get("arrays")
-            .and_then(Value::as_object)
-            .ok_or(Error::Format("manifest lacks arrays".into()))?
-        {
-            let a = npy_parse(&read_checked(m, name)?)?;
-            let shape: Vec<usize> = m
-                .get("shape")
-                .and_then(Value::as_array)
-                .map(|s| {
-                    s.iter()
-                        .filter_map(Value::as_u64)
-                        .map(|x| x as usize)
-                        .collect()
-                })
-                .unwrap_or_default();
-            if shape != a.shape {
-                return bad(format!(
-                    "{name}: shape {:?} differs from the manifest's {shape:?}",
-                    a.shape
-                ));
-            }
-            arrays.insert(name.clone(), a);
-        }
-        Ok(Checkpoint {
-            path,
-            id,
-            manifest: man,
-            vocab,
-            arrays,
-        })
-    }
-
-    pub fn array(&self, name: &str) -> Result<&Array> {
-        self.arrays
-            .get(name)
-            .ok_or(Error::Format(format!("checkpoint has no array {name:?}")))
-    }
-
-    /// A configuration value (`manifest.config[key]`).
-    pub fn config(&self, key: &str) -> Option<&Value> {
-        self.manifest.get("config").and_then(|c| c.get(key))
-    }
-}
-
-/// Write a new checkpoint. Refuses an existing `out`. Returns the checkpoint id.
-/// `config`, `data` and `provenance` must not contain floats (they are hashed canonically).
-pub fn write(
-    out: impl AsRef<Path>,
-    arrays: &BTreeMap<String, Array>,
-    vocab: &[String],
-    config: Value,
-    data: Value,
-    provenance: Value,
-    created: &str,
-) -> Result<String> {
-    let out = out.as_ref();
-    if out.exists() {
-        return bad(format!(
-            "checkpoint {} exists: checkpoints are immutable",
-            out.display()
-        ));
-    }
-    let tmp = out.with_extension(format!("partial-{}", std::process::id()));
-    io(&tmp, fs::create_dir_all(tmp.join("arrays")))?;
-    let mut meta = Map::new();
-    for (name, a) in arrays {
-        let b = npy_bytes(a);
-        let fp = tmp.join("arrays").join(format!("{name}.npy"));
-        io(&fp, fs::write(&fp, &b))?;
-        meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": "<f8", "shape": a.shape, "sha256": sha256_hex(&b)}));
-    }
-    let vt = vocab.join("\n") + "\n";
-    let vp = tmp.join("vocab.txt");
-    io(&vp, fs::write(&vp, vt.as_bytes()))?;
-    let mut body = Map::new();
-    body.insert("format".into(), FORMAT.into());
-    body.insert("format_version".into(), VERSION.into());
-    body.insert("config".into(), config);
-    body.insert("data".into(), data);
-    body.insert("provenance".into(), provenance);
-    body.insert("vocab".into(), serde_json::json!({"file": "vocab.txt", "size": vocab.len(), "sha256": sha256_hex(vt.as_bytes())}));
-    body.insert("arrays".into(), Value::Object(meta));
-    let id = sha256_hex(canonical(&Value::Object(body.clone()))?.as_bytes());
-    let mut man = body;
-    man.insert("checkpoint_id".into(), id.clone().into());
-    man.insert("created".into(), created.into());
-    let mp = tmp.join("manifest.json");
-    let text = serde_json::to_string_pretty(&Value::Object(man)).unwrap();
-    io(
-        &mp,
-        fs::File::create(&mp).and_then(|mut f| f.write_all(text.as_bytes())),
-    )?;
-    for e in io(&tmp, fs::read_dir(tmp.join("arrays")))?.flatten() {
-        let mut p = io(&e.path(), fs::metadata(e.path()))?.permissions();
-        p.set_readonly(true);
-        let _ = fs::set_permissions(e.path(), p);
-    }
-    for f in [&mp, &vp] {
-        let mut p = io(f, fs::metadata(f))?.permissions();
-        p.set_readonly(true);
-        let _ = fs::set_permissions(f, p);
-    }
-    io(out, fs::rename(&tmp, out))?;
-    Ok(id)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeMap;
+    use std::fs;
 
     #[test]
     fn npy_round_trip() {

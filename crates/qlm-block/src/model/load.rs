@@ -23,12 +23,39 @@ fn bad<T>(s: String) -> Result<T> {
     Err(Error::Format(s))
 }
 
+/// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
+/// refused ([`qlm_format::Checkpoint::check_requires`]).
+pub const SUPPORTED: &[&str] = &[];
+
+/// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
+/// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`
+/// is its current name. Either may be given; both must then agree.
+fn memory_flag(ck: &Checkpoint) -> Result<bool> {
+    let get = |k: &str| -> Result<Option<bool>> {
+        match ck.config(k) {
+            None => Ok(None),
+            Some(v) => v
+                .as_bool()
+                .map(Some)
+                .ok_or(Error::Format(format!("config.{k} must be a boolean"))),
+        }
+    };
+    match (get("use_memory")?, get("use_ffn")?) {
+        (Some(a), Some(b)) if a != b => bad(format!(
+            "config.use_memory ({a}) and its legacy name config.use_ffn ({b}) disagree"
+        )),
+        (Some(a), _) | (None, Some(a)) => Ok(a),
+        (None, None) => bad("config lacks use_memory (legacy name use_ffn)".into()),
+    }
+}
+
 impl Model {
     pub fn load(path: &str) -> Result<Self> {
         Self::from_checkpoint(&Checkpoint::open(path)?)
     }
 
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Self> {
+        ck.check_requires(SUPPORTED)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;
         let flag = |k: &str| {
@@ -38,7 +65,7 @@ impl Model {
         };
         let arm = Arm {
             attention: flag("use_att")?,
-            memory: flag("use_ffn")?,
+            memory: memory_flag(ck)?,
         };
         let b: Vec<usize> = ck
             .config("bands")
