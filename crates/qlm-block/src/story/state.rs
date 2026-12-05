@@ -15,6 +15,10 @@ pub enum StoryError {
     Token { tok: usize, end: usize },
     /// The story already holds `max_tokens` tokens.
     Full { max_tokens: usize },
+    /// Caller-supplied logits of the wrong length (one per word and END, V1, is required).
+    Logits { len: usize, v1: usize },
+    /// Caller-supplied logits holding a value that is not finite.
+    NonFinite { index: usize },
 }
 
 impl fmt::Display for StoryError {
@@ -25,6 +29,12 @@ impl fmt::Display for StoryError {
             }
             StoryError::Full { max_tokens } => {
                 write!(f, "the story holds its limit of {max_tokens} tokens")
+            }
+            StoryError::Logits { len, v1 } => {
+                write!(f, "{len} logits given, {v1} needed (one per word and END)")
+            }
+            StoryError::NonFinite { index } => {
+                write!(f, "logit {index} is not finite")
             }
         }
     }

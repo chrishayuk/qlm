@@ -177,34 +177,3 @@ fn a_prompt_appended_unscored_conditions_like_a_scored_one() {
     assert_eq!(b.total_logp(), None);
     assert!(a.total_logp().is_some());
 }
-
-#[test]
-fn log_probs_from_applies_the_story_corrections_to_given_logits() {
-    for with in [true, false] {
-        let m = model(with, PARAMS);
-        let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
-        for sent in story(m.v, 5) {
-            for &t in &sent {
-                // the session's own distribution is log_probs_from(its base logits)
-                assert_eq!(s.next_log_probs(), s.log_probs_from(s.base_logits()));
-                // other logits: the corrections are the same shift up to normalisation
-                let z: Vec<f64> = s
-                    .base_logits()
-                    .iter()
-                    .enumerate()
-                    .map(|(i, x)| x + (i % 7) as f64 * 0.1)
-                    .collect();
-                let a = s.log_probs_from(z.clone());
-                let b = s.next_log_probs();
-                let sa = z.iter().map(|x| x.exp()).sum::<f64>().ln();
-                if !with {
-                    for (x, zz) in a.iter().zip(&z) {
-                        assert!((x - (zz - sa)).abs() < 1e-12);
-                    }
-                }
-                assert_eq!(a.len(), b.len());
-                s.push(t).unwrap();
-            }
-        }
-    }
-}

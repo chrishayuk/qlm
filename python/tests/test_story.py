@@ -119,7 +119,7 @@ try:
             break
     full = m.score_stories(stories, 10_000)
     sent_lp = [np.concatenate([m.run(s)["logp"] for s in st]) for st in stories]
-    worst, exact, base_same = 0.0, True, True
+    worst, worst_from, exact, base_same = 0.0, 0.0, True, True
     for st, f, slp in zip(stories, full, sent_lp):
         ses = m.story_session(10_000)
         hist, hsent = {}, {}
@@ -140,17 +140,23 @@ try:
             for t, y in enumerate(s):
                 z0 = ses.base_logits()
                 base_same &= abs((z0[y] - np.logaddexp.reduce(z0)) - slp[sum(len(x) for x in st[:k]) + t]) < 1e-12
-                z = z0 + P["trigger"] * gt
-                for w, n in hist.items():
-                    z[w] += (P["cache_stop"] if stop[w] else P["cache_content"]) * np.log1p(n)
-                for w, n in mcount.items():
-                    z[w] -= P["in_sentence"] * np.log1p(n)
-                p = np.exp(z - z.max())
-                p /= p.sum()
-                if gs is not None:
-                    q = p * np.exp(P["signed"] * gs)
-                    cm, qm = np.bincount(classes, p, minlength=64), np.bincount(classes, q, minlength=64)
-                    p = q * (cm / qm)[classes]
+                def corrected(z0):
+                    z = z0 + P["trigger"] * gt
+                    for w, n in hist.items():
+                        z[w] += (P["cache_stop"] if stop[w] else P["cache_content"]) * np.log1p(n)
+                    for w, n in mcount.items():
+                        z[w] -= P["in_sentence"] * np.log1p(n)
+                    p = np.exp(z - z.max())
+                    p /= p.sum()
+                    if gs is not None:
+                        q = p * np.exp(P["signed"] * gs)
+                        cm, qm = np.bincount(classes, p, minlength=64), np.bincount(classes, q, minlength=64)
+                        p = q * (cm / qm)[classes]
+                    return p
+
+                p = corrected(z0)
+                zc = z0 + 2.0 * rng.standard_normal(V1)  # caller-supplied logits (a research sentence model)
+                worst_from = max(worst_from, float(np.max(np.abs(np.exp(ses.log_probs_from(zc)) - corrected(zc)))))
                 lp = ses.next_log_probs()
                 worst = max(worst, float(np.max(np.abs(np.exp(lp) - p))))
                 worst = max(worst, abs(lp[y] - np.log(p[y])) / max(1.0, abs(np.log(p[y]))))
@@ -163,6 +169,7 @@ try:
                     hsent[w] = k
         exact &= ses.sentences == len(st) and ses.tokens == sum(map(len, st))
     check(worst <= 1e-12, f"corrected distributions = the reference transcription on the session's base logits (worst {worst:.1e})")
+    check(worst_from <= 1e-12, f"log_probs_from(caller logits) = the reference transcription on those logits (worst {worst_from:.1e})")
     check(exact, "score_stories (full path) = StorySession pushes (identical)")
     check(base_same, "the base logits are the sentence model's (run) at every position")
     nm = sum(len(s) for st in stories for s in st)
@@ -190,6 +197,9 @@ try:
     raises(lambda: small.push(stories[0][0][3]), "StorySession refuses tokens past max_tokens")
     raises(lambda: m.story_session(10).push(V1), "StorySession refuses a token out of range")
     raises(lambda: m.story_session(10).sample(1.0), "StorySession.sample refuses u = 1")
+    raises(lambda: m.story_session(10).log_probs_from(np.zeros(V1 - 1)), "log_probs_from refuses logits over another vocabulary")
+    raises(lambda: m.story_session(10).log_probs_from(np.r_[np.zeros(V1 - 1), np.nan]), "log_probs_from refuses a NaN logit")
+    raises(lambda: m.story_session(10).log_probs_from(np.r_[np.zeros(V1 - 1), -np.inf]), "log_probs_from refuses an infinite logit")
     raises(lambda: m.score_stories([[[V1]]], 10), "score_stories refuses a token out of range")
     raises(lambda: m.score_stories([stories[0]], 5), "score_stories refuses a story past max_tokens")
     small.reset()

@@ -99,10 +99,10 @@ impl PyStorySession {
         py: Python<'py>,
         z: Vec<f64>,
     ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        if z.len() != self.inner.model().v1() {
-            return Err(PyValueError::new_err("logits over another vocabulary"));
-        }
-        Ok(self.inner.log_probs_from(z).into_pyarray(py))
+        self.inner
+            .log_probs_from(z)
+            .map(|lp| lp.into_pyarray(py))
+            .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
     /// The block's own next-token logits, before the story corrections.

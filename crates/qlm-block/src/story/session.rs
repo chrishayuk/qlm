@@ -62,15 +62,29 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// The next token's log-probabilities over words and END, story corrections applied.
     pub fn next_log_probs(&self) -> Vec<f64> {
-        self.log_probs_from(self.sentence.next_logits().0)
+        self.corrected(self.sentence.next_logits().0)
     }
 
-    /// The story corrections applied to caller-supplied sentence logits `z` (V1) at the current
-    /// position: what [`StorySession::next_log_probs`] does with the block's own logits. For
-    /// research sentence models evaluated outside the engine; `next_log_probs()` equals
-    /// `log_probs_from(base_logits())`.
-    pub fn log_probs_from(&self, z: Vec<f64>) -> Vec<f64> {
-        assert_eq!(z.len(), self.model.v1(), "logits over another vocabulary");
+    /// The story corrections applied to caller-supplied sentence logits `z` (one per word and
+    /// END, V1) at the current position: what [`StorySession::next_log_probs`] does with the
+    /// block's own logits, so `next_log_probs()` equals `log_probs_from(base_logits())`. For
+    /// research sentence models evaluated outside the engine. Refused (nothing changes): logits
+    /// over another vocabulary, or any value that is not finite (NaN or infinite; a masked
+    /// outcome is a large negative logit, not minus infinity).
+    pub fn log_probs_from(&self, z: Vec<f64>) -> Result<Vec<f64>, StoryError> {
+        if z.len() != self.model.v1() {
+            return Err(StoryError::Logits {
+                len: z.len(),
+                v1: self.model.v1(),
+            });
+        }
+        if let Some(index) = z.iter().position(|x| !x.is_finite()) {
+            return Err(StoryError::NonFinite { index });
+        }
+        Ok(self.corrected(z))
+    }
+
+    fn corrected(&self, z: Vec<f64>) -> Vec<f64> {
         match (&self.model.story, &self.terms) {
             (Some(mem), Some(t)) => mem.log_probs(z, t, &self.state),
             _ => {
