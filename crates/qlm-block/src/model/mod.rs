@@ -5,11 +5,13 @@
 //!
 //! Layout: this module holds the model's parts and accessors; `load` (from a checkpoint),
 //! `routing` (addressing and routes), `execute` (the per-position code path, execution modes,
-//! evaluation), `intervene` (counterfactuals on a recorded provenance).
+//! evaluation), `intervene` (counterfactuals on a recorded provenance), `load_heads` (further heads and
+//! contextual values, [`crate::heads`]).
 
 mod execute;
 mod intervene;
 mod load;
+mod load_heads;
 mod routing;
 
 use crate::address::{Addressing, Relevance};
@@ -68,6 +70,11 @@ pub struct Model {
     /// sentence-level models. Sentence execution (`run`, `Session`) gives the block's own
     /// distribution; story execution applies it.
     pub story: Option<crate::story::StoryMemory>,
+    /// The primary head's contextual value ([`crate::heads`]): `None` for every checkpoint
+    /// without `context-value/1`.
+    pub context: Option<crate::heads::ContextValue>,
+    /// Further attention heads ([`crate::heads`]): empty for every checkpoint without `heads/1`.
+    pub heads: Vec<crate::heads::Head>,
 }
 
 impl Model {
@@ -178,6 +185,17 @@ impl Model {
     pub fn with_sparse_embeddings(mut self) -> Self {
         self.embed = self.embed.to_sparse();
         self
+    }
+
+    /// Whether reads go beyond one head over one value table (further heads or a contextual
+    /// value): such a model keeps first-pass states ([`crate::heads`]).
+    pub fn second_pass(&self) -> bool {
+        self.context.is_some() || !self.heads.is_empty()
+    }
+
+    /// Width of a first-pass state: the read and the role columns.
+    pub fn first_pass_width(&self) -> usize {
+        self.d() + self.role_width()
     }
 
     /// The table reads take their vectors from.
