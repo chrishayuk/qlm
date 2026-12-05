@@ -2,6 +2,9 @@
 //! reference (`q-lm/v6/refit_h1k4.py`'s `table` and `bits`, probability domain), state
 //! transitions, and the checkpoint section (round trip and refusals).
 
+mod common;
+
+use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
 use qlm_block::story::{SparseRows, StoryError};
 use qlm_block::*;
@@ -9,46 +12,6 @@ use qlm_format::{write, Array, Checkpoint};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// A random sparse V1 x V1 table: each row holds a few entries, `signed` allows negatives.
-fn random_table(v1: usize, seed: u64, signed: bool) -> SparseRows {
-    let mut s = seed;
-    let (mut indptr, mut indices, mut data) = (vec![0], Vec::new(), Vec::new());
-    for u in 0..v1 {
-        if u % 7 != 3 {
-            // some rows stay empty
-            for _ in 0..(1 + u % 4) {
-                indices.push((((lcg(&mut s) + 0.5) * v1 as f64) as usize % v1) as u32);
-                let x = 2.0 * lcg(&mut s);
-                data.push(if signed { x } else { x.abs() });
-            }
-        }
-        indptr.push(indices.len());
-    }
-    SparseRows::new(v1, v1, indptr, indices, data).unwrap()
-}
-
-fn memory(v1: usize, params: StoryParams, seed: u64) -> StoryMemory {
-    let stop: Vec<bool> = (0..v1).map(|w| w % 3 == 0 || w == v1 - 1).collect();
-    let classes = Classes::new((0..v1).map(|w| ((w * 5) % 4) as u32).collect(), 4).unwrap();
-    StoryMemory::new(
-        params,
-        stop,
-        classes,
-        random_table(v1, seed, false),
-        random_table(v1, seed + 1, true),
-        "test".into(),
-    )
-    .unwrap()
-}
-
-const PARAMS: StoryParams = StoryParams {
-    cache_content: 0.9,
-    cache_stop: 0.3,
-    trigger: 1.4,
-    signed: 1.7,
-    in_sentence: 0.6,
-};
 
 /// The reference's per-token probability, written as refit_h1k4.py writes it: history dicts in
 /// insertion order, the trigger and signed means over rows, z0 + bt gt, the cache, the

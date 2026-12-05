@@ -11,7 +11,9 @@
 //! - [`attention`]: the attention step's forward pass and parameter gradient (`AttentionStep`,
 //!   `attn_queries`);
 //! - [`values`]: value learning by graph walk (`ReadGraph`);
-//! - [`state`]: execution state: incremental sessions (`Session`) and role-block state.
+//! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
+//! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
+//!   section (`story_section`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -25,6 +27,7 @@ mod hmm;
 mod metrics;
 mod readout;
 mod state;
+mod story;
 mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
@@ -50,6 +53,7 @@ fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     values::register(m)?;
     attention::register(m)?;
     state::register(m)?;
+    story::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

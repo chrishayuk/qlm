@@ -19,6 +19,7 @@
 //! data's tokenisation and the vocabulary), `report` (the explain and probe reports).
 
 mod report;
+pub mod story;
 mod text;
 
 use qlm_block::{Mode, Model, Policy, Session};
@@ -27,18 +28,18 @@ use report::{explain, probe};
 use std::time::Instant;
 use text::{ids, word};
 
-fn fail(msg: &str) -> ! {
-    eprintln!("qlm block: {msg}");
+pub(crate) fn fail(msg: &str) -> ! {
+    eprintln!("qlm: {msg}");
     std::process::exit(2)
 }
 
-struct Loaded {
+pub(crate) struct Loaded {
     ck: Checkpoint,
     m: Model,
     index: std::collections::HashMap<String, usize>,
 }
 
-fn load(path: &str) -> Loaded {
+pub(crate) fn load(path: &str) -> Loaded {
     let ck = Checkpoint::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
     let m = Model::from_checkpoint(&ck).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
     let index = ck
@@ -51,9 +52,9 @@ fn load(path: &str) -> Loaded {
 }
 
 /// splitmix64: a small deterministic generator for reproducible sampling.
-struct Rng(u64);
+pub(crate) struct Rng(u64);
 impl Rng {
-    fn next(&mut self) -> f64 {
+    pub(crate) fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_add(0x9E3779B97F4A7C15);
         let mut z = self.0;
         z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
@@ -62,7 +63,7 @@ impl Rng {
     }
 }
 
-fn value(args: &[String], f: &str) -> Option<String> {
+pub(crate) fn value(args: &[String], f: &str) -> Option<String> {
     args.iter()
         .position(|a| a == f)
         .and_then(|i| args.get(i + 1))
@@ -117,6 +118,21 @@ pub fn main(args: &[String]) {
                     r.states(),
                     r.dim,
                     r.scl
+                );
+            }
+            if let Some(s) = &l.m.story {
+                let p = s.params;
+                println!(
+                    "story       {}: {} classes, trigger {} and signed {} table entries; cache {:.4}/{:.4}, trigger {:.4}, signed {:.4}, in-sentence {:.4}",
+                    s.status,
+                    s.classes.count(),
+                    s.trigger.nnz(),
+                    s.signed.nnz(),
+                    p.cache_content,
+                    p.cache_stop,
+                    p.trigger,
+                    p.signed,
+                    p.in_sentence
                 );
             }
             if let Some(mem) = &l.m.memory {

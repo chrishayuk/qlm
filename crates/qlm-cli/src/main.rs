@@ -156,6 +156,10 @@ qlm: Q-LM's working graph, with the WG-001 (w, w) model built in (300 TinyStorie
   qlm lift <word> <earlier-word>
       The counted lift: at <word>, how much more often than usual the word that followed an earlier
       <earlier-word> was the next word. \".\" and END both mean a sentence end.
+  qlm block <inspect|predict|explain|probe|trace|generate|score|bench> CKPT ...
+      An embedding-native block checkpoint, sentence by sentence (see crates/qlm-cli/src/block).
+  qlm story <score|generate> CKPT ... --max-tokens N
+      The same checkpoint over whole stories, with its story memory (crates/qlm-cli/src/block/story.rs).
   qlm --version";
 
 fn main() {
@@ -169,6 +173,7 @@ fn main() {
     };
     match args.first().map(String::as_str) {
         Some("block") => block::main(&args[1..]),
+        Some("story") => block::story::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {
                 fail("give the text: qlm trace \"a girl named lily saw a cat .\"")

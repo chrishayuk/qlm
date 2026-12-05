@@ -1,0 +1,249 @@
+//! Story execution for Python: `BlockModel.story_session`, `BlockModel.score_stories`,
+//! `BlockModel.story()`, and `qlm.story_section` (the checkpoint section, written by the engine's
+//! own writer so Python and Rust share one format).
+
+use crate::args::err;
+use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::PyDict;
+use qlm_block as b;
+use qlm_block::story::SparseRows;
+use rayon::prelude::*;
+use std::sync::Arc;
+
+fn story_err(e: b::story::StoryError) -> PyErr {
+    PyValueError::new_err(e.to_string())
+}
+
+pub(crate) fn limits(max_tokens: usize) -> b::StoryLimits {
+    b::StoryLimits { max_tokens }
+}
+
+/// The model's story memory: params, status, classes, table sizes; None without one.
+pub(crate) fn info<'py>(py: Python<'py>, m: &b::Model) -> PyResult<Option<Bound<'py, PyDict>>> {
+    let Some(s) = &m.story else { return Ok(None) };
+    let o = PyDict::new(py);
+    let p = PyDict::new(py);
+    p.set_item("cache_content", s.params.cache_content)?;
+    p.set_item("cache_stop", s.params.cache_stop)?;
+    p.set_item("trigger", s.params.trigger)?;
+    p.set_item("signed", s.params.signed)?;
+    p.set_item("in_sentence", s.params.in_sentence)?;
+    o.set_item("params", p)?;
+    o.set_item("status", &s.status)?;
+    o.set_item("classes", s.classes.count())?;
+    o.set_item("trigger_nnz", s.trigger.nnz())?;
+    o.set_item("signed_nnz", s.signed.nnz())?;
+    o.set_item("stopwords", s.stop.iter().filter(|&&x| x).count())?;
+    Ok(Some(o))
+}
+
+/// Per story, every token's log-probability (nats), by the full path (each sentence run whole),
+/// stories in parallel. A story is a list of sentences, each a list of token ids ending in END.
+pub(crate) fn score<'py>(
+    py: Python<'py>,
+    m: &b::Model,
+    stories: &[Vec<Vec<usize>>],
+    policy: &b::Policy,
+    max_tokens: usize,
+) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
+    let out: Vec<Result<Vec<f64>, b::story::StoryError>> = py.detach(|| {
+        stories
+            .par_iter()
+            .map(|s| b::score_story(m, s, policy, limits(max_tokens)))
+            .collect()
+    });
+    out.into_iter()
+        .map(|r| r.map(|v| v.into_pyarray(py)).map_err(story_err))
+        .collect()
+}
+
+/// A story run one token at a time (`qlm_block::StorySession`): sentences restart the block at
+/// START after END; story memory corrects every prediction. Created by
+/// `BlockModel.story_session(max_tokens, policy)`.
+#[pyclass(name = "StorySession", module = "qlm", unsendable)]
+pub struct PyStorySession {
+    inner: b::StorySession<Arc<b::Model>>,
+}
+
+impl PyStorySession {
+    pub(crate) fn new(m: Arc<b::Model>, policy: b::Policy, max_tokens: usize) -> PyResult<Self> {
+        Ok(PyStorySession {
+            inner: b::StorySession::new(m, policy, limits(max_tokens))
+                .map_err(PyValueError::new_err)?,
+        })
+    }
+}
+
+#[pymethods]
+impl PyStorySession {
+    /// Append a token (END closes the sentence); returns its log-probability (nats).
+    fn push(&mut self, tok: usize) -> PyResult<f64> {
+        self.inner.push(tok).map_err(story_err)
+    }
+
+    /// Append a token without scoring it (a prompt).
+    fn push_unscored(&mut self, tok: usize) -> PyResult<()> {
+        self.inner.push_unscored(tok).map_err(story_err)
+    }
+
+    /// The next token's log-probabilities over words and END, story corrections applied.
+    fn next_log_probs<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.next_log_probs().into_pyarray(py)
+    }
+
+    /// The block's own next-token logits, before the story corrections.
+    fn base_logits<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.base_logits().into_pyarray(py)
+    }
+
+    /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1).
+    fn sample(&self, u: f64) -> PyResult<usize> {
+        if !(0.0..1.0).contains(&u) {
+            return Err(PyValueError::new_err("u must be in [0, 1)"));
+        }
+        Ok(self.inner.sample(u))
+    }
+
+    /// Begin a new story.
+    fn reset(&mut self) {
+        self.inner.reset()
+    }
+
+    /// Summed log-probability of the appended tokens; None if any was unscored.
+    #[getter]
+    fn total_logp(&self) -> Option<f64> {
+        self.inner.total_logp()
+    }
+
+    /// Per appended token, its log-probability, or None where appended unscored.
+    fn history(&self) -> Vec<Option<f64>> {
+        self.inner.history().to_vec()
+    }
+
+    /// Completed sentences.
+    #[getter]
+    fn sentences(&self) -> usize {
+        self.inner.state().sentences()
+    }
+
+    /// Tokens appended since the story began (END included).
+    #[getter]
+    fn tokens(&self) -> usize {
+        self.inner.state().tokens()
+    }
+
+    /// The current sentence so far.
+    #[getter]
+    fn current(&self) -> Vec<usize> {
+        self.inner.state().current().to_vec()
+    }
+
+    /// The story's counts: (word, count over completed sentences, last sentence), in
+    /// first-occurrence order.
+    fn story_counts(&self) -> Vec<(usize, u32, usize)> {
+        let st = self.inner.state();
+        st.story_words()
+            .iter()
+            .map(|&w| (w, st.count(w), st.last_sentence(w).unwrap()))
+            .collect()
+    }
+}
+
+fn csr(
+    v1: usize,
+    name: &str,
+    t: (
+        PyReadonlyArray1<'_, i64>,
+        PyReadonlyArray1<'_, i64>,
+        PyReadonlyArray1<'_, f64>,
+    ),
+) -> PyResult<SparseRows> {
+    let nonneg = |a: &PyReadonlyArray1<'_, i64>, what: &str| -> PyResult<Vec<usize>> {
+        a.as_array()
+            .iter()
+            .map(|&x| {
+                usize::try_from(x)
+                    .map_err(|_| PyValueError::new_err(format!("{name} {what}: {x} is negative")))
+            })
+            .collect()
+    };
+    let indptr = nonneg(&t.0, "indptr")?;
+    let indices = nonneg(&t.1, "indices")?
+        .into_iter()
+        .map(|c| u32::try_from(c).map_err(|_| PyValueError::new_err(format!("{name}: column {c}"))))
+        .collect::<PyResult<Vec<u32>>>()?;
+    SparseRows::new(v1, v1, indptr, indices, t.2.as_array().to_vec())
+        .map_err(|e| PyValueError::new_err(format!("{name} table: {e}")))
+}
+
+/// The checkpoint section of a story memory, validated by the engine and written in its format:
+/// returns (config.story dict, {array name: 1-d float64 array}). `params`: a dict of the five
+/// coefficients (cache_content, cache_stop, trigger, signed, in_sentence); `stop` (V1 bools),
+/// `classes` (V1 ids below `n_classes`); `trigger` and `signed` as CSR (indptr, indices, data) of
+/// V1 x V1 tables. The caller adds the arrays and the section to a checkpoint and lists
+/// "story/1" in config.requires.
+#[pyfunction]
+#[pyo3(signature = (params, stop, classes, n_classes, trigger, signed, status))]
+#[allow(clippy::too_many_arguments)]
+pub fn story_section<'py>(
+    py: Python<'py>,
+    params: &Bound<'py, PyDict>,
+    stop: Vec<bool>,
+    classes: Vec<u32>,
+    n_classes: usize,
+    trigger: (
+        PyReadonlyArray1<'py, i64>,
+        PyReadonlyArray1<'py, i64>,
+        PyReadonlyArray1<'py, f64>,
+    ),
+    signed: (
+        PyReadonlyArray1<'py, i64>,
+        PyReadonlyArray1<'py, i64>,
+        PyReadonlyArray1<'py, f64>,
+    ),
+    status: String,
+) -> PyResult<(Py<PyAny>, Bound<'py, PyDict>)> {
+    let get = |k: &str| -> PyResult<f64> {
+        params
+            .get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("params lacks {k}")))?
+            .extract()
+    };
+    if params.len() != 5 {
+        return Err(PyValueError::new_err(
+            "params holds exactly cache_content, cache_stop, trigger, signed, in_sentence",
+        ));
+    }
+    let p = b::StoryParams {
+        cache_content: get("cache_content")?,
+        cache_stop: get("cache_stop")?,
+        trigger: get("trigger")?,
+        signed: get("signed")?,
+        in_sentence: get("in_sentence")?,
+    };
+    let v1 = stop.len();
+    let cl = b::Classes::new(classes, n_classes).map_err(PyValueError::new_err)?;
+    let mem = b::StoryMemory::new(
+        p,
+        stop,
+        cl,
+        csr(v1, "trigger", trigger)?,
+        csr(v1, "signed", signed)?,
+        status,
+    )
+    .map_err(PyValueError::new_err)?;
+    let (sec, arrays) = mem.to_checkpoint();
+    let out = PyDict::new(py);
+    for (k, a) in arrays {
+        out.set_item(k, a.data.into_pyarray(py))?;
+    }
+    Ok((crate::to_py_json(py, &sec).map_err(err)?, out))
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyStorySession>()?;
+    m.add_function(wrap_pyfunction!(story_section, m)?)?;
+    Ok(())
+}

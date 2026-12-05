@@ -15,6 +15,7 @@ parity: build     ## engine against the Python reference (graph bit-identical; H
 	$(PY) python/tests/test_hmm_parity.py
 	$(PY) python/tests/test_block_parity.py
 	$(PY) python/tests/test_native_state.py
+	$(PY) python/tests/test_story.py
 
 parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)
 	$(PY) python/tests/test_block_parity.py

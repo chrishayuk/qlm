@@ -1,0 +1,169 @@
+//! **Story execution.** A [`StorySession`] runs a story one token at a time: the sentence block
+//! through a sentence [`Session`] (restarted at START after every END, as the block is
+//! sentence-level), the story's [`StoryState`], and the model's [`StoryMemory`] corrections.
+//! [`score_story`] is the full path: each sentence run whole ([`Model::run`]) and corrected
+//! position by position from the same states; a session reproduces it bit for bit.
+//!
+//! A model without story memory runs the same way with no corrections: each sentence then has
+//! the block's own distribution, so the two can be compared on the same stories.
+
+use super::{SentenceTerms, StoryError, StoryLimits, StoryState};
+use crate::model::Model;
+use crate::readout::logsumexp;
+use crate::route::Policy;
+use crate::session::Session;
+use std::ops::Deref;
+
+pub struct StorySession<M: Deref<Target = Model> + Clone> {
+    model: M,
+    policy: Policy,
+    state: StoryState,
+    sentence: Session<M>,
+    /// The current sentence's corrections (`None` without story memory).
+    terms: Option<SentenceTerms>,
+    /// Log-probability (nats) of every scored token, `None` where appended unscored.
+    history: Vec<Option<f64>>,
+}
+
+fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
+    m.story.as_ref().map(|s| s.sentence_terms(st))
+}
+
+impl<M: Deref<Target = Model> + Clone> StorySession<M> {
+    /// An empty story under a threshold or matched policy, bounded by `limits`.
+    pub fn new(model: M, policy: Policy, limits: StoryLimits) -> Result<Self, String> {
+        let sentence = Session::new(model.clone(), policy.clone())?;
+        let state = StoryState::new(model.end(), limits);
+        let terms = terms_of(&model, &state);
+        Ok(StorySession {
+            model,
+            policy,
+            state,
+            sentence,
+            terms,
+            history: Vec::new(),
+        })
+    }
+
+    pub fn model(&self) -> &Model {
+        &self.model
+    }
+    pub fn state(&self) -> &StoryState {
+        &self.state
+    }
+    pub fn history(&self) -> &[Option<f64>] {
+        &self.history
+    }
+
+    /// The summed log-probability (nats) of the appended tokens; `None` if any was unscored.
+    pub fn total_logp(&self) -> Option<f64> {
+        self.history.iter().copied().sum()
+    }
+
+    /// The next token's log-probabilities over words and END, story corrections applied.
+    pub fn next_log_probs(&self) -> Vec<f64> {
+        let (z, _) = self.sentence.next_logits();
+        match (&self.model.story, &self.terms) {
+            (Some(mem), Some(t)) => mem.log_probs(z, t, &self.state),
+            _ => {
+                let s = logsumexp(&z);
+                z.into_iter().map(|x| x - s).collect()
+            }
+        }
+    }
+
+    /// The block's own next-token logits (before the story corrections).
+    pub fn base_logits(&self) -> Vec<f64> {
+        self.sentence.next_logits().0
+    }
+
+    fn append(&mut self, tok: usize) -> Result<(), StoryError> {
+        let closed = self.state.push(tok)?;
+        if closed {
+            self.sentence = Session::new(self.model.clone(), self.policy.clone())
+                .expect("the policy was accepted at the start");
+            self.terms = terms_of(&self.model, &self.state);
+        } else {
+            self.sentence.push_unscored(tok);
+        }
+        Ok(())
+    }
+
+    /// Append a token (a word, or END to close the sentence); returns its log-probability.
+    /// A refused token (out of range, or past the story's limit) changes nothing.
+    pub fn push(&mut self, tok: usize) -> Result<f64, StoryError> {
+        if tok > self.model.end() {
+            return Err(StoryError::Token {
+                tok,
+                end: self.model.end(),
+            });
+        }
+        let lp = self.next_log_probs()[tok];
+        self.append(tok)?;
+        self.history.push(Some(lp));
+        Ok(lp)
+    }
+
+    /// Append a token without scoring it (a prompt).
+    pub fn push_unscored(&mut self, tok: usize) -> Result<(), StoryError> {
+        self.append(tok)?;
+        self.history.push(None);
+        Ok(())
+    }
+
+    /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1): the first token
+    /// whose cumulative probability exceeds u (the last if rounding leaves u above the total).
+    pub fn sample(&self, u: f64) -> usize {
+        let lp = self.next_log_probs();
+        let mut acc = 0.0;
+        for (i, l) in lp.iter().enumerate() {
+            acc += l.exp();
+            if u < acc {
+                return i;
+            }
+        }
+        lp.len() - 1
+    }
+
+    /// Begin a new story (the limits are kept).
+    pub fn reset(&mut self) {
+        self.state.reset();
+        self.sentence = Session::new(self.model.clone(), self.policy.clone())
+            .expect("the policy was accepted at the start");
+        self.terms = terms_of(&self.model, &self.state);
+        self.history.clear();
+    }
+}
+
+/// Every token's log-probability (nats) in a story of sentences (each ending in END), by the
+/// full path: each sentence run whole, corrected from the story state before each token.
+pub fn score_story(
+    m: &Model,
+    story: &[Vec<usize>],
+    policy: &Policy,
+    limits: StoryLimits,
+) -> Result<Vec<f64>, StoryError> {
+    let mut st = StoryState::new(m.end(), limits);
+    let mut out = Vec::new();
+    for s in story {
+        if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
+            return Err(StoryError::Token {
+                tok: y,
+                end: m.end(),
+            });
+        }
+        let terms = terms_of(m, &st);
+        let pv = m.run(s, policy);
+        let v1 = m.v1();
+        for (t, &y) in s.iter().enumerate() {
+            let z = pv.z[t * v1..(t + 1) * v1].to_vec();
+            let lp = match (&m.story, &terms) {
+                (Some(mem), Some(tm)) => mem.log_probs(z, tm, &st)[y],
+                _ => z[y] - logsumexp(&z),
+            };
+            st.push(y)?;
+            out.push(lp);
+        }
+    }
+    Ok(out)
+}

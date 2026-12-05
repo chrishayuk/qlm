@@ -4,7 +4,7 @@
 use crate::args::{
     check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
 };
-use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -396,6 +396,44 @@ impl PyBlockModel {
     fn session(&self, policy: Option<&Bound<'_, PyAny>>) -> PyResult<crate::state::PySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         crate::state::PySession::new(self.inner.clone(), pol)
+    }
+
+    /// The story memory (dict: params, status, classes, table sizes), or None for a
+    /// sentence-level model.
+    fn story<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        crate::story::info(py, &self.inner)
+    }
+
+    /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
+    /// included), under the threshold rule or a matched policy. Without story memory each
+    /// sentence has the block's own distribution.
+    #[pyo3(signature = (max_tokens, policy=None))]
+    fn story_session(
+        &self,
+        max_tokens: usize,
+        policy: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<crate::story::PyStorySession> {
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens)
+    }
+
+    /// Per story (a list of sentences, each token ids ending in END), every token's
+    /// log-probability (nats) with story memory, by the full path; stories in parallel.
+    #[pyo3(signature = (stories, max_tokens, policy=None))]
+    fn score_stories<'py>(
+        &self,
+        py: Python<'py>,
+        stories: Vec<Vec<Vec<usize>>>,
+        max_tokens: usize,
+        policy: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Vec<Bound<'py, PyArray1<f64>>>> {
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        if matches!(pol, b::Policy::Explicit(_)) {
+            return Err(PyValueError::new_err(
+                "explicit routes cover one sentence; stories need a threshold or matched policy",
+            ));
+        }
+        crate::story::score(py, &self.inner, &stories, &pol, max_tokens)
     }
 
     /// Run one sentence (token ids, END last): routes, reads, memory activations, states,

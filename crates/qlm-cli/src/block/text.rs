@@ -47,7 +47,7 @@ fn tokenize_plain(text: &str, out: &mut Vec<String>) {
     }
 }
 
-pub(super) fn ids(l: &Loaded, text: &str) -> Vec<usize> {
+pub(crate) fn ids(l: &Loaded, text: &str) -> Vec<usize> {
     let unk = l.index.get("<unk>").copied();
     tokenize(text)
         .iter()
@@ -61,7 +61,7 @@ pub(super) fn ids(l: &Loaded, text: &str) -> Vec<usize> {
         .collect()
 }
 
-pub(super) fn word(l: &Loaded, i: usize) -> &str {
+pub(crate) fn word(l: &Loaded, i: usize) -> &str {
     if i == l.m.start() {
         "START"
     } else if i == l.m.end() {
