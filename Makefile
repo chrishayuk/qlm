@@ -31,7 +31,7 @@ bench-block: build   ## the block against the reference on real data (evaluation
 	$(PY) python/bench/bench_block.py --arm F3
 
 check:            ## format and lint
-	cargo fmt --check && cargo clippy --release -- -D warnings
+	cargo fmt --check && cargo clippy --release --all-targets -- -D warnings
 
 watch:            ## watch a run from outside: make watch RUN=path/to/run
 	python3 python/bin/qlm_watch.py $(RUN)

@@ -43,7 +43,7 @@ selections ([`docs/PARITY.md`](docs/PARITY.md)).
 - The reference revisions cited in the parity contract and the traces are published in
   `chrishayuk/q-lm`, so the parity tests and the trace reproduction run from public code.
 
-Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases).
+Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Inventory: [`docs/INVENTORY.md`](docs/INVENTORY.md) (what is native, what is still Python-only, the consolidation plan).
 
 ## Architecture
 
