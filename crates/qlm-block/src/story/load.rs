@@ -1,6 +1,6 @@
 //! The story section of a checkpoint: reading (validated) and its written form.
 
-use super::{SparseRows, StoryMemory, StoryParams, FEATURE};
+use super::{Opening, SparseRows, StoryMemory, StoryParams, FEATURE, OPENING_FEATURE};
 use crate::correct::Classes;
 use qlm_format::{Array, Checkpoint, Error, Result};
 use serde_json::{json, Value};
@@ -62,7 +62,63 @@ fn table(ck: &Checkpoint, name: &str, v1: usize) -> Result<SparseRows> {
         .map_err(|e| Error::Format(format!("story {name} table: {e}")))
 }
 
+/// The `config.story_opening` section (`{"version": 1, "weight": "<decimal>", "source": "..."}`)
+/// with the `story_opening` array (V1); it and `story-opening/1` in `config.requires` come
+/// together.
+fn opening(ck: &Checkpoint, v1: usize) -> Result<Option<Opening>> {
+    let required = ck.requires()?.iter().any(|r| r == OPENING_FEATURE);
+    let Some(sec) = ck.config("story_opening") else {
+        if required {
+            return bad(format!(
+                "config.requires lists {OPENING_FEATURE} but there is no config.story_opening"
+            ));
+        }
+        return Ok(None);
+    };
+    if !required {
+        return bad(format!(
+            "config.story_opening without {OPENING_FEATURE} in config.requires"
+        ));
+    }
+    if sec.get("version").and_then(Value::as_u64) != Some(1) {
+        return bad("config.story_opening.version must be 1");
+    }
+    let w = sec
+        .get("weight")
+        .and_then(Value::as_str)
+        .ok_or(Error::Format(
+            "config.story_opening.weight must be a decimal string".into(),
+        ))?;
+    let weight = w.parse::<f64>().map_err(|_| {
+        Error::Format(format!(
+            "config.story_opening.weight: {w:?} is not a number"
+        ))
+    })?;
+    let source = sec
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let delta = vector(ck, "story_opening", Some(v1))?.data.clone();
+    Ok(Some(Opening {
+        delta,
+        weight,
+        source,
+    }))
+}
+
 impl StoryMemory {
+    /// The checkpoint form of the sentence-opening operator, if any: the `config.story_opening`
+    /// section and its array. The caller adds `story-opening/1` to `config.requires`.
+    pub fn opening_to_checkpoint(&self) -> Option<(Value, Array)> {
+        self.opening.as_ref().map(|o| {
+            (
+                json!({"version": 1, "weight": format!("{:?}", o.weight), "source": o.source}),
+                Array::new(vec![o.delta.len()], o.delta.clone()),
+            )
+        })
+    }
+
     /// The checkpoint's story memory over `v1` outcomes, if it has a story section. A section
     /// and the `story/1` requirement come together: either without the other is an error.
     pub fn from_checkpoint(ck: &Checkpoint, v1: usize) -> Result<Option<Self>> {
@@ -141,9 +197,10 @@ impl StoryMemory {
             .map_err(Error::Format)?;
         let trigger = table(ck, "trigger", v1)?;
         let signed = table(ck, "signed", v1)?;
-        StoryMemory::new(params, stop, classes, trigger, signed, status)
-            .map(Some)
-            .map_err(Error::Format)
+        let mem = StoryMemory::new(params, stop, classes, trigger, signed, status)
+            .map_err(Error::Format)?;
+        let opening = opening(ck, v1)?;
+        mem.with_opening(opening).map(Some).map_err(Error::Format)
     }
 
     /// The checkpoint form of this memory: the `config.story` section and the arrays to add.

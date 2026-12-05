@@ -87,4 +87,6 @@ pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
-pub use story::{score_story, StoryLimits, StoryMemory, StoryParams, StorySession, StoryState};
+pub use story::{
+    score_story, Opening, StoryLimits, StoryMemory, StoryParams, StorySession, StoryState,
+};
