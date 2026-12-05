@@ -31,6 +31,7 @@
 
 use crate::hmm::Hmm;
 use crate::route::{node_token, Route};
+use std::borrow::Cow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleKind {
@@ -83,6 +84,14 @@ pub struct RoleFilter {
     post: Vec<f64>,
 }
 
+impl RoleFilter {
+    /// The forward posterior over role states after the tokens read (zero at a sentence start;
+    /// empty for kinds without a filter).
+    pub fn posterior(&self) -> &[f64] {
+        &self.post
+    }
+}
+
 impl Role {
     /// K, the number of role states (P's rows).
     pub fn states(&self) -> usize {
@@ -120,7 +129,7 @@ impl Role {
     }
 
     /// The role columns g at position t of `seq` (the current node is `seq[t - 1]`, or START,
-    /// token `start`, at t = 0), given the filter and the position's route.
+    /// token `start`, at t = 0), given the filter and the position's route: `project(input)`.
     pub fn feature(
         &self,
         f: &RoleFilter,
@@ -129,13 +138,38 @@ impl Role {
         start: usize,
         route: &Route,
     ) -> Vec<f64> {
+        self.project(&self.input_ref(f, seq, t, start, route))
+    }
+
+    /// The block's input u at position t (K role probabilities, before projection): the
+    /// filter's posterior (occurrence), the current word's table row (static), or the table read
+    /// through the route (attended).
+    pub fn input(
+        &self,
+        f: &RoleFilter,
+        seq: &[usize],
+        t: usize,
+        start: usize,
+        route: &Route,
+    ) -> Vec<f64> {
+        self.input_ref(f, seq, t, start, route).into_owned()
+    }
+
+    /// [`Role::input`], borrowed where it is stored (the per-position path copies nothing).
+    fn input_ref<'a>(
+        &'a self,
+        f: &'a RoleFilter,
+        seq: &[usize],
+        t: usize,
+        start: usize,
+        route: &Route,
+    ) -> Cow<'a, [f64]> {
         let k = self.states();
-        let attended: Vec<f64>;
-        let u: &[f64] = match self.kind {
-            RoleKind::Occurrence => &f.post,
+        match self.kind {
+            RoleKind::Occurrence => Cow::Borrowed(&f.post),
             RoleKind::Static => {
                 let cur = if t == 0 { start } else { seq[t - 1] };
-                &self.table()[cur * k..(cur + 1) * k]
+                Cow::Borrowed(&self.table()[cur * k..(cur + 1) * k])
             }
             RoleKind::Attended => {
                 let table = self.table();
@@ -146,11 +180,9 @@ impl Role {
                         *o += s.weight * ty;
                     }
                 }
-                attended = u;
-                &attended
+                Cow::Owned(u)
             }
-        };
-        self.project(u)
+        }
     }
 
     fn table(&self) -> &[f64] {
@@ -160,7 +192,7 @@ impl Role {
     }
 
     /// (u P - mu) * scl.
-    fn project(&self, u: &[f64]) -> Vec<f64> {
+    pub fn project(&self, u: &[f64]) -> Vec<f64> {
         let mut z = vec![0.0; self.dim];
         for (s, &us) in u.iter().enumerate() {
             if us == 0.0 {

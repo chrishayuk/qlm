@@ -387,3 +387,39 @@ fn rejects_bad_input() {
     .is_err());
     assert!(AttnStep::new(emb, 3, eq, 3, seqs(vec![0, 1, 3]), vec![6, 1, 6], b()).is_ok());
 }
+
+#[test]
+fn pair_weights_are_the_kernel_weights() {
+    for c in [
+        case(&LENS, vec![1, 3, 7], false, 3),
+        case(&[4, 0, 11, 1, 6], vec![1, 3, 7], true, 5),
+    ] {
+        let nv = naive_pairs(&c.st);
+        let (al, _) = naive_attend(&c.st, &nv, &c.p);
+        let (w, starts) = c.st.weights_of(&c.p);
+        assert_eq!(w.len() as u64, c.st.pairs());
+        assert_eq!(starts.len(), c.st.n() + 1);
+        assert_eq!(*starts.last().unwrap(), w.len());
+        assert_close(&w, &al, 1e-13, "alpha");
+        // pair i belongs to position nv.pos[i]; each position's weights sum to 1 (or it has none)
+        for (t, se) in starts.windows(2).enumerate() {
+            assert!(nv.pos[se[0]..se[1]].iter().all(|&p| p == t));
+            let z: f64 = w[se[0]..se[1]].iter().sum();
+            assert!(
+                se[0] == se[1] || (z - 1.0).abs() < 1e-12,
+                "position {t}: {z}"
+            );
+        }
+        // Σ α v(k) over a position's slice is its read
+        let (r, d) = (c.st.read(&c.p), c.st.d);
+        for (t, se) in starts.windows(2).enumerate() {
+            let mut x = vec![0.0; d];
+            for (i, &a) in (se[0]..se[1]).zip(&w[se[0]..se[1]]) {
+                for (o, &e) in x.iter_mut().zip(c.st.embv(nv.k[i])) {
+                    *o += a * e;
+                }
+            }
+            assert_eq!(&x[..], &r[t * d..(t + 1) * d], "position {t}");
+        }
+    }
+}

@@ -794,3 +794,54 @@ fn the_memory_flag_and_required_features_are_validated() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn role_inputs_are_what_the_features_project() {
+    let seq = bench_data::sentence(15, bench_data::Sizes::SMALL.v, 3);
+    let kinds = [RoleKind::Occurrence, RoleKind::Attended, RoleKind::Static];
+    let m = with_roles(false, &kinds, 31);
+    let n = seq.len();
+    for policy in [Policy::Threshold, Policy::Matched(m.relevance.clone())] {
+        let u = m.role_inputs(&seq, n, &policy);
+        let g = m.role_features(&seq, n, &policy);
+        for t in 0..n {
+            let mut at = 0;
+            for (b, r) in m.roles.iter().enumerate() {
+                assert_eq!(u[t][b].len(), r.states());
+                assert_eq!(r.project(&u[t][b]), g[t][at..at + r.dim], "t {t} block {b}");
+                at += r.dim;
+            }
+        }
+        // the occurrence input is the posterior after seq[..t]
+        let r = &m.roles[0];
+        assert!(u[0][0].iter().all(|&x| x == 0.0));
+        for t in 1..n {
+            assert_eq!(u[t][0], posterior(r, &seq[..t]), "t {t}");
+        }
+    }
+}
+
+#[test]
+fn a_session_owning_its_model_matches_a_borrowing_one() {
+    let seq = bench_data::sentence(12, bench_data::Sizes::SMALL.v, 5);
+    let m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 41);
+    let shared = std::sync::Arc::new(m.clone());
+    let mut a = Session::new(&m, Policy::Threshold).unwrap();
+    let mut b = Session::new(shared.clone(), Policy::Threshold).unwrap();
+    let u = m.role_inputs(&seq, seq.len(), &Policy::Threshold);
+    for (t, &tok) in seq.iter().enumerate() {
+        assert_eq!(
+            b.role_state()[0],
+            u[t][0],
+            "occurrence state before position {t}"
+        );
+        assert!(
+            b.role_state()[1].is_empty(),
+            "attended blocks keep no filter"
+        );
+        assert_eq!(a.next_logits(), b.next_logits());
+        assert_eq!(a.push(tok), b.push(tok));
+    }
+    assert_eq!(a.total_logp(), b.total_logp());
+    assert!(std::ptr::eq(b.model(), &*shared));
+}

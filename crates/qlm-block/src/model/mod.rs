@@ -87,6 +87,29 @@ impl Model {
             .collect()
     }
 
+    /// The role blocks' inputs u (before projection) at positions 0..n of `seq`: per position,
+    /// one K-vector per block, computed exactly as [`Model::role_features`] computes them.
+    pub fn role_inputs(&self, seq: &[usize], n: usize, policy: &Policy) -> Vec<Vec<Vec<f64>>> {
+        let mut fs = self.role_filters();
+        (0..n)
+            .map(|t| {
+                if t > 0 {
+                    self.advance_roles(&mut fs, seq[t - 1]);
+                }
+                let route = if self.roles_read_route() {
+                    self.route_at(seq, t, policy)
+                } else {
+                    Route::new()
+                };
+                self.roles
+                    .iter()
+                    .zip(&fs)
+                    .map(|(r, f)| r.input(f, seq, t, self.start(), &route))
+                    .collect()
+            })
+            .collect()
+    }
+
     /// The role filters at a sentence start, one per block.
     pub(crate) fn role_filters(&self) -> Vec<RoleFilter> {
         self.roles.iter().map(Role::start).collect()

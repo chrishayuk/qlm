@@ -1,7 +1,7 @@
 //! Bindings for the embedding-native block (`qlm-block`) and checkpoints (`qlm-format`):
 //! `BlockModel`, `checkpoint_manifest`.
 
-use crate::block_io::{
+use crate::args::{
     check_seq, err, parse_iv, parse_policies, parse_policy, slice2, sweep_columns, SweepRow,
 };
 use numpy::{IntoPyArray, PyArray2, PyReadonlyArray2};
@@ -10,11 +10,12 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use qlm_block as b;
 use rayon::prelude::*;
+use std::sync::Arc;
 
 /// An FBLOCK model loaded from an immutable checkpoint (verified on load).
 #[pyclass(name = "BlockModel", module = "qlm", skip_from_py_object)]
 pub struct PyBlockModel {
-    pub(crate) inner: b::Model,
+    pub(crate) inner: Arc<b::Model>,
     manifest: serde_json::Value,
 }
 
@@ -29,7 +30,7 @@ impl PyBlockModel {
             inner = inner.with_sparse_embeddings();
         }
         Ok(PyBlockModel {
-            inner,
+            inner: Arc::new(inner),
             manifest: ck.manifest,
         })
     }
@@ -94,10 +95,11 @@ impl PyBlockModel {
             return Err(PyValueError::new_err("values must be finite"));
         }
         Ok(PyBlockModel {
-            inner: self
-                .inner
-                .clone()
-                .with_values(b::Embeddings::dense(d, data)),
+            inner: Arc::new(
+                (*self.inner)
+                    .clone()
+                    .with_values(b::Embeddings::dense(d, data)),
+            ),
             manifest: self.manifest.clone(),
         })
     }
@@ -115,10 +117,10 @@ impl PyBlockModel {
             v["temp"] = serde_json::Value::String(format!("{t:?}"));
         }
         let cfg = b::AttentionConfig::from_json(&v).map_err(err)?;
-        let mut inner = self.inner.clone();
+        let mut inner = (*self.inner).clone();
         inner.attention = cfg;
         Ok(PyBlockModel {
-            inner,
+            inner: Arc::new(inner),
             manifest: self.manifest.clone(),
         })
     }
@@ -173,14 +175,14 @@ impl PyBlockModel {
         {
             return Err(PyValueError::new_err("relevance must be finite"));
         }
-        let mut inner = self.inner.clone();
+        let mut inner = (*self.inner).clone();
         inner.relevance = b::Relevance {
             m: mv,
             bb: [bb[0], bb[1], bb[2], bb[3]],
             qb: qv,
         };
         Ok(PyBlockModel {
-            inner,
+            inner: Arc::new(inner),
             manifest: self.manifest.clone(),
         })
     }
@@ -282,10 +284,10 @@ impl PyBlockModel {
             a.candidates.start = x;
         }
         a.validate().map_err(err)?;
-        let mut inner = self.inner.clone();
+        let mut inner = (*self.inner).clone();
         inner.attention = a;
         Ok(PyBlockModel {
-            inner,
+            inner: Arc::new(inner),
             manifest: self.manifest.clone(),
         })
     }
@@ -312,10 +314,10 @@ impl PyBlockModel {
         if data.iter().any(|x| !x.is_finite()) {
             return Err(PyValueError::new_err("W must be finite"));
         }
-        let mut inner = self.inner.clone();
+        let mut inner = (*self.inner).clone();
         inner.readout.w = data;
         Ok(PyBlockModel {
-            inner,
+            inner: Arc::new(inner),
             manifest: self.manifest.clone(),
         })
     }
@@ -351,6 +353,49 @@ impl PyBlockModel {
                 .into_pyarray(py),
             y,
         ))
+    }
+
+    /// The role blocks, in state order (dicts: kind, dim, states, p, mu, scl, and table or the
+    /// HMM's pi, a, e as the kind has them). Empty for a model without role blocks.
+    fn roles<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyList>> {
+        crate::state::roles(py, &self.inner)
+    }
+
+    /// Per role block, its inputs u (K role probabilities, before projection) at every position
+    /// of `seq` (len(seq) x K): the occurrence posterior, the static table row, or the attended
+    /// table read through the position's route under `policy`.
+    #[pyo3(signature = (seq, policy=None))]
+    fn role_inputs<'py>(
+        &self,
+        py: Python<'py>,
+        seq: Vec<usize>,
+        policy: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyList>> {
+        check_seq(&self.inner, &seq)?;
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        crate::state::role_inputs(py, &self.inner, &seq, &pol)
+    }
+
+    /// The role columns g = (u P - mu) * scl of every block, at every position of `seq`
+    /// (len(seq) x the role width): the states' last columns.
+    #[pyo3(signature = (seq, policy=None))]
+    fn role_features<'py>(
+        &self,
+        py: Python<'py>,
+        seq: Vec<usize>,
+        policy: Option<&Bound<'py, PyAny>>,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        check_seq(&self.inner, &seq)?;
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        crate::state::role_features(py, &self.inner, &seq, &pol)
+    }
+
+    /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
+    /// matched policy (explicit routes cover a whole sentence and cannot be used).
+    #[pyo3(signature = (policy=None))]
+    fn session(&self, policy: Option<&Bound<'_, PyAny>>) -> PyResult<crate::state::PySession> {
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        crate::state::PySession::new(self.inner.clone(), pol)
     }
 
     /// Run one sentence (token ids, END last): routes, reads, memory activations, states,
