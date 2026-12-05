@@ -779,12 +779,14 @@ fn the_memory_flag_and_required_features_are_validated() {
     })
     .contains("lacks use_memory"));
     // a feature this engine does not implement is refused, not ignored
-    let e = err(&|c| c["requires"] = json!(["story/1"]));
+    let e = err(&|c| c["requires"] = json!(["future/9"]));
     assert!(
-        e.contains("story/1") && e.contains("does not implement"),
+        e.contains("future/9") && e.contains("does not implement"),
         "{e}"
     );
     assert!(err(&|c| c["requires"] = json!("story/1")).contains("list of strings"));
+    // the story feature is implemented, and needs its section
+    assert!(err(&|c| c["requires"] = json!(["story/1"])).contains("no config.story"));
     assert_eq!(
         with(&|c| c["requires"] = json!([]))
             .unwrap()

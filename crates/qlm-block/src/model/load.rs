@@ -25,7 +25,7 @@ fn bad<T>(s: String) -> Result<T> {
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
 /// refused ([`qlm_format::Checkpoint::check_requires`]).
-pub const SUPPORTED: &[&str] = &[];
+pub const SUPPORTED: &[&str] = &[crate::story::FEATURE];
 
 /// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
 /// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`
@@ -189,6 +189,7 @@ impl Model {
                 v1: v + 1,
                 w: w.data.clone(),
             },
+            story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
         };
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {

@@ -64,6 +64,10 @@ pub struct Model {
     /// are unchanged).
     pub roles: Vec<Role>,
     pub readout: Readout,
+    /// Story memory ([`crate::story`]): the checkpoint's `config.story` section, `None` for
+    /// sentence-level models. Sentence execution (`run`, `Session`) gives the block's own
+    /// distribution; story execution applies it.
+    pub story: Option<crate::story::StoryMemory>,
 }
 
 impl Model {
