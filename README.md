@@ -117,7 +117,7 @@ Prebuilt binaries (from v0.2.0; macOS arm64, Linux x86_64, Windows x86_64), or b
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64-unknown-linux-gnu.tar.gz | tar xz  # Linux x86_64
 # Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
-cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.0 qlm-cli                                       # from source
+cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.1 qlm-cli                                       # from source
 
 qlm trace "a girl named lily saw a cat ." --read after
 qlm trace "a girl named lily saw a cat ." --read word --passes

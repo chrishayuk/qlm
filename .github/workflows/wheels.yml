@@ -1,0 +1,69 @@
+# Python wheels (`pip install qlm`): one abi3 wheel per platform (CPython >= 3.11) plus the sdist,
+# built and smoke-tested on a clean install, kept as workflow artifacts. Nothing is uploaded to
+# PyPI or attached to a release here: publishing is a separate, explicitly authorised step.
+name: wheels
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths: [".github/workflows/wheels.yml", "crates/qlm-python/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, target: aarch64-apple-darwin }
+          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { os: windows-2022, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: |
+            3.11
+            3.13
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --locked -o dist -m crates/qlm-python/Cargo.toml
+          manylinux: auto
+      - name: Clean install and smoke test (3.11 and 3.13)
+        shell: bash
+        run: |
+          for v in 3.11 3.13; do
+            python$v -m venv "venv$v" 2>/dev/null || py -$v -m venv "venv$v"
+            bin="venv$v/bin"; [ -d "$bin" ] || bin="venv$v/Scripts"
+            "$bin/python" -m pip install -q dist/*.whl
+            (cd "$RUNNER_TEMP" && QLM_HOME="$RUNNER_TEMP/home$v" "$GITHUB_WORKSPACE/$bin/python" -I -c "
+          import qlm
+          m = qlm.load('bc')
+          p = dict(m.predict('the dog wanted to play with the cat , so the dog ran to the', top=3))
+          assert round(p['park'] * 100, 2) == 9.88, p
+          assert qlm.__version__ == '${GITHUB_REF_NAME#v}' or not '${{ github.ref }}'.startswith('refs/tags/'), qlm.__version__
+          print(qlm.__version__, m, p)")
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheel-${{ matrix.target }}
+          path: dist/*.whl
+
+  sdist:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: PyO3/maturin-action@v1
+        with:
+          command: sdist
+          args: -o dist -m crates/qlm-python/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdist
+          path: dist/*.tar.gz
