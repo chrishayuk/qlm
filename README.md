@@ -148,6 +148,7 @@ Python:
 qlm block inspect  CKPT                                   # configuration, provenance, parameters
 qlm block predict  CKPT "once upon a time , there was a little" --top 6
 qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
+qlm block explain  CKPT "the dog ran to the" --attend 2   # ... with attention replaced: weight 1 on word 2
 qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
 qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
 qlm story score    CKPT stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
@@ -174,9 +175,15 @@ functions (`Model::explain`; its contract tests check every stage against the en
   depends only on the distance band) + by-query (how this query word shifts the band's
   preference), and its attention weight;
 - **what it reads:** the weighted blend of those words' vectors, and the words closest to it;
-- **how it is used:** each top word's logit as current word + read + bias;
+- **how it is used:** each top word's logit as current word + read + bias, plus each role
+  block's part for checkpoints with role blocks (FR: occurrence and attended);
 - **without the read:** the same position with the read set to zero, recomputed through the
-  readout (an intervention, not a subtraction).
+  readout (an intervention, not a subtraction). An attended role block reads through the same
+  route, so it reads nothing too (its input u = 0); route-independent blocks are unchanged.
+- **`--attend J`:** an intervention on attention (`Model::explain_with_route`): the engine's
+  route is replaced by weight 1 on earlier word J (1-based, as printed), and the read, the
+  attended role block and the prediction are recomputed; the un-intervened prediction is printed
+  for comparison. The scores are still the engine's.
 
 On the learned-attention checkpoint of ATTENTION-SCALE-001 (BC-100k, in `q-lm/ckpt`; select
 4.6474 bits, reproduced by `qlm block trace` over the whole select split):

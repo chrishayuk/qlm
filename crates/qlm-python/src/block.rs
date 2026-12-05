@@ -404,6 +404,42 @@ impl PyBlockModel {
         crate::story::info(py, &self.inner)
     }
 
+    /// The same model with other story-memory coefficients (keyword arguments among
+    /// cache_content, cache_stop, trigger, signed, in_sentence; the others are kept), for
+    /// calibration. The tables, the sentence model and the checkpoint identity (`id`) are
+    /// unchanged: a caller recording results must record the replaced coefficients.
+    #[pyo3(signature = (**kw))]
+    fn with_story_params(&self, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
+        let Some(story) = self.inner.story.as_ref() else {
+            return Err(PyValueError::new_err("this checkpoint has no story memory"));
+        };
+        let mut p = story.params;
+        if let Some(kw) = kw {
+            for (k, v) in kw.iter() {
+                let k: String = k.extract()?;
+                let v: f64 = v.extract()?;
+                match k.as_str() {
+                    "cache_content" => p.cache_content = v,
+                    "cache_stop" => p.cache_stop = v,
+                    "trigger" => p.trigger = v,
+                    "signed" => p.signed = v,
+                    "in_sentence" => p.in_sentence = v,
+                    _ => {
+                        return Err(PyValueError::new_err(format!(
+                            "unknown story coefficient {k:?}"
+                        )))
+                    }
+                }
+            }
+        }
+        let mut inner = (*self.inner).clone();
+        inner.story = Some(story.with_params(p).map_err(PyValueError::new_err)?);
+        Ok(PyBlockModel {
+            inner: Arc::new(inner),
+            manifest: self.manifest.clone(),
+        })
+    }
+
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Without story memory each
     /// sentence has the block's own distribution.
