@@ -13,4 +13,4 @@ Two layers:
 """
 from ._engine import *  # noqa: F401,F403  (the engine's classes and functions, as before)
 from ._engine import __version__, softmax, tokenize  # noqa: F401
-from .model import Attention, Context, Model, load, pull  # noqa: F401
+from .model import Attention, Context, Model, Ranked, Row, load, pull  # noqa: F401

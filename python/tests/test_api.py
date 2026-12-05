@@ -89,6 +89,12 @@ def main():
     near = bc.nearest(a.read, 2)
     check([w for w, _ in near] == ["ran", "hopped"] and [round(c, 2) for _, c in near] == [0.61, 0.59], "bc: read nearest ran 0.61, hopped 0.59")
 
+    check(repr(bc.predict(PARK, top=3)) == "park 9.88%  boat 2.57%  store 2.50%", "repr of a prediction")
+    check(repr(near) == "ran 0.61  hopped 0.59" and isinstance(near, list) and near[0][0] == "ran", "repr of nearest; still a list")
+    check(repr(a.row("dog")).startswith("{'word': 'dog', 'position': 12, 'distance': 3, 'content': -0.342"), "repr of a row")
+    check(a.row("dog")["weight"] == float(a.weights[11]), "a row keeps full precision")
+    check(repr(a).splitlines()[0] == "attention at 'the': 14 earlier words, entropy 2.36 bits", "repr of the table")
+
     fr = qlm.load(FR)
     check(round(dict(fr.predict(PARK, top=3))["park"] * 100, 2) == 11.01, "fr: park 11.01%")
     check(round(dict(fr.predict(PARK, top=10000, read=False)).get("park", 0) * 100, 2) == 0.24, "fr: park 0.24% without the read")

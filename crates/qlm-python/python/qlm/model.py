@@ -60,6 +60,28 @@ def load(name_or_path, offline=None, registry=None):
     return Model(path, name=name_or_path)
 
 
+class Ranked(list):
+    """A list of (word, value) pairs, as returned by ``predict``, ``top`` and ``nearest``; it behaves as a list
+    and only its repr is short: probabilities as percentages (``park 11.01%  store 3.49%``), other values to two
+    decimals (``ran 0.61  hopped 0.59``)."""
+
+    def __init__(self, pairs, percent):
+        super().__init__(pairs)
+        self.percent = percent
+
+    def __repr__(self):
+        if self.percent:
+            return "  ".join(f"{w} {100 * v:.2f}%" for w, v in self)
+        return "  ".join(f"{w} {v:.2f}" for w, v in self)
+
+
+class Row(dict):
+    """One earlier word's attention row (``Attention.row``): a dict whose repr rounds to three decimals."""
+
+    def __repr__(self):
+        return "{" + ", ".join(f"{k!r}: {round(v, 3) if isinstance(v, float) else v!r}" for k, v in self.items()) + "}"
+
+
 @dataclass
 class Context:
     """The words before the predicted one: ``words`` are the earlier words attention can read (the read's
@@ -88,9 +110,17 @@ class Attention:
         """One earlier word's row (a word means its last occurrence): position, distance, content, distance and
         by-query scores, score and weight."""
         i = _index(self.words, self.positions, word_or_position)
-        return {"word": self.words[i], "position": self.positions[i], "distance": self.distances[i],
-                "content": float(self.content[i]), "distance_score": float(self.distance[i]),
-                "by_query": float(self.by_query[i]), "score": float(self.scores[i]), "weight": float(self.weights[i])}
+        return Row(word=self.words[i], position=self.positions[i], distance=self.distances[i],
+                   content=float(self.content[i]), distance_score=float(self.distance[i]),
+                   by_query=float(self.by_query[i]), score=float(self.scores[i]), weight=float(self.weights[i]))
+
+    def __repr__(self):
+        head = f"attention at {self.current!r}: {len(self.words)} earlier words, entropy {self.entropy_bits:.2f} bits"
+        lines = [head, "  pos  word         content  distance  by_query    score   weight"]
+        for i, w in enumerate(self.words):
+            lines.append(f"  {self.positions[i]:>3}  {w:<11} {self.content[i]:+8.3f}  {self.distance[i]:+8.3f}  "
+                         f"{self.by_query[i]:+8.3f}  {self.scores[i]:+7.3f}  {100 * self.weights[i]:5.1f}%")
+        return "\n".join(lines)
 
 
 def _index(words, positions, key):
@@ -229,10 +259,11 @@ class Model:
         ``words`` (e.g. attention weights over ``ctx.words``)."""
         values = np.asarray(values)
         o = np.argsort(-values, kind="stable")[:k]
+        percent = bool(values.ndim == 1 and np.all(values >= 0) and abs(values.sum() - 1) < 1e-9)
         if words is None:
-            return [(self.word(int(i)), float(values[i])) for i in o]
-        return [(words[int(i)], float(values[i])) for i in o]
+            return Ranked([(self.word(int(i)), float(values[i])) for i in o], percent)
+        return Ranked([(words[int(i)], float(values[i])) for i in o], percent)
 
     def nearest(self, vector, k=5):
         """The ``k`` words whose values are closest to ``vector`` by cosine."""
-        return [(self.word(t), c) for t, c in _engine.nearest(self.engine, np.ascontiguousarray(vector, dtype=float), k)]
+        return Ranked([(self.word(t), c) for t, c in _engine.nearest(self.engine, np.ascontiguousarray(vector, dtype=float), k)], False)
