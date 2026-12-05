@@ -111,8 +111,13 @@ The `qlm` command runs the working graph on your own sentence, with one learned 
 its counted lift table built in (WG-001's (w, w) model: 300 TinyStories stories, 40,182 pairs;
 `crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
 
+Prebuilt binaries (from v0.2.0; macOS arm64, Linux x86_64, Windows x86_64), or build from source:
+
 ```
-cargo install --git https://github.com/chrishayuk/qlm --tag v0.1.0 qlm-cli
+curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
+curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64-unknown-linux-gnu.tar.gz | tar xz  # Linux x86_64
+# Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
+cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.0 qlm-cli                                       # from source
 
 qlm trace "a girl named lily saw a cat ." --read after
 qlm trace "a girl named lily saw a cat ." --read word --passes
@@ -154,6 +159,14 @@ qlm block bench    CKPT --sentences 500                    # session, Fast and p
 Text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
 stays one token, so prepared text scores as in the research layer). The model is
 sentence-level: a prefix is the start of one sentence.
+
+**Published checkpoints** are fetched and verified with `qlm pull NAME` (`checkpoints.json`
+lists them; an entry without a URL is not published yet). The archive's sha256 is checked, and
+the unpacked checkpoint is opened, which verifies every file and its id. It lands in `./NAME`:
+
+```
+qlm pull fr                       # then: qlm block predict fr "once upon a time" --top 5
+```
 
 **`explain`** shows the computation behind one next-word prediction, from the engine's own
 functions (`Model::explain`; its contract tests check every stage against the engine):

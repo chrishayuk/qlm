@@ -12,6 +12,7 @@
 //! lift for a query word and an earlier word. No neural network and no gradients are involved:
 //! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
 mod block;
+mod pull;
 
 use indexmap::IndexMap;
 use qlm_wgraph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
@@ -160,6 +161,9 @@ qlm: Q-LM's working graph, with the WG-001 (w, w) model built in (300 TinyStorie
       An embedding-native block checkpoint, sentence by sentence (see crates/qlm-cli/src/block).
   qlm story <score|generate> CKPT ... --max-tokens N
       The same checkpoint over whole stories, with its story memory (crates/qlm-cli/src/block/story.rs).
+  qlm pull <name> [--dir DIR] [--registry URL-OR-FILE]
+      Download a published checkpoint (checkpoints.json), check the archive's sha256, unpack it
+      into DIR (default ./<name>) and verify every file and the checkpoint id (src/pull.rs).
   qlm --version";
 
 fn main() {
@@ -174,6 +178,7 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
+        Some("pull") => pull::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {
                 fail("give the text: qlm trace \"a girl named lily saw a cat .\"")
