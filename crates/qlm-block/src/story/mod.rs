@@ -45,9 +45,11 @@
 //! engine without story memory refuses it rather than silently scoring sentence by sentence.
 
 mod load;
+mod session;
 mod state;
 mod table;
 
+pub use session::{score_story, StorySession};
 pub use state::{StoryError, StoryLimits, StoryState};
 pub use table::SparseRows;
 

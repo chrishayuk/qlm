@@ -18,7 +18,8 @@
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
-//!                               (fixed tables, fitted coefficients) -> corrections
+//!                               (fixed tables, fitted coefficients) -> corrections,
+//!                               StorySession (a story token by token), score_story
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
@@ -86,4 +87,4 @@ pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
-pub use story::{StoryLimits, StoryMemory, StoryParams, StoryState};
+pub use story::{score_story, StoryLimits, StoryMemory, StoryParams, StorySession, StoryState};

@@ -145,6 +145,8 @@ qlm block predict  CKPT "once upon a time , there was a little" --top 6
 qlm block explain  CKPT "the dog ran to the" --top 5      # one prediction, stage by stage
 qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, reads, memory keys
 qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
+qlm story score    CKPT stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
+qlm story generate CKPT --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
 qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```
@@ -279,6 +281,13 @@ lp = s.push(tok); z, route = s.next_logits(); s.role_state(); s.sample(u01)
 Z = qlm.linear_logits(X, W)                        # readout forward map (also linear_log_probs)
 alpha, starts = step.weights(p)                    # AttentionStep: per-pair attention weights
 qlm.ENGINE_REVISION                                # recorded in checkpoint provenance
+
+# stories: the block per sentence, story memory across sentences (qlm-block::story)
+blk.story()                                        # the story memory (params, status), or None
+ss = blk.story_session(max_tokens=2000)            # a story token by token; END closes a sentence
+lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
+lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
+sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
 
 m = qlm.Metrics()                            # sums only: merges exactly across workers
 m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
