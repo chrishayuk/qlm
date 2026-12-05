@@ -24,6 +24,10 @@
 //! `terms` (absent: the graph search) searches terms (see [`crate::enumerate`]): `{"max_applications": n,
 //! "keep": "distinct" | "every", "max_terms": n, "max_bytes": n}`; the plan's expansions and steps are then the whole
 //! search's, and the resulting program has its own frame.
+//! `budget` (absent: as above) runs in stages on ONE account ([`crate::stages`]): `{"max_expansions": n, "max_steps": n,
+//! "terms_expansions": n, "terms_steps": n}` (the last two, with `terms`: the most its stage may take), with optional
+//! `select`: `{"rule": "direct" | "pair", "keep": n, "probes": n, "max_steps": n}` ([`crate::address`]) and `graph`: whether
+//! the graph search follows (if absent: only without `terms`); the plan still bounds each of its queries.
 //! An EXAMPLE is `{"inputs": [[register, value], ...], "memory": [..], "output": v, "budget": n,
 //! "size": n}`. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
@@ -33,11 +37,13 @@
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 
+use crate::address::{Cut, Rule, Select};
 use crate::budget::{Meter, Spent};
 use crate::enumerate::{Keep, TermAcquisition, TermPlan, TermStatus};
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
+use crate::stages::{Report, Stages};
 use crate::task::{check_limits, Example, Frame, Task, Vocabulary, MAX_REGISTERS};
 use qlm_alu::{AluOp, BigInt, Limits};
 use qlm_program::capability::{Capability, Id, Library};
@@ -69,6 +75,8 @@ pub struct Request {
     pub operations: Vec<Operation>,
     /// Search terms instead of program graphs (`"terms"`), and the account it draws on.
     pub terms: Option<(TermPlan, Meter)>,
+    /// Run in stages on one account (`"budget"`).
+    pub stages: Option<(Stages, Meter)>,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -166,6 +174,9 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
             "library",
             "capabilities",
             "terms",
+            "budget",
+            "select",
+            "graph",
         ],
     )?;
     let ops = field(v, "ops")?
@@ -252,6 +263,19 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
     if terms.is_some() && !library.is_empty() {
         return Err("a term search takes no blocks: every library entry needs an interface".into());
     }
+    let stages = v
+        .get("budget")
+        .map(|b| stages(v, b, &plan, terms.map(|t| t.0)))
+        .transpose()?;
+    match &stages {
+        None if v.get("select").is_some() || v.get("graph").is_some() => {
+            return Err("`select` and `graph` need a `budget`".into())
+        }
+        Some(_) if !library.is_empty() => {
+            return Err("stages take no blocks: every library entry needs an interface".into())
+        }
+        _ => {}
+    }
     let (initial, pool) = (examples(v, "initial")?, examples(v, "pool")?);
     task.check_all(&initial, &pool)
         .map_err(|e| format!("{e:?}"))?;
@@ -264,7 +288,107 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         library,
         operations,
         terms,
+        stages,
     })
+}
+
+fn stages(
+    v: &Value,
+    b: &Value,
+    plan: &Plan,
+    terms: Option<TermPlan>,
+) -> Result<(Stages, Meter), String> {
+    only(
+        b,
+        "budget",
+        &[
+            "max_expansions",
+            "max_steps",
+            "terms_expansions",
+            "terms_steps",
+        ],
+    )?;
+    let select = match v.get("select") {
+        None => None,
+        Some(s) => {
+            only(s, "select", &["rule", "keep", "probes", "max_steps"])?;
+            Some(Select {
+                rule: match field(s, "rule")?.as_str() {
+                    Some("direct") => Rule::Direct,
+                    Some("pair") => Rule::Pair,
+                    _ => return Err("`rule` must be \"direct\" or \"pair\"".into()),
+                },
+                keep: limit(s, "keep")? as usize,
+                probes: limit(s, "probes")? as usize,
+                max_steps: limit(s, "max_steps")?,
+                call_slots: plan.call_slots,
+            })
+        }
+    };
+    let terms = match terms {
+        None => None,
+        Some(t) => Some((t, limit(b, "terms_expansions")?, limit(b, "terms_steps")?)),
+    };
+    let graph = match v.get("graph").map(Value::as_bool) {
+        None => terms.is_none(),
+        Some(Some(g)) => g,
+        Some(None) => return Err("`graph` must be a boolean".into()),
+    };
+    let stages = Stages {
+        select,
+        terms,
+        graph: graph.then_some(*plan),
+    };
+    let meter = Meter::new(limit(b, "max_expansions")?, limit(b, "max_steps")?);
+    Ok((stages, meter))
+}
+
+/// The result of a staged acquisition as JSON; `program` in its own frame.
+pub fn report_json(r: &Report, meter: &Meter, secs: f64) -> Result<Value, String> {
+    let program = (r.program.as_ref())
+        .map(|p| program_json(&p.graph, &p.frame))
+        .transpose()?;
+    Ok(json!({
+        "found": program.is_some(),
+        "program": program,
+        "offered": r.offered,
+        "selection": r.selection.as_ref().map(|s| json!({
+            "scores": s.scores, "probes": s.probes, "expansions": s.expansions, "steps": s.steps,
+            "cut": s.cut.map(|c| match c {
+                Cut::Allowance => "allowance",
+                Cut::Meter(Spent::Expansions) => "expansions",
+                Cut::Meter(Spent::Steps) => "steps",
+            })})),
+        "terms": r.terms.as_ref().map(|t| json!({
+            "status": term_status(t.status), "examples_used": t.examples_used.len(),
+            "expansions": t.queries.iter().map(|q| q.expansions).sum::<u64>(),
+            "steps": t.queries.iter().map(|q| q.steps).sum::<u64>(),
+            "queries": term_queries(t)})),
+        "graph": r.graph.as_ref().map(|g| json!({
+            "status": g.queries.last().map(|q| status(q.status)),
+            "examples_used": g.examples_used.len(), "queries": graph_queries(g)})),
+        "expansions": meter.expansions,
+        "steps": meter.work.used,
+        "secs": secs,
+    }))
+}
+
+fn term_queries(a: &TermAcquisition) -> Vec<Value> {
+    (a.queries.iter())
+        .map(|q| {
+            json!({
+        "applications": q.applications, "examples": q.examples, "status": term_status(q.status),
+        "kept": q.kept, "bytes": q.bytes, "expansions": q.expansions, "steps": q.steps,
+        "calls": q.calls.calls, "call_hits": q.calls.hits, "steps_saved": q.calls.saved})
+        })
+        .collect()
+}
+
+fn graph_queries(a: &Acquisition) -> Vec<Value> {
+    (a.queries.iter()).map(|q| json!({
+        "nodes": q.nodes, "examples": q.examples, "status": status(q.status),
+        "expansions": q.stats.expansions, "steps": q.stats.steps,
+        "calls": q.stats.calls.calls, "call_hits": q.stats.calls.hits, "steps_saved": q.stats.calls.saved})).collect()
 }
 
 /// The plan of a term search: its own limits, and `plan`'s for the rest (the expansions and steps of
@@ -317,10 +441,7 @@ pub fn term_result_json(a: &TermAcquisition, meter: &Meter, secs: f64) -> Result
         "examples_used": a.examples_used.len(),
         "expansions": meter.expansions,
         "steps": meter.work.used,
-        "queries": a.queries.iter().map(|q| json!({
-            "applications": q.applications, "examples": q.examples, "status": term_status(q.status),
-            "kept": q.kept, "bytes": q.bytes, "expansions": q.expansions, "steps": q.steps,
-            "calls": q.calls.calls, "call_hits": q.calls.hits, "steps_saved": q.calls.saved})).collect::<Vec<_>>(),
+        "queries": term_queries(a),
         "secs": secs,
     }))
 }
@@ -597,10 +718,7 @@ pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, Str
         "found": program.is_some(),
         "program": program,
         "examples_used": a.examples_used.len(),
-        "queries": a.queries.iter().map(|q| json!({
-            "nodes": q.nodes, "examples": q.examples, "status": status(q.status),
-            "expansions": q.stats.expansions, "steps": q.stats.steps,
-            "calls": q.stats.calls.calls, "call_hits": q.stats.calls.hits, "steps_saved": q.stats.calls.saved})).collect::<Vec<_>>(),
+        "queries": graph_queries(a),
         "secs": secs,
     }))
 }

@@ -3,9 +3,10 @@
 //! `qlm-synth merge FILE...`: merges libraries of acquired programs (`qlm_synth::json::merge`).
 
 use qlm_synth::enumerate;
-use qlm_synth::json::{parse_request, result_json, term_result_json};
+use qlm_synth::json::{parse_request, report_json, result_json, term_result_json};
 use qlm_synth::refine::acquire;
 use qlm_synth::space::Space;
+use qlm_synth::stages;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -33,6 +34,23 @@ fn main() {
     read.unwrap_or_else(|e| fail(e.to_string()));
     let value = serde_json::from_str(&text).unwrap_or_else(|e| fail(e.to_string()));
     let req = parse_request(&value).unwrap_or_else(|e| fail(e));
+    if let Some((plan, mut meter)) = req.stages {
+        let cancel = timer(req.time_limit);
+        let start = Instant::now();
+        let r = stages::acquire(
+            &req.task,
+            &req.operations,
+            &req.initial,
+            &req.pool,
+            plan,
+            &mut meter,
+            Some(&cancel),
+        )
+        .unwrap_or_else(|e| fail(format!("{e:?}")));
+        let result = report_json(&r, &meter, start.elapsed().as_secs_f64());
+        println!("{}", result.unwrap_or_else(|e| fail(e)));
+        return;
+    }
     if let Some((plan, mut meter)) = req.terms {
         let cancel = timer(req.time_limit);
         let start = Instant::now();
