@@ -206,7 +206,7 @@ crates/qlm-alu      exact values (integers, rationals, booleans, references, unk
 crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
 crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms
 crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs); parity fixtures
-crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples
+crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms, bottom up
 python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference (graph, HMM, block)
