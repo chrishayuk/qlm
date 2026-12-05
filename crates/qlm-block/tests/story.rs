@@ -392,3 +392,21 @@ fn malformed_story_sections_are_refused() {
     assert!(plain.story.is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn replaced_coefficients_keep_the_tables() {
+    let m = common::memory(40, common::PARAMS, 3);
+    let p = StoryParams {
+        trigger: 0.0,
+        ..common::PARAMS
+    };
+    let r = m.with_params(p).unwrap();
+    assert_eq!(r.params, p);
+    assert_eq!(m.params, common::PARAMS, "the original is unchanged");
+    assert!(r.status.ends_with("(coefficients replaced)"));
+    let bad = StoryParams {
+        signed: f64::INFINITY,
+        ..common::PARAMS
+    };
+    assert!(m.with_params(bad).is_err());
+}
