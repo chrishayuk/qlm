@@ -54,17 +54,21 @@ Budgets: the computation track's are already layered (`Limits` → `Budget` → 
 
 `qlm_synth::address` (branch: capability selection) against `qlm_store::Address` and `qlm_block::address`;
 `Selection`, `Rule`, `Library`, `Budget`/`Budgets`; three functions named `acquire`; the checkpoint flag `use_ffn` names
-the F3 memory (a `use_memory` alias arrives in PR 2).
+the F3 memory (`use_memory` is accepted beside it from PR 1 (#27); conflicting declarations are refused).
 
 ## Consolidation sequence
 
-| PR | scope |
-|---|---|
-| 0 | hygiene: merged branches and worktrees removed, `make check` with `--all-targets`, this inventory |
-| 1 | checkpoint validation and provenance |
-| 2 | Python bindings: role blocks, sessions, attention weights, readout logits |
-| 3 | story state and the two probability operators |
-| 4 | native multi-sentence scoring and generation |
-| 5 | derived FR-story checkpoint (exploratory) and research-path migration (q-lm) |
-| 6 | coordinate the pending mid-training merges |
-| 7 | native statistical representation construction (counts, PPMI, SVD, k-means) |
+Each PR is separate and reviewable; 1 to 4 are stacked (each on the one before).
+
+| PR | scope | pull request |
+|---|---|---|
+| 0 | hygiene: merged branches and worktrees removed, `make check` with `--all-targets`, this inventory | #26 |
+| 1 | checkpoint validation and provenance (`config.requires`, `use_memory`, engine revision) | #27 |
+| 2 | Python bindings: role blocks, sessions, attention weights, readout logits | #28 (on #27) |
+| 3 | story state and the two probability operators (`correct`, `story`) | #29 (on #28) |
+| 4 | native multi-sentence scoring and generation (`StorySession`, `qlm story`) | #30 (on #29) |
+| 5 | derived FR-story checkpoint (exploratory) and research-path migration | q-lm (`v6/derive_story_fr.py`, `v6/story_fr_parity.py`) |
+| 6 | coordinate the pending mid-training merges | `qual/stack` (#23, #24, #25): qualification report, no refactors |
+| 7 | native statistical representation construction (counts, PPMI, SVD, k-means) | later; not required now |
+
+`qual/stack` and this sequence merge without conflicts in either order (checked with `git merge-tree`).
