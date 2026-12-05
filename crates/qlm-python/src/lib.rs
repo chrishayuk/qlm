@@ -13,7 +13,13 @@
 //! - [`values`]: value learning by graph walk (`ReadGraph`);
 //! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
-//!   section (`story_section`).
+//!   section (`story_section`);
+//! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
+//!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
+//!   the `qlm` Python package composes.
+//!
+//! The same library is the extension module `qlm` (a standalone `qlm.so`, the research layer's
+//! convention) and `qlm._engine` (inside the installable `qlm` package, which re-exports it).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -27,6 +33,7 @@ mod hmm;
 mod metrics;
 mod readout;
 mod state;
+mod steps;
 mod story;
 mod values;
 
@@ -44,6 +51,16 @@ fn from_py_json(py: Python<'_>, o: &Bound<'_, PyAny>) -> PyResult<serde_json::Va
 
 #[pymodule]
 fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    register(m)
+}
+
+/// The engine inside the `qlm` package (`qlm/_engine`); `qlm/__init__.py` re-exports it.
+#[pymodule]
+fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    register(m)
+}
+
+fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
@@ -54,6 +71,7 @@ fn qlm(m: &Bound<'_, PyModule>) -> PyResult<()> {
     attention::register(m)?;
     state::register(m)?;
     story::register(m)?;
+    steps::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
