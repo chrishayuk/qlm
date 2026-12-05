@@ -31,6 +31,8 @@ use std::path::{Path, PathBuf};
 pub mod canonical;
 pub mod checkpoint;
 pub mod npy;
+pub mod pull;
+pub mod text;
 
 pub use canonical::canonical;
 pub use checkpoint::{write, Checkpoint};
