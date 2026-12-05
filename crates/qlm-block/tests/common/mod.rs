@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 
 pub mod roles;
+pub mod story_ck;
 
 use qlm_block::bench_data::lcg;
 use qlm_block::story::SparseRows;

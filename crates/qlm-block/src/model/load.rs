@@ -25,7 +25,7 @@ fn bad<T>(s: String) -> Result<T> {
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
 /// refused ([`qlm_format::Checkpoint::check_requires`]).
-pub const SUPPORTED: &[&str] = &[crate::story::FEATURE];
+pub const SUPPORTED: &[&str] = &[crate::story::FEATURE, crate::story::OPENING_FEATURE];
 
 /// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
 /// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`

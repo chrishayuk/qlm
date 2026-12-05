@@ -35,6 +35,9 @@
 //! This is the reference's scoring order. With no earlier sentence and an empty current sentence
 //! every term is zero and the distribution is the block's.
 //!
+//! 6. the sentence-opening operator ([`Opening`], optional): at the first token of sentence k >= 1,
+//!    `+ weight · delta`, renormalised.
+//!
 //! ## Checkpoint (`config.story`, requires `story/1`)
 //!
 //! `config.story`: `{"version": 1, "classes": C, "status": "...", "params": {"cache_content",
@@ -57,6 +60,23 @@ use crate::correct::{Classes, Correction, Evidence, Redistribution};
 
 /// The feature a checkpoint with a story section requires.
 pub const FEATURE: &str = "story/1";
+/// The feature a checkpoint with a sentence-opening operator requires ([`Opening`]).
+pub const OPENING_FEATURE: &str = "story-opening/1";
+
+/// **The sentence-opening operator** (optional, `story-opening/1`): at the first token of every
+/// sentence after the story's first, `log p += weight · delta` and the distribution is
+/// renormalised; the last step, after the corrections above. `delta` (V1) is a statistical
+/// estimate, log P(t opens a later sentence) - log P(t opens any sentence) from training stories
+/// (reference: `q-lm/v6/storygen.py`'s `opening_delta` and its `open_prior` step): the sentence
+/// block is trained on sentences from every position, so its opening distribution is the
+/// all-sentence one, and delta moves it to the later-sentence one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opening {
+    pub delta: Vec<f64>,
+    pub weight: f64,
+    /// Free-text provenance of the table and the weight (recorded by the checkpoint).
+    pub source: String,
+}
 
 /// The five fitted coefficients (reference names bc, bs, bt, b2, b_in).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -93,6 +113,8 @@ pub struct StoryMemory {
     pub signed: SparseRows,
     /// Free-text status of the fitted coefficients, recorded by the checkpoint (e.g. exploratory).
     pub status: String,
+    /// The sentence-opening operator, if the checkpoint has one.
+    pub opening: Option<Opening>,
 }
 
 /// The corrections fixed for a whole sentence (they change only at sentence boundaries).
@@ -154,7 +176,28 @@ impl StoryMemory {
             trigger,
             signed,
             status,
+            opening: None,
         })
+    }
+
+    /// The same memory with a sentence-opening operator (or without one): `delta` over V1
+    /// outcomes, every entry and the weight finite.
+    pub fn with_opening(&self, opening: Option<Opening>) -> Result<Self, String> {
+        if let Some(o) = &opening {
+            if o.delta.len() != self.v1() {
+                return Err(format!(
+                    "the opening table has {} entries, not {}",
+                    o.delta.len(),
+                    self.v1()
+                ));
+            }
+            if !o.weight.is_finite() || o.delta.iter().any(|x| !x.is_finite()) {
+                return Err("the opening table and weight must be finite".into());
+            }
+        }
+        let mut m = self.clone();
+        m.opening = opening;
+        Ok(m)
     }
 
     pub fn v1(&self) -> usize {
@@ -226,6 +269,16 @@ impl StoryMemory {
                 b: p.signed,
             });
         }
-        c.log_probs(z)
+        let mut lp = c.log_probs(z);
+        if let Some(o) = &self.opening {
+            if st.sentences() >= 1 && st.current().is_empty() && o.weight != 0.0 {
+                for (l, d) in lp.iter_mut().zip(&o.delta) {
+                    *l += o.weight * d;
+                }
+                let s = crate::readout::logsumexp(&lp);
+                lp.iter_mut().for_each(|l| *l -= s);
+            }
+        }
+        lp
     }
 }
