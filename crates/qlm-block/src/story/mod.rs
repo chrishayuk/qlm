@@ -107,6 +107,18 @@ pub struct SentenceTerms {
 }
 
 impl StoryMemory {
+    /// The same memory with other coefficients (the tables unchanged), for calibration: every
+    /// coefficient must be finite. The status records that the coefficients were replaced.
+    pub fn with_params(&self, params: StoryParams) -> Result<Self, String> {
+        if let Some(x) = params.as_array().iter().find(|x| !x.is_finite()) {
+            return Err(format!("story coefficients must be finite (got {x})"));
+        }
+        let mut m = self.clone();
+        m.params = params;
+        m.status = format!("{} (coefficients replaced)", self.status);
+        Ok(m)
+    }
+
     /// Assemble and validate: every table over `v1` outcomes, finite coefficients.
     pub fn new(
         params: StoryParams,

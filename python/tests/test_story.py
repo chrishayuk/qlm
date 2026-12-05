@@ -194,6 +194,23 @@ try:
     raises(lambda: m.score_stories([stories[0]], 5), "score_stories refuses a story past max_tokens")
     small.reset()
     check(small.tokens == 0 and small.sentences == 0 and small.history() == [], "StorySession.reset begins a new story")
+
+    # replaced coefficients (calibration): none replaced is the same model; all zero is the sentence model
+    same = m.with_story_params().score_stories(stories, 10_000)
+    check(all(np.array_equal(a, b) for a, b in zip(same, full)), "with_story_params() keeps the scores (identical)")
+    zero = m.with_story_params(cache_content=0.0, cache_stop=0.0, trigger=0.0, signed=0.0, in_sentence=0.0)
+    zs = zero.score_stories(stories, 10_000)
+    dz = max(float(np.abs(a - b).max()) for a, b in zip(zs, sent_lp))
+    check(dz < 1e-12, f"every coefficient zero: the sentence model's own log-probabilities (max diff {dz:.1e})")
+    half = m.with_story_params(cache_content=P["cache_content"] / 2)
+    hp = half.story()["params"]
+    check(hp["cache_content"] == P["cache_content"] / 2 and hp["trigger"] == m.story()["params"]["trigger"]
+          and "replaced" in half.story()["status"] and m.story()["params"]["cache_content"] == P["cache_content"],
+          "with_story_params replaces only the named coefficient, and leaves the original model unchanged")
+    check(not all(np.array_equal(a, b) for a, b in zip(half.score_stories(stories, 10_000), full)), "a replaced coefficient changes the scores")
+    raises(lambda: m.with_story_params(cache=1.0), "with_story_params refuses an unknown coefficient")
+    raises(lambda: m.with_story_params(trigger=float("nan")), "with_story_params refuses a non-finite coefficient")
+    raises(lambda: base.with_story_params(trigger=1.0), "with_story_params refuses a model without story memory")
 finally:
     for root, _, files in os.walk(tmp):
         for fn in files:
