@@ -11,6 +11,15 @@
 //!    ([`qlm_format::Checkpoint::open`]), and checks the id against the registry.
 //!
 //! Nothing is left at DIR unless every check passes. An entry without a URL is not published yet.
+//!
+//! **Archive safety.** The archive is pinned by the registry's sha256, so its content is what was
+//! published; the registry itself comes over https. As defence in depth, a pull also
+//! - fetches only https:// (or file://, for local registries and tests) URLs, with size caps;
+//! - lists the archive before unpacking and refuses absolute paths, `..` components, drive or
+//!   backslash paths, any entry that is not a regular file or a directory (symlinks, hard links,
+//!   devices), and more than [`MAX_ENTRIES`] entries;
+//! - unpacks into a fresh temporary directory, then walks it without following links and refuses
+//!   anything but regular files and directories, or more than [`MAX_UNPACKED`] bytes in all.
 
 use qlm_format::{sha256_hex, Checkpoint};
 use serde_json::Value;
@@ -18,6 +27,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const REGISTRY: &str = "https://raw.githubusercontent.com/chrishayuk/qlm/main/checkpoints.json";
+
+/// Largest archive a pull downloads (bytes).
+pub const MAX_ARCHIVE: u64 = 1 << 30;
+/// Largest registry a pull reads (bytes).
+pub const MAX_REGISTRY: u64 = 1 << 20;
+/// Most entries an archive may hold.
+pub const MAX_ENTRIES: usize = 10_000;
+/// Most bytes an archive may unpack to.
+pub const MAX_UNPACKED: u64 = 4 << 30;
 
 /// One registry entry.
 #[derive(Debug)]
@@ -29,9 +47,17 @@ pub struct Entry {
     pub attribution: String,
 }
 
-fn fetch(url: &str, out: &Path) -> Result<(), String> {
+fn fetch(url: &str, out: &Path, max: u64) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("file://")) {
+        return Err(format!(
+            "only https:// (or file://) URLs are fetched: {url}"
+        ));
+    }
     let st = Command::new("curl")
-        .args(["-fsSL", "--retry", "2", "-o"])
+        .args(["-fsSL", "--retry", "2", "--proto", "=https,file"])
+        .args(["--proto-redir", "=https", "--max-filesize"])
+        .arg(max.to_string())
+        .arg("-o")
         .arg(out)
         .arg(url)
         .status()
@@ -49,7 +75,7 @@ fn registry_text(src: &str, tmp: &Path) -> Result<String, String> {
         return std::fs::read_to_string(src).map_err(|e| format!("{src}: {e}"));
     }
     let p = tmp.join("checkpoints.json");
-    fetch(src, &p)?;
+    fetch(src, &p, MAX_REGISTRY)?;
     std::fs::read_to_string(&p).map_err(|e| e.to_string())
 }
 
@@ -116,7 +142,7 @@ fn pull_into(
 ) -> Result<(PathBuf, Entry), String> {
     let e = entry(&registry_text(registry, tmp)?, name)?;
     let archive = tmp.join("checkpoint.tar.gz");
-    fetch(&e.url, &archive)?;
+    fetch(&e.url, &archive, MAX_ARCHIVE)?;
     let bytes = std::fs::read(&archive).map_err(|err| err.to_string())?;
     let got = sha256_hex(&bytes);
     if got != e.sha256 {
@@ -125,6 +151,7 @@ fn pull_into(
             e.sha256
         ));
     }
+    check_listing(&archive)?;
     let unpacked = tmp.join("unpacked");
     std::fs::create_dir_all(&unpacked).map_err(|err| err.to_string())?;
     let st = Command::new("tar")
@@ -137,6 +164,7 @@ fn pull_into(
     if !st.success() {
         return Err(format!("could not unpack the archive ({st})"));
     }
+    check_unpacked(&unpacked)?;
     // the archive holds one checkpoint directory (or the checkpoint's files at its top level)
     let src = match std::fs::read_dir(&unpacked)
         .map_err(|err| err.to_string())?
@@ -163,6 +191,78 @@ fn pull_into(
         .or_else(|_| copy_dir(&src, dir))
         .map_err(|err| format!("could not place the checkpoint at {}: {err}", dir.display()))?;
     Ok((dir.to_path_buf(), e))
+}
+
+/// Whether an archive member's path is safe to unpack: relative, no `..`, no drive or backslash.
+pub fn safe_member(name: &str) -> bool {
+    let n = name.trim_end_matches('/');
+    !(n.is_empty()
+        || n.starts_with('/')
+        || n.contains('\\')
+        || n.as_bytes().get(1) == Some(&b':')
+        || n.split('/').any(|c| c == ".."))
+}
+
+fn tar_list(archive: &Path, verbose: bool) -> Result<String, String> {
+    let o = Command::new("tar")
+        .arg(if verbose { "-tvzf" } else { "-tzf" })
+        .arg(archive)
+        .output()
+        .map_err(|err| format!("could not run tar: {err}"))?;
+    if !o.status.success() {
+        return Err("could not list the archive".into());
+    }
+    String::from_utf8(o.stdout).map_err(|_| "the archive lists non-UTF-8 names".into())
+}
+
+/// Refuse an archive with unsafe paths, links or special files, or too many entries, before
+/// anything is unpacked.
+fn check_listing(archive: &Path) -> Result<(), String> {
+    let names = tar_list(archive, false)?;
+    let mut n = 0;
+    for name in names.lines() {
+        n += 1;
+        if n > MAX_ENTRIES {
+            return Err(format!("unsafe archive: more than {MAX_ENTRIES} entries"));
+        }
+        if !safe_member(name) {
+            return Err(format!("unsafe archive: member path {name:?}"));
+        }
+    }
+    // the long listing's first column is the entry's type: '-' file, 'd' directory
+    for line in tar_list(archive, true)?.lines() {
+        if !matches!(line.chars().next(), Some('-') | Some('d')) {
+            return Err(format!(
+                "unsafe archive: only files and directories are allowed: {line}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Walk the unpacked tree without following links: only regular files and directories, and at
+/// most [`MAX_UNPACKED`] bytes and [`MAX_ENTRIES`] entries.
+fn check_unpacked(root: &Path) -> Result<(), String> {
+    let (mut bytes, mut n) = (0u64, 0usize);
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for x in std::fs::read_dir(&d).map_err(|err| err.to_string())? {
+            let p = x.map_err(|err| err.to_string())?.path();
+            let m = std::fs::symlink_metadata(&p).map_err(|err| err.to_string())?;
+            n += 1;
+            if m.is_dir() {
+                stack.push(p);
+            } else if m.is_file() {
+                bytes += m.len();
+            } else {
+                return Err(format!("unsafe archive: {} is not a file", p.display()));
+            }
+            if n > MAX_ENTRIES || bytes > MAX_UNPACKED {
+                return Err("unsafe archive: it unpacks beyond the size limits".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {

@@ -167,3 +167,103 @@ fn bad_pulls_are_refused_and_leave_nothing() {
     chmod_rw(&d);
     let _ = fs::remove_dir_all(&d);
 }
+
+/// One ustar member: (path, type flag, link target, contents).
+#[cfg(unix)]
+type Member<'a> = (&'a str, u8, &'a str, &'a [u8]);
+
+#[cfg(unix)]
+fn ustar_member(out: &mut Vec<u8>, name: &str, kind: u8, link: &str, data: &[u8]) {
+    let mut h = [0u8; 512];
+    let put = |h: &mut [u8; 512], at: usize, s: &[u8]| h[at..at + s.len()].copy_from_slice(s);
+    put(&mut h, 0, name.as_bytes());
+    put(&mut h, 100, b"0000644\0");
+    put(&mut h, 108, b"0000000\0");
+    put(&mut h, 116, b"0000000\0");
+    put(&mut h, 124, format!("{:011o}\0", data.len()).as_bytes());
+    put(&mut h, 136, b"00000000000\0");
+    h[156] = kind;
+    put(&mut h, 157, link.as_bytes());
+    put(&mut h, 257, b"ustar\x0000");
+    put(&mut h, 148, b"        ");
+    let sum: u32 = h.iter().map(|&b| b as u32).sum();
+    put(&mut h, 148, format!("{sum:06o}\0 ").as_bytes());
+    out.extend_from_slice(&h);
+    out.extend_from_slice(data);
+    out.resize(out.len().div_ceil(512) * 512, 0);
+}
+
+/// A gzipped tar of the members, written to `path`.
+#[cfg(unix)]
+fn evil_archive(path: &Path, members: &[Member]) {
+    let mut tar = Vec::new();
+    for (name, kind, link, data) in members {
+        ustar_member(&mut tar, name, *kind, link, data);
+    }
+    tar.resize(tar.len() + 1024, 0);
+    let raw = path.with_extension("raw");
+    fs::write(&raw, tar).unwrap();
+    let gz = Command::new("gzip").arg("-c").arg(&raw).output().unwrap();
+    assert!(gz.status.success());
+    fs::write(path, gz.stdout).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unsafe_archives_are_refused_before_anything_escapes() {
+    let d = scratch("evil");
+    let victim = d.join("victim");
+    let cases: Vec<(&str, Vec<Member>)> = vec![
+        ("dotdot", vec![("ck/../../victim", b'0', "", b"x")]),
+        (
+            "absolute",
+            vec![("/tmp/qlm-pull-absolute-victim", b'0', "", b"x")],
+        ),
+        ("symlink", vec![("ck/link", b'2', "/etc", b"")]),
+        ("hardlink", vec![("ck/link", b'1', "/etc/hosts", b"")]),
+        ("device", vec![("ck/fifo", b'6', "", b"")]),
+    ];
+    for (tag, members) in &cases {
+        let tgz = d.join(format!("{tag}.tar.gz"));
+        evil_archive(&tgz, members);
+        let sha = sha256_hex(&fs::read(&tgz).unwrap());
+        let reg = registry(&d, json!({"toy": entry(&tgz, &sha, &"0".repeat(64))}));
+        let out = d.join("out").join(tag);
+        let (ok, _, stderr) = qlm(&[
+            "pull",
+            "toy",
+            "--dir",
+            out.to_str().unwrap(),
+            "--registry",
+            reg.to_str().unwrap(),
+        ]);
+        assert!(!ok, "{tag} was accepted");
+        assert!(stderr.contains("unsafe archive"), "{tag}: {stderr}");
+        assert!(!out.exists() && !victim.exists(), "{tag} left files");
+    }
+    assert!(!Path::new("/tmp/qlm-pull-absolute-victim").exists());
+    chmod_rw(&d);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn only_https_or_file_urls_are_fetched() {
+    let d = scratch("http");
+    let reg = registry(
+        &d,
+        json!({"toy": {"url": "http://example.invalid/x.tar.gz", "sha256": "0".repeat(64),
+                        "checkpoint_id": "0".repeat(64), "licence": "l", "attribution": "a"}}),
+    );
+    let out = d.join("out");
+    let (ok, _, stderr) = qlm(&[
+        "pull",
+        "toy",
+        "--dir",
+        out.to_str().unwrap(),
+        "--registry",
+        reg.to_str().unwrap(),
+    ]);
+    assert!(!ok && stderr.contains("only https"), "{stderr}");
+    assert!(!out.exists());
+    let _ = fs::remove_dir_all(&d);
+}
