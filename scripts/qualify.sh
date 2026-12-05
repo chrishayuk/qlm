@@ -33,7 +33,9 @@ step() {
     fi
 }
 
-echo "revision $(git rev-parse HEAD)$(git diff --quiet HEAD || echo ' (dirty)')"
+REV=$(git rev-parse HEAD)
+TREE=$(git stash create 2>/dev/null || true)
+echo "revision $REV$([ -z "$TREE" ] || echo ' (dirty)')"
 step fmt cargo fmt --all --check
 step clippy cargo clippy --release --all-targets -- -D warnings
 step test cargo test --release
@@ -47,4 +49,9 @@ cp "$TARGET/release/libqlm.dylib" "$EXT/qlm.so" 2>/dev/null || cp "$TARGET/relea
 for t in python/tests/test_*.py; do
     step "$(basename "$t" .py)" env PYTHONPATH="$EXT" "$PY" "$t"
 done
-echo "QUALIFIED $(git rev-parse HEAD)"
+# the checkout must not have moved under the run (a branch switch or an edit would qualify a mixture)
+if [ "$(git rev-parse HEAD)" != "$REV" ] || [ "$(git stash create 2>/dev/null || true)" != "$TREE" ]; then
+    echo "FAIL the checkout changed during the run; nothing is qualified"
+    exit 1
+fi
+echo "QUALIFIED $REV$([ -z "$TREE" ] || echo ' (dirty)')"
