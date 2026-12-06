@@ -27,6 +27,7 @@ fn task(data: usize) -> Task {
             read: false,
         },
         output: 0,
+        further: vec![],
     }
 }
 
@@ -49,6 +50,7 @@ fn example(inputs: &[(usize, i64)], output: i64, size: u64) -> Example {
         inputs: inputs.to_vec(),
         memory: vec![],
         output,
+        further: vec![],
         budget: 4 * size + 6,
         size,
     }
@@ -222,7 +224,7 @@ fn promoted(graph: ProgramGraph) -> Operation {
         data: 3,
         constants: vec![Value::Int(BigInt::from(0)), Value::Int(BigInt::from(1))],
         inputs: vec![qlm_store::Reg(1), qlm_store::Reg(2)],
-        output: qlm_store::Reg(0),
+        outputs: vec![qlm_store::Reg(0)],
         steps: StepBound {
             base: 6,
             per_unit: 4,

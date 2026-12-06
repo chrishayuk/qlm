@@ -43,7 +43,7 @@ fn mul(base: u64, per_unit: u64) -> Operation {
         data: 3,
         constants: vec![Value::Int(BigInt::from(0)), Value::Int(BigInt::from(1))],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base,
             per_unit,
@@ -61,9 +61,9 @@ fn fast_calls_agree_with_exact_calls() {
     for _ in 0..4000 {
         let (x, y) = (g.range(-3, 40), g.range(-1000, 1000));
         let op = mul(g.range(0, 30) as u64, g.range(0, 2) as u64);
-        let fast = eval::call(&op, &[x, y], &[], &mut Work::new(1 << 24));
+        let fast = eval::call_one(&op, &[x, y], &[], &mut Work::new(1 << 24));
         let args = [Value::Int(BigInt::from(x)), Value::Int(BigInt::from(y))];
-        let exact = exec::call(&op, &args, &alu, 1 << 20, None, &mut Work::new(1 << 24)).ok();
+        let exact = exec::call_one(&op, &args, &alu, 1 << 20, None, &mut Work::new(1 << 24)).ok();
         assert_eq!(
             fast.map(|v| Value::Int(BigInt::from(v))),
             exact,
@@ -91,7 +91,7 @@ fn both_refuse_a_constant_write_and_a_wrong_argument_count() {
         action: apply(AluOp::Add, 4, 1, 2), // register 4 is the constant 1
         control: Control::Always(Some(Next::Halt)),
     }]);
-    assert!(exec::call(
+    assert!(exec::call_one(
         &writes,
         &[int(2), int(3)],
         &alu,
@@ -101,19 +101,19 @@ fn both_refuse_a_constant_write_and_a_wrong_argument_count() {
     )
     .is_err());
     assert_eq!(
-        eval::call(&writes, &[2, 3], &[], &mut Work::new(1 << 24)),
+        eval::call_one(&writes, &[2, 3], &[], &mut Work::new(1 << 24)),
         None
     );
     let op = mul(30, 2);
     for args in [&[][..], &[2], &[2, 3, 4]] {
         assert_eq!(
-            eval::call(&op, args, &[], &mut Work::new(1 << 24)),
+            eval::call_one(&op, args, &[], &mut Work::new(1 << 24)),
             None,
             "{args:?}"
         );
     }
     assert_eq!(
-        eval::call(&op, &[2, 3], &[], &mut Work::new(1 << 24)),
+        eval::call_one(&op, &[2, 3], &[], &mut Work::new(1 << 24)),
         Some(6)
     );
 }
@@ -136,8 +136,9 @@ fn fast_and_exact_agree_on_random_nested_operations() {
                     let action = if inner.is_some() && g.range(0, 1) == 0 {
                         Action::Call(qlm_program::graph::Call {
                             operation: 0,
-                            dst: r(&mut g, 2),
+                            dsts: vec![r(&mut g, 2)],
                             args: vec![r(&mut g, 4), r(&mut g, 4)],
+                            window: None,
                         })
                     } else {
                         let op = eval::SUPPORTED[g.range(0, 4) as usize];
@@ -172,8 +173,8 @@ fn fast_and_exact_agree_on_random_nested_operations() {
         };
         let limit = g.range(1, 80) as u64;
         let (mut wf, mut we) = (Work::new(limit), Work::new(limit));
-        let fast = eval::call(&op, &[x, y], &[], &mut wf);
-        let exact = exec::call(&op, &[int(x), int(y)], &alu, u64::MAX >> 1, None, &mut we).ok();
+        let fast = eval::call_one(&op, &[x, y], &[], &mut wf);
+        let exact = exec::call_one(&op, &[int(x), int(y)], &alu, u64::MAX >> 1, None, &mut we).ok();
         // a third evaluation, in wide integers, says whether any value formed leaves 64 bits
         match shadow(&op, &[x as i128, y as i128], &mut Work::new(limit)) {
             Err(Outside) => assert_eq!(fast, None, "outside i64 is refused: {op:?} {x} {y}"),
@@ -269,7 +270,10 @@ fn shadow(op: &Operation, args: &[i128], work: &mut Work) -> Result<Option<i128>
         let (dst, v) = match &node.action {
             Action::Call(c) => {
                 let a: Vec<i128> = c.args.iter().map(|r| regs[r.0]).collect();
-                (c.dst, shadow(&op.graph.operations[c.operation], &a, work)?)
+                (
+                    c.dsts[0],
+                    shadow(&op.graph.operations[c.operation], &a, work)?,
+                )
             }
             Action::Instr(Instr::Apply { op, dst, args }) => {
                 let get = |o: &Operand| match o {
@@ -303,7 +307,7 @@ fn shadow(op: &Operation, args: &[i128], work: &mut Work) -> Result<Option<i128>
         };
         match node.cell(c) {
             None => return Ok(None),
-            Some(Next::Halt) => return Ok((steps < allowance).then(|| regs[op.output.0])),
+            Some(Next::Halt) => return Ok((steps < allowance).then(|| regs[op.outputs[0].0])),
             Some(Next::Node(j)) => at = j,
         }
     }

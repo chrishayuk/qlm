@@ -27,6 +27,7 @@ fn task() -> Task {
             read: true,
         },
         output: 0,
+        further: vec![],
     }
 }
 
@@ -87,7 +88,7 @@ fn op(reads: bool, f: impl Fn(i64, i64) -> i64) -> Operation {
             .map(|c| Value::Int((*c).into()))
             .collect(),
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 10,
             per_unit: 0,

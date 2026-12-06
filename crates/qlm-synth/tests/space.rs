@@ -61,6 +61,7 @@ fn refusals() {
             read: false,
         },
         output: 0,
+        further: vec![],
     };
     assert_eq!(
         Space::new(&t).err(),

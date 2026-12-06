@@ -28,6 +28,7 @@ fn task(read: bool) -> Task {
             read,
         },
         output: 0,
+        further: vec![],
     }
 }
 
@@ -94,7 +95,7 @@ fn promoted(reads: bool, f: impl Fn(&[i64], i64, i64) -> i64) -> Operation {
             .map(|c| qlm_alu::Value::Int((*c).into()))
             .collect(),
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 10,
             per_unit: 0,
@@ -309,7 +310,7 @@ fn promotion_merging_nesting_and_json() {
             .map(|c| qlm_alu::Value::Int((*c).into()))
             .collect(),
         inputs: vec![Reg(1), Reg(2), Reg(3)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 40,
             per_unit: 0,

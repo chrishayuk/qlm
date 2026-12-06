@@ -12,6 +12,10 @@
 //! meaning is its own graph, executed exactly (see [`crate::exec`]), and it is carried by the
 //! graph that uses it, as data. Nothing about what it computes is supplied.
 //!
+//! An operation has ONE OR MORE results (`dsts := L(args)`, its output registers in declared
+//! order), and a call may give it a WINDOW onto the caller's memory ([`WindowRegs`], read-only):
+//! see [`Call`] and [`Memory`].
+//!
 //! [`ProgramGraph::to_rules`] gives the rule set that the rule executor runs (for graphs without
 //! calls; [`crate::exec`] runs any graph). Labels are derived
 //! from node positions only (`start`, `n0`, `n1`, ...): they carry no meaning. Node `i`'s cell
@@ -43,12 +47,39 @@ pub enum Control {
     },
 }
 
-/// `dst := operations[operation](args)`: one step of the caller.
+/// The three registers of the caller that hold a window at the moment of a call: the callee's
+/// memory is then ONLY the cells `base + stride * i` of what the caller sees, for integer
+/// `0 <= i < len`, each at address `i` (see `qlm_store::Window`). They are read when the call is
+/// made and must hold integers, `len` not negative; they are not arguments (the callee does not
+/// receive them, and the step allowance does not count them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct WindowRegs {
+    pub base: Reg,
+    pub stride: Reg,
+    pub len: Reg,
+}
+
+/// `dsts := operations[operation](args)`: the operation's results, in the order it declares its
+/// outputs, each written to its destination register (one destination per output, no two the
+/// same). `window`: the part of the caller's memory the callee may read, if it is confined to one.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Call {
     pub operation: usize,
-    pub dst: Reg,
+    pub dsts: Vec<Reg>,
     pub args: Vec<Reg>,
+    pub window: Option<WindowRegs>,
+}
+
+impl Call {
+    /// A call of an operation with one result, with no window: `dst := operations[operation](args)`.
+    pub fn new(operation: usize, dst: Reg, args: Vec<Reg>) -> Call {
+        Call {
+            operation,
+            dsts: vec![dst],
+            args,
+            window: None,
+        }
+    }
 }
 
 /// What a node does before choosing its successor.
@@ -85,27 +116,35 @@ impl StepBound {
 }
 
 /// What an operation may do with its caller's memory. Declared, checked against everything the
-/// operation's program does (the operations it calls included), and part of what it is.
+/// operation's program does (the operations it calls included), and part of what it is. No
+/// operation writes its caller's memory, allocates in it, or sees the caller's registers other than
+/// through its arguments.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Memory {
-    /// Nothing: its result depends on its arguments alone.
+    /// Nothing: its results depend on its arguments alone. A call may not give it a window.
     #[default]
     None,
-    /// Read it. Never write it.
+    /// Read what the call gives it: the window of the call, or without one everything the caller
+    /// sees, at the caller's own addresses (the caller's whole memory, or the caller's own window if
+    /// the caller is itself running in one). Never write it.
     ReadOnly,
+    /// Read memory ONLY relative to a window: every call must give it one. Such an operation is
+    /// relocatable: the same program serves any base and stride. Never write it.
+    Window,
 }
 
 /// A program promoted to an operation: its graph, its own register frame (`data` writable
 /// registers, zero unless they receive an argument, then read-only `constants`), the registers that
-/// receive the arguments, the register holding the result when it halts, its step allowance, and
-/// its access to the caller's memory.
+/// receive the arguments, the registers holding its results when it halts (at least one, no two the
+/// same, in the order a call receives them), its step allowance, and its access to the caller's
+/// memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Operation {
     pub graph: ProgramGraph,
     pub data: usize,
     pub constants: Vec<Value>,
     pub inputs: Vec<Reg>,
-    pub output: Reg,
+    pub outputs: Vec<Reg>,
     pub steps: StepBound,
     pub memory: Memory,
 }
@@ -128,8 +167,12 @@ pub enum GraphError {
         node: usize,
         target: usize,
     },
-    /// A call names an operation that does not exist, or passes the wrong number of arguments.
+    /// A call names an operation that does not exist, passes the wrong number of arguments, or names
+    /// the wrong number of destinations or the same destination twice.
     BadCall(usize),
+    /// A call gives a window to an operation that declares no memory ([`Memory::None`]), or none to
+    /// one that reads only relative to a window ([`Memory::Window`]).
+    BadWindow(usize),
     /// An operation is malformed (its own graph, its registers, or its interface).
     BadOperation(usize),
     /// A node names a register that the frame does not have.
@@ -155,7 +198,7 @@ fn label(i: usize) -> String {
 impl Operation {
     /// Whether the operation is well formed: a valid graph that names only its frame's registers
     /// and writes no constant; interface registers that are data registers, no two arguments in
-    /// the same one.
+    /// the same one; at least one output, no two the same; no memory read that it does not declare.
     pub fn is_valid(&self) -> bool {
         self.fits(MAX_DEPTH - 1)
     }
@@ -164,14 +207,39 @@ impl Operation {
     fn fits(&self, depth: usize) -> bool {
         self.graph.validate_to(depth).is_ok()
             && !self.graph.writes_memory()
-            && (self.memory == Memory::ReadOnly || !self.graph.reads_memory())
+            && (self.memory != Memory::None || !self.graph.reads_memory())
             && self
                 .graph
                 .validate_frame(self.data, self.constants.len())
                 .is_ok()
-            && self.output.0 < self.data
+            && !self.outputs.is_empty()
+            && self.outputs.iter().all(|r| r.0 < self.data)
+            && distinct(&self.outputs)
             && self.inputs.iter().all(|r| r.0 < self.data)
-            && (1..self.inputs.len()).all(|i| !self.inputs[..i].contains(&self.inputs[i]))
+            && distinct(&self.inputs)
+    }
+}
+
+/// Whether no register is named twice.
+fn distinct(regs: &[Reg]) -> bool {
+    (1..regs.len()).all(|i| !regs[..i].contains(&regs[i]))
+}
+
+impl ProgramGraph {
+    /// The defect of `call` at node `node`, if it does not fit the operation it names.
+    fn check_call(&self, node: usize, call: &Call) -> Result<(), GraphError> {
+        let fits = |o: &&Operation| {
+            o.inputs.len() == call.args.len()
+                && o.outputs.len() == call.dsts.len()
+                && distinct(&call.dsts)
+        };
+        let op = (self.operations.get(call.operation))
+            .filter(fits)
+            .ok_or(GraphError::BadCall(node))?;
+        match (op.memory, call.window) {
+            (Memory::None, Some(_)) | (Memory::Window, None) => Err(GraphError::BadWindow(node)),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -202,15 +270,8 @@ impl ProgramGraph {
         for (i, n) in self.nodes.iter().enumerate() {
             match &n.action {
                 Action::Instr(Instr::Halt) => return Err(GraphError::HaltInstruction(i)),
-                Action::Call(c)
-                    if self
-                        .operations
-                        .get(c.operation)
-                        .is_none_or(|o| o.inputs.len() != c.args.len()) =>
-                {
-                    return Err(GraphError::BadCall(i))
-                }
-                _ => {}
+                Action::Call(c) => self.check_call(i, c)?,
+                Action::Instr(_) => {}
             }
             for t in n.cells().into_iter().flatten() {
                 if let Next::Node(j) = t {
@@ -235,7 +296,7 @@ impl ProgramGraph {
             if read.iter().chain(&written).any(|r| r.0 >= total) {
                 return Err(GraphError::BadRegister(i));
             }
-            if written.is_some_and(|r| r.0 >= data) {
+            if written.iter().any(|r| r.0 >= data) {
                 return Err(GraphError::WritesConstant(i));
             }
         }
@@ -247,7 +308,7 @@ impl ProgramGraph {
         self.nodes.iter().any(|n| match &n.action {
             Action::Instr(i) => matches!(i, Instr::Read { .. }),
             Action::Call(c) => {
-                (self.operations.get(c.operation)).is_some_and(|o| o.memory == Memory::ReadOnly)
+                (self.operations.get(c.operation)).is_some_and(|o| o.memory != Memory::None)
             }
         })
     }
@@ -329,28 +390,42 @@ impl ProgramGraph {
 }
 
 impl Action {
-    /// The register written, if any, and the registers read.
-    pub fn registers(&self) -> (Option<Reg>, Vec<Reg>) {
+    /// The machine steps the action takes: one for an instruction; for a call, one per result (each
+    /// is written by one `WRITE`).
+    pub fn steps(&self) -> u64 {
+        match self {
+            Action::Instr(_) => 1,
+            Action::Call(c) => c.dsts.len() as u64,
+        }
+    }
+
+    /// The registers written (none, one, or a call's destinations) and the registers read (a call's
+    /// arguments, then its window's).
+    pub fn registers(&self) -> (Vec<Reg>, Vec<Reg>) {
         let reg = |o: &Operand| match o {
             Operand::Reg(r) => Some(*r),
             Operand::Lit(_) => None,
         };
         match self {
-            Action::Call(c) => (Some(c.dst), c.args.clone()),
+            Action::Call(c) => {
+                let window = c.window.map(|w| [w.base, w.stride, w.len]);
+                let read = c.args.iter().copied().chain(window.into_iter().flatten());
+                (c.dsts.clone(), read.collect())
+            }
             Action::Instr(Instr::Apply { dst, args, .. }) => {
-                (Some(*dst), args.iter().filter_map(reg).collect())
+                (vec![*dst], args.iter().filter_map(reg).collect())
             }
             Action::Instr(Instr::Read { dst, addr }) => {
-                (Some(*dst), reg(addr).into_iter().collect())
+                (vec![*dst], reg(addr).into_iter().collect())
             }
             Action::Instr(Instr::Write { target, src }) => {
                 let (dst, addr) = match target {
-                    Target::Reg(r) => (Some(*r), None),
-                    Target::Mem(a) => (None, reg(a)),
+                    Target::Reg(r) => (vec![*r], None),
+                    Target::Mem(a) => (vec![], reg(a)),
                 };
                 (dst, addr.into_iter().chain(reg(src)).collect())
             }
-            Action::Instr(Instr::Halt) => (None, vec![]),
+            Action::Instr(Instr::Halt) => (vec![], vec![]),
         }
     }
 }

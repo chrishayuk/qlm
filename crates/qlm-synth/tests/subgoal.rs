@@ -40,7 +40,7 @@ fn sum3() -> Operation {
         data: 4,
         constants: vec![],
         inputs: vec![Reg(1), Reg(2), Reg(3)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 8,
             per_unit: 0,

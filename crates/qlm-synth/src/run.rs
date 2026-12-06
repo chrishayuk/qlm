@@ -92,7 +92,7 @@ fn advance_one(
                 calls,
             )
             .ok_or(())?;
-            run.steps += 1;
+            run.steps += node.action.steps();
             if run.steps > ex.budget {
                 return Err(());
             }
@@ -112,10 +112,10 @@ fn advance_one(
     }
 }
 
-/// Moves `run` to `t`; false when `t` is `HALT` without the example's answer (a failure).
+/// Moves `run` to `t`; false when `t` is `HALT` without every answer of the example (a failure).
 pub fn follow(task: &Task, ex: &Example, run: &mut Run, t: Next) -> bool {
     match t {
-        Next::Halt if run.regs[task.output] == ex.output => run.done = true,
+        Next::Halt if task.answered(ex, &run.regs) => run.done = true,
         Next::Halt => return false,
         Next::Node(j) => run.at = j,
     }
