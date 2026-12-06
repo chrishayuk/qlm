@@ -61,7 +61,7 @@ mod session;
 mod state;
 mod table;
 
-pub use read::{StoryContext, StoryRead, StoryReadParts};
+pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
 pub use session::{score_story, StorySession};
 pub use state::{StoryError, StoryLimits, StoryState};
 pub use table::SparseRows;
