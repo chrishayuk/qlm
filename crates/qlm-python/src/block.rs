@@ -366,6 +366,26 @@ impl PyBlockModel {
         self.derived(crate::interact::with_interaction(&self.inner, block)?)
     }
 
+    /// The same model with a story read (qlm.StoryRead): in story execution every position also
+    /// reads the story's recent sentences into the read columns; None removes it.
+    #[pyo3(signature = (read=None))]
+    fn with_story_read(
+        &self,
+        read: Option<PyRef<'_, crate::story_read::PyStoryRead>>,
+    ) -> PyResult<Self> {
+        self.derived(crate::story_read::with_story_read(&self.inner, read)?)
+    }
+
+    /// Every position's first-pass state (positions x first-pass width; threshold policy): the
+    /// story read's queries.
+    fn first_pass_states<'py>(
+        &self,
+        py: Python<'py>,
+        seqs: Vec<Vec<usize>>,
+    ) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        crate::story_read::first_pass_states(py, &self.inner, seqs)
+    }
+
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;

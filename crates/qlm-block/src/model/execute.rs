@@ -8,6 +8,7 @@ use crate::read;
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
+use crate::story::StoryContext;
 use rayon::prelude::*;
 
 /// Rows decoded per readout product (results do not depend on it).
@@ -112,6 +113,18 @@ impl Model {
 
     /// Execute a sentence in a mode. Every mode computes identical predictions.
     pub fn execute(&self, seq: &[usize], policy: &Policy, mode: Mode) -> Execution {
+        self.execute_in_story(seq, policy, mode, None)
+    }
+
+    /// As [`Model::execute`], for a sentence inside a story: `story` holds the story read's
+    /// candidates ([`Model::story_context`]; `None` is a sentence on its own).
+    pub fn execute_in_story(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        mode: Mode,
+        story: Option<&StoryContext>,
+    ) -> Execution {
         if mode == Mode::Fast {
             let mut x = Vec::with_capacity(seq.len() * self.width());
             let mut fs = self.role_filters();
@@ -121,8 +134,10 @@ impl Model {
                     self.advance_roles(&mut fs, seq[t - 1]);
                 }
                 let route = self.route_at(seq, t, policy);
-                self.position(seq, t, &route, &fs, &mut first, &mut x);
-                self.finish_state(&mut x[t * self.width()..]);
+                let (rt, _, _) = self.position(seq, t, &route, &fs, &mut first, &mut x);
+                let row = &mut x[t * self.width()..];
+                let s1 = self.first_pass_of(seq, t, &route, &rt, row, &first, story);
+                self.finish_state(row, &s1, story);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution {
@@ -130,7 +145,7 @@ impl Model {
                 provenance: None,
             };
         }
-        let tr = self.provenance(seq, policy, mode == Mode::Full);
+        let tr = self.provenance(seq, policy, mode == Mode::Full, story);
         Execution {
             logp: tr.logp.clone(),
             provenance: Some(tr),
@@ -172,12 +187,49 @@ impl Model {
 
     /// Run a sentence (token ids, END last), recording every stage (the `Full` mode).
     pub fn run(&self, seq: &[usize], policy: &Policy) -> Provenance {
-        self.provenance(seq, policy, true)
+        self.provenance(seq, policy, true, None)
+    }
+
+    /// As [`Model::run`], for a sentence inside a story (`story`: the story read's candidates).
+    /// The recorded states `x` are the finished ones (what the readout decodes); the recorded
+    /// reads `r` are the sentence's own.
+    pub fn run_in_story(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        story: Option<&StoryContext>,
+    ) -> Provenance {
+        self.provenance(seq, policy, true, story)
+    }
+
+    /// The first-pass state `finish_state` needs, only when there is a story read to make.
+    #[allow(clippy::too_many_arguments)]
+    fn first_pass_of(
+        &self,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        rt: &[f64],
+        row: &[f64],
+        first: &[Vec<f64>],
+        story: Option<&StoryContext>,
+    ) -> Vec<f64> {
+        if story.is_some() && self.story_read.is_some() {
+            self.first_pass_at(seq, t, route, rt, row, first)
+        } else {
+            Vec::new()
+        }
     }
 
     /// The provenance of a sentence. With `logits` false (the `Inspect` mode) the per-position
     /// logits are not kept, so interventions cannot be applied to it.
-    pub(super) fn provenance(&self, seq: &[usize], policy: &Policy, logits: bool) -> Provenance {
+    pub(super) fn provenance(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        logits: bool,
+        story: Option<&StoryContext>,
+    ) -> Provenance {
         let l = seq.len();
         let cur = self.cur(seq);
         let routes = self.routes(seq, policy);
@@ -194,7 +246,9 @@ impl Model {
                 self.advance_roles(&mut fs, seq[t - 1]);
             }
             let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut first, &mut x);
-            self.finish_state(&mut x[t * self.width()..]);
+            let row = &mut x[t * self.width()..];
+            let s1 = self.first_pass_of(seq, t, &routes[t], &rt, row, &first, story);
+            self.finish_state(row, &s1, story);
             r.push(rt);
             f.push(ft);
             act.push(a);
@@ -220,7 +274,7 @@ impl Model {
             .par_iter()
             .map(|s| {
                 // routes are needed for the route statistics; logits are not kept
-                Eval::of(&self.provenance(s, policy, false))
+                Eval::of(&self.provenance(s, policy, false, None))
             })
             .collect();
         let mut e = Eval::default();

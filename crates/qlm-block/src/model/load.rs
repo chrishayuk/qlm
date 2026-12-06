@@ -204,6 +204,7 @@ impl Model {
             context: None,
             heads: Vec::new(),
             interaction: None,
+            story_read: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
         let model = match (ck.array("values"), wants_values) {
