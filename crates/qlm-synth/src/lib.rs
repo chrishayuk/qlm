@@ -14,6 +14,8 @@
 //! - [`term`], [`observe`], [`enumerate`]: compositions without control flow, searched bottom up over
 //!   retained results and lowered to program graphs;
 //! - [`address`]: which acquired capabilities to offer, by their executions on the examples;
+//! - [`rows`]: behaviour rows, an operator's executions with one argument free, indexed by output
+//!   (generic experimental machinery; no stage uses it unless a caller does);
 //! - [`budget`]: one account of work across stages;
 //! - [`stages`]: selection, terms and graphs on one account;
 //! - [`json`]: the request/result interface of the `qlm-synth` binary.
@@ -32,6 +34,7 @@ pub mod library;
 pub mod observe;
 pub mod partial;
 pub mod refine;
+pub mod rows;
 pub mod run;
 pub mod search;
 pub mod space;
