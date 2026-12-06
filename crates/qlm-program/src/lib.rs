@@ -34,6 +34,11 @@
 //! action `dst := L(args)` and carried by the graph as data); [`exec`] runs any graph exactly,
 //! calls included.
 //!
+//! # Labelled calls ([`modes`])
+//! Calls served by an allowed order of modes (supplied primitive, acquired program, verified or
+//! unverified native substitution) with every value labelled and every unserved call refused and
+//! counted: nothing is substituted silently.
+//!
 //! # Text form
 //! One rule per line: `IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>`. Labels use
 //! `A-Z a-z 0-9 _ : | . -`. Blank lines and (optionally indented) lines starting with `--` are
@@ -44,6 +49,7 @@ pub mod capability;
 pub mod compose;
 pub mod exec;
 pub mod graph;
+pub mod modes;
 pub mod rules;
 
 pub use rules::*;
