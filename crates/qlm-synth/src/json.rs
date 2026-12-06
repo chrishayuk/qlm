@@ -42,7 +42,11 @@
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
 //! deterministic limits) and `plan.call_slots`
 //! (calls remembered per query, [`crate::cache`]; 0 if absent; changes no outcome), `library` (none if absent). The result gives the program as an ENTRY (nodes, frame,
-//! operations), as rule text when it has no calls (`null` otherwise), every query, and timings. A
+//! operations), as rule text when it has no calls (`null` otherwise), every query, and timings. The
+//! result of the graph search (a request without `terms` or `budget`) also gives the size of the
+//! space it searched, the candidates for one node: `"space": {"actions": n, "controls": n,
+//! "blocks": n, "calls": n, "windowed_calls": n}` (`actions` counts instructions and all calls;
+//! `calls` those without a window, `windowed_calls` those with one, [`Space::calls`]). A
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 
@@ -52,7 +56,7 @@ use crate::enumerate::{Keep, TermAcquisition, TermPlan, TermStatus};
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
-use crate::space::{Offer, Windows};
+use crate::space::{Offer, Space, Windows};
 use crate::stages::{Report, Stages};
 use crate::task::{check_limits, Example, Task, Vocabulary};
 use program::{entry, frame, id_of, operation, program_json};
@@ -493,8 +497,14 @@ fn status(s: Status) -> &'static str {
     }
 }
 
-/// The result of an acquisition as JSON.
-pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, String> {
+/// The result of an acquisition in `space` as JSON.
+pub fn result_json(
+    task: &Task,
+    space: &Space,
+    a: &Acquisition,
+    secs: f64,
+) -> Result<Value, String> {
+    let (calls, windowed_calls) = space.calls();
     let program = match &a.program {
         None => None,
         Some(g) => {
@@ -512,6 +522,8 @@ pub fn result_json(task: &Task, a: &Acquisition, secs: f64) -> Result<Value, Str
         "program": program,
         "examples_used": a.examples_used.len(),
         "queries": graph_queries(a),
+        "space": {"actions": space.actions.len(), "controls": space.controls.len(),
+                  "blocks": space.blocks.len(), "calls": calls, "windowed_calls": windowed_calls},
         "secs": secs,
     }))
 }

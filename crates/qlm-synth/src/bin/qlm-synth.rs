@@ -82,7 +82,7 @@ fn main() {
         Some(&cancel),
     )
     .unwrap_or_else(|e| fail(format!("{e:?}")));
-    let result = result_json(&req.task, &a, start.elapsed().as_secs_f64());
+    let result = result_json(&req.task, &space, &a, start.elapsed().as_secs_f64());
     println!("{}", result.unwrap_or_else(|e| fail(e)));
 }
 
