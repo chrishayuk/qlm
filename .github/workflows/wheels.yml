@@ -42,9 +42,10 @@ jobs:
             python$v -m venv "venv$v" 2>/dev/null || py -$v -m venv "venv$v"
             bin="venv$v/bin"; [ -d "$bin" ] || bin="venv$v/Scripts"
             "$bin/python" -m pip install -q dist/*.whl
-            "$bin/python" -m pip show qlm-engine | grep -qx "Name: qlm-engine"
             (cd "$RUNNER_TEMP" && QLM_HOME="$RUNNER_TEMP/home$v" "$GITHUB_WORKSPACE/$bin/python" -I -c "
           import qlm
+          import importlib.metadata as md
+          assert md.version('qlm-engine') == qlm.__version__, md.version('qlm-engine')
           m = qlm.load('bc')
           p = dict(m.predict('the dog wanted to play with the cat , so the dog ran to the', top=3))
           assert round(p['park'] * 100, 2) == 9.88, p
