@@ -93,6 +93,18 @@ impl PyStorySession {
         self.inner.next_log_probs().into_pyarray(py)
     }
 
+    /// The story corrections applied to caller-supplied sentence logits (research sentence models).
+    fn log_probs_from<'py>(
+        &self,
+        py: Python<'py>,
+        z: Vec<f64>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        self.inner
+            .log_probs_from(z)
+            .map(|lp| lp.into_pyarray(py))
+            .map_err(|e| PyValueError::new_err(e.to_string()))
+    }
+
     /// The block's own next-token logits, before the story corrections.
     fn base_logits<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
         self.inner.base_logits().into_pyarray(py)
