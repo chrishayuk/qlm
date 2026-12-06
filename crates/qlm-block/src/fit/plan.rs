@@ -96,7 +96,33 @@ impl Model {
         for h in &self.heads {
             rel(&mut b, &h.relevance, &h.attention);
         }
-        b.extend_from_slice(format!("{:?}", self.roles).as_bytes());
+        // role blocks by their numbers' bits (Debug-formatting the HMM tables cost ~0.8 s a call)
+        b.extend_from_slice(&(self.roles.len() as u64).to_le_bytes());
+        for r in &self.roles {
+            b.extend_from_slice(r.kind.name().as_bytes());
+            b.extend_from_slice(&(r.dim as u64).to_le_bytes());
+            push_f64s(&mut b, &r.p);
+            push_f64s(&mut b, &r.mu);
+            push_f64s(&mut b, &[r.scl]);
+            match &r.hmm {
+                Some(h) => {
+                    b.push(1);
+                    b.extend_from_slice(&(h.k as u64).to_le_bytes());
+                    b.extend_from_slice(&(h.v1 as u64).to_le_bytes());
+                    push_f64s(&mut b, &h.pi);
+                    push_f64s(&mut b, &h.a);
+                    push_f64s(&mut b, &h.e);
+                }
+                None => b.push(0),
+            }
+            match &r.table {
+                Some(t) => {
+                    b.push(1);
+                    push_f64s(&mut b, t);
+                }
+                None => b.push(0),
+            }
+        }
         qlm_format::sha256_hex(&b)
     }
 
