@@ -122,6 +122,7 @@ impl Model {
                 }
                 let route = self.route_at(seq, t, policy);
                 self.position(seq, t, &route, &fs, &mut first, &mut x);
+                self.finish_state(&mut x[t * self.width()..]);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution {
@@ -193,6 +194,7 @@ impl Model {
                 self.advance_roles(&mut fs, seq[t - 1]);
             }
             let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut first, &mut x);
+            self.finish_state(&mut x[t * self.width()..]);
             r.push(rt);
             f.push(ft);
             act.push(a);

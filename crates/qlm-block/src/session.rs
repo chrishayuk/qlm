@@ -102,6 +102,7 @@ impl<M: Deref<Target = Model>> Session<M> {
             .position(&self.tokens, t, &route, &self.roles, &mut first, &mut x);
         // the position's own first-pass state is kept only once its token is appended
         first.truncate(t);
+        self.model.finish_state(&mut x);
         let out = (self.model.readout.logits(&x, 1), route);
         *self.pending.borrow_mut() = Some(out.clone());
         out

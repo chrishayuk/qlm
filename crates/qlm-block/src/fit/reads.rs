@@ -34,18 +34,25 @@ pub struct ReadGrads {
 /// one per sentence, gigabytes for large vocabularies).
 pub(crate) const PARTS: usize = 32;
 
+/// The fixed parts of items `0..n`: at most PARTS contiguous ranges, set by `n` alone.
+pub(crate) fn part_ranges(n: usize) -> Vec<std::ops::Range<usize>> {
+    let size = n.div_ceil(PARTS).max(1);
+    (0..n)
+        .step_by(size)
+        .map(|lo| lo..(lo + size).min(n))
+        .collect()
+}
+
 /// Sums `f(i, out)` over items `0..n` in PARTS fixed contiguous parts, in order.
 pub(crate) fn sum_parts<F>(m: &Model, n: usize, f: F) -> ReadGrads
 where
     F: Fn(usize, &mut ReadGrads) + Sync,
 {
-    let size = n.div_ceil(PARTS).max(1);
-    let starts: Vec<usize> = (0..n).step_by(size).collect();
-    let parts: Vec<ReadGrads> = starts
-        .par_iter()
-        .map(|&lo| {
+    let parts: Vec<ReadGrads> = part_ranges(n)
+        .into_par_iter()
+        .map(|range| {
             let mut out = ReadGrads::zeros(m);
-            (lo..(lo + size).min(n)).for_each(|i| f(i, &mut out));
+            range.for_each(|i| f(i, &mut out));
             out
         })
         .collect();
