@@ -88,16 +88,17 @@ impl Prober<'_> {
             &mut self.work,
         );
         let v = match op.memory {
-            Memory::None => (self.calls).call(j, args, work, |w| eval::call(op, args, &[], w)),
+            Memory::None => (self.calls).call(j, args, work, |w| eval::call_one(op, args, &[], w)),
             Memory::ReadOnly if args.len() < MAX_ARGS => {
                 let mut key = [0; MAX_ARGS];
                 key[..args.len()].copy_from_slice(args);
                 key[args.len()] = e as i64;
                 (self.calls).call(j, &key[..=args.len()], work, |w| {
-                    eval::call(op, args, memory, w)
+                    eval::call_one(op, args, memory, w)
                 })
             }
-            Memory::ReadOnly => (self.calls).forgotten(|| eval::call(op, args, memory, work)),
+            // an operation that needs a window, or has several results, gives none here
+            _ => (self.calls).forgotten(|| eval::call_one(op, args, memory, work)),
         };
         if v.is_none() && self.work.used >= self.work.limit {
             return Err(Cut::Allowance);
@@ -217,6 +218,8 @@ pub enum SelectError {
     NoProbes,
     /// An example that the task refuses, or examples with different input registers.
     Examples,
+    /// The task has several outputs: selection scores one value against one answer.
+    SeveralOutputs,
     /// The operation at this position is one `task` may not call.
     NotCallable(usize),
 }
@@ -236,6 +239,9 @@ pub fn select(
     }
     if select.probes == 0 {
         return Err(SelectError::NoProbes);
+    }
+    if !task.further.is_empty() {
+        return Err(SelectError::SeveralOutputs);
     }
     let regs = |e: &Example| e.inputs.iter().map(|p| p.0).collect::<Vec<_>>();
     if (examples.iter()).any(|e| task.check(e).is_err() || regs(e) != regs(&examples[0])) {

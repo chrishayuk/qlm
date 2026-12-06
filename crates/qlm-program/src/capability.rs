@@ -16,16 +16,25 @@
 //!
 //! Operand order, instruction choice and the order of nodes' work are kept: they are the program.
 //!
+//! **Several outputs, windows.** Output registers are numbered after the arguments, in declared
+//! order, and that order is part of the identity (the same program with its outputs exchanged is
+//! another operation). A call's window registers are renamed like any register it reads. These
+//! enter the hashed bytes only where they are used (see `capability/bytes.rs`), so an operation
+//! with one output whose calls have no window keeps the id it had under [`SEMANTICS`].
+//!
 //! The canonical operation is executed in place of the original: same results, same failures, same
 //! work (tested). A [`Library`] stores each distinct operation once, its calls as ids.
 
+mod bytes;
+mod form;
+
 use crate::graph::{
-    Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, MAX_DEPTH,
+    Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, MAX_DEPTH,
 };
+use form::skeleton;
 use qlm_alu::Value;
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 
@@ -90,316 +99,12 @@ pub struct Capability {
     pub data: usize,
     pub constants: Vec<Value>,
     pub inputs: Vec<Reg>,
-    pub output: Reg,
+    pub outputs: Vec<Reg>,
     pub steps: StepBound,
     pub memory: Memory,
 }
 
-/// Numbers registers canonically as they are met.
-struct Names<'a> {
-    op: &'a Operation,
-    data: BTreeMap<usize, usize>,
-    constants: Vec<Value>,
-}
-
-/// A register's canonical name: data register `n`, or constant number `n`.
-#[derive(Clone, Copy)]
-enum Name {
-    Data(usize),
-    Constant(usize),
-}
-
-impl Names<'_> {
-    fn of(&mut self, r: Reg) -> Name {
-        if r.0 < self.op.data {
-            let n = self.data.len();
-            return Name::Data(*self.data.entry(r.0).or_insert(n));
-        }
-        let v = &self.op.constants[r.0 - self.op.data];
-        Name::Constant(match self.constants.iter().position(|c| c == v) {
-            Some(i) => i,
-            None => {
-                self.constants.push(v.clone());
-                self.constants.len() - 1
-            }
-        })
-    }
-}
-
-/// The comparison cell order of a node's control, as `Always` where it cannot matter.
-fn settled(control: &Control) -> Control {
-    match control {
-        Control::Compare { a, b, cells } if a == b => Control::Always(cells[1]),
-        c => c.clone(),
-    }
-}
-
-fn cells_mut(control: &mut Control) -> &mut [Option<Next>] {
-    match control {
-        Control::Always(t) => std::slice::from_mut(t),
-        Control::Compare { cells, .. } => cells,
-    }
-}
-
-/// Renames the registers of `action` with `name`, in a fixed order of mention (reads, then the write).
-fn rename(action: &Action, name: &mut impl FnMut(Reg) -> Reg) -> Action {
-    let operand = |o: &Operand, name: &mut dyn FnMut(Reg) -> Reg| match o {
-        Operand::Reg(r) => Operand::Reg(name(*r)),
-        lit => lit.clone(),
-    };
-    match action {
-        Action::Call(c) => {
-            let args = c.args.iter().map(|r| name(*r)).collect();
-            Action::Call(Call {
-                operation: c.operation,
-                dst: name(c.dst),
-                args,
-            })
-        }
-        Action::Instr(Instr::Apply { op, dst, args }) => {
-            let args = args.iter().map(|a| operand(a, name)).collect();
-            Action::Instr(Instr::Apply {
-                op: *op,
-                dst: name(*dst),
-                args,
-            })
-        }
-        Action::Instr(Instr::Read { dst, addr }) => {
-            let addr = operand(addr, name);
-            Action::Instr(Instr::Read {
-                dst: name(*dst),
-                addr,
-            })
-        }
-        Action::Instr(Instr::Write { target, src }) => {
-            let src = operand(src, name);
-            let target = match target {
-                Target::Reg(r) => Target::Reg(name(*r)),
-                Target::Mem(a) => Target::Mem(operand(a, name)),
-            };
-            Action::Instr(Instr::Write { target, src })
-        }
-        Action::Instr(Instr::Halt) => Action::Instr(Instr::Halt),
-    }
-}
-
-/// The canonical form of `op`'s own program (its callees by position in the returned list).
-fn skeleton(op: &Operation) -> (Capability, Vec<&Operation>) {
-    // nodes, in the order execution can first reach them
-    let mut order = vec![0];
-    let mut at = 0;
-    while at < order.len() {
-        for t in cells_mut(&mut settled(&op.graph.nodes[order[at]].control))
-            .iter()
-            .flatten()
-        {
-            if let Next::Node(j) = t {
-                if !order.contains(j) {
-                    order.push(*j);
-                }
-            }
-        }
-        at += 1;
-    }
-    let mut names = Names {
-        op,
-        data: BTreeMap::new(),
-        constants: Vec::new(),
-    };
-    for r in op.inputs.iter().chain([&op.output]) {
-        names.of(*r);
-    }
-    let mut callees: Vec<usize> = Vec::new();
-    // constants are placed after the data registers, whose number is known at the end: mark them
-    const MARK: usize = 1 << 32;
-    let mut nodes: Vec<GraphNode> = Vec::new();
-    for &i in &order {
-        let node = &op.graph.nodes[i];
-        let mut name = |r: Reg| match names.of(r) {
-            Name::Data(n) => Reg(n),
-            Name::Constant(n) => Reg(MARK + n),
-        };
-        let mut action = rename(&node.action, &mut name);
-        if let Action::Call(c) = &mut action {
-            c.operation = match callees.iter().position(|k| *k == c.operation) {
-                Some(k) => k,
-                None => {
-                    callees.push(c.operation);
-                    callees.len() - 1
-                }
-            };
-        }
-        let mut control = settled(&node.control);
-        if let Control::Compare { a, b, .. } = &mut control {
-            *a = name(*a);
-            *b = name(*b);
-        }
-        for t in cells_mut(&mut control).iter_mut().flatten() {
-            if let Next::Node(j) = t {
-                *j = order.iter().position(|o| o == j).expect("reached");
-            }
-        }
-        nodes.push(GraphNode { action, control });
-    }
-    let data = names.data.len();
-    let mut place = |r: Reg| {
-        Reg(if r.0 >= MARK {
-            data + (r.0 - MARK)
-        } else {
-            r.0
-        })
-    };
-    for n in &mut nodes {
-        n.action = rename(&n.action, &mut place);
-        if let Control::Compare { a, b, .. } = &mut n.control {
-            *a = place(*a);
-            *b = place(*b);
-        }
-    }
-    let interface = |r: &Reg| Reg(names.data[&r.0]);
-    let c = Capability {
-        nodes,
-        dependencies: Vec::new(),
-        data,
-        constants: names.constants.clone(),
-        inputs: op.inputs.iter().map(interface).collect(),
-        output: interface(&op.output),
-        steps: op.steps,
-        memory: op.memory,
-    };
-    let callees = callees
-        .into_iter()
-        .map(|k| &op.graph.operations[k])
-        .collect();
-    (c, callees)
-}
-
-/// An unambiguous byte form: every field tagged or of fixed length, every list and text with its length.
-struct Bytes(Sha256);
-
-impl Bytes {
-    fn n(&mut self, n: usize) {
-        self.0.update((n as u64).to_le_bytes());
-    }
-    fn text(&mut self, s: &str) {
-        self.n(s.len());
-        self.0.update(s.as_bytes());
-    }
-    fn value(&mut self, v: &Value) {
-        // the kind as well as the text: 1 and true must differ
-        let kind = match v {
-            Value::Int(_) => "int",
-            Value::Rat(_) => "rat",
-            Value::Bool(_) => "bool",
-            Value::Ref(_) => "ref",
-            Value::Unknown(_) => "unknown",
-        };
-        self.text(kind);
-        self.text(&v.to_string());
-    }
-    fn operand(&mut self, o: &Operand) {
-        match o {
-            Operand::Reg(r) => {
-                self.text("reg");
-                self.n(r.0);
-            }
-            Operand::Lit(v) => {
-                self.text("lit");
-                self.value(v);
-            }
-        }
-    }
-    fn action(&mut self, a: &Action) {
-        match a {
-            Action::Call(c) => {
-                self.text("call");
-                self.n(c.operation);
-                self.n(c.dst.0);
-                self.n(c.args.len());
-                c.args.iter().for_each(|r| self.n(r.0));
-            }
-            Action::Instr(Instr::Apply { op, dst, args }) => {
-                self.text("apply");
-                self.text(op.name());
-                self.n(dst.0);
-                self.n(args.len());
-                args.iter().for_each(|o| self.operand(o));
-            }
-            Action::Instr(Instr::Read { dst, addr }) => {
-                self.text("read");
-                self.n(dst.0);
-                self.operand(addr);
-            }
-            Action::Instr(Instr::Write { target, src }) => {
-                match target {
-                    Target::Reg(r) => {
-                        self.text("write-reg");
-                        self.n(r.0);
-                    }
-                    Target::Mem(a) => {
-                        self.text("write-mem");
-                        self.operand(a);
-                    }
-                }
-                self.operand(src);
-            }
-            Action::Instr(Instr::Halt) => self.text("halt"),
-        }
-    }
-    fn control(&mut self, c: &Control) {
-        let cell = |me: &mut Bytes, t: &Option<Next>| match t {
-            None => me.text("empty"),
-            Some(Next::Halt) => me.text("halt"),
-            Some(Next::Node(j)) => {
-                me.text("node");
-                me.n(*j);
-            }
-        };
-        match c {
-            Control::Always(t) => {
-                self.text("always");
-                cell(self, t);
-            }
-            Control::Compare { a, b, cells } => {
-                self.text("compare");
-                self.n(a.0);
-                self.n(b.0);
-                cells.iter().for_each(|t| cell(self, t));
-            }
-        }
-    }
-}
-
 impl Capability {
-    /// The identity of this content.
-    pub fn id(&self) -> Id {
-        let mut b = Bytes(Sha256::new());
-        b.text(SEMANTICS);
-        b.n(self.nodes.len());
-        for n in &self.nodes {
-            b.action(&n.action);
-            b.control(&n.control);
-        }
-        b.n(self.dependencies.len());
-        for d in &self.dependencies {
-            b.0.update(d.0);
-        }
-        b.n(self.data);
-        b.n(self.constants.len());
-        self.constants.iter().for_each(|v| b.value(v));
-        b.n(self.inputs.len());
-        self.inputs.iter().for_each(|r| b.n(r.0));
-        b.n(self.output.0);
-        for s in [self.steps.base, self.steps.per_unit, self.steps.max] {
-            b.0.update(s.to_le_bytes());
-        }
-        b.text(match self.memory {
-            Memory::None => "no memory",
-            Memory::ReadOnly => "reads memory",
-        });
-        Id(b.0.finalize().into())
-    }
-
     fn operation(&self, operations: Vec<Operation>) -> Operation {
         Operation {
             graph: ProgramGraph {
@@ -409,7 +114,7 @@ impl Capability {
             data: self.data,
             constants: self.constants.clone(),
             inputs: self.inputs.clone(),
-            output: self.output,
+            outputs: self.outputs.clone(),
             steps: self.steps,
             memory: self.memory,
         }
@@ -589,14 +294,16 @@ impl Library {
 impl Capability {
     /// A valid operation with this one's interface and memory access, for checking its callers.
     fn stand_in(&self) -> Operation {
+        // (an entry with no output is refused when it is checked itself)
+        let first = self.outputs.first().copied().unwrap_or(Reg(0));
         let read = Action::Instr(match self.memory {
-            Memory::ReadOnly => Instr::Read {
-                dst: self.output,
-                addr: Operand::Reg(self.output),
+            Memory::ReadOnly | Memory::Window => Instr::Read {
+                dst: first,
+                addr: Operand::Reg(first),
             },
             Memory::None => Instr::Write {
-                target: Target::Reg(self.output),
-                src: Operand::Reg(self.output),
+                target: Target::Reg(first),
+                src: Operand::Reg(first),
             },
         });
         Operation {
@@ -607,7 +314,7 @@ impl Capability {
             data: self.data,
             constants: self.constants.clone(),
             inputs: self.inputs.clone(),
-            output: self.output,
+            outputs: self.outputs.clone(),
             steps: self.steps,
             memory: self.memory,
         }

@@ -16,6 +16,7 @@ pub fn task(ops: &[AluOp], read: bool) -> Task {
             read,
         },
         output: 0,
+        further: vec![],
     }
 }
 
@@ -34,6 +35,7 @@ pub fn example(
         inputs: inputs.to_vec(),
         memory: memory.to_vec(),
         output,
+        further: vec![],
         budget,
         size,
     }

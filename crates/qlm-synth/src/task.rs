@@ -1,5 +1,10 @@
 //! What the caller supplies: the register frame, the vocabulary of instructions, the output
-//! register, and examples. Nothing here is specific to any task; every value comes from the caller.
+//! register (or registers), and examples. Nothing here is specific to any task; every value comes
+//! from the caller.
+//!
+//! A task may have SEVERAL outputs: `output`, then `further`. An example then gives one answer per
+//! output, and a program is right on it only if EVERY output register holds its answer when the
+//! program halts ([`Task::answered`]).
 
 use qlm_alu::{AluOp, Limits};
 
@@ -38,6 +43,8 @@ pub struct Task {
     pub vocabulary: Vocabulary,
     /// The register holding the answer when the program halts.
     pub output: usize,
+    /// The output registers after the first, in order (empty: one output).
+    pub further: Vec<usize>,
 }
 
 /// The largest frame accepted (a limit of the engine, far beyond what can be searched).
@@ -54,6 +61,12 @@ pub enum InputError {
     FrameSize,
     /// The output register is not a data register.
     OutputNotData(usize),
+    /// The same register is named as an output twice.
+    OutputTwice(usize),
+    /// An example does not give one answer per output.
+    Answers { outputs: usize, given: usize },
+    /// The task has several outputs, and this stage computes one value (terms, selection).
+    SeveralOutputs,
     /// An example's input register is not a data register (it would be out of range, or overwrite
     /// a constant).
     InputNotData(usize),
@@ -84,10 +97,31 @@ impl Task {
         if self.frame.data == 0 || n > MAX_REGISTERS {
             return Err(InputError::FrameSize);
         }
-        if self.output >= self.frame.data {
-            return Err(InputError::OutputNotData(self.output));
+        let outputs = || std::iter::once(&self.output).chain(&self.further);
+        for (i, &r) in outputs().enumerate() {
+            if r >= self.frame.data {
+                return Err(InputError::OutputNotData(r));
+            }
+            if outputs().take(i).any(|&q| q == r) {
+                return Err(InputError::OutputTwice(r));
+            }
         }
         Ok(())
+    }
+
+    /// Whether `regs` hold every answer of `e` (an example that [`Task::check`] accepts).
+    pub fn answered(&self, e: &Example, regs: &[i64]) -> bool {
+        regs[self.output] == e.output
+            && (self.further.iter().zip(&e.further)).all(|(r, v)| regs[*r] == *v)
+    }
+
+    /// Refuses a task with several outputs, for a stage that computes one value.
+    pub fn one_output(&self) -> Result<(), InputError> {
+        if self.further.is_empty() {
+            Ok(())
+        } else {
+            Err(InputError::SeveralOutputs)
+        }
     }
 
     /// Checks one example against the frame.
@@ -99,6 +133,12 @@ impl Task {
             if e.inputs[..i].iter().any(|&(q, _)| q == r) {
                 return Err(InputError::InputTwice(r));
             }
+        }
+        if e.further.len() != self.further.len() {
+            return Err(InputError::Answers {
+                outputs: 1 + self.further.len(),
+                given: 1 + e.further.len(),
+            });
         }
         if e.budget == 0 || e.budget == u64::MAX {
             return Err(InputError::Budget(e.budget));
@@ -121,13 +161,14 @@ impl Task {
 }
 
 /// One observation: initial data registers (others start at 0), memory contents, the correct
-/// answer, the step budget for this input (instructions executed, `HALT` not counted), and a
+/// answer (and in `further` the answers of the task's further outputs, in their order), the step budget for this input (instructions executed, `HALT` not counted), and a
 /// size used only to order counterexamples (smallest first). All supplied by the caller.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Example {
     pub inputs: Vec<(usize, i64)>,
     pub memory: Vec<i64>,
     pub output: i64,
+    pub further: Vec<i64>,
     pub budget: u64,
     pub size: u64,
 }

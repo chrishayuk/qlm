@@ -15,6 +15,16 @@
 //! program, see [`Space::with_operations`]), every data register `dst` and every choice of argument
 //! registers. Nothing is known about what an operation computes, so no call is removed.
 //!
+//! Two further forms of call are offered ONLY where the caller asks ([`Offer`], off by default, so
+//! a space built without it is what it always was, in the same order):
+//! - calls of operations with SEVERAL results: every choice of distinct data registers as
+//!   destinations, in the order of the operation's outputs;
+//! - calls with a WINDOW onto memory: after an operation's other calls, each again with every choice
+//!   of three registers (constants included) as the window's base, stride and length.
+//!
+//! An operation that needs a form not offered is refused ([`SpaceError::BadOperation`]), never
+//! silently left out.
+//!
 //! Controls: `Always`, then every comparison of two registers that are not both constants
 //! (comparing two constants always gives the same cell, which `Always` already covers).
 
@@ -22,7 +32,7 @@ use crate::eval::{apply, SUPPORTED};
 use crate::library::{blocks, Block, Entry};
 use crate::task::{InputError, Task};
 use qlm_alu::AluOp;
-use qlm_program::graph::{Action, Call, Control, GraphError, Memory, Operation};
+use qlm_program::graph::{Action, Call, Control, GraphError, Memory, Operation, WindowRegs};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 use std::collections::HashSet;
@@ -52,11 +62,21 @@ pub enum SpaceError {
     Task(InputError),
     /// A library entry is malformed.
     BadEntry { entry: usize, error: GraphError },
-    /// A supplied operation is malformed, takes no argument, or reads memory in a task whose
-    /// programs may not.
+    /// A supplied operation is malformed, takes no argument, reads memory in a task whose
+    /// programs may not, or needs a form of call that is not offered ([`Offer`]).
     BadOperation(usize),
     /// More than [`MAX_CANDIDATES`] candidates for one node.
     TooLarge,
+}
+
+/// The further forms of call a space holds (see the module documentation). The default offers
+/// neither.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Offer {
+    /// Calls of operations with several results.
+    pub several_results: bool,
+    /// Calls with a window onto memory, of operations that read memory.
+    pub windows: bool,
 }
 
 /// What an instruction computes, up to the identities above.
@@ -180,24 +200,64 @@ impl Space {
         library: &[Entry],
         operations: &[Operation],
     ) -> Result<Space, SpaceError> {
+        Space::build_with(task, library, operations, Offer::default())
+    }
+
+    /// [`Space::build`], with the further forms of call that `offer` names.
+    pub fn build_with(
+        task: &Task,
+        library: &[Entry],
+        operations: &[Operation],
+        offer: Offer,
+    ) -> Result<Space, SpaceError> {
         let mut space = Space::new(task)?;
         let (n, data) = (task.frame.registers(), task.frame.data);
         for (j, op) in operations.iter().enumerate() {
-            let undeclared = op.memory == Memory::ReadOnly && !task.vocabulary.read;
-            if op.inputs.is_empty() || !op.is_valid() || undeclared {
+            let undeclared = op.memory != Memory::None && !task.vocabulary.read;
+            let not_offered = (op.outputs.len() > 1 && !offer.several_results)
+                || (op.memory == Memory::Window && !offer.windows);
+            if op.inputs.is_empty() || !op.is_valid() || undeclared || not_offered {
                 return Err(SpaceError::BadOperation(j));
             }
-            let calls = (0..op.inputs.len()).fold(data, |acc, _| acc.saturating_mul(n));
+            let (plain, windowed) = (
+                op.memory != Memory::Window,
+                offer.windows && op.memory != Memory::None,
+            );
+            let sized = |k: usize, by: usize, from: usize| {
+                (0..k).fold(from, |acc, _| acc.saturating_mul(by))
+            };
+            let calls = sized(op.inputs.len(), n, sized(op.outputs.len(), data, 1));
+            let calls = (if plain { calls } else { 0 }).saturating_add(if windowed {
+                sized(3, n, calls)
+            } else {
+                0
+            });
             if calls > MAX_CANDIDATES - space.actions.len().min(MAX_CANDIDATES) {
                 return Err(SpaceError::TooLarge);
             }
-            for dst in 0..data {
-                for args in tuples(op.inputs.len(), n) {
-                    space.actions.push(Action::Call(Call {
-                        operation: j,
-                        dst: Reg(dst),
-                        args: args.into_iter().map(Reg).collect(),
-                    }));
+            let regs = |t: Vec<usize>| t.into_iter().map(Reg).collect::<Vec<_>>();
+            let all_dsts: Vec<Vec<usize>> = (tuples(op.outputs.len(), data).into_iter())
+                .filter(|t| (1..t.len()).all(|i| !t[..i].contains(&t[i])))
+                .collect();
+            let window_regs = if windowed { tuples(3, n) } else { Vec::new() };
+            let windows = [None]
+                .into_iter()
+                .filter(|_| plain)
+                .chain(window_regs.into_iter().map(Some));
+            for window in windows {
+                for dsts in &all_dsts {
+                    for args in tuples(op.inputs.len(), n) {
+                        space.actions.push(Action::Call(Call {
+                            operation: j,
+                            dsts: regs(dsts.clone()),
+                            args: regs(args),
+                            window: window.as_ref().map(|w| WindowRegs {
+                                base: Reg(w[0]),
+                                stride: Reg(w[1]),
+                                len: Reg(w[2]),
+                            }),
+                        }));
+                    }
                 }
             }
         }

@@ -147,7 +147,7 @@ impl<'a> Rows<'a> {
             Operator::Alu(_) => Ok(false),
             Operator::Read => Ok(true),
             Operator::Call(j) => (self.operations.get(j))
-                .map(|o| o.memory == Memory::ReadOnly)
+                .map(|o| o.memory != Memory::None)
                 .ok_or(RowError::Operator),
         }
     }
@@ -157,7 +157,10 @@ impl<'a> Rows<'a> {
             Operator::Alu(a) if eval::SUPPORTED.contains(&a) => Ok(2),
             Operator::Alu(_) => Err(RowError::Operator),
             Operator::Read => Ok(1),
+            // a row is one value per execution on the whole memory: not an operation with several
+            // results, nor one that reads only relative to a window
             Operator::Call(j) => (self.operations.get(j))
+                .filter(|o| o.outputs.len() == 1 && o.memory != Memory::Window)
                 .map(|o| o.inputs.len())
                 .ok_or(RowError::Operator),
         }
@@ -217,7 +220,7 @@ impl<'a> Rows<'a> {
                 Operator::Alu(op) => eval::apply(op, args[0], args[1]),
                 Operator::Read => eval::read(memory, w),
                 Operator::Call(j) => {
-                    eval::call(&self.operations[j], &args, memory, &mut meter.work)
+                    eval::call_one(&self.operations[j], &args, memory, &mut meter.work)
                 }
             };
             if let Some(v) = v {

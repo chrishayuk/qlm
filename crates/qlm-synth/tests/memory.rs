@@ -44,7 +44,7 @@ fn op(nodes: Vec<GraphNode>, operations: Vec<Operation>, memory: Memory) -> Oper
         data: 3,
         constants: vec![int(0), int(1)],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(1),
+        outputs: vec![Reg(1)],
         steps: StepBound {
             base: 6,
             per_unit: 4,
@@ -74,8 +74,9 @@ fn hops(memory: Memory) -> Operation {
 fn calling(inner: Operation, memory: Memory) -> Operation {
     let c = Call {
         operation: 0,
-        dst: Reg(1),
+        dsts: vec![Reg(1)],
         args: vec![Reg(1), Reg(2)],
+        window: None,
     };
     op(
         vec![node(Action::Call(c), Control::Always(Some(Next::Halt)))],
@@ -103,7 +104,7 @@ fn store(memory: &[i64]) -> Store {
 fn exact(o: &Operation, args: [i64; 2], memory: &[i64], work: &mut Work) -> Option<Value> {
     let alu = Alu::new(Limits::bounded(64, 128));
     let args = args.map(int);
-    exec::call(o, &args, &alu, 1 << 20, Some(&store(memory)), work).ok()
+    exec::call_one(o, &args, &alu, 1 << 20, Some(&store(memory)), work).ok()
 }
 
 #[test]
@@ -142,7 +143,7 @@ fn a_reader_without_a_caller_is_an_explicit_error() {
     let alu = Alu::new(Limits::bounded(64, 128));
     let o = hops(Memory::ReadOnly);
     let mut work = Work::new(1000);
-    let r = exec::call(&o, &[int(0), int(1)], &alu, 1 << 20, None, &mut work);
+    let r = exec::call_one(&o, &[int(0), int(1)], &alu, 1 << 20, None, &mut work);
     assert_eq!(r, Err(ExecError::NoMemory));
 }
 
@@ -162,7 +163,7 @@ fn bounds_and_results_agree_in_both_executors_nested_or_not() {
         let limit = g.range(1, 40) as u64;
         for o in &ops {
             let (mut a, mut b) = (Work::new(limit), Work::new(limit));
-            let fast = eval::call(o, &args, &memory, &mut a);
+            let fast = eval::call_one(o, &args, &memory, &mut a);
             let e = exact(o, args, &memory, &mut b);
             assert_eq!(fast.map(int), e, "{memory:?} {args:?}");
             assert_eq!(a.used, b.used);
@@ -181,8 +182,9 @@ fn a_changed_memory_gives_the_changed_result() {
     let o = hops(Memory::ReadOnly);
     let c = Call {
         operation: 0,
-        dst: Reg(0),
+        dsts: vec![Reg(0)],
         args: vec![Reg(1), Reg(2)],
+        window: None,
     };
     let (action, ops) = (Action::Call(c), [o]);
     let mut calls = Calls::new(1 << 10);
@@ -207,6 +209,7 @@ fn readers_are_offered_only_to_tasks_that_may_read() {
             read,
         },
         output: 0,
+        further: vec![],
     };
     let o = [hops(Memory::ReadOnly)];
     assert!(Space::with_operations(&task(true), &o).is_ok());

@@ -1,0 +1,214 @@
+//! Labelled calls of programs with several results: every result is the acquired program's, a
+//! primitive never stands in where the number of results or of arguments differs, and what no
+//! allowed mode can serve is refused and counted.
+
+mod ops;
+
+use ops::{apply, int, quot_mod, then, STEPS};
+use qlm_alu::{AluOp, Value};
+use qlm_program::capability::{Id, Library};
+use qlm_program::exec::Work;
+use qlm_program::graph::{Memory, Next, Operation, ProgramGraph, StepBound};
+use qlm_program::modes::{Bound, Callable, Executor, Mode, Proof, Setup};
+use qlm_store::Reg;
+use std::collections::BTreeMap;
+
+/// `a -> a + a`: one argument, one result.
+fn double() -> Operation {
+    Operation {
+        graph: ProgramGraph::new(vec![then(apply(AluOp::Add, 1, 0, 0), Next::Halt)]),
+        data: 2,
+        constants: vec![],
+        inputs: vec![Reg(0)],
+        outputs: vec![Reg(1)],
+        steps: STEPS,
+        memory: Memory::None,
+    }
+}
+
+const QUOT_MOD: usize = 0;
+const DOUBLE: usize = 1;
+const SUPPLIED_AND_TWO: usize = 2;
+
+struct World {
+    library: Library,
+    quot_mod: Id,
+    double: Id,
+}
+
+fn world() -> World {
+    let mut library = Library::new();
+    let quot_mod = library.insert(&quot_mod()).unwrap();
+    let double = library.insert(&double()).unwrap();
+    World {
+        library,
+        quot_mod,
+        double,
+    }
+}
+
+impl World {
+    /// 0: the two-result program, with QUOT claimed as its native equal and "proved" so; 1: the
+    /// one-argument program with the two-argument ADD claimed and "proved"; 2: QUOT declared
+    /// supplied for a callable whose program has two results.
+    fn executor(&self, order: &[Mode]) -> Executor {
+        let proof = |native| Proof {
+            native,
+            domain: vec![Bound::default(), Bound::default()],
+            source: "test".into(),
+        };
+        Executor::new(Setup {
+            library: &self.library,
+            callables: vec![
+                Callable {
+                    acquired: Some(self.quot_mod),
+                    native: Some(AluOp::Quot),
+                    ..Callable::default()
+                },
+                Callable {
+                    acquired: Some(self.double),
+                    native: Some(AluOp::Add),
+                    ..Callable::default()
+                },
+                Callable {
+                    supplied: Some(AluOp::Quot),
+                    acquired: Some(self.quot_mod),
+                    ..Callable::default()
+                },
+            ],
+            proofs: BTreeMap::from([
+                (self.quot_mod, proof(AluOp::Quot)),
+                (self.double, proof(AluOp::Add)),
+            ]),
+            order,
+            contract: None,
+            alu: ops::alu(),
+            bits: 1 << 16,
+            memory: None,
+        })
+        .unwrap()
+    }
+}
+
+const EVERY: [Mode; 4] = [
+    Mode::Supplied,
+    Mode::Verified,
+    Mode::UnverifiedNative,
+    Mode::Acquired,
+];
+const NATIVE_ONLY: [Mode; 3] = [Mode::Supplied, Mode::Verified, Mode::UnverifiedNative];
+
+fn pair() -> [Value; 2] {
+    [int(17), int(5)]
+}
+
+#[test]
+fn every_result_of_a_program_is_served_and_labelled_acquired() {
+    let w = world();
+    let mut ex = w.executor(&EVERY);
+    let mut work = Work::new(1000);
+    // the primitives come first in the order and would give a value: none applies
+    for callable in [QUOT_MOD, SUPPLIED_AND_TWO] {
+        let s = ex.call(callable, &pair(), &mut work).unwrap();
+        assert_eq!(s.mode, Some(Mode::Acquired));
+        assert_eq!(
+            (s.value.clone(), s.further.clone()),
+            (Some(int(3)), vec![int(2)])
+        );
+        assert_eq!(s.values(), Some(vec![int(3), int(2)]));
+    }
+    // a repeated call is counted, not re-executed, and gives every result again
+    let used = work.used;
+    let again = ex.call(QUOT_MOD, &pair(), &mut work).unwrap();
+    assert_eq!(
+        (again.values(), work.used),
+        (Some(vec![int(3), int(2)]), used)
+    );
+    let r = ex.report();
+    assert_eq!(
+        (r.calls.of(Mode::Acquired), r.distinct.of(Mode::Acquired)),
+        (3, 2)
+    );
+    assert_eq!(r.calls.total(), 3);
+    // two instructions each (the halt is the allowance's, not work)
+    assert_eq!((r.acquired_steps, r.acquired_max_steps), (4, 2));
+    // nothing was substituted, so there is nothing to audit
+    assert_eq!(ex.audit(10, STEPS, &mut work), Ok((0, vec![])));
+}
+
+#[test]
+fn no_primitive_stands_in_for_a_program_with_another_number_of_results() {
+    let w = world();
+    let mut ex = w.executor(&NATIVE_ONLY);
+    let mut work = Work::new(1000);
+    for callable in [QUOT_MOD, SUPPLIED_AND_TWO] {
+        let s = ex.call(callable, &pair(), &mut work).unwrap();
+        assert_eq!((s.mode, s.value.clone(), s.values()), (None, None, None));
+        assert!(s.further.is_empty());
+    }
+    let r = ex.report();
+    assert_eq!(
+        (r.calls.refused, r.distinct.refused, r.calls.total()),
+        (2, 2, 2)
+    );
+    assert_eq!(work.used, 0);
+}
+
+#[test]
+fn no_primitive_stands_in_for_a_program_of_another_arity() {
+    let w = world();
+    // ADD would add the two arguments; the program takes one: neither serves a call of two
+    let mut ex = w.executor(&EVERY);
+    let mut work = Work::new(1000);
+    let s = ex.call(DOUBLE, &pair(), &mut work).unwrap();
+    assert_eq!((s.mode, s.value), (None, None));
+    // nor does ADD serve a call of one (it never could); the program does
+    let s = ex.call(DOUBLE, &[int(21)], &mut work).unwrap();
+    assert_eq!(
+        (s.mode, s.value, s.further),
+        (Some(Mode::Acquired), Some(int(42)), vec![])
+    );
+    let mut natives = w.executor(&NATIVE_ONLY);
+    for args in [&pair()[..], &[int(21)]] {
+        assert_eq!(natives.call(DOUBLE, args, &mut work).unwrap().mode, None);
+    }
+    assert_eq!(natives.report().calls.refused, 2);
+}
+
+#[test]
+fn a_wider_contract_serves_several_results_too() {
+    let w = world();
+    let tight = StepBound {
+        base: 2,
+        per_unit: 0,
+        max: 2,
+    };
+    let mut library = Library::new();
+    let id = (library.insert(&Operation {
+        steps: tight,
+        ..quot_mod()
+    }))
+    .unwrap();
+    assert_ne!(id, w.quot_mod);
+    let setup = |contract| Setup {
+        library: &library,
+        callables: vec![Callable {
+            acquired: Some(id),
+            ..Callable::default()
+        }],
+        proofs: BTreeMap::new(),
+        order: &[Mode::Acquired],
+        contract,
+        alu: ops::alu(),
+        bits: 1 << 16,
+        memory: None,
+    };
+    let mut work = Work::new(1000);
+    // its own contract: two instructions and no step left for the halt
+    let mut own = Executor::new(setup(None)).unwrap();
+    assert_eq!(own.call(0, &pair(), &mut work).unwrap().mode, None);
+    let mut wide = Executor::new(setup(Some(STEPS))).unwrap();
+    let s = wide.call(0, &pair(), &mut work).unwrap();
+    assert_eq!(s.values(), Some(vec![int(3), int(2)]));
+    assert!(s.beyond_own_contract);
+}

@@ -19,6 +19,13 @@
 //! (execution is deterministic; the memory an operation may read is fixed for the executor's
 //! life), so a repeated call is counted and not re-executed.
 //!
+//! **Several results.** An acquired program may have several results ([`Served::further`] holds
+//! those after the first). An ALU primitive has one result and its own arity, so a primitive
+//! (supplied, verified or unverified) serves a callable only where the callable has ONE result and,
+//! if it has an acquired program, that program takes as many arguments as the primitive. Anywhere
+//! else the primitive does not apply: the call goes to the next allowed mode (the acquired program,
+//! if allowed) or is refused and counted. No primitive ever stands in for part of a result.
+//!
 //! Nothing here knows what any callable computes: which primitive is "supplied", which may stand
 //! in for which program, and which identities are proved are all the caller's data.
 
@@ -114,11 +121,14 @@ pub enum ModeError {
     Work,
 }
 
-/// What a call gave: its mode (`None`: refused) and its value (`None` exactly when refused).
+/// What a call gave: its mode (`None`: refused) and its value (`None` exactly when refused): the
+/// first result, and in `further` the results after it, in the order the program declares its
+/// outputs (empty for one result, and when refused).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Served {
     pub mode: Option<Mode>,
     pub value: Option<Value>,
+    pub further: Vec<Value>,
     /// An acquired call that needed more steps than the operation's own contract allows.
     pub beyond_own_contract: bool,
 }
@@ -160,6 +170,18 @@ pub struct Report {
     pub acquired_max_steps: u64,
     /// Distinct acquired calls that needed more than the operation's own contract.
     pub distinct_beyond_own_contract: u64,
+}
+
+impl Served {
+    /// Every result, in order (`None` exactly when refused).
+    pub fn values(&self) -> Option<Vec<Value>> {
+        let first = self.value.clone()?;
+        Some(
+            std::iter::once(first)
+                .chain(self.further.iter().cloned())
+                .collect(),
+        )
+    }
 }
 
 struct Entry {
@@ -257,14 +279,14 @@ impl Executor {
         (self.served.iter()).map(|((c, args), s)| (*c, args.as_slice(), s))
     }
 
-    /// The acquired program run exactly: its value and whether it needed more than its own
+    /// The acquired program run exactly: its results and whether it needed more than its own
     /// contract; `None` when it gives none.
     fn acquired(
         &mut self,
         callable: usize,
         args: &[Value],
         work: &mut Work,
-    ) -> Result<Option<(Value, bool)>, ModeError> {
+    ) -> Result<Option<(Vec<Value>, bool)>, ModeError> {
         let Some((own, wide)) = &self.entries[callable].program else {
             return Ok(None);
         };
@@ -287,8 +309,17 @@ impl Executor {
         }))
     }
 
-    fn native(&self, op: AluOp, args: &[Value]) -> Option<Value> {
-        self.alu.apply(op, args).ok()
+    /// The primitive's value, where a primitive can serve this callable at all (see the module
+    /// documentation: one result, and the arity of the acquired program if there is one).
+    fn native(&self, callable: usize, op: AluOp, args: &[Value]) -> Option<Vec<Value>> {
+        let fits = match &self.entries[callable].program {
+            None => true,
+            Some((own, _)) => own.outputs.len() == 1 && own.inputs.len() == op.arity(),
+        };
+        if !fits {
+            return None;
+        }
+        self.alu.apply(op, args).ok().map(|v| vec![v])
     }
 
     fn one(
@@ -300,8 +331,11 @@ impl Executor {
         let c = self.entries[callable].callable.clone();
         for i in 0..self.order.len() {
             let mode = self.order[i];
-            let (value, beyond) = match mode {
-                Mode::Supplied => (c.supplied.and_then(|op| self.native(op, args)), false),
+            let (values, beyond) = match mode {
+                Mode::Supplied => (
+                    c.supplied.and_then(|op| self.native(callable, op, args)),
+                    false,
+                ),
                 Mode::Acquired => match self.acquired(callable, args, work)? {
                     Some((v, beyond)) => (Some(v), beyond),
                     None => (None, false),
@@ -314,15 +348,20 @@ impl Executor {
                     };
                     let v = proof
                         .filter(inside)
-                        .and_then(|p| self.native(p.native, args));
+                        .and_then(|p| self.native(callable, p.native, args));
                     (v, false)
                 }
-                Mode::UnverifiedNative => (c.native.and_then(|op| self.native(op, args)), false),
+                Mode::UnverifiedNative => (
+                    c.native.and_then(|op| self.native(callable, op, args)),
+                    false,
+                ),
             };
-            if value.is_some() {
+            if let Some(mut values) = values {
+                let further = values.split_off(1);
                 return Ok(Served {
                     mode: Some(mode),
-                    value,
+                    value: values.pop(),
+                    further,
                     beyond_own_contract: beyond,
                 });
             }
@@ -330,6 +369,7 @@ impl Executor {
         Ok(Served {
             mode: None,
             value: None,
+            further: Vec::new(),
             beyond_own_contract: false,
         })
     }
@@ -400,7 +440,7 @@ impl Executor {
                     }
                 }
             };
-            if value != served.value {
+            if value != served.values() {
                 bad.push(at);
             }
         }

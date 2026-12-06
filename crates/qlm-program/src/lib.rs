@@ -32,7 +32,10 @@
 //! The node-and-table form in which programs are acquired; [`graph::ProgramGraph::to_rules`] gives
 //! the equivalent rule set. A graph may call OPERATIONS (programs acquired earlier, promoted to one
 //! action `dst := L(args)` and carried by the graph as data); [`exec`] runs any graph exactly,
-//! calls included.
+//! calls included. An operation may have several results (`dsts := L(args)`, one destination per
+//! declared output), and a call may confine what its callee reads to a window of the caller's
+//! memory (`base + stride * i`, `0 <= i < len`, read-only): see [`graph::Call`], [`graph::Memory`]
+//! and [`exec`]. No operation writes its caller's memory.
 //!
 //! # Labelled calls ([`modes`])
 //! Calls served by an allowed order of modes (supplied primitive, acquired program, verified or
