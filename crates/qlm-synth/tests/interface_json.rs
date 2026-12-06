@@ -8,7 +8,7 @@ use qlm_program::capability::Library;
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph};
 use qlm_store::Reg;
 use qlm_synth::json::{capabilities, capabilities_json, merge, parse_nodes, parse_request};
-use qlm_synth::space::Offer;
+use qlm_synth::space::{Offer, WindowLen, WindowReg, Windows};
 use serde_json::{json, Value};
 
 fn fixtures() -> [Value; 2] {
@@ -295,4 +295,104 @@ fn requests_with_several_outputs_and_offered_calls() {
     let mut r = request();
     r["pool"][0]["further_outputs"] = json!([1]);
     assert!(parse_request(&r).is_err());
+}
+
+#[test]
+fn requests_that_restrict_the_windows_offered() {
+    let windows = |w: Value| {
+        let mut r = request();
+        r["calls"] = json!({ "windows": w });
+        parse_request(&r).map(|q| (q.offer.windows, q.windows))
+    };
+    // absent, and the two booleans: as ever, nothing restricted
+    let plain = parse_request(&request()).unwrap();
+    assert_eq!((plain.offer.windows, plain.windows), (false, Windows::ALL));
+    assert_eq!(windows(json!(false)).unwrap(), (false, Windows::ALL));
+    assert_eq!(windows(json!(true)).unwrap(), (true, Windows::ALL));
+    // an object offers windows; a field absent from it restricts nothing
+    assert_eq!(windows(json!({})).unwrap(), (true, Windows::ALL));
+    let written = json!({"declared_only": false, "base": "any", "stride": "any", "len": "any"});
+    assert_eq!(windows(written).unwrap(), (true, Windows::ALL));
+    // each option alone
+    let only = |w: Value| windows(w).unwrap().1;
+    assert_eq!(
+        only(json!({"declared_only": true})),
+        Windows {
+            declared_only: true,
+            ..Windows::ALL
+        }
+    );
+    assert_eq!(
+        only(json!({"base": "constants"})),
+        Windows {
+            base: WindowReg::Constants,
+            ..Windows::ALL
+        }
+    );
+    assert_eq!(
+        only(json!({"stride": "constants"})),
+        Windows {
+            stride: WindowReg::Constants,
+            ..Windows::ALL
+        }
+    );
+    assert_eq!(
+        only(json!({"len": "data"})),
+        Windows {
+            len: WindowLen::Data,
+            ..Windows::ALL
+        }
+    );
+    // the inputs are the registers the examples set (here r1 and r2, in both), ascending
+    assert_eq!(
+        only(json!({"len": "inputs"})),
+        Windows {
+            len: WindowLen::Inputs(vec![1, 2]),
+            ..Windows::ALL
+        }
+    );
+    // all together, beside the other form of call
+    let mut r = request();
+    r["pool"][0]["inputs"] = json!([[2, 7], [0, 0]]);
+    r["calls"] = json!({"several_results": true, "windows": {"declared_only": true,
+        "base": "constants", "stride": "constants", "len": "inputs"}});
+    let q = parse_request(&r).unwrap();
+    assert_eq!(
+        q.offer,
+        Offer {
+            several_results: true,
+            windows: true
+        }
+    );
+    assert_eq!(
+        q.windows,
+        Windows {
+            declared_only: true,
+            base: WindowReg::Constants,
+            stride: WindowReg::Constants,
+            len: WindowLen::Inputs(vec![0, 1, 2]),
+        }
+    );
+    // refused, never ignored: unknown options, unknown values, wrong types
+    for bad in [
+        json!({"declared": true}),
+        json!({"length": "data"}),
+        json!({"declared_only": "yes"}),
+        json!({"declared_only": 1}),
+        json!({"base": "data"}),
+        json!({"base": "inputs"}),
+        json!({"base": true}),
+        json!({"stride": "constant"}),
+        json!({"stride": 3}),
+        json!({"len": "constants"}),
+        json!({"len": "input"}),
+        json!({"len": [1, 2]}),
+        json!({"len": null}),
+        json!("all"),
+        json!(1),
+        json!(null),
+        json!([]),
+    ] {
+        assert!(windows(bad.clone()).is_err(), "{bad}");
+    }
 }
