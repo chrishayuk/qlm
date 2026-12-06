@@ -29,6 +29,8 @@ pub const SUPPORTED: &[&str] = &[
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,
+    super::load_heads::HEADS_FEATURE,
+    super::load_heads::CONTEXT_FEATURE,
 ];
 
 /// A checkpoint whose reads return a learned value table (array `values`, the embedding's shape)
@@ -199,6 +201,8 @@ impl Model {
                 w: w.data.clone(),
             },
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
+            context: None,
+            heads: Vec::new(),
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
         let model = match (ck.array("values"), wants_values) {
@@ -226,6 +230,7 @@ impl Model {
             }
             (Err(_), false) => model,
         };
+        let model = model.with_heads_from(ck)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(

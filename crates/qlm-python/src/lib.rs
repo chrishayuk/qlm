@@ -29,6 +29,7 @@ mod attention;
 mod block;
 mod decoder;
 mod graph;
+mod heads;
 mod hmm;
 mod metrics;
 mod readout;
@@ -72,6 +73,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     state::register(m)?;
     story::register(m)?;
     steps::register(m)?;
+    heads::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

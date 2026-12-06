@@ -20,21 +20,63 @@ impl Model {
     /// holds the role blocks' filters advanced over the same prefix (empty without role
     /// blocks). The role columns are formed here, from the filters and the route the read
     /// uses (the attended block reads through it).
+    ///
+    /// `first` holds the first-pass states of positions 0..t ([`crate::heads`]); for a model
+    /// with further heads or a contextual value this position's is appended to it, otherwise
+    /// it is left untouched (and may stay empty).
     pub(crate) fn position(
         &self,
         seq: &[usize],
         t: usize,
         route: &Route,
         roles: &[RoleFilter],
+        first: &mut Vec<Vec<f64>>,
         x: &mut Vec<f64>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
-        let rt = read::read(self.value_table(), seq, route);
-        let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
+        let mut rt = read::read(self.value_table(), seq, route);
         let g = self.role_columns(roles, seq, t, route);
+        if self.second_pass() {
+            debug_assert_eq!(
+                first.len(),
+                t,
+                "first-pass states of every earlier position"
+            );
+            first.push(self.first_pass_state(seq, route, &g, &rt));
+            if let Some(c) = &self.context {
+                c.add_read(route, first, &mut rt);
+            }
+            for h in &self.heads {
+                let hr = self.head_route(h, seq, t);
+                let r2 = read::read(&h.values, seq, &hr);
+                rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
+                if let Some(c) = &h.context {
+                    c.add_read(&hr, first, &mut rt);
+                }
+            }
+        }
+        let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
         x.extend(self.state(&ce, &rt, &ft, &g));
         (rt, a, ft)
+    }
+
+    /// A position's first-pass state `[Σ a e(tok) | g]`: the embedding read through the primary
+    /// route (equal to `primary` when there is no learned value table), then the role columns.
+    pub(crate) fn first_pass_state(
+        &self,
+        seq: &[usize],
+        route: &Route,
+        g: &[f64],
+        primary: &[f64],
+    ) -> Vec<f64> {
+        let mut s = if self.values.is_some() {
+            read::read(&self.embed, seq, route)
+        } else {
+            primary.to_vec()
+        };
+        s.extend_from_slice(g);
+        s
     }
 
     /// Target log-probabilities for rows of states, decoded in fixed chunks of rows (row results
@@ -73,12 +115,13 @@ impl Model {
         if mode == Mode::Fast {
             let mut x = Vec::with_capacity(seq.len() * self.width());
             let mut fs = self.role_filters();
+            let mut first = Vec::new();
             for t in 0..seq.len() {
                 if t > 0 {
                     self.advance_roles(&mut fs, seq[t - 1]);
                 }
                 let route = self.route_at(seq, t, policy);
-                self.position(seq, t, &route, &fs, &mut x);
+                self.position(seq, t, &route, &fs, &mut first, &mut x);
             }
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution {
@@ -144,11 +187,12 @@ impl Model {
         );
         let mut x = Vec::with_capacity(l * self.width());
         let mut fs = self.role_filters();
+        let mut first = Vec::new();
         for t in 0..l {
             if t > 0 {
                 self.advance_roles(&mut fs, seq[t - 1]);
             }
-            let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut x);
+            let (rt, a, ft) = self.position(seq, t, &routes[t], &fs, &mut first, &mut x);
             r.push(rt);
             f.push(ft);
             act.push(a);
