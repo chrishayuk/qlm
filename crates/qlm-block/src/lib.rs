@@ -21,7 +21,8 @@
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
 //!                               (fixed tables, fitted coefficients) -> corrections,
-//!                               StorySession (a story token by token), score_story
+//!                               StorySession (a story token by token), score_story;
+//!                               StoryRead (cross-sentence attention into the read columns)
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
@@ -32,6 +33,7 @@
 //!                       fit/values.rs: ReadGraph (value representations by graph walk)
 //!                       fit/hmm.rs: Baum-Welch for Hmm
 //!                       fit/interact.rs: the interaction block's outputs and credit
+//!                       fit/story_read.rs: the story read over a corpus and its credit
 //!                       readout/linear.rs: the readout's objective and gradients, with its
 //!                                          forward kernels
 //! ```
@@ -86,6 +88,7 @@ pub use fit::attention::{AttnStep, Bands, Sequences};
 pub use fit::interact::InteractionGrads;
 pub use fit::plan::ReadPlan;
 pub use fit::reads::ReadGrads;
+pub use fit::story_read::{StoryCandidates, StoryReadGrads};
 pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
@@ -98,5 +101,6 @@ pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
 pub use story::{
-    score_story, Opening, StoryLimits, StoryMemory, StoryParams, StorySession, StoryState,
+    score_story, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams, StoryRead,
+    StoryReadParts, StorySession, StoryState,
 };

@@ -32,8 +32,10 @@ fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
 impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// An empty story under a threshold or matched policy, bounded by `limits`.
     pub fn new(model: M, policy: Policy, limits: StoryLimits) -> Result<Self, String> {
-        let sentence = Session::new(model.clone(), policy.clone())?;
-        let state = StoryState::new(model.end(), limits);
+        let state = StoryState::new(model.end(), limits)
+            .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
+        let sentence = Session::new(model.clone(), policy.clone())?
+            .in_story(model.story_context(state.recent()));
         let terms = terms_of(&model, &state);
         Ok(StorySession {
             model,
@@ -99,11 +101,18 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.sentence.next_logits().0
     }
 
+    /// A session for the next sentence, reading the story's recent sentences (if the model has a
+    /// story read).
+    fn new_sentence(&self) -> Session<M> {
+        Session::new(self.model.clone(), self.policy.clone())
+            .expect("the policy was accepted at the start")
+            .in_story(self.model.story_context(self.state.recent()))
+    }
+
     fn append(&mut self, tok: usize) -> Result<(), StoryError> {
         let closed = self.state.push(tok)?;
         if closed {
-            self.sentence = Session::new(self.model.clone(), self.policy.clone())
-                .expect("the policy was accepted at the start");
+            self.sentence = self.new_sentence();
             self.terms = terms_of(&self.model, &self.state);
         } else {
             self.sentence.push_unscored(tok);
@@ -150,8 +159,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// Begin a new story (the limits are kept).
     pub fn reset(&mut self) {
         self.state.reset();
-        self.sentence = Session::new(self.model.clone(), self.policy.clone())
-            .expect("the policy was accepted at the start");
+        self.sentence = self.new_sentence();
         self.terms = terms_of(&self.model, &self.state);
         self.history.clear();
     }
@@ -165,7 +173,8 @@ pub fn score_story(
     policy: &Policy,
     limits: StoryLimits,
 ) -> Result<Vec<f64>, StoryError> {
-    let mut st = StoryState::new(m.end(), limits);
+    let mut st =
+        StoryState::new(m.end(), limits).keeping(m.story_read.as_ref().map_or(0, |r| r.window()));
     let mut out = Vec::new();
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
@@ -175,7 +184,7 @@ pub fn score_story(
             });
         }
         let terms = terms_of(m, &st);
-        let pv = m.run(s, policy);
+        let pv = m.run_in_story(s, policy, m.story_context(st.recent()).as_ref());
         let v1 = m.v1();
         for (t, &y) in s.iter().enumerate() {
             let z = pv.z[t * v1..(t + 1) * v1].to_vec();

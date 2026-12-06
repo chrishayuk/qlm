@@ -1,0 +1,284 @@
+//! **The story read**: cross-sentence attention. A position reads the words of the story's last
+//! `window` completed sentences, and the read is added to the sentence block's read columns.
+//!
+//! ```text
+//!   candidates   the words w_j (END excluded) of the last `window` sentences, each with its
+//!                distance (1 = the previous sentence)
+//!   address      b_j = softmax_j( (s1(t) Q) · (e(w_j) K) )      contextual query, lexical key
+//!   read         r_t += Σ_j b_j value(w_j, distance_j)          value(w, ·) = VP[w]
+//! ```
+//!
+//! `s1(t)` is the position's first-pass state ([`crate::heads`]: its embedding read and role
+//! columns), so the query is contextual; `e` is the embedding; `Q` (din x rank), `K` (d x rank)
+//! and the value table `VP` (the embedding's shape) are learned by local credit through the
+//! frozen readout ([`crate::fit::story_read`]). `Q = K = 0` is a uniform read of the candidates.
+//! With no candidate (a story's first sentence, or only empty sentences) there is no read.
+//!
+//! The window is configuration, not a rule: how many sentences back a position can see.
+//! **Distance.** Every candidate carries how many sentences back it stands, and every value is
+//! taken through [`StoryRead::add_value`]`(word, distance, ..)`. Today the value does not depend
+//! on the distance; a per-distance value transform belongs in that one function (and in its
+//! credit, [`crate::fit::story_read`]'s `value_credit`).
+//!
+//! Reference: `q-lm/v6/bnd001.py` (PREV: the table, read uniformly) and `v6/bnd002.py` (PQC: the
+//! addressing; `BND_WIN` the window).
+
+use crate::embed::Embeddings;
+
+/// The parts of a [`StoryRead`], named. Matrices are row-major.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryReadParts {
+    /// Completed sentences a position reads back over (at least 1).
+    pub window: usize,
+    /// Width of a value (the block's read width).
+    pub d: usize,
+    /// Width of the query: the model's first-pass state.
+    pub din: usize,
+    /// Rank of the addressing.
+    pub rank: usize,
+    /// The value table VP, rows x d (a row per token id, as the embedding).
+    pub values: Vec<f64>,
+    /// din x rank.
+    pub q: Vec<f64>,
+    /// d x rank.
+    pub k: Vec<f64>,
+}
+
+/// A fitted story read (see the module documentation).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryRead {
+    parts: StoryReadParts,
+}
+
+/// The candidates of one sentence's positions: the words of the story's recent sentences, each
+/// word's distance in sentences, and each word's key `e(w) K` (computed once per sentence).
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoryContext {
+    pub(crate) toks: Vec<usize>,
+    pub(crate) dist: Vec<usize>,
+    /// candidates x rank.
+    pub(crate) keys: Vec<f64>,
+}
+
+impl StoryContext {
+    /// The candidate words, oldest sentence first.
+    pub fn tokens(&self) -> &[usize] {
+        &self.toks
+    }
+    /// Each candidate's distance in sentences (1 = the previous sentence).
+    pub fn distances(&self) -> &[usize] {
+        &self.dist
+    }
+}
+
+impl StoryRead {
+    /// Validated: positive sizes, matching shapes, finite entries.
+    pub fn new(parts: StoryReadParts) -> Result<Self, String> {
+        let p = &parts;
+        if p.window == 0 || p.d == 0 || p.din == 0 || p.rank == 0 {
+            return Err(format!(
+                "a story read needs positive sizes (window {}, d {}, din {}, rank {})",
+                p.window, p.d, p.din, p.rank
+            ));
+        }
+        if p.values.is_empty() || !p.values.len().is_multiple_of(p.d) {
+            return Err(format!(
+                "the value table has {} entries, not rows of width {}",
+                p.values.len(),
+                p.d
+            ));
+        }
+        for (name, a, want) in [("Q", &p.q, p.din * p.rank), ("K", &p.k, p.d * p.rank)] {
+            if a.len() != want {
+                return Err(format!("{name} has {} entries, expected {want}", a.len()));
+            }
+        }
+        for (name, a) in [("the value table", &p.values), ("Q", &p.q), ("K", &p.k)] {
+            if let Some(i) = a.iter().position(|x| !x.is_finite()) {
+                return Err(format!("{name} has a non-finite entry at {i}"));
+            }
+        }
+        Ok(StoryRead { parts })
+    }
+
+    pub fn parts(&self) -> &StoryReadParts {
+        &self.parts
+    }
+    pub fn window(&self) -> usize {
+        self.parts.window
+    }
+    /// Rows of the value table (token ids it covers).
+    pub fn rows(&self) -> usize {
+        self.parts.values.len() / self.parts.d
+    }
+
+    /// Adds `weight ·` the value of `word` read `distance` sentences back to `out` (d). The one
+    /// place values are taken (see the module documentation on distance).
+    pub fn add_value(&self, word: usize, distance: usize, weight: f64, out: &mut [f64]) {
+        let _ = distance;
+        let d = self.parts.d;
+        out.iter_mut()
+            .zip(&self.parts.values[word * d..(word + 1) * d])
+            .for_each(|(o, v)| *o += weight * v);
+    }
+
+    /// The candidates for the positions of a sentence that follows `recent` (completed
+    /// sentences, oldest first, END excluded; at most the window's last are used). `None` when
+    /// they hold no word.
+    pub fn context<'a, I>(&self, embed: &Embeddings, recent: I) -> Option<StoryContext>
+    where
+        I: ExactSizeIterator<Item = &'a [usize]>,
+    {
+        let n = recent.len();
+        let (mut toks, mut dist) = (Vec::new(), Vec::new());
+        for (i, s) in recent.enumerate() {
+            if n - i <= self.parts.window {
+                toks.extend_from_slice(s);
+                dist.extend(std::iter::repeat_n(n - i, s.len()));
+            }
+        }
+        if toks.is_empty() {
+            return None;
+        }
+        let keys = toks.iter().flat_map(|&w| self.key(embed, w)).collect();
+        Some(StoryContext { toks, dist, keys })
+    }
+
+    /// A word's key `e(w) K` (rank).
+    pub(crate) fn key(&self, embed: &Embeddings, word: usize) -> Vec<f64> {
+        let (d, r) = (self.parts.d, self.parts.rank);
+        let e = embed.row(word);
+        let mut k = vec![0.0; r];
+        for (c, &ec) in e.iter().enumerate().take(d) {
+            if ec != 0.0 {
+                k.iter_mut()
+                    .zip(&self.parts.k[c * r..(c + 1) * r])
+                    .for_each(|(o, w)| *o += ec * w);
+            }
+        }
+        k
+    }
+
+    /// A position's query `s1 Q` (rank) from its first-pass state.
+    pub(crate) fn query(&self, first: &[f64]) -> Vec<f64> {
+        let r = self.parts.rank;
+        debug_assert_eq!(first.len(), self.parts.din);
+        let mut q = vec![0.0; r];
+        for (c, &sc) in first.iter().enumerate() {
+            if sc != 0.0 {
+                q.iter_mut()
+                    .zip(&self.parts.q[c * r..(c + 1) * r])
+                    .for_each(|(o, w)| *o += sc * w);
+            }
+        }
+        q
+    }
+
+    /// The softmax weights of a query over keys (candidates x rank).
+    pub(crate) fn weights_of(&self, query: &[f64], keys: &[f64]) -> Vec<f64> {
+        let r = self.parts.rank;
+        let mut b: Vec<f64> = keys
+            .chunks(r)
+            .map(|k| k.iter().zip(query).map(|(a, b)| a * b).sum())
+            .collect();
+        let mx = b.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let mut z = 0.0;
+        for x in b.iter_mut() {
+            *x = (*x - mx).exp();
+            z += *x;
+        }
+        b.iter_mut().for_each(|x| *x /= z);
+        b
+    }
+
+    /// The addressing weights of a position (first-pass state `first`) over the candidates.
+    pub fn weights(&self, first: &[f64], ctx: &StoryContext) -> Vec<f64> {
+        self.weights_of(&self.query(first), &ctx.keys)
+    }
+
+    /// Adds the position's story read to `r` (d).
+    pub fn add_read(&self, first: &[f64], ctx: &StoryContext, r: &mut [f64]) {
+        let b = self.weights(first, ctx);
+        for ((&w, &dist), &bj) in ctx.toks.iter().zip(&ctx.dist).zip(&b) {
+            self.add_value(w, dist, bj, r);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(q: Vec<f64>, k: Vec<f64>, window: usize) -> StoryRead {
+        StoryRead::new(StoryReadParts {
+            window,
+            d: 2,
+            din: 2,
+            rank: 1,
+            // words 0..4: value rows
+            values: vec![1.0, 0.0, 0.0, 1.0, 2.0, 2.0, -1.0, 0.5],
+            q,
+            k,
+        })
+        .unwrap()
+    }
+
+    fn embed() -> Embeddings {
+        Embeddings::dense(2, vec![1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0])
+    }
+
+    #[test]
+    fn zero_addressing_reads_the_window_uniformly() {
+        let r = read(vec![0.0, 0.0], vec![0.0, 0.0], 2);
+        let recent: Vec<&[usize]> = vec![&[3], &[0, 1], &[2]];
+        let ctx = r.context(&embed(), recent.into_iter()).unwrap();
+        assert_eq!(
+            ctx.tokens(),
+            &[0, 1, 2],
+            "the last two sentences, oldest first"
+        );
+        assert_eq!(ctx.distances(), &[2, 2, 1]);
+        let mut out = vec![10.0, 20.0];
+        r.add_read(&[0.3, -0.7], &ctx, &mut out);
+        assert!((out[0] - 11.0).abs() < 1e-15 && (out[1] - 21.0).abs() < 1e-15);
+    }
+
+    #[test]
+    fn addressing_is_the_softmax_of_query_times_key_by_hand() {
+        // query s1 Q = 2 * 1 + 1 * 0 = 2; keys e(w) K: word 0 -> 1, word 1 -> -1
+        let r = read(vec![1.0, 0.0], vec![1.0, -1.0], 1);
+        let recent: Vec<&[usize]> = vec![&[0, 1]];
+        let ctx = r.context(&embed(), recent.into_iter()).unwrap();
+        let b = r.weights(&[2.0, 1.0], &ctx);
+        let (a, c) = (2f64.exp(), (-2f64).exp());
+        assert!((b[0] - a / (a + c)).abs() < 1e-15 && (b[1] - c / (a + c)).abs() < 1e-15);
+    }
+
+    #[test]
+    fn no_word_means_no_read_and_malformed_parts_are_refused() {
+        let r = read(vec![0.0, 0.0], vec![0.0, 0.0], 1);
+        let none: Vec<&[usize]> = Vec::new();
+        assert!(r.context(&embed(), none.into_iter()).is_none());
+        let empty: Vec<&[usize]> = vec![&[1], &[]];
+        assert!(
+            r.context(&embed(), empty.into_iter()).is_none(),
+            "an empty previous sentence is the window's one sentence"
+        );
+        let bad = |f: &dyn Fn(&mut StoryReadParts), what: &str| {
+            let mut p = r.parts().clone();
+            f(&mut p);
+            let e = StoryRead::new(p).unwrap_err();
+            assert!(e.contains(what), "{e} should mention {what}");
+        };
+        bad(&|p| p.window = 0, "positive sizes");
+        bad(&|p| p.values.push(0.0), "value table has 9");
+        bad(&|p| p.values.clear(), "value table has 0");
+        bad(&|p| p.q.push(0.0), "Q has 3");
+        bad(&|p| p.k.clear(), "K has 0");
+        bad(&|p| p.k[0] = f64::NAN, "K has a non-finite");
+        bad(
+            &|p| p.values[2] = f64::INFINITY,
+            "the value table has a non-finite",
+        );
+    }
+}

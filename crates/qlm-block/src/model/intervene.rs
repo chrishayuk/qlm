@@ -22,7 +22,7 @@ impl Model {
         );
         assert!(
             self.single_read(),
-            "interventions cover single-read models (no further heads, contextual values or interaction block)"
+            "interventions cover single-read models (no further heads, contextual values, story read or interaction block)"
         );
         let route = &tr.routes[t];
         let occ = route[slot];
@@ -105,7 +105,7 @@ impl Model {
     pub fn intervene(&self, tr: &Provenance, ivs: &[Intervention]) -> Counterfactual {
         assert!(
             self.single_read(),
-            "interventions cover single-read models (no further heads, contextual values or interaction block)"
+            "interventions cover single-read models (no further heads, contextual values, story read or interaction block)"
         );
         assert!(
             tr.intervenable(),

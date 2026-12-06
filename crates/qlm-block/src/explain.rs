@@ -116,7 +116,7 @@ impl Model {
     ) -> Result<Explanation, String> {
         if !self.single_read() {
             return Err(
-                "explain covers single-read models (no further heads, contextual values or \
+                "explain covers single-read models (no further heads, contextual values, story read or \
                  interaction block)"
                     .into(),
             );

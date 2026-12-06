@@ -78,6 +78,10 @@ pub struct Model {
     /// The interaction block ([`crate::interact`]), applied to the finished state before the
     /// readout: `None` for every checkpoint (set with [`Model::with_interaction`]).
     pub interaction: Option<crate::interact::Interaction>,
+    /// The story read ([`crate::story::StoryRead`]): cross-sentence attention over the story's
+    /// recent sentences, added to the read columns in story execution. `None` for every
+    /// checkpoint (set with [`Model::with_story_read`]).
+    pub story_read: Option<crate::story::StoryRead>,
 }
 
 impl Model {
@@ -213,19 +217,93 @@ impl Model {
         Ok(self)
     }
 
-    /// The last step of a position's state, after every read: the interaction block (if any)
-    /// adds its output to its columns of `x`, one state row. Shared by every execution mode and
-    /// by sessions. Read plans and first-pass states hold the state before it.
-    pub(crate) fn finish_state(&self, x: &mut [f64]) {
+    /// The same model with a story read (or without one). Its values have the embedding's
+    /// shape and its query reads the first-pass state. Refused for models with the memory stage
+    /// or without attention (as further heads are).
+    pub fn with_story_read(
+        mut self,
+        read: Option<crate::story::StoryRead>,
+    ) -> Result<Self, String> {
+        if let Some(r) = &read {
+            if self.memory.is_some() || !self.arm.attention {
+                return Err("a story read needs attention and no memory stage".into());
+            }
+            let p = r.parts();
+            if (r.rows(), p.d, p.din) != (self.embed.rows(), self.d(), self.first_pass_width()) {
+                return Err(format!(
+                    "the story read has values {} x {} and queries of width {}; the model needs \
+                     {} x {} and {}",
+                    r.rows(),
+                    p.d,
+                    p.din,
+                    self.embed.rows(),
+                    self.d(),
+                    self.first_pass_width()
+                ));
+            }
+        }
+        self.story_read = read;
+        Ok(self)
+    }
+
+    /// The story read's candidates for a sentence that follows `recent` (completed sentences,
+    /// oldest first, END excluded); `None` without a story read or without a word to read.
+    pub fn story_context<'a, I>(&self, recent: I) -> Option<crate::story::StoryContext>
+    where
+        I: ExactSizeIterator<Item = &'a [usize]>,
+    {
+        self.story_read
+            .as_ref()
+            .and_then(|r| r.context(&self.embed, recent))
+    }
+
+    /// The last steps of a position's state `x` (one state row), after the sentence's own
+    /// reads: the story read (with candidates `story`; from the position's first-pass state
+    /// `first`, read only then) is added to the read columns, then the interaction block (if any) adds its
+    /// output to its columns. Shared by every execution mode and by sessions. Read plans and
+    /// first-pass states hold the state before both.
+    pub(crate) fn finish_state(
+        &self,
+        x: &mut [f64],
+        first: &[f64],
+        story: Option<&crate::story::StoryContext>,
+    ) {
+        if let (Some(r), Some(ctx)) = (&self.story_read, story) {
+            // the read is formed on its own and then added (as the corpus kernel forms it, so
+            // the two agree bit for bit)
+            let d = self.d();
+            let mut sr = vec![0.0; d];
+            r.add_read(first, ctx, &mut sr);
+            x[d..2 * d].iter_mut().zip(&sr).for_each(|(a, b)| *a += b);
+        }
         if let Some(b) = &self.interaction {
             b.apply(x);
         }
     }
 
+    /// A position's first-pass state after [`Model::position`] has run for it: kept in `first`
+    /// by second-pass models, otherwise formed from the position's read `rt` and state row `x`
+    /// (models with a story read have no memory stage, so the role columns follow the read).
+    pub(crate) fn first_pass_at(
+        &self,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        rt: &[f64],
+        x: &[f64],
+        first: &[Vec<f64>],
+    ) -> Vec<f64> {
+        if self.second_pass() {
+            first[t].clone()
+        } else {
+            self.first_pass_state(seq, route, &x[2 * self.d()..], rt)
+        }
+    }
+
     /// Whether interventions and explanations cover this model: one read, decoded directly
-    /// (no further heads, contextual values or interaction block).
+    /// (no further heads, contextual values, story read or interaction block).
     pub(crate) fn single_read(&self) -> bool {
-        !self.second_pass() && self.interaction.is_none()
+        !self.second_pass() && self.interaction.is_none() && self.story_read.is_none()
     }
 
     /// Whether reads go beyond one head over one value table (further heads or a contextual

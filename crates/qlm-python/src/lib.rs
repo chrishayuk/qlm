@@ -15,6 +15,7 @@
 //! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
+//! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -38,6 +39,7 @@ mod readout;
 mod state;
 mod steps;
 mod story;
+mod story_read;
 mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
@@ -77,6 +79,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     steps::register(m)?;
     heads::register(m)?;
     interact::register(m)?;
+    story_read::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
