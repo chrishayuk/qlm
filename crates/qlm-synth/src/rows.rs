@@ -5,7 +5,8 @@
 //! indexed by output. It is an inverse image read off executions: nothing supplies an inverse of
 //! any operator, the ALU's included, and a row says nothing about values outside its domain.
 //!
-//! Rows are generic experimental machinery for mechanisms that reason backwards from a goal.
+//! Rows are generic experimental machinery for mechanisms that reason backwards from a goal (see
+//! [`crate::subgoal`]).
 //! Nothing in the acquisition stages uses them unless a caller does.
 //!
 //! **Cost** is drawn from the caller's [`Meter`], like the term search's: each execution is one
