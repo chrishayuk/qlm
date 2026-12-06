@@ -34,7 +34,10 @@
 //! program is right on an example only if every output register is right. The graph search alone takes
 //! such a task. `"calls": {"several_results": bool, "windows": bool}` (absent: neither) lets the graph
 //! search call operations with several results, and call with a window onto memory
-//! ([`crate::space::Offer`]). Programs that use them are written as `json/program.rs` describes; all
+//! ([`crate::space::Offer`]). `windows` may instead be an object that offers windows and restricts them
+//! ([`crate::space::Windows`]): `{"declared_only": bool, "base": "any" | "constants", "stride": "any" |
+//! "constants", "len": "any" | "data" | "inputs"}` (each absent: unrestricted, so `{}` is `true`;
+//! `"inputs"`: the registers that the examples of `initial` and `pool` set). Programs that use them are written as `json/program.rs` describes; all
 //! these fields are absent where unused. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
 //! deterministic limits) and `plan.call_slots`
@@ -49,7 +52,7 @@ use crate::enumerate::{Keep, TermAcquisition, TermPlan, TermStatus};
 use crate::library::Entry;
 use crate::refine::{Acquisition, Plan};
 use crate::search::{Order, Status};
-use crate::space::Offer;
+use crate::space::{Offer, Windows};
 use crate::stages::{Report, Stages};
 use crate::task::{check_limits, Example, Task, Vocabulary};
 use program::{entry, frame, id_of, operation, program_json};
@@ -57,6 +60,7 @@ use qlm_alu::{AluOp, Limits};
 use qlm_program::graph::{GraphError, Operation};
 use serde_json::{json, Value};
 
+mod calls;
 mod program;
 
 pub use program::{capabilities, capabilities_json, merge, node_json, parse_nodes};
@@ -86,6 +90,8 @@ pub struct Request {
     pub stages: Option<(Stages, Meter)>,
     /// The further forms of call the graph search may use (`"calls"`; neither if absent).
     pub offer: Offer,
+    /// Which windows are offered, where they are (`"calls"."windows"` as an object; all if not).
+    pub windows: Windows,
 }
 
 fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
@@ -227,21 +233,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
                 .collect::<Result<_, _>>()?,
         },
     };
-    let offer = match v.get("calls") {
-        None => Offer::default(),
-        Some(c) => {
-            only(c, "calls", &["several_results", "windows"])?;
-            let flag = |key: &str| match c.get(key).map(Value::as_bool) {
-                None => Ok(false),
-                Some(Some(b)) => Ok(b),
-                Some(None) => Err(format!("`{key}` must be a boolean")),
-            };
-            Offer {
-                several_results: flag("several_results")?,
-                windows: flag("windows")?,
-            }
-        }
-    };
+    let (offer, windows) = calls::calls(v.get("calls"))?;
     task.validate().map_err(|e| format!("{e:?}"))?;
     let p = field(v, "plan")?;
     only(
@@ -322,6 +314,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
     let (initial, pool) = (examples(v, "initial")?, examples(v, "pool")?);
     task.check_all(&initial, &pool)
         .map_err(|e| format!("{e:?}"))?;
+    let windows = calls::with_inputs(windows, initial.iter().chain(&pool));
     Ok(Request {
         task,
         initial,
@@ -333,6 +326,7 @@ pub fn parse_request(v: &Value) -> Result<Request, String> {
         terms,
         stages,
         offer,
+        windows,
     })
 }
 

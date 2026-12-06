@@ -68,7 +68,8 @@ fn main() {
         println!("{}", result.unwrap_or_else(|e| fail(e)));
         return;
     }
-    let space = Space::build_with(&req.task, &req.library, &req.operations, req.offer)
+    let (library, operations) = (&req.library, &req.operations);
+    let space = Space::build_within(&req.task, library, operations, req.offer, &req.windows)
         .unwrap_or_else(|e| fail(format!("{e:?}")));
     let cancel = timer(req.time_limit);
     let start = Instant::now();

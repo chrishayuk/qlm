@@ -22,8 +22,20 @@
 //! - calls with a WINDOW onto memory: after an operation's other calls, each again with every choice
 //!   of three registers (constants included) as the window's base, stride and length.
 //!
+//! The caller may RESTRICT the windows offered ([`Windows`], through [`Space::build_within`]): to
+//! operations declared [`Memory::Window`], and each of base, stride and length to some of the
+//! registers. The choices are independent and each is stated; a restriction only removes calls.
+//!
+//! The ORDER of an operation's calls is fixed: first its calls without a window (if it may be
+//! called without one), then its windowed calls, by base, then stride, then length, each in
+//! ascending register order over the registers allowed for it; within one window (or none), by
+//! destinations, then arguments, lexicographically. With nothing restricted ([`Windows::ALL`],
+//! which is what [`Space::build_with`] uses) this is exactly the order windows were first offered
+//! in, and a restricted space's actions are a subsequence of the unrestricted space's.
+//!
 //! An operation that needs a form not offered is refused ([`SpaceError::BadOperation`]), never
-//! silently left out.
+//! silently left out: an operation declared [`Memory::Window`] is refused too if the restrictions
+//! leave it no window at all.
 //!
 //! Controls: `Always`, then every comparison of two registers that are not both constants
 //! (comparing two constants always gives the same cell, which `Always` already covers).
@@ -49,6 +61,19 @@ pub struct Space {
     pub operations: Vec<Operation>,
 }
 
+impl Space {
+    /// How many of the actions are calls without a window, and calls with one: what a caller
+    /// compares to see what an [`Offer`] or a restriction ([`Windows`]) did.
+    pub fn calls(&self) -> (usize, usize) {
+        let with = |windowed: bool| {
+            (self.actions.iter())
+                .filter(|a| matches!(a, Action::Call(c) if c.window.is_some() == windowed))
+                .count()
+        };
+        (with(false), with(true))
+    }
+}
+
 /// The most candidates for one node (a limit of the engine: they are enumerated before any search
 /// budget applies).
 pub const MAX_CANDIDATES: usize = 1_000_000;
@@ -65,6 +90,9 @@ pub enum SpaceError {
     /// A supplied operation is malformed, takes no argument, reads memory in a task whose
     /// programs may not, or needs a form of call that is not offered ([`Offer`]).
     BadOperation(usize),
+    /// The registers named for a window's length ([`WindowLen::Inputs`]) are not data registers
+    /// in strictly ascending order.
+    BadWindows,
     /// More than [`MAX_CANDIDATES`] candidates for one node.
     TooLarge,
 }
@@ -77,6 +105,69 @@ pub struct Offer {
     pub several_results: bool,
     /// Calls with a window onto memory, of operations that read memory.
     pub windows: bool,
+}
+
+/// The registers a window's base, or its stride, is taken from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowReg {
+    /// Any register.
+    Any,
+    /// The frame's constant registers only.
+    Constants,
+}
+
+/// The registers a window's length is taken from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WindowLen {
+    /// Any register.
+    Any,
+    /// The data registers only: never a constant.
+    Data,
+    /// These registers only: the ones the caller names as the task's inputs (a task does not
+    /// declare them; its examples set them). Data registers, in strictly ascending order.
+    Inputs(Vec<usize>),
+}
+
+/// Which windowed calls are offered, where windows are ([`Offer::windows`]; without it this has no
+/// effect). Every field is an independent restriction; [`Windows::ALL`] restricts nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Windows {
+    /// A window only on calls of operations declared [`Memory::Window`]; one declared
+    /// [`Memory::ReadOnly`] is then called only without a window.
+    pub declared_only: bool,
+    pub base: WindowReg,
+    pub stride: WindowReg,
+    pub len: WindowLen,
+}
+
+impl Windows {
+    /// Every window: any operation that reads memory, any three registers.
+    pub const ALL: Windows = Windows {
+        declared_only: false,
+        base: WindowReg::Any,
+        stride: WindowReg::Any,
+        len: WindowLen::Any,
+    };
+
+    /// The registers allowed for the base, the stride and the length, each ascending.
+    fn registers(&self, task: &Task) -> Result<[Vec<usize>; 3], SpaceError> {
+        let (n, data) = (task.frame.registers(), task.frame.data);
+        let from = |w: WindowReg| match w {
+            WindowReg::Any => (0..n).collect::<Vec<_>>(),
+            WindowReg::Constants => (data..n).collect(),
+        };
+        let len = match &self.len {
+            WindowLen::Any => (0..n).collect(),
+            WindowLen::Data => (0..data).collect(),
+            WindowLen::Inputs(r) => {
+                if r.iter().any(|x| *x >= data) || r.windows(2).any(|w| w[0] >= w[1]) {
+                    return Err(SpaceError::BadWindows);
+                }
+                r.clone()
+            }
+        };
+        Ok([from(self.base), from(self.stride), len])
+    }
 }
 
 /// What an instruction computes, up to the identities above.
@@ -203,14 +294,29 @@ impl Space {
         Space::build_with(task, library, operations, Offer::default())
     }
 
-    /// [`Space::build`], with the further forms of call that `offer` names.
+    /// [`Space::build`], with the further forms of call that `offer` names; windows, if offered,
+    /// unrestricted ([`Windows::ALL`]).
     pub fn build_with(
         task: &Task,
         library: &[Entry],
         operations: &[Operation],
         offer: Offer,
     ) -> Result<Space, SpaceError> {
+        Space::build_within(task, library, operations, offer, &Windows::ALL)
+    }
+
+    /// [`Space::build_with`], offering only the windows `within` allows (see the module
+    /// documentation for the order).
+    pub fn build_within(
+        task: &Task,
+        library: &[Entry],
+        operations: &[Operation],
+        offer: Offer,
+        within: &Windows,
+    ) -> Result<Space, SpaceError> {
         let mut space = Space::new(task)?;
+        let [bases, strides, lens] = within.registers(task)?;
+        let triples = (bases.len().saturating_mul(strides.len())).saturating_mul(lens.len());
         let (n, data) = (task.frame.registers(), task.frame.data);
         for (j, op) in operations.iter().enumerate() {
             let undeclared = op.memory != Memory::None && !task.vocabulary.read;
@@ -221,14 +327,19 @@ impl Space {
             }
             let (plain, windowed) = (
                 op.memory != Memory::Window,
-                offer.windows && op.memory != Memory::None,
+                offer.windows
+                    && op.memory != Memory::None
+                    && (op.memory == Memory::Window || !within.declared_only),
             );
+            if !plain && triples == 0 {
+                return Err(SpaceError::BadOperation(j));
+            }
             let sized = |k: usize, by: usize, from: usize| {
                 (0..k).fold(from, |acc, _| acc.saturating_mul(by))
             };
             let calls = sized(op.inputs.len(), n, sized(op.outputs.len(), data, 1));
             let calls = (if plain { calls } else { 0 }).saturating_add(if windowed {
-                sized(3, n, calls)
+                calls.saturating_mul(triples)
             } else {
                 0
             });
@@ -239,11 +350,14 @@ impl Space {
             let all_dsts: Vec<Vec<usize>> = (tuples(op.outputs.len(), data).into_iter())
                 .filter(|t| (1..t.len()).all(|i| !t[..i].contains(&t[i])))
                 .collect();
-            let window_regs = if windowed { tuples(3, n) } else { Vec::new() };
+            let (strides, lens) = (&strides, &lens);
+            let window_regs = bases.iter().filter(|_| windowed).flat_map(|b| {
+                (strides.iter()).flat_map(move |s| lens.iter().map(move |l| [*b, *s, *l]))
+            });
             let windows = [None]
                 .into_iter()
                 .filter(|_| plain)
-                .chain(window_regs.into_iter().map(Some));
+                .chain(window_regs.map(Some));
             for window in windows {
                 for dsts in &all_dsts {
                     for args in tuples(op.inputs.len(), n) {
@@ -251,7 +365,7 @@ impl Space {
                             operation: j,
                             dsts: regs(dsts.clone()),
                             args: regs(args),
-                            window: window.as_ref().map(|w| WindowRegs {
+                            window: window.map(|w| WindowRegs {
                                 base: Reg(w[0]),
                                 stride: Reg(w[1]),
                                 len: Reg(w[2]),
