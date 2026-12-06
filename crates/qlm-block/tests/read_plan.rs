@@ -198,3 +198,29 @@ fn refusals() {
     g[0] = f64::INFINITY;
     assert!(plan.grads(&m, &g).is_err(), "non-finite credit");
 }
+
+#[test]
+fn credit_is_independent_of_the_thread_count_and_bounded() {
+    // more sentences than summation parts, so parts hold several sentences each
+    let m = rich(&bases()[0]);
+    let ss: Vec<Vec<usize>> = (0..100)
+        .map(|k| bench_data::sentence(3 + k % 7, m.v, 500 + k as u64))
+        .collect();
+    let n: usize = ss.iter().map(Vec::len).sum();
+    let g = rand(n * m.d(), 1.0, 77);
+    let run = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .build()
+            .unwrap();
+        pool.install(|| {
+            let plan = m.read_plan(&ss).unwrap();
+            (plan.grads(&m, &g).unwrap(), m.read_grads(&ss, &g).unwrap())
+        })
+    };
+    let (p1, r1) = run(1);
+    let (p4, r4) = run(4);
+    assert_eq!(p1, p4, "plan credit depends on the thread count");
+    assert_eq!(r1, r4, "uncached credit depends on the thread count");
+    assert_eq!(p1, r1, "plan and uncached credit differ");
+}

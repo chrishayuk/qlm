@@ -27,6 +27,32 @@ pub struct ReadGrads {
     pub heads: Vec<(Vec<f64>, Option<Vec<f64>>)>,
 }
 
+/// Read-parameter credit is summed over at most this many parts. Parts are fixed ranges of
+/// sentences that depend only on the number of sentences, never on the thread count, so sums are
+/// deterministic; and memory stays bounded by PARTS full-size gradients (one per sentence was
+/// one per sentence, gigabytes for large vocabularies).
+pub(crate) const PARTS: usize = 32;
+
+/// Sums `f(i, out)` over items `0..n` in PARTS fixed contiguous parts, in order.
+pub(crate) fn sum_parts<F>(m: &Model, n: usize, f: F) -> ReadGrads
+where
+    F: Fn(usize, &mut ReadGrads) + Sync,
+{
+    let size = n.div_ceil(PARTS).max(1);
+    let starts: Vec<usize> = (0..n).step_by(size).collect();
+    let parts: Vec<ReadGrads> = starts
+        .par_iter()
+        .map(|&lo| {
+            let mut out = ReadGrads::zeros(m);
+            (lo..(lo + size).min(n)).for_each(|i| f(i, &mut out));
+            out
+        })
+        .collect();
+    let mut total = ReadGrads::zeros(m);
+    parts.iter().for_each(|p| total.add(p));
+    total
+}
+
 impl ReadGrads {
     pub(crate) fn zeros(m: &Model) -> Self {
         let (rows, d, din) = (m.embed.rows(), m.d(), m.first_pass_width());
@@ -160,27 +186,20 @@ impl Model {
             offs.push(o);
             o += s.len();
         }
-        let parts: Vec<ReadGrads> = seqs
-            .par_iter()
-            .zip(&offs)
-            .map(|(seq, &off)| {
-                let mut out = ReadGrads::zeros(self);
-                let (routes, first) = if self.second_pass() {
-                    self.first_pass(seq)
-                } else {
-                    (self.routes(seq, &Policy::Threshold), Vec::new())
-                };
-                for (t, route) in routes.iter().enumerate() {
-                    let gt = &g[(off + t) * d..(off + t + 1) * d];
-                    let mut rs = vec![route.clone()];
-                    rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
-                    out.scatter(self, seq, &rs, &first, gt);
-                }
-                out
-            })
-            .collect();
-        let mut total = ReadGrads::zeros(self);
-        parts.iter().for_each(|p| total.add(p));
+        let total = sum_parts(self, seqs.len(), |i, out| {
+            let (seq, off) = (&seqs[i], offs[i]);
+            let (routes, first) = if self.second_pass() {
+                self.first_pass(seq)
+            } else {
+                (self.routes(seq, &Policy::Threshold), Vec::new())
+            };
+            for (t, route) in routes.iter().enumerate() {
+                let gt = &g[(off + t) * d..(off + t + 1) * d];
+                let mut rs = vec![route.clone()];
+                rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
+                out.scatter(self, seq, &rs, &first, gt);
+            }
+        });
         Ok(total)
     }
 }

@@ -26,9 +26,11 @@
 //!
 //! **Memory.** [`ReadPlan::bytes`] reports it: O(positions x (width + first-pass width)) for the
 //! states and first-pass states plus 16 bytes per route slot per head. Compile per chunk of
-//! sentences to bound it; plans are independent.
+//! sentences to bound it; plans are independent. Credit is summed over at most
+//! [`crate::fit::reads`]'s 32 fixed parts (so at most 32 gradient-sized buffers at once),
+//! fixed by the number of sentences alone: results do not depend on the thread count (tested).
 
-use super::reads::ReadGrads;
+use super::reads::{sum_parts, ReadGrads};
 use crate::model::Model;
 use crate::read;
 use crate::route::{Policy, Route};
@@ -257,21 +259,13 @@ impl ReadPlan {
             offs.push(o);
             o += s.seq.len();
         }
-        let parts: Vec<ReadGrads> = self
-            .sentences
-            .par_iter()
-            .zip(&offs)
-            .map(|(s, &off)| {
-                let mut out = ReadGrads::zeros(m);
-                for t in 0..s.seq.len() {
-                    let gt = &g[(off + t) * d..(off + t + 1) * d];
-                    out.scatter(m, &s.seq, &s.routes[t], &s.first, gt);
-                }
-                out
-            })
-            .collect();
-        let mut total = ReadGrads::zeros(m);
-        parts.iter().for_each(|p| total.add(p));
+        let total = sum_parts(m, self.sentences.len(), |i, out| {
+            let (s, off) = (&self.sentences[i], offs[i]);
+            for t in 0..s.seq.len() {
+                let gt = &g[(off + t) * d..(off + t + 1) * d];
+                out.scatter(m, &s.seq, &s.routes[t], &s.first, gt);
+            }
+        });
         Ok(total)
     }
 }
