@@ -11,7 +11,7 @@ crate-type = ["cdylib"]
 
 [dependencies]
 indexmap.workspace = true
-pyo3 = { workspace = true, features = ["extension-module", "indexmap"] }
+pyo3 = { workspace = true, features = ["extension-module", "indexmap", "abi3-py311"] }
 qlm-wgraph.workspace = true
 qlm-metrics.workspace = true
 qlm-format.workspace = true
