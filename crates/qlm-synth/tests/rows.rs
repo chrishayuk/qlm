@@ -42,7 +42,7 @@ fn mul() -> Operation {
         data: 3,
         constants: vec![Value::Int(BigInt::from(0)), Value::Int(BigInt::from(1))],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 4,
             per_unit: 2,
@@ -71,7 +71,7 @@ fn look() -> Operation {
         data: 3,
         constants: vec![],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 8,
             per_unit: 0,
@@ -133,7 +133,7 @@ fn a_row_is_the_operators_executions_indexed_by_output() {
             };
             let v = match op {
                 Operator::Alu(a) => eval::apply(a, x, y),
-                _ => eval::call(&ops[0], &[x, y], &[], &mut meter.work),
+                _ => eval::call_one(&ops[0], &[x, y], &[], &mut meter.work),
             };
             match v {
                 Some(v) => assert!(row.giving(v).contains(&w), "{op:?} {x} {y}"),
