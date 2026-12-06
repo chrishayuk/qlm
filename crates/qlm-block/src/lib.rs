@@ -79,6 +79,7 @@ pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
 pub use explain::{softmax, Candidate, Explanation};
 pub use fit::attention::{AttnStep, Bands, Sequences};
+pub use fit::plan::ReadPlan;
 pub use fit::reads::ReadGrads;
 pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use heads::{ContextValue, Head};

@@ -12,5 +12,6 @@
 
 pub mod attention;
 pub mod hmm;
+pub mod plan;
 pub mod reads;
 pub mod values;

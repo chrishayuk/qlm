@@ -346,6 +346,16 @@ impl PyBlockModel {
         crate::heads::read_grads(py, &self.inner, seqs, g)
     }
 
+    /// Compile a read plan for sentences (threshold policy): routes, head routes and first-pass
+    /// states computed once, for fits of value tables, context maps and the readout.
+    fn read_plan(
+        &self,
+        py: Python<'_>,
+        seqs: Vec<Vec<usize>>,
+    ) -> PyResult<crate::heads::PyReadPlan> {
+        crate::heads::read_plan(py, &self.inner, seqs)
+    }
+
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;

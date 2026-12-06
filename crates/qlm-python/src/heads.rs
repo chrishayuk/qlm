@@ -138,6 +138,10 @@ pub(crate) fn read_grads<'py>(
     let r = py
         .detach(|| m.read_grads(&seqs, &gd))
         .map_err(PyValueError::new_err)?;
+    grads_dict(py, m, r)
+}
+
+fn grads_dict<'py>(py: Python<'py>, m: &b::Model, r: b::ReadGrads) -> PyResult<Bound<'py, PyDict>> {
     let (rows, d, din) = (m.embed.rows(), m.d(), m.first_pass_width());
     let out = PyDict::new(py);
     out.set_item("values", arr(py, r.values, rows, d)?)?;
@@ -157,4 +161,74 @@ pub(crate) fn read_grads<'py>(
     }
     out.set_item("heads", list)?;
     Ok(out)
+}
+
+/// A compiled read plan (qlm_block::fit::plan): routes, head routes, first-pass states and the
+/// read-free part of every state, for fits of the read parameters while addressing is frozen.
+#[pyclass(name = "ReadPlan", module = "qlm")]
+pub struct PyReadPlan {
+    pub(crate) inner: b::ReadPlan,
+}
+
+#[pymethods]
+impl PyReadPlan {
+    /// States (positions x width) and targets, with `model`'s current value tables and context
+    /// maps; refused if the model's addressing, embedding, heads or role blocks differ.
+    fn states<'py>(
+        &self,
+        py: Python<'py>,
+        model: PyRef<'py, crate::block::PyBlockModel>,
+    ) -> PyResult<(Bound<'py, PyArray2<f64>>, Vec<usize>)> {
+        let m = model.inner.clone();
+        let x = py
+            .detach(|| self.inner.states(&m))
+            .map_err(PyValueError::new_err)?;
+        let n = self.inner.positions();
+        Ok((arr(py, x, n, m.width())?, self.inner.targets()))
+    }
+
+    /// Read-parameter credit from read credit g (positions x d), as BlockModel.read_grads.
+    fn grads<'py>(
+        &self,
+        py: Python<'py>,
+        model: PyRef<'py, crate::block::PyBlockModel>,
+        g: PyReadonlyArray2<'_, f64>,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let m = model.inner.clone();
+        let gd = table(&g, (self.inner.positions(), m.d()), "the read credit")?;
+        let r = py
+            .detach(|| self.inner.grads(&m, &gd))
+            .map_err(PyValueError::new_err)?;
+        grads_dict(py, &m, r)
+    }
+
+    #[getter]
+    fn bytes(&self) -> usize {
+        self.inner.bytes()
+    }
+
+    #[getter]
+    fn positions(&self) -> usize {
+        self.inner.positions()
+    }
+
+    #[getter]
+    fn fingerprint(&self) -> String {
+        self.inner.fingerprint().to_string()
+    }
+}
+
+pub(crate) fn read_plan(
+    py: Python<'_>,
+    m: &b::Model,
+    seqs: Vec<Vec<usize>>,
+) -> PyResult<PyReadPlan> {
+    let inner = py
+        .detach(|| m.read_plan(&seqs))
+        .map_err(PyValueError::new_err)?;
+    Ok(PyReadPlan { inner })
+}
+
+pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyReadPlan>()
 }

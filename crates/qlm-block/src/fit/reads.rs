@@ -28,7 +28,7 @@ pub struct ReadGrads {
 }
 
 impl ReadGrads {
-    fn zeros(m: &Model) -> Self {
+    pub(crate) fn zeros(m: &Model) -> Self {
         let (rows, d, din) = (m.embed.rows(), m.d(), m.first_pass_width());
         ReadGrads {
             values: vec![0.0; rows * d],
@@ -46,7 +46,7 @@ impl ReadGrads {
         }
     }
 
-    fn add(&mut self, o: &ReadGrads) {
+    pub(crate) fn add(&mut self, o: &ReadGrads) {
         let add = |a: &mut Vec<f64>, b: &Vec<f64>| a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
         add(&mut self.values, &o.values);
         if let (Some(a), Some(b)) = (&mut self.context, &o.context) {
@@ -56,6 +56,29 @@ impl ReadGrads {
             add(av, bv);
             if let (Some(a), Some(b)) = (ac, bc) {
                 add(a, b);
+            }
+        }
+    }
+
+    /// Adds one position's credit `g` through its routes (`routes[0]` the primary, then each
+    /// further head's) and the sentence's first-pass states.
+    pub(crate) fn scatter(
+        &mut self,
+        m: &Model,
+        seq: &[usize],
+        routes: &[Route],
+        first: &[Vec<f64>],
+        g: &[f64],
+    ) {
+        let (d, start) = (m.d(), m.start());
+        scatter_values(seq, &routes[0], start, g, d, &mut self.values);
+        if let Some(c) = &mut self.context {
+            scatter_context(&routes[0], first, g, d, c);
+        }
+        for ((hv, hc), hr) in self.heads.iter_mut().zip(&routes[1..]) {
+            scatter_values(seq, hr, start, g, d, hv);
+            if let Some(c) = hc {
+                scatter_context(hr, first, g, d, c);
             }
         }
     }
@@ -147,20 +170,11 @@ impl Model {
                 } else {
                     (self.routes(seq, &Policy::Threshold), Vec::new())
                 };
-                let start = self.start();
                 for (t, route) in routes.iter().enumerate() {
                     let gt = &g[(off + t) * d..(off + t + 1) * d];
-                    scatter_values(seq, route, start, gt, d, &mut out.values);
-                    if let Some(c) = &mut out.context {
-                        scatter_context(route, &first, gt, d, c);
-                    }
-                    for (h, (hv, hc)) in self.heads.iter().zip(out.heads.iter_mut()) {
-                        let hr = self.head_route(h, seq, t);
-                        scatter_values(seq, &hr, start, gt, d, hv);
-                        if let Some(c) = hc {
-                            scatter_context(&hr, &first, gt, d, c);
-                        }
-                    }
+                    let mut rs = vec![route.clone()];
+                    rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
+                    out.scatter(self, seq, &rs, &first, gt);
                 }
                 out
             })
