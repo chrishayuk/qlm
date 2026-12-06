@@ -1,4 +1,4 @@
-# Python wheels (`pip install qlm`): one abi3 wheel per platform (CPython >= 3.11) plus the sdist,
+# Python wheels (`pip install qlm-engine`, imported as `qlm`): one abi3 wheel per platform (CPython >= 3.11) plus the sdist,
 # built and smoke-tested on a clean install, kept as workflow artifacts. Nothing is uploaded to
 # PyPI or attached to a release here: publishing is a separate, explicitly authorised step.
 name: wheels
@@ -42,6 +42,7 @@ jobs:
             python$v -m venv "venv$v" 2>/dev/null || py -$v -m venv "venv$v"
             bin="venv$v/bin"; [ -d "$bin" ] || bin="venv$v/Scripts"
             "$bin/python" -m pip install -q dist/*.whl
+            "$bin/python" -m pip show qlm-engine | grep -qx "Name: qlm-engine"
             (cd "$RUNNER_TEMP" && QLM_HOME="$RUNNER_TEMP/home$v" "$GITHUB_WORKSPACE/$bin/python" -I -c "
           import qlm
           m = qlm.load('bc')

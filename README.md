@@ -235,7 +235,15 @@ python/bench        engine against reference on real data (JSON results in bench
 
 ## Install
 
-**Prerequisites:**
+**The Python package** is published on PyPI as `qlm-engine` and imported as `qlm` (the PyPI name `qlm` is an
+unrelated project):
+
+```
+pip install qlm-engine
+python -c "import qlm; print(qlm.__version__)"
+```
+
+**From source.** Prerequisites:
 - Rust (stable, 2021 edition; tested with 1.98);
 - Python 3.11 or later, with numpy;
 - [maturin](https://www.maturin.rs) 1.7 or later.
