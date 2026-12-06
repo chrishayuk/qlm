@@ -13,6 +13,31 @@ It is a research engine. It is **not** a competitive language model: Q-LM's best
 model is still short of a small transformer trained on the same data, and its stories are not
 yet coherent.
 
+## Quick start
+
+Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
+
+```
+pip install qlm-engine
+```
+
+```python
+>>> import qlm
+>>> model = qlm.load("fr")        # downloads a published TinyStories model once, and verifies its hash
+>>> text = "the dog wanted to play with the cat , so the dog ran to the"
+>>> model.predict(text, top=3)
+park 11.01%  store 3.49%  kitchen 2.46%
+>>> model.predict(text, top=3, attend="dog")      # force all of attention onto "dog"
+cat 21.59%  dog 8.68%  little 3.55%
+```
+
+The package is `qlm-engine` on PyPI and is imported as `qlm` (the PyPI name `qlm` is an unrelated project).
+[`python/examples/attention_by_hand.py`](python/examples/attention_by_hand.py) writes one prediction out step by
+step: scores, softmax, read, readout. Every step from the video *I Rebuilt AI Attention to Understand How It
+Works* is in
+[transformer-series](https://github.com/chrishayuk/transformer-series/blob/main/studies/01-attention/REPLICATE.md).
+The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
+
 What it runs today:
 - **The working graph:** a node per token occurrence, typed sparse features, an inverted
   index, learned addressing (query and key types with lift tables), bounded writes, and
