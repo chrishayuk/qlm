@@ -29,6 +29,7 @@ mod attention;
 mod block;
 mod decoder;
 mod graph;
+mod heads;
 mod hmm;
 mod metrics;
 mod readout;

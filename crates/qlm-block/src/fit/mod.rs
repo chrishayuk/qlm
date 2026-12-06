@@ -12,4 +12,5 @@
 
 pub mod attention;
 pub mod hmm;
+pub mod reads;
 pub mod values;
