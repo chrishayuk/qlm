@@ -6,12 +6,15 @@
 //!   is the embedding or a separate value table (e.g. embedding + attended role);
 //! - [`values`]: value representations by walking the read graph (routes, addressing and
 //!   readout frozen): the convex objective, row and joint optimisers;
+//! - [`interact`]: the interaction block's outputs and credit ([`crate::interact`]), for its own
+//!   matrices and for the state it reads (so an upstream read can be fitted with it downstream);
 //! - [`hmm`]: Baum-Welch for the HMM of contextual roles ([`crate::hmm::Hmm`]).
 //!
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
 
 pub mod attention;
 pub mod hmm;
+pub mod interact;
 pub mod plan;
 pub mod reads;
 pub mod values;

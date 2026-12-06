@@ -203,6 +203,7 @@ impl Model {
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
             context: None,
             heads: Vec::new(),
+            interaction: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
         let model = match (ck.array("values"), wants_values) {
