@@ -25,7 +25,16 @@ fn bad<T>(s: String) -> Result<T> {
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
 /// refused ([`qlm_format::Checkpoint::check_requires`]).
-pub const SUPPORTED: &[&str] = &[crate::story::FEATURE, crate::story::OPENING_FEATURE];
+pub const SUPPORTED: &[&str] = &[
+    crate::story::FEATURE,
+    crate::story::OPENING_FEATURE,
+    VALUES_FEATURE,
+];
+
+/// A checkpoint whose reads return a learned value table (array `values`, the embedding's shape)
+/// instead of the embedding itself requires this feature; the array and the requirement come
+/// together.
+pub const VALUES_FEATURE: &str = "values/1";
 
 /// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
 /// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`
@@ -190,6 +199,32 @@ impl Model {
                 w: w.data.clone(),
             },
             story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
+        };
+        let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
+        let model = match (ck.array("values"), wants_values) {
+            (Ok(a), true) => {
+                if a.shape != ein.shape {
+                    return bad(format!(
+                        "values is {:?}, expected the embedding's shape {:?}",
+                        a.shape, ein.shape
+                    ));
+                }
+                if a.data.iter().any(|x| !x.is_finite()) {
+                    return bad("values must be finite".to_string());
+                }
+                model.with_values(Embeddings::dense(d, a.data.clone()))
+            }
+            (Ok(_), false) => {
+                return bad(format!(
+                    "a values array without {VALUES_FEATURE} in config.requires"
+                ))
+            }
+            (Err(_), true) => {
+                return bad(format!(
+                    "config.requires lists {VALUES_FEATURE} but there is no values array"
+                ))
+            }
+            (Err(_), false) => model,
         };
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
