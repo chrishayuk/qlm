@@ -24,7 +24,7 @@ fn round_trip() {
     assert_eq!(req.time_limit, None);
     let space = Space::new(&req.task).unwrap();
     let a = acquire(&req.task, &space, &req.initial, &req.pool, req.plan, None).unwrap();
-    let out = result_json(&req.task, &a, 0.5).unwrap();
+    let out = result_json(&req.task, &space, &a, 0.5).unwrap();
     assert_eq!(out["found"], json!(true));
     let nodes = out["program"]["nodes"].as_array().unwrap();
     assert_eq!(nodes.len(), a.program.as_ref().unwrap().nodes.len());
@@ -41,6 +41,67 @@ fn round_trip() {
         .unwrap()
         .iter()
         .all(|q| q["expansions"].as_u64().is_some()));
+    // the size of the space searched: here instructions only
+    assert_eq!(
+        out["space"],
+        json!({"actions": space.actions.len(), "controls": space.controls.len(),
+               "blocks": 0, "calls": 0, "windowed_calls": 0})
+    );
+    // and a result holds nothing else but what it did
+    let mut keys: Vec<&str> = (out.as_object().unwrap().keys())
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    let known = [
+        "examples_used",
+        "found",
+        "program",
+        "queries",
+        "secs",
+        "space",
+    ];
+    assert_eq!(keys, known);
+}
+
+#[test]
+fn the_result_gives_the_size_of_the_space_searched() {
+    // a promoted reader of one cell, offered with windows, restricted and not: the result's
+    // `space` is what the space holds, and differs by exactly the windowed calls removed
+    let reader = json!({
+        "frame": {"data": 2, "constants": []},
+        "nodes": [["LOAD", 1, 0, 0, 0, 0, [1, 1, 1]]],
+        "interface": {"inputs": [0], "output": 1, "steps": {"base": 4, "per_unit": 0, "max": 4},
+                      "memory": "read_only"}
+    });
+    let sizes = |windows: Value| {
+        let mut r = request();
+        r["read"] = json!(true);
+        r["library"] = json!([reader]);
+        r["calls"] = json!({ "windows": windows });
+        r["plan"]["max_nodes"] = json!(1);
+        let req = parse_request(&r).unwrap();
+        let (library, operations) = (&req.library, &req.operations);
+        let space =
+            Space::build_within(&req.task, library, operations, req.offer, &req.windows).unwrap();
+        let a = acquire(&req.task, &space, &req.initial, &req.pool, req.plan, None).unwrap();
+        let out = result_json(&req.task, &space, &a, 0.0).unwrap();
+        assert_eq!(out["space"]["actions"], json!(space.actions.len()));
+        assert_eq!(out["space"]["controls"], json!(space.controls.len()));
+        assert_eq!(out["space"]["blocks"], json!(0));
+        let count = |key: &str| out["space"][key].as_u64().unwrap();
+        (count("actions"), count("calls"), count("windowed_calls"))
+    };
+    // 3 data registers, 2 constants; one result, one argument: 15 calls for each window
+    let (none, plain, zero) = sizes(json!(false));
+    assert_eq!((plain, zero), (15, 0));
+    let (all, plain, windowed) = sizes(json!(true));
+    assert_eq!((plain, windowed), (15, 15 * 125));
+    assert_eq!(all, none + 15 * 125);
+    // the examples set r1 and r2: two registers for the length
+    let tight = json!({"base": "constants", "stride": "constants", "len": "inputs"});
+    let (kept, plain, windowed) = sizes(tight);
+    assert_eq!((plain, windowed), (15, 15 * 2 * 2 * 2));
+    assert_eq!(kept, none + 15 * 8);
 }
 
 #[test]
