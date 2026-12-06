@@ -32,20 +32,23 @@ def _cache():
     return os.environ.get("QLM_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "qlm")
 
 
-def pull(name, dir=None, registry=None):
+def pull(name, dir=None, registry=None, verbose=True):
     """Download published checkpoint ``name`` (or re-verify an existing copy) into ``dir`` (default the cache,
-    ``$QLM_HOME`` or ``~/.cache/qlm``); returns its path. Prints what was verified."""
+    ``$QLM_HOME`` or ``~/.cache/qlm``); returns its path. With ``verbose``, prints the verified checkpoint id and
+    its licence and attribution."""
     dir = dir or os.path.join(_cache(), name)
     path, cid, licence, attribution = _engine.pull(name, dir, registry)
-    print(f"qlm: {name}: checkpoint {cid} verified at {path}")
-    print(f"qlm: licence: {licence}; attribution: {attribution}")
+    if verbose:
+        print(f"qlm: {name}: checkpoint {cid} verified at {path}")
+        print(f"qlm: licence: {licence}; attribution: {attribution}")
     return path
 
 
-def load(name_or_path, offline=None, registry=None):
+def load(name_or_path, offline=None, registry=None, verbose=False):
     """A model from a checkpoint directory, or a published name ("bc", "fr"), downloaded and verified on first
     use and cached. Offline (``offline=True`` or ``QLM_OFFLINE=1``), a cached copy is opened without the network;
-    opening a checkpoint always verifies every file's sha256 and its id."""
+    opening a checkpoint always verifies every file's sha256 and its id. Quiet unless ``verbose``; ``qlm.pull``
+    prints the checkpoint's licence and attribution."""
     if os.path.isdir(name_or_path) or os.sep in name_or_path or name_or_path not in PUBLISHED:
         return Model(name_or_path)
     if offline is None:
@@ -54,9 +57,10 @@ def load(name_or_path, offline=None, registry=None):
     if offline:
         if not os.path.isdir(path):
             raise FileNotFoundError(f"{name_or_path} is not cached at {path}; load it once online")
-        print(f"qlm: {name_or_path}: offline, opening the cached copy at {path}")
+        if verbose:
+            print(f"qlm: {name_or_path}: offline, opening the cached copy at {path}")
     else:
-        path = pull(name_or_path, path, registry)
+        path = pull(name_or_path, path, registry, verbose)
     return Model(path, name=name_or_path)
 
 
