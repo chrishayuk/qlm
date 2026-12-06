@@ -48,8 +48,9 @@ fn random(g: &mut Gen, inner: Vec<Operation>) -> Operation {
             let action = if !inner.is_empty() && g.n(2) == 0 {
                 Action::Call(Call {
                     operation: g.n(inner.len()),
-                    dst: Reg(g.n(3)),
+                    dsts: vec![Reg(g.n(3))],
                     args: vec![Reg(g.n(6)), Reg(g.n(6))],
+                    window: None,
                 })
             } else {
                 let op = [AluOp::Add, AluOp::Sub, AluOp::Mul][g.n(3)];
@@ -80,7 +81,7 @@ fn random(g: &mut Gen, inner: Vec<Operation>) -> Operation {
         data: 3,
         constants: vec![int(0), int(1), int(2)],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(g.n(3)),
+        outputs: vec![Reg(g.n(3))],
         steps: StepBound {
             base: 1 + g.n(30) as u64,
             per_unit: g.n(3) as u64,
@@ -160,7 +161,7 @@ fn disguise(g: &mut Gen, op: &Operation) -> Operation {
         data: op.data + 1,
         constants,
         inputs: op.inputs.iter().map(|r| reg(*r)).collect(),
-        output: reg(op.output),
+        outputs: op.outputs.iter().map(|r| reg(*r)).collect(),
         steps: op.steps,
         memory: op.memory,
     }
@@ -169,7 +170,7 @@ fn disguise(g: &mut Gen, op: &Operation) -> Operation {
 fn run(op: &Operation, x: i64, y: i64, limit: u64) -> (Option<Value>, u64) {
     let alu = Alu::new(Limits::bounded(4096, 8192));
     let mut w = Work::new(limit);
-    let r = exec::call(op, &[int(x), int(y)], &alu, 1 << 24, None, &mut w).ok();
+    let r = exec::call_one(op, &[int(x), int(y)], &alu, 1 << 24, None, &mut w).ok();
     (r, w.used)
 }
 
@@ -230,7 +231,7 @@ fn leaf() -> Operation {
         data: 3,
         constants: vec![int(0), int(1)],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 6,
             per_unit: 4,
@@ -244,8 +245,9 @@ fn leaf() -> Operation {
 fn over(inner: Operation, args: [usize; 2]) -> Operation {
     let c = Call {
         operation: 0,
-        dst: Reg(0),
+        dsts: vec![Reg(0)],
         args: args.map(Reg).to_vec(),
+        window: None,
     };
     Operation {
         graph: ProgramGraph {
@@ -273,7 +275,7 @@ fn every_part_of_an_operation_is_in_its_id() {
     add("per unit", &|o| o.steps.per_unit += 1);
     add("max", &|o| o.steps.max += 1);
     add("memory", &|o| o.memory = Memory::ReadOnly);
-    add("output", &|o| o.output = Reg(1));
+    add("output", &|o| o.outputs = vec![Reg(1)]);
     add("argument order", &|o| o.inputs.reverse());
     add("argument count", &|o| o.inputs.truncate(1));
     // (not [2, 1]: that IS the argument order reversed, and has its id)
@@ -434,8 +436,9 @@ fn shared_dependencies_are_stored_once() {
         let call = |operation| {
             Action::Call(Call {
                 operation,
-                dst: Reg(0),
+                dsts: vec![Reg(0)],
                 args: vec![Reg(1), Reg(2)],
+                window: None,
             })
         };
         Operation {

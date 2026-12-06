@@ -23,7 +23,16 @@
 //! - Within a batch, later writes to the same location win, and reads are not part of a batch (a
 //!   step reads first, then commits).
 //!
+//! # Views
+//! A store may view another's memory read-only, without copying it ([`Store::viewing`]), and the
+//! view may be confined to a WINDOW of it ([`Store::viewing_window`], see [`window`]): the cells
+//! `base + stride * i` for `0 <= i < len`, read at address `i`, and nothing else.
+//!
 //! This crate contains no instructions, control flow, or programs.
+
+mod window;
+
+pub use window::Window;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -88,6 +97,11 @@ pub enum StoreError {
     Unset { address: Address },
     /// A value that cannot be an address (only integers and node references can).
     NotAnAddress { value: Value },
+    /// A read through a windowed view ([`Store::viewing_window`]) at an address that is not one of
+    /// the window's: an index outside `0..len` (at any level of nested windows), or a graph node.
+    OutsideWindow { address: Address },
+    /// A window whose length is negative.
+    WindowLength { len: qlm_alu::BigInt },
     /// The batch would make memory hold more cells than its capacity.
     CapacityExceeded { cells: usize, capacity: usize },
     /// The batch would make the store's total size exceed its bit capacity.
@@ -135,6 +149,10 @@ impl fmt::Display for StoreError {
                 write!(f, "memory cell {address} has never been written")
             }
             StoreError::NotAnAddress { value } => write!(f, "{value} cannot be used as an address"),
+            StoreError::OutsideWindow { address } => {
+                write!(f, "memory cell {address} is outside the window")
+            }
+            StoreError::WindowLength { len } => write!(f, "a window of negative length {len}"),
             StoreError::CapacityExceeded { cells, capacity } => {
                 write!(f, "memory would hold {cells} cells, capacity {capacity}")
             }
@@ -156,6 +174,9 @@ pub struct Store {
     mem: Arc<BTreeMap<Address, Value>>,
     /// Whether `mem` is a read-only view of another store's memory (not counted in `bits`).
     view: bool,
+    /// The windows a view reads through, outermost first (empty: the whole memory). Counted in
+    /// `bits`.
+    windows: Vec<Window>,
     capacity: Capacity,
     bits: u64,
 }
@@ -177,6 +198,7 @@ impl Store {
             read_only: vec![false; n],
             mem: Arc::default(),
             view: false,
+            windows: Vec::new(),
             capacity,
             bits,
         })
@@ -184,12 +206,11 @@ impl Store {
 
     /// A store with its own `registers` and a READ-ONLY VIEW of `owner`'s memory: nothing is copied,
     /// a write to memory is [`StoreError::ReadOnlyMemory`], and the viewed memory does not count
-    /// towards this store's `bits` (it is the owner's).
+    /// towards this store's `bits` (it is the owner's). The view sees what `owner` sees: if `owner`
+    /// is itself a windowed view, so is this one, through the same windows (which it holds, and
+    /// which count towards its `bits`).
     pub fn viewing(owner: &Store, registers: Vec<Value>, bits: u64) -> Result<Store, StoreError> {
-        let mut s = Store::new(registers, Capacity { cells: 0, bits })?;
-        s.mem = Arc::clone(&owner.mem);
-        s.view = true;
-        Ok(s)
+        Store::view_through(owner, owner.windows.clone(), registers, bits)
     }
 
     /// Makes a register read-only (for inputs such as constants). Returns an error if it does not
@@ -210,7 +231,7 @@ impl Store {
         self.capacity
     }
 
-    /// Number of memory cells written.
+    /// Number of memory cells written (for a view: of the memory it shares, whatever its windows).
     pub fn cells(&self) -> usize {
         self.mem.len()
     }
@@ -243,11 +264,18 @@ impl Store {
         Ok(&self.regs[reg.0])
     }
 
-    /// The value in a memory cell.
+    /// The value in a memory cell. Through a windowed view, `address` is the window's (see
+    /// [`Store::viewing_window`]), and so is the address an error names.
     pub fn load(&self, address: &Address) -> Result<&Value, StoreError> {
-        self.mem.get(address).ok_or_else(|| StoreError::Unset {
+        let unset = || StoreError::Unset {
             address: address.clone(),
-        })
+        };
+        if self.windows.is_empty() {
+            return self.mem.get(address).ok_or_else(unset);
+        }
+        self.mem
+            .get(&self.owner_address(address)?)
+            .ok_or_else(unset)
     }
 
     /// The value in the memory cell that `value` denotes.
@@ -263,7 +291,9 @@ impl Store {
         &self.regs
     }
 
-    /// All written memory cells, in address order.
+    /// All written memory cells, in address order. For a view this is the memory it SHARES, at the
+    /// owner's addresses, whatever its windows: an inspection for the host, not what a read through
+    /// the view can reach ([`Store::load`] is).
     pub fn memory(&self) -> impl Iterator<Item = (&Address, &Value)> {
         self.mem.iter()
     }
@@ -334,6 +364,7 @@ impl Store {
     pub fn recount(&self) -> u64 {
         let own = !self.view;
         self.regs.iter().map(size_bits).sum::<u64>()
+            + self.windows.iter().map(Window::bits).sum::<u64>()
             + self
                 .mem
                 .iter()

@@ -5,17 +5,39 @@
 //! step, exactly as in the rule executor (for a graph without calls the two give the same trace;
 //! tested). An empty cell is [`ExecError::NoRule`], never a guess.
 //!
-//! A [`Call`] is one step of the caller: the operation's own graph runs on a fresh machine (its
-//! frame, the arguments in its input registers, the caller's ALU limits and store size, a read-only
-//! view of the caller's memory if the operation declares it and otherwise no memory,
-//! the operation's step allowance for these arguments), and its result is written to `dst` by one `WRITE`. What happens
-//! inside the call is not in the caller's trace; the call is exact and deterministic, so it can be
-//! re-executed from the arguments the trace shows.
+//! A [`Call`] runs the operation's own graph on a fresh machine (its frame, the arguments in its
+//! input registers, the caller's ALU limits and store size, the memory the call gives it, the
+//! operation's step allowance for these arguments), and its results are written to the call's
+//! destinations in the order the operation declares its outputs, EACH BY ONE `WRITE`: a call with
+//! `k` results is `k` machine steps of the caller and `k` writes in its trace (one result: one
+//! step, one write). What happens inside the call is not in the caller's trace; the call is exact
+//! and deterministic, so it can be re-executed from the arguments (and window) the trace's state
+//! shows.
+//!
+//! A call that fails writes nothing. With several results the writes are checked together before
+//! any is made (the caller's remaining steps and work, every destination, the store's capacity and
+//! the trace's): if one could not be made, none is, and none is recorded.
+//!
+//! # Memory
+//! The callee never writes the caller's memory and never sees the caller's registers. What it may
+//! READ is decided by its declaration ([`Memory`]) and the call:
+//! - [`Memory::None`]: no memory;
+//! - no window: a read-only view of everything the caller sees, at the caller's addresses. A
+//!   caller that itself runs in a window passes that window on unchanged: its callee sees what it
+//!   sees, never more;
+//! - a window ([`crate::graph::WindowRegs`], three registers read when the call is made): only the
+//!   cells `base + stride * i`, `0 <= i < len`, of what the caller sees, at address `i`. A read
+//!   elsewhere is `StoreError::OutsideWindow`, never a guess. Windows nest: each level checks its
+//!   own bound. A window register that holds no integer, or a negative length, refuses the call
+//!   ([`ExecError::WindowNotInteger`], [`ExecError::WindowLength`]).
+//!
+//! The step allowance is computed from the arguments alone; the window's registers are not
+//! arguments.
 
-use crate::graph::{Action, Call, Control, Memory, Next, Operation, ProgramGraph};
+use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
-use qlm_step::{Budget, Instr, Machine, Operand, StepError, Target};
-use qlm_store::{Capacity, Reg, Store, StoreError};
+use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, Target};
+use qlm_store::{Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -32,10 +54,16 @@ impl Work {
 
     /// Counts one step; false when the limit was already spent.
     pub fn step(&mut self) -> bool {
-        if self.used >= self.limit {
+        self.steps(1)
+    }
+
+    /// Counts `n` steps, all or none; false (and the limit spent) when fewer than `n` are left.
+    pub fn steps(&mut self, n: u64) -> bool {
+        if self.limit.saturating_sub(self.used) < n {
+            self.used = self.used.max(self.limit);
             return false;
         }
-        self.used += 1;
+        self.used += n;
         true
     }
 }
@@ -55,6 +83,15 @@ pub enum ExecError {
     Step(StepError),
     /// The operation reads memory and there is no caller whose memory it could read.
     NoMemory,
+    /// The operation reads memory only relative to a window ([`Memory::Window`]) and the memory it
+    /// is given is not a windowed view.
+    NoWindow,
+    /// A window register of the call at this node does not hold an integer.
+    WindowNotInteger { node: usize },
+    /// The window of the call at this node has a negative length.
+    WindowLength { node: usize },
+    /// One result was asked of an operation that declares another number ([`call_one`]).
+    Outputs { declared: usize },
     /// The operation is malformed (see [`Operation::is_valid`]).
     Operation,
     /// The aggregate work limit is spent (see [`Work`]).
@@ -100,9 +137,20 @@ pub fn allowance(op: &Operation, args: &[Value]) -> u64 {
     op.steps.allowance(units)
 }
 
+/// The memory a call gives its callee.
+enum Seen<'a> {
+    Nothing,
+    /// Everything this store sees.
+    All(&'a Store),
+    /// A window of what this store sees.
+    Window(&'a Store, Window),
+}
+
 /// Executes `op` on `args` exactly, under `alu` and a store of at most `bits` bits, with the
-/// memory of `caller` if the operation declares that it reads it (an error if there is no caller);
-/// its result, or why there is none. The operation and the number of arguments are checked.
+/// memory `caller` sees if the operation declares that it reads memory (an error if there is no
+/// caller; for an operation that reads only relative to a window, `caller` must be a windowed
+/// view, `Store::viewing_window`). Its results in the order it declares its outputs, or why there
+/// are none. The operation and the number of arguments are checked.
 pub fn call(
     op: &Operation,
     args: &[Value],
@@ -110,7 +158,7 @@ pub fn call(
     bits: u64,
     caller: Option<&Store>,
     work: &mut Work,
-) -> Result<Value, ExecError> {
+) -> Result<Vec<Value>, ExecError> {
     if !op.is_valid() {
         return Err(ExecError::Operation);
     }
@@ -120,7 +168,30 @@ pub fn call(
             given: args.len(),
         });
     }
-    call_valid(op, args, alu, bits, caller, work)
+    let seen = match (op.memory, caller) {
+        (Memory::None, _) => Seen::Nothing,
+        (_, None) => return Err(ExecError::NoMemory),
+        (Memory::Window, Some(s)) if s.windows().is_empty() => return Err(ExecError::NoWindow),
+        (_, Some(s)) => Seen::All(s),
+    };
+    call_valid(op, args, alu, bits, seen, work)
+}
+
+/// [`call`], for an operation with exactly one result ([`ExecError::Outputs`] otherwise).
+pub fn call_one(
+    op: &Operation,
+    args: &[Value],
+    alu: &Alu,
+    bits: u64,
+    caller: Option<&Store>,
+    work: &mut Work,
+) -> Result<Value, ExecError> {
+    if op.outputs.len() != 1 {
+        return Err(ExecError::Outputs {
+            declared: op.outputs.len(),
+        });
+    }
+    call(op, args, alu, bits, caller, work).map(|mut v| v.remove(0))
 }
 
 /// [`call`], for an operation and argument count already checked (a validated graph's calls).
@@ -129,18 +200,18 @@ fn call_valid(
     args: &[Value],
     alu: &Alu,
     bits: u64,
-    caller: Option<&Store>,
+    seen: Seen,
     work: &mut Work,
-) -> Result<Value, ExecError> {
+) -> Result<Vec<Value>, ExecError> {
     let mut regs = vec![Value::Int(BigInt::from(0)); op.data];
     regs.extend(op.constants.iter().cloned());
     for (r, v) in op.inputs.iter().zip(args) {
         regs[r.0] = v.clone();
     }
-    let mut store = match (op.memory, caller) {
-        (Memory::None, _) => Store::new(regs, Capacity { cells: 0, bits }),
-        (Memory::ReadOnly, Some(owner)) => Store::viewing(owner, regs, bits),
-        (Memory::ReadOnly, None) => return Err(ExecError::NoMemory),
+    let mut store = match seen {
+        Seen::Nothing => Store::new(regs, Capacity { cells: 0, bits }),
+        Seen::All(owner) => Store::viewing(owner, regs, bits),
+        Seen::Window(owner, window) => Store::viewing_window(owner, window, regs, bits),
     }
     .map_err(ExecError::Read)?;
     for r in op.data..op.data + op.constants.len() {
@@ -152,7 +223,55 @@ fn call_valid(
     };
     let mut m = Machine::new(store, *alu, budget);
     run_valid(&mut m, &op.graph, work)?;
-    m.store().reg(op.output).cloned().map_err(ExecError::Read)
+    (op.outputs.iter())
+        .map(|r| m.store().reg(*r).cloned().map_err(ExecError::Read))
+        .collect()
+}
+
+/// The window the registers `w` hold for the call at `node`.
+fn window(m: &Machine, w: WindowRegs, node: usize) -> Result<Window, ExecError> {
+    let int = |r: Reg| match m.store().reg(r).map_err(ExecError::Read)? {
+        Value::Int(i) => Ok(i.clone()),
+        _ => Err(ExecError::WindowNotInteger { node }),
+    };
+    let window = Window {
+        base: int(w.base)?,
+        stride: int(w.stride)?,
+        len: int(w.len)?,
+    };
+    if window.len < BigInt::from(0) {
+        return Err(ExecError::WindowLength { node });
+    }
+    Ok(window)
+}
+
+/// Writes a call's `results` to `dsts`, each by one `WRITE`; several are all written or none.
+fn write_results(m: &mut Machine, dsts: &[Reg], results: Vec<Value>) -> Result<(), ExecError> {
+    if dsts.len() > 1 {
+        let (mut trial, mut trace) = (m.store().clone(), m.trace_bits_used());
+        for (dst, value) in dsts.iter().zip(&results) {
+            let write = Write {
+                to: Location::Reg(*dst),
+                value: value.clone(),
+            };
+            trace = trace.saturating_add(record_bits(&[], std::slice::from_ref(&write)));
+            let bits = m.budget().trace_bits;
+            if trace > bits {
+                return Err(ExecError::Step(StepError::TraceFull { bits }));
+            }
+            trial
+                .commit(&[write])
+                .map_err(|e| ExecError::Step(StepError::Store(e)))?;
+        }
+    }
+    for (dst, value) in dsts.iter().zip(results) {
+        m.step(&Instr::Write {
+            target: Target::Reg(*dst),
+            src: Operand::Lit(value),
+        })
+        .map_err(ExecError::Step)?;
+    }
+    Ok(())
 }
 
 fn perform(
@@ -161,48 +280,38 @@ fn perform(
     node: usize,
     work: &mut Work,
 ) -> Result<(), ExecError> {
-    // a spent allowance refuses the step before it is counted as work, and before a call runs
-    let allowed = m.budget().steps;
-    if m.steps_used() >= allowed {
+    // a spent allowance refuses the action before it is counted as work, and before a call runs
+    let (allowed, action) = (m.budget().steps, &g.nodes[node].action);
+    if m.steps_used().saturating_add(action.steps()) > allowed {
         return Err(ExecError::Step(StepError::BudgetExhausted {
             steps: allowed,
         }));
     }
-    if !work.step() {
+    if !work.steps(action.steps()) {
         return Err(ExecError::Work);
     }
-    match &g.nodes[node].action {
+    match action {
         Action::Instr(i) => m.step(i).map_err(ExecError::Step),
-        Action::Call(Call {
-            operation,
-            dst,
-            args,
-        }) => {
-            let values = args
-                .iter()
+        Action::Call(c) => {
+            let op = &g.operations[c.operation];
+            let values = (c.args.iter())
                 .map(|r| m.store().reg(*r).cloned().map_err(ExecError::Read))
                 .collect::<Result<Vec<_>, _>>()?;
+            let seen = match (op.memory, c.window) {
+                (Memory::None, _) => Seen::Nothing,
+                (_, None) => Seen::All(m.store()),
+                (_, Some(w)) => Seen::Window(m.store(), window(m, w, node)?),
+            };
             let bits = m.store().capacity().bits;
-            let v = call_valid(
-                &g.operations[*operation],
-                &values,
-                m.alu(),
-                bits,
-                Some(m.store()),
-                work,
-            )
-            .map_err(|e| match e {
-                ExecError::Work => ExecError::Work,
-                e => ExecError::Call {
-                    node,
-                    error: Box::new(e),
-                },
-            })?;
-            m.step(&Instr::Write {
-                target: Target::Reg(*dst),
-                src: Operand::Lit(v),
-            })
-            .map_err(ExecError::Step)
+            let results =
+                call_valid(op, &values, m.alu(), bits, seen, work).map_err(|e| match e {
+                    ExecError::Work => ExecError::Work,
+                    e => ExecError::Call {
+                        node,
+                        error: Box::new(e),
+                    },
+                })?;
+            write_results(m, &c.dsts, results)
         }
     }
 }

@@ -3,7 +3,10 @@
 
 use qlm_alu::{Alu, AluOp, BigInt, Limits, Value};
 use qlm_program::compose::relabel;
-use qlm_program::graph::{Action, Control, GraphNode, Next, ProgramGraph};
+use qlm_program::graph::{
+    Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
+    WindowRegs,
+};
 use qlm_program::run;
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
@@ -95,4 +98,78 @@ fn empty_exit_is_left_open() {
     assert_eq!(copy[0].cell(0), None);
     assert_eq!(copy[0].cell(1), Some(Next::Node(5)));
     assert_eq!(copy[1].cell(0), Some(Next::Node(4)));
+}
+
+/// A graph of one call with two destinations and a window, of an operation `(a, b) -> (a + b,
+/// M[a])`.
+fn calling() -> ProgramGraph {
+    let op = Operation {
+        graph: ProgramGraph::new(vec![
+            GraphNode {
+                action: Action::Instr(apply(AluOp::Add, 2, 0, 1)),
+                control: Control::Always(Some(Next::Node(1))),
+            },
+            GraphNode {
+                action: Action::Instr(Instr::Read {
+                    dst: Reg(3),
+                    addr: Operand::Reg(Reg(0)),
+                }),
+                control: Control::Always(Some(Next::Halt)),
+            },
+        ]),
+        data: 4,
+        constants: vec![],
+        inputs: vec![Reg(0), Reg(1)],
+        outputs: vec![Reg(2), Reg(3)],
+        steps: StepBound {
+            base: 8,
+            per_unit: 0,
+            max: 8,
+        },
+        memory: Memory::Window,
+    };
+    ProgramGraph {
+        nodes: vec![GraphNode {
+            action: Action::Call(Call {
+                operation: 0,
+                dsts: vec![Reg(0), Reg(1)],
+                args: vec![Reg(2), Reg(3)],
+                window: Some(WindowRegs {
+                    base: Reg(4),
+                    stride: Reg(5),
+                    len: Reg(6),
+                }),
+            }),
+            control: Control::Always(Some(Next::Halt)),
+        }],
+        operations: vec![op],
+    }
+}
+
+#[test]
+fn a_copy_keeps_every_destination_and_the_window_renamed() {
+    let g = calling();
+    let nodes = relabel(&g, &|r| Reg(10 + 2 * r.0), 7, None);
+    let expected = Action::Call(Call {
+        operation: 0,
+        dsts: vec![Reg(10), Reg(12)],
+        args: vec![Reg(14), Reg(16)],
+        window: Some(WindowRegs {
+            base: Reg(18),
+            stride: Reg(20),
+            len: Reg(22),
+        }),
+    });
+    assert_eq!(nodes.len(), 1);
+    assert_eq!(nodes[0].action, expected);
+    assert_eq!(nodes[0].control, Control::Always(None));
+    // an identity copy is the same call
+    assert_eq!(relabel(&g, &|r| r, 0, Some(Next::Halt)), g.nodes);
+    // a map that sends two destinations to one register gives a copy that validation refuses
+    let merged = ProgramGraph {
+        nodes: relabel(&g, &|r| Reg(r.0.max(1)), 0, Some(Next::Halt)),
+        operations: g.operations.clone(),
+    };
+    assert_eq!(g.validate(), Ok(()));
+    assert_eq!(merged.validate(), Err(GraphError::BadCall(0)));
 }

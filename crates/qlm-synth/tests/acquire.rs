@@ -14,6 +14,7 @@ fn task(ops: Vec<AluOp>, read: bool) -> Task {
         },
         vocabulary: Vocabulary { ops, read },
         output: 0,
+        further: vec![],
     }
 }
 
@@ -35,6 +36,7 @@ fn product(n: i64, k: i64) -> Example {
         inputs: vec![(1, n), (2, k)],
         memory: vec![],
         output: n * k,
+        further: vec![],
         budget: 4 * n as u64 + 6,
         size: n as u64,
     }
@@ -89,6 +91,7 @@ fn list(xs: &[i64], answer: i64) -> Example {
         inputs: vec![(2, n)],
         memory: xs.to_vec(),
         output: answer,
+        further: vec![],
         budget: 4 * n as u64 + 6,
         size: n as u64,
     }
@@ -179,6 +182,7 @@ fn exact_acceptance_rejects_wrong_and_over_budget() {
         &g,
         &Example {
             output: 13,
+            further: vec![],
             ..product(3, 4)
         },
         Limits::bounded(64, 128),
