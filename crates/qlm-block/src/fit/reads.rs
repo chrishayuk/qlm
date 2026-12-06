@@ -13,8 +13,9 @@
 //! `linear_nll_grad_input`). This is the value half of cooperative value/readout fitting; the
 //! readout half is the readout fit. Deterministic: per-sentence parts are summed in sentence order.
 
+use crate::heads::first_pass_read;
 use crate::model::Model;
-use crate::route::{Policy, Route, START_NODE};
+use crate::route::{Policy, Route};
 use rayon::prelude::*;
 
 /// Gradients of the read parameters, in the model's layout: the primary value table (rows x d;
@@ -96,15 +97,38 @@ impl ReadGrads {
         first: &[Vec<f64>],
         g: &[f64],
     ) {
+        let din = m.first_pass_width();
+        let aggs: Vec<Option<Vec<f64>>> =
+            if self.context.is_some() || self.heads.iter().any(|(_, c)| c.is_some()) {
+                routes
+                    .iter()
+                    .map(|r| first_pass_read(r, first, din))
+                    .collect()
+            } else {
+                vec![None; routes.len()]
+            };
+        self.scatter_with(m, seq, routes, &aggs, g);
+    }
+
+    /// As `scatter`, with each route's first-pass read already computed (`aggs[k]` for
+    /// `routes[k]`; [`first_pass_read`]); context credit is the outer product `acc ⊗ g`.
+    pub(crate) fn scatter_with(
+        &mut self,
+        m: &Model,
+        seq: &[usize],
+        routes: &[Route],
+        aggs: &[Option<Vec<f64>>],
+        g: &[f64],
+    ) {
         let (d, start) = (m.d(), m.start());
         scatter_values(seq, &routes[0], start, g, d, &mut self.values);
-        if let Some(c) = &mut self.context {
-            scatter_context(&routes[0], first, g, d, c);
+        if let (Some(c), Some(acc)) = (&mut self.context, &aggs[0]) {
+            outer(acc, g, d, c);
         }
-        for ((hv, hc), hr) in self.heads.iter_mut().zip(&routes[1..]) {
+        for (((hv, hc), hr), acc) in self.heads.iter_mut().zip(&routes[1..]).zip(&aggs[1..]) {
             scatter_values(seq, hr, start, g, d, hv);
-            if let Some(c) = hc {
-                scatter_context(hr, first, g, d, c);
+            if let (Some(c), Some(acc)) = (hc, acc) {
+                outer(acc, g, d, c);
             }
         }
     }
@@ -127,19 +151,13 @@ fn scatter_values(
     }
 }
 
-fn scatter_context(route: &Route, first: &[Vec<f64>], g: &[f64], d: usize, out: &mut [f64]) {
-    for s in route {
-        if s.node == START_NODE {
-            continue;
-        }
-        for (i, x) in first[s.node + 1].iter().enumerate() {
-            let w = s.weight * x;
-            if w != 0.0 {
-                out[i * d..(i + 1) * d]
-                    .iter_mut()
-                    .zip(g)
-                    .for_each(|(o, gk)| *o += w * gk);
-            }
+fn outer(acc: &[f64], g: &[f64], d: usize, out: &mut [f64]) {
+    for (i, &a) in acc.iter().enumerate() {
+        if a != 0.0 {
+            out[i * d..(i + 1) * d]
+                .iter_mut()
+                .zip(g)
+                .for_each(|(o, gk)| *o += a * gk);
         }
     }
 }

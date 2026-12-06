@@ -56,19 +56,13 @@ impl ContextValue {
     /// Adds `(Σ_slots w s(node)) U` to `r`, with `first[n]` the first-pass state at position n
     /// (node j's at j + 1). START slots contribute nothing (START is not an occurrence).
     pub fn add_read(&self, route: &Route, first: &[Vec<f64>], r: &mut [f64]) {
-        let mut acc = vec![0.0; self.din];
-        let mut any = false;
-        for s in route {
-            if s.node == START_NODE {
-                continue;
-            }
-            let st = &first[s.node + 1];
-            acc.iter_mut().zip(st).for_each(|(a, x)| *a += s.weight * x);
-            any = true;
+        if let Some(acc) = first_pass_read(route, first, self.din) {
+            self.add_aggregated(&acc, r);
         }
-        if !any {
-            return;
-        }
+    }
+
+    /// Adds `acc U` to `r`, for `acc` a route's first-pass read ([`first_pass_read`]).
+    pub fn add_aggregated(&self, acc: &[f64], r: &mut [f64]) {
         for (i, &a) in acc.iter().enumerate() {
             if a != 0.0 {
                 let row = &self.u[i * self.d..(i + 1) * self.d];
@@ -76,6 +70,22 @@ impl ContextValue {
             }
         }
     }
+}
+
+/// A route's first-pass read `Σ_slots w s(node)` (width `din`), with `first[n]` the first-pass
+/// state at position n (node j's at j + 1); `None` when every slot is START (no occurrence).
+pub fn first_pass_read(route: &Route, first: &[Vec<f64>], din: usize) -> Option<Vec<f64>> {
+    let mut acc = vec![0.0; din];
+    let mut any = false;
+    for s in route {
+        if s.node == START_NODE {
+            continue;
+        }
+        let st = &first[s.node + 1];
+        acc.iter_mut().zip(st).for_each(|(a, x)| *a += s.weight * x);
+        any = true;
+    }
+    any.then_some(acc)
 }
 
 /// A further attention head: its own relevance and attention rule over the shared addressing

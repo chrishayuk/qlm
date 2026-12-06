@@ -7,7 +7,7 @@
 //! being fitted, so a [`ReadPlan`] holds them and each evaluation only re-reads:
 //!
 //! ```text
-//!   compile  (Model, sentences) -> plan          routes, head routes, first-pass states, [e_cur | g]
+//!   compile  (Model, sentences) -> plan          routes, head routes, first-pass reads, [e_cur | g]
 //!   states   (plan, Model)      -> X             the reads with the model's CURRENT tables
 //!   grads    (plan, Model, g)   -> ReadGrads     read-parameter credit ([`crate::fit::reads`])
 //! ```
@@ -24,8 +24,10 @@
 //! so they equal [`crate::Model::states`]-style execution bit for bit, and `grads` equals
 //! [`crate::Model::read_grads`] bit for bit (tested).
 //!
-//! **Memory.** [`ReadPlan::bytes`] reports it: O(positions x (width + first-pass width)) for the
-//! states and first-pass states plus 16 bytes per route slot per head. Compile per chunk of
+//! **Memory.** [`ReadPlan::bytes`] reports it: O(positions x width) for the read-free states,
+//! O(positions x routes x first-pass width) for each route's first-pass read `Σ w s(node)` (so a
+//! context map's read and credit are one product each, `acc U` and `acc ⊗ g`, as execution and
+//! `read_grads` compute them), plus 16 bytes per route slot. Compile per chunk of
 //! sentences to bound it; plans are independent. Credit is summed over at most
 //! [`crate::fit::reads`]'s 32 fixed parts (so at most 32 gradient-sized buffers at once),
 //! fixed by the number of sentences alone: results do not depend on the thread count (tested).
@@ -42,8 +44,9 @@ struct Sentence {
     seq: Vec<usize>,
     /// Per position: the primary route, then each further head's route.
     routes: Vec<Vec<Route>>,
-    /// First-pass states, one per position (always compiled).
-    first: Vec<Vec<f64>>,
+    /// Per position, per route: the route's first-pass read `Σ w s(node)` (always compiled, so
+    /// a plan serves a model that adds context maps; `None` when the route reads only START).
+    aggs: Vec<Vec<Option<Vec<f64>>>>,
     /// Per position: the state without its read, `[e_cur | f | g]` with the read's columns
     /// removed (memory models are not planned, so `[e_cur | g]`).
     rest: Vec<Vec<f64>>,
@@ -143,7 +146,7 @@ impl Model {
             .map(|seq| {
                 let mut fs = self.role_filters();
                 let (mut scratch, mut first, mut x) = (Vec::new(), Vec::new(), Vec::new());
-                let (mut routes, mut rest) = (Vec::new(), Vec::new());
+                let (mut routes, mut rest, mut aggs) = (Vec::new(), Vec::new(), Vec::new());
                 for t in 0..seq.len() {
                     if t > 0 {
                         self.advance_roles(&mut fs, seq[t - 1]);
@@ -158,6 +161,12 @@ impl Model {
                     first.push(s1);
                     let mut rs = vec![route];
                     rs.extend(self.heads.iter().map(|h| self.head_route(h, seq, t)));
+                    let din = first[0].len();
+                    aggs.push(
+                        rs.iter()
+                            .map(|r| crate::heads::first_pass_read(r, &first[..=t], din))
+                            .collect(),
+                    );
                     routes.push(rs);
                     let mut r = x[..d].to_vec();
                     r.extend_from_slice(&x[2 * d..]);
@@ -166,7 +175,7 @@ impl Model {
                 Sentence {
                     seq: seq.clone(),
                     routes,
-                    first,
+                    aggs,
                     rest,
                 }
             })
@@ -200,7 +209,11 @@ impl ReadPlan {
                         .flatten()
                         .map(|r| r.len() * std::mem::size_of::<crate::route::Slot>())
                         .sum::<usize>()
-                    + s.first.iter().map(|f| f.len() * 8).sum::<usize>()
+                    + s.aggs
+                        .iter()
+                        .flatten()
+                        .map(|a| a.as_ref().map_or(0, |a| a.len() * 8))
+                        .sum::<usize>()
                     + s.rest.iter().map(|r| r.len() * 8).sum::<usize>()
             })
             .sum()
@@ -219,15 +232,15 @@ impl ReadPlan {
         let routes = &s.routes[t];
         let mut rt = read::read(m.value_table(), &s.seq, &routes[0]);
         if m.second_pass() {
-            let first = &s.first[..=t];
-            if let Some(c) = &m.context {
-                c.add_read(&routes[0], first, &mut rt);
+            let aggs = &s.aggs[t];
+            if let (Some(c), Some(acc)) = (&m.context, &aggs[0]) {
+                c.add_aggregated(acc, &mut rt);
             }
-            for (h, hr) in m.heads.iter().zip(&routes[1..]) {
+            for ((h, hr), acc) in m.heads.iter().zip(&routes[1..]).zip(&aggs[1..]) {
                 let r2 = read::read(&h.values, &s.seq, hr);
                 rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
-                if let Some(c) = &h.context {
-                    c.add_read(hr, first, &mut rt);
+                if let (Some(c), Some(acc)) = (&h.context, acc) {
+                    c.add_aggregated(acc, &mut rt);
                 }
             }
         }
@@ -289,7 +302,7 @@ impl ReadPlan {
             let (s, off) = (&self.sentences[i], offs[i]);
             for t in 0..s.seq.len() {
                 let gt = &g[(off + t) * d..(off + t + 1) * d];
-                out.scatter(m, &s.seq, &s.routes[t], &s.first, gt);
+                out.scatter_with(m, &s.seq, &s.routes[t], &s.aggs[t], gt);
             }
         });
         Ok(total)
