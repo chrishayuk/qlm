@@ -3,6 +3,7 @@ account (`explain`) for BC and FR; the pinned numbers the attention video shows;
 the research API's re-exports. Every number is the engine's (the package only composes its steps).
 
     QLM_RESEARCH=../esoteric/q-lm python python/tests/test_api.py
+    QLM_BC=bc QLM_FR=fr QLM_HOME=$(mktemp -d) python python/tests/test_api.py     # the published checkpoints
 """
 import os, sys
 
@@ -10,8 +11,9 @@ import numpy as np
 import qlm
 
 R = os.path.abspath(os.environ.get("QLM_RESEARCH") or os.path.join(os.path.dirname(__file__), "..", "..", "..", "esoteric", "q-lm"))
-BC = os.path.join(R, "ckpt", "fblock-F1-100k-att-learnBC")
-FR = os.path.join(R, "ckpt", "ctx100k-ro30000-H1@3+K4@3-coopFR")
+# QLM_BC=bc QLM_FR=fr: the published checkpoints (downloaded and verified into $QLM_HOME), e.g. from a clean wheel install
+BC = os.environ.get("QLM_BC") or os.path.join(R, "ckpt", "fblock-F1-100k-att-learnBC")
+FR = os.environ.get("QLM_FR") or os.path.join(R, "ckpt", "ctx100k-ro30000-H1@3+K4@3-coopFR")
 PARK = "the dog wanted to play with the cat , so the dog ran to the"
 FAILS = []
 
