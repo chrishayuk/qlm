@@ -208,21 +208,43 @@ impl Bindings {
     }
 }
 
-/// Selects among `operations` for `task` from `examples` (see the module documentation). `None`: no
-/// example, or some operation that `task` may not call, or examples with different inputs.
+/// Why nothing can be selected.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectError {
+    /// No example to probe.
+    NoExamples,
+    /// `probes` is 0: no probing was asked for (never raised to 1 for the caller).
+    NoProbes,
+    /// An example that the task refuses, or examples with different input registers.
+    Examples,
+    /// The operation at this position is one `task` may not call.
+    NotCallable(usize),
+}
+
+/// Selects among `operations` for `task` from `examples` (see the module documentation). `probes`
+/// above the number of examples means every example; `keep` of 0 selects nothing and `keep` above
+/// the number of operations selects them all, ranked.
 pub fn select(
     task: &Task,
     operations: &[Operation],
     examples: &[Example],
     select: Select,
     meter: &mut Meter,
-) -> Option<Selection> {
-    let regs = |e: &Example| e.inputs.iter().map(|p| p.0).collect::<Vec<_>>();
-    let odd = (examples.iter()).any(|e| task.check(e).is_err() || regs(e) != regs(&examples[0]));
-    if examples.is_empty() || odd || operations.iter().any(|o| !callable(task, o)) {
-        return None;
+) -> Result<Selection, SelectError> {
+    if examples.is_empty() {
+        return Err(SelectError::NoExamples);
     }
-    let probes = select.probes.clamp(1, examples.len());
+    if select.probes == 0 {
+        return Err(SelectError::NoProbes);
+    }
+    let regs = |e: &Example| e.inputs.iter().map(|p| p.0).collect::<Vec<_>>();
+    if (examples.iter()).any(|e| task.check(e).is_err() || regs(e) != regs(&examples[0])) {
+        return Err(SelectError::Examples);
+    }
+    if let Some(j) = operations.iter().position(|o| !callable(task, o)) {
+        return Err(SelectError::NotCallable(j));
+    }
+    let probes = select.probes.min(examples.len());
     let spread = |i: usize| match probes {
         1 => 0,
         _ => i * (examples.len() - 1) / (probes - 1),
@@ -248,7 +270,7 @@ pub fn select(
     let mut chosen: Vec<usize> = (0..operations.len()).collect();
     chosen.sort_by_key(|j| std::cmp::Reverse(scores[*j]));
     chosen.truncate(select.keep);
-    Some(Selection {
+    Ok(Selection {
         chosen,
         scores,
         probes,

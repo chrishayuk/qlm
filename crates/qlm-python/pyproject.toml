@@ -3,7 +3,7 @@ requires = ["maturin>=1.7"]
 build-backend = "maturin"
 
 [project]
-name = "qlm"
+name = "qlm-engine"
 dynamic = ["version"]
 description = "Q-LM: a statistical, graph-native language model engine (Rust), with Python bindings"
 requires-python = ">=3.11"
