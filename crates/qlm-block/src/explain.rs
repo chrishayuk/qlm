@@ -114,9 +114,11 @@ impl Model {
         prefix: &[usize],
         route: Option<&Route>,
     ) -> Result<Explanation, String> {
-        if self.second_pass() {
+        if !self.single_read() {
             return Err(
-                "explain covers single-read models (no further heads or contextual values)".into(),
+                "explain covers single-read models (no further heads, contextual values or \
+                 interaction block)"
+                    .into(),
             );
         }
 

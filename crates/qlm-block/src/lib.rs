@@ -15,6 +15,8 @@
 //!                       explain.rs: Explanation (one prediction, stage by stage)
 //!                       hmm.rs: Hmm (the HMM of contextual roles: the one forward
 //!                               filter, used by role.rs)
+//!                       interact.rs: Interaction (explicit second-order interactions of the
+//!                                    state, added to the columns the readout decodes; optional)
 //!
 //!  story level (above the sentence block; the block itself is sentence-level):
 //!                       story/: StoryState (counts over the story's sentences), StoryMemory
@@ -29,6 +31,7 @@
 //!                                         table separate from the keys: value_table.rs)
 //!                       fit/values.rs: ReadGraph (value representations by graph walk)
 //!                       fit/hmm.rs: Baum-Welch for Hmm
+//!                       fit/interact.rs: the interaction block's outputs and credit
 //!                       readout/linear.rs: the readout's objective and gradients, with its
 //!                                          forward kernels
 //! ```
@@ -63,6 +66,7 @@ pub mod explain;
 pub mod fit;
 pub mod heads;
 pub mod hmm;
+pub mod interact;
 pub mod memory;
 pub mod model;
 pub mod provenance;
@@ -79,11 +83,13 @@ pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
 pub use explain::{softmax, Candidate, Explanation};
 pub use fit::attention::{AttnStep, Bands, Sequences};
+pub use fit::interact::InteractionGrads;
 pub use fit::plan::ReadPlan;
 pub use fit::reads::ReadGrads;
 pub use fit::values::{Method, ReadGraph, RowOpts, RowResult, Status, SweepStats, Work};
 pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
+pub use interact::{Interaction, InteractionParts};
 pub use memory::{Activation, Memory};
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};

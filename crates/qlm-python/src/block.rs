@@ -356,6 +356,16 @@ impl PyBlockModel {
         crate::heads::read_plan(py, &self.inner, seqs)
     }
 
+    /// The same model with an interaction block applied to every finished state before the
+    /// readout (qlm.Interaction over the model's state width), or without one (None).
+    #[pyo3(signature = (block=None))]
+    fn with_interaction(
+        &self,
+        block: Option<PyRef<'_, crate::interact::PyInteraction>>,
+    ) -> PyResult<Self> {
+        self.derived(crate::interact::with_interaction(&self.inner, block)?)
+    }
+
     /// The same model with another readout W ((D + 1) x V1, the current shape).
     fn with_readout(&self, w: PyReadonlyArray2<'_, f64>) -> PyResult<Self> {
         let r = &self.inner.readout;

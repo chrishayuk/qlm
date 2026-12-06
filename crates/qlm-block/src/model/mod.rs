@@ -75,6 +75,9 @@ pub struct Model {
     pub context: Option<crate::heads::ContextValue>,
     /// Further attention heads ([`crate::heads`]): empty for every checkpoint without `heads/1`.
     pub heads: Vec<crate::heads::Head>,
+    /// The interaction block ([`crate::interact`]), applied to the finished state before the
+    /// readout: `None` for every checkpoint (set with [`Model::with_interaction`]).
+    pub interaction: Option<crate::interact::Interaction>,
 }
 
 impl Model {
@@ -185,6 +188,44 @@ impl Model {
     pub fn with_sparse_embeddings(mut self) -> Self {
         self.embed = self.embed.to_sparse();
         self
+    }
+
+    /// The same model with an interaction block (or without one). The block reads the whole
+    /// state, so its width is the model's. Refused for models with the memory stage (its
+    /// transform is another function of [e; r]; the two are not composed).
+    pub fn with_interaction(
+        mut self,
+        block: Option<crate::interact::Interaction>,
+    ) -> Result<Self, String> {
+        if let Some(b) = &block {
+            if self.memory.is_some() {
+                return Err("an interaction block needs a model without the memory stage".into());
+            }
+            if b.din() != self.width() {
+                return Err(format!(
+                    "the interaction block reads states of width {}, the model's are {}",
+                    b.din(),
+                    self.width()
+                ));
+            }
+        }
+        self.interaction = block;
+        Ok(self)
+    }
+
+    /// The last step of a position's state, after every read: the interaction block (if any)
+    /// adds its output to its columns of `x`, one state row. Shared by every execution mode and
+    /// by sessions. Read plans and first-pass states hold the state before it.
+    pub(crate) fn finish_state(&self, x: &mut [f64]) {
+        if let Some(b) = &self.interaction {
+            b.apply(x);
+        }
+    }
+
+    /// Whether interventions and explanations cover this model: one read, decoded directly
+    /// (no further heads, contextual values or interaction block).
+    pub(crate) fn single_read(&self) -> bool {
+        !self.second_pass() && self.interaction.is_none()
     }
 
     /// Whether reads go beyond one head over one value table (further heads or a contextual
