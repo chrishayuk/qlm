@@ -1,7 +1,7 @@
 """Attention by hand on a real checkpoint: the next-word prediction after a sentence, one engine step at a time,
 then checked against the engine's own account.
 
-    pip install qlm            # or: make build (from a checkout)
+    pip install qlm-engine     # imported as qlm; or: make build (from a checkout)
     python python/examples/attention_by_hand.py            # downloads and verifies BC once (about 12 MB)
     python python/examples/attention_by_hand.py PATH       # a checkpoint directory instead
 """

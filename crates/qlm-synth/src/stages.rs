@@ -2,7 +2,7 @@
 //! graphs (loops, branches, state). Each stage is optional and draws on what is left; what any of them
 //! finds is a program graph in its own frame, accepted by the exact engine.
 
-use crate::address::{select, Select, Selection};
+use crate::address::{select, Select, SelectError, Selection};
 use crate::budget::Meter;
 use crate::enumerate::{self, TermAcquisition, TermError, TermPlan};
 use crate::refine::{self, Acquisition, Plan};
@@ -40,7 +40,7 @@ pub enum StageError {
     Space(SpaceError),
     Terms(TermError),
     /// The operations or examples cannot be probed.
-    Select,
+    Select(SelectError),
 }
 
 /// Runs `stages` for `task`; selection probes `pool` if there is one, otherwise `initial`.
@@ -60,7 +60,7 @@ pub fn acquire(
     };
     if let Some(s) = stages.select {
         let probed = if pool.is_empty() { initial } else { pool };
-        let chosen = select(task, operations, probed, s, meter).ok_or(StageError::Select)?;
+        let chosen = select(task, operations, probed, s, meter).map_err(StageError::Select)?;
         report.offered = chosen.chosen.clone();
         report.selection = Some(chosen);
     }
