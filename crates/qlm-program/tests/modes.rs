@@ -46,7 +46,7 @@ fn mul(max: u64) -> Operation {
         data: 3,
         constants: vec![int(0), int(1)],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 4,
             per_unit: 2,

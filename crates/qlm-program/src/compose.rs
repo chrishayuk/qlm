@@ -3,11 +3,14 @@
 //! [`relabel`] copies a graph's nodes with every register renamed by a caller-supplied map, every
 //! node index shifted by `base` (the position of the copy in the host), and every `HALT` cell
 //! replaced by `exit` (`None`: left empty, for the host to decide where the copy continues). The
-//! copy is entered at `base` (the copied graph's node 0). Literal operands are unchanged. Which
+//! copy is entered at `base` (the copied graph's node 0). Literal operands are unchanged. A call
+//! keeps every destination and, if it has one, its window, each register renamed like any other
+//! (so a map that sends two destinations of one call to the same register gives a copy that
+//! validation refuses: `GraphError::BadCall`). Which
 //! registers to map where, and what to do on exit, is the caller's decision: this module knows no
 //! program and no task.
 
-use crate::graph::{Action, Call, Control, GraphNode, Next, ProgramGraph};
+use crate::graph::{Action, Call, Control, GraphNode, Next, ProgramGraph, WindowRegs};
 use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 
@@ -48,8 +51,13 @@ pub fn rename_action(action: &Action, map: &impl Fn(Reg) -> Reg) -> Action {
         Action::Instr(i) => Action::Instr(rename(i, map)),
         Action::Call(c) => Action::Call(Call {
             operation: c.operation,
-            dst: map(c.dst),
+            dsts: c.dsts.iter().map(|r| map(*r)).collect(),
             args: c.args.iter().map(|r| map(*r)).collect(),
+            window: c.window.map(|w| WindowRegs {
+                base: map(w.base),
+                stride: map(w.stride),
+                len: map(w.len),
+            }),
         }),
     }
 }

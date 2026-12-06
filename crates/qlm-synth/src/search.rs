@@ -210,7 +210,7 @@ impl Searcher<'_> {
     /// Chooses where example `i`, waiting at node `at`, goes next.
     fn choose_successor(&mut self, runs: &[Run], i: usize, at: usize) {
         let (ex, regs) = (&self.examples[i], &runs[i].regs);
-        let halts = regs[self.task.output] == ex.output;
+        let halts = self.task.answered(ex, regs);
         let n = self.nodes.len();
         let fresh = usize::from(n - self.copied < self.config.max_nodes);
         let mut targets = match self.config.order {

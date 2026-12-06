@@ -57,7 +57,8 @@ fn machine(frame: &Frame, example: &Example, limits: Limits) -> Machine {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkSpent;
 
-/// Whether `program` halts on `example` with the correct answer, on the exact engine.
+/// Whether `program` halts on `example` with the correct answer in every output register, on the
+/// exact engine.
 pub fn reproduces(
     task: &Task,
     program: &ProgramGraph,
@@ -68,8 +69,10 @@ pub fn reproduces(
     let mut m = machine(&task.frame, example, limits);
     match exec::run(&mut m, program, work) {
         Ok(()) => {
-            Ok(m.store().reg(Reg(task.output)).ok()
-                == Some(&Value::Int(BigInt::from(example.output))))
+            let holds =
+                |r: usize, v: i64| m.store().reg(Reg(r)).ok() == Some(&Value::Int(BigInt::from(v)));
+            Ok(holds(task.output, example.output)
+                && (task.further.iter().zip(&example.further)).all(|(r, v)| holds(*r, *v)))
         }
         Err(ExecError::Work) => Err(WorkSpent),
         Err(_) => Ok(false),
