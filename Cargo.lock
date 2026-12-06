@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-alu"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "num-bigint",
  "num-integer",
@@ -490,7 +490,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-block"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "matrixmultiply",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "indexmap",
  "qlm-block",
@@ -512,7 +512,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-format"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -520,14 +520,14 @@ dependencies = [
 
 [[package]]
 name = "qlm-grammar"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "qsystems",
 ]
 
 [[package]]
 name = "qlm-metrics"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "serde_json",
  "sha2",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-program"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "qlm-alu",
  "qlm-step",
@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-python"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "indexmap",
  "numpy",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-step"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "qlm-alu",
  "qlm-store",
@@ -568,14 +568,14 @@ dependencies = [
 
 [[package]]
 name = "qlm-store"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "qlm-alu",
 ]
 
 [[package]]
 name = "qlm-synth"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "qlm-alu",
  "qlm-program",
@@ -586,7 +586,7 @@ dependencies = [
 
 [[package]]
 name = "qlm-wgraph"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "criterion",
  "indexmap",
