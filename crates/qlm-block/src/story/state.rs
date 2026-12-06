@@ -62,6 +62,10 @@ pub struct StoryState {
     current: Vec<usize>,
     cur_count: Vec<u32>,
     cur_order: Vec<usize>,
+    /// How many completed sentences' words are kept for cross-sentence reads (0: none).
+    keep: usize,
+    /// The last `keep` completed sentences (END excluded), oldest first.
+    recent: std::collections::VecDeque<Vec<usize>>,
 }
 
 impl StoryState {
@@ -79,7 +83,23 @@ impl StoryState {
             current: Vec::new(),
             cur_count: vec![0; v1],
             cur_order: Vec::new(),
+            keep: 0,
+            recent: std::collections::VecDeque::new(),
         }
+    }
+
+    /// The same (empty) story keeping the words of its last `sentences` completed sentences,
+    /// for a cross-sentence read ([`crate::story::StoryRead`]); the bound is the caller's.
+    pub fn keeping(mut self, sentences: usize) -> Self {
+        assert_eq!(self.tokens, 0, "set before the story begins");
+        self.keep = sentences;
+        self
+    }
+
+    /// The kept completed sentences (END excluded), oldest first: at most the number given to
+    /// [`StoryState::keeping`]. An empty sentence is a sentence.
+    pub fn recent(&self) -> impl ExactSizeIterator<Item = &[usize]> {
+        self.recent.iter().map(Vec::as_slice)
     }
 
     pub fn v1(&self) -> usize {
@@ -160,13 +180,19 @@ impl StoryState {
             self.cur_count[w] = 0;
         }
         self.cur_order.clear();
+        if self.keep > 0 {
+            if self.recent.len() == self.keep {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(std::mem::take(&mut self.current));
+        }
         self.current.clear();
         self.sentences += 1;
     }
 
     /// Begin a new story: every count, the order, the current sentence and the token budget.
     pub fn reset(&mut self) {
-        *self = StoryState::new(self.end, self.limits);
+        *self = StoryState::new(self.end, self.limits).keeping(self.keep);
     }
 }
 
@@ -224,5 +250,32 @@ mod tests {
         assert_eq!(s, st(3));
         s.push(1).unwrap();
         assert_eq!(st(0).push(1), Err(StoryError::Full { max_tokens: 0 }));
+    }
+
+    #[test]
+    fn recent_sentences_are_kept_to_the_bound_oldest_first() {
+        let mut s = st(100);
+        for t in [1, 2, END] {
+            s.push(t).unwrap();
+        }
+        assert_eq!(s.recent().len(), 0, "nothing is kept unless asked");
+        let mut s = st(100).keeping(2);
+        for t in [1, 2, END, END, 3, END] {
+            s.push(t).unwrap();
+        }
+        let r: Vec<&[usize]> = s.recent().collect();
+        assert_eq!(
+            r,
+            vec![&[] as &[usize], &[3]],
+            "an empty sentence is a sentence"
+        );
+        s.push(4).unwrap();
+        assert_eq!(
+            s.recent().len(),
+            2,
+            "the current sentence is not among them"
+        );
+        s.reset();
+        assert_eq!(s, st(100).keeping(2), "reset keeps the bound");
     }
 }

@@ -8,6 +8,8 @@
 //!   readout frozen): the convex objective, row and joint optimisers;
 //! - [`interact`]: the interaction block's outputs and credit ([`crate::interact`]), for its own
 //!   matrices and for the state it reads (so an upstream read can be fitted with it downstream);
+//! - [`story_read`]: the story read's reads over a corpus of stories and its credit
+//!   ([`crate::story::StoryRead`]: value table and addressing);
 //! - [`hmm`]: Baum-Welch for the HMM of contextual roles ([`crate::hmm::Hmm`]).
 //!
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
@@ -17,4 +19,5 @@ pub mod hmm;
 pub mod interact;
 pub mod plan;
 pub mod reads;
+pub mod story_read;
 pub mod values;

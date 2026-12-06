@@ -35,6 +35,9 @@ pub struct Session<M: Deref<Target = Model>> {
     /// First-pass states of the appended positions ([`crate::heads`]; empty for single-read
     /// models).
     first: std::cell::RefCell<Vec<Vec<f64>>>,
+    /// The story read's candidates for this sentence ([`crate::story::StoryRead`]); `None` for a
+    /// sentence on its own.
+    story: Option<crate::story::StoryContext>,
 }
 
 impl<M: Deref<Target = Model>> Session<M> {
@@ -53,7 +56,16 @@ impl<M: Deref<Target = Model>> Session<M> {
             pending: std::cell::RefCell::new(None),
             roles,
             first: std::cell::RefCell::new(Vec::new()),
+            story: None,
         })
+    }
+
+    /// The same (empty) session for a sentence inside a story: every position also reads the
+    /// story read's candidates `story` ([`Model::story_context`]).
+    pub fn in_story(mut self, story: Option<crate::story::StoryContext>) -> Self {
+        assert!(self.tokens.is_empty(), "set before the sentence begins");
+        self.story = story;
+        self
     }
 
     pub fn model(&self) -> &Model {
@@ -98,11 +110,18 @@ impl<M: Deref<Target = Model>> Session<M> {
         let route = self.model.route_at(&self.tokens, t, &self.policy);
         let mut x = Vec::with_capacity(self.model.width());
         let mut first = self.first.borrow_mut();
-        self.model
-            .position(&self.tokens, t, &route, &self.roles, &mut first, &mut x);
+        let (rt, _, _) =
+            self.model
+                .position(&self.tokens, t, &route, &self.roles, &mut first, &mut x);
+        let (m, story) = (&self.model, self.story.as_ref());
+        let s1 = if story.is_some() && m.story_read.is_some() {
+            m.first_pass_at(&self.tokens, t, &route, &rt, &x, &first)
+        } else {
+            Vec::new()
+        };
+        m.finish_state(&mut x, &s1, story);
         // the position's own first-pass state is kept only once its token is appended
         first.truncate(t);
-        self.model.finish_state(&mut x);
         let out = (self.model.readout.logits(&x, 1), route);
         *self.pending.borrow_mut() = Some(out.clone());
         out
