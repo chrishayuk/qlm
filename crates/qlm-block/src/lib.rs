@@ -101,6 +101,6 @@ pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
 pub use story::{
-    score_story, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams, StoryRead,
-    StoryReadParts, StorySession, StoryState,
+    score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
+    StoryRead, StoryReadParts, StorySession, StoryState,
 };

@@ -3,11 +3,16 @@
 //! (`Q`, `K`), from the credit dL/dr each position's read receives.
 //!
 //! ```text
-//!   b_j = softmax_j(q · k_j),  q = s1(t) Q,  k_j = e(w_j) K,  r_t = Σ_j b_j v_j
-//!   dVP[w_j] += b_j g_t                               (value_credit: the seam for distance)
-//!   a_j = g_t · v_j,  ds_j = b_j (a_j - Σ_i b_i a_i)   (the softmax's credit to each score)
+//!   b_j = softmax_j(q · k_j + s1(t) · U[:, d_j] + beta[d_j]),  q = s1(t) Q,  k_j = e(w_j) K
+//!   r_t = Σ_d acc_d (I + M_d),  acc_d = Σ_{j at d} b_j VP[w_j]
+//!   h_d = g_t (I + M_d)ᵀ                               (the credit taken back through the map)
+//!   dVP[w_j] += b_j h_{d_j}           dM_d += acc_d ⊗ g_t
+//!   a_j = h_{d_j} · VP[w_j],  ds_j = b_j (a_j - Σ_i b_i a_i)   (the softmax's credit to each score)
 //!   dQ += s1(t) ⊗ Σ_j ds_j k_j        dK += Σ_j e(w_j) ⊗ ds_j q
+//!   dU[:, d] += s1(t) Σ_{j at d} ds_j  dbeta[d] += Σ_{j at d} ds_j
 //! ```
+//!
+//! Without distance parts M, U and beta are absent (and h_d = g_t).
 //!
 //! The credit `g` is the frozen readout's input gradient on the read columns, plus anything
 //! downstream that reads them (the interaction block's state credit,
@@ -120,20 +125,11 @@ pub struct StoryReadGrads {
     pub q: Vec<f64>,
     /// d x rank.
     pub k: Vec<f64>,
+    /// The distance parts' gradients, in their layouts (`None` for a read without them).
+    pub distance: Option<crate::story::DistanceParts>,
 }
 
 impl StoryRead {
-    /// The credit of the value of `word` read `distance` sentences back, with weight `weight`,
-    /// from read credit `g`: the counterpart of [`StoryRead::add_value`].
-    fn value_credit(&self, word: usize, distance: usize, weight: f64, g: &[f64], out: &mut [f64]) {
-        let _ = distance;
-        let d = self.parts().d;
-        out[word * d..(word + 1) * d]
-            .iter_mut()
-            .zip(g)
-            .for_each(|(o, x)| *o += weight * x);
-    }
-
     fn check(
         &self,
         embed: &Embeddings,
@@ -215,6 +211,10 @@ impl StoryRead {
             values: vec![0.0; self.rows() * d],
             q: vec![0.0; din * rank],
             k: vec![0.0; d * rank],
+            distance: p
+                .distance
+                .as_ref()
+                .map(|_| crate::story::DistanceParts::zeros(p.window, d, din)),
         };
         let parts: Vec<StoryReadGrads> = part_ranges(cands.sentences())
             .into_par_iter()
@@ -232,6 +232,11 @@ impl StoryRead {
             add(&mut total.values, &part.values);
             add(&mut total.q, &part.q);
             add(&mut total.k, &part.k);
+            if let (Some(a), Some(b)) = (&mut total.distance, &part.distance) {
+                add(&mut a.value_maps, &b.value_maps);
+                add(&mut a.query_bias, &b.query_bias);
+                add(&mut a.bias, &b.bias);
+            }
         }
         Ok(total)
     }
@@ -251,27 +256,35 @@ impl StoryRead {
         let p = self.parts();
         let (d, din, rank) = (p.d, p.din, p.rank);
         let (at, len) = cands.spans[i];
-        let n = ctx.toks.len();
-        // each candidate's value (it may depend on its distance), and its key's credit
-        let mut vals = vec![0.0; n * d];
-        for (j, (&w, &dist)) in ctx.toks.iter().zip(&ctx.dist).enumerate() {
-            self.add_value(w, dist, 1.0, &mut vals[j * d..(j + 1) * d]);
-        }
+        let (n, win) = (ctx.toks.len(), p.window);
         let mut key_credit = vec![0.0; n * rank];
         for t in 0..len {
             let s1 = &first[(at + t) * din..(at + t + 1) * din];
             let gt = &g[(at + t) * d..(at + t + 1) * d];
             let q = self.query(s1);
-            let b = self.weights_of(&q, &ctx.keys);
-            let a: Vec<f64> = vals
-                .chunks(d)
-                .map(|v| v.iter().zip(gt).map(|(x, y)| x * y).sum())
+            let b = self.weights_of(&q, &ctx.keys, &ctx.dist, &self.distance_scores(s1));
+            // the credit taken back through each distance's value map
+            let h: Vec<Vec<f64>> = (1..=win).map(|dj| self.credit_to_table(gt, dj)).collect();
+            let a: Vec<f64> = (0..n)
+                .map(|j| {
+                    let row = self.table_row(ctx.toks[j]);
+                    row.iter()
+                        .zip(&h[ctx.dist[j] - 1])
+                        .map(|(x, y)| x * y)
+                        .sum()
+                })
                 .collect();
             let abar: f64 = b.iter().zip(&a).map(|(x, y)| x * y).sum();
             let mut dq = vec![0.0; rank];
+            let mut by_dist = vec![0.0; win];
             for j in 0..n {
-                self.value_credit(ctx.toks[j], ctx.dist[j], b[j], gt, &mut out.values);
+                let (w, dj) = (ctx.toks[j], ctx.dist[j]);
+                out.values[w * d..(w + 1) * d]
+                    .iter_mut()
+                    .zip(&h[dj - 1])
+                    .for_each(|(o, x)| *o += b[j] * x);
                 let ds = b[j] * (a[j] - abar);
+                by_dist[dj - 1] += ds;
                 let key = &ctx.keys[j * rank..(j + 1) * rank];
                 for c in 0..rank {
                     dq[c] += ds * key[c];
@@ -284,6 +297,29 @@ impl StoryRead {
                         .iter_mut()
                         .zip(&dq)
                         .for_each(|(o, x)| *o += sc * x);
+                }
+            }
+            if let Some(dg) = &mut out.distance {
+                let acc = self.by_distance(&b, &ctx);
+                for (i, v) in acc.chunks(d).enumerate() {
+                    let m = &mut dg.value_maps[i * d * d..(i + 1) * d * d];
+                    for (c, &vc) in v.iter().enumerate() {
+                        if vc != 0.0 {
+                            m[c * d..(c + 1) * d]
+                                .iter_mut()
+                                .zip(gt)
+                                .for_each(|(o, x)| *o += vc * x);
+                        }
+                    }
+                }
+                dg.bias.iter_mut().zip(&by_dist).for_each(|(o, x)| *o += x);
+                for (c, &sc) in s1.iter().enumerate() {
+                    if sc != 0.0 {
+                        dg.query_bias[c * win..(c + 1) * win]
+                            .iter_mut()
+                            .zip(&by_dist)
+                            .for_each(|(o, x)| *o += sc * x);
+                    }
                 }
             }
         }

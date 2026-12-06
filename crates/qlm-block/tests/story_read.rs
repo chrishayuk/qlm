@@ -3,10 +3,11 @@
 //!   without an interaction block and story memory, on single-read and second-pass models;
 //! - a position's state is the sentence's own state, plus the read of the story's recent
 //!   sentences from its first-pass state, then the interaction block (an independent
-//!   reconstruction); the window bounds what is read; stories do not leak into each other;
+//!   reconstruction), with and without distance parts; the window bounds what is read; stories
+//!   do not leak into each other; zero distance parts change nothing;
 //! - a sentence on its own, a zero value table and a story's first sentence read nothing;
 //! - the corpus kernel's reads equal story execution's, and its credit equals finite
-//!   differences (values, Q, K), alone and end to end through an interaction block and the
+//!   differences (values, Q, K and the distance parts M, U, beta), alone and end to end through an interaction block and the
 //!   frozen readout; credit does not depend on the thread count;
 //! - refusals: unsupported models, mismatched shapes, malformed candidates and credit;
 //!   interventions and explanations refuse a model with a story read.
@@ -34,8 +35,20 @@ fn story_read(m: &Model, window: usize, rank: usize, seed: u64) -> StoryRead {
         values: rand(rows * d, 0.5, seed),
         q: rand(din * rank, 0.6, seed + 1),
         k: rand(d * rank, 0.6, seed + 2),
+        distance: None,
     })
     .unwrap()
+}
+
+/// The same read with distance parts: per-distance value maps and a distance preference.
+fn distance_aware(read: &StoryRead, seed: u64) -> StoryRead {
+    let mut p = read.parts().clone();
+    p.distance = Some(DistanceParts {
+        value_maps: rand(p.window * p.d * p.d, 0.4, seed),
+        query_bias: rand(p.din * p.window, 0.5, seed + 1),
+        bias: rand(p.window, 0.8, seed + 2),
+    });
+    StoryRead::new(p).unwrap()
 }
 
 fn block(m: &Model, seed: u64) -> Interaction {
@@ -91,10 +104,17 @@ const LIMITS: StoryLimits = StoryLimits { max_tokens: 1000 };
 #[test]
 fn sessions_equal_score_story_and_an_independent_reconstruction() {
     for base in bases() {
-        for (window, with_block, with_memory) in
-            [(1, false, false), (2, true, false), (1, true, true)]
-        {
-            let read = story_read(&base, window, 2, 3);
+        for (window, with_block, with_memory, with_distance) in [
+            (1, false, false, false),
+            (2, true, false, false),
+            (1, true, true, false),
+            (3, true, true, true),
+            (2, false, false, true),
+        ] {
+            let mut read = story_read(&base, window, 2, 3);
+            if with_distance {
+                read = distance_aware(&read, 17);
+            }
             let mut m = base.clone().with_story_read(Some(read.clone())).unwrap();
             let blk = block(&base, 9);
             if with_block {
@@ -212,8 +232,11 @@ fn corpus(m: &Model) -> (Vec<Vec<usize>>, Vec<usize>) {
 #[test]
 fn the_corpus_kernel_reads_what_story_execution_reads() {
     for base in bases() {
-        for window in [1, 3] {
-            let read = story_read(&base, window, 2, 3);
+        for (window, with_distance) in [(1, false), (3, false), (3, true)] {
+            let mut read = story_read(&base, window, 2, 3);
+            if with_distance {
+                read = distance_aware(&read, 17);
+            }
             let m = base.clone().with_story_read(Some(read.clone())).unwrap();
             let (seqs, ids) = corpus(&m);
             let cands = StoryCandidates::of(&seqs, &ids, window, m.end()).unwrap();
@@ -297,8 +320,15 @@ fn check_fd(ana: &[f64], v: &[f64], f: &dyn Fn(&[f64]) -> f64, what: &str) {
 
 #[test]
 fn credit_equals_finite_differences() {
-    for base in bases() {
-        let read = story_read(&base, 2, 3, 3);
+    for (base, with_distance) in bases()
+        .into_iter()
+        .zip([true, false])
+        .chain(bases().into_iter().zip([false, true]))
+    {
+        let mut read = story_read(&base, 2, 3, 3);
+        if with_distance {
+            read = distance_aware(&read, 17);
+        }
         let (seqs, ids) = corpus(&base);
         let cands = StoryCandidates::of(&seqs, &ids, 2, base.end()).unwrap();
         let first = base.first_pass_states(&seqs).unwrap();
@@ -324,6 +354,15 @@ fn credit_equals_finite_differences() {
         check_fd(&g.values, &parts.values, &with(|q, v| q.values = v), "dVP");
         check_fd(&g.q, &parts.q, &with(|q, v| q.q = v), "dQ");
         check_fd(&g.k, &parts.k, &with(|q, v| q.k = v), "dK");
+        assert_eq!(g.distance.is_some(), with_distance);
+        if let (Some(dg), Some(dp)) = (&g.distance, &parts.distance) {
+            let m = with(|q, v| q.distance.as_mut().unwrap().value_maps = v);
+            check_fd(&dg.value_maps, &dp.value_maps, &m, "dM");
+            let u = with(|q, v| q.distance.as_mut().unwrap().query_bias = v);
+            check_fd(&dg.query_bias, &dp.query_bias, &u, "dU");
+            let b = with(|q, v| q.distance.as_mut().unwrap().bias = v);
+            check_fd(&dg.bias, &dp.bias, &b, "dbeta");
+        }
 
         // end to end: the read, an interaction block downstream, the frozen readout's NLL
         let blk = block(&base, 9);
@@ -379,13 +418,19 @@ fn credit_equals_finite_differences() {
             &with(|q, v| q.k = v),
             "dK through the block",
         );
+        if let (Some(dg), Some(dp)) = (&g.distance, &parts.distance) {
+            let m = with(|q, v| q.distance.as_mut().unwrap().value_maps = v);
+            check_fd(&dg.value_maps, &dp.value_maps, &m, "dM through the block");
+            let b = with(|q, v| q.distance.as_mut().unwrap().bias = v);
+            check_fd(&dg.bias, &dp.bias, &b, "dbeta through the block");
+        }
     }
 }
 
 #[test]
 fn credit_is_independent_of_the_thread_count() {
     let base = &bases()[1];
-    let read = story_read(base, 2, 2, 3);
+    let read = distance_aware(&story_read(base, 2, 2, 3), 17);
     let seqs: Vec<Vec<usize>> = (0..120)
         .map(|k| bench_data::sentence(3 + k % 5, base.v, 300 + k as u64))
         .collect();
@@ -454,4 +499,26 @@ fn unsupported_models_and_malformed_inputs_are_refused() {
     let tr = m.run(&seq, &Policy::Threshold);
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| m.intervene(&tr, &[])));
     assert!(r.is_err(), "interventions refuse a story read");
+}
+
+#[test]
+fn zero_distance_parts_change_nothing() {
+    let base = &bases()[0];
+    let read = story_read(base, 3, 2, 3);
+    let mut p = read.parts().clone();
+    p.distance = Some(DistanceParts::zeros(p.window, p.d, p.din));
+    let zero = StoryRead::new(p).unwrap();
+    let (seqs, ids) = corpus(base);
+    let cands = StoryCandidates::of(&seqs, &ids, 3, base.end()).unwrap();
+    let first = base.first_pass_states(&seqs).unwrap();
+    assert_eq!(
+        zero.reads(&base.embed, &first, &cands).unwrap(),
+        read.reads(&base.embed, &first, &cands).unwrap()
+    );
+    let aware = distance_aware(&read, 17);
+    assert_ne!(
+        aware.reads(&base.embed, &first, &cands).unwrap(),
+        read.reads(&base.embed, &first, &cands).unwrap(),
+        "distance parts act"
+    );
 }
