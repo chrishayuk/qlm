@@ -6,14 +6,14 @@ use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Memory, Operation, StepBound};
 use qlm_store::Reg;
-use qlm_synth::address::{select, Cut, Rule, Select};
+use qlm_synth::address::{select, Cut, Rule, Select, SelectError};
 use qlm_synth::budget::{Meter, Spent};
 use qlm_synth::enumerate::{self, Keep, TermPlan, TermStatus};
 use qlm_synth::exact::reproduces;
 use qlm_synth::refine::{acquire, acquire_within, Plan};
 use qlm_synth::search::{Order, Status};
 use qlm_synth::space::Space;
-use qlm_synth::stages::{self, Stages};
+use qlm_synth::stages::{self, StageError, Stages};
 use qlm_synth::task::{Example, Frame, Task, Vocabulary};
 
 fn task() -> Task {
@@ -184,10 +184,56 @@ fn a_cut_is_reported_and_its_scores_are_not_used() {
     let s = select(&t, &ops, &ex, pick(Rule::Pair, 2), &mut m).unwrap();
     assert!(s.cut.is_some() && m.work.used == 300);
     // nothing to probe, or examples with other inputs
-    assert!(select(&t, &ops, &[], pick(Rule::Direct, 1), &mut meter()).is_none());
+    let refused = |t: &Task, ex: &[Example], s: Select| select(t, &ops, ex, s, &mut meter()).err();
+    let one = pick(Rule::Direct, 1);
+    assert_eq!(refused(&t, &[], one), Some(SelectError::NoExamples));
     let mut odd = ex.clone();
     odd[2].inputs.pop();
-    assert!(select(&t, &ops, &odd, pick(Rule::Direct, 1), &mut meter()).is_none());
+    assert_eq!(refused(&t, &odd, one), Some(SelectError::Examples));
+}
+
+#[test]
+fn each_refusal_is_told_apart_and_no_limit_is_raised_for_the_caller() {
+    let (ops, t) = (library(), task());
+    let ex = data(1, 20, |a, b, _| MEMORY[a as usize] - b);
+    let with = |probes, keep| Select {
+        probes,
+        ..pick(Rule::Direct, keep)
+    };
+    // no probes asked for: refused, not raised to one; nothing is charged
+    let mut m = meter();
+    assert_eq!(
+        select(&t, &ops, &ex, with(0, 2), &mut m),
+        Err(SelectError::NoProbes)
+    );
+    assert_eq!((m.expansions, m.work.used), (0, 0));
+    // an operation the task may not call, by its position
+    let mut blind = t.clone();
+    blind.vocabulary.read = false;
+    let got = select(&blind, &ops, &ex, with(6, 2), &mut meter());
+    assert_eq!(got, Err(SelectError::NotCallable(3)));
+    // more probes than examples: every example, and the selection says how many
+    let all = select(&t, &ops, &ex, with(1000, 2), &mut meter()).unwrap();
+    assert_eq!(all.probes, ex.len());
+    assert_eq!(
+        all,
+        select(&t, &ops, &ex, with(ex.len(), 2), &mut meter()).unwrap()
+    );
+    // keep 0 selects nothing (the scores are still reported); keep above the library ranks it all
+    let none = select(&t, &ops, &ex, with(6, 0), &mut meter()).unwrap();
+    assert!(none.chosen.is_empty() && none.scores.len() == ops.len());
+    let every = select(&t, &ops, &ex, with(6, 99), &mut meter()).unwrap();
+    assert_eq!(every.chosen.len(), ops.len());
+    assert_eq!(every.chosen[0], 3);
+    assert_eq!(every.scores, none.scores);
+    // through the stages the reason is kept
+    let s = Stages {
+        select: Some(with(0, 2)),
+        terms: None,
+        graph: None,
+    };
+    let got = stages::acquire(&t, &ops, &ex[..4], &ex, s, &mut meter(), None);
+    assert_eq!(got.err(), Some(StageError::Select(SelectError::NoProbes)));
 }
 
 #[test]

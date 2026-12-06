@@ -117,7 +117,7 @@ Prebuilt binaries (from v0.2.0; macOS arm64, Linux x86_64, Windows x86_64), or b
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-aarch64-apple-darwin.tar.gz | tar xz      # macOS arm64
 curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64-unknown-linux-gnu.tar.gz | tar xz  # Linux x86_64
 # Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
-cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.0 qlm-cli                                       # from source
+cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.1 qlm-cli                                       # from source
 
 qlm trace "a girl named lily saw a cat ." --read after
 qlm trace "a girl named lily saw a cat ." --read word --passes
@@ -235,7 +235,15 @@ python/bench        engine against reference on real data (JSON results in bench
 
 ## Install
 
-**Prerequisites:**
+**The Python package** is published on PyPI as `qlm-engine` and imported as `qlm` (the PyPI name `qlm` is an
+unrelated project):
+
+```
+pip install qlm-engine
+python -c "import qlm; print(qlm.__version__)"
+```
+
+**From source.** Prerequisites:
 - Rust (stable, 2021 edition; tested with 1.98);
 - Python 3.11 or later, with numpy;
 - [maturin](https://www.maturin.rs) 1.7 or later.
