@@ -2,7 +2,8 @@
 //!
 //! A call of an operation (a previously acquired program promoted to one action) runs the
 //! operation's own graph here too, on machine integers, under the operation's step allowance: the
-//! same semantics as `qlm_program::exec` (one caller step; the callee in its own frame).
+//! same semantics as `qlm_program::exec` (the callee in its own frame; one caller step per result;
+//! with a window, the callee's memory is only that window of what the caller sees, [`Mem`]).
 //!
 //! Agrees with the exact ALU (`qlm-alu`) wherever it returns a value: `ADD SUB MUL` are integer
 //! arithmetic; `QUOT` and `MOD` are Euclidean (`0 <= r < |y|`) and undefined for a zero divisor.
@@ -14,7 +15,7 @@
 use crate::cache::Calls;
 use qlm_alu::{AluOp, Value};
 use qlm_program::exec::Work;
-use qlm_program::graph::{Action, Control, Memory, Next, Operation, ProgramGraph};
+use qlm_program::graph::{Action, Call, Control, Memory, Next, Operation, ProgramGraph};
 use qlm_step::{Instr, Operand};
 use qlm_store::Reg;
 
@@ -43,6 +44,40 @@ pub fn read(memory: &[i64], addr: i64) -> Option<i64> {
         .and_then(|i| memory.get(i).copied())
 }
 
+/// The memory a program reads: all of an example's, or a window of what its caller reads (the
+/// cells `base + stride * i`, `0 <= i < len`, at address `i`; windows nest, each checking its own
+/// bound, as `qlm_store::Window` does).
+#[derive(Clone, Copy, Debug)]
+pub enum Mem<'a> {
+    Whole(&'a [i64]),
+    Window {
+        of: &'a Mem<'a>,
+        base: i64,
+        stride: i64,
+        len: i64,
+    },
+}
+
+impl Mem<'_> {
+    /// The cell at `addr`, or `None`: outside memory or a window, or an address beyond `i64`.
+    pub fn read(&self, addr: i64) -> Option<i64> {
+        match self {
+            Mem::Whole(cells) => read(cells, addr),
+            Mem::Window {
+                of,
+                base,
+                stride,
+                len,
+            } => {
+                if addr < 0 || addr >= *len {
+                    return None;
+                }
+                of.read(base.checked_add(stride.checked_mul(addr)?)?)
+            }
+        }
+    }
+}
+
 /// The outcome cell of comparing `x` with `y`: 0 for `<`, 1 for `=`, 2 for `>`.
 pub fn cell(x: i64, y: i64) -> usize {
     match x.cmp(&y) {
@@ -65,12 +100,16 @@ fn operand(op: &Operand, regs: &[i64]) -> Option<i64> {
 /// `None`: undefined here (the ALU would fail, a value leaves `i64`, an address is outside
 /// memory) or an instruction this evaluator does not run.
 pub fn execute(instr: &Instr, regs: &mut [i64], memory: &[i64]) -> Option<()> {
+    execute_in(instr, regs, &Mem::Whole(memory))
+}
+
+fn execute_in(instr: &Instr, regs: &mut [i64], memory: &Mem) -> Option<()> {
     let (dst, value) = match instr {
         Instr::Apply { op, dst, args } if args.len() == 2 => (
             dst.0,
             apply(*op, operand(&args[0], regs)?, operand(&args[1], regs)?)?,
         ),
-        Instr::Read { dst, addr } => (dst.0, read(memory, operand(addr, regs)?)?),
+        Instr::Read { dst, addr } => (dst.0, memory.read(operand(addr, regs)?)?),
         _ => return None,
     };
     *regs.get_mut(dst)? = value;
@@ -88,36 +127,85 @@ pub fn perform(
     work: &mut Work,
     calls: &mut Calls,
 ) -> Option<()> {
-    if !work.step() {
+    perform_in(action, regs, &Mem::Whole(memory), operations, work, calls)
+}
+
+fn perform_in(
+    action: &Action,
+    regs: &mut [i64],
+    memory: &Mem,
+    operations: &[Operation],
+    work: &mut Work,
+    calls: &mut Calls,
+) -> Option<()> {
+    if !work.steps(action.steps()) {
         return None;
     }
     match action {
-        Action::Instr(i) => execute(i, regs, memory),
+        Action::Instr(i) => execute_in(i, regs, memory),
         Action::Call(c) => {
-            let args = c
-                .args
-                .iter()
-                .map(|r| regs.get(r.0).copied())
-                .collect::<Option<Vec<_>>>()?;
             let op = operations.get(c.operation)?;
-            let v = match op.memory {
-                Memory::None => {
-                    calls.call(c.operation, &args, work, |work| call(op, &args, &[], work))
-                }
-                // its result depends on memory, which the key of a remembered call does not hold
-                Memory::ReadOnly => calls.forgotten(|| call(op, &args, memory, work)),
-            }?;
-            *regs.get_mut(c.dst.0)? = v;
+            let results = results(c, op, regs, memory, work, calls)?;
+            if results.len() != c.dsts.len() {
+                return None;
+            }
+            // every destination is checked before any is written: a failed call writes nothing
+            let twice = |i: usize| c.dsts[..i].contains(&c.dsts[i]);
+            if c.dsts.iter().any(|d| d.0 >= regs.len()) || (1..c.dsts.len()).any(twice) {
+                return None;
+            }
+            for (d, v) in c.dsts.iter().zip(results) {
+                regs[d.0] = v;
+            }
             Some(())
         }
     }
 }
 
-/// The register `action` writes, if it is one this evaluator runs.
-fn written(action: &Action) -> Option<Reg> {
+/// The results of the call `c` of `op` in state `regs`.
+fn results(
+    c: &Call,
+    op: &Operation,
+    regs: &[i64],
+    memory: &Mem,
+    work: &mut Work,
+    calls: &mut Calls,
+) -> Option<Vec<i64>> {
+    let reg = |r: Reg| regs.get(r.0).copied();
+    let args = (c.args.iter())
+        .map(|r| reg(*r))
+        .collect::<Option<Vec<_>>>()?;
+    match (op.memory, c.window) {
+        (Memory::None, Some(_)) | (Memory::Window, None) => None,
+        (Memory::None, None) if op.outputs.len() == 1 => calls
+            .call(c.operation, &args, work, |work| {
+                call_in(op, &args, &Mem::Whole(&[]), work).map(|v| v[0])
+            })
+            .map(|v| vec![v]),
+        // the memory of calls holds one result per call
+        (Memory::None, None) => calls.forgotten(|| call_in(op, &args, &Mem::Whole(&[]), work)),
+        // its results depend on memory, which the key of a remembered call does not hold
+        (_, None) => calls.forgotten(|| call_in(op, &args, memory, work)),
+        // nor does the key hold the window: a windowed call is never remembered
+        (_, Some(w)) => {
+            let window = Mem::Window {
+                of: memory,
+                base: reg(w.base)?,
+                stride: reg(w.stride)?,
+                len: reg(w.len).filter(|n| *n >= 0)?,
+            };
+            calls.forgotten(|| call_in(op, &args, &window, work))
+        }
+    }
+}
+
+/// The registers `action` writes, if it is one this evaluator runs.
+fn written(action: &Action) -> Option<&[Reg]> {
     match action {
-        Action::Instr(Instr::Apply { dst, .. } | Instr::Read { dst, .. }) => Some(*dst),
-        Action::Call(c) => Some(c.dst),
+        Action::Instr(Instr::Apply { dst, .. } | Instr::Read { dst, .. }) => {
+            Some(std::slice::from_ref(dst))
+        }
+        Action::Call(c) => Some(&c.dsts),
         Action::Instr(_) => None,
     }
 }
@@ -129,10 +217,27 @@ fn int(v: &Value) -> Option<i64> {
     }
 }
 
-/// The result of `op` on `args` and, if it declares that it reads it, `memory`; or `None` (the wrong number of arguments, undefined, an empty cell, its allowance exceeded, or a
-/// value outside `i64`).
-pub fn call(op: &Operation, args: &[i64], memory: &[i64], work: &mut Work) -> Option<i64> {
-    if args.len() != op.inputs.len() {
+/// The results of `op` on `args`, in the order it declares its outputs, with `memory` if it
+/// declares that it reads it; or `None` (the wrong number of arguments, undefined, an empty cell,
+/// its allowance exceeded, a value outside `i64`, or an operation that reads only relative to a
+/// window: there is none here).
+pub fn call(op: &Operation, args: &[i64], memory: &[i64], work: &mut Work) -> Option<Vec<i64>> {
+    if op.memory == Memory::Window {
+        return None;
+    }
+    call_in(op, args, &Mem::Whole(memory), work)
+}
+
+/// [`call`], for an operation with exactly one result (`None` otherwise).
+pub fn call_one(op: &Operation, args: &[i64], memory: &[i64], work: &mut Work) -> Option<i64> {
+    if op.outputs.len() != 1 {
+        return None;
+    }
+    call(op, args, memory, work).map(|v| v[0])
+}
+
+fn call_in(op: &Operation, args: &[i64], memory: &Mem, work: &mut Work) -> Option<Vec<i64>> {
+    if args.len() != op.inputs.len() || op.outputs.is_empty() {
         return None;
     }
     let units = args
@@ -146,12 +251,13 @@ pub fn call(op: &Operation, args: &[i64], memory: &[i64], work: &mut Work) -> Op
     for (r, v) in op.inputs.iter().zip(args) {
         *regs.get_mut(r.0)? = *v;
     }
+    let none = Mem::Whole(&[]);
     let memory = match op.memory {
-        Memory::None => &[],
-        Memory::ReadOnly => memory,
+        Memory::None => &none,
+        Memory::ReadOnly | Memory::Window => memory,
     };
     run(&op.graph, op.data, &mut regs, memory, allowance, work)?;
-    regs.get(op.output.0).copied()
+    op.outputs.iter().map(|r| regs.get(r.0).copied()).collect()
 }
 
 /// Runs a complete graph (on `memory`, read only; registers from `data` on are read-only, as on the machine) until it halts within `allowance` steps (`HALT` included).
@@ -159,21 +265,21 @@ fn run(
     g: &ProgramGraph,
     data: usize,
     regs: &mut [i64],
-    memory: &[i64],
+    memory: &Mem,
     allowance: u64,
     work: &mut Work,
 ) -> Option<()> {
     let (mut at, mut steps) = (0, 0u64);
     loop {
         let node = g.nodes.get(at)?;
-        steps += 1;
+        steps = steps.saturating_add(node.action.steps());
         if steps > allowance {
             return None;
         }
-        if written(&node.action).is_none_or(|r| r.0 >= data) {
+        if written(&node.action).is_none_or(|w| w.iter().any(|r| r.0 >= data)) {
             return None;
         }
-        perform(
+        perform_in(
             &node.action,
             regs,
             memory,

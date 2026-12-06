@@ -47,7 +47,7 @@ fn mul_operation(per_unit: u64) -> Operation {
         data: 3,
         constants: vec![int(0), int(1)],
         inputs: vec![Reg(1), Reg(2)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 4,
             per_unit,
@@ -82,8 +82,9 @@ fn host(operation: Operation) -> ProgramGraph {
         nodes: vec![GraphNode {
             action: Action::Call(Call {
                 operation: 0,
-                dst: Reg(0),
+                dsts: vec![Reg(0)],
                 args: vec![Reg(1), Reg(2)],
+                window: None,
             }),
             control: Control::Always(Some(Next::Halt)),
         }],
@@ -157,8 +158,9 @@ fn nested_calls() {
             nodes: vec![GraphNode {
                 action: Action::Call(Call {
                     operation: 0,
-                    dst: Reg(0),
+                    dsts: vec![Reg(0)],
                     args: vec![Reg(1), Reg(1)],
+                    window: None,
                 }),
                 control: Control::Always(Some(Next::Halt)),
             }],
@@ -167,7 +169,7 @@ fn nested_calls() {
         data: 2,
         constants: vec![],
         inputs: vec![Reg(1)],
-        output: Reg(0),
+        outputs: vec![Reg(0)],
         steps: StepBound {
             base: 2,
             per_unit: 0,
@@ -179,8 +181,9 @@ fn nested_calls() {
         nodes: vec![GraphNode {
             action: Action::Call(Call {
                 operation: 0,
-                dst: Reg(0),
+                dsts: vec![Reg(0)],
                 args: vec![Reg(2)],
+                window: None,
             }),
             control: Control::Always(Some(Next::Halt)),
         }],
@@ -217,7 +220,7 @@ fn malformed_calls_are_refused() {
     missing.operations.clear();
     assert_eq!(missing.validate(), Err(GraphError::BadCall(0)));
     let mut bad_output = mul_operation(4);
-    bad_output.output = Reg(3);
+    bad_output.outputs = vec![Reg(3)];
     assert_eq!(
         host(bad_output).validate(),
         Err(GraphError::BadOperation(0))
@@ -240,7 +243,7 @@ fn a_direct_call_checks_the_interface_and_the_argument_count() {
     let alu = Alu::new(Limits::bounded(1024, 4096));
     let good = mul_operation(4);
     assert_eq!(
-        exec::call(
+        exec::call_one(
             &good,
             &[int(3), int(4)],
             &alu,
@@ -252,7 +255,7 @@ fn a_direct_call_checks_the_interface_and_the_argument_count() {
     );
     for args in [vec![], vec![int(3)], vec![int(3), int(4), int(5)]] {
         assert!(
-            exec::call(&good, &args, &alu, 1 << 16, None, &mut Work::new(1 << 24)).is_err(),
+            exec::call_one(&good, &args, &alu, 1 << 16, None, &mut Work::new(1 << 24)).is_err(),
             "{} arguments",
             args.len()
         );
@@ -260,7 +263,7 @@ fn a_direct_call_checks_the_interface_and_the_argument_count() {
     for input in [Reg(3), Reg(99)] {
         let mut bad = mul_operation(4);
         bad.inputs[0] = input; // a constant; past the end
-        assert!(exec::call(
+        assert!(exec::call_one(
             &bad,
             &[int(3), int(4)],
             &alu,
@@ -300,8 +303,9 @@ fn wrapped(inner: Operation) -> Operation {
             nodes: vec![GraphNode {
                 action: Action::Call(Call {
                     operation: 0,
-                    dst: Reg(0),
+                    dsts: vec![Reg(0)],
                     args: vec![Reg(1), Reg(2)],
+                    window: None,
                 }),
                 control: Control::Always(Some(Next::Halt)),
             }],

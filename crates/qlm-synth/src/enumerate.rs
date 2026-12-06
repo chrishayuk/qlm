@@ -176,17 +176,20 @@ impl Search<'_> {
                 match op.memory {
                     Memory::None => self
                         .calls
-                        .call(j, args, work, |w| eval::call(op, args, &[], w)),
+                        .call(j, args, work, |w| eval::call_one(op, args, &[], w)),
                     // the example names the memory the call reads
                     Memory::ReadOnly if args.len() < MAX_ARGS => {
                         let mut key = [0; MAX_ARGS];
                         key[..args.len()].copy_from_slice(args);
                         key[args.len()] = e as i64;
                         (self.calls).call(j, &key[..=args.len()], work, |w| {
-                            eval::call(op, args, memory, w)
+                            eval::call_one(op, args, memory, w)
                         })
                     }
-                    Memory::ReadOnly => self.calls.forgotten(|| eval::call(op, args, memory, work)),
+                    // an operation that needs a window, or has several results, gives none here
+                    _ => self
+                        .calls
+                        .forgotten(|| eval::call_one(op, args, memory, work)),
                 }
             }
         }
@@ -325,6 +328,7 @@ pub fn acquire(
     cancel: Option<&AtomicBool>,
 ) -> Result<TermAcquisition, TermError> {
     task.check_all(initial, pool)?;
+    task.one_output()?;
     check_limits(plan.limits)?;
     if let Some(op) = (task.vocabulary.ops.iter()).find(|o| !eval::SUPPORTED.contains(o)) {
         return Err(TermError::Space(SpaceError::Unsupported(*op)));

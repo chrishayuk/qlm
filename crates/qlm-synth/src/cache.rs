@@ -13,7 +13,11 @@
 //! - **Bounded:** a fixed number of slots, supplied by the caller (0: no memory); a new entry
 //!   replaces the one in its slot. Deterministic.
 //! - **Operations that read memory are not remembered:** their result depends on it, and the key does not
-//!   hold it.
+//!   hold it. A call with a WINDOW always reads memory, through a window the key does not hold
+//!   either: it is never remembered, so it is never answered for another window or other contents.
+//!   (A caller that executes an operation directly on the whole of one fixed memory may put what
+//!   names that memory in the key, as the term search does with the example's number.)
+//! - **Operations with several results are not remembered:** an entry holds one result.
 //! - Calls with more than [`MAX_ARGS`] arguments are not stored.
 
 use qlm_program::exec::Work;
@@ -74,7 +78,8 @@ impl Calls {
         h as usize & (self.slots.len() - 1)
     }
 
-    /// A call that is never remembered (it reads memory); counted among the calls.
+    /// A call that is never remembered (it reads memory, or has several results); counted among the
+    /// calls.
     pub fn forgotten<T>(&mut self, execute: impl FnOnce() -> T) -> T {
         self.stats.calls += 1;
         execute()
