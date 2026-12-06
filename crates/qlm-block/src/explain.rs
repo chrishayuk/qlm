@@ -114,6 +114,12 @@ impl Model {
         prefix: &[usize],
         route: Option<&Route>,
     ) -> Result<Explanation, String> {
+        if self.second_pass() {
+            return Err(
+                "explain covers single-read models (no further heads or contextual values)".into(),
+            );
+        }
+
         if self.arm.memory {
             return Err(
                 "explain covers models without the memory (F0, F1): with the memory, the \
@@ -166,7 +172,7 @@ impl Model {
         // the position as the engine computes it, with the route and with an empty one
         let decode = |route: &Route| {
             let mut x = Vec::with_capacity(self.width());
-            let (r, _, _) = self.position(prefix, t, route, &fs, &mut x);
+            let (r, _, _) = self.position(prefix, t, route, &fs, &mut Vec::new(), &mut x);
             let g = x[x.len() - self.role_width()..].to_vec();
             (r, self.readout.logits(&x, 1), g)
         };

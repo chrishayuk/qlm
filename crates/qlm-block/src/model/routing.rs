@@ -2,7 +2,8 @@
 
 use super::Model;
 use crate::address::Relevance;
-use crate::attention::{slots, Detail};
+use crate::attention::{slots, AttentionConfig, Detail};
+use crate::heads::Head;
 use crate::route::{matched_route, Policy, Route, START_NODE};
 
 impl Model {
@@ -16,12 +17,20 @@ impl Model {
     /// (node, score): earlier words j < t - 1 (within the window, if any), then the current
     /// node (self) and START when the attention configuration includes them.
     pub fn candidates_at(&self, seq: &[usize], t: usize) -> Vec<(usize, f64)> {
-        let c = self.attention.candidates;
-        let mut out: Vec<(usize, f64)> = self
-            .scores(seq, t, &self.relevance)
-            .into_iter()
-            .enumerate()
-            .collect();
+        self.candidates_with(seq, t, &self.relevance, &self.attention)
+    }
+
+    /// Every read candidate at position t under a relevance and attention configuration (the
+    /// primary head's, or a further head's).
+    pub fn candidates_with(
+        &self,
+        seq: &[usize],
+        t: usize,
+        rel: &Relevance,
+        cfg: &AttentionConfig,
+    ) -> Vec<(usize, f64)> {
+        let c = cfg.candidates;
+        let mut out: Vec<(usize, f64)> = self.scores(seq, t, rel).into_iter().enumerate().collect();
         if let Some(w) = c.window {
             // candidates j < t - 1 are at distance t - 1 - j >= 1; keep distances 1..=w
             let lo = t.saturating_sub(1).saturating_sub(w);
@@ -30,13 +39,10 @@ impl Model {
         if t >= 1 {
             let cur = seq[t - 1];
             if c.self_node {
-                out.push((t - 1, self.address.score(cur, cur, 0, &self.relevance)));
+                out.push((t - 1, self.address.score(cur, cur, 0, rel)));
             }
             if c.start {
-                out.push((
-                    START_NODE,
-                    self.address.score(cur, self.start(), t, &self.relevance),
-                ));
+                out.push((START_NODE, self.address.score(cur, self.start(), t, rel)));
             }
         }
         out
@@ -45,6 +51,13 @@ impl Model {
     /// The fitted policy's route at position t under the attention configuration.
     pub fn attention_route(&self, seq: &[usize], t: usize) -> Route {
         self.attention_at(seq, t).route
+    }
+
+    /// A further head's route at position t (its own relevance and rule; [`crate::heads`]).
+    pub fn head_route(&self, head: &Head, seq: &[usize], t: usize) -> Route {
+        let cand = self.candidates_with(seq, t, &head.relevance, &head.attention);
+        let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
+        slots(head.attention.weigh(&scores), |i| cand[i].0)
     }
 
     /// Position t's attention in full, for inspection: every candidate's score, the route, mass,

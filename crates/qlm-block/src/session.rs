@@ -32,6 +32,9 @@ pub struct Session<M: Deref<Target = Model>> {
     pending: std::cell::RefCell<Option<(Vec<f64>, Route)>>,
     /// The role blocks' filters after the appended tokens (empty without role blocks).
     roles: Vec<RoleFilter>,
+    /// First-pass states of the appended positions ([`crate::heads`]; empty for single-read
+    /// models).
+    first: std::cell::RefCell<Vec<Vec<f64>>>,
 }
 
 impl<M: Deref<Target = Model>> Session<M> {
@@ -49,6 +52,7 @@ impl<M: Deref<Target = Model>> Session<M> {
             history: Vec::new(),
             pending: std::cell::RefCell::new(None),
             roles,
+            first: std::cell::RefCell::new(Vec::new()),
         })
     }
 
@@ -93,8 +97,11 @@ impl<M: Deref<Target = Model>> Session<M> {
         let t = self.tokens.len();
         let route = self.model.route_at(&self.tokens, t, &self.policy);
         let mut x = Vec::with_capacity(self.model.width());
+        let mut first = self.first.borrow_mut();
         self.model
-            .position(&self.tokens, t, &route, &self.roles, &mut x);
+            .position(&self.tokens, t, &route, &self.roles, &mut first, &mut x);
+        // the position's own first-pass state is kept only once its token is appended
+        first.truncate(t);
         let out = (self.model.readout.logits(&x, 1), route);
         *self.pending.borrow_mut() = Some(out.clone());
         out
@@ -114,6 +121,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
+        self.keep_first_pass(&route);
         self.advance_role(tok);
         self.tokens.push(tok);
         self.history.push(Some((route, lp)));
@@ -124,9 +132,29 @@ impl<M: Deref<Target = Model>> Session<M> {
     pub fn push_unscored(&mut self, tok: usize) {
         assert!(tok <= self.model.v, "token {tok} out of range");
         self.pending.borrow_mut().take();
+        if self.model.second_pass() {
+            let route = self
+                .model
+                .route_at(&self.tokens, self.tokens.len(), &self.policy);
+            self.keep_first_pass(&route);
+        }
         self.advance_role(tok);
         self.tokens.push(tok);
         self.history.push(None);
+    }
+
+    /// Records the current position's first-pass state (before its token is appended).
+    fn keep_first_pass(&mut self, route: &Route) {
+        if !self.model.second_pass() {
+            return;
+        }
+        let t = self.tokens.len();
+        let g = self.model.role_columns(&self.roles, &self.tokens, t, route);
+        let primary = crate::read::read(self.model.value_table(), &self.tokens, route);
+        let s = self
+            .model
+            .first_pass_state(&self.tokens, route, &g, &primary);
+        self.first.get_mut().push(s);
     }
 
     fn advance_role(&mut self, tok: usize) {
