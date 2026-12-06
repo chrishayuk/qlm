@@ -20,6 +20,11 @@
 //!   always returned as [`Value::Int`].
 //! - `Div` is exact division (`7 / 2 = 7/2`). `Quot` and `Mod` are Euclidean and defined on
 //!   integers only: for `b != 0`, `a = b * quot(a, b) + mod(a, b)` with `0 <= mod(a, b) < |b|`.
+//!   The remainder is never negative, whatever the signs: `(7, 3)` gives 2 and 1, `(-7, 3)` gives
+//!   -3 and 2, `(7, -3)` gives -2 and 1, `(-7, -3)` gives 3 and 2. A zero divisor is an error
+//!   ([`AluError::DivisionByZero`]), never a value. This is the one definition of `QUOT` and
+//!   `MOD` for the engine and for every reference it is qualified against (the fast evaluator
+//!   of `qlm-synth`, and q-lm's Python, Z3 and Lean references since 2026-12-06).
 //! - `Eq` compares two values of the same kind: booleans with booleans, references with
 //!   references (by node identity), and numbers with numbers. **Numbers compare by numeric value
 //!   across the integer/rational distinction** (`EQ 2 4/2` is true; since rationals are canonical,
