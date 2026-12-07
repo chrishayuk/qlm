@@ -1,0 +1,163 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 8304,
+  "prompt_tokens": 488085,
+  "requests": 26654,
+  "scored_tokens": 27075,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 29.707776957046008,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 74794
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 8304,
+  "prompt_tokens": 856354,
+  "requests": 32654,
+  "scored_tokens": 33075,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 29.707776957046008,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 29939.2647684817,
+  "unk_fraction": 0.08765848651213307,
+  "unk_tokens": 77966
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {},
+ "benchmark": "bAbI-where-3",
+ "configs": {
+  "qlm_babi_where_3": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/Muennighoff/babi@1da25875bda08552be0dbb0ec4ee1d37c6f31667/babi_test.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_choice": [
+    "bathroom",
+    "bedroom",
+    "garden",
+    "hallway",
+    "kitchen",
+    "office"
+   ],
+   "doc_to_target": "{{['bathroom', 'bedroom', 'garden', 'hallway', 'kitchen', 'office'].index(answer)}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": [
+     "bathroom",
+     "bedroom",
+     "garden",
+     "hallway",
+     "kitchen",
+     "office"
+    ],
+    "doc_to_target": "{{['bathroom', 'bedroom', 'garden', 'hallway', 'kitchen', 'office'].index(answer)}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function _babi_task.<locals>.<lambda> at 0x127f2a020>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_babi_where_3.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "process_docs": "    return lambda ds: ds.filter(lambda d: d[\"task\"] == n)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_babi_where_3",
+   "test_split": "test",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_babi_where_3": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "splits": {
+    "test": {
+     "fingerprint": "cd0eb920caecd0a6",
+     "rows": 20000
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "6ed5cefc9b968b27b80ede84e9aa45c44a30c40f",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   4.17138671875,
+   14.90869140625,
+   20.626953125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T05:31:10Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm/docs/tables/explore/candidates/dv3-ro100k-c-engine.json",
+  "checkpoint_sha256": "2d742ad62bda46625561af271e084711c108c29b4026df4748024924f679d7bc",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm/v6/engine_candidate.py:CandidateBackend",
+  "loader_sha256": "a013faaa32c3a4ed70b947e0398fd37abb9a7d962123017e0bba203c7cd934c6"
+ },
+ "model_key": "cand-dv3-ro100k-c-engine",
+ "n_samples": {
+  "qlm_babi_where_3": {
+   "effective": 1000,
+   "original": 1000
+  }
+ },
+ "n_shot": {
+  "qlm_babi_where_3": 0
+ },
+ "peak_rss_bytes_process": 840548352,
+ "results": {
+  "qlm_babi_where_3": {
+   "acc,none": 0.19,
+   "acc_stderr,none": 0.012411851354816256,
+   "alias": "qlm_babi_where_3",
+   "name": "qlm_babi_where_3",
+   "sample_len": 1000
+  }
+ },
+ "samples_file": "full/cand-dv3-ro100k-c-engine/qlm_babi_where_3.samples.jsonl",
+ "samples_sha256": "f3f4bbb8edb598f2bcc3059fcb03d94078b7180b2265b6f6d9f05b972aae1829",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "qlm_babi_where_3",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_babi_where_3": 1.0
+ },
+ "wall_seconds": 8.516823583981022
+}

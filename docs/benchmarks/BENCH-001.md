@@ -282,3 +282,19 @@ How much of bAbI a 3-sentence read can see:
   - The pre-training track's probe gives binding and hops at 0.50.
 - **Reading:** this is the strongest QLM checkpoint so far on every measure this track takes. The gain comes from
   scale in the readout, not a new capability.
+
+**dv3-ro100k-c-engine**, scored once at 05:31:
+- **Identity:** spec sha256 `2d742ad6…d7bc`.
+- **What changed:** dv3-ro100k's readout fit was continued for 95 more iterations. Dev bits went from 3.7253 to
+  3.7170, and the fit was still stopped by its budget.
+- **Paired against dv3-ro100k, on the full splits:**
+  - LAMBADA 0.0 ± 0.0;
+  - ARC-E −0.3 ± 0.2;
+  - bAbI-where −1.2 ± 0.9, −2.5 ± 0.9, −1.1 ± 0.9.
+- **Smoke perplexity** 29.6 against 29.7. Context use is unchanged.
+- **Reading:**
+  - Nothing improves on the public measures.
+  - The bAbI task 2 drop is about 2.8 standard errors, out of 5 comparisons. It is suggestive but not established.
+  - If it holds, more readout fitting buys TinyStories bits at a small cost in using the passage.
+  - The handover keeps dv3-ro100k as its "after" checkpoint. That was agreed before this result, so no checkpoint is
+    chosen on test scores.
