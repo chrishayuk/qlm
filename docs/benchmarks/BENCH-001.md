@@ -398,3 +398,11 @@ adds a soft no-repeat term.
 |---|---|---|
 | CLUTRR (n 1048) | 5.8% | 5.2% |
 | PrOntoQA (n 500) | 51.6% | 51.6% |
+
+**Option, 12:58: stack5-h2g3** (the same stack with a sharper read, γ 3). It was scored once.
+- **BIND-C:** COPY 95.0, LOC 68.3, UPD 70.4, CARRY 62.3, ATTR 74.8, ORDER 71.7.
+- **BENCH:** paired results identical to stack5-h2g2.
+- **TinyStories smoke:** 20.6.
+- **Throughput:** 760 tok/s.
+- **Cost:** in generation it costs −0.63 ± 0.25 horizon (dev). It is therefore an option for the scoring setting only,
+  with γ 2 kept for generation; the choice is the user's.
