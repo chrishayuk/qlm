@@ -1,0 +1,228 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 0,
+  "prompt_tokens": 969,
+  "requests": 100,
+  "scored_tokens": 9183,
+  "seconds": {
+   "generate_until": 0.4421586669923272,
+   "loglikelihood": 0.20293800000217743,
+   "loglikelihood_rolling": 14.599957250000443
+  },
+  "unk_tokens": 0
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 216,
+  "generated_tokens_per_second": 488.5124190130333,
+  "impossible_continuations": 0,
+  "prompt_tokens": 5503,
+  "requests": 160,
+  "scored_tokens": 9183,
+  "seconds": {
+   "generate_until": 0.4421586669923272,
+   "loglikelihood": 0.20293800000217743,
+   "loglikelihood_rolling": 14.599957250000443
+  },
+  "tokens_per_second": 977.4973628258201,
+  "unk_fraction": 0.0,
+  "unk_tokens": 0
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "bAbI",
+ "configs": {
+  "pinned_babi": {
+   "dataset_kwargs": {
+    "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667"
+   },
+   "dataset_path": "Muennighoff/babi",
+   "description": "",
+   "doc_to_target": " {{answer}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": " {{answer}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "generation_kwargs": {
+    "until": [
+     "\n",
+     "Passage:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_babi.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_babi",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "valid"
+  }
+ },
+ "dataset_revision": {
+  "pinned_babi": {
+   "dataset_path": "Muennighoff/babi",
+   "pinned": true,
+   "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "splits": {
+    "test": {
+     "fingerprint": "12c6fa3e66720326",
+     "rows": 20000
+    },
+    "train": {
+     "fingerprint": "515c2df2315d5103",
+     "rows": 18013
+    },
+    "validation": {
+     "fingerprint": "8eaa1a9048cd3541",
+     "rows": 1987
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "12069ca8a4fda939da517f05522af1824100ad3b",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   2.8525390625,
+   2.30126953125,
+   2.076171875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T14:44:13Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/ov-st-s5k.json",
+  "checkpoint_sha256": "b1096f61ba26addc4a5b698e190639db5eb9014de38f9d5789441a7c5acf9b00",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/lamdev.py:load",
+  "loader_sha256": "abcf41e028500066951c7db98111827e527b5b9e6bcaa7304becd0c2df9be3a3"
+ },
+ "model_key": "cand-ov-st-s5k",
+ "n_samples": {
+  "pinned_babi": {
+   "effective": 60,
+   "original": 20000
+  }
+ },
+ "n_shot": {
+  "pinned_babi": 0
+ },
+ "peak_rss_bytes_process": 976748544,
+ "results": {
+  "pinned_babi": {
+   "alias": "pinned_babi",
+   "exact_match,none": 0.25,
+   "exact_match_stderr,none": 0.05637345210021216,
+   "name": "pinned_babi",
+   "sample_len": 60
+  }
+ },
+ "samples_file": "smoke/cand-ov-st-s5k/pinned_babi.samples.jsonl",
+ "samples_sha256": "2eb6de4dd1ecbaa5df1bae30f62bbc3d2acdeeabfc0aef302cfd84090cffe0df",
+ "selection": {
+  "samples": {
+   "pinned_babi": [
+    0,
+    1,
+    2,
+    1000,
+    1001,
+    1002,
+    2000,
+    2001,
+    2002,
+    3000,
+    3001,
+    3002,
+    4000,
+    4001,
+    4002,
+    5000,
+    5001,
+    5002,
+    6000,
+    6001,
+    6002,
+    7000,
+    7001,
+    7002,
+    8000,
+    8001,
+    8002,
+    9000,
+    9001,
+    9002,
+    10000,
+    10001,
+    10002,
+    11000,
+    11001,
+    11002,
+    12000,
+    12001,
+    12002,
+    13000,
+    13001,
+    13002,
+    14000,
+    14001,
+    14002,
+    15000,
+    15001,
+    15002,
+    16000,
+    16001,
+    16002,
+    17000,
+    17001,
+    17002,
+    18000,
+    18001,
+    18002,
+    19000,
+    19001,
+    19002
+   ]
+  }
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "pinned_babi",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_babi": 1.0
+ },
+ "wall_seconds": 3.9942397080012597
+}

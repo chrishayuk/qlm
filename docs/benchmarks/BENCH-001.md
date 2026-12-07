@@ -450,3 +450,11 @@ The candidate was frozen at 14:15 and scored once. It is one configuration for s
 - Adapter correction 71a1c49 (the separating space in generation).
 - The open-vocabulary crash on words longer than 24 characters was fixed before the full LAMBADA run; it changes no
   scored item.
+
+**Second frozen candidate, cand-ov-st-s5k** (state over the full stack5-h2g2, original memory):
+- TinyStories smoke 19.8; LAMBADA full 4.5 (+3.2 ± 0.3); bAbI-where as ov-st-mix4.
+- Standard bAbI (500): 17.8.
+- BIND-C 98 / 87 / 89 / 91 / 91 / 78.
+- Throughput 610 tokens/s.
+- Generation (fresh rows 128–191): horizon −0.97 ± 0.31 against the previous generation setting.
+- ov-st-mix4 remains the candidate.
