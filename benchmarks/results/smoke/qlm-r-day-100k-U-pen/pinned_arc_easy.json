@@ -1,0 +1,174 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 19740,
+  "impossible_continuations": 100,
+  "prompt_tokens": 164103,
+  "requests": 1332,
+  "scored_tokens": 10725,
+  "seconds": {
+   "generate_until": 25.265968249965226,
+   "loglikelihood": 3.11658687502495,
+   "loglikelihood_rolling": 10.225936541013652
+  },
+  "unk_tokens": 27397
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 19740,
+  "generated_tokens_per_second": 781.288086991369,
+  "impossible_continuations": 216,
+  "prompt_tokens": 166146,
+  "requests": 1532,
+  "scored_tokens": 10983,
+  "seconds": {
+   "generate_until": 25.265968249965226,
+   "loglikelihood": 3.11658687502495,
+   "loglikelihood_rolling": 10.225936541013652
+  },
+  "tokens_per_second": 5099.111400235049,
+  "unk_fraction": 0.15925116722840416,
+  "unk_tokens": 28208
+ },
+ "answer_expressible": 0.36,
+ "answer_format_failure": {},
+ "benchmark": "ARC-Easy",
+ "configs": {
+  "pinned_arc_easy": {
+   "dataset_kwargs": {
+    "revision": "210d026faf9955653af8916fad021475a3f00453"
+   },
+   "dataset_name": "ARC-Easy",
+   "dataset_path": "allenai/ai2_arc",
+   "description": "",
+   "doc_to_choice": "{{choices.text}}",
+   "doc_to_decontamination_query": "Question: {{question}}\nAnswer:",
+   "doc_to_target": "{{choices.label.index(answerKey)}}",
+   "doc_to_text": "Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": "{{choices.text}}",
+    "doc_to_target": "{{choices.label.index(answerKey)}}",
+    "doc_to_text": "Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arc_easy.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    },
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc_norm"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "pinned_arc_easy",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  }
+ },
+ "dataset_revision": {
+  "pinned_arc_easy": {
+   "dataset_path": "allenai/ai2_arc",
+   "pinned": true,
+   "revision": "210d026faf9955653af8916fad021475a3f00453",
+   "splits": {
+    "test": {
+     "fingerprint": "b019ca21ba59e1f3",
+     "rows": 2376
+    },
+    "train": {
+     "fingerprint": "3f0efa3624a04562",
+     "rows": 2251
+    },
+    "validation": {
+     "fingerprint": "85bbde565a00cd05",
+     "rows": 570
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "61d2b9350d8a78cad4484f3a85de387254ec572c-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   7.7939453125,
+   5.8310546875,
+   4.470703125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:02:31Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:day-100k-U-pen",
+  "checkpoint_id": "f8bc32366eb8096a2948de2f96f5b151c1943870659300328d68b39ff818aea3",
+  "created": "2026-12-01T12:02:17Z",
+  "derived_from": "0ad70d1459c1653a932ebfa60337a7574b8f99b3d62bde7d2b492cddeb7c265d",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 14426454,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-day-100k-U-pen",
+ "n_samples": {
+  "pinned_arc_easy": {
+   "effective": 50,
+   "original": 2376
+  }
+ },
+ "n_shot": {
+  "pinned_arc_easy": 0
+ },
+ "peak_rss_bytes_process": 507740160,
+ "results": {
+  "pinned_arc_easy": {
+   "acc,none": 0.22,
+   "acc_norm,none": 0.2,
+   "acc_norm_stderr,none": 0.05714285714285715,
+   "acc_stderr,none": 0.059178043363451366,
+   "alias": "pinned_arc_easy",
+   "name": "pinned_arc_easy",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/qlm-r-day-100k-U-pen/pinned_arc_easy.samples.jsonl",
+ "samples_sha256": "5f2c17e3d1ab2fcdd36fd8e15f73636a7f896317ed1ab7b9092953c752fc8d49",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "pinned_arc_easy",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_arc_easy": 1.0
+ },
+ "wall_seconds": 3.489559542009374
+}

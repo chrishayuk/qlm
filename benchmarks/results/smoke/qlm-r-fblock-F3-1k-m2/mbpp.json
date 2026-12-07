@@ -1,0 +1,41 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "2a98db0528ef07b932cc62b4d7aa96b9304725ee-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   15.58740234375,
+   10.97607421875,
+   7.7607421875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:11:24Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "arm": "F3",
+  "boundaries": "sentences",
+  "checkpoint": "research:fblock-F3-1k-m2",
+  "checkpoint_id": "450b75f74a71264012771c6a8ff2192e8f84c3cec3d2b9c802b794807c2eb472",
+  "created": "2026-11-29T15:52:47Z",
+  "derived_from": null,
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 10774442,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 1000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F3-1k-m2",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

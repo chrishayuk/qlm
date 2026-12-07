@@ -71,6 +71,22 @@ def make_model(a):
                 "created": prov.get("created"), "vocabulary": b.n_vocab - 1, "boundaries": b.boundaries,
                 "qlm_version": b.qlm.__version__, "engine_revision": b.qlm._engine.ENGINE_REVISION}
         return lm, info
+    if a.model == "backend":
+        import importlib.util
+
+        from .lm import BackendLM
+
+        path, fn = a.loader.rsplit(":", 1)
+        spec = importlib.util.spec_from_file_location("qlm_bench_research_loader", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        backend = getattr(mod, fn)(a.checkpoint)
+        lm = BackendLM(backend, max_gen_toks=a.max_gen_toks)
+        info = {"kind": "research-code backend (labelled: not an engine checkpoint)", "loader": a.loader,
+                "loader_sha256": sha256(path), "checkpoint": a.checkpoint,
+                "checkpoint_sha256": sha256(a.checkpoint) if a.checkpoint and os.path.isfile(a.checkpoint) else None,
+                "describe": getattr(backend, "describe", None)}
+        return lm, info
     from lm_eval.models.huggingface import HFLM
 
     lm = HFLM(pretrained=a.pretrained, revision=a.revision or "main", device=a.device, batch_size=a.batch_size,
@@ -198,7 +214,8 @@ def run_task(lm, info, spec, a, tm):
 
 def main(argv=None):
     p = argparse.ArgumentParser()
-    p.add_argument("--model", choices=["qlm", "hf"], required=True)
+    p.add_argument("--model", choices=["qlm", "hf", "backend"], required=True)
+    p.add_argument("--loader", help="backend: FILE.py:FUNCTION returning a backend for --checkpoint (research code)")
     p.add_argument("--checkpoint", help="qlm: a published name or a checkpoint directory")
     p.add_argument("--pretrained"), p.add_argument("--revision")
     p.add_argument("--device", default="cpu"), p.add_argument("--dtype", default="float32")

@@ -1,0 +1,35 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "2a98db0528ef07b932cc62b4d7aa96b9304725ee-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   14.54638671875,
+   11.84375,
+   8.38232421875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:12:41Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 497759232,
+  "kind": "hf",
+  "parameters": 124439808,
+  "pretrained": "openai-community/gpt2",
+  "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+ },
+ "model_key": "gpt2",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

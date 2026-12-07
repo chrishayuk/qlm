@@ -1,0 +1,130 @@
+{
+ "adapter_stats_before": null,
+ "adapter_stats_cumulative": null,
+ "answer_expressible": null,
+ "answer_format_failure": {},
+ "benchmark": "LAMBADA",
+ "configs": {
+  "pinned_lambada_openai": {
+   "dataset_kwargs": {
+    "revision": "900124bf3b8235c6daf21033af9948b3f07346c4"
+   },
+   "dataset_name": "default",
+   "dataset_path": "EleutherAI/lambada_openai",
+   "description": "",
+   "doc_to_decontamination_query": "{{text}}",
+   "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+   "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+    "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_lambada_openai.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "perplexity",
+     "higher_is_better": false,
+     "metric": "perplexity"
+    },
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "pinned_lambada_openai",
+   "test_split": "test",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "pinned_lambada_openai": {
+   "dataset_path": "EleutherAI/lambada_openai",
+   "pinned": true,
+   "revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+   "splits": {
+    "test": {
+     "fingerprint": "b7a20cd35991215a",
+     "rows": 5153
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "2a98db0528ef07b932cc62b4d7aa96b9304725ee-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   12.56298828125,
+   11.7958984375,
+   9.0302734375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:15:58Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 538060032,
+  "kind": "hf",
+  "parameters": 134515008,
+  "pretrained": "HuggingFaceTB/SmolLM2-135M",
+  "revision": "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
+ },
+ "model_key": "smollm2-135m",
+ "n_samples": {
+  "pinned_lambada_openai": {
+   "effective": 50,
+   "original": 5153
+  }
+ },
+ "n_shot": {
+  "pinned_lambada_openai": 0
+ },
+ "peak_rss_bytes_process": 999948288,
+ "results": {
+  "pinned_lambada_openai": {
+   "acc,none": 0.36,
+   "acc_stderr,none": 0.06857142857142857,
+   "alias": "pinned_lambada_openai",
+   "name": "pinned_lambada_openai",
+   "perplexity,none": 27.90812036141249,
+   "perplexity_stderr,none": 10.030642815914046,
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/smollm2-135m/pinned_lambada_openai.samples.jsonl",
+ "samples_sha256": "96b6a47bbfb0f592d1e739220fcd230470228b9740e306d2ca490bd062884933",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "pinned_lambada_openai",
+ "tools": "none (native)",
+ "unk_continuation": null,
+ "versions": {
+  "pinned_lambada_openai": 1.0
+ },
+ "wall_seconds": 5.783100583998021
+}

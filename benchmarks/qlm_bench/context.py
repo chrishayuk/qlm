@@ -111,7 +111,8 @@ def main(argv=None):
     from .run import make_model, portable
 
     p = argparse.ArgumentParser()
-    p.add_argument("--model", choices=["qlm", "hf"], required=True)
+    p.add_argument("--model", choices=["qlm", "hf", "backend"], required=True)
+    p.add_argument("--loader", help="backend: FILE.py:FUNCTION (research code)")
     p.add_argument("--checkpoint"), p.add_argument("--pretrained"), p.add_argument("--revision")
     p.add_argument("--device", default="cpu"), p.add_argument("--dtype", default="float32")
     p.add_argument("--batch-size", default=1, type=int), p.add_argument("--max-gen-toks", default=256, type=int)

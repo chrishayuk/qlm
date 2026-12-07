@@ -1,0 +1,40 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "61d2b9350d8a78cad4484f3a85de387254ec572c-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   2.193359375,
+   2.7958984375,
+   3.17822265625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:56:13Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "research:ctx100k-H1@10-T",
+  "checkpoint_id": "79d6a98100bbe18b7a2c1ddff4234f76bfe27882d4afc9bdb078c8123338f808",
+  "created": "2026-12-02T03:25:42Z",
+  "derived_from": "2ba2f81197f49085c452382d6744b1deca8f9369c064ca7b2dc07f0cb2cddf5b",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 34737235,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx100k-H1@10-T",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

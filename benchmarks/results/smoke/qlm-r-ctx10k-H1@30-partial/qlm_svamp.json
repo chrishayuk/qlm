@@ -1,0 +1,182 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 780,
+  "impossible_continuations": 100,
+  "prompt_tokens": 108024,
+  "requests": 1232,
+  "scored_tokens": 10725,
+  "seconds": {
+   "generate_until": 1.0365037080191541,
+   "loglikelihood": 2.868761584017193,
+   "loglikelihood_rolling": 4.778250458010007
+  },
+  "unk_tokens": 13401
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 1430,
+  "generated_tokens_per_second": 1379.6380938499974,
+  "impossible_continuations": 100,
+  "prompt_tokens": 120736,
+  "requests": 1282,
+  "scored_tokens": 10725,
+  "seconds": {
+   "generate_until": 1.0365037080191541,
+   "loglikelihood": 2.868761584017193,
+   "loglikelihood_rolling": 4.778250458010007
+  },
+  "tokens_per_second": 15303.824375431184,
+  "unk_fraction": 0.111013912871498,
+  "unk_tokens": 14594
+ },
+ "answer_expressible": 0.28,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "SVAMP",
+ "configs": {
+  "qlm_svamp": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/ChilleD/SVAMP@5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef/data/test-00000-of-00001.parquet",
+     "train": "hf://datasets/ChilleD/SVAMP@5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef/data/train-00000-of-00001.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_target": "def svamp_target(doc):\n    return f\"{float(doc['Answer']):g}\"\n",
+   "doc_to_text": "Question: {{Body.strip()}} {{Question.strip()}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "<function svamp_target at 0x125c9fc40>",
+    "doc_to_text": "Question: {{Body.strip()}} {{Question.strip()}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": "train",
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "fewshot_split": "train",
+   "generation_kwargs": {
+    "do_sample": false,
+    "max_gen_toks": 32,
+    "temperature": 0.0,
+    "until": [
+     "\n",
+     "Question:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_svamp.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    },
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "answer_found"
+    }
+   ],
+   "num_fewshot": 5,
+   "output_type": "generate_until",
+   "process_results": "def svamp_process(doc, results):\n    got = first_number(results[0])\n    return {\"exact_match\": float(got is not None and abs(got - float(doc[\"Answer\"])) < 1e-6),\n            \"answer_found\": float(got is not None)}\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_svamp",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_svamp": {
+   "dataset_path": "parquet",
+   "pinned": true,
+   "revision": "5e0bf1e5e7c0e9c4bc39180d224f41f3f801b7ef",
+   "splits": {
+    "test": {
+     "fingerprint": "a17f89ad6e77ebe5",
+     "rows": 300
+    },
+    "train": {
+     "fingerprint": "1e439caa6f7d4ea9",
+     "rows": 700
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "61d2b9350d8a78cad4484f3a85de387254ec572c-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   5.91552734375,
+   4.501953125,
+   3.83251953125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:00:06Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:ctx10k-H1@30-partial",
+  "checkpoint_id": "b498b5a899854af29ef7bfe0f97f6e75a22ed2754c7dfefd0575fb1e895c1371",
+  "created": "2026-12-02T01:42:41Z",
+  "derived_from": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 28164144,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 10000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx10k-H1@30-partial",
+ "n_samples": {
+  "qlm_svamp": {
+   "effective": 50,
+   "original": 300
+  }
+ },
+ "n_shot": {
+  "qlm_svamp": 5
+ },
+ "peak_rss_bytes_process": 540278784,
+ "results": {
+  "qlm_svamp": {
+   "alias": "qlm_svamp",
+   "answer_found,none": 0.0,
+   "answer_found_stderr,none": 0.0,
+   "exact_match,none": 0.0,
+   "exact_match_stderr,none": 0.0,
+   "name": "qlm_svamp",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/qlm-r-ctx10k-H1@30-partial/qlm_svamp.samples.jsonl",
+ "samples_sha256": "70c05336ff134b20f9b84f5160a26fab1c4e07f998cb4a31f4553e98328e0c99",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_svamp",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_svamp": 1.0
+ },
+ "wall_seconds": 1.6520735410158522
+}

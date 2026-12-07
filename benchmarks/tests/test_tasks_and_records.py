@@ -49,3 +49,16 @@ def test_registry_has_every_track_and_reasons():
     assert all(m.get("reason") for m in reg if m["status"] != "evaluable")
     assert all(len(m["revision"]) == 40 for m in reg if m["track"] == "reference")
     json.dumps(reg)
+
+
+def test_paired_comparison(tmp_path, monkeypatch):
+    from qlm_bench import compare
+
+    monkeypatch.setattr(compare, "ART", str(tmp_path))
+    for key, accs in (("cand", [1, 1, 0, 1]), ("base", [1, 0, 0, 0])):
+        d = tmp_path / "full" / key
+        d.mkdir(parents=True)
+        (d / "t.samples.jsonl").write_text("".join(json.dumps({"doc_id": i, "acc": a}) + "\n" for i, a in enumerate(accs)))
+    p = compare.paired("cand", "base", "t")
+    assert p["n"] == 4 and p["difference"] == 0.5 and p["candidate_only_right"] == 2 and p["baseline_only_right"] == 0
+    assert compare.paired("cand", "missing", "t") is None
