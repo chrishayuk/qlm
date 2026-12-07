@@ -124,3 +124,6 @@ dev prompts 128–223 only.
 
 ### 2026-12-07 14:44
 - Frozen at 14:44: `cand-ov-st-s5k` (open vocabulary + state over the full stack5-h2g2 with the original memory; hashes in `ov-st-s5k.FROZEN.sha256`). It was selected on dev generation readings and dev QA/bits only. It was scored once on BENCH, BIND-C and the babi25 suite.
+
+### 2026-12-07 15:07
+- Frozen at 15:07: `cand-ov-st-mix4em` (ov-st-mix4 with the read weight fitted by EM; hashes in `ov-st-mix4em.FROZEN.sha256`). It was selected on dev bits, QA and generation readings. It was scored once on BENCH, BIND-C and babi25.
