@@ -123,6 +123,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         memory_of(&self.stages)
     }
     /// The word stream read so far (with stages above the open vocabulary).
+    /// The traces of the values the stages above the open vocabulary emitted, in order.
+    pub fn traces(&self) -> Vec<&super::ValueTrace> {
+        self.top.iter().flat_map(|t| t.traces()).collect()
+    }
+
     pub fn words(&self) -> &[String] {
         &self.words
     }

@@ -43,7 +43,7 @@ fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
 ///   `bool_gate`, `comparison`, `answer_table`.
 #[pyclass(name = "Composition", module = "qlm", frozen)]
 pub struct PyComposition {
-    inner: Arc<Composition>,
+    pub(crate) inner: Arc<Composition>,
 }
 
 #[pymethods]
@@ -236,6 +236,22 @@ impl PyComposedSession {
     fn pushed(&self) -> usize {
         self.inner.pushed()
     }
+    /// The accounts of the values the numeric read emitted (values scored or generated after
+    /// `next_log_probs`), in order: a list of dicts with the value's `position` in `words`,
+    /// `value`, the gate's `lam`, the read's `posterior` [(value, p)], `p_value` (its
+    /// derivations' total probability), the `frame` text and its `records`, every
+    /// `derivation` ({value, level, op, operands [("record" | "derivation", index)], p}), the
+    /// `support` (indices of the value's derivations, most probable first) and `top`, the most
+    /// probable one as a tree ({op, value, level, args} or {record, value, sentence,
+    /// position}) with its `expression`.
+    fn trace<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        self.inner
+            .traces()
+            .into_iter()
+            .map(|t| crate::compose_numeric::trace_dict(py, t))
+            .collect()
+    }
+
     /// The stages' kinds in stack order ("spell" last when the open vocabulary is on).
     #[getter]
     fn stages(&self) -> Vec<&'static str> {

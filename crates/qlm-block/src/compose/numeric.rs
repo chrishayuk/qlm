@@ -19,6 +19,7 @@
 //! `lam_bool`) and `v6/boolread.py` (`status`, `question_ids`).
 
 use super::top::{QuestionSpan, TopContext, TopStage};
+use super::trace::{self, ReadRecord, ValueTrace};
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
 use crate::quantity::{
@@ -112,8 +113,14 @@ pub struct NumericStage {
     alu: Alu,
     policy: Box<dyn ReadPolicy>,
     session: ValueReadSession,
-    /// The value read at the word start of this many words.
-    cache: Option<(usize, ValueRead)>,
+    /// The value read at the word start of this many words, with its derivations.
+    cache: Option<(usize, ValueRead, Option<Arc<ReadRecord>>)>,
+    /// Inside a spelled word that started where the read offered values: its characters.
+    spelled: Option<(usize, String)>,
+    /// After the read's sign word: where it started.
+    signed: Option<usize>,
+    /// The emitted values' traces.
+    traces: Vec<ValueTrace>,
     /// Reads computed (derivations run), for diagnostics.
     reads: usize,
     /// A placeholder distribution for pushes that do not read the one below.
@@ -169,6 +176,9 @@ impl NumericStage {
             policy,
             session,
             cache: None,
+            spelled: None,
+            signed: None,
+            traces: Vec::new(),
             reads: 0,
             zeros: vec![0.0; n_ext],
         })
@@ -184,6 +194,13 @@ impl NumericStage {
 
     /// P(said value) of the current question frame (empty without records).
     pub fn values(&mut self, words: &[String]) -> Result<Vec<(String, f64)>, String> {
+        Ok(self.derive_values(words)?.0)
+    }
+
+    fn derive_values(
+        &mut self,
+        words: &[String],
+    ) -> Result<(Vec<(String, f64)>, Option<Arc<ReadRecord>>), String> {
         let r = frame(words, &self.data.lexicon);
         let fr: Vec<&str> = words[r]
             .iter()
@@ -194,7 +211,7 @@ impl NumericStage {
         let toks = self.cfg.tokens.split(&text);
         let state = QuantityState::read(&toks, &self.data.lexicon, &self.alu)?;
         if state.records.is_empty() {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
         self.reads += 1;
         self.policy.begin(&text)?;
@@ -204,26 +221,52 @@ impl NumericStage {
             &self.cfg.derive,
             &self.alu,
         )?;
-        Ok(self.cfg.expression.distribution(&d.values()))
+        let dist = self.cfg.expression.distribution(&d.values());
+        let rec = ReadRecord {
+            frame: text,
+            state,
+            derivations: d,
+        };
+        Ok((dist, Some(Arc::new(rec))))
     }
 
     /// The value read offered at the current word start (cached per word count).
     fn read(&mut self, words: &[String]) -> Result<ValueRead, String> {
-        if let Some((n, r)) = &self.cache {
+        if let Some((n, r, _)) = &self.cache {
             if *n == words.len() {
                 return Ok(r.clone());
             }
         }
         let key = gate_key(words, &self.cfg.question, self.cfg.value_key);
         let lam = self.data.value_gate.lam(&key)?;
-        let values = if lam >= self.cfg.min_lam {
-            self.values(words)?
+        let (values, rec) = if lam >= self.cfg.min_lam {
+            self.derive_values(words)?
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
         let r = ValueRead { lam, values };
-        self.cache = Some((words.len(), r.clone()));
+        self.cache = Some((words.len(), r.clone(), rec));
         Ok(r)
+    }
+
+    /// Record the trace of a value emitted at word `at` (said form `said`), if the read at
+    /// that word start offered it.
+    fn trace(&mut self, at: usize, said: String) {
+        let Some((n, r, Some(rec))) = &self.cache else {
+            return;
+        };
+        if *n != at || !r.values.iter().any(|(v, _)| *v == said) {
+            return;
+        }
+        let support = trace::support(rec, &said, &self.cfg.expression);
+        self.traces.push(ValueTrace {
+            position: at,
+            value: said,
+            lam: r.lam,
+            posterior: r.values.clone(),
+            read: rec.clone(),
+            support,
+        });
     }
 
     /// The Boolean read at the current word start, if it applies.
@@ -257,6 +300,12 @@ impl NumericStage {
 impl TopStage for NumericStage {
     fn kind(&self) -> &'static str {
         "numeric_read"
+    }
+
+    /// The values emitted so far (where the distribution was computed before the push: the
+    /// read's support is set there), with their accounts.
+    fn traces(&self) -> &[ValueTrace] {
+        &self.traces
     }
 
     fn apply(&mut self, lp: Vec<f64>, ctx: &TopContext<'_>) -> Result<Vec<f64>, String> {
@@ -305,6 +354,68 @@ impl TopStage for NumericStage {
         } else {
             ValueRead::default()
         };
-        self.session.push(tok, below, &read)
+        let n = ctx.words.len();
+        let spelling = self.session.spelling();
+        let ch = if spelling {
+            let v = &self.session.config().vocab;
+            v.char_symbol(tok).map(|k| v.symbols[k])
+        } else {
+            None
+        };
+        // the sign word's start, kept through a spelled magnitude
+        let signed = self.signed;
+        self.session.push(tok, below, &read)?;
+        // the traces: which word was emitted, and from which word start's read
+        if spelling {
+            if let Some(c) = ch {
+                if let Some((_, w)) = self.spelled.as_mut() {
+                    w.push(c);
+                }
+                return Ok(());
+            }
+            self.signed = None;
+            let Some((at, w)) = self.spelled.take() else {
+                return Ok(());
+            };
+            match signed.filter(|&s| s + 1 == at) {
+                Some(s) => self.trace(s, format!("{}{w}", self.cfg.sign)),
+                None if self.session.answered() => self.trace(at, w),
+                None => {}
+            }
+            return Ok(());
+        }
+        if tok == spell_id {
+            self.spelled = Some((n, String::new()));
+            return Ok(());
+        }
+        self.signed = None;
+        if Some(tok) == sign && at_start {
+            self.signed = Some(n);
+            return Ok(());
+        }
+        let (at, neg) = match signed.filter(|&s| s + 1 == n) {
+            Some(s) => (s, true),
+            None if self.session.answered() => (n, false),
+            None => return Ok(()),
+        };
+        // the emitted word among the values the read offered (no vocabulary scan)
+        let said = match &self.cache {
+            Some((c, r, _)) if *c == at => (r.values.iter())
+                .map(|(v, _)| v)
+                .find(|v| {
+                    let m = if neg {
+                        v.strip_prefix(self.cfg.sign.as_str())
+                    } else {
+                        Some(v.as_str())
+                    };
+                    m.and_then(|m| self.session.config().base_words.get(m)) == Some(&tok)
+                })
+                .cloned(),
+            _ => None,
+        };
+        if let Some(v) = said {
+            self.trace(at, v);
+        }
+        Ok(())
     }
 }

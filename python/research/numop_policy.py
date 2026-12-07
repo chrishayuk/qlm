@@ -7,10 +7,34 @@ features (operation and word conjunctions, word classes, units, the question ent
 Depth 0 and 1 features are numop's own (Doc.candidates); a depth-k item's features are those of
 numop's Doc.extend for the same structure (the item it extends, the operation, the record and the
 order), built with numop's helper functions as in its frozen revision (fec6c71).
+
+As a registered policy (``register()``; name NAME): a checkpoint's read_policy section holds its parameters (θ, W, and
+the word classes and embedding its features read) and DESCRIPTION; ``factory`` builds the scorer from them. What stays
+here, research-side: the feature extraction (numop.parse, numop.Doc: tokens, records, units, subjects, the feature
+templates and their hashing) and this adapter. Everything numeric it reads comes from the checkpoint.
 """
 import itertools
+import os
+import sys
 
-import numop
+_V6 = os.path.join(os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                                                              "..", "..", "..", "esoteric", "q-lm-arch")), "v6")
+
+
+def _numop():
+    """numop (q-lm-arch v6/numop.py): the one already imported, else loaded from its file alone (no directory of the
+    research layer is listed or put on the path)."""
+    if "numop" in sys.modules:
+        return sys.modules["numop"]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("numop", os.path.join(_V6, "numop.py"))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules["numop"] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+numop = _numop()
 
 SYM = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/"}
 
@@ -52,3 +76,76 @@ def numop_policy(doc, theta, W):
         return out
 
     return policy
+
+
+# --- the policy as checkpoint data (a read_policy section) and its registration by name
+
+NAME = "numop/fec6c71"  # numop.py at its frozen revision (nr7-em.FROZEN.sha256)
+
+DESCRIPTION = {
+    "policy": "q-lm-arch v6/numop.py (frozen revision fec6c71): score(derivation) = sum(theta[phi]) + "
+              "sum over dense keys (b, s) of w[b] . svec(s); P(derivation) = softmax over a read's derivations",
+    "adapter": "qlm python/research/numop_policy.py: numop_policy(Doc(frame_text), theta, w)",
+    "params": {
+        "theta": "hashed feature weights, 2^20 (crc32 of the feature's repr mod 2^20)",
+        "w": "dense weights per (operation, role) block: 12 blocks (+ - * /) x (a b q) of 64",
+        "word_classes": "class of each checkpoint vocabulary word (k-means, 64 classes; runs/explore/arch031-classes-k64.npy)",
+        "word_embedding": "SVD-64 corpus embedding row of each checkpoint vocabulary word (data/ts/embed-100000-svd-64.npz), "
+                          "rows normalised by the policy",
+    },
+    "vocabulary": "word ids are the checkpoint vocabulary's (runs/explore/arch039-vocab.json equals it, checked when written)",
+    "feature_templates": {
+        "depth 0 (a record)": ["d0", "d0inq: record in the question sentence", "d0ent: sentence subject = question entity",
+                               "d0unit: unit = question unit", "d0word: written as a word",
+                               "d0q x content word of the question, and its class", "value features"],
+        "depth 1 (record op record)": ["d1", "ord: op x operand order", "same: op x same sentence",
+                                       "sament: op x same sentence subject",
+                                       "o{op}{role} x content word of the operand's sentence (not a shared unit), and its class",
+                                       "q{op} x content word of the question, and its class (role a)", "op",
+                                       "record features per role: ent, inq, unit, word, last sentence", "value features"],
+        "depth k >= 2 (derivation op record)": ["d{k}", "ord2: op x order x record after the used ones",
+                                                "operand sentence and question words as at depth 1",
+                                                "record features", "chain: op x sentence order", "value features"],
+        "value features": ["int: level x integer", "neg: level x negative x story", "unused: level x min(unused records, 4)"],
+        "dense keys": ["(op, role) block x mean normalised embedding of the operand sentence's content words "
+                       "(question words for role q), shared units removed"],
+        "words": "lower-cased TOK tokens; content words: alphabetic, not in numop.FUNC; units: the counted things "
+                 "(numop.parse, numop.qunit)",
+    },
+}
+
+
+def params(model_path, vocab):
+    """The policy's parameters for the checkpoint (θ and W of `model_path` as numop.load_model reads them; the word
+    classes and embedding numop's features read), checked against the checkpoint vocabulary `vocab`."""
+    import numpy as np
+    v, cls = numop._classes()
+    if v != {w: i for i, w in enumerate(vocab[:len(v)])} or len(cls) != len(v):
+        raise ValueError("numop's vocabulary is not the checkpoint vocabulary in id order")
+    theta, W = numop.load_model(model_path)
+    import os
+    X = np.load(os.path.join(numop.ROOT, "data/ts/embed-100000-svd-64.npz"))["matrix"]
+    if X.shape[0] != len(v):
+        raise ValueError(f"embedding rows {X.shape[0]} for {len(v)} words")
+    return {"theta": theta, "w": W, "word_classes": cls.astype(np.float64), "word_embedding": X.astype(np.float64)}
+
+
+def factory(params, description, vocab):
+    """The registered policy: numop's scorer with the checkpoint's parameters. numop's word tables are set from them, so
+    numop reads no file."""
+    import numpy as np
+    cls = params["word_classes"]
+    if not np.array_equal(cls, np.round(cls)):
+        raise ValueError("word classes must be integers")
+    numop._VOCAB = {w: i for i, w in enumerate(vocab[:len(cls)])}
+    numop._CLS = cls.astype(np.int64)
+    X = np.asarray(params["word_embedding"], np.float64)  # as numop.wemb: float32 rows, normalised in float64
+    numop._EMB = X / np.maximum(np.linalg.norm(X, axis=1, keepdims=True), 1e-9)
+    theta, W = np.asarray(params["theta"], np.float64), np.asarray(params["w"], np.float64)
+    return lambda text: numop_policy(numop.Doc(text), theta, W)
+
+
+def register():
+    """Register this policy with qlm under NAME."""
+    import qlm
+    qlm.register_read_policy(NAME, factory)

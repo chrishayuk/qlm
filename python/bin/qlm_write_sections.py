@@ -1,7 +1,9 @@
 """Write the checkpoint sections of a frozen research candidate onto its base engine checkpoint, and verify them.
 
-The candidate is a q-lm-arch spec chain; the supported one is ov-st-mix4em:
+The candidate is a q-lm-arch spec chain; the supported ones are nr7-em and ov-st-mix4em:
 
+    nr7-em            computation reads (v6/numread.py, v6/boolread.py) -> section numeric_read; its derivation
+                      policy (v6/numop.py's scorer) -> section read_policy (θ, W, numop's word tables; by name)
     ov-st-mix4em      open vocabulary (v6/openvocab.py)          -> section spell
     st-mix4em         contextual state (v6/state.py)              -> section slots (learned read, fitted λ)
     kn5qa-ent         entity terms (v6/entcons.py)                -> section mixture, mask term
@@ -11,10 +13,14 @@ The candidate is a q-lm-arch spec chain; the supported one is ov-st-mix4em:
 
 The research backends are loaded unchanged and every table is taken from them (or from the files they read); the model
 sections are built from the candidate's state, values and norm files exactly as engine_candidate.build composes them.
+The composition sections are written from the engine's native composition of the candidate (python/research/
+arch_candidate.py, parity-tested against the research stack by python/tests/test_compose_nr7.py): its data, the
+composition section with the stage order, the exact memory's history prefix and the slot decision rules
+(qlm_block::compose::SlotRules settings: pronoun, label and question ids), and the numeric read.
 After writing, the checkpoint is reopened and every table is compared with its source, element for element.
 provenance.dependencies is the frozen manifest of every file used (spec chain, data files, the base checkpoint's
-manifest, the research code that read them and this writer), so the checkpoint id changes when any of them does. Not
-stored: the state's caller decisions (subject and focus rules), which stay in the research layer.
+manifest, the research code that read them, the candidates' FROZEN.sha256 manifests and every file they list, and this
+writer), so the checkpoint id changes when any of them does.
 
     QLM_ARCH=../esoteric/q-lm-arch python python/bin/qlm_write_sections.py OUT_DIR [--spec SPEC]
 """
@@ -34,6 +40,8 @@ out = os.path.abspath(args.out)
 os.chdir(A)
 import openvocab as O  # noqa: E402
 import engine_candidate as cand_mod  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "research"))
+import arch_candidate as AC  # noqa: E402
 
 WRITER = "qlm python/bin/qlm_write_sections.py"
 
@@ -56,8 +64,11 @@ def research_commit():
 
 
 # --- the chain, loaded by the research code
-ov = O.OVBackend(args.spec)
-st, chain = ov.inner, [args.spec, ov.spec["base_spec"]]
+top = json.load(open(args.spec))
+num = top if top.get("numread") else None
+ov_spec = num["base_spec"] if num else args.spec
+ov = O.OVBackend(ov_spec)
+st, chain = ov.inner, [ov_spec, ov.spec["base_spec"]]
 ent = st.inner; chain.append(st.spec["base_spec"])
 mix = ent.inner; chain.append(ent.spec["base_spec"])
 cand = mix.inner; chain.append(mix.spec["base_spec"])
@@ -65,7 +76,10 @@ assert type(st).__name__ == "StateBackend" and type(ent).__name__ == "EntBackend
 assert type(mix).__name__ == "NgramMixBackend" and type(cand).__name__ == "CandidateBackend", "unsupported chain"
 END = cand.END; V1 = END + 1
 assert ov.V == V1 and st.n_vocab == V1
+if num:
+    chain.insert(0, args.spec)
 spec_sources = [src(p) for p in chain]
+OFF = 1 if num else 0  # chain[OFF] is the open-vocabulary level
 research = research_commit()
 
 # exact memory + its log-linear composition (v6/ngram.py loglin branch, v6/ngram5.py tables: D 0.75, floor 0.01)
@@ -74,29 +88,18 @@ assert ms.get("order") == 5 and ms.get("loglin") and not ms.get("poe") and not m
 assert float(ms.get("w_unseen", 1.0)) == 1.0 and not any(float(ms.get(k, 0.0)) for k in "def"), ms
 z = np.load(ms["ngram"])
 assert int(z["V"]) == V1
-exact = qlm.ExactMemory.from_tables(V1, [(z[f"c{k}"].astype(np.uint64), z[f"w{k}"], z[f"n{k}"]) for k in range(1, 6)],
-                                    discount=0.75, floor=0.01)
 w = float(ms["w"]); k_base = float(ms.get("kq_override", 1 - w))
 # mask term (v6/entcons.py: on after the first sentence end; seen = tokens pushed)
 assert not float(ent.spec.get("g_char", 0.0))
 names = np.asarray(ent.names[:V1], bool)
 assert len(names) == V1
-mixture = {"exact": {"kind": "log_linear", "k_base": k_base, "w": w, "floor": 1e-30},
-           "mask_terms": [{"mask": names, "g_unseen": float(ent.gn), "g_seen": float(ent.go), "after_end": END}]}
 
 # slots (v6/state.py; as python/tests/test_slot_state.py builds them)
 assert st.stats is not None and not st.gamma, "the learned read"
 cls = np.zeros(V1, np.int64); n = min(V1, len(st.cls)); cls[:n] = st.cls[:n]
 s = st.stats
-tables = qlm.SlotTables(2, s["n"], s["hit"], s["cls"], s["post"], a=st.lam_a, b=st.lam_b, n_classes=st.n_cls,
-                        post_k=st.post_k, beta=st.beta, lam=s.get("lam_em") if st.use_em else None)
-slots = qlm.SlotSession(cls, np.asarray(st.content[:V1], bool), np.asarray(st.ent[:V1], bool), END, 1,
-                        recency=st.recency, rho=st.rho, carry=st.carry, consume=st.consume, tables=tables)
 
 # spell (v6/openvocab.py)
-voc = qlm.SpellVocab(ov.V, ov.unk, O.SYMS, len(O.CHARS))
-ng = qlm.CharNgram.from_tables(ov.order, voc, {k: np.asarray(v, np.float64) for k, v in ov.ng.items()})
-spell = qlm.SpellSession(voc, ng, lam=ov.lam, half=ov.half, beta=ov.beta, max_len=ov.max_len)
 ng_file = f"runs/explore/arch031-charngram-o{ov.order}-skip{ov.skip}.npz"
 
 # model sections: the dv3 composition of the base (v6/engine_candidate.py build: readout W, story read, INT block)
@@ -122,13 +125,17 @@ if cs.get("story"):
 common = {"writer": WRITER, "research": research, "candidate": os.path.basename(args.spec)[:-5], "spec_chain": spec_sources}
 prov = {
     "exact_memory": dict(common, sources=[src(ms["ngram"])], reference="v6/ngram5.py (NGram5: D 0.75, unigram floor 0.01)"),
-    "mixture": dict(common, sources=[src(chain[3]), src(chain[2])],
+    "mixture": dict(common, sources=[src(chain[OFF + 3]), src(chain[OFF + 2])],
                     reference="v6/ngram.py loglin (k_base = 1 - w, floor 1e-30); v6/entcons.py (name mask: entcons.name_mask)"),
     "slots": dict(common, sources=[src(st.spec["stats"])],
                   reference="v6/state.py (masks and classes computed by StateBackend; tables from the stats pickle)",
-                  caller_decisions={k: repr(st.spec[k]) for k in ("k", "det_thr", "ent_by_class", "topic") if k in st.spec}),
+                  masks_from={k: repr(st.spec[k]) for k in ("k", "det_thr", "ent_by_class") if k in st.spec}),
     "spell": dict(common, sources=[src(ng_file)], reference="v6/openvocab.py (alphabet a-z 0-9, fallback ?)"),
-    "composition": dict(common, sources=[src(chain[0])], reference="v6/openvocab.py, v6/state.py, v6/entcons.py, v6/ngram.py"),
+    "composition": dict(common, sources=[src(chain[0])],
+                        reference="v6/openvocab.py, v6/state.py, v6/entcons.py, v6/ngram.py" + (", v6/numread.py" if num else ""),
+                        exact_prefix="the end token (v6/ngram.py: the context starts as after a sentence)",
+                        slot_rules="qlm_block::compose::SlotRules settings: pronouns = v6/state.PRONOUNS ids in the "
+                                   "vocabulary, label ':' and question '?' ids, topic = the state spec's topic flag"),
     "readout_refit": dict(common, sources=[src(cs["state"])], reference="v6/engine_candidate.py build (state W; v6/bnd005.py refit)"),
     "story_read": dict(common, sources=[src(cs["state"]), src(cs["values"])],
                        reference="v6/engine_candidate.py build (Q, K, M, U, beta, win of the state; values VP)"),
@@ -136,19 +143,64 @@ prov = {
                         reference="v6/engine_candidate.py build (INT split into P, R, O at DS 192, DO 128; norm mu, sd)"),
 }
 if story_params is not None:
-    prov["story_params"] = dict(common, sources=[src(chain[4])], reference="v6/engine_candidate.py build (spec story)")
+    prov["story_params"] = dict(common, sources=[src(chain[OFF + 4])], reference="v6/engine_candidate.py build (spec story)")
+RESEARCH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "research")
+QSRC = lambda f: {"path": f"qlm:python/research/{f}", "sha256": sha(os.path.join(RESEARCH, f))}  # noqa: E731
+policy = None
+if num:
+    import numop_policy as NP
+    vocab = [w for w, _ in sorted(((w, i) for w, i in cand.model.index.items() if i < END), key=lambda x: x[1])]
+    policy = {"name": NP.NAME, "description": NP.DESCRIPTION, "params": NP.params(num["model"], vocab)}
+    prov["numeric_read"] = dict(common, sources=[src(num["stats"]), src(num["bool_stats"]), QSRC("arch_gates.py"),
+                                                 QSRC("arch_candidate.py")],
+                                reference="v6/numread.py (value read, gate arch043), v6/boolread.py (Boolean read, gate and "
+                                          "answer table arch044, comparison rows boolread._emb, tau 0.4), v6/numop.py "
+                                          "(numop.NUMERAL and parse rules as the quantity lexicon)")
+    prov["read_policy"] = dict(common, sources=[src(num["model"]), src("runs/explore/arch039-vocab.json"),
+                                                src("runs/explore/arch031-classes-k64.npy"),
+                                                src("data/ts/embed-100000-svd-64.npz"), QSRC("numop_policy.py")],
+                               reference="v6/numop.py load_model (theta, W) and its word tables (_classes, wemb)")
 base = os.path.join(A, cand.spec["base"])
 WRITER_FILE = os.path.abspath(__file__)
+
+
+def frozen(path, seen):
+    """Every file a candidate's FROZEN.sha256 manifest lists (manifests within it too), each checked against it."""
+    seen.add(path)
+    for line in open(os.path.join(A, path)):
+        if not line.strip():
+            continue
+        h, p = line.split(None, 1)
+        p = p.strip()
+        if sha(os.path.join(A, p)) != h:
+            raise SystemExit(f"{p} differs from {path}")
+        if p.endswith(".FROZEN.sha256") and p not in seen:
+            frozen(p, seen)
+        seen.add(p)
+    return seen
+
+
+manifests = set()
+for p in chain[:OFF + 1]:
+    f = p[:-5] + ".FROZEN.sha256"
+    if os.path.exists(os.path.join(A, f)):
+        frozen(f, manifests)
 deps = sorted({p for p in chain} | {cs["state"], cs["values"], cs["norm"], ms["ngram"], st.spec["stats"], ng_file,
                                      os.path.join(cs["base"], "manifest.json"),
                                      *[f"v6/{m}.py" for m in ("engine_candidate", "openvocab", "state", "entcons", "ngram",
-                                                              "ngram5")]})
-dependencies = [src(p) for p in deps] + [{"path": "qlm:python/bin/qlm_write_sections.py", "sha256": sha(WRITER_FILE)}]
+                                                              "ngram5", "onlinecopy")]} | manifests
+              | ({num["model"], num["stats"], num["bool_stats"], "runs/explore/arch039-vocab.json",
+                  "runs/explore/arch031-classes-k64.npy", "data/ts/embed-100000-svd-64.npz",
+                  *[f"v6/{m}.py" for m in ("numop", "numread", "boolread")]} if num else set()))
+dependencies = [src(p) for p in deps] + [{"path": "qlm:python/bin/qlm_write_sections.py", "sha256": sha(WRITER_FILE)}] + \
+    [QSRC(f) for f in ("arch_candidate.py", "arch_gates.py") + (("numop_policy.py",) if num else ())]
+# the engine's composition of the candidate (data from the research artifacts; its base is the one built above)
+native = AC.load(A, os.path.join(A, args.spec), built=(cand.model, cand.engine))
+STAGES = ["exact_memory", "mask_terms", "slots", "spell"] + (["numeric_read"] if num else [])
 created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-cid = qlm.write_sections(base, out, created, provenance=prov, composition=["exact_memory", "mask_terms", "slots", "spell"],
-                         exact=exact, mixture=mixture, slots=slots, span_copy=None, spell=spell, spell_text="sentences/1",
+cid = qlm.write_sections(base, out, created, provenance=prov, compose=native.composition, spell_text="sentences/1",
                          readout_refit=readout_w, story_read=story_read, interaction=interaction,
-                         story_params=story_params, dependencies=dependencies)
+                         story_params=story_params, dependencies=dependencies, read_policy=policy)
 print(f"wrote {out}: checkpoint {cid} (base {cand.spec['base_checkpoint_id'][:12]}…)", flush=True)
 
 # --- verify: reopen and compare every table with its source
@@ -162,7 +214,18 @@ def check(ok, what):
 
 
 sec = qlm.CheckpointSections(out)
-check(sec.id == cid and sec.composition == ["exact_memory", "mask_terms", "slots", "spell"], "reopened: id and composition")
+check(sec.id == cid and sec.composition == STAGES, f"reopened: id and composition {STAGES}")
+cc, nc = sec.config("composition"), native.composition.config
+want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question")}
+check(cc["exact_prefix"] == nc["stages"][0]["prefix"] == [END] and cc["slot_rules"] == want_rules,
+      f"composition: exact prefix [END], slot rules {want_rules}")
+if num:
+    check(sec.config("numeric_read")["read"] == nc["top"][0], "numeric_read: the read's configuration")
+    rp = sec.read_policy()
+    check(rp["name"] == policy["name"] and rp["description"] == policy["description"]
+          and all(np.array_equal(rp["params"][k], v) for k, v in policy["params"].items()),
+          f"read_policy {rp['name']}: description and parameters equal ({', '.join(f'{k} {v.shape}' for k, v in policy['params'].items())})")
+    check(native.words[:-1] == vocab and native.words[-1] == "\n", "the word stream is the checkpoint vocabulary")
 got = sec.exact_memory().tables()
 rows = []
 for k in range(1, 6):
@@ -201,7 +264,8 @@ check(rc == {"version": 1, "window": int(stt["win"]), "d": VP.shape[1], "din": s
              "rows": V1 + 1, "distance": True}, f"story_read config {rc}")
 ic = sec.config("interaction")
 check(ic == {"version": 1, "din": DS, "rank": mi, "dout": DO, "at": 0}, f"interaction config {ic}")
-check(sec.dependencies == sorted(dependencies, key=lambda d: d["path"]), f"dependency manifest ({len(dependencies)} files)")
+check(sec.dependencies == sorted(dependencies, key=lambda d: d["path"]),
+      f"dependency manifest ({len(dependencies)} files; FROZEN manifests {sorted(m for m in manifests if m.endswith('.sha256'))})")
 # the model sections' arrays equal their sources, element for element
 for name, want in [("story_read_values", VP), ("story_read_q", stt["Q"]), ("story_read_k", stt["K"]),
                    ("story_read_value_maps", stt["M"]), ("story_read_query_bias", stt["U"]), ("story_read_bias", stt["beta"]),

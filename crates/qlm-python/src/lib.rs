@@ -52,6 +52,7 @@ mod metrics;
 mod quantity;
 mod readout;
 mod sections;
+mod sections_write;
 mod slots;
 mod span_copy;
 mod spell;

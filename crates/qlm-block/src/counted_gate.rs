@@ -96,22 +96,7 @@ impl CountedGate {
         entries: impl IntoIterator<Item = (Vec<Word<'a>>, u64, u64)>,
         params: GateParams,
     ) -> Result<Self, String> {
-        let p = params;
-        let ok = p.a >= 0.0 && p.b >= 0.0 && p.a + p.b > 0.0 && p.s > 0.0 && p.min_lam >= 0.0;
-        if !ok {
-            return Err("a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0".into());
-        }
-        if !(1..=8).contains(&p.width) || p.coarse_len > p.width {
-            return Err("1 <= width <= 8 and coarse_len <= width".into());
-        }
-        let mut g = CountedGate {
-            params,
-            bits: 64 / p.width as u32,
-            words: Vec::new(),
-            index: HashMap::new(),
-            fine: Counts::default(),
-            coarse: Counts::default(),
-        };
+        let mut g = Self::empty(params)?;
         for w in vocab {
             g.intern(w)?;
         }
@@ -135,6 +120,92 @@ impl CountedGate {
         g.fine = Counts::from_map(fine)?;
         g.coarse = Counts::from_map(coarse)?;
         Ok(g)
+    }
+
+    fn empty(params: GateParams) -> Result<Self, String> {
+        let p = params;
+        let ok = p.a >= 0.0 && p.b >= 0.0 && p.a + p.b > 0.0 && p.s > 0.0 && p.min_lam >= 0.0;
+        if !ok {
+            return Err("a, b >= 0 with a + b > 0, s > 0 and min_lam >= 0".into());
+        }
+        if !(1..=8).contains(&p.width) || p.coarse_len > p.width {
+            return Err("1 <= width <= 8 and coarse_len <= width".into());
+        }
+        Ok(CountedGate {
+            params,
+            bits: 64 / p.width as u32,
+            words: Vec::new(),
+            index: HashMap::new(),
+            fine: Counts::default(),
+            coarse: Counts::default(),
+        })
+    }
+
+    /// From its persisted form ([`CountedGate::pool`], [`CountedGate::fine_counts`]): the word
+    /// pool in symbol order (distinct words) and the fine keys, strictly increasing, with
+    /// their counts. The coarse counts are summed from the fine ones, as [`CountedGate::from_counts`]
+    /// sums them.
+    pub fn from_packed(
+        pool: &[String],
+        keys: Vec<u64>,
+        n: Vec<u32>,
+        hit: Vec<u32>,
+        params: GateParams,
+    ) -> Result<Self, String> {
+        let mut g = Self::empty(params)?;
+        for w in pool {
+            if g.index.contains_key(w) {
+                return Err(format!("the word pool repeats {w:?}"));
+            }
+            g.intern(w)?;
+        }
+        if keys.len() != n.len() || keys.len() != hit.len() {
+            return Err(format!(
+                "{} keys, {} counts and {} hit counts",
+                keys.len(),
+                n.len(),
+                hit.len()
+            ));
+        }
+        if keys.windows(2).any(|w| w[0] >= w[1]) {
+            return Err("keys must be strictly increasing".into());
+        }
+        let top = FIRST_WORD as u64 + g.words.len() as u64;
+        let mask = if g.bits == 64 {
+            u64::MAX
+        } else {
+            (1u64 << g.bits) - 1
+        };
+        let mut coarse: HashMap<u64, (u64, u64)> = HashMap::new();
+        for (i, &k) in keys.iter().enumerate() {
+            if hit[i] > n[i] {
+                return Err(format!("key {k:#x}: {} hits of {}", hit[i], n[i]));
+            }
+            let w = g.params.width as u32;
+            if (0..w).any(|c| {
+                let shift = (w - 1 - c) * g.bits;
+                (if shift >= 64 { 0 } else { k >> shift }) & mask >= top
+            }) || (g.bits < 64 && w * g.bits < 64 && k >> (w * g.bits) != 0)
+            {
+                return Err(format!("key {k:#x} names a symbol outside the pool"));
+            }
+            let c = coarse.entry(g.coarse_of(k)).or_default();
+            c.0 += n[i] as u64;
+            c.1 += hit[i] as u64;
+        }
+        g.coarse = Counts::from_map(coarse)?;
+        g.fine = Counts { keys, n, hit };
+        Ok(g)
+    }
+
+    /// The word pool, in symbol order (word symbol i + 2 is `pool()[i]`).
+    pub fn pool(&self) -> &[String] {
+        &self.words
+    }
+
+    /// The fine table: keys (strictly increasing), occurrences and hits.
+    pub fn fine_counts(&self) -> (&[u64], &[u32], &[u32]) {
+        (&self.fine.keys, &self.fine.n, &self.fine.hit)
     }
 
     fn intern(&mut self, w: &str) -> Result<u32, String> {

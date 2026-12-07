@@ -146,6 +146,7 @@ class Model:
         # mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built from them.
         self.engine, self.sections = _engine.open_checkpoint(path)
         self.path, self.name, self.id = path, name, self.engine.id
+        self._composition = None
         self.vocab = open(os.path.join(path, "vocab.txt"), encoding="utf-8").read().splitlines()
         self.index = {w: i for i, w in enumerate(self.vocab)}
         self.END = self.engine.v
@@ -155,6 +156,29 @@ class Model:
             self._text = OpenVocab(self.vocab, self.sections)
         else:
             self._text = ClosedVocab(self.vocab)
+
+    # --- the whole composition
+    @property
+    def composition(self):
+        """The checkpoint's composition (``qlm.Composition``: the composition section's stages over the data
+        sections), built on first use; None without a composition section."""
+        if self.sections is None or not self.sections.composition:
+            return None
+        if self._composition is None:
+            self._composition = self.sections.composed()
+        return self._composition
+
+    def session(self, max_tokens=4096, read_policy=None):
+        """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
+        ``trace``. A numeric read uses ``read_policy`` (``begin(frame_text) -> policy(level, items)``) or else the
+        policy registered under the name the checkpoint's read_policy section gives."""
+        from .session import Session, policy_for
+        comp = self.composition
+        if comp is None:
+            raise ValueError("the checkpoint has no composition section; use model.engine's sessions")
+        if read_policy is None and "numeric_read" in self.sections.composition:
+            read_policy = policy_for(self.sections, self.vocab)
+        return Session(self, comp, max_tokens, read_policy)
 
     def __repr__(self):
         sec = ""

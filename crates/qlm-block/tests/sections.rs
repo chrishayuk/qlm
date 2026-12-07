@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 const V: usize = 7; // vocabulary; END = 7; outcomes V1 = 8
 const V1: usize = V + 1;
@@ -196,14 +197,111 @@ fn all(reverse: bool) -> Sections {
         slots: Some(slots(reverse)),
         span_copy: Some(span_copy()),
         spell: Some(spell()),
+        numeric: Some(numeric()),
+        read_policy: Some(ReadPolicySection {
+            name: "test/1".into(),
+            description: json!({"features": ["op", "op x word"], "dims": 3}),
+            params: vec![
+                ("theta".into(), Array::new(vec![3], vec![0.5, -1.25, 2.0])),
+                (
+                    "w".into(),
+                    Array::new(vec![2, 2], vec![1.0, 0.0, -0.5, 0.25]),
+                ),
+            ],
+        }),
         composition: vec![
             St::ExactMemory,
             St::MaskTerms,
             St::SpanCopy,
             St::Slots,
             St::Spell,
+            St::NumericRead,
         ],
+        exact_prefix: vec![END],
+        slot_rules: Some(compose::SlotRulesConfig {
+            topic: true,
+            pronouns: vec![2, 6],
+            label: Some(4),
+            question: Some(5),
+        }),
         model: ModelSections::default(),
+    }
+}
+
+/// A numeric read with counted gates (one key naming a word outside the vocabulary), the
+/// Boolean read's comparison and answer table.
+fn numeric() -> NumericSection {
+    let vocab: Vec<String> = (0..V).map(|i| format!("w{i}")).collect();
+    let p = GateParams {
+        a: 0.1,
+        b: 20.0,
+        s: 2.0,
+        width: 3,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    let entries = vec![
+        (vec![Some("w1"), Some("w2"), None], 10, 4),
+        (vec![Some("w1"), Some("w2"), Some("is")], 6, 1),
+        (vec![Some("w3"), None, Some("w0")], 3, 3),
+    ];
+    let gate = CountedGate::from_counts(&vocab, entries, p).unwrap();
+    let cfg = compose::NumericReadConfig::from_json(&json!({
+        "kind": "numeric_read", "ops": ["ADD", "SUB"], "depth": 2, "beam": 20,
+        "max_abs": "1000000000", "bound_from": 2, "result_bits": 4096, "work_bits": 65536,
+        "said_max_abs": "1000000000", "said_max_places": 0, "min_lam": "0.1", "post_n": "8716.0",
+        "sign": "-", "prefixes": ["$"], "group_sep": ",", "group_len": 3, "decimal_sep": ".",
+        "question_delimiters": [".", "?"], "question_mark": "?",
+        "value_key": {"question_words": 2, "empty_as_none": false},
+        "bool_key": {"question_words": 1, "empty_as_none": true}, "end_word": "\n"}))
+    .unwrap();
+    let mut lexicon = QuantityLexicon {
+        max_chars: 400,
+        prefixes: vec!["$".into()],
+        sentence_end: [".", "?"].map(String::from).into(),
+        question_end: ["?".to_string()].into(),
+        not_in_question: ["half".to_string()].into(),
+        frame_labels: ["question".to_string()].into(),
+        label_sep: ":".into(),
+        frame_window: 200,
+        ..Default::default()
+    };
+    lexicon
+        .number_words
+        .insert("two".into(), "2".parse().unwrap());
+    lexicon
+        .scale_after
+        .insert("%".into(), "1/100".parse().unwrap());
+    let table = std::collections::HashMap::from([
+        (
+            QuestionStatus::Match,
+            std::collections::HashMap::from([("yes".to_string(), 9.0), ("no".to_string(), 1.0)]),
+        ),
+        (
+            QuestionStatus::Unknown,
+            std::collections::HashMap::from([("no".to_string(), 2.0)]),
+        ),
+    ]);
+    NumericSection {
+        config: cfg,
+        data: compose::NumericData {
+            lexicon: Arc::new(lexicon),
+            value_gate: Arc::new(gate.clone()),
+            boolean: Some(compose::BooleanData {
+                gate: Arc::new(gate),
+                comparison: Arc::new(
+                    Comparison::new(
+                        (0..V1 * 2).map(|i| (i as f64 * 0.3).cos()).collect(),
+                        2,
+                        true,
+                        mask(|w| w % 2 == 0),
+                        0.4,
+                    )
+                    .unwrap(),
+                ),
+                table: Arc::new(AnswerTable::new(table, 0.5).unwrap()),
+            }),
+        },
     }
 }
 
@@ -215,6 +313,8 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("slots", s.slots.is_some()),
         ("span_copy", s.span_copy.is_some()),
         ("spell", s.spell.is_some()),
+        ("numeric_read", s.numeric.is_some()),
+        ("read_policy", s.read_policy.is_some()),
     ] {
         if present {
             names.push(n);
@@ -303,6 +403,20 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
             rb.commit(Some(2), true, &[2]).unwrap();
         }
     }
+    // a policy description holds no reals
+    let mut real = all(false);
+    real.read_policy.as_mut().unwrap().description = json!({"x": 0.5});
+    let e = sections::write(
+        &base(&t),
+        t.0.join("real"),
+        &real,
+        &provenance(&real),
+        &[],
+        "now",
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(e.contains("holds a real"), "{e}");
     let (pa, pb) = (want.spell.unwrap(), got.spell.unwrap());
     for pre in [&[][..], &[0], &[2, 0], &[1, 1, 2]] {
         assert_eq!(pa.ngram.cond(pre), pb.ngram.cond(pre));
@@ -456,8 +570,14 @@ fn malformed_sections_are_refused() {
         (
             "outer",
             Box::new(|m| {
-                m["config"]["composition"]["stages"] =
-                    json!(["spell", "exact_memory", "mask_terms", "span_copy", "slots"])
+                m["config"]["composition"]["stages"] = json!([
+                    "spell",
+                    "exact_memory",
+                    "mask_terms",
+                    "span_copy",
+                    "slots",
+                    "numeric_read"
+                ])
             }),
             "outermost",
         ),
@@ -465,6 +585,58 @@ fn malformed_sections_are_refused() {
             "keybits",
             Box::new(|m| m["config"]["exact_memory"]["key_bits"] = 14.into()),
             "packs 3 bits",
+        ),
+        (
+            "above",
+            Box::new(|m| {
+                m["config"]["composition"]["stages"] = json!([
+                    "exact_memory",
+                    "mask_terms",
+                    "span_copy",
+                    "slots",
+                    "numeric_read",
+                    "spell"
+                ])
+            }),
+            "outermost",
+        ),
+        (
+            "prefix",
+            Box::new(|m| m["config"]["composition"]["exact_prefix"] = json!([8])),
+            "not a token id below 8",
+        ),
+        (
+            "rules",
+            Box::new(|m| m["config"]["composition"]["slot_rules"]["label"] = 5.into()),
+            "label and question tokens must differ",
+        ),
+        (
+            "rulefield",
+            Box::new(|m| m["config"]["composition"]["slot_rules"]["names"] = json!([])),
+            "unknown field \"names\"",
+        ),
+        (
+            "gatepool",
+            Box::new(|m| m["config"]["numeric_read"]["value_gate"]["pool_extra"] = json!([])),
+            "outside the pool",
+        ),
+        (
+            "status",
+            Box::new(|m| {
+                m["config"]["numeric_read"]["boolean"]["answers"]["statuses"] =
+                    json!(["match", "maybe"])
+            }),
+            "unknown status",
+        ),
+        (
+            "readcfg",
+            Box::new(|m| m["config"]["numeric_read"]["read"]["ops"] = json!(["ADD", "POW?"])),
+            "config.numeric_read.read",
+        ),
+        (
+            "policyshape",
+            Box::new(|m| m["config"]["read_policy"]["params"][0]["shape"] = json!([4])),
+            "read_policy_theta",
         ),
         (
             "feature",
