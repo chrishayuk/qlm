@@ -237,4 +237,14 @@ How much of bAbI a 3-sentence read can see:
 - Task 2: both supporting facts are within the last 3 sentences in about 20% of items. A read limited to 3 sentences
   is capped there.
 
+- **BND-007, fitted:** the link weight stays at 0 on TinyStories, and hand-set links worsen dev bits. Nearly every
+  story sentence mentions the protagonist, so the links select too much. Negative.
+- **BND-008** (contextual keys fitted on TinyStories plus generated binding stories; see `benchmarks/ISOLATION.md`):
+  - It binds in distribution (S2, 11 names: location 0.73, two-hop 0.68, against 0.50).
+  - It does **not** transfer to held-out names and phrasings (0.50 on every probe task).
+  - With 100 names, the rank-16 keys learn nothing; a rank-64 run (S5) was still going at 03:45.
+  - Reported here as binding taught in distribution, not a capability.
+  - The engine path exists: contextual keys are ported (`engine/story-read-context-keys@2fd590d`, parity 2.7e-14
+    against the numpy reference).
+
 CANDIDATES_PLACEHOLDER
