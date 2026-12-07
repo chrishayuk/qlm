@@ -3,6 +3,7 @@
 
 use crate::spell::SpellVocab;
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// What a read offers at a word start: its weight λ (from a gate) and the said values'
 /// distribution (text, probability; see [`super::Expression::distribution`]).
@@ -25,8 +26,9 @@ pub struct AnswerRead {
 pub struct ValueReadConfig {
     /// The open vocabulary (SPELL, EOW and character ids after the base's).
     pub vocab: SpellVocab,
-    /// Base vocabulary words and their ids (a value or answer word in it is said as that id).
-    pub base_words: HashMap<String, u32>,
+    /// Base vocabulary words and their ids (a value or answer word in it is said as that id);
+    /// shared, as sessions over one vocabulary use the same index.
+    pub base_words: Arc<HashMap<String, u32>>,
     /// The end token (the post-answer mixture moves mass to it).
     pub end: u32,
     /// The sign word of a negative value (said as two words: the sign, then the magnitude).

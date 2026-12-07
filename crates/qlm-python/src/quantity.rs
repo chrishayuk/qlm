@@ -330,7 +330,7 @@ impl PyValueReadSession {
             b::SpellVocab::new(base, unk, symbols.chars().collect(), fallback).map_err(err)?;
         let cfg = b::ValueReadConfig {
             vocab,
-            base_words,
+            base_words: std::sync::Arc::new(base_words),
             end,
             sign,
             min_lam,

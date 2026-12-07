@@ -51,10 +51,22 @@ impl SlotSession {
         end: u32,
         max_tokens: usize,
     ) -> Result<Self, String> {
-        cfg.check()?;
         if let Some(t) = &tables {
             t.check()?;
         }
+        Self::with_checked_tables(cfg, tables, end, max_tokens)
+    }
+
+    /// As [`SlotSession::shared`], for tables the caller has already checked
+    /// ([`ReadTables::check`] walks every key: a composition checks its tables once, not per
+    /// session).
+    pub fn with_checked_tables(
+        cfg: SlotConfig,
+        tables: Option<Arc<ReadTables>>,
+        end: u32,
+        max_tokens: usize,
+    ) -> Result<Self, String> {
+        cfg.check()?;
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }

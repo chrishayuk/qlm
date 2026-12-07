@@ -60,6 +60,7 @@ use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellSession, SpellVocab};
 use crate::story::{StoryLimits, StorySession};
+use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -94,6 +95,10 @@ pub struct Composition {
     vocab: Option<SpellVocab>,
     /// Size of the base vocabulary the data cover.
     v1: usize,
+    /// Built once and shared by the sessions: the base words' index (the end token is no word a
+    /// read can say), and the stages above the open vocabulary's settings.
+    word_index: Option<Arc<HashMap<String, u32>>>,
+    top: Vec<Arc<NumericReadConfig>>,
 }
 
 impl Composition {
@@ -190,11 +195,28 @@ impl Composition {
             }
             None => None,
         };
+        let end = config.end;
+        let word_index = data.words.as_ref().map(|w| {
+            Arc::new(
+                w.iter()
+                    .enumerate()
+                    .filter(|&(i, _)| i as u32 != end)
+                    .map(|(i, w)| (w.clone(), i as u32))
+                    .collect(),
+            )
+        });
+        let top = (config.top.iter())
+            .map(|t| match t {
+                TopStageConfig::Numeric(c) => Arc::new(c.clone()),
+            })
+            .collect();
         Ok(Composition {
             config,
             data,
             vocab,
             v1,
+            word_index,
+            top,
         })
     }
 
@@ -261,7 +283,9 @@ impl Composition {
                 }
                 StageConfig::Slots(c) => {
                     let d = self.data.slots.clone().expect("checked");
-                    Box::new(SlotStage::new(d.slots, d.tables, c, end, max_tokens)?)
+                    Box::new(SlotStage::with_checked_tables(
+                        d.slots, d.tables, c, end, max_tokens,
+                    )?)
                 }
             });
         }
@@ -275,31 +299,20 @@ impl Composition {
         };
         let mut read_policy = read_policy;
         let mut top: Vec<Box<dyn TopStage>> = Vec::with_capacity(self.config.top.len());
-        for t in &self.config.top {
-            match t {
-                TopStageConfig::Numeric(c) => {
-                    let v = self.vocab.clone().expect("checked: top stages need spell");
-                    let words = self.data.words.as_ref().expect("checked");
-                    let base_words = words
-                        .iter()
-                        .enumerate()
-                        // the end token is no word a read can say (it reads as end_word)
-                        .filter(|&(i, _)| i as u32 != end)
-                        .map(|(i, w)| (w.clone(), i as u32))
-                        .collect();
-                    let p = read_policy
-                        .take()
-                        .ok_or("the numeric read needs a derivation policy")?;
-                    top.push(Box::new(NumericStage::new(
-                        Arc::new(c.clone()),
-                        self.data.numeric.clone().expect("checked"),
-                        v,
-                        base_words,
-                        end,
-                        p,
-                    )?));
-                }
-            }
+        for c in &self.top {
+            let v = self.vocab.clone().expect("checked: top stages need spell");
+            let base_words = self.word_index.clone().expect("checked");
+            let p = read_policy
+                .take()
+                .ok_or("the numeric read needs a derivation policy")?;
+            top.push(Box::new(NumericStage::new(
+                c.clone(),
+                self.data.numeric.clone().expect("checked"),
+                v,
+                base_words,
+                end,
+                p,
+            )?));
         }
         if read_policy.is_some() {
             return Err("a derivation policy for a composition without a numeric read".into());

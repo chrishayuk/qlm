@@ -141,7 +141,7 @@ impl NumericStage {
         cfg: Arc<NumericReadConfig>,
         data: NumericData,
         vocab: SpellVocab,
-        base_words: HashMap<String, u32>,
+        base_words: Arc<HashMap<String, u32>>,
         end: u32,
         policy: Box<dyn ReadPolicy>,
     ) -> Result<Self, String> {

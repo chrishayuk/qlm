@@ -102,7 +102,7 @@ pub fn session_fixture(f: &J) -> (ValueReadConfig, AnswerTable) {
     let cfg = ValueReadConfig {
         vocab,
         end: base_words["<end>"],
-        base_words,
+        base_words: std::sync::Arc::new(base_words),
         sign: "-".into(),
         min_lam: s["min_lam"].as_f64().unwrap(),
         post_mu: s["post_mu"].as_f64().unwrap(),

@@ -103,6 +103,18 @@ impl SlotStage {
         end: u32,
         max_tokens: usize,
     ) -> Result<Self, String> {
+        tables.check()?;
+        Self::with_checked_tables(slots, tables, cfg, end, max_tokens)
+    }
+
+    /// As [`SlotStage::new`], for tables already checked (a composition checks its tables once).
+    pub(crate) fn with_checked_tables(
+        slots: SlotConfig,
+        tables: Arc<ReadTables>,
+        cfg: &SlotStageConfig,
+        end: u32,
+        max_tokens: usize,
+    ) -> Result<Self, String> {
         let slots = SlotConfig {
             recency: cfg.recency,
             rho: cfg.rho,
@@ -111,7 +123,7 @@ impl SlotStage {
             ..slots
         };
         Ok(SlotStage {
-            session: SlotSession::shared(slots, Some(tables), end, max_tokens)?,
+            session: SlotSession::with_checked_tables(slots, Some(tables), end, max_tokens)?,
             rules: SlotRules::new(cfg.rules.clone()),
             end,
             last: None,
