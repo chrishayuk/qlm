@@ -80,3 +80,32 @@ pub fn logsumexp(z: &[f64]) -> f64 {
     let mx = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
     mx + z.iter().map(|x| (x - mx).exp()).sum::<f64>().ln()
 }
+
+/// Sum in numpy's order (pairwise, blocks of 8 below 128 terms), for parity with numpy
+/// references where the order matters (e.g. span_copy's gate, a rounding residue at uniform
+/// weights whose sign decides whether a second read happens).
+pub fn pairwise_sum(a: &[f64]) -> f64 {
+    let n = a.len();
+    if n < 8 {
+        return a.iter().fold(0.0, |r, &x| r + x);
+    }
+    if n <= 128 {
+        let mut r = [0.0; 8];
+        r.copy_from_slice(&a[..8]);
+        let mut i = 8;
+        while i < n - n % 8 {
+            for j in 0..8 {
+                r[j] += a[i + j];
+            }
+            i += 8;
+        }
+        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
+        for &x in &a[i..] {
+            res += x;
+        }
+        return res;
+    }
+    let mut n2 = n / 2;
+    n2 -= n2 % 8;
+    pairwise_sum(&a[..n2]) + pairwise_sum(&a[n2..])
+}

@@ -1,0 +1,127 @@
+//! **Spell.** An open vocabulary over a closed one: a word the base vocabulary does not hold is
+//! spelled, so no word needs the unknown token.
+//!
+//! - **Token extension** ([`SpellVocab`]): ids appended after the base's V ids: SPELL = V,
+//!   EOW = V + 1, then one id per character symbol of an alphabet (data). A character outside
+//!   the alphabet maps to its fallback symbol. A spelled word is [SPELL, c1, ..., ck, EOW].
+//! - **Character n-gram** ([`CharNgram`]): interpolated Witten-Bell over character symbols and
+//!   an end-of-word symbol, with a begin-of-word context marker; its tables are data (counted
+//!   from word spellings by [`CharNgram::count`], or supplied).
+//! - **Spelling session** ([`SpellSession`]): word mode passes the base distribution through,
+//!   with the unknown token's mass moved to SPELL; spelling mode gives the exact conditional of
+//!   the next symbol under a word-level mixture of a context-keyed copy memory of the spellings
+//!   seen in the document and the character n-gram.
+//!
+//! Reference: `q-lm-arch/v6/openvocab.py` (`OVBackend`, `char_ngram`, `_OS`).
+
+mod ngram;
+mod session;
+
+pub use ngram::CharNgram;
+pub use session::{SpellParams, SpellSession};
+
+/// The extended vocabulary: the base's ids, then SPELL, EOW and the character symbols.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SpellVocab {
+    /// Base vocabulary size V.
+    pub base: usize,
+    /// The base's unknown token.
+    pub unk: u32,
+    /// Character symbols, in id order.
+    pub symbols: Vec<char>,
+    /// The symbol of characters outside the alphabet.
+    pub fallback: usize,
+}
+
+impl SpellVocab {
+    pub fn new(base: usize, unk: u32, symbols: Vec<char>, fallback: usize) -> Result<Self, String> {
+        if unk as usize >= base {
+            return Err(format!("unknown token {unk} outside the base vocabulary"));
+        }
+        if symbols.is_empty() || fallback >= symbols.len() {
+            return Err("a non-empty alphabet with its fallback symbol".into());
+        }
+        let mut seen = symbols.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        if seen.len() != symbols.len() {
+            return Err("repeated alphabet symbols".into());
+        }
+        if base + 2 + symbols.len() > u32::MAX as usize {
+            return Err("the extended vocabulary does not fit 32-bit ids".into());
+        }
+        Ok(SpellVocab {
+            base,
+            unk,
+            symbols,
+            fallback,
+        })
+    }
+    pub fn spell_id(&self) -> u32 {
+        self.base as u32
+    }
+    pub fn eow_id(&self) -> u32 {
+        self.base as u32 + 1
+    }
+    /// Id of symbol 0.
+    pub fn first_char_id(&self) -> u32 {
+        self.base as u32 + 2
+    }
+    /// Size of the extended vocabulary.
+    pub fn len(&self) -> usize {
+        self.base + 2 + self.symbols.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+    /// Symbols plus the end-of-word symbol (its index is `symbols.len()`).
+    pub fn n_sym(&self) -> usize {
+        self.symbols.len() + 1
+    }
+    pub fn eow_sym(&self) -> usize {
+        self.symbols.len()
+    }
+    /// The symbol of a character.
+    pub fn symbol(&self, c: char) -> usize {
+        self.symbols
+            .iter()
+            .position(|&s| s == c)
+            .filter(|&k| k != self.fallback)
+            .unwrap_or(self.fallback)
+    }
+    /// The symbol of an extended id, if it is a character id.
+    pub fn char_symbol(&self, id: u32) -> Option<usize> {
+        let c0 = self.first_char_id();
+        (id >= c0 && ((id - c0) as usize) < self.symbols.len()).then(|| (id - c0) as usize)
+    }
+    /// [SPELL, c1, ..., ck, EOW] for a word.
+    pub fn spell(&self, word: &str) -> Vec<u32> {
+        let mut out = vec![self.spell_id()];
+        out.extend(
+            word.chars()
+                .map(|c| self.first_char_id() + self.symbol(c) as u32),
+        );
+        out.push(self.eow_id());
+        out
+    }
+    /// The words spelled in `ids` (complete or unfinished), in order.
+    pub fn spelled_words(&self, ids: &[u32]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cur: Option<String> = None;
+        for &t in ids {
+            if t == self.spell_id() {
+                cur = Some(String::new());
+            } else if t == self.eow_id() {
+                if let Some(w) = cur.take() {
+                    out.push(w);
+                }
+            } else if let (Some(w), Some(k)) = (cur.as_mut(), self.char_symbol(t)) {
+                w.push(self.symbols[k]);
+            }
+        }
+        if let Some(w) = cur.filter(|w| !w.is_empty()) {
+            out.push(w);
+        }
+        out
+    }
+}

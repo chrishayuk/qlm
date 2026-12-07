@@ -39,6 +39,10 @@
 //!                       span_copy/: SpanCopySession (a copy channel over earlier spans:
 //!                               configurable addressing, successive reads with a sharpness
 //!                               gate, zero-sum or log-linear application)
+//!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
+//!                               after the base's; CharNgram: Witten-Bell tables as data;
+//!                               SpellSession: word and spelling mode, the copy memory of
+//!                               spellings keyed by context)
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
@@ -95,6 +99,7 @@ pub mod route;
 pub mod session;
 pub mod slots;
 pub mod span_copy;
+pub mod spell;
 pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
@@ -124,6 +129,7 @@ pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
     Apply, CopyScores, FirstGate, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };
+pub use spell::{CharNgram, SpellParams, SpellSession, SpellVocab};
 pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
     StoryRead, StoryReadParts, StorySession, StoryState,
