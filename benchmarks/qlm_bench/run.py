@@ -174,6 +174,11 @@ def dataset_revision(spec, tm):
         urls = [u for v in (kw.get("data_files") or {}).values() for u in ([v] if isinstance(v, str) else v)]
         pins = sorted({m for u in urls for m in re.findall(r"hf://datasets/[^@/]+/[^@/]+@([0-9a-f]{40})/", u)})
         rev = kw.get("revision") or (pins[0] if len(pins) == 1 else pins or None)
+        local = [u for u in urls if "://" not in u and os.path.isfile(u)]
+        if not rev and local and len(local) == len(urls):  # local files are pinned by their content
+            import hashlib
+            rev = ["sha256:" + hashlib.sha256(open(u, "rb").read()).hexdigest() for u in local]
+            rev = rev[0] if len(rev) == 1 else rev
         hub = t.config.dataset_path not in ("json", "parquet", "csv", "text")
         out[name] = {"dataset_path": t.config.dataset_path, "revision": rev,
                      "pinned": bool(rev) or not (hub or urls),

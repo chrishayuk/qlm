@@ -1,0 +1,17 @@
+{
+ "suite": "qlm-fresh-confirmation",
+ "note": "Fresh confirmation sets (scripts/make_fresh_arithmetic.py); never used for selection; one scoring per candidate, logged in ISOLATION.md",
+ "protocol_revision": "fresh-r1",
+ "tasks": [
+  {
+   "order": 1,
+   "benchmark": "Arithmetic (fresh s20261207)",
+   "task": "fresh_arithmetic_s20261207",
+   "metric": "acc",
+   "track": "both",
+   "custom": true,
+   "pinned": false,
+   "data_sha256": "f5830407bbb6428d47d5c762d5118af1436a565d4a9d9c0add7554fab8d93e51"
+  }
+ ]
+}

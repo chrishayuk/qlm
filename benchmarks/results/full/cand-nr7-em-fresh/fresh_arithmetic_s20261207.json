@@ -1,0 +1,765 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 0,
+  "scored_tokens": 0,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 13.7356035830162,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 0
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 0,
+  "prompt_tokens": 39394,
+  "requests": 2000,
+  "scored_tokens": 10910,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 13.7356035830162,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 3662.3072073949406,
+  "unk_fraction": 0.0,
+  "unk_tokens": 0
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {},
+ "benchmark": "Arithmetic (fresh s20261207)",
+ "configs": {
+  "fresh_arithmetic_s20261207_1dc": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-1dc.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_1dc.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_1dc",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_2da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-2da.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_2da.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_2da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_2dm": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-2dm.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_2dm.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_2dm",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_2ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-2ds.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_2ds.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_2ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_3da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-3da.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_3da.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_3da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_3ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-3ds.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_3ds.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_3ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_4da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-4da.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_4da.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_4da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_4ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-4ds.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_4ds.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_4ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_5da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-5da.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_5da.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_5da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "fresh_arithmetic_s20261207_5ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "~/chris-source/qlm-bench/benchmarks/data/fresh/arithmetic-s20261207-5ds.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/fresh/fresh_arithmetic_s20261207_5ds.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "fresh_arithmetic_s20261207_5ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  }
+ },
+ "dataset_revision": {
+  "fresh_arithmetic_s20261207_1dc": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:4fa1ce8e476bdc14fde4af8138137490d6ddf18f6103c26c51c5c0e47513eca9",
+   "splits": {
+    "validation": {
+     "fingerprint": "18cc62222989d3f7",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_2da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:f459f708a60da00a6529c3930d8ebee7d717593e42a3bb6a0c808db5eb65516b",
+   "splits": {
+    "validation": {
+     "fingerprint": "755e5b406a1c0ed5",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_2dm": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:23dab0e8fe96e5e74012242a98c7ae5d05a49886620e12affd86a73393f08ef2",
+   "splits": {
+    "validation": {
+     "fingerprint": "c9a5d7ed7b68c04f",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_2ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:345093ef528e0b4399203dbbf747442825bb02560b2df090d66f27d7a84cb2c7",
+   "splits": {
+    "validation": {
+     "fingerprint": "b21e669fa3e26419",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_3da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:4d2971fef38256e6c37ed9c5c7df0585744f37407014d6150405fa055420166f",
+   "splits": {
+    "validation": {
+     "fingerprint": "0f9501e993fd9242",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_3ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:cb61081f6a566a3692875548cb6879a4f941df7300fb8a3ef1a9423b9327ee28",
+   "splits": {
+    "validation": {
+     "fingerprint": "32784db3daf238a8",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_4da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:72fbf5ce4ed5779ecc22c9bc39151eaf0553a4c50d3e956b97d96479ba68c023",
+   "splits": {
+    "validation": {
+     "fingerprint": "80581d7ec3eac31f",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_4ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:2813d353aab110d52daa7bef4e68e78bf4715e5d09d9d25de17268c9160a257e",
+   "splits": {
+    "validation": {
+     "fingerprint": "1107842c4f48f85f",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_5da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:e7d930152bc1fd30db0af45360ac4c74a3f00a898fef71b9e840156a1d5f146c",
+   "splits": {
+    "validation": {
+     "fingerprint": "bd0f83e01abf204e",
+     "rows": 200
+    }
+   }
+  },
+  "fresh_arithmetic_s20261207_5ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "sha256:e2cd1aa63523d0adec1e97424f9f05b56dd6414fef2820cefa87d32bddb13522",
+   "splits": {
+    "validation": {
+     "fingerprint": "c103171718c07c25",
+     "rows": 200
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "02518f04e4070b05e14967f4cf6696464dbe5d0f-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   2.73291015625,
+   2.361328125,
+   2.35888671875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T18:17:37Z",
+  "suite": "qlm-fresh-confirmation",
+  "suite_sha256": "6006947ddde75c582172dccc771a974c03fc7aac14416073523a7ff25c0dba19"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/nr7-em.json",
+  "checkpoint_sha256": "0e7d8677eb4f02b7f7f2b242426d6507b089e551854fc89198ea4426661bf4c2",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/lamdev.py:load",
+  "loader_sha256": "c3e30cbc384a9486d7523390eaee2a3d1f23f5e10de8b9b1ffb0e04fc09869aa"
+ },
+ "model_key": "cand-nr7-em-fresh",
+ "n_samples": {
+  "fresh_arithmetic_s20261207_1dc": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_2da": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_2dm": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_2ds": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_3da": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_3ds": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_4da": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_4ds": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_5da": {
+   "effective": 200,
+   "original": 200
+  },
+  "fresh_arithmetic_s20261207_5ds": {
+   "effective": 200,
+   "original": 200
+  }
+ },
+ "n_shot": {
+  "fresh_arithmetic_s20261207": 0,
+  "fresh_arithmetic_s20261207_1dc": 0,
+  "fresh_arithmetic_s20261207_2da": 0,
+  "fresh_arithmetic_s20261207_2dm": 0,
+  "fresh_arithmetic_s20261207_2ds": 0,
+  "fresh_arithmetic_s20261207_3da": 0,
+  "fresh_arithmetic_s20261207_3ds": 0,
+  "fresh_arithmetic_s20261207_4da": 0,
+  "fresh_arithmetic_s20261207_4ds": 0,
+  "fresh_arithmetic_s20261207_5da": 0,
+  "fresh_arithmetic_s20261207_5ds": 0
+ },
+ "peak_rss_bytes_process": 1637023744,
+ "results": {
+  "fresh_arithmetic_s20261207": {
+   "alias": "fresh_arithmetic_s20261207",
+   "name": "fresh_arithmetic_s20261207"
+  },
+  "fresh_arithmetic_s20261207_1dc": {
+   "acc,none": 0.05,
+   "acc_stderr,none": 0.015449707678033374,
+   "alias": "fresh_arithmetic_s20261207_1dc",
+   "name": "fresh_arithmetic_s20261207_1dc",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_2da": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_2da",
+   "name": "fresh_arithmetic_s20261207_2da",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_2dm": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_2dm",
+   "name": "fresh_arithmetic_s20261207_2dm",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_2ds": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_2ds",
+   "name": "fresh_arithmetic_s20261207_2ds",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_3da": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_3da",
+   "name": "fresh_arithmetic_s20261207_3da",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_3ds": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_3ds",
+   "name": "fresh_arithmetic_s20261207_3ds",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_4da": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_4da",
+   "name": "fresh_arithmetic_s20261207_4da",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_4ds": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_4ds",
+   "name": "fresh_arithmetic_s20261207_4ds",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_5da": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_5da",
+   "name": "fresh_arithmetic_s20261207_5da",
+   "sample_len": 200
+  },
+  "fresh_arithmetic_s20261207_5ds": {
+   "acc,none": 1.0,
+   "acc_stderr,none": 0.0,
+   "alias": "fresh_arithmetic_s20261207_5ds",
+   "name": "fresh_arithmetic_s20261207_5ds",
+   "sample_len": 200
+  }
+ },
+ "samples_file": "full/cand-nr7-em-fresh/fresh_arithmetic_s20261207.samples.jsonl",
+ "samples_sha256": "4ae7b07f5c7bc609260ab0aa8c3847ac891845b57bad942a697c9484a82aab34",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "fresh_arithmetic_s20261207",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "fresh_arithmetic_s20261207": "1.0",
+  "fresh_arithmetic_s20261207_1dc": 1.0,
+  "fresh_arithmetic_s20261207_2da": 1.0,
+  "fresh_arithmetic_s20261207_2dm": 1.0,
+  "fresh_arithmetic_s20261207_2ds": 1.0,
+  "fresh_arithmetic_s20261207_3da": 1.0,
+  "fresh_arithmetic_s20261207_3ds": 1.0,
+  "fresh_arithmetic_s20261207_4da": 1.0,
+  "fresh_arithmetic_s20261207_4ds": 1.0,
+  "fresh_arithmetic_s20261207_5da": 1.0,
+  "fresh_arithmetic_s20261207_5ds": 1.0
+ },
+ "wall_seconds": 16.430262000008952
+}

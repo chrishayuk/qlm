@@ -475,3 +475,36 @@ comparison are supplied primitives.
 - cand-nr7-em: nr6-em with the question-frame fix; arithmetic 90.2%, GSM8K 1.29%, SVAMP 17.3%. It is not blind to
   nr6-em's arithmetic test result (see ISOLATION.md).
 - Recommended: cand-nr7-em.
+
+## Consolidation checkpoint (2026-12-07 evening): nr7-em evaluated completely, fresh confirmation
+
+nr7-em was evaluated on every benchmark directly (nothing inherited from nr6-em), from its frozen revision (all
+FROZEN.sha256 entries verified first; `v6/numop.py` had been edited after the freeze with an off-by-default experiment
+and was restored).
+
+| benchmark | ov-st-mix4em | nr7-em |
+|---|---|---|
+| Exact arithmetic (full) | 0 | 90.2% |
+| Exact arithmetic, **fresh** 2,000 items (`suites/fresh.json`) | · | **90.5%** (nr6-em frozen: 70.9%) |
+| GSM8K (full, flexible) | 0 | 1.29% (genuine computations ≈0.3%, see below) |
+| SVAMP (full) | 0 | 17.3% |
+| standard bAbI (babi25, 500) | 18.0% | 34.0% |
+| LAMBADA (full) | 4.5% | 4.5% |
+| ARC-Easy (full) | 26.8% | 26.7% |
+| bAbI-where 1/2/3 (full) | 79.7 / 69.9 / 39.7 | 79.7 / 69.9 / 39.7 |
+| TinyStories ppl (smoke) | 19.645 | 19.677 |
+| context-use gains | | identical |
+| scoring tok/s (smoke, shared machine) | 729 | 716 |
+
+**GSM8K, corrected decomposition.** The earlier diagnostic counted lm-eval's per-filter sample records, so every item
+twice (rates unaffected). Of nr7-em's 17 correct answers, 2 copy a stated quantity, 3 are the gold computation, 1 is the
+gold computation re-associated, about 9 are a different derivation that happens to give the gold value, and 2 have
+non-binary gold steps: about 4 genuine computations in 1,319. The gold is reachable within two operations over the read's
+distinct quantities on 53.8% of items. Details: q-lm-arch `docs/results/arch-2026-12-07-compute.md` §10.
+
+**Identity.** `nr6-em.json` and `nr7-em.json` are byte-identical (the fix is in code). The harness hashes the spec and
+the loader only, so a research candidate's identity must be the hash of its whole FROZEN manifest; native-engine
+checkpoints will carry it in their id.
+
+**Harness.** Local data files are now pinned by their sha256 (`qlm_bench/run.py`), so fresh confirmation sets run
+under the same revision rule as hub datasets.

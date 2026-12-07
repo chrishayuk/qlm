@@ -1,0 +1,18 @@
+# Fresh confirmation data (scripts/make_fresh_arithmetic.py 20261207 200); same format and metric as pinned_arithmetic_4ds.
+task: fresh_arithmetic_s20261207_4ds
+dataset_path: json
+dataset_kwargs:
+  data_files:
+    validation: data/fresh/arithmetic-s20261207-4ds.jsonl
+output_type: loglikelihood
+validation_split: validation
+test_split: null
+doc_to_text: "{{context}}"
+doc_to_target: "{{completion}}"
+target_delimiter: ""
+metric_list:
+  - metric: acc
+    aggregation: mean
+    higher_is_better: true
+metadata:
+  version: 1.0
