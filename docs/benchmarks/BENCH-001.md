@@ -500,7 +500,7 @@ and was restored).
 twice (rates unaffected). Of nr7-em's 17 correct answers, 2 copy a stated quantity, 3 are the gold computation, 1 is the
 gold computation re-associated, about 9 are a different derivation that happens to give the gold value, and 2 have
 non-binary gold steps: about 4 genuine computations in 1,319. The gold is reachable within two operations over the read's
-distinct quantities on 53.8% of items. Details: q-lm-arch `docs/results/arch-2026-12-07-compute.md` §10.
+distinct quantities on 53.8% of items. SVAMP by contrast is genuine: of its 52 correct answers 49 are the gold equation (one-operation items 22.1%, two-operation items 4.8%). Details: q-lm-arch `docs/results/arch-2026-12-07-compute.md` §10.
 
 **Identity.** `nr6-em.json` and `nr7-em.json` are byte-identical (the fix is in code). The harness hashes the spec and
 the loader only, so a research candidate's identity must be the hash of its whole FROZEN manifest; native-engine
