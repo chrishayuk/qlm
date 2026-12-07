@@ -6,13 +6,15 @@ The candidate is a q-lm-arch spec chain; the supported one is ov-st-mix4em:
     st-mix4em         contextual state (v6/state.py)              -> section slots (learned read, fitted λ)
     kn5qa-ent         entity terms (v6/entcons.py)                -> section mixture, mask term
     kn5qa-w0.3        KN5 count memory, log-linear (v6/ngram.py)  -> sections exact_memory + mixture.exact
-    dv3-ro100k-engine the engine candidate (v6/engine_candidate.py): its base checkpoint is the base here
+    dv3-ro100k-engine the engine candidate (v6/engine_candidate.py)   -> model sections readout_refit, story_read,
+                      interaction (and story_params if the spec replaces story coefficients), over its base checkpoint
 
-The research backends are loaded unchanged and every table is taken from them (or from the files they read); after
-writing, the checkpoint is reopened and every table is compared with its source, element for element. Not stored:
-the dv3 composition of the base (story read, interaction block, refitted readout: research files, recorded in the
-composition section's provenance) and the state's caller decisions (subject and focus rules), which stay in the
-research layer.
+The research backends are loaded unchanged and every table is taken from them (or from the files they read); the model
+sections are built from the candidate's state, values and norm files exactly as engine_candidate.build composes them.
+After writing, the checkpoint is reopened and every table is compared with its source, element for element.
+provenance.dependencies is the frozen manifest of every file used (spec chain, data files, the base checkpoint's
+manifest, the research code that read them and this writer), so the checkpoint id changes when any of them does. Not
+stored: the state's caller decisions (subject and focus rules), which stay in the research layer.
 
     QLM_ARCH=../esoteric/q-lm-arch python python/bin/qlm_write_sections.py OUT_DIR [--spec SPEC]
 """
@@ -31,6 +33,7 @@ args = ap.parse_args()
 out = os.path.abspath(args.out)
 os.chdir(A)
 import openvocab as O  # noqa: E402
+import engine_candidate as cand_mod  # noqa: E402
 
 WRITER = "qlm python/bin/qlm_write_sections.py"
 
@@ -96,6 +99,26 @@ ng = qlm.CharNgram.from_tables(ov.order, voc, {k: np.asarray(v, np.float64) for 
 spell = qlm.SpellSession(voc, ng, lam=ov.lam, half=ov.half, beta=ov.beta, max_len=ov.max_len)
 ng_file = f"runs/explore/arch031-charngram-o{ov.order}-skip{ov.skip}.npz"
 
+# model sections: the dv3 composition of the base (v6/engine_candidate.py build: readout W, story read, INT block)
+cs = cand.spec
+zs = np.load(cs["state"]); stt = {k: zs[k] for k in zs.files}
+assert not np.any(stt.get("T", 0)) and not ("C" in stt and np.any(stt["C"])), "transitions / contextual keys"
+assert not np.any(stt.get("G1", 0)) and not np.any(stt.get("G2", 0)), "mention links"
+c_ = np.ascontiguousarray
+VP = c_(np.load(cs["values"]).reshape(V1 + 1, -1))
+nrm = np.load(cs["norm"])
+story_read = qlm.StoryRead(VP, c_(stt["Q"]), c_(stt["K"]), int(stt["win"]), value_maps=c_(stt["M"]),
+                           query_bias=c_(stt["U"]), bias=c_(stt["beta"]))
+DS, DO = 192, 128  # engine_candidate.DS, DO
+assert (DS, DO) == (cand_mod.DS, cand_mod.DO)
+xi = stt["INT"]; mi = len(xi) // (2 * DS + DO)
+interaction = qlm.Interaction(c_(xi[:DS * mi].reshape(DS, mi)), c_(xi[DS * mi:2 * DS * mi].reshape(DS, mi)),
+                              c_(xi[2 * DS * mi:].reshape(mi, DO)), c_(nrm["mu"]), c_(nrm["sd"]))
+readout_w = c_(stt["W"])
+story_params = None
+if cs.get("story"):
+    story_params = dict(cand.model.engine.story()["params"]); story_params.update(cs["story"])
+
 common = {"writer": WRITER, "research": research, "candidate": os.path.basename(args.spec)[:-5], "spec_chain": spec_sources}
 prov = {
     "exact_memory": dict(common, sources=[src(ms["ngram"])], reference="v6/ngram5.py (NGram5: D 0.75, unigram floor 0.01)"),
@@ -105,14 +128,27 @@ prov = {
                   reference="v6/state.py (masks and classes computed by StateBackend; tables from the stats pickle)",
                   caller_decisions={k: repr(st.spec[k]) for k in ("k", "det_thr", "ent_by_class", "topic") if k in st.spec}),
     "spell": dict(common, sources=[src(ng_file)], reference="v6/openvocab.py (alphabet a-z 0-9, fallback ?)"),
-    "composition": dict(common, sources=[src(cand.spec[k]) for k in ("state", "values", "norm")],
-                        base_composition="dv3-ro100k-engine composes the base checkpoint with these research files "
-                                         "(story read, interaction block, refitted readout); they are not sections"),
+    "composition": dict(common, sources=[src(chain[0])], reference="v6/openvocab.py, v6/state.py, v6/entcons.py, v6/ngram.py"),
+    "readout_refit": dict(common, sources=[src(cs["state"])], reference="v6/engine_candidate.py build (state W; v6/bnd005.py refit)"),
+    "story_read": dict(common, sources=[src(cs["state"]), src(cs["values"])],
+                       reference="v6/engine_candidate.py build (Q, K, M, U, beta, win of the state; values VP)"),
+    "interaction": dict(common, sources=[src(cs["state"]), src(cs["norm"])],
+                        reference="v6/engine_candidate.py build (INT split into P, R, O at DS 192, DO 128; norm mu, sd)"),
 }
+if story_params is not None:
+    prov["story_params"] = dict(common, sources=[src(chain[4])], reference="v6/engine_candidate.py build (spec story)")
 base = os.path.join(A, cand.spec["base"])
+WRITER_FILE = os.path.abspath(__file__)
+deps = sorted({p for p in chain} | {cs["state"], cs["values"], cs["norm"], ms["ngram"], st.spec["stats"], ng_file,
+                                     os.path.join(cs["base"], "manifest.json"),
+                                     *[f"v6/{m}.py" for m in ("engine_candidate", "openvocab", "state", "entcons", "ngram",
+                                                              "ngram5")]})
+dependencies = [src(p) for p in deps] + [{"path": "qlm:python/bin/qlm_write_sections.py", "sha256": sha(WRITER_FILE)}]
 created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 cid = qlm.write_sections(base, out, created, provenance=prov, composition=["exact_memory", "mask_terms", "slots", "spell"],
-                         exact=exact, mixture=mixture, slots=slots, span_copy=None, spell=spell, spell_text="sentences/1")
+                         exact=exact, mixture=mixture, slots=slots, span_copy=None, spell=spell, spell_text="sentences/1",
+                         readout_refit=readout_w, story_read=story_read, interaction=interaction,
+                         story_params=story_params, dependencies=dependencies)
 print(f"wrote {out}: checkpoint {cid} (base {cand.spec['base_checkpoint_id'][:12]}…)", flush=True)
 
 # --- verify: reopen and compare every table with its source
@@ -157,6 +193,22 @@ pc = sec.config("spell")
 check((pc["alphabet"], pc["fallback"], pc["unk"], pc["base"], float(pc["lam"]), float(pc["half"]), float(pc["beta"]), pc["max_len"], pc["order"])
       == (O.SYMS, len(O.CHARS), ov.unk, ov.V, ov.lam, ov.half, ov.beta, ov.max_len, ov.order), "spell: alphabet and parameters")
 
+check(sec.model_sections == ["readout_refit", "story_read", "interaction"] + (["story_params"] if story_params else []),
+      "model sections present")
+check(np.array_equal(sec.readout_refit(), readout_w), f"readout_refit equal to {cs['state']} W {readout_w.shape}")
+rc = sec.config("story_read")
+check(rc == {"version": 1, "window": int(stt["win"]), "d": VP.shape[1], "din": stt["Q"].shape[0], "rank": stt["Q"].shape[1],
+             "rows": V1 + 1, "distance": True}, f"story_read config {rc}")
+ic = sec.config("interaction")
+check(ic == {"version": 1, "din": DS, "rank": mi, "dout": DO, "at": 0}, f"interaction config {ic}")
+check(sec.dependencies == sorted(dependencies, key=lambda d: d["path"]), f"dependency manifest ({len(dependencies)} files)")
+# the model sections' arrays equal their sources, element for element
+for name, want in [("story_read_values", VP), ("story_read_q", stt["Q"]), ("story_read_k", stt["K"]),
+                   ("story_read_value_maps", stt["M"]), ("story_read_query_bias", stt["U"]), ("story_read_bias", stt["beta"]),
+                   ("interaction_mu", nrm["mu"]), ("interaction_sd", nrm["sd"]),
+                   ("interaction_p", xi[:DS * mi].reshape(DS, mi)), ("interaction_r", xi[DS * mi:2 * DS * mi].reshape(DS, mi)),
+                   ("interaction_o", xi[2 * DS * mi:].reshape(mi, DO))]:
+    check(np.array_equal(np.load(os.path.join(out, "arrays", name + ".npy")), want), f"{name} equal to its source")
 size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
 base_size = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(base) for f in fs)
 print(f"checkpoint {cid}\nsize {size / 1e6:.1f} MB (base {base_size / 1e6:.1f} MB; exact memory rows {rows})")

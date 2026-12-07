@@ -19,20 +19,33 @@
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
 //! | `composition` | `composition/1` | the stages in order, innermost first |
 //!
-//! Provenance of every section (its sources' sha256 and its writer) is
-//! `provenance.sections.<name>`, required by [`write`].
+//! The **model sections** ([`model`]: `readout_refit`, `story_read`, `interaction`,
+//! `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
+//! them, so the checkpoint's model is the base model with them applied. They are not stages of
+//! the composition.
 //!
-//! These sections are data for a composed session; the base model ([`crate::Model`]) does not
-//! read them.
+//! Provenance of every section (its sources' sha256 and its writer) is
+//! `provenance.sections.<name>`, required by [`write`]; `provenance.dependencies` is the
+//! frozen manifest of every file the checkpoint was made from (a list of `{"path", "sha256"}`,
+//! hashed into the checkpoint id like the rest of the manifest).
+//!
+//! The composition sections are data for a composed session; the base model ([`crate::Model`])
+//! does not read them.
 
 pub mod exact;
 mod fields;
+pub mod interaction;
 pub mod mixture;
+pub mod model;
+pub mod readout_refit;
 pub mod slots;
 pub mod span_copy;
 pub mod spell;
+pub mod story_params;
+pub mod story_read;
 
 pub use mixture::Mixture;
+pub use model::{ModelSections, MODEL_FEATURES};
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
 
@@ -44,7 +57,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// (section name, feature) of every section.
+/// (section name, feature) of every composition section (the model sections are
+/// [`MODEL_FEATURES`]).
 pub const FEATURES: &[(&str, &str)] = &[
     (exact::NAME, "exact-memory/1"),
     (mixture::NAME, "mixture/1"),
@@ -103,8 +117,10 @@ pub struct Sections {
     pub span_copy: Option<SpanCopyConfig>,
     pub spell: Option<SpellSection>,
     /// The stages in composition order, innermost (next to the base model) first; empty
-    /// exactly when there are no sections.
+    /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
+    /// The model sections (parts of the base model, read by [`crate::Model`]).
+    pub model: ModelSections,
 }
 
 impl Sections {
@@ -167,17 +183,7 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
-        let req = ck.requires()?;
-        for &(name, feature) in FEATURES {
-            let (sec, wanted) = (ck.config(name).is_some(), req.iter().any(|r| r == feature));
-            if sec != wanted {
-                return bad(if sec {
-                    format!("config.{name} without {feature} in config.requires (an engine without it would ignore it)")
-                } else {
-                    format!("config.requires lists {feature} but there is no config.{name}")
-                });
-            }
-        }
+        model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
         let s = Sections {
@@ -211,6 +217,7 @@ impl Sections {
                         .collect::<Result<_>>()?
                 }
             },
+            model: ModelSections::from_checkpoint(ck)?,
         };
         s.check()?;
         Ok(s)
@@ -225,6 +232,19 @@ impl Sections {
     fn to_parts(&self) -> (Vec<(&'static str, Value)>, Out) {
         let mut out = Out::default();
         let mut secs = Vec::new();
+        let ms = &self.model;
+        if let Some(r) = &ms.readout {
+            secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));
+        }
+        if let Some(r) = &ms.story_read {
+            secs.push((story_read::NAME, story_read::to_section(r, &mut out)));
+        }
+        if let Some(b) = &ms.interaction {
+            secs.push((interaction::NAME, interaction::to_section(b, &mut out)));
+        }
+        if let Some(p) = &ms.story_params {
+            secs.push((story_params::NAME, story_params::to_section(p)));
+        }
         if let Some(m) = &self.exact {
             secs.push((exact::NAME, exact::to_section(m, &mut out)));
         }
@@ -252,9 +272,50 @@ impl Sections {
     }
 }
 
+/// A file a checkpoint was made from, by its path (as the writer names it) and content.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dependency {
+    pub path: String,
+    /// sha256 of the file, 64 lowercase hex digits.
+    pub sha256: String,
+}
+
+impl Dependency {
+    /// The manifest of `deps`, sorted by path (`None` for none). Refuses an empty or repeated
+    /// path and a malformed sha256.
+    fn manifest(deps: &[Dependency]) -> Result<Option<Value>> {
+        if deps.is_empty() {
+            return Ok(None);
+        }
+        let mut d = deps.to_vec();
+        d.sort();
+        for (i, x) in d.iter().enumerate() {
+            if x.path.is_empty() || (i > 0 && d[i - 1].path == x.path) {
+                return bad(format!("dependency path {:?} is empty or repeated", x.path));
+            }
+            let hex = x
+                .sha256
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
+            if x.sha256.len() != 64 || !hex {
+                return bad(format!(
+                    "dependency {:?}: sha256 {:?} is not 64 lowercase hex digits",
+                    x.path, x.sha256
+                ));
+            }
+        }
+        Ok(Some(
+            d.iter()
+                .map(|x| json!({"path": x.path, "sha256": x.sha256}))
+                .collect(),
+        ))
+    }
+}
+
 fn feature_of(name: &str) -> &'static str {
     FEATURES
         .iter()
+        .chain(MODEL_FEATURES)
         .find(|(n, _)| *n == name)
         .map(|(_, f)| *f)
         .unwrap_or_default()
@@ -264,19 +325,28 @@ fn feature_of(name: &str) -> &'static str {
 /// `sections` added, their features appended to `config.requires`, `provenance.sections` set
 /// from `provenance` (one object per section written, each with `"writer"` and `"sources"`, a
 /// list of `{"path", "sha256"}`) and `provenance.sections_base` the base's id (the base's own
-/// provenance, `derived_from` included, is kept). Refuses a base
-/// that already has any of these sections. Returns the new checkpoint id.
+/// provenance, `derived_from` included, is kept). `dependencies`, if any, is recorded as
+/// `provenance.dependencies`, sorted by path: the frozen manifest of the files the checkpoint
+/// was made from, so its id changes when any of them does. Refuses a base that already has any
+/// of these sections, and model sections that do not fit the base's model. Returns the new
+/// checkpoint id.
 pub fn write(
     base: &Checkpoint,
     out: impl AsRef<Path>,
     sections: &Sections,
     provenance: &BTreeMap<String, Value>,
+    dependencies: &[Dependency],
     created: &str,
 ) -> Result<String> {
     if sections.is_empty() {
         return bad("no sections to write");
     }
     sections.check()?;
+    if !sections.model.is_empty() {
+        let m = crate::Model::from_checkpoint(base)?;
+        sections.model.clone().apply(m)?;
+    }
+    let deps = Dependency::manifest(dependencies)?;
     let v1 = base.vocab.len() + 1;
     let (secs, arrays) = sections.to_parts();
     let mut config = base.manifest.get("config").cloned().unwrap_or(json!({}));
@@ -335,6 +405,12 @@ pub fn write(
         .ok_or(Error::Format("base provenance is not an object".into()))?;
     if po.contains_key("sections") || po.contains_key("sections_base") {
         return bad("the base provenance already records sections");
+    }
+    if let Some(d) = deps {
+        if po.contains_key("dependencies") {
+            return bad("the base provenance already records dependencies");
+        }
+        po.insert("dependencies".into(), d);
     }
     po.insert("sections".into(), Value::Object(prov_secs));
     po.insert("sections_base".into(), base.id.clone().into());

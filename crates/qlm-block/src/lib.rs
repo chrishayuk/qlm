@@ -150,7 +150,10 @@ pub use quantity::{
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
-pub use sections::{CompositionStage, Mixture, Sections, SlotRead, SlotSection, SpellSection};
+pub use sections::{
+    CompositionStage, Dependency, Mixture, ModelSections, Sections, SlotRead, SlotSection,
+    SpellSection,
+};
 pub use session::Session;
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
