@@ -1,0 +1,34 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "6e03526035076336060b89b3085fc875dfa9836c-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   2.10205078125,
+   2.0107421875,
+   2.09765625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T11:25:41Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/kn4ll-ent.json",
+  "checkpoint_sha256": "3f6d32f3c2cac5f26961094f745948fe12e81fef176672c82be38f2f779e77ee",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/entcons.py:EntBackend",
+  "loader_sha256": "a8e92ad5b3299387b82271cc0a6ba5c35ec3669ec9558be55b0fc7710f82cd4b"
+ },
+ "model_key": "cand-kn4ll-ent",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

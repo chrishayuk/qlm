@@ -17,7 +17,8 @@ import os
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ART = os.environ.get("QLM_BENCH_ARTIFACTS") or os.path.expanduser("~/chris-source/qlm-bench-artifacts")
-ITEMS = os.path.join(ART, "sealed", "bind-t", "items.jsonl")
+SET = os.environ.get("BIND_SET", "bind-t")  # bind-t (historical) or bind-c (fresh confirmation)
+ITEMS = os.path.join(ART, "sealed", SET, "items.jsonl")
 
 
 def score(lm, items):
@@ -71,13 +72,13 @@ def main():
     items = [json.loads(line) for line in open(a.items)]
     lm, info = make_model(a)
     rows = score(lm, items)
-    rec = {"diagnostic": "bind-t/1", "model_key": a.key, "model": info,
+    rec = {"diagnostic": SET + "/1", "model_key": a.key, "model": info,
            "items_sha256": hashlib.sha256(open(a.items, "rb").read()).hexdigest(), "cells": aggregate(rows)}
-    d = os.path.join(HERE, "results", "diagnostics", "bind-t")
+    d = os.path.join(HERE, "results", "diagnostics", SET)
     os.makedirs(d, exist_ok=True)
     json.dump(rec, open(os.path.join(d, a.key + ".json"), "w"), indent=1, sort_keys=True)
-    os.makedirs(os.path.join(ART, "bind-t"), exist_ok=True)
-    with open(os.path.join(ART, "bind-t", a.key + ".rows.jsonl"), "w") as fh:
+    os.makedirs(os.path.join(ART, SET), exist_ok=True)
+    with open(os.path.join(ART, SET, a.key + ".rows.jsonl"), "w") as fh:
         for r in rows:
             fh.write(json.dumps(r) + "\n")
     for k in ("COPY", "LOC", "UPD", "CARRY", "ATTR", "ORDER"):

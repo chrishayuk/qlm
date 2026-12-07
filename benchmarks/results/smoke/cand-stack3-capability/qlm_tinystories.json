@@ -1,0 +1,158 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 0,
+  "scored_tokens": 0,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 0.0,
+   "loglikelihood_rolling": 11.454097292007646
+  },
+  "unk_tokens": 0
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 50,
+  "scored_tokens": 8838,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 0.0,
+   "loglikelihood_rolling": 11.454097292007646
+  },
+  "tokens_per_second": 771.601617716912,
+  "unk_fraction": 0.0015840687938447613,
+  "unk_tokens": 14
+ },
+ "answer_expressible": null,
+ "answer_format_failure": {},
+ "benchmark": "TinyStories",
+ "configs": {
+  "qlm_tinystories": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/roneneldan/TinyStories@f54c09fd23315a6f9c86f9dc80f725de7d8f9c64/data/validation-00000-of-00001-869c898b519ad725.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_decontamination_query": "{{text}}",
+   "doc_to_target": "{{text}}",
+   "doc_to_text": "",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{text}}",
+    "doc_to_text": "",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_tinystories.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "word_perplexity"
+    },
+    {
+     "metric": "byte_perplexity"
+    },
+    {
+     "metric": "bits_per_byte"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood_rolling",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "qlm_tinystories",
+   "test_split": "validation",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_tinystories": {
+   "dataset_path": "parquet",
+   "pinned": true,
+   "revision": "f54c09fd23315a6f9c86f9dc80f725de7d8f9c64",
+   "splits": {
+    "validation": {
+     "fingerprint": "1271a49ea5aa347d",
+     "rows": 21990
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "6e03526035076336060b89b3085fc875dfa9836c-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.97509765625,
+   1.70849609375,
+   1.8701171875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T11:47:58Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/stack3.json",
+  "checkpoint_sha256": "27b6787143444ae41fe588b97313e857d83c1fbba5b5ed36897a587149b22c71",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/entcons.py:EntBackend",
+  "loader_sha256": "a8e92ad5b3299387b82271cc0a6ba5c35ec3669ec9558be55b0fc7710f82cd4b"
+ },
+ "model_key": "cand-stack3-capability",
+ "n_samples": {
+  "qlm_tinystories": {
+   "effective": 50,
+   "original": 21990
+  }
+ },
+ "n_shot": {
+  "qlm_tinystories": 0
+ },
+ "peak_rss_bytes_process": 924860416,
+ "results": {
+  "qlm_tinystories": {
+   "alias": "qlm_tinystories",
+   "bits_per_byte,none": 0.867193431471605,
+   "bits_per_byte_stderr,none": "N/A",
+   "byte_perplexity,none": 1.82411088500979,
+   "byte_perplexity_stderr,none": "N/A",
+   "name": "qlm_tinystories",
+   "sample_len": 50,
+   "word_perplexity,none": 20.08137411378872,
+   "word_perplexity_stderr,none": "N/A"
+  }
+ },
+ "samples_file": "smoke/cand-stack3-capability/qlm_tinystories.samples.jsonl",
+ "samples_sha256": "ce038486ca5e43a9e5472d20c5a5969d9957c48160deffa7b777d9c4ed7d3c41",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_tinystories",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_tinystories": 1.0
+ },
+ "wall_seconds": 13.726939916989068
+}

@@ -77,3 +77,22 @@ independence:
   - **Caveat:** the bAbI-where regression of the round-1 candidate shaped round 2 (keeping the cache, adding recency).
     bAbI-where results for later ARCH arms are therefore partly design-exposed.
   - **Status:** BIND-T stays sealed for item content. It has had 4 ARCH scorings.
+- **BIND-C fresh confirmation set** (frozen 2026-12-07 10:55, before any ARCH-009+ experiment).
+  - Location: `$QLM_BENCH_ARTIFACTS/sealed/bind-c/`. Hashes: generate.py `93236bb6…3920`, items.jsonl `1ad251c2…c59`
+    (3,360 items).
+  - Its entity pools, phrasings and one structure (GIVE) are disjoint from BIND-T and from the dev probes.
+  - It replaces BIND-T (which has had 4 ARCH scorings) for any new generalisation claim. Each frozen candidate is
+    scored on it once.
+- **ARCH second window (2026-12-07, 10:45–13:45), exposure log.** One agent developed and evaluated.
+  - **Dev sources added:**
+    - LAMBADA's own **validation** split (cimec/lambada, `$QLM_BENCH_ARTIFACTS/lambada-dev.jsonl`);
+    - bAbI's **validation** split for where-tasks 1–3 (`babi-where-valid.jsonl`).
+    Both are disjoint from the scored test splits.
+  - **Test-split exposure:**
+    - One aggregate fact on the lambada_openai test targets (vocabulary and passage coverage), not used for a choice.
+    - The bAbI-where collapse of `cand-kn4mix` prompted the switch to a log-linear mixture. That choice was then made
+      on the bAbI validation split and TinyStories dev. bAbI-where results for later ARCH arms are therefore partly
+      design-exposed.
+  - **Scored once each:** `cand-kn4mix`, `cand-kn4ll-ent`, `cand-kn5ll-ent` (the candidate) and
+    `cand-stack3-capability` (labelled capability arm).
+  - **BIND-C:** scored for the baseline and those arms, once each, never used to choose.
