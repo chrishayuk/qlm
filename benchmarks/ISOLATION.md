@@ -110,3 +110,14 @@ dev prompts 128–223 only.
   selection followed.
 - **12:55:** stack5-h2g3 (sharper second read, γ 3), frozen on the dev binding probe and bAbI dev, scored once on BIND-C,
   then on BENCH. It is reported as an option; no further selection was made on these results.
+
+### 2026-12-07 14:15 (ARCH window 13:47–15:47)
+- Frozen at 14:15: `cand-ov-st-mix4`, the open-vocabulary contextual-state candidate (hashes in q-lm-arch
+  `docs/tables/explore/candidates/ov-st-mix4.FROZEN.sha256`).
+- It was selected on dev only: LAMBADA dev, bAbI validation (forced and generative), devprobe binding and
+  TinyStories dev.
+- Then scored once on BENCH (smoke, context use, full LAMBADA/ARC/bAbI-where) and on the fresh sealed BIND-C set.
+- **Adapter change before scoring (71a1c49):** generation returns the text it adds to the decoded context. A
+  generated word therefore keeps its separating space, which bAbI's literal target " {{answer}}" requires.
+  - Earlier QLM bAbI scores were 0 under both versions, because the models wrote dialogue.
+  - Every bAbI number from now on uses the corrected adapter.
