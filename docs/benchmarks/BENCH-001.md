@@ -458,3 +458,10 @@ The candidate was frozen at 14:15 and scored once. It is one configuration for s
 - Throughput 610 tokens/s.
 - Generation (fresh rows 128–191): horizon −0.97 ± 0.31 against the previous generation setting.
 - ov-st-mix4 remains the candidate.
+
+**Third frozen candidate, cand-ov-st-mix4em** (ov-st-mix4 with the state-read weight fitted by maximum likelihood):
+- TinyStories smoke 19.6; LAMBADA full 4.5 (+3.2 ± 0.3); bAbI-where 79.7 / 69.9 / 39.7; ARC-Easy 26.8.
+- Standard bAbI (500): 18.0; fresh QA 19.6.
+- BIND-C 94 / 73 / 74 / 81 / 88 / 66; throughput 729 tokens/s.
+- Free generation in the engine's generation setting matches the previous best on fresh prompts: horizon +0.04 ± 0.31.
+- This is the recommended candidate.
