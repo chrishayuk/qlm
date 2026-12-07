@@ -49,3 +49,18 @@ QLM_BENCH_REFERENCE=1 .venv/bin/python -m pytest tests                 # + parit
 
 MBPP runs model-generated code. It is recorded as `not-run` unless `--allow-code-execution` is given, and the user
 has not yet chosen how to sandbox it.
+
+## Local engine builds
+
+A candidate that needs an unreleased engine is evaluated in its own venv, never the main one:
+
+    PY=$QLM_BENCH_ARTIFACTS/venvs/<build>/bin/python QLM_BENCH_ENGINE_BUILD=<branch@commit> scripts/evaluate_candidate.sh KEY CK
+
+- Every QLM record carries `engine_binary_sha256` and `engine_build`. A local build may report the published version
+  string and an `ENGINE_REVISION` naming another commit, so only the binary hash identifies it.
+- Before use, a build must reproduce the published engine's log-probabilities on existing checkpoints.
+- Recorded builds:
+  - `engine/story-read-context-keys@2fd590d` (contextual keys, BND-008). The wheel's sha256 is `5d775952…a3fb` and it
+    is kept in `$QLM_BENCH_ARTIFACTS/wheels/2fd590d/`. It reports `0.2.2` and `3fecaa7…-dirty`.
+  - 2026-12-07 check: identical to the published 0.2.2 (maximum difference 0.0 over 5,458 tokens on 30 TinyStories
+    validation stories) on FR and G3H2xLR.

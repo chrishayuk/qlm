@@ -8,7 +8,9 @@ cd "$(dirname "$0")/.."
 KEY=$1; CK=$2; BASE=${3:-qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL}
 ART=${QLM_BENCH_ARTIFACTS:-$HOME/chris-source/qlm-bench-artifacts}; mkdir -p "$ART/logs/candidates"
 if [ -n "$LOADER" ]; then M="--model backend --loader $LOADER"; else M="--model qlm"; fi
-run() { OMP_NUM_THREADS=2 RAYON_NUM_THREADS=2 nice -n 10 perl -e 'alarm 5400; exec @ARGV' .venv/bin/python "$@"; }
+# PY: another interpreter, e.g. a venv holding a local engine build; set QLM_BENCH_ENGINE_BUILD to label it.
+
+run() { OMP_NUM_THREADS=2 RAYON_NUM_THREADS=2 nice -n 10 perl -e 'alarm 5400; exec @ARGV' "${PY:-.venv/bin/python}" "$@"; }
 run -m qlm_bench.run $M --checkpoint "$CK" --key "$KEY" --split smoke --extra > "$ART/logs/candidates/$KEY-smoke.log" 2>&1
 run -m qlm_bench.context $M --checkpoint "$CK" --key "$KEY" --n 200 > "$ART/logs/candidates/$KEY-context.log" 2>&1
 run -m qlm_bench.run $M --checkpoint "$CK" --key "$KEY" --split full --tasks pinned_lambada_openai,pinned_arc_easy,qlm_babi_where_1,qlm_babi_where_2,qlm_babi_where_3 \
