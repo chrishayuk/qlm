@@ -1,0 +1,289 @@
+//! **The computation reads above the open vocabulary**: the value read (computed quantities
+//! said through the language interface) and the Boolean read (an answer table on a comparison's
+//! status), one [`TopStage`] over [`crate::quantity::ValueReadSession`].
+//!
+//! At a word start (configured data throughout):
+//! - **Boolean read:** λb = a [`CountedGate`] on the key (last two words, first word of the
+//!   latest question); where λb ≥ `min_lam`, the [`Comparison`] status of the latest question's
+//!   words against the stack's [`SlotMemory`] selects P(answer | status) from the
+//!   [`AnswerTable`].
+//! - **Value read:** λ = a [`CountedGate`] on the key (last two words, first two words of the
+//!   latest question); where λ ≥ `min_lam`, the current question frame ([`frame`]) is split
+//!   into tokens ([`NumeralTokens`]), read as a [`QuantityState`], its derivations enumerated
+//!   and executed by the ALU and scored by a pluggable [`ReadPolicy`], and the said values'
+//!   distribution ([`Expression`]) is mixed in.
+//! - After a read's answer word, the END mixture μ = (post_n + a) / (post_n + a + b) (the value
+//!   gate's a, b).
+//!
+//! Reference: `q-lm-arch/v6/numread.py` (`_NS`, `qtype`, `frame`, `NumReadBackend.lam`,
+//! `lam_bool`) and `v6/boolread.py` (`status`, `question_ids`).
+
+use super::top::{QuestionSpan, TopContext, TopStage};
+use crate::compare::{AnswerTable, Comparison};
+use crate::counted_gate::CountedGate;
+use crate::quantity::{
+    derive, frame, AnswerRead, Derivation, DerivationPolicy, DeriveConfig, Expression,
+    NumeralTokens, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
+};
+use crate::slots::SlotMemory;
+use crate::spell::SpellVocab;
+use qlm_alu::{Alu, Limits};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+/// Scores the derivations of a frame (the learned selector; pluggable). `begin` is called with
+/// the frame's text (its words joined by single spaces) before its derivations are scored.
+pub trait ReadPolicy {
+    fn begin(&mut self, text: &str) -> Result<(), String>;
+    fn score(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String>;
+}
+
+struct Adapter<'a>(&'a mut dyn ReadPolicy);
+
+impl DerivationPolicy for Adapter<'_> {
+    fn score(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        self.0.score(state, items, new)
+    }
+}
+
+/// How a gate key is formed: the last two words, then the first `question_words` words of the
+/// latest question (no question: that many "no word" components; an empty question type: the
+/// same if `empty_as_none`, else nothing, i.e. padding).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct QuestionKey {
+    pub question_words: usize,
+    pub empty_as_none: bool,
+}
+
+/// The computation reads' settings (no tables: those are [`NumericData`]).
+#[derive(Clone, Debug)]
+pub struct NumericReadConfig {
+    pub derive: DeriveConfig,
+    /// ALU limits (bits of a result, of intermediate work).
+    pub result_bits: u64,
+    pub work_bits: u64,
+    /// Which values are said.
+    pub expression: Expression,
+    /// A read applies where its gate's λ ≥ min_lam.
+    pub min_lam: f64,
+    /// Answer lines seen ending right after the answer (0: no END mixture).
+    pub post_n: f64,
+    /// The sign word of a negative value.
+    pub sign: String,
+    pub tokens: NumeralTokens,
+    pub question: QuestionSpan,
+    pub value_key: QuestionKey,
+    pub bool_key: QuestionKey,
+    /// The word the end token stands for in the word stream (it is not part of a frame).
+    pub end_word: String,
+}
+
+/// The Boolean read's data.
+#[derive(Clone, Debug)]
+pub struct BooleanData {
+    pub gate: Arc<CountedGate>,
+    pub comparison: Arc<Comparison>,
+    pub table: Arc<AnswerTable>,
+}
+
+/// The computation reads' data.
+#[derive(Clone, Debug)]
+pub struct NumericData {
+    pub lexicon: Arc<QuantityLexicon>,
+    pub value_gate: Arc<CountedGate>,
+    pub boolean: Option<BooleanData>,
+}
+
+/// One document's computation reads.
+pub struct NumericStage {
+    cfg: Arc<NumericReadConfig>,
+    data: NumericData,
+    alu: Alu,
+    policy: Box<dyn ReadPolicy>,
+    session: ValueReadSession,
+    /// The value read at the word start of this many words.
+    cache: Option<(usize, ValueRead)>,
+    /// Reads computed (derivations run), for diagnostics.
+    reads: usize,
+}
+
+fn gate_key<'w>(words: &'w [String], span: &QuestionSpan, k: QuestionKey) -> Vec<Option<&'w str>> {
+    let n = words.len();
+    let mut key = vec![
+        (n > 1).then(|| words[n - 2].as_str()),
+        words.last().map(|w| w.as_str()),
+    ];
+    match span.qtype(words, k.question_words) {
+        None => key.extend(std::iter::repeat_n(None, k.question_words)),
+        Some(q) if q.is_empty() && k.empty_as_none => {
+            key.extend(std::iter::repeat_n(None, k.question_words))
+        }
+        Some(q) => key.extend(q.iter().map(|w| Some(w.as_str()))),
+    }
+    key
+}
+
+impl NumericStage {
+    pub fn new(
+        cfg: Arc<NumericReadConfig>,
+        data: NumericData,
+        vocab: SpellVocab,
+        base_words: HashMap<String, u32>,
+        end: u32,
+        policy: Box<dyn ReadPolicy>,
+    ) -> Result<Self, String> {
+        cfg.derive.check()?;
+        cfg.expression.check()?;
+        let g = data.value_gate.params();
+        let post_mu = if cfg.post_n > 0.0 {
+            (cfg.post_n + g.a) / (cfg.post_n + g.a + g.b)
+        } else {
+            0.0
+        };
+        let session = ValueReadSession::new(ValueReadConfig {
+            vocab,
+            base_words,
+            end,
+            sign: cfg.sign.clone(),
+            min_lam: cfg.min_lam,
+            post_mu,
+        })?;
+        Ok(NumericStage {
+            alu: Alu::new(Limits::bounded(cfg.result_bits, cfg.work_bits)),
+            cfg,
+            data,
+            policy,
+            session,
+            cache: None,
+            reads: 0,
+        })
+    }
+
+    pub fn session(&self) -> &ValueReadSession {
+        &self.session
+    }
+    /// Value reads computed so far (derivations run).
+    pub fn reads(&self) -> usize {
+        self.reads
+    }
+
+    /// P(said value) of the current question frame (empty without records).
+    pub fn values(&mut self, words: &[String]) -> Result<Vec<(String, f64)>, String> {
+        let r = frame(words, &self.data.lexicon);
+        let fr: Vec<&str> = words[r]
+            .iter()
+            .filter(|w| **w != self.cfg.end_word)
+            .map(|w| w.as_str())
+            .collect();
+        let text = fr.join(" ");
+        let toks = self.cfg.tokens.split(&text);
+        let state = QuantityState::read(&toks, &self.data.lexicon, &self.alu)?;
+        if state.records.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.reads += 1;
+        self.policy.begin(&text)?;
+        let d = derive(
+            &state,
+            &mut Adapter(self.policy.as_mut()),
+            &self.cfg.derive,
+            &self.alu,
+        )?;
+        Ok(self.cfg.expression.distribution(&d.values()))
+    }
+
+    /// The value read offered at the current word start (cached per word count).
+    fn read(&mut self, words: &[String]) -> Result<ValueRead, String> {
+        if let Some((n, r)) = &self.cache {
+            if *n == words.len() {
+                return Ok(r.clone());
+            }
+        }
+        let key = gate_key(words, &self.cfg.question, self.cfg.value_key);
+        let lam = self.data.value_gate.lam(&key)?;
+        let values = if lam >= self.cfg.min_lam {
+            self.values(words)?
+        } else {
+            Vec::new()
+        };
+        let r = ValueRead { lam, values };
+        self.cache = Some((words.len(), r.clone()));
+        Ok(r)
+    }
+
+    /// The Boolean read at the current word start, if it applies.
+    fn answer(
+        &self,
+        words: &[String],
+        mem: Option<&SlotMemory>,
+    ) -> Result<Option<AnswerRead>, String> {
+        let Some(b) = &self.data.boolean else {
+            return Ok(None);
+        };
+        let lam = b
+            .gate
+            .lam(&gate_key(words, &self.cfg.question, self.cfg.bool_key))?;
+        if lam < self.cfg.min_lam {
+            return Ok(None);
+        }
+        let mem = mem.ok_or("the Boolean read needs a slot memory below it")?;
+        let index = &self.session.config().base_words;
+        let q: Vec<u32> = (self.cfg.question.words(words).iter())
+            .filter_map(|w| index.get(w).copied())
+            .collect();
+        let dist = b
+            .comparison
+            .status_in(&q, mem)
+            .and_then(|s| b.table.distribution(s));
+        Ok(dist.map(|answers| AnswerRead { lam, answers }))
+    }
+}
+
+impl TopStage for NumericStage {
+    fn kind(&self) -> &'static str {
+        "numeric_read"
+    }
+
+    fn apply(&mut self, lp: Vec<f64>, ctx: &TopContext<'_>) -> Result<Vec<f64>, String> {
+        if self.session.spelling() {
+            return self
+                .session
+                .next_log_probs(&lp, None, &ValueRead::default());
+        }
+        let answer = self.answer(ctx.words, ctx.memory)?;
+        let read = if self.session.continuing() {
+            ValueRead::default()
+        } else {
+            self.read(ctx.words)?
+        };
+        self.session.next_log_probs(&lp, answer.as_ref(), &read)
+    }
+
+    fn push(&mut self, tok: u32, below: &[f64], ctx: &TopContext<'_>) -> Result<(), String> {
+        let spell_id = self.session.config().vocab.spell_id();
+        let sign = self
+            .session
+            .config()
+            .base_words
+            .get(&self.cfg.sign)
+            .copied();
+        let at_start = !self.session.spelling() && !self.session.continuing();
+        let read = if at_start && (tok == spell_id || Some(tok) == sign) {
+            self.read(ctx.words)?
+        } else {
+            ValueRead::default()
+        };
+        self.session.push(tok, below, &read)
+    }
+}

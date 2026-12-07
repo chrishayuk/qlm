@@ -9,7 +9,7 @@ use super::config::{ExactMixConfig, SlotStageConfig};
 use super::rules::SlotRules;
 use crate::exact::ExactMemory;
 use crate::mix;
-use crate::slots::{ReadTables, SlotConfig, SlotSession};
+use crate::slots::{ReadTables, SlotConfig, SlotMemory, SlotSession};
 use std::sync::Arc;
 
 /// A base token pushed to the stack.
@@ -28,6 +28,10 @@ pub trait ComposeStage {
     fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String>;
     /// Observe a pushed base token.
     fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String>;
+    /// The stage's slot memory, if it keeps one (read by stages above the open vocabulary).
+    fn slot_memory(&self) -> Option<&SlotMemory> {
+        None
+    }
 }
 
 /// The exact-context memory, mixed log-linearly ([`crate::mix::log_linear`]) with the
@@ -138,6 +142,9 @@ impl SlotStage {
 impl ComposeStage for SlotStage {
     fn kind(&self) -> &'static str {
         "slots"
+    }
+    fn slot_memory(&self) -> Option<&SlotMemory> {
+        Some(self.session.memory())
     }
     fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
         self.session.next_log_probs(&lp, &self.focus(), self.cond)

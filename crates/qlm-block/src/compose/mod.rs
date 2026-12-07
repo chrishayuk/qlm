@@ -2,17 +2,23 @@
 //! sources beside the block, run as one session over one (optionally extended) vocabulary:
 //!
 //! ```text
-//!  base model          stages over the base vocabulary, in configured order         on top
+//!  base model          stages over the base vocabulary, in configured order         open vocabulary
 //!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
 //!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotSession +       (SpellSession:
 //!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
 //!   story memory)                          over a mask)      learned read)         characters)
+//!
+//!  stages above the open vocabulary:  -> numeric_read (NumericStage: the Boolean read over the
+//!                                        slot memory, the value read over the quantity state)
 //! ```
 //!
 //! - **Stages** ([`ComposeStage`]) transform the next-token log-probabilities over the base vocabulary
 //!   (V1: words and END) and observe every base token pushed. The open vocabulary sits on top:
 //!   it extends the vocabulary and pushes the base's unknown token at the end of a spelled word,
 //!   with the assembled spelling ([`Pushed::spelling`]) for stages that need the word stream.
+//! - **Stages above the open vocabulary** ([`TopStage`]) act on the extended vocabulary and
+//!   read the word stream (base words by their text, spelled words assembled) and the slot
+//!   memory below; their derivation policy is pluggable ([`ReadPolicy`]).
 //! - **Configuration** ([`ComposeConfig`]): the stages' order, coefficients and rule settings,
 //!   a plain struct with a JSON form. **Data** ([`ComposeData`]): the tables and masks each
 //!   stage reads (the exact-context memory, the evidence mask, the slot classes and masks with
@@ -23,23 +29,30 @@
 //! [`Composition`] holds configuration and data (shared by its sessions); [`Composition::session`]
 //! starts a document over a model.
 //!
-//! Reference: `q-lm-arch/v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
-//! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidate `ov-st-mix4em`).
+//! Reference: `q-lm-arch/v6/numread.py` (with `v6/boolread.py`) over `v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
+//! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidates `nr7-em` and `ov-st-mix4em`).
 
 mod config;
 mod evidence;
+mod numeric;
+mod numeric_config;
 mod rules;
 mod session;
 mod stage;
+mod top;
 
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
-    SpellStageConfig, StageConfig, VERSION,
+    SpellStageConfig, StageConfig, TopStageConfig, VERSION,
 };
 pub use evidence::MaskEvidence;
+pub use numeric::{
+    BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
+};
 pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
+pub use top::{QuestionSpan, TopContext, TopStage};
 
 use crate::exact::ExactMemory;
 use crate::model::Model;
@@ -66,6 +79,11 @@ pub struct ComposeData {
     pub evidence_mask: Option<Arc<Vec<bool>>>,
     pub slots: Option<SlotData>,
     pub char_ngram: Option<Arc<CharNgram>>,
+    /// The base vocabulary's words in id order (the word stream of stages above the open
+    /// vocabulary).
+    pub words: Option<Arc<Vec<String>>>,
+    /// The computation reads' data (stage numeric_read).
+    pub numeric: Option<NumericData>,
 }
 
 /// Configuration and data of a composition; [`Composition::session`] runs documents over it.
@@ -96,12 +114,15 @@ impl Composition {
             ("mask_evidence", data.evidence_mask.is_some()),
             ("slots", data.slots.is_some()),
             ("spell", data.char_ngram.is_some()),
+            ("numeric_read", data.numeric.is_some()),
+            ("word stream", data.words.is_some()),
         ];
         for (k, present) in pairs {
-            let wanted = if k == "spell" {
-                config.spell.is_some()
-            } else {
-                has(k)
+            let wanted = match k {
+                "spell" => config.spell.is_some(),
+                "numeric_read" => config.top.iter().any(|t| t.kind() == k),
+                "word stream" => !config.top.is_empty(),
+                _ => has(k),
             };
             if wanted != present {
                 return Err(if wanted {
@@ -118,6 +139,14 @@ impl Composition {
                     m.vocab()
                 ));
             }
+        }
+        if let Some(w) = &data.words {
+            if w.len() != v1 {
+                return Err(format!("{} base words for {v1} ids", w.len()));
+            }
+        }
+        if data.numeric.as_ref().is_some_and(|n| n.boolean.is_some()) && !has("slots") {
+            return Err("the Boolean read needs a slots stage below it".into());
         }
         if let Some(m) = &data.evidence_mask {
             if m.len() != v1 {
@@ -185,11 +214,23 @@ impl Composition {
     }
 
     /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
+    /// A composition with a numeric read needs [`Composition::session_with`] (its policy).
     pub fn session<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,
         policy: Policy,
         max_tokens: usize,
+    ) -> Result<ComposedSession<M>, String> {
+        self.session_with(model, policy, max_tokens, None)
+    }
+
+    /// As [`Composition::session`], with the derivation policy of the numeric read.
+    pub fn session_with<M: Deref<Target = Model> + Clone>(
+        &self,
+        model: M,
+        policy: Policy,
+        max_tokens: usize,
+        read_policy: Option<Box<dyn ReadPolicy>>,
     ) -> Result<ComposedSession<M>, String> {
         if model.v1() != self.v1 {
             return Err(format!(
@@ -232,6 +273,50 @@ impl Composition {
             )?),
             _ => None,
         };
-        ComposedSession::new(base, stages, spell, max_tokens)
+        let mut read_policy = read_policy;
+        let mut top: Vec<Box<dyn TopStage>> = Vec::with_capacity(self.config.top.len());
+        for t in &self.config.top {
+            match t {
+                TopStageConfig::Numeric(c) => {
+                    let v = self.vocab.clone().expect("checked: top stages need spell");
+                    let words = self.data.words.as_ref().expect("checked");
+                    let base_words = words
+                        .iter()
+                        .enumerate()
+                        // the end token is no word a read can say (it reads as end_word)
+                        .filter(|&(i, _)| i as u32 != end)
+                        .map(|(i, w)| (w.clone(), i as u32))
+                        .collect();
+                    let p = read_policy
+                        .take()
+                        .ok_or("the numeric read needs a derivation policy")?;
+                    top.push(Box::new(NumericStage::new(
+                        Arc::new(c.clone()),
+                        self.data.numeric.clone().expect("checked"),
+                        v,
+                        base_words,
+                        end,
+                        p,
+                    )?));
+                }
+            }
+        }
+        if read_policy.is_some() {
+            return Err("a derivation policy for a composition without a numeric read".into());
+        }
+        let end_word = self
+            .config
+            .top
+            .iter()
+            .map(|t| match t {
+                TopStageConfig::Numeric(c) => c.end_word.as_str(),
+            })
+            .next()
+            .unwrap_or("\n");
+        ComposedSession::new(base, stages, spell, max_tokens)?.with_top(
+            top,
+            self.data.words.clone(),
+            end_word,
+        )
     }
 }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 /// a key a list of up to `width` words, None for "no word"; a shorter key is padded.
 #[pyclass(name = "CountedGate", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyCountedGate {
-    inner: b::CountedGate,
+    pub(crate) inner: b::CountedGate,
 }
 
 fn refs(k: &[Option<String>]) -> Vec<Option<&str>> {
@@ -87,7 +87,7 @@ impl PyCountedGate {
 /// the most recent value of the word's kind decides; `content[t]`: t can be compared.
 #[pyclass(name = "Comparison", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyComparison {
-    inner: b::Comparison,
+    pub(crate) inner: b::Comparison,
 }
 
 #[pymethods]
@@ -148,7 +148,7 @@ impl PyComparison {
 /// P(answer | status): {status: {answer: count}}, smoothed by `smoothing` per answer.
 #[pyclass(name = "AnswerTable", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyAnswerTable {
-    inner: b::AnswerTable,
+    pub(crate) inner: b::AnswerTable,
 }
 
 #[pymethods]

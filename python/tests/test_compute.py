@@ -33,6 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 A = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(HERE, "..", "..", "..", "esoteric", "q-lm-arch"))
 sys.path.insert(0, os.path.join(A, "v6"))
+sys.path.insert(0, os.path.join(HERE, "..", "research"))
 os.chdir(A)
 import lamdev as LD  # noqa: E402
 import numop  # noqa: E402

@@ -1,0 +1,433 @@
+//! The computation reads above the open vocabulary (compose::NumericStage) in a composition over
+//! a synthetic model whose vocabulary carries a few words as data:
+//! - the numeral tokeniser (against the reference regex's outputs) and the question span;
+//! - contracts: no read without records (the stack below unchanged), the value read's exact
+//!   mixture, a spelled value, the word stream and the post-answer end mixture;
+//! - the configuration's JSON form, errors and limits.
+//!
+//! Parity with the research reads (v6/numread.py, v6/boolread.py) on the frozen candidate:
+//! python/tests/test_compose_nr7.py.
+
+use qlm_alu::{AluOp, Value};
+use qlm_block::bench_data;
+use qlm_block::compose::*;
+use qlm_block::quantity::NumeralTokens;
+use qlm_block::spell::SpellParams;
+use qlm_block::*;
+use std::ops::Range;
+use std::sync::Arc;
+
+const UNK: u32 = 3;
+const W: [(u32, &str); 11] = [
+    (10, "question"),
+    (11, ":"),
+    (12, "3"),
+    (13, "4"),
+    (14, "and"),
+    (15, "?"),
+    (16, "answer"),
+    (17, "7"),
+    (18, "-"),
+    (19, "how"),
+    (20, "many"),
+];
+const DIGITS: &str = "0123456789";
+
+fn id(w: &str) -> u32 {
+    W.iter().find(|x| x.1 == w).unwrap().0
+}
+
+fn model() -> Arc<Model> {
+    Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
+}
+
+fn words(m: &Model) -> Vec<String> {
+    let mut w: Vec<String> = (0..m.v1()).map(|i| format!("x{i}")).collect();
+    for (i, s) in W {
+        w[i as usize] = s.to_string();
+    }
+    w
+}
+
+fn tokens() -> NumeralTokens {
+    NumeralTokens {
+        prefixes: vec!["$".into()],
+        group_sep: Some(','),
+        group_len: 3,
+        decimal_sep: Some('.'),
+    }
+}
+
+fn numeric_cfg(post_n: f64) -> NumericReadConfig {
+    let cap: Value = "1000000000".parse().unwrap();
+    NumericReadConfig {
+        derive: DeriveConfig {
+            ops: vec![AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Div],
+            depth: 1,
+            beam: 20,
+            max_abs: Some(cap.clone()),
+            bound_from: 2,
+        },
+        result_bits: 4096,
+        work_bits: 1 << 16,
+        expression: Expression {
+            max_abs: cap,
+            max_places: 0,
+        },
+        min_lam: 0.1,
+        post_n,
+        sign: "-".into(),
+        tokens: tokens(),
+        question: QuestionSpan {
+            delimiters: [".", "?", "!", ":", "\n"].map(String::from).to_vec(),
+            mark: "?".into(),
+        },
+        value_key: QuestionKey {
+            question_words: 2,
+            empty_as_none: false,
+        },
+        bool_key: QuestionKey {
+            question_words: 1,
+            empty_as_none: true,
+        },
+        end_word: "\n".into(),
+    }
+}
+
+fn lexicon() -> QuantityLexicon {
+    QuantityLexicon {
+        max_chars: 40,
+        sentence_end: [".", "?", "!"].map(String::from).into(),
+        question_end: ["?".to_string()].into(),
+        frame_labels: ["question".to_string()].into(),
+        label_sep: ":".into(),
+        frame_window: 200,
+        ..Default::default()
+    }
+}
+
+/// A gate with no counts: λ = a / (a + b) = 0.25 everywhere.
+fn gate(w: &[String]) -> Arc<CountedGate> {
+    let p = GateParams {
+        a: 1.0,
+        b: 3.0,
+        s: 2.0,
+        width: 4,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    Arc::new(CountedGate::from_counts(w, std::iter::empty(), p).unwrap())
+}
+
+fn ngram() -> CharNgram {
+    let words: Vec<(Vec<u16>, f64)> = ["12", "3", "45", "100"]
+        .iter()
+        .map(|w| (w.bytes().map(|b| (b - b'0') as u16).collect(), 1.0))
+        .collect();
+    CharNgram::count(&words, 3, DIGITS.len() + 2).unwrap()
+}
+
+fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
+    let mut symbols: Vec<char> = DIGITS.chars().collect();
+    symbols.push('?');
+    ComposeConfig {
+        end: m.end() as u32,
+        unk: UNK,
+        stages: vec![StageConfig::Evidence(MaskEvidenceConfig {
+            g_new: -1.5,
+            g_old: 0.4,
+            after_segments: 1,
+        })],
+        spell: Some(SpellStageConfig {
+            symbols,
+            fallback: 10,
+            params: SpellParams {
+                lam: 0.9,
+                half: 1e9,
+                beta: 5.0,
+                max_len: 6,
+            },
+        }),
+        top,
+    }
+}
+
+fn data(m: &Model, numeric: bool) -> ComposeData {
+    let w = words(m);
+    ComposeData {
+        evidence_mask: Some(Arc::new((0..m.v1()).map(|i| i % 4 == 1).collect())),
+        char_ngram: Some(Arc::new(ngram())),
+        numeric: numeric.then(|| NumericData {
+            lexicon: Arc::new(lexicon()),
+            value_gate: gate(&w),
+            boolean: None,
+        }),
+        words: numeric.then(|| Arc::new(w)),
+        ..Default::default()
+    }
+}
+
+/// Scores every derivation 0 (P(value) by counting derivations).
+struct Flat {
+    begun: usize,
+}
+impl ReadPolicy for Flat {
+    fn begin(&mut self, _: &str) -> Result<(), String> {
+        self.begun += 1;
+        Ok(())
+    }
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        _: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok(vec![0.0; new.len()])
+    }
+}
+
+fn pair(
+    post_n: f64,
+) -> (
+    ComposedSession<Arc<Model>>,
+    ComposedSession<Arc<Model>>,
+    Arc<Model>,
+) {
+    let m = model();
+    let top = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(post_n))]),
+        data(&m, true),
+        m.v1(),
+    )
+    .unwrap();
+    let below = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let pol = Box::new(Flat { begun: 0 });
+    (
+        top.session_with(m.clone(), Policy::Threshold, 64, Some(pol))
+            .unwrap(),
+        below.session(m.clone(), Policy::Threshold, 64).unwrap(),
+        m,
+    )
+}
+
+fn push_both(a: &mut ComposedSession<Arc<Model>>, b: &mut ComposedSession<Arc<Model>>, t: u32) {
+    a.push_unscored(t).unwrap();
+    b.push_unscored(t).unwrap();
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-12 * a.abs().max(b.abs()).max(1e-300)
+}
+
+#[test]
+fn numerals_split_as_the_reference_regex() {
+    // python: re.findall(r"\$?\d+(?:,\d{3})*(?:\.\d+)?|[a-z]+|[^\sa-z\d]", s.lower())
+    let got = tokens().split("$1,234.5 Apples, 3.x and 12,34 $ $$7 1,2345 é½ 5.");
+    let want = [
+        "$1,234.5", "apples", ",", "3", ".", "x", "and", "12", ",", "34", "$", "$", "$7", "1,234",
+        "5", "é", "½", "5", ".",
+    ];
+    assert_eq!(got, want);
+    assert!(tokens().split("   ").is_empty());
+    let bare = NumeralTokens {
+        prefixes: vec![],
+        group_sep: None,
+        group_len: 0,
+        decimal_sep: None,
+    };
+    assert_eq!(bare.split("$1,234.5"), ["$", "1", ",", "234", ".", "5"]);
+}
+
+#[test]
+fn the_question_span_is_the_latest_question() {
+    let q = numeric_cfg(0.0).question;
+    let w: Vec<String> = ["a", ".", "how", "many", "?", "\n", "is", "it", "?", "yes"]
+        .map(String::from)
+        .to_vec();
+    assert_eq!(q.find(&w), Some((6, 8)));
+    assert_eq!(q.words(&w), ["is", "it"]);
+    assert_eq!(q.qtype(&w, 2).unwrap(), ["is", "it"]);
+    assert_eq!(q.qtype(&w[..5], 3).unwrap(), ["how", "many", "?"]);
+    assert_eq!(q.qtype(&w[..4], 2), None);
+    // the type runs on past the mark (as the reference's slice): never empty
+    let bare: Vec<String> = [".", "?"].map(String::from).to_vec();
+    assert_eq!(q.qtype(&bare, 2).unwrap(), ["?"]);
+    assert!(q.words(&bare).is_empty());
+}
+
+#[test]
+fn without_records_the_stack_below_is_unchanged() {
+    let (mut a, mut b, _) = pair(0.0);
+    assert_eq!(a.stage_kinds(), ["mask_evidence", "spell", "numeric_read"]);
+    for t in [id("how"), id("many"), id("and"), id("?")] {
+        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+        push_both(&mut a, &mut b, t);
+    }
+    assert_eq!(a.words(), ["how", "many", "and", "?"]);
+}
+
+#[test]
+fn the_value_read_is_an_exact_mixture() {
+    let (mut a, mut b, m) = pair(0.0);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        push_both(&mut a, &mut b, t);
+    }
+    push_both(&mut a, &mut b, m.end() as u32);
+    for t in ["answer", ":"].map(id) {
+        push_both(&mut a, &mut b, t);
+    }
+    let (p, q) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+    let total: f64 = p.iter().map(|x| x.exp()).sum();
+    assert!((total - 1.0).abs() < 1e-12);
+    // values said: 3, 4, 7, 12, 1, -1 (4/3 and 3/4 are not integers): flat over 12 derivations
+    // (3, 4; 3+4, 4+3, 3-4, 4-3, 3*4, 4*3, and the two divisions not said)
+    let spell = m.v1() as u32;
+    let said = [id("3"), id("4"), id("7"), id("-"), spell];
+    for t in 0..m.v1() as u32 {
+        if !said.contains(&t) {
+            assert!(
+                close(p[t as usize].exp(), 0.75 * q[t as usize].exp()),
+                "token {t}"
+            );
+        }
+    }
+    for t in said {
+        assert!(
+            p[t as usize].exp() > 0.75 * q[t as usize].exp() + 0.01,
+            "token {t}"
+        );
+    }
+    // a spelled value: SPELL 1 2 EOW; inside it the read's posterior favours its digits
+    a.push_unscored(spell).unwrap();
+    b.push_unscored(spell).unwrap();
+    let c0 = spell + 2;
+    let one = c0 + 1;
+    let (p, q) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+    assert!(p[one as usize] > q[one as usize]);
+    push_both(&mut a, &mut b, one);
+    let (p, q) = (a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+    assert!(p[(c0 + 2) as usize] > q[(c0 + 2) as usize]);
+    push_both(&mut a, &mut b, c0 + 2);
+    push_both(&mut a, &mut b, spell + 1);
+    assert_eq!(a.words().last().unwrap(), "12");
+    assert_eq!(a.words()[6], "\n");
+}
+
+#[test]
+fn after_an_answer_the_line_ends() {
+    let (mut a, mut b, m) = pair(100.0);
+    for t in ["question", ":", "3", "and", "4", "?", "answer", ":"].map(id) {
+        a.next_log_probs().unwrap();
+        push_both(&mut a, &mut b, t);
+    }
+    a.next_log_probs().unwrap();
+    push_both(&mut a, &mut b, id("7"));
+    // END: μ = (post_n + a) / (post_n + a + b), then the value read (λ = 0.25 here) mixes in again
+    let p = a.next_log_probs().unwrap();
+    let mu = 101.0 / 104.0;
+    assert!(p[m.end()].exp() >= 0.75 * mu, "{}", p[m.end()].exp());
+    // a word the read did not offer does not end the line
+    let (mut a, mut b, m) = pair(100.0);
+    for t in ["question", ":", "3", "and", "4", "?", "answer", ":", "how"].map(id) {
+        a.next_log_probs().unwrap();
+        push_both(&mut a, &mut b, t);
+    }
+    let p = a.next_log_probs().unwrap();
+    assert!(p[m.end()].exp() < 0.75 * mu);
+}
+
+#[test]
+fn the_configuration_round_trips_and_is_checked() {
+    let m = model();
+    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(8716.0))]);
+    let j = cfg.to_json();
+    assert_eq!(ComposeConfig::from_json(&j).unwrap(), cfg);
+    let mut bad = j.clone();
+    bad["top"][0]["ops"] = serde_json::json!(["ADD", "POW?"]);
+    assert!(ComposeConfig::from_json(&bad).is_err());
+    let mut bad = j.clone();
+    bad["top"][0].as_object_mut().unwrap().remove("sign");
+    assert!(ComposeConfig::from_json(&bad).unwrap_err().contains("sign"));
+    let mut bad = j.clone();
+    bad["top"][0]["kind"] = serde_json::json!("nope");
+    assert!(ComposeConfig::from_json(&bad).is_err());
+    let mut bad = j.clone();
+    bad["top"][0]["min_lam"] = serde_json::json!("-1");
+    assert!(ComposeConfig::from_json(&bad).is_err());
+    let mut bad = j.clone();
+    bad["top"][0]["group_sep"] = serde_json::json!(",,");
+    assert!(ComposeConfig::from_json(&bad).is_err());
+    let mut no_spell = cfg.clone();
+    no_spell.spell = None;
+    assert!(ComposeConfig::from_json(&no_spell.to_json()).is_err());
+    let mut two = cfg.clone();
+    two.top.push(two.top[0].clone());
+    assert!(ComposeConfig::from_json(&two.to_json()).is_err());
+}
+
+#[test]
+fn errors_and_limits() {
+    let m = model();
+    let top = || config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
+    // data missing or unexpected
+    assert!(Composition::new(top(), data(&m, false), m.v1()).is_err());
+    assert!(Composition::new(config(&m, vec![]), data(&m, true), m.v1()).is_err());
+    let mut d = data(&m, true);
+    d.words = Some(Arc::new(vec!["a".into(); 3]));
+    assert!(Composition::new(top(), d, m.v1()).is_err());
+    // the Boolean read needs a slot memory below it
+    let mut d = data(&m, true);
+    let w = words(&m);
+    let n = d.numeric.as_mut().unwrap();
+    n.boolean = Some(BooleanData {
+        gate: gate(&w),
+        comparison: Arc::new(
+            Comparison::new(vec![1.0; m.v1()], 1, false, vec![true; m.v1()], 0.4).unwrap(),
+        ),
+        table: Arc::new(AnswerTable::new(Default::default(), 0.5).unwrap()),
+    });
+    assert!(Composition::new(top(), d, m.v1()).is_err());
+    // the policy: needed by a numeric read, refused without one
+    let c = Composition::new(top(), data(&m, true), m.v1()).unwrap();
+    assert!(c.session(m.clone(), Policy::Threshold, 8).is_err());
+    let below = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let pol = Box::new(Flat { begun: 0 });
+    assert!(below
+        .session_with(m.clone(), Policy::Threshold, 8, Some(pol))
+        .is_err());
+    // a policy error surfaces at the read
+    struct Fails;
+    impl ReadPolicy for Fails {
+        fn begin(&mut self, _: &str) -> Result<(), String> {
+            Err("policy says no".into())
+        }
+        fn score(
+            &mut self,
+            _: &QuantityState,
+            _: &[Derivation],
+            _: Range<usize>,
+        ) -> Result<Vec<f64>, String> {
+            unreachable!()
+        }
+    }
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 8, Some(Box::new(Fails)))
+        .unwrap();
+    for t in ["question", ":", "3", "?"].map(id) {
+        s.push_unscored(t).unwrap();
+    }
+    assert!(s.next_log_probs().unwrap_err().contains("policy says no"));
+    // the session limit holds with the stage on top
+    let mut s = c
+        .session_with(
+            m.clone(),
+            Policy::Threshold,
+            2,
+            Some(Box::new(Flat { begun: 0 })),
+        )
+        .unwrap();
+    s.push(id("how")).unwrap();
+    s.push(id("many")).unwrap();
+    assert!(s.push(id("and")).is_err());
+    assert_eq!(s.words(), ["how", "many"]);
+}
