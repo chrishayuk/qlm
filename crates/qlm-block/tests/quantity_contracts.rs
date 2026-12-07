@@ -235,28 +235,60 @@ fn gate_errors_and_back_off() {
         a: 0.1,
         b: 20.0,
         s: 2.0,
+        width: 3,
         coarse_len: 2,
         min_lam: 0.1,
     };
-    let k = |a: &str, b: &str, c: &str| vec![a.to_string(), b.to_string(), c.to_string()];
+    let none: Vec<String> = Vec::new();
     let g = CountedGate::from_counts(
+        &none,
         [
-            (k("a", ":", "q1"), 10.0, 9.0),
-            (k("a", ":", "q2"), 10.0, 1.0),
+            (vec![Some("a"), Some(":"), Some("q1")], 10, 9),
+            (vec![Some("a"), Some(":"), Some("q2")], 10, 1),
+            (vec![None, Some(":"), Some("q1")], 4, 4),
+            (vec![Some("a"), Some(":")], 6, 0),
         ],
         p,
     )
     .unwrap();
-    // an unseen fine key backs off to its coarse key's estimate
-    let lc = (10.0 + 0.1) / (20.0 + 20.1);
-    assert!((g.lam(&k("a", ":", "q3")) - lc).abs() < 1e-15);
-    assert!(g.lam(&k("a", ":", "q1")) > g.lam(&k("a", ":", "q2")));
-    assert_eq!(g.len(), 2);
-    assert!(g.nbytes() > 0);
-    assert!(CountedGate::from_counts([(k("a", "b", "c"), 1.0, 2.0)], p).is_err());
-    assert!(CountedGate::from_counts([(vec!["a".to_string()], 1.0, 0.0)], p).is_err());
+    // an unseen fine key backs off to its coarse key's estimate (all keys sharing "a :")
+    let lc = (10.0 + 0.1) / (26.0 + 20.1);
+    assert!((g.lam(&[Some("a"), Some(":"), Some("q3")]).unwrap() - lc).abs() < 1e-15);
+    // a word outside the pool: an unseen key; outside the coarse key's words: the prior
+    assert!((g.lam(&[Some("a"), Some(":"), Some("zz")]).unwrap() - lc).abs() < 1e-15);
+    let prior = (2.0 * 0.1 / 20.1) / 2.0;
+    assert_eq!(g.lam(&[Some("zz"), Some(":"), Some("q1")]).unwrap(), prior);
+    // "no word", padding and a word are distinct
+    let l_pad = g.lam(&[Some("a"), Some(":")]).unwrap();
+    assert!((l_pad - (0.0 + 2.0 * lc) / 8.0).abs() < 1e-15);
+    assert_ne!(l_pad, g.lam(&[Some("a"), Some(":"), None]).unwrap());
+    assert_eq!(
+        g.lam(&[None, Some(":"), Some("q1")]).unwrap(),
+        (4.0 + 2.0 * (4.1 / 24.1)) / 6.0
+    );
+    assert!(
+        g.lam(&[Some("a"), Some(":"), Some("q1")]).unwrap()
+            > g.lam(&[Some("a"), Some(":"), Some("q2")]).unwrap()
+    );
+    // ids: the same as words
+    let ids: Vec<u32> = ["a", ":", "q1"]
+        .iter()
+        .map(|w| g.symbol(Some(w)).unwrap())
+        .collect();
+    assert_eq!(
+        g.lam_ids(&ids).unwrap(),
+        g.lam(&[Some("a"), Some(":"), Some("q1")]).unwrap()
+    );
+    assert_eq!((g.len(), g.n_words()), (4, 4));
+    assert!(g.nbytes() > 4 * 16);
+    // errors: hits above n, a key longer than the width, parameters, too many words for the bits
+    assert!(CountedGate::from_counts(&none, [(vec![Some("a")], 1, 2)], p).is_err());
+    assert!(CountedGate::from_counts(&none, [(vec![None; 4], 1, 0)], p).is_err());
+    assert!(g.lam(&[None; 4]).is_err());
+    let e = Vec::<(Vec<Option<&str>>, u64, u64)>::new;
     assert!(CountedGate::from_counts(
-        Vec::new(),
+        &none,
+        e(),
         GateParams {
             a: 0.0,
             b: 0.0,
@@ -264,7 +296,30 @@ fn gate_errors_and_back_off() {
         }
     )
     .is_err());
-    assert!(CountedGate::from_counts(Vec::new(), GateParams { s: 0.0, ..p }).is_err());
+    assert!(CountedGate::from_counts(&none, e(), GateParams { s: 0.0, ..p }).is_err());
+    assert!(CountedGate::from_counts(&none, e(), GateParams { coarse_len: 4, ..p }).is_err());
+    assert!(CountedGate::from_counts(&none, e(), GateParams { width: 9, ..p }).is_err());
+    let many: Vec<String> = (0..300).map(|i| format!("w{i}")).collect();
+    assert!(CountedGate::from_counts(
+        &many,
+        e(),
+        GateParams {
+            width: 8,
+            coarse_len: 1,
+            ..p
+        }
+    )
+    .is_err());
+    assert!(CountedGate::from_counts(
+        &many[..250],
+        e(),
+        GateParams {
+            width: 8,
+            coarse_len: 1,
+            ..p
+        }
+    )
+    .is_ok());
 }
 
 #[test]

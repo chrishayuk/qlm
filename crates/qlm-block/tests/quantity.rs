@@ -16,6 +16,7 @@ use qlm_block::{
     derive, AnswerRead, Comparison, CountedGate, Derivation, DerivationPolicy, GateParams, Operand,
     QuantityState, QuestionStatus, ValueRead, ValueReadSession,
 };
+use serde_json::Value as J;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -149,34 +150,46 @@ fn derivations_match_the_reference() {
     }
 }
 
+fn words(v: &J) -> Vec<Option<String>> {
+    (v.as_array().unwrap().iter())
+        .map(|x| x.as_str().map(|s| s.to_string()))
+        .collect()
+}
+
+fn refs(k: &[Option<String>]) -> Vec<Option<&str>> {
+    k.iter().map(|x| x.as_deref()).collect()
+}
+
 #[test]
 fn gate_matches_the_reference() {
     let f = fixture();
     let g = &f["gate"];
-    let gate = CountedGate::from_counts(
-        g["counts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|x| (strs(&x[0]), x[1].as_f64().unwrap(), x[2].as_f64().unwrap())),
-        GateParams {
-            a: g["a"].as_f64().unwrap(),
-            b: g["b"].as_f64().unwrap(),
-            s: g["s"].as_f64().unwrap(),
-            coarse_len: 2,
-            min_lam: 0.1,
-        },
-    )
-    .unwrap();
-    for q in g["queries"].as_array().unwrap() {
-        let k = strs(&q[0]);
-        assert!(
-            (gate.lam(&k) - q[1].as_f64().unwrap()).abs() < 1e-15,
-            "{k:?}"
-        );
-        assert_eq!(gate.open(&k).is_some(), gate.lam(&k) >= 0.1);
+    let counts: Vec<(Vec<Option<String>>, u64, u64)> = (g["counts"].as_array().unwrap().iter())
+        .map(|x| (words(&x[0]), x[1].as_u64().unwrap(), x[2].as_u64().unwrap()))
+        .collect();
+    let params = GateParams {
+        a: g["a"].as_f64().unwrap(),
+        b: g["b"].as_f64().unwrap(),
+        s: g["s"].as_f64().unwrap(),
+        width: g["width"].as_u64().unwrap() as usize,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    // with and without a base vocabulary in the pool: the same λ
+    for vocab in [strs(&g["vocab"]), Vec::new()] {
+        let gate = CountedGate::from_counts(
+            &vocab,
+            counts.iter().map(|(k, n, h)| (refs(k), *n, *h)),
+            params,
+        )
+        .unwrap();
+        for q in g["queries"].as_array().unwrap() {
+            let k = words(&q[0]);
+            let l = gate.lam(&refs(&k)).unwrap();
+            assert!((l - q[1].as_f64().unwrap()).abs() < 1e-15, "{k:?}");
+            assert_eq!(gate.open(&refs(&k)).unwrap().is_some(), l >= 0.1);
+        }
     }
-    assert_eq!(gate.lam(&["x", "y", "z"]), (2.0 * 0.1 / 20.1) / 2.0);
 }
 
 #[test]

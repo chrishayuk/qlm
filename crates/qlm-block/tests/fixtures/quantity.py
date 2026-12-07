@@ -10,7 +10,8 @@ v6/boolread.py, on synthetic texts and a stand-in backend with a fixed seed.
    depth 2, and beam 3 / depth 3): every candidate in the reference's order, labelled by its structure
    (an enumeration replicated here and checked against numop's own values and features), its score,
    and the reference's P(value) (keys round(v, 6)). The Rust test scores by looking the label up.
-4. gate: NumReadBackend.lam on synthetic counts (s = 2, coarse key = first two components).
+4. gate: NumReadBackend.lam on synthetic counts (s = 2, coarse key = first two components); keys as
+   word lists (w-2, w-1, question-type words; no question type as two None).
 5. status: boolread.status over a synthetic embedding, content mask and entity state.
 6. session: numread._NS.next_log_probs / push_unscored, unchanged, over a stand-in backend
    (lp a formula of the position over the extended vocabulary), with scripted reads (gate λ, P(value))
@@ -149,10 +150,10 @@ for e in out["derive"]:
 
 # 4. gate ---------------------------------------------------------------------------------------
 words = ["answer", ":", "is", "the", "?", None]
-qts = [("how", "many"), ("what", "is"), None]
+qts = [("how", "many"), ("what", "is"), ("why",), (), None]
 n, hit = {}, {}
 for _ in range(60):
-    k = (words[rng.integers(0, 6)], words[rng.integers(0, 6)], qts[rng.integers(0, 3)])
+    k = (words[rng.integers(0, 6)], words[rng.integers(0, 6)], qts[rng.integers(0, 5)])
     n[k] = n.get(k, 0) + int(rng.integers(1, 50))
     hit[k] = min(n[k], hit.get(k, 0) + int(rng.integers(0, 30)))
 be = NR.NumReadBackend.__new__(NR.NumReadBackend)
@@ -162,9 +163,16 @@ nc, hc = collections.Counter(), collections.Counter()
 for k, v in n.items():
     nc[k[:2]] += v; hc[k[:2]] += hit.get(k, 0)
 be.stats = {"n": n, "hit": hit, "nc": nc, "hc": hc}
-queries = list(n)[:20] + [(words[rng.integers(0, 6)], words[rng.integers(0, 6)], qts[rng.integers(0, 3)]) for _ in range(20)] + [("zz", "yy", None)]
-out["gate"] = {"a": 0.1, "b": 20.0, "s": 2.0, "counts": [[[repr(c) for c in k], n[k], hit.get(k, 0)] for k in n],
-               "queries": [[[repr(c) for c in k], be.lam(k)] for k in queries]}
+queries = list(n)[:20] + [(words[rng.integers(0, 6)], words[rng.integers(0, 6)], qts[rng.integers(0, 5)]) for _ in range(20)] + [("zz", "yy", None)]
+
+
+def words4(k):  # the caller's key: (w-2, w-1) and the question-type words; None (no question) as two empty words
+    return [k[0], k[1]] + ([None, None] if k[2] is None else list(k[2]))
+
+
+out["gate"] = {"a": 0.1, "b": 20.0, "s": 2.0, "width": 4, "vocab": ["the", "answer", "is"],
+               "counts": [[words4(k), n[k], hit.get(k, 0)] for k in n],
+               "queries": [[words4(k), be.lam(k)] for k in queries]}
 
 # 5. status -------------------------------------------------------------------------------------
 NV, D = 40, 8

@@ -40,6 +40,7 @@ import numread as NR  # noqa: E402
 import boolread as BR  # noqa: E402
 import openvocab as O  # noqa: E402
 from numop_policy import numop_policy  # noqa: E402
+from arch_gates import bool_key, load_gate, num_key  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--spec", default="docs/tables/explore/candidates/nr7-em.json")
@@ -74,15 +75,11 @@ lex = qlm.QuantityLexicon(
     not_in_question=["half", "double", "twice", "triple"], frame_labels=["question", "q"], label_sep=":", frame_window=200)
 
 
-def enc(key):
-    return [repr(c) for c in key]  # the caller's encoding of its keys as strings
-
-
+vocab = [w for w, _ in sorted(ov.base_index.items(), key=lambda x: x[1])]
+assert [ov.base_index[w] for w in vocab] == list(range(len(vocab)))
 t0 = time.time()
-num_gate = qlm.CountedGate([(enc(k), float(n), float(be.stats["hit"].get(k, 0))) for k, n in be.stats["n"].items()],
-                           a=be.lam_a, b=be.lam_b, s=2.0, coarse_len=2, min_lam=be.min_lam)
-bool_gate = qlm.CountedGate([(enc(k), float(n), float(be.bool["hit"].get(k, 0))) for k, n in be.bool["n"].items()],
-                            a=be.lam_a, b=be.lam_b, s=2.0, coarse_len=2, min_lam=be.min_lam)
+num_gate = load_gate(be.stats, num_key, 4, vocab, be.lam_a, be.lam_b, be.min_lam)
+bool_gate = load_gate(be.bool, bool_key, 3, vocab, be.lam_a, be.lam_b, be.min_lam)
 t_gates = time.time() - t0
 table = qlm.AnswerTable({k: {a: float(c) for a, c in v.items()} for k, v in be.bool["tab"].items() if k is not None}, smoothing=0.5)
 state_be = ov.inner.be if hasattr(ov.inner, "be") else None
@@ -92,21 +89,27 @@ base_words = {w: int(i) for w, i in ov.base_index.items()}
 inv = {i: w for w, i in ov.base_index.items()}
 
 # 1. gates on every table key ----------------------------------------------------------------------
-worst = max(abs(num_gate.lam(enc(k)) - be.lam(k)) for k in be.stats["n"])
-worst_b = max(abs(bool_gate.lam(enc(k)) - be.lam_bool(k)) for k in be.bool["n"])
+worst = max(abs(num_gate.lam(num_key(k)) - be.lam(k)) for k in be.stats["n"])
+worst_b = max(abs(bool_gate.lam(bool_key(k)) - be.lam_bool(k)) for k in be.bool["n"])
 check(worst == 0.0 and worst_b == 0.0, f"gates: λ on all {len(be.stats['n']):,} operation-read keys and {len(be.bool['n']):,} "
       f"Boolean-read keys: max |diff| {worst:.1e} / {worst_b:.1e} (tables built in {t_gates:.1f}s)")
 report["gates"] = {"keys_num": len(be.stats["n"]), "keys_bool": len(be.bool["n"]), "max_abs_diff": [worst, worst_b],
-                   "bytes_rust": num_gate.nbytes + bool_gate.nbytes}
+                   "bytes_rust": [num_gate.nbytes, bool_gate.nbytes], "pool_words": [num_gate.n_words, bool_gate.n_words]}
+# lookup time on 20,000 table keys and 20,000 unseen keys (median of per-call times)
+keys = list(be.stats["n"])[:20000]
+lk_py, lk_rs = [], []
+for k in keys + [("zq", w, q) for w, _, q in keys]:
+    t0 = time.perf_counter(); be.lam(k); lk_py.append(time.perf_counter() - t0)
+    t0 = time.perf_counter(); num_gate.lam(num_key(k)); lk_rs.append(time.perf_counter() - t0)
+print(f"  gate tables: Rust {num_gate.nbytes / 1e6:.1f} MB + {bool_gate.nbytes / 1e6:.1f} MB ({num_gate.n_words:,} / "
+      f"{bool_gate.n_words:,} pool words); λ lookup median Python {1e6 * statistics.median(lk_py):.2f} µs, Rust "
+      f"{1e6 * statistics.median(lk_rs):.2f} µs (incl. building the word key in Python)")
+report["gates"]["lookup_us_median"] = [1e6 * statistics.median(lk_py), 1e6 * statistics.median(lk_rs)]
 
 # ---- the composition under test -----------------------------------------------------------------------
 T = {k: [] for k in ("read_py", "read_rust", "read_rust_zero", "gate_py", "gate_rust", "status_py", "status_rust", "read_py_step", "read_eng_step", "mix_rust")}
 D = {"frames": 0, "frame_diff": 0, "reads": 0, "rec_diff": 0, "pv_max": 0.0, "pv_keys_diff": 0, "said_max": 0.0, "said_keys_diff": 0,
      "status": 0, "status_diff": 0}
-
-
-def state_of(ss):
-    return {int(e): [(int(v), int(t)) for v, t in sl.values()] for e, sl in ss.state.items()}
 
 
 class Engine:
@@ -178,7 +181,7 @@ class Engine:
             r = (0.0, None)
         else:
             k = self.key()
-            t0 = time.perf_counter(); lam = num_gate.lam(enc(k)); T["gate_rust"].append(time.perf_counter() - t0)
+            t0 = time.perf_counter(); lam = num_gate.lam(num_key(k)); T["gate_rust"].append(time.perf_counter() - t0)
             t0 = time.perf_counter(); be.lam(k); T["gate_py"].append(time.perf_counter() - t0)
             r = (lam, self.pnum() if lam >= be.min_lam else None)
         self._read = (len(self.words), r)
@@ -188,12 +191,12 @@ class Engine:
         if self.s.spelling:
             return None
         k = self.key()
-        lb = bool_gate.lam(enc((k[0], k[1], k[2][:1] if k[2] else None)))
+        lb = bool_gate.lam(bool_key(k))
         if lb < be.min_lam:
             return None
         q = BR.question_ids(self.words, ov.base_index)
         ss = self.ov.inner
-        t0 = time.perf_counter(); st = cmp.status(q, state_of(ss)); T["status_rust"].append(time.perf_counter() - t0)
+        t0 = time.perf_counter(); st = cmp.status(q, ss.state); T["status_rust"].append(time.perf_counter() - t0)
         t0 = time.perf_counter(); ref = BR.status(ss, q); T["status_py"].append(time.perf_counter() - t0)
         D["status"] += 1
         D["status_diff"] += st != ref
@@ -362,7 +365,7 @@ def med(k):
 report["timing_us_median"] = {k: med(k) for k in T}
 print(f"  timings (median µs; shared machine, noisy): P(value) read Python {med('read_py'):.0f} | engine with the Python numop policy "
       f"{med('read_rust'):.0f} | engine with a zero policy {med('read_rust_zero'):.0f}; gate λ Python {med('gate_py'):.2f} | "
-      f"Rust {med('gate_rust'):.2f}; status Python {med('status_py'):.1f} | Rust {med('status_rust'):.1f} (incl. state conversion); "
+      f"Rust {med('gate_rust'):.2f}; status Python {med('status_py'):.1f} | Rust {med('status_rust'):.1f} (state read in place); "
       f"the read's work per step (less the backend's): reference {med('read_py_step'):.0f} | engine composition "
       f"{med('read_eng_step'):.0f}, of which the Rust session call {med('mix_rust'):.0f}")
 for name in ("numC-dev", "arithmetic", "yes-no"):
