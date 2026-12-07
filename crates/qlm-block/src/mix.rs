@@ -237,7 +237,8 @@ impl ExactMix {
 /// `after_end`, the term is off until that token has been seen (e.g. the first sentence end).
 ///
 /// Reference: `q-lm-arch/v6/entcons.py` (`_ES.next_log_probs`: the mask is the research's name
-/// mask, an entity heuristic; here it is data).
+/// mask, an entity heuristic; here it is data). The composed session's stage is
+/// [`crate::compose::MaskEvidence`], over this term.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaskTerm {
     pub mask: Vec<bool>,
@@ -287,6 +288,9 @@ impl MaskTerm {
             })
             .collect();
         let lz = logsumexp(&out);
+        if !lz.is_finite() {
+            return Err("the mask term left no mass".into());
+        }
         for x in &mut out {
             *x -= lz;
         }

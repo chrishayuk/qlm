@@ -37,15 +37,17 @@ mod evidence;
 mod numeric;
 mod numeric_config;
 mod rules;
+mod sections;
 mod session;
 mod stage;
 mod top;
+mod trace;
 
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
     SpellStageConfig, StageConfig, TopStageConfig, VERSION,
 };
-pub use evidence::MaskEvidence;
+pub use evidence::{evidence_config, mask_term, MaskEvidence};
 pub use numeric::{
     BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
 };
@@ -53,8 +55,10 @@ pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
 pub use top::{QuestionSpan, TopContext, TopStage};
+pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
+use crate::mix::MaskTerm;
 use crate::model::Model;
 use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
@@ -99,6 +103,8 @@ pub struct Composition {
     /// read can say), and the stages above the open vocabulary's settings.
     word_index: Option<Arc<HashMap<String, u32>>>,
     top: Vec<Arc<NumericReadConfig>>,
+    /// The mask evidence term (configuration and mask), built once.
+    evidence: Option<Arc<MaskTerm>>,
 }
 
 impl Composition {
@@ -161,6 +167,16 @@ impl Composition {
                 ));
             }
         }
+        let evidence = (config.stages.iter())
+            .find_map(|s| match s {
+                StageConfig::Evidence(c) => Some(c),
+                _ => None,
+            })
+            .map(|c| {
+                let m = data.evidence_mask.as_ref().expect("checked above");
+                mask_term(c, m.to_vec(), config.end).map(Arc::new)
+            })
+            .transpose()?;
         for s in &config.stages {
             if let (StageConfig::Exact(c), Some(m)) = (s, &data.exact) {
                 if let Some(t) = c.prefix.iter().find(|&&t| t as usize >= m.vocab()) {
@@ -217,6 +233,7 @@ impl Composition {
             v1,
             word_index,
             top,
+            evidence,
         })
     }
 
@@ -277,9 +294,8 @@ impl Composition {
                     let m = self.data.exact.clone().expect("checked");
                     Box::new(ExactStage::new(m, c.clone())?)
                 }
-                StageConfig::Evidence(c) => {
-                    let m = self.data.evidence_mask.clone().expect("checked");
-                    Box::new(MaskEvidence::new(c.clone(), m, end)?)
+                StageConfig::Evidence(_) => {
+                    Box::new(MaskEvidence::of(self.evidence.clone().expect("checked")))
                 }
                 StageConfig::Slots(c) => {
                     let d = self.data.slots.clone().expect("checked");

@@ -1,0 +1,221 @@
+//! A composition and the checkpoint's sections, both ways: [`Composition::from_sections`]
+//! builds the composition a checkpoint describes (the composition section's stage order,
+//! exact prefix and slot rules over the data sections), and [`Composition::to_sections`] gives
+//! the sections that persist a composition. One configuration ([`ComposeConfig`]) and one
+//! mask term ([`crate::MaskTerm`]) serve both.
+
+use super::evidence::evidence_config;
+use super::{
+    ComposeConfig, ComposeData, Composition, ExactMixConfig, SlotData, SlotStageConfig,
+    SpellStageConfig, StageConfig, TopStageConfig,
+};
+use crate::mix::{ExactMix, MaskTerm};
+use crate::sections::{
+    CompositionStage, Mixture, NumericSection, Sections, SlotRead, SlotSection, SpellSection,
+};
+use crate::slots::SlotConfig;
+use std::sync::Arc;
+
+impl Composition {
+    /// The composition the sections describe, over a checkpoint vocabulary of `vocab.len()`
+    /// words (the end token is the id after them). The model sections are not used (they are
+    /// part of the base model). Refuses sections that do not make a complete composition: a
+    /// stage the composed session does not run (span copy, a linear exact mixture, the slot
+    /// boost, more than one mask term), the slot stage without its decision rules, or no
+    /// open vocabulary (its unknown token is the composition's).
+    pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
+        let v1 = vocab.len() + 1;
+        let end = vocab.len() as u32;
+        let Sections {
+            exact,
+            mixture,
+            slots,
+            spell,
+            numeric,
+            composition,
+            exact_prefix,
+            slot_rules,
+            ..
+        } = s;
+        if composition.is_empty() {
+            return Err("the checkpoint has no composition section".into());
+        }
+        let spell = spell.ok_or("a composition from sections needs the spell section")?;
+        let mut stages = Vec::new();
+        let mut data = ComposeData::default();
+        let mut cfg_spell = None;
+        let mut top = Vec::new();
+        let mut exact = exact;
+        let mut numeric = numeric;
+        for st in &composition {
+            match st {
+                CompositionStage::ExactMemory => {
+                    let Some(ExactMix::LogLinear { k_base, w, floor }) =
+                        mixture.as_ref().and_then(|m| m.exact.clone())
+                    else {
+                        return Err(
+                            "the composed session mixes the exact memory log-linearly".into()
+                        );
+                    };
+                    stages.push(StageConfig::Exact(ExactMixConfig {
+                        k_base,
+                        w,
+                        floor,
+                        prefix: exact_prefix.clone(),
+                    }));
+                    data.exact = Some(Arc::new(exact.take().ok_or("no exact memory")?));
+                }
+                CompositionStage::MaskTerms => {
+                    let terms = &mixture.as_ref().ok_or("no mixture")?.mask_terms;
+                    let [t] = terms.as_slice() else {
+                        return Err(format!(
+                            "the composed session has one mask term; the mixture has {}",
+                            terms.len()
+                        ));
+                    };
+                    stages.push(StageConfig::Evidence(evidence_config(t, end)?));
+                    data.evidence_mask = Some(Arc::new(t.mask.clone()));
+                }
+                CompositionStage::Slots => {
+                    let sl = slots.as_ref().ok_or("no slots section")?;
+                    let SlotRead::Learned(tables) = &sl.read else {
+                        return Err(
+                            "the composed session reads the slots with the learned read".into()
+                        );
+                    };
+                    if sl.end != end {
+                        return Err(format!("the slots' end token {} is not {end}", sl.end));
+                    }
+                    let rules = slot_rules.clone().ok_or(
+                        "the slot stage needs its decision rules (composition.slot_rules)",
+                    )?;
+                    let c = &sl.config;
+                    stages.push(StageConfig::Slots(SlotStageConfig {
+                        recency: c.recency,
+                        rho: c.rho,
+                        carry: c.carry,
+                        consume: c.consume,
+                        rules,
+                    }));
+                    data.slots = Some(SlotData {
+                        slots: c.clone(),
+                        tables: Arc::new((**tables).clone()),
+                    });
+                }
+                CompositionStage::SpanCopy => {
+                    return Err("the composed session has no span copy stage".into())
+                }
+                CompositionStage::Spell => {
+                    cfg_spell = Some(SpellStageConfig {
+                        symbols: spell.vocab.symbols.clone(),
+                        fallback: spell.vocab.fallback,
+                        params: spell.params,
+                    });
+                    data.char_ngram = Some(Arc::new(spell.ngram.clone()));
+                }
+                CompositionStage::NumericRead => {
+                    let n = numeric.take().ok_or("no numeric_read section")?;
+                    let mut words = vocab.to_vec();
+                    words.push(n.config.end_word.clone());
+                    data.words = Some(Arc::new(words));
+                    data.numeric = Some(n.data);
+                    top.push(TopStageConfig::Numeric(n.config));
+                }
+            }
+        }
+        let config = ComposeConfig {
+            end,
+            unk: spell.vocab.unk,
+            stages,
+            spell: cfg_spell,
+            top,
+        };
+        Composition::new(config, data, v1)
+    }
+
+    /// The sections that persist this composition (no model sections), over a checkpoint
+    /// vocabulary `vocab` (the base words, the end token after them); `text` names the open
+    /// vocabulary's text layer (e.g. "sentences/1").
+    pub fn to_sections(&self, vocab: &[String], text: &str) -> Result<Sections, String> {
+        let (c, d) = (&self.config, &self.data);
+        if vocab.len() + 1 != self.v1 || c.end as usize != vocab.len() {
+            return Err(format!(
+                "a composition over {} ids (end {}) for a vocabulary of {} words",
+                self.v1,
+                c.end,
+                vocab.len()
+            ));
+        }
+        let mut s = Sections::default();
+        let mut mixture = Mixture {
+            exact: None,
+            mask_terms: Vec::new(),
+        };
+        for st in &c.stages {
+            match st {
+                StageConfig::Exact(e) => {
+                    let m = d.exact.as_ref().expect("checked by new");
+                    s.exact = Some((**m).clone());
+                    mixture.exact = Some(ExactMix::LogLinear {
+                        k_base: e.k_base,
+                        w: e.w,
+                        floor: e.floor,
+                    });
+                    s.exact_prefix = e.prefix.clone();
+                    s.composition.push(CompositionStage::ExactMemory);
+                }
+                StageConfig::Evidence(_) => {
+                    let t: &MaskTerm = self.evidence.as_ref().expect("checked by new");
+                    mixture.mask_terms.push(t.clone());
+                    s.composition.push(CompositionStage::MaskTerms);
+                }
+                StageConfig::Slots(sc) => {
+                    let sd = d.slots.as_ref().expect("checked by new");
+                    s.slots = Some(SlotSection {
+                        config: SlotConfig {
+                            recency: sc.recency,
+                            rho: sc.rho,
+                            carry: sc.carry,
+                            consume: sc.consume,
+                            ..sd.slots.clone()
+                        },
+                        end: c.end,
+                        read: SlotRead::Learned(Box::new((*sd.tables).clone())),
+                    });
+                    s.slot_rules = Some(sc.rules.clone());
+                    s.composition.push(CompositionStage::Slots);
+                }
+            }
+        }
+        if mixture.exact.is_some() || !mixture.mask_terms.is_empty() {
+            s.mixture = Some(mixture);
+        }
+        if let (Some(sp), Some(v)) = (&c.spell, &self.vocab) {
+            s.spell = Some(SpellSection {
+                vocab: v.clone(),
+                ngram: (**d.char_ngram.as_ref().expect("checked by new")).clone(),
+                params: sp.params,
+                text: text.into(),
+            });
+            s.composition.push(CompositionStage::Spell);
+        }
+        for t in &c.top {
+            let TopStageConfig::Numeric(nc) = t;
+            let words = d.words.as_ref().expect("checked by new");
+            let want = vocab.iter().chain(std::iter::once(&nc.end_word));
+            if !words.iter().eq(want) {
+                return Err(
+                    "the composition's base words are not the checkpoint vocabulary and the end word"
+                        .into(),
+                );
+            }
+            s.numeric = Some(NumericSection {
+                config: nc.clone(),
+                data: d.numeric.clone().expect("checked by new"),
+            });
+            s.composition.push(CompositionStage::NumericRead);
+        }
+        s.check().map_err(|e| e.to_string())?;
+        Ok(s)
+    }
+}

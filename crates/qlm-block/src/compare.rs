@@ -118,6 +118,21 @@ impl Comparison {
         })
     }
 
+    /// The rows as used (row-major), their width, the content mask and τ: the persisted form
+    /// (reopened with `normalize` false).
+    pub fn rows(&self) -> &[f64] {
+        &self.rows
+    }
+    pub fn dim(&self) -> usize {
+        self.dim
+    }
+    pub fn content(&self) -> &[bool] {
+        &self.content
+    }
+    pub fn tau(&self) -> f64 {
+        self.tau
+    }
+
     fn n_rows(&self) -> usize {
         self.rows.len() / self.dim
     }
@@ -223,6 +238,16 @@ impl AnswerTable {
 
     pub fn answers(&self) -> &[String] {
         &self.answers
+    }
+
+    /// The smoothing per answer.
+    pub fn smoothing(&self) -> f64 {
+        self.smoothing
+    }
+
+    /// The counts of a status over [`AnswerTable::answers`], if the table has it.
+    pub fn counts(&self, status: QuestionStatus) -> Option<&[f64]> {
+        self.counts.get(&status).map(Vec::as_slice)
     }
 
     /// P(answer | status) over the sorted answers, or None if the table has no entry for it.

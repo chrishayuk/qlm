@@ -3,7 +3,7 @@ RESEARCH ?= ../esoteric/q-lm
 ARCH ?= ../esoteric/q-lm-arch
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test parity parity-block parity-arch sections parity-sections bench bench-py bench-block check watch
+.PHONY: build test parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -34,6 +34,14 @@ SECTIONS_OUT ?= target-ckpt/ov-st-mix4em
 
 sections: build   ## write the sections of the frozen candidate ov-st-mix4em onto its base checkpoint (SECTIONS_OUT), verified
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
+
+NR7_OUT ?= target-ckpt/nr7-em
+
+sections-nr7: build  ## the complete nr7-em checkpoint (composition, numeric read, read policy) onto its base (NR7_OUT), verified
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(NR7_OUT) --spec docs/tables/explore/candidates/nr7-em.json
+
+parity-checkpoint: build  ## that checkpoint alone (python -I, sandbox, audit hook) against the research-built composition
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compose_checkpoint.py $(NR7_OUT)
 
 parity-sections: build  ## that checkpoint: backward compatibility, encode/decode parity, the candidate composed from its sections
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)

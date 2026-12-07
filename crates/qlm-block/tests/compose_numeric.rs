@@ -337,6 +337,80 @@ fn after_an_answer_the_line_ends() {
 }
 
 #[test]
+fn an_emitted_value_has_its_trace() {
+    let prompt = ["question", ":", "3", "and", "4", "?"];
+    let run = |tail: &dyn Fn(&mut ComposedSession<Arc<Model>>, u32)| {
+        let (mut a, _, m) = pair(0.0);
+        for t in prompt.map(id) {
+            a.push_unscored(t).unwrap();
+        }
+        a.push_unscored(m.end() as u32).unwrap();
+        for t in ["answer", ":"].map(id) {
+            a.push_unscored(t).unwrap();
+        }
+        tail(&mut a, m.v1() as u32);
+        a
+    };
+    let scored = |s: &mut ComposedSession<Arc<Model>>, t: u32| {
+        s.next_log_probs().unwrap();
+        s.push(t).unwrap();
+    };
+    // a value word: 7 = 3 + 4 = 4 + 3, two of ten derivations under the flat policy
+    let a = run(&|s, _| scored(s, id("7")));
+    let t = a.traces();
+    assert_eq!(t.len(), 1);
+    let t = t[0];
+    assert_eq!((t.position, t.value.as_str(), t.lam), (9, "7", 0.25));
+    assert_eq!(t.read.frame, "3 and 4 ?");
+    assert_eq!(t.read.state.records.len(), 2);
+    assert_eq!(t.read.derivations.items.len(), 10);
+    assert_eq!(t.support.len(), 2);
+    assert!((t.p_value() - 2.0 / 10.0).abs() < 1e-12);
+    assert!(t.posterior.iter().any(|(v, _)| v == "7"));
+    let top = t.top().unwrap();
+    assert_eq!(top.expression(), "3 + 4");
+    match &top {
+        Node::Apply {
+            op, level, args, ..
+        } => {
+            assert_eq!((*op, *level, args.len()), (AluOp::Add, 1, 2));
+            assert!(matches!(
+                args[0],
+                Node::Record {
+                    index: 0,
+                    sentence: 0,
+                    ..
+                }
+            ));
+        }
+        n => panic!("{n:?}"),
+    }
+    // a spelled value: 12 = 3 * 4
+    let a = run(&|s, spell| {
+        let c0 = spell + 2;
+        for t in [spell, c0 + 1, c0 + 2, spell + 1] {
+            scored(s, t)
+        }
+    });
+    let t = a.traces();
+    assert_eq!((t.len(), t[0].value.as_str()), (1, "12"));
+    assert_eq!(t[0].top().unwrap().expression(), "3 * 4");
+    // the sign and its magnitude: -1 = 3 - 4
+    let a = run(&|s, spell| {
+        let c0 = spell + 2;
+        for t in [id("-"), spell, c0 + 1, spell + 1] {
+            scored(s, t)
+        }
+    });
+    let t = a.traces();
+    assert_eq!((t.len(), t[0].value.as_str(), t[0].position), (1, "-1", 9));
+    assert_eq!(t[0].top().unwrap().expression(), "3 - 4");
+    // a word the read did not offer, and values pushed as a prompt, leave no trace
+    let a = run(&|s, _| scored(s, id("how")));
+    assert!(a.traces().is_empty());
+}
+
+#[test]
 fn the_configuration_round_trips_and_is_checked() {
     let m = model();
     let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(8716.0))]);

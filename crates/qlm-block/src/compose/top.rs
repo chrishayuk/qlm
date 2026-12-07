@@ -26,6 +26,10 @@ pub trait TopStage {
     fn needs_below(&self, _tok: u32) -> bool {
         true
     }
+    /// The accounts of the values the stage emitted (see [`super::ValueTrace`]).
+    fn traces(&self) -> &[super::ValueTrace] {
+        &[]
+    }
 }
 
 /// The latest question in a word stream: the words after the last delimiter before the last

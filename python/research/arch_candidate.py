@@ -214,22 +214,27 @@ def read_policy(theta, W):
 class Candidate:
     """The engine's composition of a candidate: `session(max_tokens)` starts a document."""
 
-    def __init__(self, composition, engine, model, specs, masks, policy=None):
+    def __init__(self, composition, engine, model, specs, masks, policy=None, words=None):
         self.composition, self.engine, self.model, self.specs, self.masks = composition, engine, model, specs, masks
         self.policy = policy  # the numeric read's derivation policy factory, if any
+        self.words = words  # the base words in id order (with the numeric read)
 
     def session(self, max_tokens):
         return self.composition.session(self.engine, max_tokens, read_policy=self.policy)
 
 
-def load(root, spec_path, check=True):
+def load(root, spec_path, check=True, built=None):
+    """The candidate's composition; `built` = (model, engine) of engine_candidate.build if already built."""
     root = os.path.abspath(root)
     specs = chain(root, spec_path)
     v6 = os.path.join(root, "v6")
     if v6 not in sys.path:
         sys.path.insert(0, v6)
-    import engine_candidate
-    model, engine, _ = engine_candidate.build(specs["ngram"]["base_spec"], check)
+    if built is None:
+        import engine_candidate
+        model, engine, _ = engine_candidate.build(specs["ngram"]["base_spec"], check)
+    else:
+        model, engine = built
     mk = masks(root, model, specs)
     V1 = model.END + 1
     p = lambda x: x if os.path.isabs(x) else os.path.join(root, x)  # noqa: E731
@@ -263,4 +268,4 @@ def load(root, spec_path, check=True):
     comp = qlm.Composition(config(specs, model, mk), V1, exact=exact, evidence_mask=mk["names"],
                            slot_of=mk["slot_of"], slot_value=mk["content"], slot_addressable=mk["entity"],
                            slot_tables=tables, char_ngram=ngram, **extra)
-    return Candidate(comp, engine, model, specs, mk, policy)
+    return Candidate(comp, engine, model, specs, mk, policy, extra.get("words"))

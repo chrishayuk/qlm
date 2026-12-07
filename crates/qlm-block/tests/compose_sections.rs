@@ -1,0 +1,338 @@
+//! A composition persisted as checkpoint sections (Composition::to_sections, sections::write,
+//! Sections::from_checkpoint, Composition::from_sections):
+//! - round trip: the reopened composition has the same configuration and gives identical
+//!   distributions at every position of a document (every stage: exact memory, mask term,
+//!   slots with their rules, open vocabulary, numeric read);
+//! - refusals: a word stream that is not the checkpoint vocabulary, sections the composed
+//!   session cannot run (span copy, a linear exact mixture, two mask terms, the slot boost, the
+//!   slot stage without its rules, no open vocabulary).
+
+use qlm_block::bench_data;
+use qlm_block::compose::*;
+use qlm_block::sections::{self, CompositionStage as St};
+use qlm_block::spell::SpellParams;
+use qlm_block::*;
+use qlm_format::{Array, Checkpoint};
+use serde_json::json;
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+const UNK: u32 = 3;
+const DIGITS: &str = "0123456789";
+
+fn model() -> Arc<Model> {
+    Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
+}
+
+/// The checkpoint vocabulary (V words; a few carry text the numeric read uses).
+fn vocab(m: &Model) -> Vec<String> {
+    let mut w: Vec<String> = (0..m.v).map(|i| format!("x{i}")).collect();
+    for (i, s) in [(10, "question"), (11, ":"), (12, "3"), (13, "4"), (14, "?")] {
+        w[i] = s.to_string();
+    }
+    w
+}
+
+fn words(m: &Model) -> Vec<String> {
+    let mut w = vocab(m);
+    w.push("\n".into());
+    w
+}
+
+fn tables(v1: usize) -> ReadTables {
+    let mut t = ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.0,
+        n_classes: 3,
+        post_k: 50.0,
+        beta: 0.25,
+        ..Default::default()
+    };
+    for k in [vec![-1i64, 2], vec![2, 3], vec![5, 1]] {
+        let x = (k[1] + 2) as f64;
+        t.n.insert(k.clone(), 3.0 * x);
+        t.hit.insert(k.clone(), x);
+        t.lam.insert(k.clone(), 0.1 * x);
+        t.classes
+            .insert((k.clone(), None), BTreeMap::from([(0, 2.0), (2, x)]));
+        t.post
+            .insert(k, BTreeMap::from([(1, x), ((v1 - 2) as u32, 1.0)]));
+    }
+    t
+}
+
+fn config(m: &Model) -> ComposeConfig {
+    let end = m.end() as u32;
+    let mut symbols: Vec<char> = DIGITS.chars().collect();
+    symbols.push('?');
+    let numeric = ComposeConfig::from_json(&json!({
+        "version": 1, "end": end, "unk": UNK, "stages": [], "spell": {"symbols": "0123456789?",
+        "fallback": 10, "lam": "0.9", "half": "1e9", "beta": "5.0", "max_len": 6},
+        "top": [{"kind": "numeric_read", "ops": ["ADD", "SUB", "MUL", "DIV"], "depth": 1,
+            "beam": 20, "max_abs": "1000000000", "bound_from": 2, "result_bits": 4096,
+            "work_bits": 65536, "said_max_abs": "1000000000", "said_max_places": 0,
+            "min_lam": "0.1", "post_n": "100.0", "sign": "-", "prefixes": ["$"],
+            "group_sep": ",", "group_len": 3, "decimal_sep": ".",
+            "question_delimiters": [".", "?", "!", ":", "\n"], "question_mark": "?",
+            "value_key": {"question_words": 2, "empty_as_none": false},
+            "bool_key": {"question_words": 1, "empty_as_none": true}, "end_word": "\n"}]}))
+    .unwrap();
+    ComposeConfig {
+        end,
+        unk: UNK,
+        stages: vec![
+            StageConfig::Exact(ExactMixConfig {
+                k_base: 0.7,
+                w: 0.3,
+                floor: 1e-30,
+                prefix: vec![end],
+            }),
+            StageConfig::Evidence(MaskEvidenceConfig {
+                g_new: -1.5,
+                g_old: 0.4,
+                after_segments: 1,
+            }),
+            StageConfig::Slots(SlotStageConfig {
+                recency: 0.5,
+                rho: 0.5,
+                carry: true,
+                consume: false,
+                rules: SlotRulesConfig {
+                    topic: true,
+                    pronouns: vec![20, 21],
+                    label: Some(11),
+                    question: Some(14),
+                },
+            }),
+        ],
+        spell: Some(SpellStageConfig {
+            symbols,
+            fallback: 10,
+            params: SpellParams {
+                lam: 0.9,
+                half: 1e9,
+                beta: 5.0,
+                max_len: 6,
+            },
+        }),
+        top: numeric.top,
+    }
+}
+
+fn data(m: &Model) -> ComposeData {
+    let v1 = m.v1();
+    let toks: Vec<u32> = (0..2000u32).map(|i| (i * 7 + i / 3) % v1 as u32).collect();
+    let exact = ExactMemory::build(
+        &toks,
+        v1,
+        ExactConfig {
+            order: 3,
+            discount: 0.75,
+            floor: 0.01,
+        },
+    )
+    .unwrap();
+    let digits: Vec<(Vec<u16>, f64)> = ["12", "3", "45", "100"]
+        .iter()
+        .map(|w| (w.bytes().map(|b| (b - b'0') as u16).collect(), 1.0))
+        .collect();
+    let w = words(m);
+    let gate = CountedGate::from_counts(
+        &w[..w.len() - 1],
+        [(vec![Some(":"), Some("3"), None, None], 5u64, 4u64)],
+        GateParams {
+            a: 1.0,
+            b: 3.0,
+            s: 2.0,
+            width: 4,
+            coarse_len: 2,
+            min_lam: 0.1,
+        },
+    )
+    .unwrap();
+    let mut lexicon = QuantityLexicon {
+        max_chars: 40,
+        sentence_end: [".", "?", "!"].map(String::from).into(),
+        question_end: ["?".to_string()].into(),
+        frame_labels: ["question".to_string()].into(),
+        label_sep: ":".into(),
+        frame_window: 200,
+        ..Default::default()
+    };
+    lexicon
+        .number_words
+        .insert("x30".into(), "2".parse().unwrap());
+    ComposeData {
+        exact: Some(Arc::new(exact)),
+        evidence_mask: Some(Arc::new((0..v1).map(|i| i % 4 == 1).collect())),
+        slots: Some(SlotData {
+            slots: SlotConfig {
+                slot_of: (0..v1 as u32).map(|w| w % 3).collect(),
+                value: (0..v1).map(|w| w % 2 == 1 && w + 1 < v1).collect(),
+                addressable: (0..v1).map(|w| w % 5 == 2).collect(),
+                recency: 0.0,
+                rho: 0.0,
+                carry: false,
+                consume: false,
+            },
+            tables: Arc::new(tables(v1)),
+        }),
+        char_ngram: Some(Arc::new(
+            CharNgram::count(&digits, 3, DIGITS.len() + 2).unwrap(),
+        )),
+        words: Some(Arc::new(w)),
+        numeric: Some(NumericData {
+            lexicon: Arc::new(lexicon),
+            value_gate: Arc::new(gate),
+            boolean: None,
+        }),
+    }
+}
+
+struct Flat;
+impl ReadPolicy for Flat {
+    fn begin(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        _: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok(vec![0.0; new.len()])
+    }
+}
+
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
+    let t = Tmp(std::env::temp_dir().join(format!("qlm-compose-sec-{tag}-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&t.0);
+    let base = t.0.join("base");
+    let arrays = BTreeMap::from([("w".to_string(), Array::new(vec![1], vec![0.5]))]);
+    qlm_format::write(
+        &base,
+        &arrays,
+        &vocab(m),
+        json!({"requires": []}),
+        json!({}),
+        json!({}),
+        "then",
+    )
+    .unwrap();
+    let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
+    let names = [
+        "exact_memory",
+        "mixture",
+        "slots",
+        "spell",
+        "numeric_read",
+        "composition",
+    ];
+    let prov = names
+        .iter()
+        .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
+        .collect();
+    let out = t.0.join("ck");
+    let b = Checkpoint::open(&base).unwrap();
+    sections::write(&b, &out, &s, &prov, &[], "now").unwrap();
+    (t, out)
+}
+
+#[test]
+fn a_composition_round_trips_through_a_checkpoint() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (_t, p) = write(&c, &m, "round");
+    let ck = Checkpoint::open(&p).unwrap();
+    let s = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(
+        s.composition,
+        [
+            St::ExactMemory,
+            St::MaskTerms,
+            St::Slots,
+            St::Spell,
+            St::NumericRead
+        ]
+    );
+    assert_eq!(s.exact_prefix, [m.end() as u32]);
+    assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+    let r = Composition::from_sections(s, &ck.vocab).unwrap();
+    assert_eq!(r.config(), c.config());
+    let mut a = c
+        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    let mut b = r
+        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    let end = m.end() as u32;
+    let spell = m.v1() as u32;
+    let c0 = spell + 2;
+    let doc = [
+        vec![20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 11],
+        vec![spell, c0 + 1, c0 + 2, spell + 1, 21, 5, end, 24, 9, 14],
+    ]
+    .concat();
+    for t in doc {
+        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+        assert_eq!(a.push(t).unwrap(), b.push(t).unwrap());
+    }
+    assert_eq!(a.words(), b.words());
+}
+
+#[test]
+fn incomplete_or_unsupported_sections_are_refused() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let v = vocab(&m);
+    let s = c.to_sections(&v, "sentences/1").unwrap();
+    // the word stream must be the checkpoint vocabulary
+    let mut other = v.clone();
+    other[4] = "renamed".into();
+    assert!(c.to_sections(&other, "t").is_err());
+    assert!(c.to_sections(&v[1..], "t").is_err());
+    let refuse = |f: &dyn Fn(&mut Sections), want: &str| {
+        let mut x = s.clone();
+        f(&mut x);
+        let e = Composition::from_sections(x, &v).unwrap_err();
+        assert!(e.contains(want), "{want}: {e}");
+    };
+    refuse(&|x| x.composition.clear(), "no composition");
+    refuse(&|x| x.slot_rules = None, "decision rules");
+    refuse(&|x| x.spell = None, "spell section");
+    refuse(
+        &|x| {
+            let m = x.mixture.as_mut().unwrap();
+            m.mask_terms.push(m.mask_terms[0].clone());
+        },
+        "one mask term",
+    );
+    refuse(
+        &|x| x.slots.as_mut().unwrap().read = SlotRead::Boost { gamma: 1.0 },
+        "learned read",
+    );
+    refuse(
+        &|x| {
+            x.mixture.as_mut().unwrap().exact = Some(ExactMix::Linear {
+                floor: 1e-30,
+                gate: Gate {
+                    bias: 0.0,
+                    coef: vec![],
+                },
+                features: vec![],
+            })
+        },
+        "log-linearly",
+    );
+    refuse(&|x| x.composition.insert(2, St::SpanCopy), "span copy");
+}

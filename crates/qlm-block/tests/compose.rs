@@ -266,17 +266,17 @@ fn refused_ids_change_nothing_and_the_limit_holds() {
 }
 
 #[test]
-fn mask_evidence_waits_for_completed_segments() {
+fn mask_evidence_waits_for_the_first_segment() {
     let mask = Arc::new(vec![false, true, true, false]);
     let cfg = MaskEvidenceConfig {
         g_new: 1.0,
         g_old: -2.0,
-        after_segments: 2,
+        after_segments: 1,
     };
-    let mut e = MaskEvidence::new(cfg, mask, 3).unwrap();
+    let mut e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
     let lp = vec![(0.25f64).ln(); 4];
     e.observe(1).unwrap();
-    e.observe(3).unwrap();
+    assert!(!e.active());
     assert_eq!(e.apply_to(lp.clone()).unwrap(), lp);
     e.observe(3).unwrap();
     assert!(e.active());
@@ -295,6 +295,26 @@ fn mask_evidence_waits_for_completed_segments() {
     };
     assert!(MaskEvidence::new(bad, Arc::new(vec![true; 4]), 3).is_err());
     assert!(MaskEvidence::new(evidence_cfg(), Arc::new(vec![true; 3]), 3).is_err());
+    let two = MaskEvidenceConfig {
+        after_segments: 2,
+        ..cfg.clone()
+    };
+    assert!(MaskEvidence::new(two, mask.clone(), 3).is_err());
+    // one term: the stage's configuration and the mixture section's MaskTerm convert both ways
+    let t = mask_term(&cfg, mask.to_vec(), 3).unwrap();
+    assert_eq!(t.after_end, Some(3));
+    assert_eq!(evidence_config(&t, 3).unwrap(), cfg);
+    assert!(evidence_config(&t, 2).is_err());
+    let always = MaskEvidence::new(
+        MaskEvidenceConfig {
+            after_segments: 0,
+            ..cfg
+        },
+        mask,
+        3,
+    )
+    .unwrap();
+    assert!(always.active());
 }
 
 #[test]

@@ -39,12 +39,17 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 | `slots` | `slots/1` | vocab, end, recency, rho, carry, consume; `read`: `learned` (context, a, b, n_classes, post_k, beta) or `boost` (gamma) | `slots_slot_of` (`<u4`), `slots_value`, `slots_addressable` (`\|u1`); learned: `slots_{n,hit,lam}_keys` (`<i8` [R, C]) with `slots_{n,hit,lam}` (`<f8`), `slots_class_keys` (`<i8` [R, C+1], last column the condition, -1 = none) with `slots_class` (`<u4`) and `slots_class_count`, `slots_post_keys` with `slots_post_next` (`<u4`) and `slots_post_count` |
 | `span_copy` | `span-copy/1` | vocab, end, hops, rho, recency, gate (`off` or `sharpness`: single, later_reads), gamma, gamma_hi, exclude_prefix, carry, apply | `span_copy_salience` (`<f8`), `span_copy_query`, `span_copy_skip` (`\|u1`) |
 | `spell` | `spell/1` | base (V + 1), unk, alphabet, fallback, order, lam, half, beta, max_len, text | `spell_context` (`<u2` [C, order-1], begin-of-word 65535, zero-padded), `spell_context_len` (`\|u1`), `spell_counts` (`<f8` [C, n_sym]) |
-| `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `span_copy`, `spell`) | none |
+| `numeric_read` | `numeric-read/1` | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
+| `read_policy` | `read-policy/1` | `name` (the policy it is registered under), `description` (what the parameters mean: no reals), `params` [{name, shape}] | `read_policy_{name}` (`<f8`) |
+| `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `span_copy`, `spell`, `numeric_read`); optionally `exact_prefix` (ids the exact memory's history starts with) and `slot_rules` (topic, pronouns, label, question: the slot stage's decision rules) | none |
 
 Rules checked on load and on write:
 - An exact memory section and `mixture.exact` come together.
 - `composition` lists each present stage exactly once and no absent one.
-- `spell` is the outermost stage, because it extends the vocabulary.
+- `spell` is the outermost stage over the base vocabulary, because it extends the vocabulary; only
+  `numeric_read` (a stage above the open vocabulary) follows it, and it needs `spell`.
+- `exact_prefix` needs the exact memory, `slot_rules` the slots section, `read_policy` the
+  numeric read; token ids are inside the vocabulary.
 
 `spell.text` names the text layer the ids were made with. The Python package implements
 `sentences/1` (`qlm.openvocab`) and refuses any other.
@@ -75,9 +80,25 @@ from: a list of `{"path", "sha256"}`, sorted by path, paths unique, sha256 64 lo
 digits. Provenance is part of the hashed manifest, so the checkpoint id changes when any
 dependency changes (tested: independent of the order given, different for a different sha256).
 
-**What a section does not hold.** The caller's decisions stay with the caller and are not data of
-the section: the subject and focus of a span, whether it writes, and the condition token. Their
-research rules are recorded in the slots section's provenance only.
+**The slot decisions.** The slots section holds the memory's data, not the caller's decisions (the
+subject and focus of a span, whether it writes, the condition token). In a composition those are
+the engine's generic rules (`compose::SlotRules`), whose settings (pronoun, label and question ids,
+the topic flag) are the composition section's `slot_rules`.
+
+### A complete composition
+
+With `exact_prefix`, `slot_rules` and the stages it lists, the sections describe a whole
+composition: `Composition::from_sections(sections, &vocab)` builds it, and
+`Composition::to_sections(&vocab, text)` gives the sections that persist one (one configuration,
+`ComposeConfig`, and one mask term, `MaskTerm`, serve both; the mask evidence stage runs the
+mixture section's `MaskTerm`). The base model is the checkpoint's model, its model sections
+applied. Supported: the exact memory mixed log-linearly, one mask term, the slots with the learned
+read, the open vocabulary, the numeric read; refused otherwise (span copy, a linear mixture, the
+slot boost, a slot stage without rules, no open vocabulary).
+
+The numeric read's derivation policy is not the engine's. The `read_policy` section stores its
+parameters and a description; the policy itself is registered by name from Python
+(`qlm.register_read_policy(name, factory)`), and `Model.session()` refuses to start without it.
 
 ## Using them
 
@@ -93,6 +114,13 @@ research rules are recorded in the slots section's provenance only.
     `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
     has the model sections applied, and `model.sections` is set when the checkpoint has any.
+  - `qlm.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
+    a whole `qlm.Composition` (and a named policy's parameters); `CheckpointSections.composed()`
+    builds it back, `CheckpointSections.read_policy()` returns the policy's parameters.
+  - `model.session()` runs the checkpoint's whole composition: `push_text`, `generate`,
+    `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read
+    emitted (the frame and its records, the gate's λ, the posterior, every derivation with its
+    probability, the most probable derivation of the value as a tree).
   - `model.encode(text)` / `model.decode(ids)` are the text layer `sentences/1`. With a spell
     section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
     words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
@@ -107,3 +135,10 @@ research rules are recorded in the slots section's provenance only.
   read and the interaction block) is in its model sections, so `qlm.load` of the written
   checkpoint runs the base model with no research files; its 19-file dependency manifest records
   everything it was made from.
+- **nr7-em, complete.** `make sections-nr7` writes the whole nr7-em: the model sections, its
+  composition (with the slot rules and the exact prefix), the numeric read and the numop policy's
+  parameters (θ, W and the word tables its features read), with a dependency manifest that
+  includes nr7-em's and ov-st-mix4em's FROZEN.sha256 manifests and every file they list.
+  `make parity-checkpoint` runs it from the checkpoint alone against the research-built
+  composition (bit-identical distributions), then again under `python -I` in a sandbox where the
+  research layer is unreadable except the registered policy module and the code it runs.

@@ -17,7 +17,15 @@
 //! | `slots` | `slots/1` | [`crate::SlotConfig`] data and the read ([`slots`]) |
 //! | `span_copy` | `span-copy/1` | [`crate::SpanCopyConfig`] ([`span_copy`]) |
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
-//! | `composition` | `composition/1` | the stages in order, innermost first |
+//! | `numeric_read` | `numeric-read/1` | the computation reads above the open vocabulary ([`numeric`]) |
+//! | `read_policy` | `read-policy/1` | a named derivation policy's parameters ([`policy`]) |
+//! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
+//!
+//! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
+//! (token ids the exact memory's history starts with) and `"slot_rules"` (`{"topic": bool,
+//! "pronouns": [ids], "label": id | null, "question": id | null}`, the slot stage's decision
+//! rules, [`crate::compose::SlotRules`]). With them the sections are a complete composition:
+//! [`crate::compose::Composition::from_sections`].
 //!
 //! The **model sections** ([`model`]: `readout_refit`, `story_read`, `interaction`,
 //! `story_params`) are parts of the base model itself: [`crate::Model::from_checkpoint`] reads
@@ -32,11 +40,14 @@
 //! The composition sections are data for a composed session; the base model ([`crate::Model`])
 //! does not read them.
 
+mod composition;
 pub mod exact;
 mod fields;
 pub mod interaction;
 pub mod mixture;
 pub mod model;
+pub mod numeric;
+pub mod policy;
 pub mod readout_refit;
 pub mod slots;
 pub mod span_copy;
@@ -46,9 +57,12 @@ pub mod story_read;
 
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
+pub use numeric::NumericSection;
+pub use policy::ReadPolicySection;
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
 
+use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
 use crate::span_copy::SpanCopyConfig;
 use fields::{bad, Out};
@@ -65,6 +79,8 @@ pub const FEATURES: &[(&str, &str)] = &[
     (slots::NAME, "slots/1"),
     (span_copy::NAME, "span-copy/1"),
     (spell::NAME, "spell/1"),
+    (numeric::NAME, "numeric-read/1"),
+    (policy::NAME, "read-policy/1"),
     (COMPOSITION, "composition/1"),
 ];
 
@@ -80,7 +96,18 @@ pub enum CompositionStage {
     Slots,
     SpanCopy,
     Spell,
+    /// The computation reads above the open vocabulary (the numeric_read section).
+    NumericRead,
 }
+
+const STAGES: [CompositionStage; 6] = [
+    CompositionStage::ExactMemory,
+    CompositionStage::MaskTerms,
+    CompositionStage::Slots,
+    CompositionStage::SpanCopy,
+    CompositionStage::Spell,
+    CompositionStage::NumericRead,
+];
 
 impl CompositionStage {
     pub fn name(&self) -> &'static str {
@@ -90,21 +117,17 @@ impl CompositionStage {
             CompositionStage::Slots => "slots",
             CompositionStage::SpanCopy => "span_copy",
             CompositionStage::Spell => "spell",
+            CompositionStage::NumericRead => "numeric_read",
         }
     }
-    fn parse(s: &str) -> Result<CompositionStage> {
-        [
-            CompositionStage::ExactMemory,
-            CompositionStage::MaskTerms,
-            CompositionStage::Slots,
-            CompositionStage::SpanCopy,
-            CompositionStage::Spell,
-        ]
-        .into_iter()
-        .find(|x| x.name() == s)
-        .ok_or(Error::Format(format!(
-            "config.composition: unknown stage {s:?}"
-        )))
+    /// The stage of a name.
+    pub fn parse(s: &str) -> Result<CompositionStage> {
+        STAGES
+            .into_iter()
+            .find(|x| x.name() == s)
+            .ok_or(Error::Format(format!(
+                "config.composition: unknown stage {s:?}"
+            )))
     }
 }
 
@@ -116,9 +139,15 @@ pub struct Sections {
     pub slots: Option<SlotSection>,
     pub span_copy: Option<SpanCopyConfig>,
     pub spell: Option<SpellSection>,
+    pub numeric: Option<NumericSection>,
+    pub read_policy: Option<ReadPolicySection>,
     /// The stages in composition order, innermost (next to the base model) first; empty
     /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
+    /// Tokens the exact memory's history starts with (part of the composition section).
+    pub exact_prefix: Vec<u32>,
+    /// The slot stage's decision rules (part of the composition section).
+    pub slot_rules: Option<SlotRulesConfig>,
     /// The model sections (parts of the base model, read by [`crate::Model`]).
     pub model: ModelSections,
 }
@@ -139,6 +168,7 @@ impl Sections {
             CompositionStage::Slots => self.slots.is_some(),
             CompositionStage::SpanCopy => self.span_copy.is_some(),
             CompositionStage::Spell => self.spell.is_some(),
+            CompositionStage::NumericRead => self.numeric.is_some(),
         };
         if self.exact.is_some() != self.mixture.as_ref().is_some_and(|m| m.exact.is_some()) {
             return bad(
@@ -152,14 +182,7 @@ impl Sections {
         {
             return bad("an empty mixture section");
         }
-        let all = [
-            CompositionStage::ExactMemory,
-            CompositionStage::MaskTerms,
-            CompositionStage::Slots,
-            CompositionStage::SpanCopy,
-            CompositionStage::Spell,
-        ];
-        for s in all {
+        for s in STAGES {
             let listed = self.composition.iter().filter(|&&x| x == s).count();
             if listed > 1 || (listed == 1) != has(s) {
                 return bad(format!(
@@ -169,13 +192,43 @@ impl Sections {
                 ));
             }
         }
-        if self
+        let spell_at = self
             .composition
-            .last()
-            .is_some_and(|&s| s != CompositionStage::Spell)
-            && self.spell.is_some()
+            .iter()
+            .position(|&s| s == CompositionStage::Spell);
+        let above = |s: CompositionStage| s == CompositionStage::NumericRead;
+        if let Some(i) = spell_at {
+            if self.composition[..i].iter().any(|&s| above(s))
+                || self.composition[i + 1..].iter().any(|&s| !above(s))
+            {
+                return bad(
+                    "the spell stage extends the vocabulary: it is the outermost stage (only numeric_read sits above it)",
+                );
+            }
+        } else if self.composition.iter().any(|&s| above(s)) {
+            return bad("numeric_read sits above the open vocabulary: it needs the spell stage");
+        }
+        if self.composition.is_empty()
+            && (!self.exact_prefix.is_empty() || self.slot_rules.is_some())
         {
-            return bad("the spell stage extends the vocabulary: it is the outermost stage");
+            return bad("the exact prefix and slot rules are part of the composition section");
+        }
+        if !self.exact_prefix.is_empty() && self.exact.is_none() {
+            return bad("an exact prefix without the exact memory");
+        }
+        if self.slot_rules.is_some() && self.slots.is_none() {
+            return bad("slot rules without the slots section");
+        }
+        if let Some(r) = &self.slot_rules {
+            if r.label.is_some() && r.label == r.question {
+                return bad("slot rules: the label and question tokens must differ");
+            }
+        }
+        if self.read_policy.is_some() && self.numeric.is_none() {
+            return bad("a read policy without the numeric read");
+        }
+        if let Some(p) = &self.read_policy {
+            p.check()?;
         }
         Ok(())
     }
@@ -202,23 +255,21 @@ impl Sections {
             spell: get(spell::NAME)
                 .map(|v| spell::from_section(ck, v, v1))
                 .transpose()?,
-            composition: match get(COMPOSITION) {
-                None => Vec::new(),
-                Some(v) => {
-                    let c =
-                        fields::Sec::versioned("config.composition", v, &["version", "stages"])?;
-                    c.get("stages")?
-                        .as_array()
-                        .ok_or(Error::Format(
-                            "config.composition.stages must be a list".into(),
-                        ))?
-                        .iter()
-                        .map(|x| CompositionStage::parse(x.as_str().unwrap_or_default()))
-                        .collect::<Result<_>>()?
-                }
-            },
+            numeric: get(numeric::NAME)
+                .map(|v| numeric::from_section(ck, v, v1))
+                .transpose()?,
+            read_policy: get(policy::NAME)
+                .map(|v| policy::from_section(ck, v))
+                .transpose()?,
+            composition: Vec::new(),
+            exact_prefix: Vec::new(),
+            slot_rules: None,
             model: ModelSections::from_checkpoint(ck)?,
         };
+        let mut s = s;
+        if let Some(v) = get(COMPOSITION) {
+            composition::read(v, v1, &mut s)?;
+        }
         s.check()?;
         Ok(s)
     }
@@ -229,7 +280,7 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    fn to_parts(&self) -> (Vec<(&'static str, Value)>, Out) {
+    fn to_parts(&self, vocab: &[String]) -> (Vec<(&'static str, Value)>, Out) {
         let mut out = Out::default();
         let mut secs = Vec::new();
         let ms = &self.model;
@@ -260,13 +311,14 @@ impl Sections {
         if let Some(s) = &self.spell {
             secs.push((spell::NAME, spell::to_section(s, &mut out)));
         }
+        if let Some(n) = &self.numeric {
+            secs.push((numeric::NAME, numeric::to_section(n, vocab, &mut out)));
+        }
+        if let Some(p) = &self.read_policy {
+            secs.push((policy::NAME, policy::to_section(p, &mut out)));
+        }
         if !self.composition.is_empty() {
-            let st: Vec<&str> = self
-                .composition
-                .iter()
-                .map(CompositionStage::name)
-                .collect();
-            secs.push((COMPOSITION, json!({"version": 1, "stages": st})));
+            secs.push((COMPOSITION, composition::write(self)));
         }
         (secs, out)
     }
@@ -348,7 +400,7 @@ pub fn write(
     }
     let deps = Dependency::manifest(dependencies)?;
     let v1 = base.vocab.len() + 1;
-    let (secs, arrays) = sections.to_parts();
+    let (secs, arrays) = sections.to_parts(&base.vocab);
     let mut config = base.manifest.get("config").cloned().unwrap_or(json!({}));
     let cfg = config
         .as_object_mut()

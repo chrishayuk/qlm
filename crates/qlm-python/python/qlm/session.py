@@ -1,0 +1,112 @@
+"""``Model.session()``: a document over a checkpoint's whole composition (the base model, the stages of its
+composition section and the stages above the open vocabulary), with text in and text out.
+
+    import qlm
+    model = qlm.load(path)                  # a checkpoint with a composition section
+    s = model.session()
+    s.push_text("Question: What is 23 minus 45?\\nAnswer:")
+    s.generate(max_tokens=20)               # greedy, up to the end of the line
+    s.trace()                               # the account of each value the numeric read emitted
+
+Every prediction is the engine's (``qlm.ComposedSession``). The one part that is not: a checkpoint whose numeric read
+needs a derivation policy names it (its ``read_policy`` section: a name, a description of what its parameters mean,
+the parameters). The policy is registered by name, ``qlm.register_read_policy(name, factory)``, by whoever provides
+it (e.g. a research layer); ``factory(params, description, vocab)`` returns ``begin(frame_text) -> policy(level, items)``
+(``items`` as ``qlm.derive``'s policy receives them). Or pass ``read_policy=`` (a ``begin`` callable) to
+``Model.session`` directly.
+"""
+import numpy as np
+
+_POLICIES = {}
+
+
+def register_read_policy(name, factory):
+    """Register the derivation policy a checkpoint's ``read_policy`` section names: ``factory(params, description,
+    vocab)`` (``params`` {name: array} from the checkpoint, ``vocab`` its vocabulary in id order) returns
+    ``begin(frame_text) -> policy(level, items) -> scores``."""
+    if not callable(factory):
+        raise TypeError("factory must be callable")
+    _POLICIES[name] = factory
+
+
+def read_policies():
+    """Names of the registered derivation policies."""
+    return sorted(_POLICIES)
+
+
+def policy_for(sections, vocab):
+    """The registered policy for a checkpoint's read_policy section, built from its parameters (None without one)."""
+    rp = sections.read_policy()
+    if rp is None:
+        return None
+    f = _POLICIES.get(rp["name"])
+    if f is None:
+        raise LookupError(f"the checkpoint's numeric read needs the derivation policy {rp['name']!r}; register it "
+                          f"with qlm.register_read_policy (registered: {read_policies() or 'none'})")
+    return f(rp["params"], rp["description"], vocab)
+
+
+class Session:
+    """One document: ``push_text`` (a prompt, pushed unscored), ``generate`` (greedy), ``score_text`` (log-probability
+    of a continuation), ``next_log_probs``, ``trace``. Ids are those of ``model.encode``."""
+
+    def __init__(self, model, composition, max_tokens, read_policy):
+        self.model = model
+        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy)
+        self.ids = []
+
+    def push(self, tok):
+        """Push one id (scored); returns its log-probability (nats)."""
+        lp = self._s.push(int(tok))
+        self.ids.append(int(tok))
+        return lp
+
+    def push_text(self, text):
+        """Push a text's ids unscored (a prompt); returns the ids."""
+        ids = self.model.encode(text)
+        for t in ids:
+            self._s.push_unscored(int(t))
+        self.ids.extend(ids)
+        return ids
+
+    def score_text(self, text):
+        """Log-probability (nats) of a continuation's ids, each pushed after its distribution."""
+        total = 0.0
+        for t in self.model.encode(text):
+            self._s.next_log_probs()
+            total += self.push(t)
+        return total
+
+    def next_log_probs(self):
+        return np.asarray(self._s.next_log_probs())
+
+    def generate(self, max_tokens=20, stop_at_end=True):
+        """Greedy continuation (the most probable id, the lowest on ties), up to ``max_tokens`` ids or, with
+        ``stop_at_end``, the end token (included). Returns the continuation's text."""
+        out = []
+        for _ in range(max_tokens):
+            lp = self._s.next_log_probs()
+            t = int(np.argmax(lp))
+            self.push(t)
+            out.append(t)
+            if stop_at_end and t == self.model.END:
+                break
+        return self.model.decode(out)
+
+    def trace(self):
+        """The account of each value the numeric read emitted (generated or scored values; see
+        ``qlm.ComposedSession.trace``)."""
+        return self._s.trace()
+
+    @property
+    def text(self):
+        return self.model.decode(self.ids)
+
+    @property
+    def words(self):
+        """The word stream the stages above the open vocabulary read."""
+        return self._s.words
+
+    @property
+    def stages(self):
+        return self._s.stages

@@ -1,0 +1,309 @@
+//! `write_sections`: a base checkpoint plus sections, as a new checkpoint (the bindings of
+//! qlm_block::sections::write), with its arguments' parsing.
+
+use crate::args::err;
+use crate::compose::PyComposition;
+use crate::exact::PyExactMemory;
+use crate::interact::PyInteraction;
+use crate::slots::PySlotSession;
+use crate::span_copy::PySpanCopySession;
+use crate::spell::PySpellSession;
+use crate::story_read::PyStoryRead;
+use numpy::{PyReadonlyArray1, PyReadonlyArray2};
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use pyo3::types::{PyDict, PyList};
+use qlm_block as b;
+use qlm_block::sections::{self, CompositionStage};
+use std::collections::BTreeMap;
+fn stage(s: &str) -> PyResult<CompositionStage> {
+    [
+        CompositionStage::ExactMemory,
+        CompositionStage::MaskTerms,
+        CompositionStage::Slots,
+        CompositionStage::SpanCopy,
+        CompositionStage::Spell,
+    ]
+    .into_iter()
+    .find(|x| x.name() == s)
+    .ok_or_else(|| PyValueError::new_err(format!("unknown composition stage {s:?}")))
+}
+
+fn item<'py, T>(d: &Bound<'py, PyDict>, k: &str) -> PyResult<T>
+where
+    T: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
+{
+    let v = d
+        .get_item(k)?
+        .ok_or_else(|| PyValueError::new_err(format!("missing {k:?}")))?;
+    v.extract::<T>()
+        .map_err(|e| PyValueError::new_err(format!("{k}: {e}")))
+}
+
+fn only(d: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> PyResult<()> {
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !keys.contains(&k.as_str()) {
+            return Err(PyValueError::new_err(format!("{what}: unknown key {k:?}")));
+        }
+    }
+    Ok(())
+}
+
+/// mixture = {"exact": None | {"kind": "log_linear", "k_base", "w", "floor"}
+///                         | {"kind": "linear", "floor", "bias", "coef": [...], "features": [...]},
+///            "mask_terms": [{"mask": bool array, "g_unseen", "g_seen", "after_end": id | None}]}
+fn story_params(d: &Bound<'_, PyDict>) -> PyResult<b::StoryParams> {
+    const KEYS: [&str; 5] = [
+        "cache_content",
+        "cache_stop",
+        "trigger",
+        "signed",
+        "in_sentence",
+    ];
+    only(d, "story_params", &KEYS)?;
+    Ok(b::StoryParams {
+        cache_content: item(d, "cache_content")?,
+        cache_stop: item(d, "cache_stop")?,
+        trigger: item(d, "trigger")?,
+        signed: item(d, "signed")?,
+        in_sentence: item(d, "in_sentence")?,
+    })
+}
+
+fn mixture(d: &Bound<'_, PyDict>) -> PyResult<sections::Mixture> {
+    only(d, "mixture", &["exact", "mask_terms"])?;
+    let exact = match d.get_item("exact")? {
+        None => None,
+        Some(e) if e.is_none() => None,
+        Some(e) => {
+            let e = e.cast::<PyDict>()?;
+            let kind: String = item(e, "kind")?;
+            Some(match kind.as_str() {
+                "log_linear" => {
+                    only(e, "mixture.exact", &["kind", "k_base", "w", "floor"])?;
+                    b::ExactMix::LogLinear {
+                        k_base: item(e, "k_base")?,
+                        w: item(e, "w")?,
+                        floor: item(e, "floor")?,
+                    }
+                }
+                "linear" => {
+                    only(
+                        e,
+                        "mixture.exact",
+                        &["kind", "floor", "bias", "coef", "features"],
+                    )?;
+                    let names: Vec<String> = item(e, "features")?;
+                    b::ExactMix::Linear {
+                        floor: item(e, "floor")?,
+                        gate: b::Gate {
+                            bias: item(e, "bias")?,
+                            coef: item(e, "coef")?,
+                        },
+                        features: names
+                            .iter()
+                            .map(|n| b::GateFeature::parse(n).map_err(PyValueError::new_err))
+                            .collect::<PyResult<_>>()?,
+                    }
+                }
+                k => return Err(PyValueError::new_err(format!("mixture.exact kind {k:?}"))),
+            })
+        }
+    };
+    let mut mask_terms = Vec::new();
+    if let Some(list) = d.get_item("mask_terms")? {
+        for t in list.cast::<PyList>()?.iter() {
+            let t = t.cast::<PyDict>()?;
+            only(t, "mask term", &["mask", "g_unseen", "g_seen", "after_end"])?;
+            let mo = t
+                .get_item("mask")?
+                .ok_or_else(|| PyValueError::new_err("mask term: missing \"mask\""))?;
+            let m: PyReadonlyArray1<'_, bool> = mo
+                .extract()
+                .map_err(|e| PyValueError::new_err(format!("mask: {e}")))?;
+            mask_terms.push(b::MaskTerm {
+                mask: m.as_slice().map_err(err)?.to_vec(),
+                g_unseen: item(t, "g_unseen")?,
+                g_seen: item(t, "g_seen")?,
+                after_end: item(t, "after_end")?,
+            });
+        }
+    }
+    Ok(sections::Mixture { exact, mask_terms })
+}
+
+/// read_policy = {"name": str, "description": JSON (no reals), "params": {name: float array}}
+fn read_policy(d: &Bound<'_, PyDict>) -> PyResult<b::ReadPolicySection> {
+    only(d, "read_policy", &["name", "description", "params"])?;
+    let desc = d
+        .get_item("description")?
+        .ok_or_else(|| PyValueError::new_err("read_policy: missing \"description\""))?;
+    let params = d
+        .get_item("params")?
+        .ok_or_else(|| PyValueError::new_err("read_policy: missing \"params\""))?;
+    let mut out = Vec::new();
+    for (k, v) in params.cast::<PyDict>()?.iter() {
+        let a: numpy::PyReadonlyArrayDyn<'_, f64> = v
+            .extract()
+            .map_err(|e| PyValueError::new_err(format!("read_policy param: {e}")))?;
+        let a = a.as_array();
+        out.push((
+            k.extract::<String>()?,
+            qlm_format::Array::new(a.shape().to_vec(), a.iter().copied().collect()),
+        ));
+    }
+    Ok(b::ReadPolicySection {
+        name: item(d, "name")?,
+        description: crate::from_py_json(d.py(), &desc)?,
+        params: out,
+    })
+}
+
+/// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
+/// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
+/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `span_copy`
+/// a qlm.SpanCopySession; `spell` a qlm.SpellSession with `spell_text` the text layer's name.
+/// `composition` lists the stages innermost first; `provenance` maps each section written to
+/// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
+/// The model sections: `readout_refit` a refitted readout ((D + 1) x V1, replacing the base's),
+/// `story_read` a qlm.StoryRead, `interaction` a qlm.Interaction, `story_params` a dict of the
+/// five story coefficients (replacing the base's). `dependencies` ([{"path", "sha256"}]) is
+/// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
+/// made from (part of its id).
+/// `compose` (a qlm.Composition) persists a whole composition instead of the separate
+/// composition sections: its data sections, the numeric read and the composition section
+/// with the exact prefix and the slot rules (`spell_text` names its text layer, default
+/// "sentences/1"); `read_policy` ({"name", "description", "params": {name: array}}) records a
+/// named derivation policy's parameters.
+#[pyfunction]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None))]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_sections(
+    py: Python<'_>,
+    base: &str,
+    out: &str,
+    created: &str,
+    provenance: &Bound<'_, PyDict>,
+    composition: Vec<String>,
+    exact: Option<PyRef<'_, PyExactMemory>>,
+    mixture: Option<&Bound<'_, PyDict>>,
+    slots: Option<PyRef<'_, PySlotSession>>,
+    slots_gamma: Option<f64>,
+    span_copy: Option<PyRef<'_, PySpanCopySession>>,
+    spell: Option<PyRef<'_, PySpellSession>>,
+    spell_text: Option<String>,
+    readout_refit: Option<PyReadonlyArray2<'_, f64>>,
+    story_read: Option<PyRef<'_, PyStoryRead>>,
+    interaction: Option<PyRef<'_, PyInteraction>>,
+    story_params: Option<&Bound<'_, PyDict>>,
+    dependencies: Option<Vec<Bound<'_, PyDict>>>,
+    compose: Option<PyRef<'_, PyComposition>>,
+    read_policy: Option<&Bound<'_, PyDict>>,
+) -> PyResult<String> {
+    let model = b::ModelSections {
+        readout: readout_refit
+            .map(|w| -> PyResult<b::Readout> {
+                let (r, c) = w.as_array().dim();
+                if r < 2 {
+                    return Err(PyValueError::new_err("readout_refit is (D + 1) x V1"));
+                }
+                Ok(b::Readout {
+                    din: r - 1,
+                    v1: c,
+                    w: crate::args::slice2(&w, "readout_refit")?.to_vec(),
+                })
+            })
+            .transpose()?,
+        story_read: story_read.map(|r| r.inner.clone()),
+        interaction: interaction.map(|x| x.inner.clone()),
+        story_params: story_params.map(self::story_params).transpose()?,
+    };
+    let deps = dependencies
+        .unwrap_or_default()
+        .iter()
+        .map(|d| -> PyResult<sections::Dependency> {
+            only(d, "a dependency", &["path", "sha256"])?;
+            Ok(sections::Dependency {
+                path: item(d, "path")?,
+                sha256: item(d, "sha256")?,
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
+    let slots = match (slots, slots_gamma) {
+        (None, None) => None,
+        (None, Some(_)) => return Err(PyValueError::new_err("slots_gamma without slots")),
+        (Some(s), g) => {
+            let s = &s.inner;
+            let read = match (s.tables(), g) {
+                (Some(t), None) => b::SlotRead::Learned(Box::new(t.clone())),
+                (None, Some(gamma)) => b::SlotRead::Boost { gamma },
+                _ => {
+                    return Err(PyValueError::new_err(
+                        "slots: either tables (the learned read) or slots_gamma (the boost)",
+                    ))
+                }
+            };
+            Some(b::SlotSection {
+                config: s.config().clone(),
+                end: s.end(),
+                read,
+            })
+        }
+    };
+    let spell = match (spell, spell_text.clone()) {
+        (None, None) => None,
+        (None, Some(_)) if compose.is_some() => None,
+        (Some(s), Some(text)) => Some(b::SpellSection {
+            vocab: s.inner.vocab().clone(),
+            ngram: s.inner.ngram().clone(),
+            params: s.inner.params(),
+            text,
+        }),
+        _ => return Err(PyValueError::new_err("spell and spell_text come together")),
+    };
+    let read_policy = read_policy.map(self::read_policy).transpose()?;
+    let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
+    let s = match compose {
+        Some(c) => {
+            let separate = exact.is_some()
+                || mixture.is_some()
+                || slots.is_some()
+                || span_copy.is_some()
+                || spell.is_some()
+                || !composition.is_empty();
+            if separate {
+                return Err(PyValueError::new_err(
+                    "compose persists the whole composition: no separate composition sections",
+                ));
+            }
+            let text = spell_text.unwrap_or_else(|| "sentences/1".into());
+            let mut s = c.inner.to_sections(&ck.vocab, &text).map_err(err)?;
+            s.model = model;
+            s.read_policy = read_policy;
+            s
+        }
+        None => b::Sections {
+            exact: exact.map(|e| (*e.inner).clone()),
+            mixture: mixture.map(self::mixture).transpose()?,
+            slots,
+            span_copy: span_copy.map(|c| c.inner.config().clone()),
+            spell,
+            numeric: None,
+            read_policy,
+            composition: composition
+                .iter()
+                .map(|x| stage(x))
+                .collect::<PyResult<_>>()?,
+            exact_prefix: Vec::new(),
+            slot_rules: None,
+            model,
+        },
+    };
+    let mut prov = BTreeMap::new();
+    for (k, v) in provenance.iter() {
+        prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);
+    }
+    py.detach(|| sections::write(&ck, out, &s, &prov, &deps, created))
+        .map_err(err)
+}
