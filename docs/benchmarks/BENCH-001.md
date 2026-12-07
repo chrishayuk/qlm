@@ -334,3 +334,35 @@ ARCH candidate `ekv-h1-g1-zs`, scored once and paired against dv3-ro100k:
 - In blind reading (58 fresh prompts, two readers) the coherent horizon is lower: −0.42 ± 0.23.
 - It is not adopted. It is a demonstrated mechanism (binding transfers to sealed BIND-T at no TinyStories cost), not a
   better model.
+
+## Second ARCH window (2026-12-07, 10:45–13:45): benchmark movement
+One agent developed and evaluated; exposure is in `benchmarks/ISOLATION.md`. Each arm below was frozen on dev data and
+scored once.
+
+Paired against dv3-ro100k-engine on full splits; smoke TinyStories; fresh confirmation set BIND-C:
+
+| arm | TS smoke perplexity | LAMBADA | ARC-E | bAbI-where 1 / 2 / 3 | BIND-C LOC / UPD / ATTR / ORDER | throughput |
+|---|---|---|---|---|---|---|
+| dv3-ro100k-engine | 29.7 | 1.3% | 26.1% | 34.7 / 29.3 / 20.1 | 49.0 / 49.8 / 50.4 / 48.1 | 798 |
+| kn4mix (linear; not adopted) | 20.9 | −0.3 | −0.2 | **−14.9 / −9.6** / +2.1 | · | 806 |
+| kn4ll-ent | 20.7 | −0.3 ± 0.1 | 0.0 | **+2.3 ± 0.9** / −0.5 / −0.9 | 49.8 / 49.8 / 49.4 / 49.6 | 720 |
+| **kn5ll-ent (candidate)** | **20.1** | −0.3 ± 0.1 | 0.0 ± 0.3 | **+2.3 ± 0.9** / −0.5 / −0.9 | 49.8 / 49.8 / 49.6 / 49.6 | 819 |
+| stack3 (labelled capability arm) | 20.1 | −0.3 ± 0.1 | 0.0 | +0.4 / −1.0 / **−3.1 ± 1.1** | **58.8 / 57.5 / 65.6 / 62.5** | · |
+
+**kn5ll-ent** is dv3-ro100k with an exact-context Kneser-Ney 5-gram memory over its *own* training text, mixed
+log-linearly at w 0.3, plus an entity-consistency term.
+
+**Generation** (blind reading, two readers, fresh prompts):
+
+| prompts | horizon, base → candidate | change |
+|---|---|---|
+| 320–415 (39 prompts) | 1.71 → 2.67 | +0.96 ± 0.26 |
+| 224–319 (64 prompts) | 2.09 → 2.59 | +0.50 ± 0.30 |
+| pooled | | **+0.67 ± 0.21 sentences** |
+
+**Not moved:**
+- standard bAbI (generation exact match): 0, for a structural reason. QLM ends every answer with "." before END.
+- GSM8K / SVAMP: 0.
+- PrOntoQA: 54%.
+
+The full ARCH report is in q-lm branch `arch/2026-12-07-binding`, `docs/results/arch-2026-12-07.md`.
