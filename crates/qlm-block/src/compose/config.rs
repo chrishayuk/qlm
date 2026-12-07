@@ -4,6 +4,7 @@
 //!
 //! The configuration holds no tables and no masks: those are data ([`super::ComposeData`]).
 
+use super::numeric::NumericReadConfig;
 use crate::spell::SpellParams;
 use serde_json::{json, Map, Value};
 
@@ -82,7 +83,22 @@ pub struct SpellStageConfig {
     pub params: SpellParams,
 }
 
-/// The whole composition: base model → stages (in order) → open vocabulary (optional).
+/// One stage above the open vocabulary, in stack order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum TopStageConfig {
+    Numeric(NumericReadConfig),
+}
+
+impl TopStageConfig {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            TopStageConfig::Numeric(_) => "numeric_read",
+        }
+    }
+}
+
+/// The whole composition: base model → stages (in order) → open vocabulary (optional) → stages
+/// above it (in order).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposeConfig {
     /// The segment end token of the base vocabulary (END).
@@ -91,6 +107,8 @@ pub struct ComposeConfig {
     pub unk: u32,
     pub stages: Vec<StageConfig>,
     pub spell: Option<SpellStageConfig>,
+    /// Stages above the open vocabulary (they need it).
+    pub top: Vec<TopStageConfig>,
 }
 
 fn num(x: f64) -> Value {
@@ -172,8 +190,15 @@ impl ComposeConfig {
                 "lam": num(s.params.lam), "half": num(s.params.half),
                 "beta": num(s.params.beta), "max_len": s.params.max_len})
         });
+        let top: Vec<Value> = self
+            .top
+            .iter()
+            .map(|t| match t {
+                TopStageConfig::Numeric(c) => c.to_json(),
+            })
+            .collect();
         json!({"version": VERSION, "end": self.end, "unk": self.unk, "stages": stages,
-            "spell": spell})
+            "spell": spell, "top": top})
     }
 
     /// Read the JSON form (floats as decimal strings or numbers).
@@ -241,11 +266,26 @@ impl ComposeConfig {
                 })
             }
         };
+        let mut top = Vec::new();
+        for t in o
+            .get("top")
+            .and_then(|t| t.as_array())
+            .into_iter()
+            .flatten()
+        {
+            match obj(t, "a top stage")?.get("kind").and_then(|k| k.as_str()) {
+                Some("numeric_read") => {
+                    top.push(TopStageConfig::Numeric(NumericReadConfig::from_json(t)?))
+                }
+                k => return Err(format!("unknown top stage kind {k:?}")),
+            }
+        }
         let cfg = ComposeConfig {
             end: id(get(o, "end")?, "end")?,
             unk: id(get(o, "unk")?, "unk")?,
             stages,
             spell,
+            top,
         };
         cfg.check()?;
         Ok(cfg)
@@ -257,7 +297,16 @@ impl ComposeConfig {
         if self.end == self.unk {
             return Err("the end and unknown tokens must differ".into());
         }
+        if !self.top.is_empty() && self.spell.is_none() {
+            return Err("stages above the open vocabulary need it".into());
+        }
+        for t in &self.top {
+            match t {
+                TopStageConfig::Numeric(c) => c.check()?,
+            }
+        }
         let mut kinds: Vec<&str> = self.stages.iter().map(|s| s.kind()).collect();
+        kinds.extend(self.top.iter().map(|t| t.kind()));
         kinds.sort_unstable();
         if kinds.windows(2).any(|w| w[0] == w[1]) {
             return Err("at most one stage of each kind".into());

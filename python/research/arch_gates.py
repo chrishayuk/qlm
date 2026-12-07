@@ -1,4 +1,4 @@
-"""Test-only loaders: the research gate tables of q-lm-arch v6/numread.py (arch043-gate.pkl) and
+"""Research-layer loaders: the research gate tables of q-lm-arch v6/numread.py (arch043-gate.pkl) and
 v6/boolread.py (arch044-bool.pkl) as qlm.CountedGate, and the research keys as word lists.
 
 The research keys are tuples (w-2, w-1, question type); the question type is a tuple of words

@@ -92,6 +92,7 @@ fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
         unk: UNK,
         stages,
         spell: spell.then(spell_cfg),
+        top: vec![],
     }
 }
 
@@ -113,6 +114,7 @@ fn full(m: &Model) -> Composition {
         evidence_mask: Some(mask(m)),
         slots: None,
         char_ngram: Some(Arc::new(ngram())),
+        ..Default::default()
     };
     Composition::new(cfg, data, m.v1()).unwrap()
 }

@@ -225,7 +225,7 @@ fn value_read_contracts_and_errors() {
     bad.post_mu = 1.5;
     assert!(ValueReadSession::new(bad).is_err());
     let mut bad = cfg.clone();
-    bad.base_words.insert("x".into(), n as u32);
+    std::sync::Arc::make_mut(&mut bad.base_words).insert("x".into(), n as u32);
     assert!(ValueReadSession::new(bad).is_err());
 }
 

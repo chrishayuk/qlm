@@ -7,14 +7,18 @@
 
 use crate::args::{err, parse_policy};
 use crate::block::PyBlockModel;
+use crate::compare::{PyAnswerTable, PyComparison, PyCountedGate};
+use crate::compose_numeric::{numeric_data, PyReadPolicy};
 use crate::exact::PyExactMemory;
+use crate::quantity::PyQuantityLexicon;
 use crate::slots::PySlotTables;
 use crate::spell::PyCharNgram;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyDict;
 use qlm_block as b;
-use qlm_block::compose::{ComposeConfig, ComposeData, Composition, SlotData};
+use qlm_block::compose::{ComposeConfig, ComposeData, Composition, ReadPolicy, SlotData};
 use std::sync::Arc;
 
 fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
@@ -32,7 +36,11 @@ fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
 /// - `evidence_mask`: a bool array over the base vocabulary (stage `mask_evidence`);
 /// - `slot_of`, `slot_value`, `slot_addressable`, `slot_tables`: the slot classes, the content
 ///   (value) and entity (addressable) masks and the learned read's `SlotTables` (stage `slots`);
-/// - `char_ngram`: a `CharNgram` over the configured alphabet (the open vocabulary).
+/// - `char_ngram`: a `CharNgram` over the configured alphabet (the open vocabulary);
+/// - `words`: the base vocabulary's words in id order (the word stream of the stages above the
+///   open vocabulary);
+/// - `quantity_lexicon`, `value_gate` (stage `numeric_read`), and for its Boolean read
+///   `bool_gate`, `comparison`, `answer_table`.
 #[pyclass(name = "Composition", module = "qlm", frozen)]
 pub struct PyComposition {
     inner: Arc<Composition>,
@@ -42,7 +50,9 @@ pub struct PyComposition {
 impl PyComposition {
     #[new]
     #[pyo3(signature = (config, v1, *, exact=None, evidence_mask=None, slot_of=None,
-        slot_value=None, slot_addressable=None, slot_tables=None, char_ngram=None))]
+        slot_value=None, slot_addressable=None, slot_tables=None, char_ngram=None, words=None,
+        quantity_lexicon=None, value_gate=None, bool_gate=None, comparison=None,
+        answer_table=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         py: Python<'_>,
@@ -55,6 +65,12 @@ impl PyComposition {
         slot_addressable: Option<PyReadonlyArray1<'_, bool>>,
         slot_tables: Option<PyRef<'_, PySlotTables>>,
         char_ngram: Option<PyRef<'_, PyCharNgram>>,
+        words: Option<Vec<String>>,
+        quantity_lexicon: Option<PyRef<'_, PyQuantityLexicon>>,
+        value_gate: Option<PyRef<'_, PyCountedGate>>,
+        bool_gate: Option<PyRef<'_, PyCountedGate>>,
+        comparison: Option<PyRef<'_, PyComparison>>,
+        answer_table: Option<PyRef<'_, PyAnswerTable>>,
     ) -> PyResult<Self> {
         let cfg = ComposeConfig::from_json(&crate::from_py_json(py, config)?).map_err(err)?;
         let slots =
@@ -85,6 +101,14 @@ impl PyComposition {
                 .map_err(err)?,
             slots,
             char_ngram: char_ngram.map(|n| Arc::new(n.inner.clone())),
+            words: words.map(Arc::new),
+            numeric: numeric_data(
+                quantity_lexicon,
+                value_gate,
+                bool_gate,
+                comparison,
+                answer_table,
+            )?,
         };
         Ok(PyComposition {
             inner: Arc::new(Composition::new(cfg, data, v1).map_err(err)?),
@@ -110,19 +134,22 @@ impl PyComposition {
     }
 
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
-    /// `max_tokens` ids.
-    #[pyo3(signature = (model, max_tokens, policy=None))]
+    /// `max_tokens` ids. A numeric read needs `read_policy`: a callable `factory(frame_text)`
+    /// returning `policy(level, items) -> scores` (as `qlm.derive`'s policy).
+    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None))]
     fn session(
         &self,
         model: &PyBlockModel,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
+        read_policy: Option<Py<PyAny>>,
     ) -> PyResult<PyComposedSession> {
         let pol = parse_policy(policy, model.inner.address.q1)?;
+        let rp = read_policy.map(|f| Box::new(PyReadPolicy::new(f)) as Box<dyn ReadPolicy>);
         Ok(PyComposedSession {
             inner: self
                 .inner
-                .session(model.inner.clone(), pol, max_tokens)
+                .session_with(model.inner.clone(), pol, max_tokens, rp)
                 .map_err(err)?,
         })
     }
@@ -179,6 +206,26 @@ impl PyComposedSession {
     #[getter]
     fn spelling(&self) -> bool {
         self.inner.spelling()
+    }
+    /// The word stream read by the stages above the open vocabulary ("\n" for the end token).
+    #[getter]
+    fn words(&self) -> Vec<String> {
+        self.inner.words().to_vec()
+    }
+    /// The stack's slot memory {key: {slot: (value, time)}}, or None without a slots stage.
+    fn slot_state<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Some(m) = self.inner.slot_memory() else {
+            return Ok(None);
+        };
+        let d = PyDict::new(py);
+        for (k, slots) in m.entries() {
+            let s = PyDict::new(py);
+            for (c, f) in slots {
+                s.set_item(c, (f.value, f.time))?;
+            }
+            d.set_item(k, s)?;
+        }
+        Ok(Some(d))
     }
     #[getter]
     fn n_vocab(&self) -> usize {

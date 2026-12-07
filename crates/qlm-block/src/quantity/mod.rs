@@ -30,10 +30,12 @@
 mod derive;
 mod express;
 mod read;
+mod tokens;
 
 pub use derive::{derive, Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession};
+pub use tokens::NumeralTokens;
 
 use qlm_alu::number::{locate, NumberWords};
 use qlm_alu::{Alu, AluOp, Value};

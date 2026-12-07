@@ -41,6 +41,7 @@ mod attention;
 mod block;
 mod compare;
 mod compose;
+mod compose_numeric;
 mod decoder;
 mod exact;
 mod graph;

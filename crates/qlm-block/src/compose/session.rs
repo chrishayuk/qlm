@@ -1,23 +1,37 @@
-//! The composed session: the model's story session, the stages in order, and the open
-//! vocabulary on top, behind one `next_log_probs` / `push` interface.
+//! The composed session: the model's story session, the stages in order, the open vocabulary,
+//! and the stages above it, behind one `next_log_probs` / `push` interface.
 
 use super::stage::{ComposeStage, Pushed};
+use super::top::{TopContext, TopStage};
 use crate::model::Model;
+use crate::slots::SlotMemory;
 use crate::spell::SpellSession;
 use crate::story::StorySession;
 use std::ops::Deref;
+use std::sync::Arc;
 
 /// One document run through a composition (see the module docs of [`super`]).
 pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
     stages: Vec<Box<dyn ComposeStage>>,
     spell: Option<SpellSession>,
+    top: Vec<Box<dyn TopStage>>,
     max_tokens: usize,
     pushed: usize,
     /// The stack's distribution over the base vocabulary at the current position, once computed.
     cache: Option<Vec<f64>>,
+    /// The inputs of the stages above the open vocabulary at the current position, once computed.
+    top_inputs: Option<Vec<Vec<f64>>>,
     /// The symbols of the word being spelled.
     word: String,
+    /// The base vocabulary's words (for the word stream), and the words read so far.
+    base_words: Option<Arc<Vec<String>>>,
+    words: Vec<String>,
+    end_word: String,
+}
+
+fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
+    stages.iter().find_map(|s| s.slot_memory())
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
@@ -42,11 +56,44 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             base,
             stages,
             spell,
+            top: Vec::new(),
             max_tokens,
             pushed: 0,
             cache: None,
+            top_inputs: None,
             word: String::new(),
+            base_words: None,
+            words: Vec::new(),
+            end_word: "\n".into(),
         })
+    }
+
+    /// With stages above the open vocabulary, reading the word stream of `base_words` (the
+    /// base vocabulary's words in id order; the end token reads as `end_word`).
+    pub fn with_top(
+        mut self,
+        top: Vec<Box<dyn TopStage>>,
+        base_words: Option<Arc<Vec<String>>>,
+        end_word: &str,
+    ) -> Result<Self, String> {
+        if top.is_empty() {
+            return Ok(self);
+        }
+        if self.spell.is_none() {
+            return Err("stages above the open vocabulary need it".into());
+        }
+        let w = base_words.ok_or("stages above the open vocabulary need the base words")?;
+        if w.len() != self.base.model().v1() {
+            return Err(format!(
+                "{} base words for {} ids",
+                w.len(),
+                self.base.model().v1()
+            ));
+        }
+        self.top = top;
+        self.base_words = Some(w);
+        self.end_word = end_word.to_string();
+        Ok(self)
     }
 
     /// Size of the vocabulary the session predicts (extended when spelling is on).
@@ -56,12 +103,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => self.base.model().v1(),
         }
     }
-    /// The stages' kinds, in stack order (the open vocabulary last as "spell").
+    /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {
         let mut k: Vec<&'static str> = self.stages.iter().map(|s| s.kind()).collect();
         if self.spell.is_some() {
             k.push("spell");
         }
+        k.extend(self.top.iter().map(|s| s.kind()));
         k
     }
     pub fn base(&self) -> &StorySession<M> {
@@ -69,6 +117,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
     pub fn spell(&self) -> Option<&SpellSession> {
         self.spell.as_ref()
+    }
+    /// The slot memory of the stack, if a stage keeps one.
+    pub fn slot_memory(&self) -> Option<&SlotMemory> {
+        memory_of(&self.stages)
+    }
+    /// The word stream read so far (with stages above the open vocabulary).
+    pub fn words(&self) -> &[String] {
+        &self.words
     }
     /// True inside a spelled word.
     pub fn spelling(&self) -> bool {
@@ -93,8 +149,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(lp)
     }
 
-    /// The next id's log-probabilities over the session's vocabulary.
-    pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
+    /// The distribution below the stages above the open vocabulary.
+    fn below_top(&mut self) -> Result<Vec<f64>, String> {
         if self.spelling() {
             return self.spell.as_mut().expect("spelling").next_log_probs(None);
         }
@@ -103,6 +159,25 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             Some(s) => s.next_log_probs(Some(&lp)),
             None => Ok(lp),
         }
+    }
+
+    /// The next id's log-probabilities over the session's vocabulary.
+    pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        let mut lp = self.below_top()?;
+        if self.top.is_empty() {
+            return Ok(lp);
+        }
+        let ctx = TopContext {
+            words: &self.words,
+            memory: memory_of(&self.stages),
+        };
+        let mut inputs = Vec::with_capacity(self.top.len());
+        for t in &mut self.top {
+            inputs.push(lp.clone());
+            lp = t.apply(lp, &ctx)?;
+        }
+        self.top_inputs = Some(inputs);
+        Ok(lp)
     }
 
     /// Push an id and return its log-probability (nats).
@@ -115,9 +190,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(x)
     }
 
-    /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
-    /// limit, or not valid in the current mode) changes nothing.
-    pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
+    /// Whether `tok` may be pushed now (in range, and valid in the open vocabulary's mode).
+    fn admissible(&self, tok: u32) -> Result<(), String> {
         if self.pushed >= self.max_tokens {
             return Err(format!("the session is limited to {} ids", self.max_tokens));
         }
@@ -127,18 +201,42 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.n_vocab()
             ));
         }
+        let Some(s) = &self.spell else { return Ok(()) };
+        let v = s.vocab();
+        if s.spelling() {
+            if v.char_symbol(tok).is_some() || (tok == v.eow_id() && !self.word.is_empty()) {
+                return Ok(());
+            }
+            return Err(format!(
+                "token {tok} is not a character or EOW inside a spelled word"
+            ));
+        }
+        if (tok as usize) < v.base || tok == v.spell_id() {
+            Ok(())
+        } else {
+            Err(format!("token {tok} outside a spelled word"))
+        }
+    }
+
+    /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
+    /// limit, or not valid in the current mode) changes nothing.
+    pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
+        self.admissible(tok)?;
+        if !self.top.is_empty() {
+            self.push_top(tok)?;
+        }
         let ends_word = self.spelling();
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok)?,
         };
         self.pushed += 1;
+        self.top_inputs = None;
         if let Some(b) = base_tok {
             let word = std::mem::take(&mut self.word);
-            let spelled = ends_word;
             let p = Pushed {
                 token: b,
-                spelling: spelled.then_some(word.as_str()),
+                spelling: ends_word.then_some(word.as_str()),
             };
             self.base
                 .push_unscored(b as usize)
@@ -147,6 +245,48 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 s.push(&p)?;
             }
             self.cache = None;
+            if let Some(w) = &self.base_words {
+                self.words.push(if ends_word {
+                    word
+                } else if b as usize == self.base.model().end() {
+                    self.end_word.clone()
+                } else {
+                    w[b as usize].clone()
+                });
+            }
+        }
+        Ok(())
+    }
+
+    /// The stages above the open vocabulary take `tok`, each with the distribution below it at
+    /// this position (the last `next_log_probs`'s, when there was one here).
+    fn push_top(&mut self, tok: u32) -> Result<(), String> {
+        let inputs = match self.top_inputs.take() {
+            Some(i) => i,
+            None if !self.top.iter().any(|t| t.needs_below(tok)) => {
+                vec![Vec::new(); self.top.len()]
+            }
+            None => {
+                let mut lp = self.below_top()?;
+                let ctx = TopContext {
+                    words: &self.words,
+                    memory: memory_of(&self.stages),
+                };
+                let n = self.top.len();
+                let mut inputs = vec![lp.clone()];
+                for t in &mut self.top[..n - 1] {
+                    lp = t.apply(lp, &ctx)?;
+                    inputs.push(lp.clone());
+                }
+                inputs
+            }
+        };
+        let ctx = TopContext {
+            words: &self.words,
+            memory: memory_of(&self.stages),
+        };
+        for (t, below) in self.top.iter_mut().zip(&inputs) {
+            t.push(tok, below, &ctx)?;
         }
         Ok(())
     }

@@ -32,7 +32,7 @@ fn alu(result_bits: u64, work_bits: u64) -> Alu {
 #[pyclass(name = "QuantityLexicon", module = "qlm", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PyQuantityLexicon {
-    inner: b::QuantityLexicon,
+    pub(crate) inner: b::QuantityLexicon,
 }
 
 #[pymethods]
@@ -158,19 +158,7 @@ impl b::DerivationPolicy for PyPolicy<'_> {
         let py = self.f.py();
         let level = items[new.start].level;
         let run = || -> PyResult<Vec<f64>> {
-            let list = PyList::empty(py);
-            for d in &items[new.clone()] {
-                let ops: Vec<(&str, usize)> = d.operands.iter().map(operand).collect();
-                let t = (
-                    d.op.map(|o| o.name()),
-                    ops,
-                    d.value.to_string(),
-                    value_f64(&d.value),
-                    d.used.clone(),
-                    d.last_sentence,
-                );
-                list.append(t)?;
-            }
+            let list = derivation_list(py, items, new.clone())?;
             self.f.call1((level, list))?.extract()
         };
         run().map_err(|e| {
@@ -179,6 +167,29 @@ impl b::DerivationPolicy for PyPolicy<'_> {
             s
         })
     }
+}
+
+/// The new items of a level as a policy's Python callable receives them: (op name or None,
+/// [("r" | "d", index)], value text, value as float, used records, last sentence).
+pub(crate) fn derivation_list<'py>(
+    py: Python<'py>,
+    items: &[b::Derivation],
+    new: Range<usize>,
+) -> PyResult<Bound<'py, PyList>> {
+    let list = PyList::empty(py);
+    for d in &items[new] {
+        let ops: Vec<(&str, usize)> = d.operands.iter().map(operand).collect();
+        let t = (
+            d.op.map(|o| o.name()),
+            ops,
+            d.value.to_string(),
+            value_f64(&d.value),
+            d.used.clone(),
+            d.last_sentence,
+        );
+        list.append(t)?;
+    }
+    Ok(list)
 }
 
 fn ops(names: Vec<String>) -> PyResult<Vec<AluOp>> {
@@ -319,7 +330,7 @@ impl PyValueReadSession {
             b::SpellVocab::new(base, unk, symbols.chars().collect(), fallback).map_err(err)?;
         let cfg = b::ValueReadConfig {
             vocab,
-            base_words,
+            base_words: std::sync::Arc::new(base_words),
             end,
             sign,
             min_lam,
