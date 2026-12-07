@@ -191,6 +191,11 @@ Results on the full 1,000 items per task (accuracy % ± standard error; chance 1
   location.
 - Paired with baseline A over the same items, dv3 is lower on every task: task 1 −5.2 ± 1.0 points, task 2
   −3.2 ± 1.0, task 3 −1.8 ± 0.8. That is a regression in retrieval. Without the cache, the dv3 read is near chance.
+- dv3's real parent is G3H2xLR (baseline B), so the read's own effect is dv3 minus G3H2xLR, paired: task 1
+  −2.9 ± 0.8, task 2 −1.6 ± 0.8, task 3 −1.7 ± 0.6, LAMBADA +0.7pp ± 0.1, ARC-E 0.0 ± 0.3. The other part of the drop
+  against baseline A comes from the H2xL → H2xLR step (task 1: 34.5 → 32.2).
+- The pre-training session's probe gives a mechanism: the dv3 read prefers words from two sentences back over the
+  last sentence. That anti-recency prior is the opposite of what bAbI's structure rewards.
 
 ### 4. Reference models (smoke, round 2)
 
