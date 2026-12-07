@@ -465,3 +465,13 @@ The candidate was frozen at 14:15 and scored once. It is one configuration for s
 - BIND-C 94 / 73 / 74 / 81 / 88 / 66; throughput 729 tokens/s.
 - Free generation in the engine's generation setting matches the previous best on fresh prompts: horizon +0.04 ± 0.31.
 - This is the recommended candidate.
+
+**Computational state (2026-12-07, 15:28–17:28).** Candidates add an operation read and a Boolean read to
+cand-ov-st-mix4em. In both, the model learns when to use the read and which operation and operands; execution and
+comparison are supplied primitives.
+- cand-nr3-em: GSM8K 1.36%, SVAMP 18.7%, arithmetic 70.4%; everything else identical to ov-st-mix4em.
+- cand-nr6-em: standard bAbI (500) 34.0; GSM8K 1.14%; SVAMP 16.0%; arithmetic 70.4%; language-modelling and retrieval
+  results identical (LAMBADA 4.5, bAbI-where 79.7/69.9/39.7, ARC-Easy 26.7).
+- cand-nr7-em: nr6-em with the question-frame fix; arithmetic 90.2%, GSM8K 1.29%, SVAMP 17.3%. It is not blind to
+  nr6-em's arithmetic test result (see ISOLATION.md).
+- Recommended: cand-nr7-em.
