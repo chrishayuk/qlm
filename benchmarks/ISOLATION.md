@@ -47,5 +47,8 @@ design exposure. If such a choice is made, record it here and treat results on t
   both needed sentences are within the last 3 in about 20% of items. A later change to the story read's window is
   therefore design-exposed for bAbI task 2. That session's rule: such a change must be justified on TinyStories alone,
   and its bAbI task 2 results are marked exposed.
-- **Candidates actually scored overnight** (dv3-engine, dv3-engine-nocache, dv3-ro100k-engine) predate both exposures
-  in design. None of them was trained on the generated binding stories, and none of them changes the read's window.
+- **Candidates actually scored overnight:**
+  - dv3-engine and dv3-engine-nocache were designed on 2026-12-06, before both exposures.
+  - dv3-ro100k-engine only refits dv3's readout on more TinyStories sentences.
+  - None of the three was trained on the generated binding stories, and none changes the read's window, so their bAbI
+    results are not exposed.
