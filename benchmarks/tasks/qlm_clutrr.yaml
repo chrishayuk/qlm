@@ -1,0 +1,21 @@
+# CLUTRR (Sinha et al., 2019) kinship reasoning, systematic-generalisation split gen_train234_test2to10 (test:
+# stories with 2 to 10 relation hops). Zero-shot multiple choice over the 18 relation words of the split, by
+# log-likelihood. Chance is about 1/18 (majority class "nephew" 15.3%).
+task: qlm_clutrr
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    train: hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/train/0000.parquet
+    test: hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/test/0000.parquet
+output_type: multiple_choice
+training_split: train
+test_split: test
+doc_to_text: !function utils.clutrr_text
+doc_to_choice: !function utils.clutrr_choices
+doc_to_target: !function utils.clutrr_target
+target_delimiter: " "
+metric_list:
+  - metric: acc
+  - metric: acc_norm
+metadata:
+  version: 1.0

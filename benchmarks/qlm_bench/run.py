@@ -1,0 +1,236 @@
+"""Run a suite (or some of its tasks) on one model and write a result record per task.
+
+    .venv/bin/python -m qlm_bench.run --model qlm --checkpoint bc --key qlm-bc --split smoke
+    .venv/bin/python -m qlm_bench.run --model hf --pretrained Qwen/Qwen3-0.6B-Base --revision <sha> --key qwen3-0.6b-base
+
+Each task gives ``results/<split>/<key>/<task>.json`` (metrics, the manifest of how they were produced, throughput,
+answer-format failures) and the item-level samples as JSONL in the artifacts directory, outside git
+($QLM_BENCH_ARTIFACTS, default ~/chris-source/qlm-bench-artifacts), recorded by sha256. Evaluations that cannot
+run are recorded too (status "unsupported" or "not-run"), never dropped.
+"""
+import argparse
+import hashlib
+import json
+import os
+import platform
+import resource
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TASKS = os.path.join(HERE, "tasks")
+ARTIFACTS = os.environ.get("QLM_BENCH_ARTIFACTS") or os.path.expanduser("~/chris-source/qlm-bench-artifacts")
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def dir_bytes(path):
+    return sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(path) for f in fs)
+
+
+def git_head():
+    try:
+        rev = subprocess.check_output(["git", "-C", HERE, "rev-parse", "HEAD"], text=True).strip()
+        dirty = subprocess.call(["git", "-C", HERE, "diff", "--quiet", "HEAD", "--", "."]) != 0
+        return rev + ("-dirty" if dirty else "")
+    except Exception:
+        return "unknown"
+
+
+def peak_rss_bytes():
+    r = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    return r if platform.system() == "Darwin" else r * 1024
+
+
+def make_model(a):
+    if a.model == "qlm":
+        from .lm import QLMEval
+
+        lm = QLMEval(checkpoint=a.checkpoint, max_gen_toks=a.max_gen_toks)
+        b = lm.backend
+        prov = json.load(open(os.path.join(b.path, "manifest.json")))
+        info = {"kind": "qlm", "checkpoint": a.checkpoint, "checkpoint_id": b.checkpoint_id, "path": b.path,
+                "footprint_bytes": dir_bytes(b.path), "arm": b.engine.arm, "story_memory": b.engine.story() is not None,
+                "derived_from": prov.get("provenance", {}).get("derived_from"),
+                "train_sentences": prov.get("data", {}).get("train_sentences"),
+                "created": prov.get("created"), "vocabulary": b.n_vocab - 1,
+                "qlm_version": b.qlm.__version__, "engine_revision": b.qlm._engine.ENGINE_REVISION}
+        return lm, info
+    from lm_eval.models.huggingface import HFLM
+
+    lm = HFLM(pretrained=a.pretrained, revision=a.revision or "main", device=a.device, batch_size=a.batch_size,
+              dtype=a.dtype)  # HFLM's own default max_gen_toks (256), as for QLM
+    assert lm.max_gen_toks == a.max_gen_toks, (lm.max_gen_toks, a.max_gen_toks)
+    n_params = sum(p.numel() for p in lm.model.parameters())
+    info = {"kind": "hf", "pretrained": a.pretrained, "revision": a.revision, "device": a.device, "dtype": a.dtype,
+            "parameters": n_params, "footprint_bytes": n_params * lm.model.dtype.itemsize}
+    return lm, info
+
+
+def smoke_selection(spec, tm):
+    if "smoke_stratify" in spec:
+        st = spec["smoke_stratify"]
+        task = tm.load([spec["task"]])["tasks"][spec["task"]]
+        seen, idx = {}, []
+        for i, d in enumerate(task.test_docs()):
+            v = d[st["field"]]
+            if seen.get(v, 0) < st["per_value"]:
+                seen[v] = seen.get(v, 0) + 1
+                idx.append(i)
+        return {"samples": {spec["task"]: idx}}
+    return {"limit": spec["smoke_limit"]}
+
+
+def format_failures(samples):
+    """Per filter, the fraction of generations from which no answer could be extracted."""
+    out = {}
+    for s in samples:
+        if s.get("filter") is None:
+            continue
+        r = s.get("filtered_resps")
+        r = r[0] if isinstance(r, list) and r else r
+        if not isinstance(r, str):  # a log-likelihood task: nothing to extract
+            continue
+        bad = r.strip() in ("[invalid]", "")
+        n, k = out.get(s["filter"], (0, 0))
+        out[s["filter"]] = (n + 1, k + bad)
+    return {f: k / n for f, (n, k) in out.items()}
+
+
+def gold_answer(s):
+    """The gold answer's text of one logged sample: the target choice, or the generation target (GSM8K: after ####)."""
+    args, t = s.get("arguments"), s.get("target")
+    if isinstance(t, int) and args and isinstance(args[0], (list, tuple)) and len(args[0]) == 2 and isinstance(args[0][1], str):
+        return args[t][1] if t < len(args) else None
+    if isinstance(t, str):
+        return t.split("####")[-1].strip() if "####" in t else t
+    return None
+
+
+def expressible(lm, samples):
+    """For a closed-vocabulary model, the fraction of gold answers it can write at all (an upper bound on its score)."""
+    b = getattr(lm, "backend", None)
+    if b is None or getattr(b, "unk", None) is None:
+        return None
+    golds = [gold_answer(s) for s in samples if s.get("filter") in (None, "none", "strict-match")]
+    golds = [g for g in golds if g]
+    if not golds:
+        return None
+    return sum(b.unk not in b.encode(g) for g in golds) / len(golds)
+
+
+def dataset_revision(spec, tm):
+    """The dataset commit a standard task reads now (Hugging Face Hub), and whether it is the one the suite pinned."""
+    try:
+        cfg = tm.load([spec["task"]])["tasks"]
+        paths = {t.config.dataset_path for t in cfg.values()}
+        out = {}
+        for path in sorted(p for p in paths if p and "/" in p):
+            from huggingface_hub import HfApi
+
+            out[path] = HfApi().dataset_info(path).sha
+        pin = spec.get("dataset_revision")
+        ok = None if not pin or len(pin) != 40 else all(v == pin for v in out.values())
+        return {"resolved": out, "pinned": pin, "matches_pin": ok}
+    except Exception as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def run_task(lm, info, spec, a, tm):
+    import lm_eval
+
+    t0 = time.perf_counter()
+    sel = smoke_selection(spec, tm) if a.split == "smoke" else {}
+    record = {"benchmark": spec["benchmark"], "task": spec["task"], "split": a.split, "model_key": a.key,
+              "model": info, "tools": "none (native)", "selection": sel,
+              "dataset_revision": None if spec.get("custom") else dataset_revision(spec, tm)}
+    if spec.get("requires_code_execution") and not a.allow_code_execution:
+        record.update(status="not-run", reason="scoring executes model-generated code; needs --allow-code-execution")
+        return record, None
+    before = dict(getattr(lm, "stats", None).__dict__) if hasattr(lm, "stats") else None
+    out = lm_eval.simple_evaluate(model=lm, tasks=[spec["task"]], task_manager=tm, log_samples=True,
+                                  bootstrap_iters=1000, confirm_run_unsafe_code=a.allow_code_execution,
+                                  random_seed=0, numpy_random_seed=1234, torch_random_seed=1234,
+                                  fewshot_random_seed=1234, **sel)
+    samples = [dict(s, task=name) for name, ss in out["samples"].items() for s in ss]
+    os.makedirs(os.path.join(ARTIFACTS, a.split, a.key), exist_ok=True)
+    spath = os.path.join(ARTIFACTS, a.split, a.key, spec["task"] + ".samples.jsonl")
+    with open(spath, "w") as f:
+        for s in samples:
+            f.write(json.dumps(s, default=str, sort_keys=True) + "\n")
+    stats = lm.stats.as_dict() if hasattr(lm, "stats") else None
+    record.update(
+        status="ok",
+        results=out["results"], n_samples=out.get("n-samples"), n_shot=out.get("n-shot"),
+        versions=out.get("versions"), configs=out.get("configs"),
+        answer_format_failure=format_failures(samples),
+        answer_expressible=expressible(lm, samples) if spec.get("benchmark") != "TinyStories" else None,
+        unk_continuation=getattr(lm, "unk_continuation", None),
+        samples_file=os.path.relpath(spath, ARTIFACTS), samples_sha256=sha256(spath),
+        wall_seconds=time.perf_counter() - t0, adapter_stats_cumulative=stats, adapter_stats_before=before,
+        peak_rss_bytes_process=peak_rss_bytes(),
+    )
+    return record, out
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", choices=["qlm", "hf"], required=True)
+    p.add_argument("--checkpoint", help="qlm: a published name or a checkpoint directory")
+    p.add_argument("--pretrained"), p.add_argument("--revision")
+    p.add_argument("--device", default="cpu"), p.add_argument("--dtype", default="float32")
+    p.add_argument("--batch-size", default=1, type=int)
+    p.add_argument("--key", required=True, help="the registry key of the model (results directory name)")
+    p.add_argument("--suite", default=os.path.join(HERE, "suites", "v0.1.json"))
+    p.add_argument("--split", choices=["smoke", "full"], default="smoke")
+    p.add_argument("--tasks", help="comma-separated subset of the suite's tasks")
+    p.add_argument("--extra", action="store_true", help="also run the suite's second external benchmarks")
+    p.add_argument("--max-gen-toks", default=256, type=int)
+    p.add_argument("--allow-code-execution", action="store_true")
+    p.add_argument("--out", default=os.path.join(HERE, "results"))
+    a = p.parse_args(argv)
+
+    from lm_eval.tasks import TaskManager
+    import lm_eval
+
+    suite = json.load(open(a.suite))
+    specs = suite["tasks"] + (suite.get("second_external", []) if a.extra else [])
+    if a.tasks:
+        want = a.tasks.split(",")
+        specs = [s for s in specs if s["task"] in want]
+    tm = TaskManager(include_path=TASKS)
+    lm, info = make_model(a)
+    env = {"python": sys.version.split()[0], "platform": platform.platform(), "lm_eval": lm_eval.__version__,
+           "benchmarks_git": git_head(), "suite": suite["suite"], "suite_sha256": sha256(a.suite),
+           "load_average": os.getloadavg(), "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    for spec in specs:
+        try:
+            rec, _ = run_task(lm, info, spec, a, tm)
+        except Exception as e:  # recorded, never dropped
+            rec = {"benchmark": spec["benchmark"], "task": spec["task"], "split": a.split, "model_key": a.key,
+                   "model": info, "status": "failed", "error": f"{type(e).__name__}: {e}"}
+        rec["environment"] = env
+        d = os.path.join(a.out, a.split, a.key)
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, spec["task"] + ".json"), "w") as f:
+            json.dump(rec, f, indent=1, default=str, sort_keys=True)
+        print(f"{a.key} {spec['task']}: {rec['status']}", headline(rec, spec), flush=True)
+
+
+def headline(rec, spec):
+    if rec.get("status") != "ok":
+        return rec.get("reason") or rec.get("error", "")
+    res = rec["results"].get(spec["task"], {})
+    m = spec["metric"]
+    return {k: v for k, v in res.items() if k.split(",")[0] in (m.split(",")[0],) or k == m}
+
+
+if __name__ == "__main__":
+    main()

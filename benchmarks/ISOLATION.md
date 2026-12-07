@@ -1,0 +1,32 @@
+# Training isolation and contamination ledger
+
+Benchmark data must not reach any QLM training or selection workflow. This ledger records every known exposure of a
+benchmark's test items to the training tracks, including exposures that did not involve training.
+
+## Rules for this track
+
+- Item-level samples (prompts, generations, per-item scores) stay outside git in `$QLM_BENCH_ARTIFACTS`. Only aggregates
+  are committed.
+- Do not share item-level failures with the pre-training or mid-training sessions. Aggregates and failure categories are
+  allowed (for example "100% answer-format failure", "16% of answers expressible").
+- Private confirmation sets come from fresh authors, are kept in `~/chris-source/midcorpus-vault`, and are scored once.
+  This track has not created any yet.
+
+## Checks
+
+2026-12-07: distinctive strings from the first test item of each benchmark were searched for in
+`~/chris-source/training-corpus` (excluding sealed sets, which were not read), `esoteric/q-lm/data` and
+`esoteric/q-lm-mid/mid`.
+
+| benchmark | found | where | use |
+|---|---|---|---|
+| GSM8K test | yes (as a file) | `esoteric/q-lm/data/mid/public/gsm8k_test.jsonl` | MID-GROUND-001 `mid/public_coverage.py`: **vocabulary coverage counts only** (which words and numbers the base can express). Nothing trained, tuned or solved, and no answers read. |
+| SVAMP | yes (as a file) | `esoteric/q-lm/data/mid/public/svamp.json` | same coverage count |
+| ASDiv | yes (as a file) | `esoteric/q-lm/data/mid/public/asdiv.xml` | same coverage count |
+| PrOntoQA, CLUTRR, bAbI | no | | |
+| TinyStories validation | no item search | | QLM pre-trains on the TinyStories training split; the benchmark uses the separate validation split |
+
+**Assessment:** the GSM8K, SVAMP and ASDiv test sets have been seen by the mid track at the level of word counts.
+The words they were found to lack (for example *per*, *altogether*, *initially*) are recorded in
+`docs/mid/ground-001-v1.md`. A later choice of vocabulary or grounding wording made with that list in view would be
+design exposure. If such a choice is made, record it here and treat results on these three sets as exposed.
