@@ -366,3 +366,28 @@ log-linearly at w 0.3, plus an entity-consistency term.
 - PrOntoQA: 54%.
 
 The full ARCH report is in q-lm branch `arch/2026-12-07-binding`, `docs/results/arch-2026-12-07.md`.
+
+### Update 12:28: final candidate of the second window
+**stack5-h2g2:** kn5ll-ent plus a sharpness-gated, two-read, entity-addressed copy re-weighting. For generation it
+adds a soft no-repeat term.
+
+| arm | TS smoke | LAMBADA | ARC-E | bAbI-where 1 / 2 / 3 | BIND-C LOC / UPD / CARRY / ATTR / ORDER | tok/s |
+|---|---|---|---|---|---|---|
+| dv3-ro100k-engine | 29.7 | 1.3% | 26.1% | 34.7 / 29.3 / 20.1 | 49.0 / 49.8 / 52.1 / 50.4 / 48.1 | 798 |
+| kn5ll-ent (fallback) | 20.1 | −0.3 ± 0.1 | 0.0 | +2.3 ± 0.9 / −0.5 / −0.9 | 49.8 / 49.8 / 51.0 / 49.6 / 49.6 | 819 |
+| stack5 (one read, gated) | 20.1 | −0.3 ± 0.1 | 0.0 | +2.3 ± 0.9 / −0.5 / −0.9 | 57.5 / 55.8 / 51.2 / 64.4 / 61.5 | 676 |
+| **stack5-h2g2 (final)** | 20.2 | −0.3 ± 0.1 | 0.0 | **+2.3 ± 0.9** / −0.5 / −0.9 | **61.7 / 63.7 / 58.8 / 67.9 / 63.3** | 736 |
+
+**Generation, final reading** (all arms together, 112 prompts, two readers):
+
+| comparison | horizon | well-formed | progress |
+|---|---|---|---|
+| final − base | +0.53 ± 0.20 | +0.09 ± 0.02 | +0.63 ± 0.13 |
+| kn5ll-ent − base | +0.60 ± 0.22 | · | · |
+| final − kn5ll-ent | −0.11 ± 0.22 | · | · |
+
+**Not moved:**
+- **LAMBADA:** 42% of targets are `<unk>`. The count memory drains the copy class: that is the −0.3.
+- **Standard bAbI:** the model writes dialogue after "Answer:".
+- **ARC:** knowledge.
+- **GSM8K / SVAMP / PrOntoQA / CLUTRR:** no change beyond smoke noise.
