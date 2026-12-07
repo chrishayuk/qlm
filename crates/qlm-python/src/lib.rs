@@ -23,6 +23,8 @@
 //! - [`span_copy`]: the span copy channel (`SpanCopySession`: addressing earlier spans,
 //!   successive gated reads);
 //! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
+//! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
+//!   the stages above and the open vocabulary as one session);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
@@ -38,6 +40,7 @@ mod args;
 mod attention;
 mod block;
 mod compare;
+mod compose;
 mod decoder;
 mod exact;
 mod graph;
@@ -102,6 +105,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     quantity::register(m)?;
     compare::register(m)?;
     sections::register(m)?;
+    compose::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

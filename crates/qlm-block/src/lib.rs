@@ -43,6 +43,10 @@
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellSession: word and spelling mode, the copy memory of
 //!                               spellings keyed by context)
+//!                       compose/: Composition, ComposedSession (the story session, then
+//!                               the stages above in configured order, then the open
+//!                               vocabulary, as one session; SlotRules: the slot memory's
+//!                               decisions as generic rules over supplied masks)
 //!
 //!  computation over contextual state (off unless the caller composes it):
 //!                       quantity/: QuantityState (quantity records, sentences, the question;
@@ -91,6 +95,7 @@ pub mod address;
 pub mod attention;
 pub mod bench_data;
 pub mod compare;
+pub mod compose;
 pub mod correct;
 pub mod counted_gate;
 pub mod embed;
@@ -119,6 +124,7 @@ pub mod story;
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use compare::{AnswerTable, Comparison, QuestionStatus};
+pub use compose::{ComposeConfig, ComposeData, ComposeStage, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use counted_gate::{CountedGate, GateParams};
 pub use embed::Embeddings;

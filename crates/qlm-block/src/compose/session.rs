@@ -1,0 +1,175 @@
+//! The composed session: the model's story session, the stages in order, and the open
+//! vocabulary on top, behind one `next_log_probs` / `push` interface.
+
+use super::stage::{ComposeStage, Pushed};
+use crate::model::Model;
+use crate::spell::SpellSession;
+use crate::story::StorySession;
+use std::ops::Deref;
+
+/// One document run through a composition (see the module docs of [`super`]).
+pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
+    base: StorySession<M>,
+    stages: Vec<Box<dyn ComposeStage>>,
+    spell: Option<SpellSession>,
+    max_tokens: usize,
+    pushed: usize,
+    /// The stack's distribution over the base vocabulary at the current position, once computed.
+    cache: Option<Vec<f64>>,
+    /// The symbols of the word being spelled.
+    word: String,
+}
+
+impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
+    /// A session over `base` with `stages` applied in order and the open vocabulary (if any)
+    /// on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
+    pub fn new(
+        base: StorySession<M>,
+        stages: Vec<Box<dyn ComposeStage>>,
+        spell: Option<SpellSession>,
+        max_tokens: usize,
+    ) -> Result<Self, String> {
+        if let Some(s) = &spell {
+            if s.vocab().base != base.model().v1() {
+                return Err(format!(
+                    "the open vocabulary extends {} ids, the model has {}",
+                    s.vocab().base,
+                    base.model().v1()
+                ));
+            }
+        }
+        Ok(ComposedSession {
+            base,
+            stages,
+            spell,
+            max_tokens,
+            pushed: 0,
+            cache: None,
+            word: String::new(),
+        })
+    }
+
+    /// Size of the vocabulary the session predicts (extended when spelling is on).
+    pub fn n_vocab(&self) -> usize {
+        match &self.spell {
+            Some(s) => s.vocab().len(),
+            None => self.base.model().v1(),
+        }
+    }
+    /// The stages' kinds, in stack order (the open vocabulary last as "spell").
+    pub fn stage_kinds(&self) -> Vec<&'static str> {
+        let mut k: Vec<&'static str> = self.stages.iter().map(|s| s.kind()).collect();
+        if self.spell.is_some() {
+            k.push("spell");
+        }
+        k
+    }
+    pub fn base(&self) -> &StorySession<M> {
+        &self.base
+    }
+    pub fn spell(&self) -> Option<&SpellSession> {
+        self.spell.as_ref()
+    }
+    /// True inside a spelled word.
+    pub fn spelling(&self) -> bool {
+        self.spell.as_ref().is_some_and(|s| s.spelling())
+    }
+    /// Ids pushed so far.
+    pub fn pushed(&self) -> usize {
+        self.pushed
+    }
+
+    /// The stack's distribution over the base vocabulary at the current position: the base
+    /// model's, then every stage in order.
+    pub fn base_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        if let Some(c) = &self.cache {
+            return Ok(c.clone());
+        }
+        let mut lp = self.base.next_log_probs();
+        for s in &self.stages {
+            lp = s.apply(lp)?;
+        }
+        self.cache = Some(lp.clone());
+        Ok(lp)
+    }
+
+    /// The next id's log-probabilities over the session's vocabulary.
+    pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        if self.spelling() {
+            return self.spell.as_mut().expect("spelling").next_log_probs(None);
+        }
+        let lp = self.base_log_probs()?;
+        match &mut self.spell {
+            Some(s) => s.next_log_probs(Some(&lp)),
+            None => Ok(lp),
+        }
+    }
+
+    /// Push an id and return its log-probability (nats).
+    pub fn push(&mut self, tok: u32) -> Result<f64, String> {
+        let lp = self.next_log_probs()?;
+        let x = *lp
+            .get(tok as usize)
+            .ok_or_else(|| format!("token {tok} outside the vocabulary 0..{}", lp.len()))?;
+        self.push_unscored(tok)?;
+        Ok(x)
+    }
+
+    /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
+    /// limit, or not valid in the current mode) changes nothing.
+    pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
+        if self.pushed >= self.max_tokens {
+            return Err(format!("the session is limited to {} ids", self.max_tokens));
+        }
+        if tok as usize >= self.n_vocab() {
+            return Err(format!(
+                "token {tok} outside the vocabulary 0..{}",
+                self.n_vocab()
+            ));
+        }
+        let ends_word = self.spelling();
+        let base_tok = match self.spell.is_some() {
+            false => Some(tok),
+            true => self.push_spell(tok)?,
+        };
+        self.pushed += 1;
+        if let Some(b) = base_tok {
+            let word = std::mem::take(&mut self.word);
+            let spelled = ends_word;
+            let p = Pushed {
+                token: b,
+                spelling: spelled.then_some(word.as_str()),
+            };
+            self.base
+                .push_unscored(b as usize)
+                .map_err(|e| e.to_string())?;
+            for s in &mut self.stages {
+                s.push(&p)?;
+            }
+            self.cache = None;
+        }
+        Ok(())
+    }
+
+    /// The open vocabulary's push: the base token to push next, if any.
+    fn push_spell(&mut self, tok: u32) -> Result<Option<u32>, String> {
+        let spelling = self.spelling();
+        let need_query = !spelling && tok == self.spell.as_ref().expect("spell").vocab().spell_id();
+        let query = if need_query {
+            Some(self.base_log_probs()?)
+        } else {
+            None
+        };
+        let s = self.spell.as_mut().expect("spell");
+        let ch = if spelling {
+            s.vocab().char_symbol(tok).map(|k| s.vocab().symbols[k])
+        } else {
+            None
+        };
+        let r = s.push(tok, query.as_deref())?;
+        if let Some(c) = ch {
+            self.word.push(c);
+        }
+        Ok(r)
+    }
+}

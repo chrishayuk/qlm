@@ -13,12 +13,13 @@
 use super::read::{Key, ReadTables};
 use super::{SlotConfig, SlotMemory};
 use crate::readout::logsumexp;
+use std::sync::Arc;
 
 /// A document's slot memory and read state.
 #[derive(Clone, Debug)]
 pub struct SlotSession {
     cfg: SlotConfig,
-    tables: Option<ReadTables>,
+    tables: Option<Arc<ReadTables>>,
     end: u32,
     max_tokens: usize,
     mem: SlotMemory,
@@ -37,6 +38,16 @@ impl SlotSession {
     pub fn new(
         cfg: SlotConfig,
         tables: Option<ReadTables>,
+        end: u32,
+        max_tokens: usize,
+    ) -> Result<Self, String> {
+        Self::shared(cfg, tables.map(Arc::new), end, max_tokens)
+    }
+
+    /// As [`SlotSession::new`], reading tables shared with other sessions.
+    pub fn shared(
+        cfg: SlotConfig,
+        tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
     ) -> Result<Self, String> {
@@ -74,7 +85,7 @@ impl SlotSession {
         self.end
     }
     pub fn tables(&self) -> Option<&ReadTables> {
-        self.tables.as_ref()
+        self.tables.as_deref()
     }
     /// Tokens of the current span.
     pub fn span(&self) -> &[u32] {
