@@ -121,3 +121,6 @@ dev prompts 128–223 only.
   generated word therefore keeps its separating space, which bAbI's literal target " {{answer}}" requires.
   - Earlier QLM bAbI scores were 0 under both versions, because the models wrote dialogue.
   - Every bAbI number from now on uses the corrected adapter.
+
+### 2026-12-07 14:44
+- Frozen at 14:44: `cand-ov-st-s5k` (open vocabulary + state over the full stack5-h2g2 with the original memory; hashes in `ov-st-s5k.FROZEN.sha256`). It was selected on dev generation readings and dev QA/bits only. It was scored once on BENCH, BIND-C and the babi25 suite.
