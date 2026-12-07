@@ -7,7 +7,9 @@ Request semantics follow the harness's Hugging Face implementation so that resul
 - a backend with a
   ``max_length`` window is left-truncated as HFLM does; QLM has none and sees the whole prompt;
 - generate_until: greedy decoding (lowest id on ties), stop strings matched on the decoded text, the stop string
-  removed; for lossy backends (QLM lowercases) stop strings are also matched as token sequences.
+  removed; for lossy backends (QLM lowercases) stop strings are also matched as token sequences. The returned text is
+  what the generation adds to the decoded context (decode(context + generation) minus decode(context)), so it keeps the
+  separating space a Hugging Face continuation token carries (" bathroom", as bAbI's target " {{answer}}" expects).
 
 Out-of-vocabulary words: a conditional continuation containing ``<unk>`` scores -inf by default
 (``unk_continuation="impossible"``): the model cannot produce a word it does not have, and scoring ``<unk>`` instead
@@ -192,10 +194,18 @@ class BackendLM(LM):
                 break
             if until and any(u in self.backend.decode(gen) for u in until):
                 break
-        text = self.backend.decode(gen)
+        text = self.continuation_text(ctx, gen)
         for u in until:
             text = text.split(u)[0]
         return text
+
+    def continuation_text(self, ctx, gen):
+        """The text ``gen`` adds after ``ctx``: decode(ctx + gen) minus decode(ctx) when the latter is its prefix (word
+        backends join words with spaces, so the first generated word keeps its separating space), else decode(gen)."""
+        if not ctx:
+            return self.backend.decode(gen)
+        a, b = self.backend.decode(list(ctx)), self.backend.decode(list(ctx) + list(gen))
+        return b[len(a):] if b.startswith(a) else self.backend.decode(gen)
 
 
 @register_model("qlm")

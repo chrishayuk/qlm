@@ -94,6 +94,15 @@ def test_generation_stops_on_token_sequence(b, lm):
     assert stop not in cut.split()[3:] and full.startswith(cut.rstrip())
 
 
+def test_generation_keeps_the_separating_space(b, lm):
+    """bAbI compares the generation literally with " {{answer}}": the continuation text starts with the space that
+    separates it from the context, as a Hugging Face continuation token's does."""
+    ctx = "Passage: Mary went to the garden.\nQuestion: Where is Mary?\nAnswer:"
+    text = lm.generate(ctx, {"until": ["\n", "Passage:"]})
+    assert text.strip()[:1].isalpha() and text.startswith(" ")  # a word: separated from "Answer:" by its space
+    assert lm.generate("once upon a time", {"until": ["zzz"]}).startswith(",")  # punctuation attaches, as decoded
+
+
 @pytest.mark.parametrize("bad", [{"do_sample": True}, {"temperature": 0.7}, {"num_beams": 4}])
 def test_generation_refuses_unsupported_options(lm, bad):
     with pytest.raises(ValueError):
