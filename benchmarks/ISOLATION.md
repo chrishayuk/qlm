@@ -96,3 +96,13 @@ independence:
   - **Scored once each:** `cand-kn4mix`, `cand-kn4ll-ent`, `cand-kn5ll-ent` (the candidate) and
     `cand-stack3-capability` (labelled capability arm).
   - **BIND-C:** scored for the baseline and those arms, once each, never used to choose.
+
+### 2026-12-07, ARCH second window, after 11:50 (one agent; development and evaluation)
+Each was frozen on dev data before being scored once:
+- **stack3, a capability arm:** BENCH and BIND-C.
+- **stack5:** BENCH, BIND-C, and fresh prompts 416–483 (three-arm blind reading). Its rule was written at 12:02, before
+  scoring.
+- **stack5-h2g2, two reads:** BIND-C, then BENCH.
+
+No public or BIND-C result was used to change a mechanism or parameter. Generation-weight choices (w 0.2/0.45/0.6) used
+dev prompts 128–223 only.
