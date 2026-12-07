@@ -203,6 +203,7 @@ fn all(reverse: bool) -> Sections {
             St::Slots,
             St::Spell,
         ],
+        model: ModelSections::default(),
     }
 }
 
@@ -233,7 +234,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
 fn write_all(t: &Tmp, name: &str, s: &Sections, created: &str) -> (PathBuf, String) {
     let b = base(t);
     let out = t.0.join(name);
-    let id = sections::write(&b, &out, s, &provenance(s), created).unwrap();
+    let id = sections::write(&b, &out, s, &provenance(s), &[], created).unwrap();
     (out, id)
 }
 
@@ -336,11 +337,12 @@ fn checkpoints_without_sections_are_unchanged() {
         t.0.join("x"),
         &Sections::default(),
         &BTreeMap::new(),
+        &[],
         "now"
     )
     .is_err());
     // the model accepts exactly the section features
-    for (_, f) in FEATURES {
+    for (_, f) in FEATURES.iter().chain(sections::MODEL_FEATURES) {
         assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
     }
 }
@@ -498,26 +500,26 @@ fn writes_need_provenance_and_a_fresh_base() {
     let s = all(false);
     let mut prov = provenance(&s);
     prov.remove("slots");
-    let e = sections::write(&b, t.0.join("a"), &s, &prov, "now").unwrap_err();
+    let e = sections::write(&b, t.0.join("a"), &s, &prov, &[], "now").unwrap_err();
     assert!(
         e.to_string().contains("no provenance for section slots"),
         "{e}"
     );
     let mut prov = provenance(&s);
     prov.insert("slots".into(), json!({"writer": "x"}));
-    assert!(sections::write(&b, t.0.join("b"), &s, &prov, "now").is_err());
+    assert!(sections::write(&b, t.0.join("b"), &s, &prov, &[], "now").is_err());
     let mut prov = provenance(&s);
     prov.insert("other".into(), json!({"writer": "x", "sources": []}));
-    assert!(sections::write(&b, t.0.join("c"), &s, &prov, "now").is_err());
+    assert!(sections::write(&b, t.0.join("c"), &s, &prov, &[], "now").is_err());
     // sections on a checkpoint that has them already
     let (p, _) = write_all(&t, "d", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    let e = sections::write(&ck, t.0.join("e"), &s, &provenance(&s), "now").unwrap_err();
+    let e = sections::write(&ck, t.0.join("e"), &s, &provenance(&s), &[], "now").unwrap_err();
     assert!(e.to_string().contains("already has"), "{e}");
     // inconsistent sections: an exact memory without its composition
     let mut s2 = all(false);
     s2.mixture.as_mut().unwrap().exact = None;
-    assert!(sections::write(&b, t.0.join("f"), &s2, &provenance(&s2), "now").is_err());
+    assert!(sections::write(&b, t.0.join("f"), &s2, &provenance(&s2), &[], "now").is_err());
     // a section over another vocabulary
     let mut c = span_copy();
     c.salience.push(0.0);
@@ -528,7 +530,7 @@ fn writes_need_provenance_and_a_fresh_base() {
         composition: vec![St::SpanCopy],
         ..Default::default()
     };
-    let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), "now").unwrap_err();
+    let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), &[], "now").unwrap_err();
     assert!(e.to_string().contains("outcomes"), "{e}");
 }
 

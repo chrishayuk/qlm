@@ -24,9 +24,10 @@ fn bad<T>(s: String) -> Result<T> {
 }
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
-/// refused ([`qlm_format::Checkpoint::check_requires`]). The section features
+/// refused ([`qlm_format::Checkpoint::check_requires`]). The composition section features
 /// ([`crate::sections::FEATURES`]) are read by [`crate::Sections::from_checkpoint`], not by the
-/// model; a test keeps the two lists in step.
+/// model; the model sections ([`crate::sections::MODEL_FEATURES`]) are applied by the model. A
+/// test keeps the lists in step.
 pub const SUPPORTED: &[&str] = &[
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
@@ -39,6 +40,10 @@ pub const SUPPORTED: &[&str] = &[
     "span-copy/1",
     "spell/1",
     "composition/1",
+    "readout-refit/1",
+    "story-read/1",
+    "interaction/1",
+    "story-params/1",
 ];
 
 /// A checkpoint whose reads return a learned value table (array `values`, the embedding's shape)
@@ -241,6 +246,7 @@ impl Model {
             (Err(_), false) => model,
         };
         let model = model.with_heads_from(ck)?;
+        let model = crate::sections::ModelSections::from_checkpoint(ck)?.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(

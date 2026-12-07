@@ -4,7 +4,7 @@
 
 pub mod linear;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Readout {
     pub din: usize,
     pub v1: usize,

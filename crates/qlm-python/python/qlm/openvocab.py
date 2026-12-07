@@ -1,4 +1,5 @@
-"""The open-vocabulary text layer of a checkpoint with a spell section (``config.spell``): text to ids and back.
+"""The text layer of a checkpoint: text to ids and back. ``OpenVocab`` for a checkpoint with a spell section
+(``config.spell``), ``ClosedVocab`` for any other (the same layer, with unknown words as ``<unk>``).
 
 Text layer "sentences/1" (the one the research candidates were made with: q-lm-arch v6/engine_candidate.py's
 ``CandidateBackend.words/encode/decode`` under v6/openvocab.py's ``OVBackend.encode/decode``):
@@ -10,6 +11,9 @@ Text layer "sentences/1" (the one the research candidates were made with: q-lm-a
 - **decode:** spelled words are reassembled (an unfinished one too); the base ids are joined with spaces, END as a
   line break, no space before ``.,!?;:%)'`` or after ``($``; each ``<unk>`` of the base text is replaced by its spelled
   word, unless the counts disagree.
+
+Without a spell section (``ClosedVocab``), encode maps a word outside the vocabulary to ``<unk>`` (refused when the
+vocabulary has none) and decode is the base decode above; for ids without spelled words the two layers agree.
 
 Only the id-level pieces (the token extension and the spelling) are the engine's (``qlm.SpellVocab``).
 """
@@ -35,6 +39,48 @@ def sentence_words(text):
         elif w == '"' and i > 0 and ws[i - 1] in TERMINAL and nxt is not None:
             out.append(None)
     return out
+
+
+def base_decode(vocab, ids):
+    """Base ids (0..V, END = V) to text: words joined with spaces, END a line break, no space before ``.,!?;:%)'``
+    or after ``($``."""
+    end = len(vocab)
+    words = ["\n" if i == end else vocab[i] for i in ids]
+    text = " ".join(words).replace(" \n ", "\n").replace(" \n", "\n").replace("\n ", "\n")
+    return NO_SPACE_AFTER.sub(r"\1", NO_SPACE_BEFORE.sub(r"\1", text))
+
+
+class ClosedVocab:
+    """Encode and decode over a closed vocabulary (``vocab``, ids 0..V-1; END = V): unknown words are ``<unk>``."""
+
+    def __init__(self, vocab):
+        self.vocab = vocab
+        self.index = {w: i for i, w in enumerate(vocab)}
+        self.END = len(vocab)
+        self.unk = self.index.get("<unk>")
+
+    def words(self, text):
+        return sentence_words(text)
+
+    def encode(self, text):
+        out = []
+        for w in sentence_words(text):
+            if w is None:
+                out.append(self.END)
+            elif w in self.index:
+                out.append(self.index[w])
+            elif self.unk is None:
+                raise ValueError(f"{w!r} is not in the vocabulary, which has no <unk>")
+            else:
+                out.append(self.unk)
+        return out
+
+    def decode(self, ids):
+        ids = [int(t) for t in ids]
+        bad = [t for t in ids if not 0 <= t <= self.END]
+        if bad:
+            raise ValueError(f"ids {bad[:5]} are outside 0..{self.END} (END = {self.END})")
+        return base_decode(self.vocab, ids)
 
 
 class OpenVocab:
@@ -68,11 +114,6 @@ class OpenVocab:
             out.extend([i] if i != self.unk else self.spell_vocab.spell(w))
         return out
 
-    def _base_decode(self, ids):
-        words = ["\n" if i == self.END else self.vocab[i] for i in ids]
-        text = " ".join(words).replace(" \n ", "\n").replace(" \n", "\n").replace("\n ", "\n")
-        return NO_SPACE_AFTER.sub(r"\1", NO_SPACE_BEFORE.sub(r"\1", text))
-
     def decode(self, ids):
         base, spelled, cur = [], [], None
         for t in ids:
@@ -89,7 +130,7 @@ class OpenVocab:
                 base.append(t)
         if cur:  # an unfinished spelled word
             base.append(self.unk); spelled.append("".join(cur))
-        text = self._base_decode(base)
+        text = base_decode(self.vocab, base)
         parts = text.split("<unk>")
         if len(parts) != len(spelled) + 1:
             return text

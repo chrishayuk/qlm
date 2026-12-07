@@ -20,6 +20,13 @@ pub struct PyBlockModel {
 }
 
 impl PyBlockModel {
+    pub(crate) fn of(m: b::Model, manifest: serde_json::Value) -> Self {
+        PyBlockModel {
+            inner: Arc::new(m),
+            manifest,
+        }
+    }
+
     fn derived(&self, m: b::Model) -> PyResult<Self> {
         Ok(PyBlockModel {
             inner: Arc::new(m),
