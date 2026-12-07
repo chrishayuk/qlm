@@ -1,0 +1,220 @@
+//! The learned read: statistics tables (data) that decide when to read the slot memory, which
+//! slot class is asked for, and what follows a value read from it.
+//!
+//! For a context key k (the last `context` tokens, -1 before the start) and an optional
+//! condition token c (e.g. the question word of the previous span; the caller decides):
+//! - **when:** λ(k) = (hit(k) + a) / (n(k) + a + b), or a fitted λ(k) where the table has one;
+//! - **which slot:** P(class | k, c) = (count(class) + 1 / classes) / (total + 1) over the
+//!   class counts at (k, c), falling back to (k, none), then to no counts;
+//! - **composition:** p_state(v) ∝ weight(v) · P(class(v) | k, c) · exp(β lp(v) - max), and
+//!   q = (1 - λ) p_model + λ p_state (linear mixture, floored at 1e-300 in the log domain);
+//! - **after a read:** when the previous token was a value read at key k', with continuation
+//!   counts C(k', ·) (total N, largest share m): μ = N / (N + post_k) · m², and
+//!   q = (1 - μ) q + μ C / N.
+//!
+//! Reference: `q-lm-arch/v6/state.py` (`_StS._mix`, `_StS._post`; tables from `build_stats`,
+//! `lam_em` from `v6/state_em.py`, which stays in the research layer).
+
+use std::collections::{BTreeMap, HashMap};
+
+/// Context key: the last `context` tokens, -1 for positions before the start.
+pub type Key = Vec<i64>;
+
+/// The read's statistics tables and coefficients, all supplied by the caller.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReadTables {
+    /// Tokens in a context key.
+    pub context: usize,
+    /// Positions where the memory had values to offer after the key.
+    pub n: HashMap<Key, f64>,
+    /// Of those, positions whose next token was one of the values.
+    pub hit: HashMap<Key, f64>,
+    /// Fitted λ per key; overrides the count ratio where present.
+    pub lam: HashMap<Key, f64>,
+    /// Pseudo-counts of the count ratio.
+    pub a: f64,
+    pub b: f64,
+    /// Class counts of the hits per (key, condition).
+    pub classes: HashMap<(Key, Option<u32>), BTreeMap<u32, f64>>,
+    /// Number of slot classes (the class prior's 1 / classes).
+    pub n_classes: usize,
+    /// What followed a value read at the key.
+    pub post: HashMap<Key, BTreeMap<u32, f64>>,
+    /// Evidence constant of the post-read continuation; 0 turns it off.
+    pub post_k: f64,
+    /// Weight of the model's own log-probability in p_state; 0 turns it off.
+    pub beta: f64,
+}
+
+fn finite_nonneg(x: f64, what: &str) -> Result<(), String> {
+    if x >= 0.0 && x.is_finite() {
+        Ok(())
+    } else {
+        Err(format!("{what} {x} must be finite and >= 0"))
+    }
+}
+
+impl ReadTables {
+    pub fn check(&self) -> Result<(), String> {
+        if self.context == 0 {
+            return Err("a context key needs at least one token".into());
+        }
+        if self.n_classes == 0 {
+            return Err("at least one slot class".into());
+        }
+        finite_nonneg(self.a, "a")?;
+        finite_nonneg(self.b, "b")?;
+        finite_nonneg(self.post_k, "post_k")?;
+        if !self.beta.is_finite() {
+            return Err(format!("beta {} must be finite", self.beta));
+        }
+        if self.a + self.b <= 0.0 {
+            return Err("a + b must be > 0 (λ of an unseen key)".into());
+        }
+        let keys = self
+            .n
+            .keys()
+            .chain(self.hit.keys())
+            .chain(self.lam.keys())
+            .chain(self.post.keys())
+            .chain(self.classes.keys().map(|(k, _)| k));
+        for k in keys {
+            if k.len() != self.context {
+                return Err(format!("key {k:?} is not {} tokens", self.context));
+            }
+        }
+        if let Some((k, l)) = self.lam.iter().find(|(_, &l)| !(0.0..=1.0).contains(&l)) {
+            return Err(format!("λ {l} at {k:?} outside [0, 1]"));
+        }
+        let counts = self
+            .n
+            .values()
+            .chain(self.hit.values())
+            .chain(self.classes.values().flat_map(|c| c.values()))
+            .chain(self.post.values().flat_map(|c| c.values()));
+        for &c in counts {
+            finite_nonneg(c, "count")?;
+        }
+        Ok(())
+    }
+
+    /// The key of a history.
+    pub fn key(&self, history: &[u32]) -> Key {
+        let n = history.len();
+        (0..self.context)
+            .map(|i| {
+                let back = self.context - i;
+                if back <= n {
+                    history[n - back] as i64
+                } else {
+                    -1
+                }
+            })
+            .collect()
+    }
+
+    /// λ(key).
+    pub fn lam(&self, key: &Key) -> f64 {
+        if let Some(&l) = self.lam.get(key) {
+            return l;
+        }
+        let n = self.n.get(key).copied().unwrap_or(0.0);
+        let hit = self.hit.get(key).copied().unwrap_or(0.0);
+        (hit + self.a) / (n + self.a + self.b)
+    }
+
+    /// The class counts used at (key, condition), with the fallback to no condition.
+    pub fn class_counts(&self, key: &Key, cond: Option<u32>) -> Option<&BTreeMap<u32, f64>> {
+        let nonempty = |c: &&BTreeMap<u32, f64>| !c.is_empty();
+        self.classes
+            .get(&(key.clone(), cond))
+            .filter(nonempty)
+            .or_else(|| self.classes.get(&(key.clone(), None)).filter(nonempty))
+    }
+
+    /// The mixture read of `lp` (log-probabilities) with the memory's `weights` (value,
+    /// weight), at `key` and condition `cond`. Values outside `lp` are ignored; with no
+    /// positive weight the distribution is returned unchanged.
+    pub fn mix(
+        &self,
+        lp: &[f64],
+        weights: &[(u32, f64)],
+        slot_of: &[u32],
+        key: &Key,
+        cond: Option<u32>,
+    ) -> Vec<f64> {
+        let lam = self.lam(key);
+        let cc = self.class_counts(key, cond);
+        let tot: f64 = cc.map(|c| c.values().sum()).unwrap_or(0.0);
+        let inv = 1.0 / self.n_classes as f64;
+        let mut ids = Vec::new();
+        let mut ps = Vec::new();
+        for &(v, w) in weights {
+            if (v as usize) >= lp.len() {
+                continue;
+            }
+            let class = slot_of.get(v as usize).copied().unwrap_or(u32::MAX);
+            let c = cc.and_then(|c| c.get(&class)).copied().unwrap_or(0.0);
+            ids.push(v as usize);
+            ps.push(w * ((c + inv) / (tot + 1.0)));
+        }
+        if self.beta != 0.0 && !ps.is_empty() {
+            let z: Vec<f64> = ids.iter().map(|&i| self.beta * lp[i]).collect();
+            let m = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+            for (p, zi) in ps.iter_mut().zip(&z) {
+                *p *= (zi - m).exp();
+            }
+        }
+        let s: f64 = ps.iter().sum();
+        if ps.is_empty() || s <= 0.0 {
+            return lp.to_vec();
+        }
+        let mut p: Vec<f64> = lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
+        for (&i, &q) in ids.iter().zip(&ps) {
+            p[i] += lam * (q / s);
+        }
+        p.iter().map(|&x| x.max(1e-300).ln()).collect()
+    }
+
+    /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
+    /// has no continuation counts or post_k is 0).
+    pub fn post(&self, lp: &[f64], key: &Key) -> Vec<f64> {
+        let Some(pc) = self.post.get(key) else {
+            return lp.to_vec();
+        };
+        if pc.is_empty() || self.post_k == 0.0 {
+            return lp.to_vec();
+        }
+        let n: f64 = pc.values().sum();
+        let pmax = pc.values().cloned().fold(f64::NEG_INFINITY, f64::max) / n;
+        let mu = n / (n + self.post_k) * pmax.powi(2);
+        let mut p: Vec<f64> = lp.iter().map(|&l| (1.0 - mu) * l.exp()).collect();
+        let kept: f64 = pc
+            .iter()
+            .filter(|(&t, _)| (t as usize) < p.len())
+            .map(|(_, &c)| c)
+            .sum();
+        for (&t, &c) in pc {
+            if (t as usize) < p.len() {
+                p[t as usize] += mu * c / kept;
+            }
+        }
+        p.iter().map(|&x| x.max(1e-300).ln()).collect()
+    }
+
+    /// Approximate bytes of the tables (keys, values and map overhead not counted).
+    pub fn nbytes(&self) -> usize {
+        let key = self.context * 8;
+        let kv = |m: &HashMap<Key, f64>| m.len() * (key + 8);
+        let inner = |m: &BTreeMap<u32, f64>| m.len() * 12;
+        kv(&self.n)
+            + kv(&self.hit)
+            + kv(&self.lam)
+            + self
+                .classes
+                .values()
+                .map(|c| key + 8 + inner(c))
+                .sum::<usize>()
+            + self.post.values().map(|c| key + inner(c)).sum::<usize>()
+    }
+}

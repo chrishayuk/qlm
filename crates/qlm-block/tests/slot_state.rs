@@ -1,0 +1,359 @@
+//! The slot memory (qlm_block::slots):
+//! - parity with the numpy reference (fixtures/slot_state.json, q-lm-arch v6/state.py run
+//!   unchanged on synthetic data): every output distribution to 1e-12 and the final state equal,
+//!   for the learned read (fitted λ; count-ratio λ with consumption and β) and the fixed boost;
+//! - contracts: overwrite, reverse links, recency, successive reads, focus carry, consumption,
+//!   the read's tables;
+//! - errors and limits.
+
+use qlm_block::slots::{read::Key, Fact};
+use qlm_block::{ReadTables, SlotConfig, SlotMemory, SlotSession};
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("fixtures/slot_state.json")).expect("fixture json")
+}
+
+fn u32s(v: &Value) -> Vec<u32> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as u32)
+        .collect()
+}
+
+fn bools(v: &Value) -> Vec<bool> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_bool().unwrap())
+        .collect()
+}
+
+fn key(v: &Value) -> Key {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_i64().unwrap())
+        .collect()
+}
+
+fn counts(v: &Value) -> BTreeMap<u32, f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p[0].as_u64().unwrap() as u32, p[1].as_f64().unwrap()))
+        .collect()
+}
+
+fn keyed(v: &Value) -> HashMap<Key, f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (key(&p[0]), p[1].as_f64().unwrap()))
+        .collect()
+}
+
+fn tables(f: &Value, t: &Value, beta: f64) -> ReadTables {
+    ReadTables {
+        context: 2,
+        n: keyed(&t["n"]),
+        hit: keyed(&t["hit"]),
+        lam: keyed(&t["lam"]),
+        a: f["lam_a"].as_f64().unwrap(),
+        b: f["lam_b"].as_f64().unwrap(),
+        classes: t["classes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| ((key(&c[0]), c[1].as_u64().map(|q| q as u32)), counts(&c[2])))
+            .collect(),
+        n_classes: f["n_classes"].as_u64().unwrap() as usize,
+        post: t["post"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (key(&p[0]), counts(&p[1])))
+            .collect(),
+        post_k: f["post_k"].as_f64().unwrap(),
+        beta,
+    }
+}
+
+fn base_lp(pos: usize, v: usize) -> Vec<f64> {
+    let raw: Vec<f64> = (0..v)
+        .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
+        .collect();
+    let lz = qlm_block::readout::logsumexp(&raw);
+    raw.iter().map(|x| x - lz).collect()
+}
+
+fn state_of(m: &SlotMemory) -> Vec<(u32, Vec<(u32, u32, u64)>)> {
+    m.entries()
+        .map(|(k, s)| (k, s.iter().map(|(&c, f)| (c, f.value, f.time)).collect()))
+        .collect()
+}
+
+#[test]
+fn sessions_match_the_reference() {
+    let f = fixture();
+    let v = f["vocab"].as_u64().unwrap() as usize;
+    for (name, c) in f["configs"].as_object().unwrap() {
+        let cfg = SlotConfig {
+            slot_of: u32s(&f["slot_of"]),
+            value: bools(&f["value"]),
+            addressable: bools(&f["addressable"]),
+            recency: c["recency"].as_f64().unwrap(),
+            rho: c["rho"].as_f64().unwrap(),
+            carry: c["carry"].as_bool().unwrap(),
+            consume: c["consume"].as_bool().unwrap(),
+        };
+        let beta = c["beta"].as_f64().unwrap();
+        let gamma = c["gamma"].as_f64().unwrap();
+        let tab = (!c["tables"].is_null()).then(|| tables(&f, &c["tables"], beta));
+        let mut worst = 0.0f64;
+        for (d, run) in c["runs"].as_array().unwrap().iter().enumerate() {
+            let end = f["end"].as_u64().unwrap() as u32;
+            let mut s = SlotSession::new(cfg.clone(), tab.clone(), end, 10_000).unwrap();
+            for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
+                let focus = u32s(&st["focus"]);
+                let cond = st["cond"].as_u64().map(|q| q as u32);
+                let lp = base_lp(pos, v);
+                let out = if tab.is_some() {
+                    s.next_log_probs(&lp, &focus, cond).unwrap()
+                } else {
+                    s.boost(&lp, &focus, gamma).unwrap()
+                };
+                let want: Vec<f64> = st["out"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|x| x.as_f64().unwrap())
+                    .collect();
+                for (a, b) in out.iter().zip(&want) {
+                    worst = worst.max((a - b).abs());
+                }
+                let tok = st["tok"].as_u64().unwrap() as u32;
+                s.push(tok, &focus).unwrap();
+                if let Some(cm) = st.get("commit") {
+                    let subject = cm["subject"].as_u64().map(|x| x as u32);
+                    s.commit(subject, cm["write"].as_bool().unwrap(), &u32s(&cm["carry"]))
+                        .unwrap();
+                }
+            }
+            let want: Vec<(u32, Vec<(u32, u32, u64)>)> = run["state"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| {
+                    let slots = e[1]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| {
+                            (
+                                x[0].as_u64().unwrap() as u32,
+                                x[1].as_u64().unwrap() as u32,
+                                x[2].as_u64().unwrap(),
+                            )
+                        })
+                        .collect();
+                    (e[0].as_u64().unwrap() as u32, slots)
+                })
+                .collect();
+            assert_eq!(state_of(s.memory()), want, "{name}: state of document {d}");
+        }
+        assert!(worst < 1e-12, "{name}: max |diff| {worst}");
+    }
+}
+
+// ---- contracts ----
+
+fn cfg(n: usize) -> SlotConfig {
+    SlotConfig {
+        slot_of: (0..n as u32).map(|t| t % 3).collect(),
+        value: vec![true; n],
+        addressable: (0..n).map(|t| t < 3).collect(),
+        recency: 0.0,
+        rho: 0.0,
+        carry: false,
+        consume: false,
+    }
+}
+
+#[test]
+fn commit_overwrites_and_links_back() {
+    let c = cfg(10);
+    let mut m = SlotMemory::new();
+    // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
+    m.commit(0, &[0, 4, 1, 5], &c).unwrap();
+    let s = m.slots(0).unwrap();
+    assert_eq!(
+        s[&1],
+        Fact { value: 1, time: 1 },
+        "the later value of slot 1 wins"
+    );
+    assert_eq!(s[&2].value, 5);
+    assert_eq!(m.slots(1).unwrap()[&0], Fact { value: 0, time: 1 });
+    assert!(m.slots(4).is_none(), "4 is not addressable");
+    m.commit(0, &[7], &c).unwrap();
+    assert_eq!(
+        m.slots(0).unwrap()[&1],
+        Fact { value: 7, time: 2 },
+        "an update"
+    );
+    assert_eq!(m.time(), 2);
+}
+
+#[test]
+fn recency_and_successive_reads() {
+    let mut c = cfg(10);
+    let mut m = SlotMemory::new();
+    m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
+    m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
+    m.commit(1, &[6], &c).unwrap(); // 1: slot 0 <- 6 at t3
+    assert_eq!(m.weights(&[0], &c, &[]), vec![(4, 1.0), (5, 1.0)]);
+    c.recency = 0.5;
+    assert_eq!(m.weights(&[0], &c, &[]), vec![(4, 0.5), (5, 1.0)]);
+    // successive read: 0's value 1 is a key
+    m.commit(0, &[1], &c).unwrap(); // 0: slot 1 <- 1 at t4; 1: slot 0 <- 0 at t4 (overwrites 6)
+    c.rho = 0.5;
+    c.recency = 0.0;
+    let w: BTreeMap<u32, f64> = m.weights(&[0], &c, &[]).into_iter().collect();
+    assert_eq!(w.get(&1), Some(&1.0));
+    assert!(!w.contains_key(&0), "the focus is not its own value");
+    // excluded values are dropped
+    assert!(m.weights(&[0], &c, &[5]).iter().all(|&(v, _)| v != 5));
+    assert!(m.weights(&[9], &c, &[]).is_empty());
+}
+
+fn tabs() -> ReadTables {
+    ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.0,
+        n_classes: 3,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn read_tables_lam_classes_post() {
+    let mut t = tabs();
+    let k: Key = vec![-1, 3];
+    assert_eq!(t.key(&[3]), k);
+    assert_eq!(t.key(&[1, 2, 3]), vec![2, 3]);
+    assert!((t.lam(&k) - 0.1 / 4.1).abs() < 1e-15);
+    t.n.insert(k.clone(), 10.0);
+    t.hit.insert(k.clone(), 5.0);
+    assert!((t.lam(&k) - 5.1 / 14.1).abs() < 1e-15);
+    t.lam.insert(k.clone(), 0.9);
+    assert_eq!(t.lam(&k), 0.9);
+    t.classes
+        .insert((k.clone(), None), BTreeMap::from([(1, 2.0)]));
+    assert!(
+        t.class_counts(&k, Some(7)).is_some(),
+        "falls back to no condition"
+    );
+    // the mixture puts λ of the mass on the values
+    let lp = vec![(0.25f64).ln(); 4];
+    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None);
+    assert!((out[1].exp() - (0.1 * 0.25 + 0.9)).abs() < 1e-12);
+    assert!((out.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
+    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None), lp);
+    // post: one continuation with all the counts: mu = n / (n + k)
+    t.post_k = 2.0;
+    t.post.insert(k.clone(), BTreeMap::from([(3, 2.0)]));
+    let p = t.post(&lp, &k);
+    let mu = 2.0 / 4.0;
+    assert!((p[3].exp() - ((1.0 - mu) * 0.25 + mu)).abs() < 1e-12);
+    assert_eq!(t.post(&lp, &vec![9, 9]), lp);
+}
+
+#[test]
+fn session_carry_consume_and_read_key() {
+    let mut c = cfg(10);
+    c.carry = true;
+    c.consume = true;
+    let end = 9;
+    let mut s = SlotSession::new(c, Some(tabs()), end, 100).unwrap();
+    s.push(4, &[]).unwrap();
+    s.push(end, &[]).unwrap();
+    assert!(s.push(5, &[]).is_err(), "commit first");
+    s.commit(Some(0), true, &[0]).unwrap();
+    // the new span names no key: the carried focus (0) reads 4
+    assert_eq!(s.weights(&[]), vec![(4, 1.0)]);
+    s.push(4, &[]).unwrap();
+    assert!(s.read_key().is_some(), "4 was a value read");
+    assert!(s.weights(&[]).is_empty(), "consumed until the span ends");
+    s.push(end, &[]).unwrap();
+    s.commit(None, true, &[]).unwrap();
+    assert!(s.weights(&[]).is_empty(), "carry of an empty focus");
+    assert_eq!(
+        s.weights(&[0]),
+        vec![(4, 1.0)],
+        "released at the span's end"
+    );
+    // a question writes nothing
+    s.push(5, &[]).unwrap();
+    s.push(end, &[]).unwrap();
+    s.commit(Some(0), false, &[]).unwrap();
+    assert_eq!(s.memory().time(), 1);
+}
+
+#[test]
+fn boost_is_log_linear() {
+    let c = cfg(4);
+    let mut s = SlotSession::new(c, None, 3, 10).unwrap();
+    s.push(1, &[]).unwrap();
+    s.push(3, &[]).unwrap();
+    s.commit(Some(0), true, &[]).unwrap();
+    let lp = vec![(0.25f64).ln(); 4];
+    let out = s.boost(&lp, &[0], 1.0).unwrap();
+    let z = 3.0 + 1f64.exp();
+    assert!((out[1] - (1f64.exp() / z).ln()).abs() < 1e-12);
+    assert_eq!(s.boost(&lp, &[2], 1.0).unwrap(), lp);
+    assert!(s.next_log_probs(&lp, &[0], None).is_err(), "no tables");
+}
+
+// ---- errors and limits ----
+
+#[test]
+fn errors_and_limits() {
+    let mut c = cfg(5);
+    c.value.pop();
+    assert!(SlotSession::new(c, None, 4, 10).is_err());
+    let mut c = cfg(5);
+    c.recency = -1.0;
+    assert!(SlotSession::new(c, None, 4, 10).is_err());
+    assert!(
+        SlotSession::new(cfg(5), None, 5, 10).is_err(),
+        "end outside"
+    );
+    let mut t = tabs();
+    t.n.insert(vec![1], 1.0);
+    assert!(
+        SlotSession::new(cfg(5), Some(t), 4, 10).is_err(),
+        "key length"
+    );
+    let mut t = tabs();
+    t.lam.insert(vec![1, 1], 1.5);
+    assert!(
+        SlotSession::new(cfg(5), Some(t), 4, 10).is_err(),
+        "λ outside [0, 1]"
+    );
+    let t = ReadTables {
+        a: 0.0,
+        b: 0.0,
+        ..tabs()
+    };
+    assert!(SlotSession::new(cfg(5), Some(t), 4, 10).is_err());
+    let mut s = SlotSession::new(cfg(5), None, 4, 2).unwrap();
+    assert!(s.push(7, &[]).is_err(), "token outside");
+    s.push(1, &[]).unwrap();
+    s.push(2, &[]).unwrap();
+    assert!(s.push(3, &[]).is_err(), "budget");
+    assert!(s.commit(None, true, &[]).is_err(), "no end token");
+    assert!(SlotMemory::new().commit(9, &[1], &cfg(5)).is_err());
+}

@@ -31,6 +31,11 @@
 //!                               read as an interpolated Kneser-Ney distribution)
 //!                       mix.rs: composition of two distributions (log-linear, linear, and a
 //!                               context-dependent Gate for the linear weight)
+//!                       slots/: SlotMemory (a document's key -> slot -> (value, time) store:
+//!                               transitions, recency-weighted and successive reads),
+//!                               ReadTables (the learned read's statistics, as data),
+//!                               SlotSession (the memory along a document, composed with a
+//!                               model's distribution)
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
@@ -85,6 +90,7 @@ pub mod readout;
 pub mod role;
 pub mod route;
 pub mod session;
+pub mod slots;
 pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
@@ -110,6 +116,7 @@ pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
+pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
     StoryRead, StoryReadParts, StorySession, StoryState,
