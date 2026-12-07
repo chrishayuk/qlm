@@ -24,7 +24,7 @@
 
 pub mod read;
 
-pub use read::{successive_read, FirstGate, ReadResult, SpanReadConfig};
+pub use read::{successive_read, FirstGate, LaterReads, ReadResult, SpanReadConfig};
 
 use crate::readout::logsumexp;
 use std::collections::{BTreeMap, BTreeSet};

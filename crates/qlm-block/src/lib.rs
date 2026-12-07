@@ -122,7 +122,7 @@ pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot,
 pub use session::Session;
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
-    Apply, CopyScores, FirstGate, SpanCopyConfig, SpanCopySession, SpanReadConfig,
+    Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };
 pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
