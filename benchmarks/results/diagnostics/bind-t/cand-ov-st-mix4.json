@@ -1,0 +1,263 @@
+{
+ "cells": {
+  "ATTR": {
+   "acc": 0.885,
+   "margin": 2.3188877244886568,
+   "margin_se": 0.10832745908226266,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.78
+  },
+  "ATTR+distractor": {
+   "acc": 0.9052287581699346,
+   "margin": 2.7231818769106355,
+   "margin_se": 0.15674899080435706,
+   "n": 306,
+   "nonfinite": 0,
+   "pair_acc": 0.8235294117647058
+  },
+  "ATTR-distractor": {
+   "acc": 0.8639455782312925,
+   "margin": 1.8980917699270052,
+   "margin_se": 0.1454456148938918,
+   "n": 294,
+   "nonfinite": 0,
+   "pair_acc": 0.7346938775510204
+  },
+  "ATTR@0": {
+   "acc": 0.8933333333333333,
+   "margin": 2.6663042538497956,
+   "margin_se": 0.1887084010546603,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.7933333333333333
+  },
+  "ATTR@2": {
+   "acc": 0.8766666666666667,
+   "margin": 1.9714711951275175,
+   "margin_se": 0.10295455657230008,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.7666666666666667
+  },
+  "CARRY": {
+   "acc": 0.8888888888888888,
+   "margin": 3.4133025293947856,
+   "margin_se": 0.08996031780314044,
+   "n": 900,
+   "nonfinite": 0,
+   "pair_acc": 0.78
+  },
+  "CARRY+distractor": {
+   "acc": 0.8878923766816144,
+   "margin": 3.38195331996604,
+   "margin_se": 0.1281768843291284,
+   "n": 446,
+   "nonfinite": 0,
+   "pair_acc": 0.7802690582959642
+  },
+  "CARRY-distractor": {
+   "acc": 0.8898678414096917,
+   "margin": 3.444099329846813,
+   "margin_se": 0.12640930304328912,
+   "n": 454,
+   "nonfinite": 0,
+   "pair_acc": 0.7797356828193832
+  },
+  "CARRY@0": {
+   "acc": 0.9,
+   "margin": 3.20284670055934,
+   "margin_se": 0.1468435113898906,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.8
+  },
+  "CARRY@2": {
+   "acc": 0.88,
+   "margin": 3.359579880579701,
+   "margin_se": 0.1517524388223102,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.76
+  },
+  "CARRY@4": {
+   "acc": 0.8866666666666667,
+   "margin": 3.677481007045317,
+   "margin_se": 0.1673771505011123,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.78
+  },
+  "COPY": {
+   "acc": 0.965,
+   "margin": 5.789946601824451,
+   "margin_se": 0.11307384601700593,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.93
+  },
+  "COPY-distractor": {
+   "acc": 0.965,
+   "margin": 5.789946601824451,
+   "margin_se": 0.11307384601700593,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.93
+  },
+  "COPY@0": {
+   "acc": 0.98,
+   "margin": 6.296007214296099,
+   "margin_se": 0.15654310514873096,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.96
+  },
+  "COPY@2": {
+   "acc": 0.95,
+   "margin": 5.283885989352804,
+   "margin_se": 0.15814402351927023,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.9
+  },
+  "LOC": {
+   "acc": 0.84,
+   "margin": 3.01147893774828,
+   "margin_se": 0.10113755245030305,
+   "n": 900,
+   "nonfinite": 0,
+   "pair_acc": 0.6822222222222222
+  },
+  "LOC+distractor": {
+   "acc": 0.8388429752066116,
+   "margin": 3.006544353620283,
+   "margin_se": 0.14329417398577507,
+   "n": 484,
+   "nonfinite": 0,
+   "pair_acc": 0.6818181818181818
+  },
+  "LOC-distractor": {
+   "acc": 0.8413461538461539,
+   "margin": 3.017220136589506,
+   "margin_se": 0.14189584749948153,
+   "n": 416,
+   "nonfinite": 0,
+   "pair_acc": 0.6826923076923077
+  },
+  "LOC@0": {
+   "acc": 0.83,
+   "margin": 2.6710645770312573,
+   "margin_se": 0.1665458575352462,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.66
+  },
+  "LOC@2": {
+   "acc": 0.83,
+   "margin": 2.8529404996042302,
+   "margin_se": 0.17470887225633194,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.6666666666666666
+  },
+  "LOC@4": {
+   "acc": 0.86,
+   "margin": 3.5104317366093514,
+   "margin_se": 0.18083014083392007,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.72
+  },
+  "ORDER": {
+   "acc": 0.7383333333333333,
+   "margin": 1.814873975418292,
+   "margin_se": 0.13222681163662922,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.48333333333333334
+  },
+  "ORDER+distractor": {
+   "acc": 0.7482517482517482,
+   "margin": 1.9537101018235574,
+   "margin_se": 0.1826046135554494,
+   "n": 286,
+   "nonfinite": 0,
+   "pair_acc": 0.5034965034965035
+  },
+  "ORDER-distractor": {
+   "acc": 0.7292993630573248,
+   "margin": 1.688418140539611,
+   "margin_se": 0.19019548201309694,
+   "n": 314,
+   "nonfinite": 0,
+   "pair_acc": 0.46496815286624205
+  },
+  "ORDER@0": {
+   "acc": 0.7133333333333334,
+   "margin": 1.5672311412208697,
+   "margin_se": 0.19113690840126424,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.43333333333333335
+  },
+  "ORDER@2": {
+   "acc": 0.7633333333333333,
+   "margin": 2.0625168096157145,
+   "margin_se": 0.18195916191108286,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.5333333333333333
+  },
+  "UPD": {
+   "acc": 0.8633333333333333,
+   "margin": 2.9876242697429634,
+   "margin_se": 0.11751019130512447,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.73
+  },
+  "UPD+distractor": {
+   "acc": 0.8496732026143791,
+   "margin": 2.9231870232176327,
+   "margin_se": 0.1659541977598934,
+   "n": 306,
+   "nonfinite": 0,
+   "pair_acc": 0.7058823529411765
+  },
+  "UPD-distractor": {
+   "acc": 0.8775510204081632,
+   "margin": 3.0546916079632047,
+   "margin_se": 0.166562791325643,
+   "n": 294,
+   "nonfinite": 0,
+   "pair_acc": 0.7551020408163265
+  },
+  "UPD@0": {
+   "acc": 0.8733333333333333,
+   "margin": 2.9043711814038966,
+   "margin_se": 0.16081649048253835,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.7533333333333333
+  },
+  "UPD@2": {
+   "acc": 0.8533333333333334,
+   "margin": 3.0708773580820297,
+   "margin_se": 0.17151862998744488,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.7066666666666667
+  }
+ },
+ "diagnostic": "bind-t/1",
+ "items_sha256": "a2fe7444d5f066ad52f4f00599d44dc2485ec06fba5e3ae447bca8dc36fff250",
+ "model": {
+  "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/ov-st-mix4.json",
+  "checkpoint_sha256": "1f09a230ce2250ee1681bae53523459a0e8ad809e19f3465fb6b1425a851c8f7",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "/Users/christopherhay/chris-source/esoteric/q-lm-arch/v6/lamdev.py:load",
+  "loader_sha256": "abcf41e028500066951c7db98111827e527b5b9e6bcaa7304becd0c2df9be3a3"
+ },
+ "model_key": "cand-ov-st-mix4"
+}

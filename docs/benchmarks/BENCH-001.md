@@ -406,3 +406,47 @@ adds a soft no-repeat term.
 - **Throughput:** 760 tok/s.
 - **Cost:** in generation it costs −0.63 ± 0.25 horizon (dev). It is therefore an option for the scoring setting only,
   with γ 2 kept for generation; the choice is the user's.
+
+## ARCH window 13:47–15:47: cand-ov-st-mix4 (contextual state + open vocabulary)
+The candidate was frozen at 14:15 and scored once. It is one configuration for scoring and generation.
+
+**Mechanisms:**
+- **Entity state:** entity slots with overwrite and recency updates.
+- **Learned read:** a state-read gate and slot selection learned from pre-training counts.
+- **QA component:** a small question-and-answer component of pre-training, independently constructed from QLM's own
+  training stories, with bAbI's names, rooms and frame held out.
+- **Open vocabulary:** spelling, plus context-keyed copying of out-of-vocabulary words.
+
+| | dv3-ro100k (base) | stack5-h2g2 | **ov-st-mix4** |
+|---|---|---|---|
+| TinyStories smoke perplexity (open vocabulary for the candidate) | 29.7 | 20.2 | **19.6** |
+| LAMBADA full (paired against base) | 1.3 | −0.3 ± 0.1 | **4.5 (+3.3 ± 0.3)** |
+| ARC-Easy full | 26.1 | 0.0 | 26.7 (+0.6 ± 0.8) |
+| bAbI-where 1/2/3 full (forced choice) | 34.7 / 29.3 / 20.1 | +2.3 / −0.5 / −0.9 | **79.7 / 69.9 / 39.8 (+45 / +41 / +20)** |
+| **standard bAbI, generative, 500 test items (25 per task)** | **0.0** | 0 (smoke) | **19.4 ± 1.8** |
+| standard bAbI smoke (60) | 0 | 0 | 26.7 |
+| CLUTRR / PrOntoQA smoke | 3.7 / 54 | 5.6 / 54 | 7.4 / 54 |
+| GSM8K smoke | 0 | 0 | 0 |
+| BIND-C COPY / LOC / UPD / CARRY / ATTR / ORDER | | 93 / 62 / 64 / 59 / 68 / 63 | **97 / 84 / 86 / 89 / 89 / 74** |
+| scoring throughput (tokens/s, smoke) | 798 | 736 | 786 |
+
+**Standard bAbI per task:**
+
+| task | 1 | 4 | 8 | 2 | 12 | 3 | 11 | 5, 13 | 20 | 6, 7, 9, 10, 14–19 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| exact match | 76 | 68 | 52 | 48 | 36 | 32 | 24 | 20 | 12 | 0 |
+
+**GSM8K smoke (100):**
+- Expressible answers: 24% closed vocabulary, 100% open.
+- Gold answer appears in the question: 8%.
+- Outputs containing a number: 0, for every model.
+- Base and stack generate `<unk>` runs; the candidate spells fallback symbols.
+
+**Generation (blind reading of the fresh pool devprompts-v2, rows 0–63, two readers):**
+- Horizon 1.53 against 2.84 for the previous generation setting (−1.32 ± 0.29).
+- The state read regresses free generation.
+
+**Protocol notes:**
+- Adapter correction 71a1c49 (the separating space in generation).
+- The open-vocabulary crash on words longer than 24 characters was fixed before the full LAMBADA run; it changes no
+  scored item.
