@@ -80,6 +80,10 @@ impl SlotSession {
     pub fn config(&self) -> &SlotConfig {
         &self.cfg
     }
+    /// The end token (closes a span).
+    pub fn end(&self) -> u32 {
+        self.end
+    }
     pub fn tables(&self) -> Option<&ReadTables> {
         self.tables.as_deref()
     }

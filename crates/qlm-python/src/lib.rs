@@ -25,6 +25,7 @@
 //! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
+//! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -50,6 +51,7 @@ mod interact;
 mod metrics;
 mod quantity;
 mod readout;
+mod sections;
 mod slots;
 mod span_copy;
 mod spell;
@@ -101,9 +103,10 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     slots::register(m)?;
     span_copy::register(m)?;
     spell::register(m)?;
-    compose::register(m)?;
     quantity::register(m)?;
     compare::register(m)?;
+    sections::register(m)?;
+    compose::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
