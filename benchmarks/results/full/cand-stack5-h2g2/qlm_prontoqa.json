@@ -1,0 +1,152 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 1048,
+  "prompt_tokens": 560755,
+  "requests": 18864,
+  "scored_tokens": 34584,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 45.027969333023066,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 68800
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 1048,
+  "prompt_tokens": 621283,
+  "requests": 19864,
+  "scored_tokens": 35584,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 45.027969333023066,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 14587.97742225209,
+  "unk_fraction": 0.12723580268151696,
+  "unk_tokens": 83577
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {},
+ "benchmark": "PrOntoQA",
+ "configs": {
+  "qlm_prontoqa": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/renma/ProntoQA@6f3e03863ce763efd1f9cd11aacf4caff1b7af02/ProntoQA_dev_gpt-4.json"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_choice": [
+    "True",
+    "False"
+   ],
+   "doc_to_target": "{{ 0 if answer == 'A' else 1 }}",
+   "doc_to_text": "{{context}}\nQuestion: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": [
+     "True",
+     "False"
+    ],
+    "doc_to_target": "{{ 0 if answer == 'A' else 1 }}",
+    "doc_to_text": "{{context}}\nQuestion: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_prontoqa.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_prontoqa",
+   "test_split": "validation",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_prontoqa": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "6f3e03863ce763efd1f9cd11aacf4caff1b7af02",
+   "splits": {
+    "validation": {
+     "fingerprint": "6487eedeeb41acce",
+     "rows": 500
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "c686b50baa5d2edf62cf7a7aabefe6a972149261",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.740234375,
+   2.1474609375,
+   2.1962890625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T12:44:18Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/stack5-h2g2.json",
+  "checkpoint_sha256": "cb04b70f2142c4dfc9421388a41b2bea8e003e6baada096f8ed4af3a144638c0",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/lamdev.py:load",
+  "loader_sha256": "db930778413cefa4fd19f89b23488aec7f346d59f3a12f961220df05f17bdcf1"
+ },
+ "model_key": "cand-stack5-h2g2",
+ "n_samples": {
+  "qlm_prontoqa": {
+   "effective": 500,
+   "original": 500
+  }
+ },
+ "n_shot": {
+  "qlm_prontoqa": 0
+ },
+ "peak_rss_bytes_process": 1008680960,
+ "results": {
+  "qlm_prontoqa": {
+   "acc,none": 0.516,
+   "acc_stderr,none": 0.022371610982580396,
+   "alias": "qlm_prontoqa",
+   "name": "qlm_prontoqa",
+   "sample_len": 500
+  }
+ },
+ "samples_file": "full/cand-stack5-h2g2/qlm_prontoqa.samples.jsonl",
+ "samples_sha256": "89029fa61dfd2b75c5e20f365f5ca60d856f3525bed4e399aaa5124974a3c55e",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "qlm_prontoqa",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_prontoqa": 1.0
+ },
+ "wall_seconds": 3.1534394999907818
+}

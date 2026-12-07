@@ -1,0 +1,203 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 2044,
+  "impossible_continuations": 100,
+  "prompt_tokens": 49615,
+  "requests": 1282,
+  "scored_tokens": 10725,
+  "seconds": {
+   "generate_until": 19.680488417012384,
+   "loglikelihood": 2.1940183750120923,
+   "loglikelihood_rolling": 12.009515084006125
+  },
+  "unk_tokens": 6368
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 14844,
+  "generated_tokens_per_second": 754.2495737640544,
+  "impossible_continuations": 100,
+  "prompt_tokens": 92982,
+  "requests": 1332,
+  "scored_tokens": 10725,
+  "seconds": {
+   "generate_until": 19.680488417012384,
+   "loglikelihood": 2.1940183750120923,
+   "loglikelihood_rolling": 12.009515084006125
+  },
+  "tokens_per_second": 3498.7287056340388,
+  "unk_fraction": 0.1848573384631703,
+  "unk_tokens": 19171
+ },
+ "answer_expressible": 0.16,
+ "answer_format_failure": {
+  "flexible-extract": 1.0,
+  "strict-match": 1.0
+ },
+ "benchmark": "GSM8K",
+ "configs": {
+  "pinned_gsm8k": {
+   "dataset_kwargs": {
+    "revision": "740312add88f781978c0658806c59bc2815b9866"
+   },
+   "dataset_name": "main",
+   "dataset_path": "openai/gsm8k",
+   "description": "",
+   "doc_to_target": "{{answer}}",
+   "doc_to_text": "Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{answer}}",
+    "doc_to_text": "Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": "train",
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "fewshot_split": "train",
+   "filter_list": [
+    {
+     "filter": [
+      {
+       "function": "regex",
+       "regex_pattern": "#### (\\-?[0-9\\.\\,]+)"
+      },
+      {
+       "function": "take_first"
+      }
+     ],
+     "name": "strict-match"
+    },
+    {
+     "filter": [
+      {
+       "function": "regex",
+       "group_select": -1,
+       "regex_pattern": "(-?[$0-9.,]{2,})|(-?[0-9]+)"
+      },
+      {
+       "function": "take_first"
+      }
+     ],
+     "name": "flexible-extract"
+    }
+   ],
+   "generation_kwargs": {
+    "do_sample": false,
+    "temperature": 0.0,
+    "until": [
+     "Question:",
+     "</s>",
+     "<|im_end|>"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_gsm8k.yaml",
+    "version": 3.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "ignore_case": true,
+     "ignore_punctuation": false,
+     "metric": "exact_match",
+     "regexes_to_ignore": [
+      ",",
+      "\\$",
+      "(?s).*#### ",
+      "\\.$"
+     ]
+    }
+   ],
+   "num_fewshot": 5,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "pinned_gsm8k",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "pinned_gsm8k": {
+   "dataset_path": "openai/gsm8k",
+   "pinned": true,
+   "revision": "740312add88f781978c0658806c59bc2815b9866",
+   "splits": {
+    "test": {
+     "fingerprint": "59ec1b7f9357c7a2",
+     "rows": 1319
+    },
+    "train": {
+     "fingerprint": "c6f812ae33c9159d",
+     "rows": 7473
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "739e085cd545565ec3fcb8c6dcaab522ffe3a851",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   2.51806640625,
+   2.2587890625,
+   2.0693359375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T12:08:54Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/stack5-h2g2.json",
+  "checkpoint_sha256": "cb04b70f2142c4dfc9421388a41b2bea8e003e6baada096f8ed4af3a144638c0",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/entcons.py:EntBackend",
+  "loader_sha256": "dd0ee7f90aced85c2bf7f656d9365066538b11949bbe7213c50d2ff8bdbcdd14"
+ },
+ "model_key": "cand-stack5-h2g2",
+ "n_samples": {
+  "pinned_gsm8k": {
+   "effective": 50,
+   "original": 1319
+  }
+ },
+ "n_shot": {
+  "pinned_gsm8k": 5
+ },
+ "peak_rss_bytes_process": 943898624,
+ "results": {
+  "pinned_gsm8k": {
+   "alias": "pinned_gsm8k",
+   "exact_match,flexible-extract": 0.0,
+   "exact_match,strict-match": 0.0,
+   "exact_match_stderr,flexible-extract": 0.0,
+   "exact_match_stderr,strict-match": 0.0,
+   "name": "pinned_gsm8k",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/cand-stack5-h2g2/pinned_gsm8k.samples.jsonl",
+ "samples_sha256": "504a3c1ea176a4dc77ecf0d5829e02715d9397aa5f74880244a5cea40c09b7f5",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "pinned_gsm8k",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_gsm8k": 3.0
+ },
+ "wall_seconds": 19.199486583005637
+}

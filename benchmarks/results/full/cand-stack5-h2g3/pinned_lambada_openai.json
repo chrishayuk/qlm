@@ -1,0 +1,154 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 6148,
+  "prompt_tokens": 71887,
+  "requests": 9501,
+  "scored_tokens": 12046,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 24.109068791993195,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 40151
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 8304,
+  "prompt_tokens": 312260,
+  "requests": 14654,
+  "scored_tokens": 15075,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 24.109068791993195,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 13577.256045190366,
+  "unk_fraction": 0.2208654742083798,
+  "unk_tokens": 72297
+ },
+ "answer_expressible": 0.5816029497380167,
+ "answer_format_failure": {},
+ "benchmark": "LAMBADA",
+ "configs": {
+  "pinned_lambada_openai": {
+   "dataset_kwargs": {
+    "revision": "900124bf3b8235c6daf21033af9948b3f07346c4"
+   },
+   "dataset_name": "default",
+   "dataset_path": "EleutherAI/lambada_openai",
+   "description": "",
+   "doc_to_decontamination_query": "{{text}}",
+   "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+   "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+    "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_lambada_openai.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "perplexity",
+     "higher_is_better": false,
+     "metric": "perplexity"
+    },
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "pinned_lambada_openai",
+   "test_split": "test",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "pinned_lambada_openai": {
+   "dataset_path": "EleutherAI/lambada_openai",
+   "pinned": true,
+   "revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+   "splits": {
+    "test": {
+     "fingerprint": "b7a20cd35991215a",
+     "rows": 5153
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "b0a3865c8c65ec379ed3e8dec19d2b8306c904da",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.208984375,
+   1.53076171875,
+   1.83740234375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T12:57:52Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/stack5-h2g3.json",
+  "checkpoint_sha256": "6356637b7c75e9a2713e369fe119c716899a42490d46dd1c387f283242e14d8e",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/entcons.py:EntBackend",
+  "loader_sha256": "5714cc25fb84450954c270735d5a0bc3044f38ad440b6f81ebe8c1d0b981fd6b"
+ },
+ "model_key": "cand-stack5-h2g3",
+ "n_samples": {
+  "pinned_lambada_openai": {
+   "effective": 5153,
+   "original": 5153
+  }
+ },
+ "n_shot": {
+  "pinned_lambada_openai": 0
+ },
+ "peak_rss_bytes_process": 991903744,
+ "results": {
+  "pinned_lambada_openai": {
+   "acc,none": 0.010479332427712013,
+   "acc_stderr,none": 0.001418702441919232,
+   "alias": "pinned_lambada_openai",
+   "name": "pinned_lambada_openai",
+   "perplexity,none": Infinity,
+   "perplexity_stderr,none": NaN,
+   "sample_len": 5153
+  }
+ },
+ "samples_file": "full/cand-stack5-h2g3/pinned_lambada_openai.samples.jsonl",
+ "samples_sha256": "360072b8a2d723d80986d101ab30d2ed951ff22465085ee3fcc68e7c3c0e4c8a",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "pinned_lambada_openai",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_lambada_openai": 1.0
+ },
+ "wall_seconds": 16.010676707985112
+}
