@@ -49,22 +49,53 @@ Rules checked on load and on write:
 `spell.text` names the text layer the ids were made with. The Python package implements
 `sentences/1` (`qlm.openvocab`) and refuses any other.
 
+### Model sections
+
+Four sections hold parts of the base model itself (`qlm_block::sections::model`). Unlike the
+composition sections, `Model::from_checkpoint` reads them: the checkpoint's model is the base
+model with them applied, in this order, exactly as `with_readout`, `with_story_read`,
+`with_interaction` and `with_story_params` compose it in memory. They are float64 only (a
+checkpoint with only model sections stays format version 1) and are not composition stages.
+
+| section | feature | config | arrays |
+|---|---|---|---|
+| `readout_refit` | `readout-refit/1` | din, vocab (V1) | `readout_refit_w` [din + 1, V1]; replaces the base's `w`, which stays in the checkpoint |
+| `story_read` | `story-read/1` | window, d, din, rank, rows (V + 2), distance | `story_read_values` [rows, d], `_q` [din, rank], `_k` [d, rank]; with distance: `_value_maps` [window, d, d], `_query_bias` [din, window], `_bias` [window] |
+| `interaction` | `interaction/1` | din, rank, dout, at | `interaction_mu`, `_sd` [din], `_p`, `_r` [din, rank], `_o` [rank, dout] |
+| `story_params` | `story-params/1` | the five story coefficients (decimal strings) | none; replaces `config.story.params`, which stays |
+
+The writer refuses model sections that do not fit the base's model (it builds the model and
+applies them before writing); the loader refuses the same, and distance arrays without
+`"distance": true`. A checkpoint without them loads exactly as before.
+
+### Dependency manifest
+
+`provenance.dependencies` (optional) is the frozen manifest of every file a checkpoint was made
+from: a list of `{"path", "sha256"}`, sorted by path, paths unique, sha256 64 lowercase hex
+digits. Provenance is part of the hashed manifest, so the checkpoint id changes when any
+dependency changes (tested: independent of the order given, different for a different sha256).
+
 **What a section does not hold.** The caller's decisions stay with the caller and are not data of
 the section: the subject and focus of a span, whether it writes, and the condition token. Their
 research rules are recorded in the slots section's provenance only.
 
 ## Using them
 
-- **Rust.** `Sections::from_checkpoint(&ck)` reads the sections. `sections::write(&base, out,
-  &sections, &provenance, created)` writes a new checkpoint: the base plus the sections. The base
-  model (`Model`) accepts the features and does not read the sections. The composed inference
-  session over them is the next step.
+- **Rust.** `Sections::from_checkpoint(&ck)` reads the sections (`Sections::model` the model
+  sections). `sections::write(&base, out, &sections, &provenance, &dependencies, created)` writes a
+  new checkpoint: the base plus the sections. The base model (`Model`) applies the model sections
+  and accepts the other features without reading them.
 - **Python.**
-  - `qlm.write_sections(...)` writes sections, and `qlm.CheckpointSections(path)` reads them and
-    builds the mechanisms (`exact_memory`, `exact_compose`, `mask_terms`, `slot_session`,
-    `span_copy_session`, `spell_session`, ...).
-  - `qlm.load(path)` gives `model.sections`. With a spell section, `model.encode(text)` and
-    `model.decode(ids)` are the open-vocabulary text layer. Without one, they raise.
+  - `qlm.write_sections(...)` writes sections (model sections: `readout_refit=`, `story_read=`,
+    `interaction=`, `story_params=`; `dependencies=[{"path", "sha256"}]`), and
+    `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
+    `exact_compose`, `mask_terms`, `slot_session`, `span_copy_session`, `spell_session`,
+    `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
+  - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
+    has the model sections applied, and `model.sections` is set when the checkpoint has any.
+  - `model.encode(text)` / `model.decode(ids)` are the text layer `sentences/1`. With a spell
+    section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
+    words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
 - **The frozen candidate.** `make sections` writes `ov-st-mix4em`'s sections onto its base
   checkpoint and compares every table with its research source. `make parity-sections` checks
   three things:
@@ -72,6 +103,7 @@ research rules are recorded in the slots section's provenance only.
   - encode/decode against the research text layer;
   - the candidate composed from the sections against the research backend.
 
-  The dv3 base composition of that candidate is not yet a checkpoint section. It consists of the
-  story read, the interaction block and the refitted readout (research files, recorded in the
-  composition section's provenance).
+  The candidate's dv3 base composition (`dv3-ro100k-engine`: the refitted readout, the story
+  read and the interaction block) is in its model sections, so `qlm.load` of the written
+  checkpoint runs the base model with no research files; its 19-file dependency manifest records
+  everything it was made from.

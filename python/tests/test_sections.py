@@ -2,12 +2,14 @@
 checkpoint python/bin/qlm_write_sections.py writes for the frozen candidate ov-st-mix4em:
 
 1. backward compatibility: the published checkpoints (cached bc and fr) and the candidate's base checkpoint load as
-   before (same ids, no sections, encode/decode refused);
+   before (same ids, no sections); their encode/decode is the closed-vocabulary text layer, equal to the research
+   CandidateBackend's (unknown words <unk>);
 2. open-vocabulary text: Model.encode/decode against the research text layer (v6/openvocab.py over
    v6/engine_candidate.py) on the 62 documents of test_spell.py: identical ids, identical decoded text;
-3. distributions: the candidate composed from the checkpoint's sections (exact memory -> mask term -> slots ->
-   spell, over the research's dv3 base composition, the state's caller decisions from a shadow research session)
-   against the research backend, at every position of documents;
+3. distributions: the base model of the checkpoint (its model sections: refitted readout, story read, interaction
+   block) against the research CandidateBackend(dv3-ro100k-engine) at every position of documents; then the candidate
+   composed from the checkpoint alone (that base -> exact memory -> mask term -> slots -> spell; the state's caller
+   decisions from a shadow research session) against the research backend;
 4. load time and memory of the sections.
 
     QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_sections.py CKPT [--docs 6]
@@ -56,8 +58,12 @@ for name in ("bc", "fr"):
     m = qlm.load(name, offline=True)
     want = json.load(open(os.path.join(cache, name, "manifest.json")))["checkpoint_id"]
     p = m.predict("the dog ran to the", top=3)
-    check(m.id == want and m.sections is None and qlm.CheckpointSections(m.path).is_empty and refused(lambda: m.encode("a b")),
-          f"published {name}: id {m.id[:12]}… unchanged, no sections, encode refused; predicts {p}")
+    t = "The dog ran to the Zorblat. It was happy!"
+    want_ids = [m.index[w] for w in ("the", "dog", "ran", "to", "the")] + [m.index["<unk>"], m.index["."], m.END] + \
+        [m.index[w] for w in ("it", "was", "happy", "!")]
+    check(m.id == want and m.sections is None and qlm.CheckpointSections(m.path).is_empty and m.encode(t) == want_ids
+          and m.decode(want_ids) == "the dog ran to the <unk>.\nit was happy!" and refused(lambda: m.decode([m.END + 1])),
+          f"published {name}: id {m.id[:12]}… unchanged, no sections, closed-vocabulary encode/decode; predicts {p}")
     report[f"published_{name}"] = {"id": m.id, "top3": [(w, round(x, 6)) for w, x in p]}
 
 ov = O.OVBackend(args.spec)
@@ -65,13 +71,17 @@ st = ov.inner; ent = st.inner; mix = ent.inner; cand = mix.inner
 base_path = os.path.join(A, cand.spec["base"])
 bm = qlm.load(base_path)
 check(bm.id == cand.spec["base_checkpoint_id"] and bm.sections is None, f"candidate base {bm.id[:12]}… (format v1) loads as before")
+docs_ce = [cand.encode(t) == bm.encode(t) and cand.decode(cand.encode(t)) == bm.decode(bm.encode(t))
+           for t in ["Zorblat met Ezra at 7. Zorblat smiled.", "lily had a red ball. she liked it!\" said tom."]]
+check(all(docs_ce), "closed-vocabulary encode/decode of the base equal the research CandidateBackend's")
 
 t0 = time.time(); rss0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
 model = qlm.load(CK)
 t_load = time.time() - t0
 sec = model.sections
 check(sec is not None and sec.composition == ["exact_memory", "mask_terms", "slots", "spell"], f"candidate checkpoint: {model!r}")
-check(model.engine.v == bm.engine.v and model.vocab == bm.vocab, "the base model is the base checkpoint's")
+check(model.engine.v == bm.engine.v and model.vocab == bm.vocab and
+      sec.model_sections == ["readout_refit", "story_read", "interaction"], f"model sections {sec.model_sections}")
 report["load_seconds"] = t_load
 report["maxrss_growth_mb"] = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - rss0) / 1e6  # bytes on macOS
 
@@ -95,12 +105,25 @@ check(ids_eq == dec_eq == len(texts) == 62, f"encode/decode on {len(texts)} docu
 report["text"] = {"documents": len(texts), "spelled_words": spelled, "ids_equal": ids_eq, "decoded_equal": dec_eq}
 
 
-# 3. the candidate composed from the sections
+# 3a. the base model: the checkpoint's model sections against the research composition
+worst = 0.0; nb = 0; tb = {"python": 0.0, "checkpoint": 0.0}
+for t in held[:20]:
+    ids = cand.encode(t)
+    a, b = cand.session(len(ids) + 2), model.engine.story_session(len(ids) + 2, None)
+    for x in ids:
+        pa, pb = np.asarray(a.next_log_probs()), np.asarray(b.next_log_probs())
+        worst = max(worst, float(np.abs(pa - pb).max())); tb["python"] += a.push(x); tb["checkpoint"] += b.push(x); nb += 1
+check(worst == 0.0 and tb["python"] == tb["checkpoint"], f"base model from the checkpoint vs CandidateBackend(dv3-ro100k-engine): "
+      f"20 documents, {nb} positions, max |diff| {worst:.1e}; bits {-tb['python'] / nb / np.log(2):.6f} both")
+report["base"] = {"documents": 20, "positions": nb, "max_abs_diff": worst, "bits": -tb["python"] / nb / np.log(2)}
+
+
+# 3b. the candidate composed from the checkpoint
 class FromSections:
-    """dv3 base (research composition) -> exact memory -> mask term -> slots -> spell, every stage from `sec`."""
+    """The checkpoint's base model -> exact memory -> mask term -> slots -> spell, every stage from the checkpoint."""
 
     def __init__(self, n):
-        self.base = cand.session(n)
+        self.base = model.engine.story_session(n, None)
         self.ctx, self.seen = [cand.END], np.zeros(cand.END + 1, bool)
         self.slots, self.sh, self.focus = sec.slot_session(n), S._StS(st, None), []
         self.sp = sec.spell_session()
