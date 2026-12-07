@@ -24,13 +24,21 @@ fn bad<T>(s: String) -> Result<T> {
 }
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
-/// refused ([`qlm_format::Checkpoint::check_requires`]).
+/// refused ([`qlm_format::Checkpoint::check_requires`]). The section features
+/// ([`crate::sections::FEATURES`]) are read by [`crate::Sections::from_checkpoint`], not by the
+/// model; a test keeps the two lists in step.
 pub const SUPPORTED: &[&str] = &[
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,
     super::load_heads::HEADS_FEATURE,
     super::load_heads::CONTEXT_FEATURE,
+    "exact-memory/1",
+    "mixture/1",
+    "slots/1",
+    "span-copy/1",
+    "spell/1",
+    "composition/1",
 ];
 
 /// A checkpoint whose reads return a learned value table (array `values`, the embedding's shape)

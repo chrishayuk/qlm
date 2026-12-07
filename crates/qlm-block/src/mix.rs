@@ -112,3 +112,163 @@ impl Gate {
         Ok(1.0 / (1.0 + (-z).exp()))
     }
 }
+
+/// A feature of the exact memory's evidence for a [`Gate`] (from
+/// [`crate::ExactMemory::evidence`] at one context length).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GateFeature {
+    /// log(1 + total count) of the context of this length.
+    LogTotal(usize),
+    /// log(1 + number of distinct next tokens) of the context of this length.
+    LogTypes(usize),
+}
+
+impl GateFeature {
+    /// The feature's value from a history's evidence (0 for a length without evidence).
+    pub fn value(&self, evidence: &[crate::ContextEvidence]) -> f64 {
+        let (len, f): (usize, fn(&crate::ContextEvidence) -> f64) = match *self {
+            GateFeature::LogTotal(l) => (l, |e| e.total as f64),
+            GateFeature::LogTypes(l) => (l, |e| e.types as f64),
+        };
+        evidence
+            .iter()
+            .find(|e| e.length == len)
+            .map(f)
+            .unwrap_or(0.0)
+            .ln_1p()
+    }
+}
+
+/// How a model's distribution and the exact memory's compose.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ExactMix {
+    /// [`log_linear`] with these weights and floor.
+    LogLinear { k_base: f64, w: f64, floor: f64 },
+    /// [`linear`] with λ from a [`Gate`] over the memory's evidence features.
+    Linear {
+        floor: f64,
+        gate: Gate,
+        features: Vec<GateFeature>,
+    },
+}
+
+impl ExactMix {
+    pub fn check(&self) -> Result<(), String> {
+        match self {
+            ExactMix::LogLinear { k_base, w, floor } => {
+                if !(k_base.is_finite() && w.is_finite()) {
+                    return Err(format!("weights ({k_base}, {w}) must be finite"));
+                }
+                if !(*floor > 0.0 && floor.is_finite()) {
+                    return Err(format!("floor {floor} must be finite and > 0"));
+                }
+            }
+            ExactMix::Linear {
+                floor,
+                gate,
+                features,
+            } => {
+                if !(*floor > 0.0 && floor.is_finite()) {
+                    return Err(format!("floor {floor} must be finite and > 0"));
+                }
+                if gate.coef.len() != features.len() {
+                    return Err(format!(
+                        "{} gate coefficients for {} features",
+                        gate.coef.len(),
+                        features.len()
+                    ));
+                }
+                if !gate.bias.is_finite() || gate.coef.iter().any(|c| !c.is_finite()) {
+                    return Err("gate coefficients must be finite".into());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The composition of `base_lp` with the memory's distribution `other_p` after `history`.
+    pub fn apply(
+        &self,
+        base_lp: &[f64],
+        other_p: &[f64],
+        memory: &crate::ExactMemory,
+        history: &[u32],
+    ) -> Result<Vec<f64>, String> {
+        match self {
+            ExactMix::LogLinear { k_base, w, floor } => {
+                log_linear(base_lp, other_p, *k_base, *w, *floor)
+            }
+            ExactMix::Linear {
+                floor,
+                gate,
+                features,
+            } => {
+                let ev = memory.evidence(history);
+                let x: Vec<f64> = features.iter().map(|f| f.value(&ev)).collect();
+                linear(base_lp, other_p, gate.weight(&x)?, *floor)
+            }
+        }
+    }
+}
+
+/// A log-linear evidence term on a data mask, split by whether the token was already seen in
+/// the document: lp + g_unseen · [mask ∧ ¬seen] + g_seen · [mask ∧ seen], normalised. With
+/// `after_end`, the term is off until that token has been seen (e.g. the first sentence end).
+///
+/// Reference: `q-lm-arch/v6/entcons.py` (`_ES.next_log_probs`: the mask is the research's name
+/// mask, an entity heuristic; here it is data).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaskTerm {
+    pub mask: Vec<bool>,
+    pub g_unseen: f64,
+    pub g_seen: f64,
+    pub after_end: Option<u32>,
+}
+
+impl MaskTerm {
+    pub fn check(&self) -> Result<(), String> {
+        if self.mask.is_empty() {
+            return Err("an empty mask".into());
+        }
+        if !(self.g_unseen.is_finite() && self.g_seen.is_finite()) {
+            return Err("mask term weights must be finite".into());
+        }
+        if self
+            .after_end
+            .is_some_and(|e| e as usize >= self.mask.len())
+        {
+            return Err("the activating token is outside the mask's vocabulary".into());
+        }
+        Ok(())
+    }
+
+    /// The term applied to `lp` given the tokens seen so far (`seen[t]`; as long as the mask).
+    pub fn apply(&self, lp: &[f64], seen: &[bool]) -> Result<Vec<f64>, String> {
+        if lp.len() != self.mask.len() || seen.len() != self.mask.len() {
+            return Err(format!(
+                "lp, mask and seen cover {}, {} and {} tokens",
+                lp.len(),
+                self.mask.len(),
+                seen.len()
+            ));
+        }
+        if self.after_end.is_some_and(|e| !seen[e as usize]) {
+            return Ok(lp.to_vec());
+        }
+        let mut out: Vec<f64> = lp
+            .iter()
+            .zip(&self.mask)
+            .zip(seen)
+            .map(|((&l, &m), &s)| match (m, s) {
+                (true, false) => l + self.g_unseen,
+                (true, true) => l + self.g_seen,
+                _ => l,
+            })
+            .collect();
+        let lz = logsumexp(&out);
+        for x in &mut out {
+            *x -= lz;
+        }
+        Ok(out)
+    }
+}

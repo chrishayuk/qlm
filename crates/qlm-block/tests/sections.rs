@@ -1,0 +1,569 @@
+//! Checkpoint sections (qlm_block::sections):
+//! - round trip: every section written to a checkpoint opens with identical tables and gives
+//!   identical distributions;
+//! - checkpoint id: independent of the creation time and of table insertion order;
+//! - backward compatibility: a checkpoint without sections stays format version 1 and has no
+//!   sections; an engine lacking a section's feature refuses the checkpoint;
+//! - refusals: a section without its feature or the reverse, unknown fields and versions, wrong
+//!   vocabulary, dtypes or mask values, an inconsistent composition, a write without provenance
+//!   or over an existing section.
+
+use qlm_block::sections::{self, CompositionStage as St, FEATURES};
+use qlm_block::*;
+use qlm_format::{Array, Checkpoint};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+const V: usize = 7; // vocabulary; END = 7; outcomes V1 = 8
+const V1: usize = V + 1;
+const END: u32 = V as u32;
+
+struct Tmp(PathBuf);
+impl Drop for Tmp {
+    fn drop(&mut self) {
+        let _ = writable(&self.0);
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn writable(p: &Path) -> std::io::Result<()> {
+    for e in fs::read_dir(p)?.flatten() {
+        let q = e.path();
+        if q.is_dir() {
+            writable(&q)?;
+        }
+        let mut perm = fs::metadata(&q)?.permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        fs::set_permissions(&q, perm)?;
+    }
+    Ok(())
+}
+
+fn tmp(tag: &str) -> Tmp {
+    let d = std::env::temp_dir().join(format!("qlm-sections-{tag}-{}", std::process::id()));
+    let _ = writable(&d);
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    Tmp(d)
+}
+
+fn base(t: &Tmp) -> Checkpoint {
+    let p = t.0.join("base");
+    if p.exists() {
+        return Checkpoint::open(&p).unwrap();
+    }
+    let vocab: Vec<String> = (0..V).map(|i| format!("w{i}")).collect();
+    let arrays = BTreeMap::from([("w".to_string(), Array::new(vec![2], vec![0.5, -1.0]))]);
+    qlm_format::write(
+        &p,
+        &arrays,
+        &vocab,
+        json!({"d": 2, "requires": ["story/1"]}),
+        json!({"corpus": "synthetic"}),
+        json!({"engine_revision": "base"}),
+        "then",
+    )
+    .unwrap();
+    Checkpoint::open(&p).unwrap()
+}
+
+fn stream() -> Vec<u32> {
+    (0..400u32).map(|i| (i * 7 + i / 3) % V1 as u32).collect()
+}
+
+fn exact() -> ExactMemory {
+    let c = ExactConfig {
+        order: 3,
+        discount: 0.75,
+        floor: 0.01,
+    };
+    ExactMemory::build(&stream(), V1, c).unwrap()
+}
+
+fn mask(f: impl Fn(usize) -> bool) -> Vec<bool> {
+    (0..V1).map(f).collect()
+}
+
+fn tables(reverse: bool) -> ReadTables {
+    let mut keys: Vec<Vec<i64>> = vec![vec![-1, 2], vec![2, 3], vec![3, 4], vec![5, 1]];
+    if reverse {
+        keys.reverse();
+    }
+    let mut t = ReadTables {
+        context: 2,
+        a: 0.1,
+        b: 4.0,
+        n_classes: 3,
+        post_k: 50.0,
+        beta: 0.25,
+        ..Default::default()
+    };
+    for k in keys.iter() {
+        let x = (k[1] + 2) as f64;
+        t.n.insert(k.clone(), 3.0 * x);
+        t.hit.insert(k.clone(), x);
+        if k[0] >= 0 {
+            t.lam.insert(k.clone(), 0.1 * x);
+        }
+        let cond = if k[1] % 2 == 0 { None } else { Some(4) };
+        t.classes
+            .insert((k.clone(), cond), BTreeMap::from([(0, 2.0), (2, x)]));
+        t.post.insert(k.clone(), BTreeMap::from([(1, x), (5, 1.0)]));
+    }
+    t
+}
+
+fn slots(reverse: bool) -> SlotSection {
+    SlotSection {
+        config: SlotConfig {
+            slot_of: (0..V1 as u32).map(|w| w % 3).collect(),
+            value: mask(|w| w % 2 == 1 && w < V),
+            addressable: mask(|w| w == 2 || w == 4),
+            recency: 0.5,
+            rho: 0.5,
+            carry: true,
+            consume: false,
+        },
+        end: END,
+        read: SlotRead::Learned(Box::new(tables(reverse))),
+    }
+}
+
+fn span_copy() -> SpanCopyConfig {
+    SpanCopyConfig {
+        salience: (0..V1).map(|w| 0.1 + w as f64 / 3.0).collect(),
+        query: mask(|w| w < V),
+        skip: mask(|w| w == 6),
+        end: END,
+        read: SpanReadConfig {
+            hops: 2,
+            rho: 0.5,
+            recency: 0.0,
+            gate: FirstGate::Sharpness {
+                single: 1.0,
+                later: LaterReads::Scaled,
+            },
+        },
+        gamma: 2.0,
+        gamma_hi: Some(3.5),
+        exclude_prefix: true,
+        carry: false,
+        apply: Apply::ZeroSum,
+    }
+}
+
+fn spell() -> SpellSection {
+    let vocab = SpellVocab::new(V1, 1, "abc?".chars().collect(), 3).unwrap();
+    let words: Vec<(Vec<u16>, f64)> = ["ab", "cab", "a", "bbc", "ca"]
+        .iter()
+        .map(|w| (w.chars().map(|c| vocab.symbol(c) as u16).collect(), 1.0))
+        .collect();
+    SpellSection {
+        ngram: CharNgram::count(&words, 3, vocab.n_sym()).unwrap(),
+        vocab,
+        params: SpellParams {
+            lam: 0.9,
+            half: 1e9,
+            beta: 40.0,
+            max_len: 6,
+        },
+        text: "sentences/1".into(),
+    }
+}
+
+fn all(reverse: bool) -> Sections {
+    Sections {
+        exact: Some(exact()),
+        mixture: Some(Mixture {
+            exact: Some(ExactMix::Linear {
+                floor: 1e-30,
+                gate: Gate {
+                    bias: -1.0,
+                    coef: vec![0.5, -0.25],
+                },
+                features: vec![GateFeature::LogTotal(2), GateFeature::LogTypes(1)],
+            }),
+            mask_terms: vec![MaskTerm {
+                mask: mask(|w| w == 3 || w == 5),
+                g_unseen: -1.77,
+                g_seen: 0.119,
+                after_end: Some(END),
+            }],
+        }),
+        slots: Some(slots(reverse)),
+        span_copy: Some(span_copy()),
+        spell: Some(spell()),
+        composition: vec![
+            St::ExactMemory,
+            St::MaskTerms,
+            St::SpanCopy,
+            St::Slots,
+            St::Spell,
+        ],
+    }
+}
+
+fn provenance(s: &Sections) -> BTreeMap<String, Value> {
+    let mut names = vec!["composition"];
+    for (n, present) in [
+        ("exact_memory", s.exact.is_some()),
+        ("mixture", s.mixture.is_some()),
+        ("slots", s.slots.is_some()),
+        ("span_copy", s.span_copy.is_some()),
+        ("spell", s.spell.is_some()),
+    ] {
+        if present {
+            names.push(n);
+        }
+    }
+    names
+        .into_iter()
+        .map(|n| {
+            (
+                n.to_string(),
+                json!({"writer": "tests/sections.rs", "sources": [{"path": "synthetic", "sha256": "0"}]}),
+            )
+        })
+        .collect()
+}
+
+fn write_all(t: &Tmp, name: &str, s: &Sections, created: &str) -> (PathBuf, String) {
+    let b = base(t);
+    let out = t.0.join(name);
+    let id = sections::write(&b, &out, s, &provenance(s), created).unwrap();
+    (out, id)
+}
+
+fn lp(pos: usize) -> Vec<f64> {
+    let raw: Vec<f64> = (0..V1)
+        .map(|j| (0.37 * j as f64 + 0.3 * pos as f64).sin())
+        .collect();
+    let lz = readout::logsumexp(&raw);
+    raw.iter().map(|x| x - lz).collect()
+}
+
+#[test]
+fn every_section_round_trips_with_identical_tables_and_distributions() {
+    let t = tmp("round");
+    let want = all(false);
+    let (p, id) = write_all(&t, "ck", &want, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_eq!(ck.id, id);
+    assert_eq!(ck.format_version(), 2);
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(got, want);
+    // the base's content is kept, requirements appended, provenance recorded
+    assert_eq!(ck.config("d"), Some(&json!(2)));
+    let req = ck.requires().unwrap();
+    assert_eq!(req[0], "story/1");
+    for (_, f) in FEATURES {
+        assert!(req.iter().any(|r| r == f), "{f}");
+    }
+    assert_eq!(ck.provenance()["engine_revision"], "base");
+    assert_eq!(ck.provenance()["derived_from"], base(&t).id);
+    let p = Sections::provenance(&ck, "spell").unwrap();
+    assert_eq!(p["writer"], "tests/sections.rs");
+    assert!(p["engine_revision"].is_string());
+    // identical distributions, from the read tables
+    let (a, b) = (want.exact.as_ref().unwrap(), got.exact.as_ref().unwrap());
+    let mix = want.mixture.as_ref().unwrap().exact.clone().unwrap();
+    for h in [vec![], vec![3], vec![1, 2], vec![6, 0, 5], vec![7, 7, 7, 7]] {
+        let (pa, pb) = (a.dist(&h).unwrap(), b.dist(&h).unwrap());
+        assert_eq!(pa, pb);
+        assert_eq!(
+            mix.apply(&lp(h.len()), &pa, a, &h).unwrap(),
+            mix.apply(&lp(h.len()), &pb, b, &h).unwrap()
+        );
+    }
+    let (sa, sb) = (want.slots.unwrap(), got.slots.unwrap());
+    let tabs = |s: &SlotSection| match &s.read {
+        SlotRead::Learned(t) => Some((**t).clone()),
+        _ => None,
+    };
+    let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100).unwrap();
+    let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100).unwrap();
+    let mut ca = SpanCopySession::new(want.span_copy.clone().unwrap(), 100).unwrap();
+    let mut cb = SpanCopySession::new(got.span_copy.clone().unwrap(), 100).unwrap();
+    for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
+        assert_eq!(
+            ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),
+            rb.next_log_probs(&lp(i), &[2], Some(4)).unwrap()
+        );
+        assert_eq!(ca.next_log_probs(&lp(i)), cb.next_log_probs(&lp(i)));
+        ra.push(tok, &[2]).unwrap();
+        rb.push(tok, &[2]).unwrap();
+        ca.push(tok).unwrap();
+        cb.push(tok).unwrap();
+        if tok == END {
+            ra.commit(Some(2), true, &[2]).unwrap();
+            rb.commit(Some(2), true, &[2]).unwrap();
+        }
+    }
+    let (pa, pb) = (want.spell.unwrap(), got.spell.unwrap());
+    for pre in [&[][..], &[0], &[2, 0], &[1, 1, 2]] {
+        assert_eq!(pa.ngram.cond(pre), pb.ngram.cond(pre));
+    }
+}
+
+#[test]
+fn the_id_depends_on_content_only() {
+    let t = tmp("id");
+    let (_, a) = write_all(&t, "a", &all(false), "now");
+    let (_, b) = write_all(&t, "b", &all(false), "later");
+    let (_, c) = write_all(&t, "c", &all(true), "now");
+    assert_eq!(a, b, "creation time is not content");
+    assert_eq!(a, c, "table insertion order is not content");
+    let mut d = all(false);
+    d.span_copy.as_mut().unwrap().read.gate = FirstGate::Sharpness {
+        single: 1.0,
+        later: LaterReads::Renormalised,
+    };
+    let (_, e) = write_all(&t, "d", &d, "now");
+    assert_ne!(a, e);
+}
+
+#[test]
+fn checkpoints_without_sections_are_unchanged() {
+    let t = tmp("compat");
+    let b = base(&t);
+    assert_eq!(b.format_version(), 1);
+    assert!(Sections::from_checkpoint(&b).unwrap().is_empty());
+    assert!(sections::write(
+        &b,
+        t.0.join("x"),
+        &Sections::default(),
+        &BTreeMap::new(),
+        "now"
+    )
+    .is_err());
+    // the model accepts exactly the section features
+    for (_, f) in FEATURES {
+        assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
+    }
+}
+
+#[test]
+fn an_engine_without_a_section_refuses_it() {
+    let t = tmp("older");
+    let s = Sections {
+        span_copy: Some(span_copy()),
+        composition: vec![St::SpanCopy],
+        ..Default::default()
+    };
+    let (p, _) = write_all(&t, "ck", &s, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    // an engine that knows story/1 only (the base's requirement) refuses span-copy/1
+    let e = ck.check_requires(&["story/1"]).unwrap_err().to_string();
+    assert!(
+        e.contains("span-copy/1") && e.contains("composition/1"),
+        "{e}"
+    );
+    assert!(ck.check_requires(qlm_block::model::SUPPORTED).is_ok());
+}
+
+/// Rewrite a manifest and its id (as a writer that made the change would).
+fn edit(ck: &Path, f: impl FnOnce(&mut serde_json::Map<String, Value>)) {
+    writable(ck).unwrap();
+    let mp = ck.join("manifest.json");
+    let mut m: Value = serde_json::from_slice(&fs::read(&mp).unwrap()).unwrap();
+    let o = m.as_object_mut().unwrap();
+    f(o);
+    let mut body = o.clone();
+    body.remove("checkpoint_id");
+    body.remove("created");
+    let id = qlm_format::sha256_hex(
+        qlm_format::canonical(&Value::Object(body))
+            .unwrap()
+            .as_bytes(),
+    );
+    o.insert("checkpoint_id".into(), id.into());
+    fs::write(&mp, serde_json::to_string_pretty(&m).unwrap()).unwrap();
+}
+
+/// Replace an array file (and its manifest entry).
+fn replace(ck: &Path, name: &str, bytes: Vec<u8>, dtype: &str) {
+    writable(ck).unwrap();
+    fs::write(ck.join(format!("arrays/{name}.npy")), &bytes).unwrap();
+    let sha = qlm_format::sha256_hex(&bytes);
+    edit(ck, |m| {
+        m["arrays"][name]["sha256"] = sha.into();
+        m["arrays"][name]["dtype"] = dtype.into();
+    });
+}
+
+fn refused(ck: &Path, want: &str) {
+    let c = Checkpoint::open(ck).unwrap();
+    let e = Sections::from_checkpoint(&c).expect_err(want).to_string();
+    assert!(e.contains(want), "{want}: {e}");
+}
+
+#[test]
+fn malformed_sections_are_refused() {
+    type Edit = Box<dyn Fn(&mut serde_json::Map<String, Value>)>;
+    let drop_req = |f: &'static str| -> Edit {
+        Box::new(move |m| {
+            let r = m["config"]["requires"].as_array_mut().unwrap();
+            r.retain(|x| x != f);
+        })
+    };
+    let cases: Vec<(&str, Edit, &str)> = vec![
+        ("nofeature", drop_req("slots/1"), "without slots/1"),
+        (
+            "nosection",
+            Box::new(|m| {
+                m["config"].as_object_mut().unwrap().remove("spell");
+            }),
+            "no config.spell",
+        ),
+        (
+            "version",
+            Box::new(|m| m["config"]["span_copy"]["version"] = 2.into()),
+            "config.span_copy.version must be 1",
+        ),
+        (
+            "field",
+            Box::new(|m| m["config"]["exact_memory"]["smoothing"] = "x".into()),
+            "unknown field \"smoothing\"",
+        ),
+        (
+            "vocab",
+            Box::new(|m| m["config"]["slots"]["vocab"] = 9.into()),
+            "the checkpoint has 8 outcomes",
+        ),
+        (
+            "real",
+            Box::new(|m| m["config"]["spell"]["lam"] = "much".into()),
+            "is not a number",
+        ),
+        (
+            "later",
+            Box::new(|m| m["config"]["span_copy"]["gate"]["later_reads"] = "maybe".into()),
+            "later_reads",
+        ),
+        (
+            "stage",
+            Box::new(|m| {
+                m["config"]["composition"]["stages"] =
+                    json!(["exact_memory", "mask_terms", "slots", "spell"])
+            }),
+            "\"span_copy\" 0 time(s)",
+        ),
+        (
+            "outer",
+            Box::new(|m| {
+                m["config"]["composition"]["stages"] =
+                    json!(["spell", "exact_memory", "mask_terms", "span_copy", "slots"])
+            }),
+            "outermost",
+        ),
+        (
+            "keybits",
+            Box::new(|m| m["config"]["exact_memory"]["key_bits"] = 14.into()),
+            "packs 3 bits",
+        ),
+        (
+            "feature",
+            Box::new(|m| {
+                m["config"]["mixture"]["exact"]["features"] = json!(["log_total:2", "entropy:1"])
+            }),
+            "log_total:L or log_types:L",
+        ),
+    ];
+    let t = tmp("bad");
+    for (tag, f, want) in cases {
+        let (p, _) = write_all(&t, tag, &all(false), "now");
+        edit(&p, f);
+        refused(&p, want);
+    }
+    // array content: a mask holding 2, a float array where an integer array is expected
+    let (p, _) = write_all(&t, "mask", &all(false), "now");
+    let m = qlm_format::IntArray::vector(qlm_format::IntData::U1(
+        (0..V1).map(|w| (w == 3) as u8 * 2).collect(),
+    ));
+    replace(&p, "span_copy_query", qlm_format::npy_bytes_int(&m), "|u1");
+    refused(&p, "a mask holds 0 or 1");
+    let (p, _) = write_all(&t, "dtype", &all(false), "now");
+    let f = Array::new(vec![V1], vec![0.0; V1]);
+    replace(&p, "slots_slot_of", qlm_format::npy_bytes(&f), "<f8");
+    refused(&p, "no integer array \"slots_slot_of\"");
+}
+
+#[test]
+fn writes_need_provenance_and_a_fresh_base() {
+    let t = tmp("write");
+    let b = base(&t);
+    let s = all(false);
+    let mut prov = provenance(&s);
+    prov.remove("slots");
+    let e = sections::write(&b, t.0.join("a"), &s, &prov, "now").unwrap_err();
+    assert!(
+        e.to_string().contains("no provenance for section slots"),
+        "{e}"
+    );
+    let mut prov = provenance(&s);
+    prov.insert("slots".into(), json!({"writer": "x"}));
+    assert!(sections::write(&b, t.0.join("b"), &s, &prov, "now").is_err());
+    let mut prov = provenance(&s);
+    prov.insert("other".into(), json!({"writer": "x", "sources": []}));
+    assert!(sections::write(&b, t.0.join("c"), &s, &prov, "now").is_err());
+    // sections on a checkpoint that has them already
+    let (p, _) = write_all(&t, "d", &s, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    let e = sections::write(&ck, t.0.join("e"), &s, &provenance(&s), "now").unwrap_err();
+    assert!(e.to_string().contains("already has"), "{e}");
+    // inconsistent sections: an exact memory without its composition
+    let mut s2 = all(false);
+    s2.mixture.as_mut().unwrap().exact = None;
+    assert!(sections::write(&b, t.0.join("f"), &s2, &provenance(&s2), "now").is_err());
+    // a section over another vocabulary
+    let mut c = span_copy();
+    c.salience.push(0.0);
+    c.query.push(false);
+    c.skip.push(false);
+    let s3 = Sections {
+        span_copy: Some(c),
+        composition: vec![St::SpanCopy],
+        ..Default::default()
+    };
+    let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), "now").unwrap_err();
+    assert!(e.to_string().contains("outcomes"), "{e}");
+}
+
+#[test]
+fn mixture_terms_contracts() {
+    let m = MaskTerm {
+        mask: mask(|w| w == 3),
+        g_unseen: -1.0,
+        g_seen: 2.0,
+        after_end: Some(END),
+    };
+    let l = lp(0);
+    let mut seen = vec![false; V1];
+    assert_eq!(m.apply(&l, &seen).unwrap(), l, "off before the first end");
+    seen[END as usize] = true;
+    let a = m.apply(&l, &seen).unwrap();
+    seen[3] = true;
+    let b = m.apply(&l, &seen).unwrap();
+    let z = |x: &[f64]| x.iter().map(|v| v.exp()).sum::<f64>();
+    assert!((z(&a) - 1.0).abs() < 1e-12 && (z(&b) - 1.0).abs() < 1e-12);
+    assert!((a[3] - a[0] - (l[3] - l[0] - 1.0)).abs() < 1e-12);
+    assert!((b[3] - b[0] - (l[3] - l[0] + 2.0)).abs() < 1e-12);
+    assert!(m.apply(&l[1..], &seen).is_err());
+    let mem = exact();
+    let g = GateFeature::LogTotal(2).value(&mem.evidence(&[1, 2]));
+    let ev = mem.evidence(&[1, 2]);
+    let tot = ev.iter().find(|e| e.length == 2).map_or(0, |e| e.total);
+    assert_eq!(g, (tot as f64).ln_1p());
+    let bad = ExactMix::Linear {
+        floor: 1e-30,
+        gate: Gate {
+            bias: 0.0,
+            coef: vec![1.0],
+        },
+        features: vec![],
+    };
+    assert!(bad.check().is_err());
+}
