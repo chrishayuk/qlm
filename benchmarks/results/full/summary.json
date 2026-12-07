@@ -1,0 +1,2424 @@
+{
+ "gpt2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-bc": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.0839184837560997,
+   "value": 0.04103053435114504
+  },
+  "Exact arithmetic": {
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 3.708014692599506,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.08905230148214471,
+   "value": 0.516
+  },
+  "SVAMP": {
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.08915194477927785,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05949471597441698,
+   "value": 0.0
+  }
+ },
+ "qlm-combined": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-fr": {
+  "ARC-Easy": {
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.14083279616481353,
+   "value": 0.2521043771043771
+  },
+  "CLUTRR": {
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.0839184837560997,
+   "value": 0.039122137404580155
+  },
+  "Exact arithmetic": {
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 3.708014692599506,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.13527062409096097,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1404307206542075,
+   "value": 0.00019406171162429653
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.08905230148214471,
+   "value": 0.516
+  },
+  "SVAMP": {
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.08915194477927785,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05949471597441698,
+   "value": 0.0
+  }
+ },
+ "qlm-mid-capabilities": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-mid-ground-g4frozen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-mid-merged": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-H1@10": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-H1@10-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-H1@3+K4@3": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-K2@10": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-K2@10-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL": {
+  "ARC-Easy": {
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.42712452378248345,
+   "value": 0.25841750841750843
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.21599764999632812,
+   "value": 0.00446341936735882
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1@10": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1@10-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1@30": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-H1@30-partial": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K0": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K0-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K2-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K2@10": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K2@10-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx10k-K2@10-partial": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-BC-pen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-BC-pen-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-BCh40-pen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-BCh40-pen-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-U-pen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-U-pen-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-day-100k-histBC-T": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-explore-10k-BC-pen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-explore-10k-BC-pen-shuffled": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-explore-10k-BC-pen-tied": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-explore-1k-BCcoop": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-explore-1k-BCcoop-tied": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F0-100k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F0-10k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F0-1k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-learnB": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-learnBC": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-uniformU": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-uniformU-refit3": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-10k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-learnU": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-soft2t": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-uniform": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-1k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F2-100k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F2-10k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F2-1k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F2-1k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-100k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-100k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-100k-ml40k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-100k-w32-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-10k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-10k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-1k": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F3-1k-m2": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-untrained": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qwen3-0.6b": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qwen3-0.6b-base": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "smollm2-135m": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ }
+}

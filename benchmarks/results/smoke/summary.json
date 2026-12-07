@@ -5571,42 +5571,94 @@
  },
  "qwen3-0.6b": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.62
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 54,
+   "status": "ok",
+   "value": 0.12962962962962962
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.82
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.06
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.46
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.38
   },
   "MBPP": {
-   "status": "missing"
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.46
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.5
   },
   "TinyStories": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 12.619471475403865
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "value": 0.016666666666666666
   }
  },
  "qwen3-0.6b-base": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.66
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 54,
+   "status": "ok",
+   "value": 0.1111111111111111
   },
   "Exact arithmetic": {
    "expressible": null,
@@ -5616,19 +5668,41 @@
    "value": 0.92
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.02
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.48
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.42
   },
   "MBPP": {
-   "status": "missing"
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.56
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.58
   },
   "TinyStories": {
    "expressible": null,

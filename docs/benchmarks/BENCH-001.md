@@ -134,6 +134,22 @@ the last sentence and replaces the sentences before it.
 - Across all 62 checkpoints, Spearman ρ between perplexity and LAMBADA earlier gain is −0.49. The relation is
   bimodal (cache or no cache), not graded.
 
+Context use of the reference models (n=200, earlier-sentence gain in nats ± se; QLM's best is baseline B):
+
+| model | LAMBADA | ARC-Easy | CLUTRR gain (decisions changed) | PrOntoQA |
+|---|---|---|---|---|
+| QLM G3H2xLR | 1.92 ± 0.12 | 0.95 | −0.28 (57%) | ≈0 |
+| GPT-2 124M | 6.35 ± 0.31 | 6.08 ± 0.40 | +0.25 (47%) | 0.01 |
+| SmolLM2-135M | 6.94 ± 0.31 | 10.56 ± 0.50 | +0.18 (77%) | 0.01 |
+| Qwen3-0.6B-Base | 7.37 ± 0.34 | 9.60 ± 0.47 | −0.37 (61%) | 0.02 |
+| Qwen3-0.6B | 7.83 ± 0.39 | 10.59 ± 0.51 | −0.22 (54%) | −0.01 |
+
+- QLM's cross-sentence context use is about a quarter of GPT-2's on LAMBADA, and about a sixth on ARC-Easy.
+- The gain is the log-probability of the same gold string, so it is comparable across tokenisers. QLM is scored only
+  on items whose gold answer its vocabulary can write.
+- PrOntoQA gains nothing from context even for Qwen3-0.6B, and CLUTRR's gain is negative for Qwen too. At this size
+  class those two tasks do not separate models on context use.
+
 ### 3. Why bAbI is 0%
 
 The first word of each generation, on 60 items whose gold answers are 98% expressible:
@@ -201,5 +217,19 @@ LAMBADA (5,153 items) and ARC-Easy (2,376) are compared item by item, so each di
 - **Throughput:** measured back to back with the same texts (`qlm_bench/speed.py`), dv3 shows no regression: scoring
   133 tok/s against 134, generation 171 against 127, at load 17–26. An earlier report of a fivefold slowdown came from
   comparing runs made under different load, and was withdrawn.
+
+Pre-training results reported to this track but not sent as candidates (their own synthetic probes, not benchmark
+data):
+- **BND-006** (learned contextual keys): binding stays at chance. Frozen-state probes decode the owner and the
+  queried name at 100%, so the information is in the states, but the addressing does not use it.
+- **BND-007** (mention links): with hand-set weights, synthetic binding reaches 74–78%. The fitted version is the
+  next candidate.
+- **Prediction recorded before any bAbI run** (pre-training session, 2026-12-07 ~02:30): binding lifts bAbI-where
+  tasks 1 and 2, not task 3.
+
+How much of bAbI a 3-sentence read can see:
+- Task 1: the supporting fact is within the last 3 sentences in 86.6% of items.
+- Task 2: both supporting facts are within the last 3 sentences in about 20% of items. A read limited to 3 sentences
+  is capped there.
 
 CANDIDATES_PLACEHOLDER
