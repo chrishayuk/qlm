@@ -308,7 +308,7 @@ An FBLOCK checkpoint is a directory, written once:
   train, dev and vocabulary files), provenance (producer, arguments, the producer's hash, the
   research commit and whether it was dirty), and a sha256 per file;
 - `vocab.txt`;
-- `arrays/*.npy`: float64, C order.
+- `arrays/*.npy`: float64, C order (version 2 adds integer arrays, `docs/SECTIONS.md`).
 
 **The checkpoint id** is the sha256 of the manifest's canonical JSON (keys sorted, no
 whitespace, ASCII escapes; Python's `json.dumps(sort_keys=True, separators=(",", ":"))`),
@@ -322,6 +322,10 @@ excluding `checkpoint_id` and `created`. Floats are not allowed in the hashed co
 
 Experiments load one checkpoint instead of refitting the base in every arm, so arms differ
 only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
+
+**Sections and format version 2.** The ported research mechanisms (exact memory, mixture, slots,
+span copy, spell) are optional, versioned checkpoint sections with integer arrays (format
+version 2); a checkpoint without them is version 1 and unchanged. See `docs/SECTIONS.md`.
 
 ## The linear-softmax readout (`qlm_block::readout::linear`)
 

@@ -18,7 +18,7 @@ use qlm_block as b;
 /// are stored without the `skip` tokens.
 #[pyclass(name = "SpanCopySession", module = "qlm", unsendable)]
 pub struct PySpanCopySession {
-    inner: b::SpanCopySession,
+    pub(crate) inner: b::SpanCopySession,
 }
 
 #[pymethods]
