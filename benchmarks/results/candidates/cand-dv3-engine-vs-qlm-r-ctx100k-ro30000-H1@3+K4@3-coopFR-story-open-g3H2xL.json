@@ -153,6 +153,33 @@
    "difference": 0.006209974771977489,
    "n": 5153,
    "se": 0.0012244203120670375
+  },
+  "qlm_babi_where_1": {
+   "baseline": 0.345,
+   "baseline_only_right": 77,
+   "candidate": 0.293,
+   "candidate_only_right": 25,
+   "difference": -0.052,
+   "n": 1000,
+   "se": 0.009969723937772571
+  },
+  "qlm_babi_where_2": {
+   "baseline": 0.274,
+   "baseline_only_right": 68,
+   "candidate": 0.242,
+   "candidate_only_right": 36,
+   "difference": -0.032,
+   "n": 1000,
+   "se": 0.010152786764188395
+  },
+  "qlm_babi_where_3": {
+   "baseline": 0.193,
+   "baseline_only_right": 45,
+   "candidate": 0.175,
+   "candidate_only_right": 27,
+   "difference": -0.018,
+   "n": 1000,
+   "se": 0.008470404225758517
   }
  },
  "smoke": {

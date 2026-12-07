@@ -189,8 +189,8 @@ Results on the full 1,000 items per task (accuracy % ± standard error; chance 1
   prior over passage words, not like binding.
 - Task 2 is the composition test: beating 39.9% requires binding the object to its carrier and the carrier to a
   location.
-- dv3 is 5.2 points below baseline A on task 1 (about 3.5 standard errors): a retrieval regression. Without the cache,
-  the dv3 read is near chance.
+- Paired with baseline A over the same items, dv3 is lower on every task: task 1 −5.2 ± 1.0 points, task 2
+  −3.2 ± 1.0, task 3 −1.8 ± 0.8. That is a regression in retrieval. Without the cache, the dv3 read is near chance.
 
 ### 4. Reference models (smoke, round 2)
 

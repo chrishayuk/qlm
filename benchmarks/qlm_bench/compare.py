@@ -76,7 +76,8 @@ def main(argv=None):
     cand, base = (argv or sys.argv[1:])[:2]
     rep = {"candidate": cand, "baseline": base, "smoke": {"candidate": smoke(cand), "baseline": smoke(base)},
            "context_use": {"candidate": context(cand), "baseline": context(base)},
-           "full_paired": {t: paired(cand, base, t) for t in ("pinned_lambada_openai", "pinned_arc_easy")}}
+           "full_paired": {t: paired(cand, base, t) for t in ("pinned_lambada_openai", "pinned_arc_easy", "qlm_babi_where_1",
+                                                               "qlm_babi_where_2", "qlm_babi_where_3")}}
     d = os.path.join(R, "candidates")
     os.makedirs(d, exist_ok=True)
     json.dump(rep, open(os.path.join(d, f"{cand}-vs-{base}.json"), "w"), indent=1, sort_keys=True)

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Evaluate one frozen candidate checkpoint for the overnight run and compare it with the baseline:
-# smoke-r2 suite, context-use (n=200) and full LAMBADA/ARC-Easy. Aggregates only in the comparison.
+# smoke-r2 suite, context-use (n=200), full LAMBADA/ARC-Easy and bAbI-where (tasks 1-3). Aggregates only in the comparison.
 #   scripts/evaluate_candidate.sh KEY CHECKPOINT_DIR [BASELINE_KEY]
 #   LOADER=file.py:fn scripts/evaluate_candidate.sh KEY STATE_FILE [BASELINE_KEY]     # research-code backend
 set -e
@@ -11,7 +11,7 @@ if [ -n "$LOADER" ]; then M="--model backend --loader $LOADER"; else M="--model 
 run() { OMP_NUM_THREADS=2 RAYON_NUM_THREADS=2 nice -n 10 perl -e 'alarm 5400; exec @ARGV' .venv/bin/python "$@"; }
 run -m qlm_bench.run $M --checkpoint "$CK" --key "$KEY" --split smoke --extra > "$ART/logs/candidates/$KEY-smoke.log" 2>&1
 run -m qlm_bench.context $M --checkpoint "$CK" --key "$KEY" --n 200 > "$ART/logs/candidates/$KEY-context.log" 2>&1
-run -m qlm_bench.run $M --checkpoint "$CK" --key "$KEY" --split full --tasks pinned_lambada_openai,pinned_arc_easy \
+run -m qlm_bench.run $M --checkpoint "$CK" --key "$KEY" --split full --tasks pinned_lambada_openai,pinned_arc_easy,qlm_babi_where_1,qlm_babi_where_2,qlm_babi_where_3 \
   > "$ART/logs/candidates/$KEY-full.log" 2>&1
 # the baseline's full LAMBADA/ARC-Easy, if not yet run (registry checkpoint reference from the key)
 if [ ! -f "results/full/$BASE/pinned_lambada_openai.json" ]; then
