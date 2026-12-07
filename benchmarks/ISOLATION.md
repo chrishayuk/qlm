@@ -130,3 +130,4 @@ dev prompts 128–223 only.
 
 ### 2026-12-07 16:04 (computational-state window)
 - Frozen at 16:04: `cand-nr3-em` (ov-st-mix4em + operation read; hashes in `nr3-em.FROZEN.sha256`). Selected on dev only: the independent numeric corpus dev, GSM8K and SVAMP TRAIN splits, own arithmetic, TinyStories dev bits. No benchmark test item was seen before freezing.
+- Frozen at 16:23: `cand-nr6-em` (nr3-em + Boolean read over state + post-answer end + signed values, selector retrained on the corpus with negative bare arithmetic; hashes in `nr6-em.FROZEN.sha256`). Selected on dev only (bAbI VALIDATION split tasks 1,6,9,10; numeric dev sets as for nr3-em). Note: candidate 1 (nr3-em) full results were not read before this freeze.
