@@ -391,3 +391,10 @@ adds a soft no-repeat term.
 - **Standard bAbI:** the model writes dialogue after "Answer:".
 - **ARC:** knowledge.
 - **GSM8K / SVAMP / PrOntoQA / CLUTRR:** no change beyond smoke noise.
+
+**Full splits, 12:45 (measurement only).** Both are at chance for both models; the smoke CLUTRR difference was noise.
+
+| task | base | final |
+|---|---|---|
+| CLUTRR (n 1048) | 5.8% | 5.2% |
+| PrOntoQA (n 500) | 51.6% | 51.6% |

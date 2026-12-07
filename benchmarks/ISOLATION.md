@@ -106,3 +106,5 @@ Each was frozen on dev data before being scored once:
 
 No public or BIND-C result was used to change a mechanism or parameter. Generation-weight choices (w 0.2/0.45/0.6) used
 dev prompts 128–223 only.
+- **12:45, measurement only:** full CLUTRR and PrOntoQA for the frozen final candidate stack5-h2g2 and the base. No
+  selection followed.
