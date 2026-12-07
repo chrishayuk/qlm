@@ -28,6 +28,8 @@ ap.add_argument("--fixtures", default="docs/tables/explore/port-fixtures-2026-12
 ap.add_argument("--stories", type=int, default=40)
 ap.add_argument("--greedy", type=int, default=30)
 ap.add_argument("--out", default=None)
+ap.add_argument("--later-reads", default="renormalised", choices=["renormalised", "scaled"],
+                help="renormalised is the reference (parity); scaled is the continuous mode, measured against it")
 args = ap.parse_args()
 fails, report = [], {}
 
@@ -46,14 +48,19 @@ query = np.array([w != base.unk and w < END for w in range(V)])
 skip = np.zeros(V, bool); skip[[py.dot, base.unk]] = True
 
 
+later = args.later_reads
+
+
 class RustRead:
     """The composition under test: the engine's story session, then the span copy channel."""
 
-    def __init__(self, max_tokens):
+    def __init__(self, max_tokens, later_reads=None):
+        later_reads = later_reads or later
         self.s = base.session(max_tokens)
         self.c = qlm.SpanCopySession(py.sal, query, skip, END, max_tokens, hops=py.hops, rho=py.rho, recency=py.recency,
                                      gate=py.k1_gate if py.sharp else None, gamma=py.gamma, gamma_hi=py.gamma_hi,
-                                     exclude_prefix=py.kv, carry=py.carry, apply="zerosum" if py.zerosum else "loglinear")
+                                     exclude_prefix=py.kv, carry=py.carry, apply="zerosum" if py.zerosum else "loglinear",
+                                     later_reads=later_reads if py.sharp else None)
 
     def next_log_probs(self):
         return self.c.next_log_probs(np.asarray(self.s.next_log_probs()))
@@ -180,6 +187,34 @@ for t in stories[:10]:
 bits = {k: -v / n / np.log(2) for k, v in tot.items()}
 check(abs(bits["python"] - bits["rust"]) < 1e-9, f"stack held-out bits on 10 stories: python {bits['python']:.6f}, rust {bits['rust']:.6f}")
 report["stack_heldout_bits_10"] = bits
+
+# The resolved gate cliff: later reads scaled by the first read's mass (continuous in the gate)
+# against the reference's renormalised later reads, on the same held-out stories.
+diff = {"positions": 0, "changed": 0, "residue_positions": 0, "max_abs_diff": 0.0}
+# "threshold": the reference with the gate's rounding residue treated as 0 (no read at all at a
+# gate in (0, 1e-12)), computed from the reference's own outputs: at gate 0 nothing is read and
+# the distribution is the input's.
+lps = {"renormalised": 0.0, "scaled": 0.0, "threshold": 0.0}
+for t in stories:
+    ids = base.encode(t)
+    a, b = RustRead(len(ids) + 2, "renormalised"), RustRead(len(ids) + 2, "scaled")
+    for x in ids:
+        lp = np.asarray(a.s.next_log_probs())
+        pa, pb = a.c.next_log_probs(lp), b.c.next_log_probs(lp)
+        d = float(np.abs(pa - pb).max())
+        sc = a.c.scores()
+        diff["positions"] += 1; diff["changed"] += d > 1e-12; diff["max_abs_diff"] = max(diff["max_abs_diff"], d)
+        residue = sc is not None and 0.0 < sc[1] < 1e-12
+        diff["residue_positions"] += residue
+        lps["renormalised"] += float(pa[x]); lps["scaled"] += float(pb[x])
+        lps["threshold"] += float(lp[x] if residue else pa[x])
+        a.push_unscored(x); b.push_unscored(x)
+diff["bits_per_token"] = {k: -v / diff["positions"] / np.log(2) for k, v in lps.items()}
+print(f"    later reads scaled vs renormalised, {args.stories} stories: {diff['changed']}/{diff['positions']} positions change "
+      f"(max |diff| {diff['max_abs_diff']:.3e}; {diff['residue_positions']} at a gate residue in (0, 1e-12)); bits "
+      f"{diff['bits_per_token']['renormalised']:.6f} -> {diff['bits_per_token']['scaled']:.6f} "
+      f"(threshold at 1e-12 alone: {diff['bits_per_token']['threshold']:.6f})", flush=True)
+report["later_reads_scaled_vs_reference"] = diff
 
 # the channel alone: per-token cost at the end of a long story
 ids = base.encode(max(stories, key=len))
