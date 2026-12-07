@@ -96,6 +96,12 @@ impl SpellSession {
     pub fn vocab(&self) -> &SpellVocab {
         &self.vocab
     }
+    pub fn ngram(&self) -> &CharNgram {
+        &self.ngram
+    }
+    pub fn params(&self) -> SpellParams {
+        self.params
+    }
     /// True inside a spelled word (after SPELL, before EOW).
     pub fn spelling(&self) -> bool {
         self.cur.is_some()

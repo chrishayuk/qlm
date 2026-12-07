@@ -6,7 +6,7 @@ use crate::args::err;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyTuple};
 use qlm_block as b;
 use std::collections::{BTreeMap, HashMap};
 
@@ -85,6 +85,41 @@ impl PySlotTables {
     fn nbytes(&self) -> usize {
         self.inner.nbytes()
     }
+
+    /// The tables as the constructor takes them, keys as tuples: (n, hit, lam, classes, post).
+    #[allow(clippy::type_complexity)]
+    fn tables<'py>(
+        &self,
+        py: Python<'py>,
+    ) -> PyResult<(
+        Bound<'py, PyDict>,
+        Bound<'py, PyDict>,
+        Bound<'py, PyDict>,
+        Bound<'py, PyDict>,
+        Bound<'py, PyDict>,
+    )> {
+        let t = &self.inner;
+        let key = |k: &Vec<i64>| PyTuple::new(py, k);
+        let plain = |m: &HashMap<Vec<i64>, f64>| -> PyResult<Bound<'py, PyDict>> {
+            let d = PyDict::new(py);
+            for (k, v) in m {
+                d.set_item(key(k)?, v)?;
+            }
+            Ok(d)
+        };
+        let classes = PyDict::new(py);
+        for ((k, c), m) in &t.classes {
+            classes.set_item(
+                PyTuple::new(py, [key(k)?.into_any(), c.into_pyobject(py)?.into_any()])?,
+                m.clone(),
+            )?;
+        }
+        let post = PyDict::new(py);
+        for (k, m) in &t.post {
+            post.set_item(key(k)?, m.clone())?;
+        }
+        Ok((plain(&t.n)?, plain(&t.hit)?, plain(&t.lam)?, classes, post))
+    }
 }
 
 /// A document's slot memory, token by token. The caller supplies, as data, each token's slot
@@ -92,7 +127,7 @@ impl PySlotTables {
 /// span's focus; per span end, the subject, whether it writes and the focus it carries.
 #[pyclass(name = "SlotSession", module = "qlm", unsendable)]
 pub struct PySlotSession {
-    inner: b::SlotSession,
+    pub(crate) inner: b::SlotSession,
 }
 
 #[pymethods]

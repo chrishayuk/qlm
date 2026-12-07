@@ -139,14 +139,14 @@ fn manifest_errors() {
             Box::new(|m| {
                 m.insert("format".into(), "other".into());
             }),
-            "not a qlm-fblock-checkpoint v1",
+            "not a qlm-fblock-checkpoint v1 or v2",
         ),
         (
             "version",
             Box::new(|m| {
-                m.insert("format_version".into(), 2.into());
+                m.insert("format_version".into(), 3.into());
             }),
-            "not a qlm-fblock-checkpoint v1",
+            "not a qlm-fblock-checkpoint v1 or v2",
         ),
         (
             "novocab",

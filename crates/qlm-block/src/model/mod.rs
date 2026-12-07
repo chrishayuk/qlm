@@ -14,6 +14,8 @@ mod load;
 mod load_heads;
 mod routing;
 
+pub use load::SUPPORTED;
+
 use crate::address::{Addressing, Relevance};
 use crate::attention::AttentionConfig;
 use crate::embed::Embeddings;
