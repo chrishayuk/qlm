@@ -1,0 +1,137 @@
+{
+ "adapter_stats_before": null,
+ "adapter_stats_cumulative": null,
+ "answer_expressible": null,
+ "answer_format_failure": {},
+ "benchmark": "bAbI-where-3",
+ "configs": {
+  "qlm_babi_where_3": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/Muennighoff/babi@1da25875bda08552be0dbb0ec4ee1d37c6f31667/babi_test.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_choice": [
+    "bathroom",
+    "bedroom",
+    "garden",
+    "hallway",
+    "kitchen",
+    "office"
+   ],
+   "doc_to_target": "{{['bathroom', 'bedroom', 'garden', 'hallway', 'kitchen', 'office'].index(answer)}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": [
+     "bathroom",
+     "bedroom",
+     "garden",
+     "hallway",
+     "kitchen",
+     "office"
+    ],
+    "doc_to_target": "{{['bathroom', 'bedroom', 'garden', 'hallway', 'kitchen', 'office'].index(answer)}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function _babi_task.<locals>.<lambda> at 0x12f369a80>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_babi_where_3.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "process_docs": "    return lambda ds: ds.filter(lambda d: d[\"task\"] == n)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_babi_where_3",
+   "test_split": "test",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_babi_where_3": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "splits": {
+    "test": {
+     "fingerprint": "cd0eb920caecd0a6",
+     "rows": 20000
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "b4f3a8f197527ba722ba7a9c544e4c43681aa1c1-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   32.17724609375,
+   28.11181640625,
+   22.00048828125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:45:53Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 497759232,
+  "kind": "hf",
+  "parameters": 124439808,
+  "pretrained": "openai-community/gpt2",
+  "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+ },
+ "model_key": "gpt2",
+ "n_samples": {
+  "qlm_babi_where_3": {
+   "effective": 1000,
+   "original": 1000
+  }
+ },
+ "n_shot": {
+  "qlm_babi_where_3": 0
+ },
+ "peak_rss_bytes_process": 3384180736,
+ "results": {
+  "qlm_babi_where_3": {
+   "acc,none": 0.095,
+   "acc_stderr,none": 0.009276910103103353,
+   "alias": "qlm_babi_where_3",
+   "name": "qlm_babi_where_3",
+   "sample_len": 1000
+  }
+ },
+ "samples_file": "full/gpt2/qlm_babi_where_3.samples.jsonl",
+ "samples_sha256": "0d91c50271db37523fdc246ee353d292971302eed16fd88cb33ea322084cb2b8",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "qlm_babi_where_3",
+ "tools": "none (native)",
+ "unk_continuation": null,
+ "versions": {
+  "qlm_babi_where_3": 1.0
+ },
+ "wall_seconds": 100.83071800001198
+}

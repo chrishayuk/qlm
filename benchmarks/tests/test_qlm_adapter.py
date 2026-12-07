@@ -98,3 +98,14 @@ def test_generation_stops_on_token_sequence(b, lm):
 def test_generation_refuses_unsupported_options(lm, bad):
     with pytest.raises(ValueError):
         lm.generate("once upon a time", {"until": ["\n"], **bad})
+
+
+def test_shared_context_fast_path_equals_exact_path(b):
+    ctxs = ["mary went to the garden. john went to the kitchen. where is mary?\nanswer:", "the dog ran to the"]
+    conts = [" garden", " kitchen", " park", " nephew", " big dog", " ."]
+    reqs = [Instance("loglikelihood", None, (c, x), i) for i, (c, x) in enumerate((c, x) for c in ctxs for x in conts)]
+    fast = BackendLM(b, share_context=True).loglikelihood(reqs)
+    exact = BackendLM(b, share_context=False).loglikelihood(reqs)
+    assert len(fast) == len(exact) == 12
+    for (a, ga), (e, ge) in zip(fast, exact):
+        assert (a == e or abs(a - e) < 1e-12) and ga == ge

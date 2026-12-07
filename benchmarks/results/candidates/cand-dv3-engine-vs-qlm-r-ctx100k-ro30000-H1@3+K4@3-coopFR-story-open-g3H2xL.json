@@ -1,0 +1,188 @@
+{
+ "baseline": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
+ "candidate": "cand-dv3-engine",
+ "context_use": {
+  "baseline": {
+   "pinned_arc_easy": {
+    "all": {
+     "acc_own": 0.515625,
+     "decision_change": 0.15625,
+     "gain_nats": 1.0196498960364573,
+     "gain_se": 0.3853362667375812,
+     "n_scored": 64
+    },
+    "earlier": {
+     "acc_own": 0.5,
+     "decision_change": 0.19230769230769232,
+     "gain_nats": 0.922807308236581,
+     "gain_se": 0.3827559625528758,
+     "n_scored": 52
+    }
+   },
+   "pinned_lambada_openai": {
+    "all": {
+     "acc_own": null,
+     "decision_change": null,
+     "gain_nats": 3.419442615272163,
+     "gain_se": 0.2566998553932521,
+     "n_scored": 115
+    },
+    "earlier": {
+     "acc_own": null,
+     "decision_change": null,
+     "gain_nats": 1.9012169462598265,
+     "gain_se": 0.12393234793774165,
+     "n_scored": 113
+    }
+   },
+   "qlm_clutrr": {
+    "all": {
+     "acc_own": 0.11,
+     "decision_change": 0.735,
+     "gain_nats": -0.44502197522852677,
+     "gain_se": 0.11832097394982057,
+     "n_scored": 200
+    },
+    "earlier": {
+     "acc_own": 0.11,
+     "decision_change": 0.695,
+     "gain_nats": -0.2905976176737767,
+     "gain_se": 0.1004375846084331,
+     "n_scored": 200
+    }
+   },
+   "qlm_prontoqa": {
+    "all": {
+     "acc_own": 0.485,
+     "decision_change": 0.0,
+     "gain_nats": -0.006547657147368087,
+     "gain_se": 0.031403812261044155,
+     "n_scored": 200
+    },
+    "earlier": {
+     "acc_own": 0.485,
+     "decision_change": 0.0,
+     "gain_nats": -0.006547657147368087,
+     "gain_se": 0.031403812261044155,
+     "n_scored": 200
+    }
+   }
+  },
+  "candidate": {
+   "pinned_arc_easy": {
+    "all": {
+     "acc_own": 0.5,
+     "decision_change": 0.140625,
+     "gain_nats": 1.2217486971569373,
+     "gain_se": 0.48839692905805104,
+     "n_scored": 64
+    },
+    "earlier": {
+     "acc_own": 0.4807692307692308,
+     "decision_change": 0.11538461538461539,
+     "gain_nats": 1.120800129226167,
+     "gain_se": 0.43939525064264034,
+     "n_scored": 52
+    }
+   },
+   "pinned_lambada_openai": {
+    "all": {
+     "acc_own": null,
+     "decision_change": null,
+     "gain_nats": 3.6025266866219314,
+     "gain_se": 0.2969979052373614,
+     "n_scored": 115
+    },
+    "earlier": {
+     "acc_own": null,
+     "decision_change": null,
+     "gain_nats": 1.9515216145050052,
+     "gain_se": 0.1553685331302223,
+     "n_scored": 113
+    }
+   },
+   "qlm_clutrr": {
+    "all": {
+     "acc_own": 0.105,
+     "decision_change": 0.55,
+     "gain_nats": -0.4793777166491969,
+     "gain_se": 0.13096063206360098,
+     "n_scored": 200
+    },
+    "earlier": {
+     "acc_own": 0.105,
+     "decision_change": 0.485,
+     "gain_nats": -0.2983801601925834,
+     "gain_se": 0.10372218748061648,
+     "n_scored": 200
+    }
+   },
+   "qlm_prontoqa": {
+    "all": {
+     "acc_own": 0.485,
+     "decision_change": 0.0,
+     "gain_nats": -0.0006775752146246105,
+     "gain_se": 0.059739562198302,
+     "n_scored": 200
+    },
+    "earlier": {
+     "acc_own": 0.485,
+     "decision_change": 0.0,
+     "gain_nats": -0.0006775752146246105,
+     "gain_se": 0.059739562198302,
+     "n_scored": 200
+    }
+   }
+  }
+ },
+ "full_paired": {
+  "pinned_arc_easy": {
+   "baseline": 0.25841750841750843,
+   "baseline_only_right": 34,
+   "candidate": 0.2563131313131313,
+   "candidate_only_right": 29,
+   "difference": -0.0021043771043771043,
+   "n": 2376,
+   "se": 0.0033410192653490194
+  },
+  "pinned_lambada_openai": {
+   "baseline": 0.00446341936735882,
+   "baseline_only_right": 4,
+   "candidate": 0.010673394139336309,
+   "candidate_only_right": 36,
+   "difference": 0.006209974771977489,
+   "n": 5153,
+   "se": 0.0012244203120670375
+  }
+ },
+ "smoke": {
+  "baseline": {
+   "ARC-Easy": 0.2,
+   "CLUTRR": 0.037037037037037035,
+   "Exact arithmetic": 0.0,
+   "GSM8K": 0.0,
+   "LAMBADA": 0.02,
+   "MBPP": null,
+   "PrOntoQA": 0.54,
+   "SVAMP": 0.0,
+   "TinyStories": 35.45136499469531,
+   "bAbI": 0.0,
+   "generated_tokens_per_second": null,
+   "tokens_per_second": 634.9460003744776
+  },
+  "candidate": {
+   "ARC-Easy": 0.2,
+   "CLUTRR": 0.037037037037037035,
+   "Exact arithmetic": 0.0,
+   "GSM8K": 0.0,
+   "LAMBADA": 0.06,
+   "MBPP": null,
+   "PrOntoQA": 0.54,
+   "SVAMP": 0.0,
+   "TinyStories": 33.50320010714056,
+   "bAbI": 0.0,
+   "generated_tokens_per_second": null,
+   "tokens_per_second": 117.93919151159818
+  }
+ }
+}

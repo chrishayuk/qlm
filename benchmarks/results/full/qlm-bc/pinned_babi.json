@@ -1,0 +1,170 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 18869,
+  "prompt_tokens": 15053,
+  "requests": 20000,
+  "scored_tokens": 1554,
+  "seconds": {
+   "generate_until": 1210.1075490000076,
+   "loglikelihood": 9.35595816699788,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 61579
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 280000,
+  "generated_tokens_per_second": 231.3843924297329,
+  "impossible_continuations": 18869,
+  "prompt_tokens": 1695353,
+  "requests": 40000,
+  "scored_tokens": 1554,
+  "seconds": {
+   "generate_until": 1210.1075490000076,
+   "loglikelihood": 9.35595816699788,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 1621.128462132211,
+  "unk_fraction": 0.05949471597441698,
+  "unk_tokens": 100957
+ },
+ "answer_expressible": 0.9792,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "bAbI",
+ "configs": {
+  "pinned_babi": {
+   "dataset_kwargs": {
+    "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667"
+   },
+   "dataset_path": "Muennighoff/babi",
+   "description": "",
+   "doc_to_target": " {{answer}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": " {{answer}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "generation_kwargs": {
+    "until": [
+     "\n",
+     "Passage:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_babi.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_babi",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "valid"
+  }
+ },
+ "dataset_revision": {
+  "pinned_babi": {
+   "dataset_path": "Muennighoff/babi",
+   "pinned": true,
+   "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "splits": {
+    "test": {
+     "fingerprint": "12c6fa3e66720326",
+     "rows": 20000
+    },
+    "train": {
+     "fingerprint": "515c2df2315d5103",
+     "rows": 18013
+    },
+    "validation": {
+     "fingerprint": "8eaa1a9048cd3541",
+     "rows": 1987
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "b4f3a8f197527ba722ba7a9c544e4c43681aa1c1-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   23.00830078125,
+   25.83154296875,
+   22.38720703125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:49:21Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "bc",
+  "checkpoint_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
+  "created": "2026-11-30T02:43:30Z",
+  "derived_from": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 14426494,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-bc",
+ "n_samples": {
+  "pinned_babi": {
+   "effective": 20000,
+   "original": 20000
+  }
+ },
+ "n_shot": {
+  "pinned_babi": 0
+ },
+ "peak_rss_bytes_process": 613122048,
+ "results": {
+  "pinned_babi": {
+   "alias": "pinned_babi",
+   "exact_match,none": 0.0,
+   "exact_match_stderr,none": 0.0,
+   "name": "pinned_babi",
+   "sample_len": 20000
+  }
+ },
+ "samples_file": "full/qlm-bc/pinned_babi.samples.jsonl",
+ "samples_sha256": "0447c7520f7eab131f73e5ff15044f3dffe1a9cf823db1799da87c2fd8b59bab",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "pinned_babi",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_babi": 1.0
+ },
+ "wall_seconds": 1283.4051702079887
+}

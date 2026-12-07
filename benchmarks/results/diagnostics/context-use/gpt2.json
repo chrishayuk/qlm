@@ -1,0 +1,111 @@
+{
+ "diagnostic": "context-use/1",
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 497759232,
+  "kind": "hf",
+  "parameters": 124439808,
+  "pretrained": "openai-community/gpt2",
+  "revision": "607a30d783dfa663caf39e06633721c8d4cfcd7e"
+ },
+ "model_key": "gpt2",
+ "n": 200,
+ "started": "2026-12-07T01:43:22Z",
+ "tasks": {
+  "pinned_arc_easy": {
+   "all": {
+    "acc_other": 0.295,
+    "acc_own": 0.405,
+    "decision_change": 0.42,
+    "gain_nats": 6.674261612892151,
+    "gain_se": 0.4074930129516241,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.3068181818181818,
+    "acc_own": 0.4147727272727273,
+    "decision_change": 0.3693181818181818,
+    "gain_nats": 6.080055838281458,
+    "gain_se": 0.3974470031178876,
+    "n_documents": 200,
+    "n_scored": 176,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 56.71813508300693
+  },
+  "pinned_lambada_openai": {
+   "all": {
+    "gain_nats": 10.52182754497975,
+    "gain_se": 0.3478636474473904,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "gain_nats": 6.350708243318923,
+    "gain_se": 0.3079956794481597,
+    "n_documents": 200,
+    "n_scored": 197,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 18.066083499987144
+  },
+  "qlm_clutrr": {
+   "all": {
+    "acc_other": 0.045,
+    "acc_own": 0.245,
+    "decision_change": 0.73,
+    "gain_nats": 0.9217798411846161,
+    "gain_se": 0.07656099842112286,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.175,
+    "acc_own": 0.245,
+    "decision_change": 0.465,
+    "gain_nats": 0.25109911024570464,
+    "gain_se": 0.046643681143772306,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 89.16131674998906
+  },
+  "qlm_prontoqa": {
+   "all": {
+    "acc_other": 0.495,
+    "acc_own": 0.485,
+    "decision_change": 0.02,
+    "gain_nats": 0.008867805004119872,
+    "gain_se": 0.047008972542200385,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.495,
+    "acc_own": 0.485,
+    "decision_change": 0.02,
+    "gain_nats": 0.008867805004119872,
+    "gain_se": 0.047008972542200385,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 19.679204124986427
+  }
+ }
+}

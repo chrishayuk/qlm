@@ -1,0 +1,35 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "b4f3a8f197527ba722ba7a9c544e4c43681aa1c1",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   10.91650390625,
+   13.90087890625,
+   13.29833984375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:32:33Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 2384199680,
+  "kind": "hf",
+  "parameters": 596049920,
+  "pretrained": "Qwen/Qwen3-0.6B",
+  "revision": "c1899de289a04d12100db370d81485cdf75e47ca"
+ },
+ "model_key": "qwen3-0.6b",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

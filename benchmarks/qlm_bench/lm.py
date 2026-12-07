@@ -47,8 +47,9 @@ class Stats:
 
 
 class BackendLM(LM):
-    def __init__(self, backend, max_gen_toks=256, unk_continuation="impossible"):
+    def __init__(self, backend, max_gen_toks=256, unk_continuation="impossible", share_context=True):
         super().__init__()
+        self.share_context = bool(share_context)
         if unk_continuation not in ("impossible", "score"):
             raise ValueError("unk_continuation is 'impossible' or 'score'")
         self.unk_continuation = unk_continuation
@@ -91,22 +92,49 @@ class BackendLM(LM):
 
     # --- the harness interface
     def loglikelihood(self, requests, disable_tqdm=False):
-        t0, out = time.perf_counter(), []
+        """Each request's (log-probability, greedy). Fast path (``share_context``): requests with the same encoded
+        context and a one-token continuation are answered from one replay of that context; ``score`` is the exact path
+        and the two are tested equal (tests/test_qlm_adapter.py)."""
+        t0 = time.perf_counter()
+        enc = []
         for r in requests:
             context, continuation = r.args
             if context:
-                ctx, cont = self.encode_pair(context, continuation)
+                enc.append(self.encode_pair(context, continuation))
             else:
-                ctx, cont = list(self.backend.empty_context_prefix), self.backend.encode(continuation)
-            unk = getattr(self.backend, "unk", None)
+                enc.append((list(self.backend.empty_context_prefix), self.backend.encode(continuation)))
+        unk = getattr(self.backend, "unk", None)
+        out = [None] * len(requests)
+        shared = {}
+        for i, (ctx, cont) in enumerate(enc):
             if self.unk_continuation == "impossible" and unk is not None and unk in cont:
                 self.stats.impossible_continuations += 1
                 self._count_unk(ctx + cont)
-                out.append((float("-inf"), False))
+                out[i] = (float("-inf"), False)
+            elif self.share_context and len(cont) == 1 and ctx:
+                shared.setdefault(tuple(ctx), []).append(i)
             else:
-                out.append(self.score(ctx, cont))
+                out[i] = self.score(ctx, cont)
+        for ctx, idx in shared.items():
+            if len(idx) == 1:
+                i = idx[0]
+                out[i] = self.score(list(ctx), enc[i][1])
+                continue
+            s = self.backend.session(len(ctx) + 2)
+            for t in ctx:
+                s.push_unscored(t)
+            lp = s.next_log_probs()
+            best = int(np.argmax(lp))
+            for i in idx:
+                t = enc[i][1][0]
+                out[i] = (float(lp[t]), best == t)
+                self.stats.scored_tokens += 1
+                self._count_unk(enc[i][1])
+            self.stats.prompt_tokens += len(ctx)
+            self._count_unk(list(ctx))
+        for r, o in zip(requests, out):
             self.stats.requests += 1
-            self.cache_hook.add_partial("loglikelihood", r.args, out[-1])
+            self.cache_hook.add_partial("loglikelihood", r.args, o)
         self.stats.seconds["loglikelihood"] += time.perf_counter() - t0
         return out
 

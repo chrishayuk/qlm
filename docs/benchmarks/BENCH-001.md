@@ -70,12 +70,136 @@ Two of those rows bear on the user's request.
 - **Mid-trained capabilities** (`qlm-mid-capabilities`, `qlm-mid-merged`): unsupported. The MidCorpus capabilities
   take structured inputs; a public text benchmark cannot be posed to them.
 - **`qlm-mid-ground-g4frozen`**: MID-GROUND-001's frozen learner is the one mid-trained component that reads text.
-  It reads a word problem, chooses an expression over add, absdiff, mul, rem and max2, and executes it on acquired
-  programs (G4: 0.52 on one operation, 0.40 on two). Its integration is pending (below).
+  It reads a word problem, chooses an expression over add, absdiff, mul, rem and max2, and computes it (G4: 0.52 on
+  one operation, 0.40 on two).
+  - *Correction:* an earlier draft said it executes on acquired programs. G4's primary result used **native
+    (supplied) arithmetic**; execution on acquired programs was a separate, labelled coverage report.
+  - The user approved its integration on 2026-12-07 as separate arms: frozen as is, with a lossless number adapter,
+    with expanded operations, and oracle grounding. Native and acquired execution are to be reported apart.
+  - The integration was deferred because the overnight run of 2026-12-07 was pre-training only.
 
 ## Pre-registered prediction
 
 [`benchmarks/predictions/2026-12-07-gsm8k-user.md`](../../benchmarks/predictions/2026-12-07-gsm8k-user.md),
 recorded before any QLM result: 7% on full GSM8K for the current mid-trained model.
 
-RESULTS_PLACEHOLDER
+## First results (2026-12-07)
+
+Scorecards: `benchmarks/results/SCORECARD-smoke.md` (round 2: pinned datasets) and `SCORECARD-smoke-r1.md` (round 1,
+kept as recorded). Lineage: `benchmarks/results/LINEAGE.md`. Frozen overnight baseline:
+`benchmarks/results/BASELINE-2026-12-07.md`. Smoke subsets are small (about 50 items), so a few points is noise.
+
+### 1. The vocabulary is a hard ceiling
+
+QLM's 8,525-word vocabulary holds 12 numbers, so a large share of gold answers cannot be written at all:
+
+| benchmark | answers QLM can write |
+|---|---|
+| arithmetic | 8% |
+| SVAMP | 28% |
+| GSM8K | 16% |
+| ARC-Easy | 36% |
+| LAMBADA | 58% |
+| bAbI | 98% |
+| CLUTRR | 72% (including *nephew* and *niece*, out of vocabulary) |
+
+On GSM8K and SVAMP, every QLM checkpoint fails answer extraction on 100% of items.
+
+### 2. Sentence-level checkpoints cannot see earlier sentences
+
+Context use (`qlm_bench/context.py`, n=200) measures the gain in log-probability of the gold answer from the real
+passage compared with another item's passage. It has two swaps: `all` replaces the whole context; `earlier` keeps
+the last sentence and replaces the sentences before it.
+
+- Every checkpoint without story memory has an earlier-sentence gain of exactly 0.000 nats. The block restarts at each
+  sentence boundary, so the passage of a benchmark prompt is invisible at `Answer:`.
+- Reading the whole prompt as one sentence (`boundaries=none`) does not help: attention barely reads distant words
+  (≈0.00 ± 0.01).
+- All of the cross-sentence context use in the lineage arrives with the story cache (FR → FR-story):
+
+| step | TinyStories ppl (smoke) | LAMBADA earlier gain | ARC-E earlier gain | CLUTRR decisions changed (gold gain) |
+|---|---|---|---|---|
+| FR | 62.6 | 0.003 | 0.000 | 0% (0.00) |
+| FR-story | 41.9 | 1.902 | 0.861 | 51% (−0.29) |
+| + opening prior | 41.7 | 1.902 | 0.861 | 51% (−0.29) |
+| + g3C | 40.0 | 1.886 | 0.877 | 56% (−0.30) |
+| + g3H2xL (baseline A) | 35.5 | 1.901 | 0.923 | 70% (−0.29) |
+| + g3H2xLR (baseline B) | 35.0 | 1.916 | 0.954 | 57% (−0.28) |
+
+- The later steps lower perplexity by 6.9 and leave context use flat.
+- On CLUTRR the cache changes most decisions but lowers the gold answer's probability: it copies relation words from
+  the story. This is lexical reuse, not composition.
+- No step moves an accuracy above chance: LAMBADA 0–2%, ARC-E about 20%, PrOntoQA 54% (chance), CLUTRR about 4%,
+  bAbI 0.
+- Across all 62 checkpoints, Spearman ρ between perplexity and LAMBADA earlier gain is −0.49. The relation is
+  bimodal (cache or no cache), not graded.
+
+### 3. Why bAbI is 0%
+
+The first word of each generation, on 60 items whose gold answers are 98% expressible:
+
+| model | off-task word, not in the passage | wrong word from the passage | gold among the first words | distinct outputs |
+|---|---|---|---|---|
+| FR | 59 | 0 | 0 | 1 ("his mom.") |
+| G3H2xL | 54 | 5 | 0 | 10 |
+| GPT-2 | 17 | 31 | 11 | 42 |
+
+QLM mostly does not produce an answer-shaped continuation at all. To remove that confound, `qlm_babi_where_{1,2,3}`
+poses bAbI's "where" questions as a forced choice among the six locations. The lexical controls on the same items:
+
+| task | needs | last location in a sentence naming the subject | last location in the passage | most frequent location |
+|---|---|---|---|---|
+| 1 | retrieval with state updates | 100% | 52.7% | 48.9% |
+| 2 | one composition step (object carried by a person) | 0% | 39.9% | 38.5% |
+| 3 | "where was X before Y" | — | 14.0% | 24.9% |
+
+Results on the full 1,000 items per task (accuracy % ± standard error; chance 16.7):
+
+| model | task 1 (retrieval) | task 2 (one composition step) | task 3 ("before") |
+|---|---|---|---|
+| FR | 15.4 ± 1.1 | 16.0 ± 1.2 | 16.7 ± 1.2 |
+| FR-story | 35.7 ± 1.5 | 27.0 ± 1.4 | 19.3 ± 1.2 |
+| G3H2xL (baseline A) | 34.5 ± 1.5 | 27.4 ± 1.4 | 19.3 ± 1.2 |
+| G3H2xLR (baseline B) | 32.2 ± 1.5 | 25.8 ± 1.4 | 19.2 ± 1.2 |
+| dv3-engine (candidate) | 29.3 ± 1.4 | 24.2 ± 1.4 | 17.5 ± 1.2 |
+| dv3-engine-nocache (candidate) | 18.3 ± 1.2 | 14.6 ± 1.1 | 13.3 ± 1.1 |
+| GPT-2 124M | 23.9 ± 1.3 | 21.6 ± 1.3 | 9.5 ± 0.9 |
+| SmolLM2-135M | 22.0 ± 1.3 | 22.7 ± 1.3 | 12.8 ± 1.1 |
+| Qwen3-0.6B-Base | 51.3 ± 1.6 | 31.3 ± 1.5 | 4.9 ± 0.7 |
+| *control: recency* | *52.7* | *39.9* | *14.0* |
+
+- The story cache gives QLM a clear lead over GPT-2 and SmolLM2 on this format.
+- No model beats the recency control on any task, Qwen3-0.6B included. The cache behaves like a recency and frequency
+  prior over passage words, not like binding.
+- Task 2 is the composition test: beating 39.9% requires binding the object to its carrier and the carrier to a
+  location.
+- dv3 is 5.2 points below baseline A on task 1 (about 3.5 standard errors): a retrieval regression. Without the cache,
+  the dv3 read is near chance.
+
+### 4. Reference models (smoke, round 2)
+
+| model | TinyStories ppl | arithmetic | bAbI | CLUTRR | PrOntoQA | SVAMP | GSM8K | ARC-E | LAMBADA |
+|---|---|---|---|---|---|---|---|---|---|
+| GPT-2 | 17.9 | 0% | 0% | 13% | 54% | 0% | 2% | 32% | 40% |
+| SmolLM2-135M | 9.2 | 2% | 0% | 4% | 44% | 2% | 0% | 52% | 36% |
+| Qwen3-0.6B-Base | 8.1 | 92% | 10% | see scorecard | | | 48% (round 1) | 66% (round 1) | |
+
+Qwen3-0.6B-Base's 48% on the GSM8K smoke subset is in line with its published GSM8K results, a sanity check of the
+pipeline.
+
+### 5. Overnight candidates from the pre-training track (2026-12-07)
+
+Each candidate was compared with baseline A (G3H2xL) on the same protocol (`scripts/evaluate_candidate.sh`). Full
+LAMBADA (5,153 items) and ARC-Easy (2,376) are compared item by item, so each difference has a standard error.
+
+| candidate | smoke TS ppl | LAMBADA earlier gain | full LAMBADA acc (paired difference) | full ARC-E (paired difference) |
+|---|---|---|---|---|
+| G3H2xL (baseline A) | 35.5 | 1.901 ± 0.124 | 0.45% | 25.8% |
+| dv3-engine (g3H2xLR + BND-005 distance-aware read + INT, cache on) | 33.5 | 1.952 ± 0.155 | 1.07% (+0.62pp ± 0.14) | 25.6% (−0.2 ± 0.3) |
+| dv3-engine-nocache | 37.5 | 0.336 ± 0.105 | 0.2% (−0.2pp ± 0.1) | 25.8% (−0.1 ± 0.3) |
+
+- **Throughput:** measured back to back with the same texts (`qlm_bench/speed.py`), dv3 shows no regression: scoring
+  133 tok/s against 134, generation 171 against 127, at load 17–26. An earlier report of a fivefold slowdown came from
+  comparing runs made under different load, and was withdrawn.
+
+CANDIDATES_PLACEHOLDER

@@ -237,9 +237,13 @@ def main(argv=None):
 
     suite = json.load(open(a.suite))
     specs = suite["tasks"] + (suite.get("second_external", []) if a.extra else [])
-    if a.tasks:
+    if a.tasks:  # named tasks come from either list, and a name the suite does not have is an error
+        every = suite["tasks"] + suite.get("second_external", []) + suite.get("diagnostics", [])
         want = a.tasks.split(",")
-        specs = [s for s in specs if s["task"] in want]
+        unknown = [t for t in want if t not in {s["task"] for s in every}]
+        if unknown:
+            raise SystemExit(f"tasks not in the suite: {unknown}")
+        specs = [s for s in every if s["task"] in want]
     tm = TaskManager(include_path=TASKS)
     lm, info = make_model(a)
     env = {"python": sys.version.split()[0], "platform": platform.platform(), "lm_eval": lm_eval.__version__,

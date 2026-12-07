@@ -128,5 +128,31 @@
    "pinned": true
   }
  ],
- "protocol_revision": "smoke-r2"
+ "protocol_revision": "smoke-r2",
+ "diagnostics": [
+  {
+   "benchmark": "bAbI-where-1",
+   "task": "qlm_babi_where_1",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  },
+  {
+   "benchmark": "bAbI-where-2",
+   "task": "qlm_babi_where_2",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  },
+  {
+   "benchmark": "bAbI-where-3",
+   "task": "qlm_babi_where_3",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 200,
+   "note": "forced choice among 6 locations; controls in results/diagnostics/babi-where-controls.json"
+  }
+ ]
 }

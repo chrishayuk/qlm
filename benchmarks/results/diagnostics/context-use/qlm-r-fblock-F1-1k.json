@@ -1,0 +1,117 @@
+{
+ "diagnostic": "context-use/1",
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:fblock-F1-1k",
+  "checkpoint_id": "1ea10037990bb11a5efdea57630f3385819a7603bd575010841e4ab9ff4082b7",
+  "created": "2026-11-29T15:31:17Z",
+  "derived_from": null,
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 7852492,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 1000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F1-1k",
+ "n": 200,
+ "started": "2026-12-07T01:29:53Z",
+ "tasks": {
+  "pinned_arc_easy": {
+   "all": {
+    "acc_other": 0.453125,
+    "acc_own": 0.46875,
+    "decision_change": 0.015625,
+    "gain_nats": -0.30301630208708213,
+    "gain_se": 0.45206674375473965,
+    "n_documents": 200,
+    "n_scored": 64,
+    "n_skipped": 136,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.4423076923076923,
+    "acc_own": 0.4423076923076923,
+    "decision_change": 0.0,
+    "gain_nats": 0.0,
+    "gain_se": 0.0,
+    "n_documents": 200,
+    "n_scored": 52,
+    "n_skipped": 124,
+    "swap": "earlier"
+   },
+   "seconds": 4.805001165979775
+  },
+  "pinned_lambada_openai": {
+   "all": {
+    "gain_nats": 0.2699641105334,
+    "gain_se": 0.21505304408704323,
+    "n_documents": 200,
+    "n_scored": 115,
+    "n_skipped": 85,
+    "swap": "all"
+   },
+   "earlier": {
+    "gain_nats": 0.004985227303498813,
+    "gain_se": 0.0050467660097144994,
+    "n_documents": 200,
+    "n_scored": 113,
+    "n_skipped": 84,
+    "swap": "earlier"
+   },
+   "seconds": 1.138506041985238
+  },
+  "qlm_clutrr": {
+   "all": {
+    "acc_other": 0.1,
+    "acc_own": 0.1,
+    "decision_change": 0.0,
+    "gain_nats": 0.0013386908785052798,
+    "gain_se": 0.0039278799248414365,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.1,
+    "acc_own": 0.1,
+    "decision_change": 0.0,
+    "gain_nats": 0.0,
+    "gain_se": 0.0,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 32.98256808400038
+  },
+  "qlm_prontoqa": {
+   "all": {
+    "acc_other": 0.515,
+    "acc_own": 0.515,
+    "decision_change": 0.0,
+    "gain_nats": 0.0,
+    "gain_se": 0.0,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "all"
+   },
+   "earlier": {
+    "acc_other": 0.515,
+    "acc_own": 0.515,
+    "decision_change": 0.0,
+    "gain_nats": 0.0,
+    "gain_se": 0.0,
+    "n_documents": 200,
+    "n_scored": 200,
+    "n_skipped": 0,
+    "swap": "earlier"
+   },
+   "seconds": 2.6298944170121104
+  }
+ }
+}

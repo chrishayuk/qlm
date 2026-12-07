@@ -40,3 +40,13 @@ def svamp_process(doc, results):
 
 def svamp_target(doc):
     return f"{float(doc['Answer']):g}"
+
+
+BABI_LOCATIONS = ["bathroom", "bedroom", "garden", "hallway", "kitchen", "office"]
+
+
+def _babi_task(n):
+    return lambda ds: ds.filter(lambda d: d["task"] == n)
+
+
+babi_task_1, babi_task_2, babi_task_3 = _babi_task(1), _babi_task(2), _babi_task(3)

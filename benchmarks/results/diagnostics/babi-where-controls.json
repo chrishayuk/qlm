@@ -1,0 +1,23 @@
+{
+ "qlm_babi_where_1": {
+  "n": 1000,
+  "chance": 0.16666666666666666,
+  "last_for_subject": 1.0,
+  "last_in_passage": 0.527,
+  "most_frequent": 0.489
+ },
+ "qlm_babi_where_2": {
+  "n": 1000,
+  "chance": 0.16666666666666666,
+  "last_for_subject": 0.0,
+  "last_in_passage": 0.399,
+  "most_frequent": 0.385
+ },
+ "qlm_babi_where_3": {
+  "n": 1000,
+  "chance": 0.16666666666666666,
+  "last_for_subject": 0.0,
+  "last_in_passage": 0.14,
+  "most_frequent": 0.249
+ }
+}

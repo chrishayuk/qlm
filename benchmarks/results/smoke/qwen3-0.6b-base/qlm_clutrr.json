@@ -1,0 +1,190 @@
+{
+ "adapter_stats_before": null,
+ "adapter_stats_cumulative": null,
+ "answer_expressible": null,
+ "answer_format_failure": {},
+ "benchmark": "CLUTRR",
+ "configs": {
+  "qlm_clutrr": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/test/0000.parquet",
+     "train": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/train/0000.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_choice": "def clutrr_choices(doc):\n    return CLUTRR_RELATIONS\n",
+   "doc_to_target": "def clutrr_target(doc):\n    return CLUTRR_RELATIONS.index(doc[\"target_text\"])\n",
+   "doc_to_text": "def clutrr_text(doc):\n    a, b = _query(doc)\n    story = doc[\"story\"].replace(\"[\", \"\").replace(\"]\", \"\")\n    return f\"{story}\\nQuestion: How is {b} related to {a}?\\nAnswer: {b} is {a}'s\"\n",
+   "fewshot_config": {
+    "doc_to_choice": "<function clutrr_choices at 0x1451153a0>",
+    "doc_to_target": "<function clutrr_target at 0x1328b0ea0>",
+    "doc_to_text": "<function clutrr_text at 0x145116a20>",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_clutrr.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "acc"
+    },
+    {
+     "metric": "acc_norm"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_clutrr",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_clutrr": {
+   "dataset_path": "parquet",
+   "pinned": true,
+   "revision": "6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722",
+   "splits": {
+    "test": {
+     "fingerprint": "6949947483f6b8c3",
+     "rows": 1048
+    },
+    "train": {
+     "fingerprint": "49d78d9f6934ff0f",
+     "rows": 12064
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "2a98db0528ef07b932cc62b4d7aa96b9304725ee-dirty",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   11.86767578125,
+   12.2822265625,
+   10.03759765625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T01:20:27Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "f6c142ba27577e4bba08b8a535e5b0305d287d843209357d42fa593fcb24142c"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 2384199680,
+  "kind": "hf",
+  "parameters": 596049920,
+  "pretrained": "Qwen/Qwen3-0.6B-Base",
+  "revision": "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
+ },
+ "model_key": "qwen3-0.6b-base",
+ "n_samples": {
+  "qlm_clutrr": {
+   "effective": 54,
+   "original": 1048
+  }
+ },
+ "n_shot": {
+  "qlm_clutrr": 0
+ },
+ "peak_rss_bytes_process": 1992294400,
+ "results": {
+  "qlm_clutrr": {
+   "acc,none": 0.1111111111111111,
+   "acc_norm,none": 0.12962962962962962,
+   "acc_norm_stderr,none": 0.04613879568230498,
+   "acc_stderr,none": 0.04316826054921173,
+   "alias": "qlm_clutrr",
+   "name": "qlm_clutrr",
+   "sample_len": 54
+  }
+ },
+ "samples_file": "smoke/qwen3-0.6b-base/qlm_clutrr.samples.jsonl",
+ "samples_sha256": "d2090a76588f39ef617efa051b25ba47f8268c36761b699bf9553d9fa1bb1020",
+ "selection": {
+  "samples": {
+   "qlm_clutrr": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    38,
+    39,
+    40,
+    41,
+    42,
+    43,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150,
+    222,
+    223,
+    224,
+    225,
+    226,
+    227,
+    407,
+    408,
+    409,
+    410,
+    411,
+    412,
+    512,
+    513,
+    514,
+    515,
+    516,
+    517,
+    667,
+    668,
+    669,
+    670,
+    671,
+    672,
+    802,
+    803,
+    804,
+    805,
+    806,
+    807,
+    926,
+    927,
+    928,
+    929,
+    930,
+    931
+   ]
+  }
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_clutrr",
+ "tools": "none (native)",
+ "unk_continuation": null,
+ "versions": {
+  "qlm_clutrr": 1.0
+ },
+ "wall_seconds": 48.66952087500249
+}
