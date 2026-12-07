@@ -30,3 +30,15 @@ benchmark's test items to the training tracks, including exposures that did not 
 The words they were found to lack (for example *per*, *altogether*, *initially*) are recorded in
 `docs/mid/ground-001-v1.md`. A later choice of vocabulary or grounding wording made with that list in view would be
 design exposure. If such a choice is made, record it here and treat results on these three sets as exposed.
+
+## Design exposure recorded during the overnight run (2026-12-07)
+
+- **~03:00, BND-008 and later "S" candidates.** The pre-training session fits learned binding keys on TinyStories plus
+  2,000 generated binding stories from its own templates. Names, objects, places and verbs are disjoint from its
+  probe, and no bAbI location words are used. No bAbI item or text is used.
+  - The stories are structurally bAbI-like ("X walked to the Y").
+  - The choice to add them came after the bAbI-where aggregates had been shared with that session.
+- **Label:** bAbI-where results for any candidate trained on these stories are **near-domain transfer**, not
+  independent evidence. Each such candidate is scored once, frozen. Independence rests on the session's held-out
+  probe, TinyStories dev bits, LAMBADA, ARC-Easy and CLUTRR, none of which resemble the templates.
+- **Flagged by:** the pre-training session itself, before any result existed.
