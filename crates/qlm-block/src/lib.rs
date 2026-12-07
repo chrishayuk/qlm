@@ -43,6 +43,20 @@
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellSession: word and spelling mode, the copy memory of
 //!                               spellings keyed by context)
+//!                       compose/: Composition, ComposedSession (the story session, then
+//!                               the stages above in configured order, then the open
+//!                               vocabulary, as one session; SlotRules: the slot memory's
+//!                               decisions as generic rules over supplied masks)
+//!
+//!  computation over contextual state (off unless the caller composes it):
+//!                       quantity/: QuantityState (quantity records, sentences, the question;
+//!                               frame), derive (derivations executed by qlm-alu, scored by a
+//!                               caller's DerivationPolicy), Expression (which values are said),
+//!                               ValueReadSession (the exact mixture of a backend and the said
+//!                               values over the open vocabulary)
+//!                       counted_gate.rs: CountedGate (λ from hit/n counts with back-off)
+//!                       compare.rs: equality, membership, Comparison (a question's status
+//!                               against an entity's slot values), AnswerTable
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
@@ -80,7 +94,10 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+pub mod compare;
+pub mod compose;
 pub mod correct;
+pub mod counted_gate;
 pub mod embed;
 pub mod exact;
 pub mod explain;
@@ -92,6 +109,7 @@ pub mod memory;
 pub mod mix;
 pub mod model;
 pub mod provenance;
+pub mod quantity;
 pub mod read;
 pub mod readout;
 pub mod role;
@@ -105,7 +123,10 @@ pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
+pub use compare::{AnswerTable, Comparison, QuestionStatus};
+pub use compose::{ComposeConfig, ComposeData, ComposeStage, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
+pub use counted_gate::{CountedGate, GateParams};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation};
@@ -122,6 +143,10 @@ pub use memory::{Activation, Memory};
 pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
+pub use quantity::{
+    derive, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
+    Operand, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
+};
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};

@@ -231,7 +231,7 @@ fn write_sections(
         _ => return Err(PyValueError::new_err("spell and spell_text come together")),
     };
     let s = b::Sections {
-        exact: exact.map(|e| e.inner.clone()),
+        exact: exact.map(|e| (*e.inner).clone()),
         mixture: mixture.map(self::mixture).transpose()?,
         slots,
         span_copy: span_copy.map(|c| c.inner.config().clone()),
@@ -384,7 +384,9 @@ impl PyCheckpointSections {
     /// The exact memory (a copy of its tables).
     fn exact_memory(&self) -> PyResult<PyExactMemory> {
         let m = self.s.exact.clone().ok_or_else(|| absent("exact_memory"))?;
-        Ok(PyExactMemory { inner: m })
+        Ok(PyExactMemory {
+            inner: std::sync::Arc::new(m),
+        })
     }
 
     /// The exact memory's composition with base log-probabilities after `history`.
