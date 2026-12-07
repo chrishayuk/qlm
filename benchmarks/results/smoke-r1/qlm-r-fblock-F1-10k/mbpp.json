@@ -1,0 +1,41 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   5.23046875,
+   4.52197265625,
+   3.5087890625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:46:05Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "b2bae256b346f24a0d783676fb2a590a16f4877856d989650cf2e42fff53d865"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k",
+  "checkpoint_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
+  "created": "2026-11-29T14:07:00Z",
+  "derived_from": null,
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 7852495,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 10000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F1-10k",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

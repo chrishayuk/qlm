@@ -1,0 +1,41 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   4.78564453125,
+   4.03564453125,
+   3.13818359375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:42:59Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "dae378923fd76a55eec277d30e819f088e858970c090e338cbde72f6a015be84"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/day-100k-U-pen",
+  "checkpoint_id": "f8bc32366eb8096a2948de2f96f5b151c1943870659300328d68b39ff818aea3",
+  "created": "2026-12-01T12:02:17Z",
+  "derived_from": "0ad70d1459c1653a932ebfa60337a7574b8f99b3d62bde7d2b492cddeb7c265d",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 14426454,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/day-100k-U-pen",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-day-100k-U-pen",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

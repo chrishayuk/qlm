@@ -36,7 +36,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-H1@10",
+   "checkpoint": "research:ctx100k-H1@10",
    "checkpoint_id": "2ba2f81197f49085c452382d6744b1deca8f9369c064ca7b2dc07f0cb2cddf5b",
    "created": "2026-12-02T03:25:30Z",
    "derived_from_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
@@ -57,7 +57,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-H1@10-T",
+   "checkpoint": "research:ctx100k-H1@10-T",
    "checkpoint_id": "79d6a98100bbe18b7a2c1ddff4234f76bfe27882d4afc9bdb078c8123338f808",
    "created": "2026-12-02T03:25:42Z",
    "derived_from_id": "2ba2f81197f49085c452382d6744b1deca8f9369c064ca7b2dc07f0cb2cddf5b",
@@ -78,7 +78,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-H1@3+K4@3",
+   "checkpoint": "research:ctx100k-H1@3+K4@3",
    "checkpoint_id": "545f26729eaeed9b1069f1091549c5977d75f10ac08f7a334090e203890eca58",
    "created": "2026-12-03T08:46:55Z",
    "derived_from_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
@@ -99,7 +99,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-K2@10",
+   "checkpoint": "research:ctx100k-K2@10",
    "checkpoint_id": "130e972c98360b1c07d0ee073ad140a7ff78f5539fc59980b5db4463c89f7c37",
    "created": "2026-12-02T03:28:33Z",
    "derived_from_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
@@ -120,7 +120,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-K2@10-T",
+   "checkpoint": "research:ctx100k-K2@10-T",
    "checkpoint_id": "31f63ec5ad8365f8bf89db1cb22a55f03bde3494f62a67c3ec17d1528b4b0e82",
    "created": "2026-12-02T03:28:43Z",
    "derived_from_id": "130e972c98360b1c07d0ee073ad140a7ff78f5539fc59980b5db4463c89f7c37",
@@ -141,7 +141,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3",
    "checkpoint_id": "a81e223de42426cba823099ed78ffbe57a5f98d2b1df9ef63505f10e728e55f8",
    "created": "2026-12-03T11:12:33Z",
    "derived_from_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
@@ -162,7 +162,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR",
    "checkpoint_id": "5082d7da21961f26a1e4b428e41c25d43b674ed61ccea67f45a0e0076f56f81f",
    "created": "2026-12-03T19:23:26Z",
    "derived_from_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
@@ -183,7 +183,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR-story",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story",
    "checkpoint_id": "0d3e1592562e2358127afec95ad186e1db0692dc86539bbd59e96c381d5d428e",
    "created": "2026-12-05T12:09:49Z",
    "derived_from_id": "5082d7da21961f26a1e4b428e41c25d43b674ed61ccea67f45a0e0076f56f81f",
@@ -204,7 +204,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR-story-open",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open",
    "checkpoint_id": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
    "created": "2026-12-05T17:07:04Z",
    "derived_from_id": "0d3e1592562e2358127afec95ad186e1db0692dc86539bbd59e96c381d5d428e",
@@ -225,7 +225,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
    "checkpoint_id": "0975537d3beaa9bf5294722b561915753adac2fbb4e56ebd227470d69d2c5114",
    "created": "2026-12-05T18:14:42Z",
    "derived_from_id": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
@@ -246,7 +246,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
    "checkpoint_id": "1d79f06acbeb0889ccd6d23f39c6aaa60422cda53304d82f385bb15ca2fe098f",
    "created": "2026-12-05T23:31:11Z",
    "derived_from_id": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
@@ -267,7 +267,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR",
+   "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR",
    "checkpoint_id": "60cba131d359ebd5da3264bd71f869d4f0410b360058936afd9b93d9904cc2e1",
    "created": "2026-12-05T23:33:16Z",
    "derived_from_id": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
@@ -288,7 +288,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1",
+   "checkpoint": "research:ctx10k-H1",
    "checkpoint_id": "b85424354a1641b706531f6d694236357d39542543068a79ae302bc34e784491",
    "created": "2026-12-02T01:05:43Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -309,7 +309,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1-T",
+   "checkpoint": "research:ctx10k-H1-T",
    "checkpoint_id": "211f8d2d42d3fb93856fa053224718e650b94d44c6b633f8de93d53001bffbf2",
    "created": "2026-12-02T01:49:09Z",
    "derived_from_id": "b85424354a1641b706531f6d694236357d39542543068a79ae302bc34e784491",
@@ -330,7 +330,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1@10",
+   "checkpoint": "research:ctx10k-H1@10",
    "checkpoint_id": "f6fd4bbe0934dede77bf7fe57357095ee44853872b2abd2187d282559a2729ac",
    "created": "2026-12-02T01:06:58Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -351,7 +351,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1@10-T",
+   "checkpoint": "research:ctx10k-H1@10-T",
    "checkpoint_id": "a093f7bfac4c507c95c7e9a30de0ca3ff5ede2600e94ee32df338d8cc2b4b279",
    "created": "2026-12-02T01:51:37Z",
    "derived_from_id": "f6fd4bbe0934dede77bf7fe57357095ee44853872b2abd2187d282559a2729ac",
@@ -372,7 +372,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1@30",
+   "checkpoint": "research:ctx10k-H1@30",
    "checkpoint_id": "e8f3adefa4b12e2fa0eab5109bf629b7469beec4253eefbfff92c66b1bb4ddfb",
    "created": "2026-12-02T02:11:47Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -393,7 +393,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-H1@30-partial",
+   "checkpoint": "research:ctx10k-H1@30-partial",
    "checkpoint_id": "b498b5a899854af29ef7bfe0f97f6e75a22ed2754c7dfefd0575fb1e895c1371",
    "created": "2026-12-02T01:42:41Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -414,7 +414,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K0",
+   "checkpoint": "research:ctx10k-K0",
    "checkpoint_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
    "created": "2026-12-02T01:02:57Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -435,7 +435,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K0-T",
+   "checkpoint": "research:ctx10k-K0-T",
    "checkpoint_id": "b5f7e86cd703963f3f78678dc0fabd253c99064c83d1db012116e65a87bc2b8b",
    "created": "2026-12-02T01:48:19Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -456,7 +456,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K2",
+   "checkpoint": "research:ctx10k-K2",
    "checkpoint_id": "27b1d4ce5f7b267994812506c6a10923aa36bde33d7547cddcf44e2ca1eed7bd",
    "created": "2026-12-02T01:08:18Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -477,7 +477,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K2-T",
+   "checkpoint": "research:ctx10k-K2-T",
    "checkpoint_id": "4954be8b22e825183a3606194a9eaa6a90fd7bf0fb851382646a44baa8f1d103",
    "created": "2026-12-02T01:54:01Z",
    "derived_from_id": "27b1d4ce5f7b267994812506c6a10923aa36bde33d7547cddcf44e2ca1eed7bd",
@@ -498,7 +498,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K2@10",
+   "checkpoint": "research:ctx10k-K2@10",
    "checkpoint_id": "fe76a2536bb84302954c4a7cbf2163adaff4ec184c5030967a9d1e781c022c52",
    "created": "2026-12-02T02:12:24Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -519,7 +519,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K2@10-T",
+   "checkpoint": "research:ctx10k-K2@10-T",
    "checkpoint_id": "613e57de7924d468a56922fe1869d6b70bb3a59433a1df80e5499e60f11a960e",
    "created": "2026-12-02T02:12:50Z",
    "derived_from_id": "fe76a2536bb84302954c4a7cbf2163adaff4ec184c5030967a9d1e781c022c52",
@@ -540,7 +540,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/ctx10k-K2@10-partial",
+   "checkpoint": "research:ctx10k-K2@10-partial",
    "checkpoint_id": "da71b906347515079ce225901d990b6f34d46d18a3a61dfd8c38dd520624e06e",
    "created": "2026-12-02T01:43:19Z",
    "derived_from_id": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
@@ -561,7 +561,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-BC-pen",
+   "checkpoint": "research:day-100k-BC-pen",
    "checkpoint_id": "a6ebad5b481a1346d3e5baf683a9b7336e5d88302908d293012a20098cfbc2c7",
    "created": "2026-12-01T12:02:24Z",
    "derived_from_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
@@ -582,7 +582,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-BC-pen-T",
+   "checkpoint": "research:day-100k-BC-pen-T",
    "checkpoint_id": "320c3838dff1300b8fb76e17aacd550b9535b9cc2ab408713692795d7ad67503",
    "created": "2026-12-01T12:09:06Z",
    "derived_from_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
@@ -603,7 +603,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-BCh40-pen",
+   "checkpoint": "research:day-100k-BCh40-pen",
    "checkpoint_id": "78724d838c74b1985beb7d89f7ba163ffafe3771e4a50c718d63edf9b476eba9",
    "created": "2026-12-02T00:54:56Z",
    "derived_from_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
@@ -624,7 +624,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-BCh40-pen-T",
+   "checkpoint": "research:day-100k-BCh40-pen-T",
    "checkpoint_id": "70e6830dda2c5d72ad5710f98c99d9c91fb05e710d918f58333bac4dc5e9126a",
    "created": "2026-12-02T00:55:06Z",
    "derived_from_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
@@ -645,7 +645,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-U-pen",
+   "checkpoint": "research:day-100k-U-pen",
    "checkpoint_id": "f8bc32366eb8096a2948de2f96f5b151c1943870659300328d68b39ff818aea3",
    "created": "2026-12-01T12:02:17Z",
    "derived_from_id": "0ad70d1459c1653a932ebfa60337a7574b8f99b3d62bde7d2b492cddeb7c265d",
@@ -666,7 +666,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-U-pen-T",
+   "checkpoint": "research:day-100k-U-pen-T",
    "checkpoint_id": "0976ae6c50bf63df6e05c057d542c5ec63a7af7ddd120a74bfbc601496fa75d4",
    "created": "2026-12-01T12:08:32Z",
    "derived_from_id": "0ad70d1459c1653a932ebfa60337a7574b8f99b3d62bde7d2b492cddeb7c265d",
@@ -687,7 +687,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/day-100k-histBC-T",
+   "checkpoint": "research:day-100k-histBC-T",
    "checkpoint_id": "8290580a01f1f54c094915192c2dec83dab3ee6865295bdb7df81ce44f466c53",
    "created": "2026-12-01T12:12:15Z",
    "derived_from_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
@@ -708,7 +708,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/explore-10k-BC-pen",
+   "checkpoint": "research:explore-10k-BC-pen",
    "checkpoint_id": "68e5d78db2a321bd19a56506bd84617b8c0ae793b2c60d6971e89890caffe980",
    "created": "2026-12-01T02:46:40Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -729,7 +729,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/explore-10k-BC-pen-shuffled",
+   "checkpoint": "research:explore-10k-BC-pen-shuffled",
    "checkpoint_id": "619f856b5ae3bc4815c5fe2f599812d3ddb364d84377299aad62e457249bcb69",
    "created": "2026-12-01T11:56:00Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -750,7 +750,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/explore-10k-BC-pen-tied",
+   "checkpoint": "research:explore-10k-BC-pen-tied",
    "checkpoint_id": "ba0db203a1bb0fd8c6046af17b23be72daeed9551bf45b37a1554c087f22bd46",
    "created": "2026-12-01T07:51:21Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -771,7 +771,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/explore-1k-BCcoop",
+   "checkpoint": "research:explore-1k-BCcoop",
    "checkpoint_id": "47b56876a5f1ccddd094421e6b94f8ebea363f909dfd8424d142f5d0429c8ac7",
    "created": "2026-12-01T02:18:56Z",
    "derived_from_id": "1ea10037990bb11a5efdea57630f3385819a7603bd575010841e4ab9ff4082b7",
@@ -792,7 +792,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/explore-1k-BCcoop-tied",
+   "checkpoint": "research:explore-1k-BCcoop-tied",
    "checkpoint_id": "c1e5fab502956f946e5308dda954b1f135841ca80e82741ae3dfef782a809627",
    "created": "2026-12-01T02:19:01Z",
    "derived_from_id": "1ea10037990bb11a5efdea57630f3385819a7603bd575010841e4ab9ff4082b7",
@@ -813,7 +813,7 @@
   },
   {
    "arm": "F0",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F0-100k",
+   "checkpoint": "research:fblock-F0-100k",
    "checkpoint_id": "53d1035f0b8c368695d3b321cea97ba4ad847f34cf04babecfabf4dfa20a7998",
    "created": "2026-11-29T16:43:09Z",
    "derived_from_id": null,
@@ -833,7 +833,7 @@
   },
   {
    "arm": "F0",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F0-10k",
+   "checkpoint": "research:fblock-F0-10k",
    "checkpoint_id": "10301fbe3171e3629722847ad20e8c3141fddd0416adb3c7ffd047bbd306a222",
    "created": "2026-11-29T16:26:12Z",
    "derived_from_id": null,
@@ -853,7 +853,7 @@
   },
   {
    "arm": "F0",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F0-1k",
+   "checkpoint": "research:fblock-F0-1k",
    "checkpoint_id": "649049883a434068ea943db6039dd4ed031ce73841f33a660143cfedb3923889",
    "created": "2026-11-29T15:31:08Z",
    "derived_from_id": null,
@@ -873,7 +873,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k",
+   "checkpoint": "research:fblock-F1-100k",
    "checkpoint_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
    "created": "2026-11-29T16:54:18Z",
    "derived_from_id": null,
@@ -893,7 +893,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k-att-learnB",
+   "checkpoint": "research:fblock-F1-100k-att-learnB",
    "checkpoint_id": "7cfdaaebeeaf2f7375683ac1665b8913824a39c23c8a531f60e4c5f82ae71876",
    "created": "2026-11-30T02:43:33Z",
    "derived_from_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
@@ -914,7 +914,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC",
+   "checkpoint": "research:fblock-F1-100k-att-learnBC",
    "checkpoint_id": "43e608f26fb8dba14f4854527d7e773914ae6860378212b7e4fcf02abe24157c",
    "created": "2026-11-30T02:43:30Z",
    "derived_from_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
@@ -935,7 +935,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k-att-uniformU",
+   "checkpoint": "research:fblock-F1-100k-att-uniformU",
    "checkpoint_id": "df47df9e047497bde5c12c7dcf2aff530949b3435ba35d0a5ecb0750fe6ee4a5",
    "created": "2026-11-30T22:54:47Z",
    "derived_from_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
@@ -956,7 +956,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k-att-uniformU-refit3",
+   "checkpoint": "research:fblock-F1-100k-att-uniformU-refit3",
    "checkpoint_id": "0ad70d1459c1653a932ebfa60337a7574b8f99b3d62bde7d2b492cddeb7c265d",
    "created": "2026-12-01T00:15:52Z",
    "derived_from_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
@@ -977,7 +977,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k",
+   "checkpoint": "research:fblock-F1-10k",
    "checkpoint_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
    "created": "2026-11-29T14:07:00Z",
    "derived_from_id": null,
@@ -997,7 +997,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-learnU",
+   "checkpoint": "research:fblock-F1-10k-att-learnU",
    "checkpoint_id": "f5afef111e7b60a4d0b7d1f33c53d61f11b8822e1cff4a009224628b6aef90c2",
    "created": "2026-11-29T23:04:56Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -1018,7 +1018,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-soft2t",
+   "checkpoint": "research:fblock-F1-10k-att-soft2t",
    "checkpoint_id": "ca3597b13484c5d72db9622d411908469ab7c58ed9b0de308e42b6289f5476e2",
    "created": "2026-11-29T21:55:11Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -1039,7 +1039,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-uniform",
+   "checkpoint": "research:fblock-F1-10k-att-uniform",
    "checkpoint_id": "f8cd4924a6766c1e2ed50b68b944de15320051b055e3ba34b4685ba184d7ae4d",
    "created": "2026-11-29T22:00:54Z",
    "derived_from_id": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
@@ -1060,7 +1060,7 @@
   },
   {
    "arm": "F1",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F1-1k",
+   "checkpoint": "research:fblock-F1-1k",
    "checkpoint_id": "1ea10037990bb11a5efdea57630f3385819a7603bd575010841e4ab9ff4082b7",
    "created": "2026-11-29T15:31:17Z",
    "derived_from_id": null,
@@ -1080,7 +1080,7 @@
   },
   {
    "arm": "F2",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F2-100k-m2",
+   "checkpoint": "research:fblock-F2-100k-m2",
    "checkpoint_id": "14fa2d3f213b50e0780b1809437be3c3fe1419f3fd900332ad66a33b8d824ac0",
    "created": "2026-11-29T17:28:46Z",
    "derived_from_id": null,
@@ -1100,7 +1100,7 @@
   },
   {
    "arm": "F2",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F2-10k-m2",
+   "checkpoint": "research:fblock-F2-10k-m2",
    "checkpoint_id": "551a3d555420054e13cfede051a69b51c54fa0e5dac86a33b59602a2c5e953d8",
    "created": "2026-11-29T16:30:48Z",
    "derived_from_id": null,
@@ -1120,7 +1120,7 @@
   },
   {
    "arm": "F2",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F2-1k",
+   "checkpoint": "research:fblock-F2-1k",
    "checkpoint_id": "68bdefc62f5ad74b6218fc755cb8cd9cb66004ca8c4a00a04db5174bdc39b0c5",
    "created": "2026-11-29T15:31:42Z",
    "derived_from_id": null,
@@ -1140,7 +1140,7 @@
   },
   {
    "arm": "F2",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F2-1k-m2",
+   "checkpoint": "research:fblock-F2-1k-m2",
    "checkpoint_id": "90072cd3007790ed9fa2432f53f0e641aefd2973e9b9ffa03c17aea1e6c76740",
    "created": "2026-11-29T15:52:41Z",
    "derived_from_id": null,
@@ -1160,7 +1160,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-100k",
+   "checkpoint": "research:fblock-F3-100k",
    "checkpoint_id": "742dfa50c8b2e2d8e9af3154dbb1e1e98cb54f059049d1a8b8d4c2c2e03234ca",
    "created": "2026-11-29T14:17:06Z",
    "derived_from_id": null,
@@ -1180,7 +1180,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-100k-m2",
+   "checkpoint": "research:fblock-F3-100k-m2",
    "checkpoint_id": "3d59eadd42c4d2b4c470018d1cda44a57d731e95bb9f01e0f0315d38071a926e",
    "created": "2026-11-29T17:33:26Z",
    "derived_from_id": null,
@@ -1200,7 +1200,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-100k-ml40k-m2",
+   "checkpoint": "research:fblock-F3-100k-ml40k-m2",
    "checkpoint_id": "7bb1192e5cee59b0d29a368da2580a43194940e79b99ec6d467903ccaa4f066d",
    "created": "2026-11-29T21:40:55Z",
    "derived_from_id": null,
@@ -1220,7 +1220,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-100k-w32-m2",
+   "checkpoint": "research:fblock-F3-100k-w32-m2",
    "checkpoint_id": "889ba96e7b18bb34d4e18cfe3564fc1acfb3a0746616ce25c1b4c9ac512a8c40",
    "created": "2026-11-29T17:10:19Z",
    "derived_from_id": null,
@@ -1240,7 +1240,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-10k",
+   "checkpoint": "research:fblock-F3-10k",
    "checkpoint_id": "0d90d0daec392925f974d8079acaea9a715ab4de1ad4a45534a31e35986a92d0",
    "created": "2026-11-29T14:05:48Z",
    "derived_from_id": null,
@@ -1260,7 +1260,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-10k-m2",
+   "checkpoint": "research:fblock-F3-10k-m2",
    "checkpoint_id": "8f7c190287adec7f2e9e9011efe6325bd27d82526017773b258b9daac29206b5",
    "created": "2026-11-29T16:42:20Z",
    "derived_from_id": null,
@@ -1280,7 +1280,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-1k",
+   "checkpoint": "research:fblock-F3-1k",
    "checkpoint_id": "1cdfda03108b3828b35a067977bde311478ed7a030c233385bca1b7ab45fda45",
    "created": "2026-11-29T15:32:03Z",
    "derived_from_id": null,
@@ -1300,7 +1300,7 @@
   },
   {
    "arm": "F3",
-   "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm/ckpt/fblock-F3-1k-m2",
+   "checkpoint": "research:fblock-F3-1k-m2",
    "checkpoint_id": "450b75f74a71264012771c6a8ff2192e8f84c3cec3d2b9c802b794807c2eb472",
    "created": "2026-11-29T15:52:47Z",
    "derived_from_id": null,
@@ -1339,7 +1339,7 @@
   {
    "key": "qlm-mid-ground-g4frozen",
    "parent": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
-   "reason": "MID-GROUND-001's frozen word-problem learner (q-lm mid/ground004.py, h2xl+words, direct, lam 0.1; docs/mid/ground-001-g4-freeze.md): reads a problem's text, chooses op(i,j) or op2(op1(i,j),k) over add/absdiff/mul/rem/max2 and executes it on acquired programs. Research code, not an engine checkpoint; takes the problem text, not the harness's few-shot prompt, so its rows need their own protocol label",
+   "reason": "MID-GROUND-001's frozen word-problem learner (q-lm mid/ground004.py, h2xl+words, direct, lam 0.1; docs/mid/ground-001-g4-freeze.md): reads a problem's text, chooses op(i,j) or op2(op1(i,j),k) over add/absdiff/mul/rem/max2 and computes it. Its G4 primary used NATIVE (supplied) arithmetic (ground003.calc); execution on acquired programs was a separate coverage report (ground004_acquired.py). Research code, not an engine checkpoint; reads the problem text, not the harness's few-shot prompt. Integration approved (2026-12-07) as separate arms: frozen as is, + lossless number adapter, + expanded operations, oracle grounding; native and acquired execution reported apart. Deferred: the overnight run is pre-training only",
    "status": "integration-pending",
    "track": "both"
   },

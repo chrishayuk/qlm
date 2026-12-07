@@ -1,0 +1,152 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 0,
+  "scored_tokens": 0,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 0.0,
+   "loglikelihood_rolling": 8.536594083998352
+  },
+  "unk_tokens": 0
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 50,
+  "scored_tokens": 8838,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 0.0,
+   "loglikelihood_rolling": 8.536594083998352
+  },
+  "tokens_per_second": 1035.3075141017453,
+  "unk_fraction": 0.0015840687938447613,
+  "unk_tokens": 14
+ },
+ "answer_expressible": null,
+ "answer_format_failure": {},
+ "benchmark": "TinyStories",
+ "configs": {
+  "qlm_tinystories": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/roneneldan/TinyStories@f54c09fd23315a6f9c86f9dc80f725de7d8f9c64/data/validation-00000-of-00001-869c898b519ad725.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_decontamination_query": "{{text}}",
+   "doc_to_target": "{{text}}",
+   "doc_to_text": "",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{text}}",
+    "doc_to_text": "",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_tinystories.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "word_perplexity"
+    },
+    {
+     "metric": "byte_perplexity"
+    },
+    {
+     "metric": "bits_per_byte"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood_rolling",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "qlm_tinystories",
+   "test_split": "validation",
+   "unsafe_code": false
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   4.82421875,
+   4.2587890625,
+   3.33642578125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:44:55Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "dae378923fd76a55eec277d30e819f088e858970c090e338cbde72f6a015be84"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k",
+  "checkpoint_id": "9067a7109cf8d18c61c08f24ffc9bd8dfb1a3707d751842dccbedbca3eae8a35",
+  "created": "2026-11-29T16:54:18Z",
+  "derived_from": null,
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 14425585,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-100k",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F1-100k",
+ "n_samples": {
+  "qlm_tinystories": {
+   "effective": 50,
+   "original": 21990
+  }
+ },
+ "n_shot": {
+  "qlm_tinystories": 0
+ },
+ "peak_rss_bytes_process": 497336320,
+ "results": {
+  "qlm_tinystories": {
+   "alias": "qlm_tinystories",
+   "bits_per_byte,none": 1.3628096657521247,
+   "bits_per_byte_stderr,none": "N/A",
+   "byte_perplexity,none": 2.571855640470594,
+   "byte_perplexity_stderr,none": "N/A",
+   "name": "qlm_tinystories",
+   "sample_len": 50,
+   "word_perplexity,none": 111.5225491984193,
+   "word_perplexity_stderr,none": "N/A"
+  }
+ },
+ "samples_file": "smoke/qlm-r-fblock-F1-100k/qlm_tinystories.samples.jsonl",
+ "samples_sha256": "a1041206e308c485aa5e8f95f82029a88c764ea58522c4ea936759762a4df127",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_tinystories",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_tinystories": 1.0
+ },
+ "wall_seconds": 14.864252041996224
+}

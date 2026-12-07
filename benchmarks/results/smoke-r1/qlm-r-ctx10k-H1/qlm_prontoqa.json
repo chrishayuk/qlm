@@ -1,0 +1,148 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 1260,
+  "impossible_continuations": 96,
+  "prompt_tokens": 46009,
+  "requests": 1060,
+  "scored_tokens": 10493,
+  "seconds": {
+   "generate_until": 0.6963275000161957,
+   "loglikelihood": 1.6136579990270548,
+   "loglikelihood_rolling": 5.239372707990697
+  },
+  "unk_tokens": 5589
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 1260,
+  "generated_tokens_per_second": 1809.4933777147878,
+  "impossible_continuations": 96,
+  "prompt_tokens": 58197,
+  "requests": 1160,
+  "scored_tokens": 10593,
+  "seconds": {
+   "generate_until": 0.6963275000161957,
+   "loglikelihood": 1.6136579990270548,
+   "loglikelihood_rolling": 5.239372707990697
+  },
+  "tokens_per_second": 9278.934457598325,
+  "unk_fraction": 0.12462567233609537,
+  "unk_tokens": 8573
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {},
+ "benchmark": "PrOntoQA",
+ "configs": {
+  "qlm_prontoqa": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/renma/ProntoQA@6f3e03863ce763efd1f9cd11aacf4caff1b7af02/ProntoQA_dev_gpt-4.json"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_choice": [
+    "True",
+    "False"
+   ],
+   "doc_to_target": "{{ 0 if answer == 'A' else 1 }}",
+   "doc_to_text": "{{context}}\nQuestion: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": [
+     "True",
+     "False"
+    ],
+    "doc_to_target": "{{ 0 if answer == 'A' else 1 }}",
+    "doc_to_text": "{{context}}\nQuestion: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_prontoqa.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_prontoqa",
+   "test_split": "validation",
+   "unsafe_code": false
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   4.86328125,
+   3.201171875,
+   2.69091796875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:40:16Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "dae378923fd76a55eec277d30e819f088e858970c090e338cbde72f6a015be84"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/ctx10k-H1",
+  "checkpoint_id": "b85424354a1641b706531f6d694236357d39542543068a79ae302bc34e784491",
+  "created": "2026-12-02T01:05:43Z",
+  "derived_from": "afd674323d5a08c39fe5a3478a94243bfc3478022236822298983c3f8562953d",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 28164135,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/ctx10k-H1",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 10000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx10k-H1",
+ "n_samples": {
+  "qlm_prontoqa": {
+   "effective": 50,
+   "original": 500
+  }
+ },
+ "n_shot": {
+  "qlm_prontoqa": 0
+ },
+ "peak_rss_bytes_process": 538738688,
+ "results": {
+  "qlm_prontoqa": {
+   "acc,none": 0.54,
+   "acc_stderr,none": 0.07119963311072636,
+   "alias": "qlm_prontoqa",
+   "name": "qlm_prontoqa",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/qlm-r-ctx10k-H1/qlm_prontoqa.samples.jsonl",
+ "samples_sha256": "5104f4bff0a588277551f397acf36cd908d802fb1ae477fd258f7df516427625",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_prontoqa",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_prontoqa": 1.0
+ },
+ "wall_seconds": 1.1809257499990053
+}

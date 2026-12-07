@@ -1,0 +1,5558 @@
+{
+ "gpt2": {
+  "ARC-Easy": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.32
+  },
+  "CLUTRR": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.06
+  },
+  "Exact arithmetic": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.58
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.02
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 17.862903451266185
+  },
+  "bAbI": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "value": 0.0
+  }
+ },
+ "qlm-bc": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 82.37921172557016
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-combined": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-fr": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 62.613252443341075
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-mid-capabilities": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-mid-ground-g4frozen": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-mid-merged": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-H1@10": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.24
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 75.32304450728773
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-H1@10-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.24
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 75.38549246140201
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-H1@3+K4@3": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 71.9925428159394
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-K2@10": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 80.2238967730566
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-K2@10-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 80.28716306871874
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 63.160884675324155
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 41.865697957386594
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 41.69244483778581
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 40.04037742171872
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 35.45136499469531
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 34.99016423137917
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 109.74636327908877
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 108.90290153711028
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1@10": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 108.77093570575383
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1@10-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 108.64378881740714
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1@30": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 110.69465989989978
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-H1@30-partial": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 110.69448595045846
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K0": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 121.32413865264589
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K0-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 121.26445807892524
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 111.30887588632173
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K2-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 110.82456866430302
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K2@10": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 111.89816261817421
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K2@10-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 111.83640103290031
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-ctx10k-K2@10-partial": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 111.89833614532229
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-BC-pen": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 82.87335809073993
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-BC-pen-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 82.9390750535505
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-BCh40-pen": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 73.82830844338064
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-BCh40-pen-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 73.58000276228655
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-U-pen": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 91.46831113869546
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-U-pen-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 91.55835403492438
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-day-100k-histBC-T": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 81.96665092102548
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-explore-10k-BC-pen": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 121.32413865264589
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-explore-10k-BC-pen-shuffled": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 121.37858295372486
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-explore-10k-BC-pen-tied": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 121.424697303387
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-explore-1k-BCcoop": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 226.20113178295088
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-explore-1k-BCcoop-tied": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 226.4407495713051
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F0-100k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 131.19914353679727
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F0-10k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 188.8889919780927
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F0-1k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 350.46844936711545
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-100k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 111.5225491984193
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-learnB": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 84.23599669420037
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-learnBC": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-uniformU": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 94.25471052800499
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-100k-att-uniformU-refit3": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 90.49482872703067
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-10k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 161.9970695222085
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-learnU": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 128.30786470634067
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-soft2t": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 138.03976856676832
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-10k-att-uniform": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 140.2906115613645
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F1-1k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.46
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 313.97461073038437
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F2-100k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 128.37454712756883
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F2-10k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 168.60920832623637
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F2-1k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 324.68501417339974
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F2-1k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 286.30938947115925
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-100k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 100.61567700774933
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-100k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 99.6101569500267
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-100k-ml40k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.2
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 86.43070232967537
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-100k-w32-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.22
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 103.17516186072854
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-10k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 140.90050271145094
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-10k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.18
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 138.96613762387238
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-1k": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 270.49803416690986
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-r-fblock-F3-1k-m2": {
+  "ARC-Easy": {
+   "expressible": 0.36,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18384839191633248,
+   "value": 0.16
+  },
+  "CLUTRR": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.09891685250079643,
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": 0.08,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.01799572601507142,
+   "value": 0.0
+  },
+  "GSM8K": {
+   "expressible": 0.16,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18074141700502125,
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "expressible": 0.64,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.18220838566992117,
+   "value": 0.0
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.12462567233609537,
+   "value": 0.54
+  },
+  "SVAMP": {
+   "expressible": 0.28,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.11982528036121813,
+   "value": 0.0
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "unk_fraction": 0.0015840687938447613,
+   "value": 268.76521196606234
+  },
+  "bAbI": {
+   "expressible": 0.9833333333333333,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "unk_fraction": 0.02107691084069037,
+   "value": 0.0
+  }
+ },
+ "qlm-untrained": {
+  "ARC-Easy": {
+   "status": "missing"
+  },
+  "CLUTRR": {
+   "status": "missing"
+  },
+  "Exact arithmetic": {
+   "status": "missing"
+  },
+  "GSM8K": {
+   "status": "missing"
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "status": "missing"
+  },
+  "PrOntoQA": {
+   "status": "missing"
+  },
+  "SVAMP": {
+   "status": "missing"
+  },
+  "TinyStories": {
+   "status": "missing"
+  },
+  "bAbI": {
+   "status": "missing"
+  }
+ },
+ "qwen3-0.6b": {
+  "ARC-Easy": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.62
+  },
+  "CLUTRR": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.04
+  },
+  "Exact arithmetic": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.82
+  },
+  "GSM8K": {
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.06
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.46
+  },
+  "LAMBADA": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.38
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.46
+  },
+  "SVAMP": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.5
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 12.619471475403865
+  },
+  "bAbI": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "value": 0.016666666666666666
+  }
+ },
+ "qwen3-0.6b-base": {
+  "ARC-Easy": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.66
+  },
+  "CLUTRR": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.92
+  },
+  "GSM8K": {
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.02
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.48
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.56
+  },
+  "SVAMP": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.58
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 8.12651232006072
+  },
+  "bAbI": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "value": 0.1
+  }
+ },
+ "smollm2-135m": {
+  "ARC-Easy": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.52
+  },
+  "CLUTRR": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.02
+  },
+  "Exact arithmetic": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.02
+  },
+  "GSM8K": {
+   "expressible": null,
+   "format_failure": {
+    "flexible-extract": 0.0,
+    "strict-match": 0.28
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.0
+  },
+  "LAMBADA": {
+   "status": "missing"
+  },
+  "MBPP": {
+   "reason": "scoring executes model-generated code; needs --allow-code-execution",
+   "status": "not-run"
+  },
+  "PrOntoQA": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 0.44
+  },
+  "SVAMP": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 50,
+   "status": "ok",
+   "value": 0.02
+  },
+  "TinyStories": {
+   "expressible": null,
+   "format_failure": {},
+   "n": 50,
+   "status": "ok",
+   "value": 9.220831072376157
+  },
+  "bAbI": {
+   "expressible": null,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 60,
+   "status": "ok",
+   "value": 0.0
+  }
+ }
+}

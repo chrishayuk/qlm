@@ -1,0 +1,197 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 7540,
+  "impossible_continuations": 96,
+  "prompt_tokens": 70909,
+  "requests": 1210,
+  "scored_tokens": 10593,
+  "seconds": {
+   "generate_until": 12.221391000028234,
+   "loglikelihood": 1.4241100419894792,
+   "loglikelihood_rolling": 6.717020292009693
+  },
+  "unk_tokens": 9766
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 20340,
+  "generated_tokens_per_second": 1664.2950053682932,
+  "impossible_continuations": 96,
+  "prompt_tokens": 114276,
+  "requests": 1260,
+  "scored_tokens": 10593,
+  "seconds": {
+   "generate_until": 12.221391000028234,
+   "loglikelihood": 1.4241100419894792,
+   "loglikelihood_rolling": 6.717020292009693
+  },
+  "tokens_per_second": 7131.189581976969,
+  "unk_fraction": 0.18074141700502125,
+  "unk_tokens": 22569
+ },
+ "answer_expressible": 0.16,
+ "answer_format_failure": {
+  "flexible-extract": 1.0,
+  "strict-match": 1.0
+ },
+ "benchmark": "GSM8K",
+ "configs": {
+  "gsm8k": {
+   "dataset_name": "main",
+   "dataset_path": "openai/gsm8k",
+   "description": "",
+   "doc_to_target": "{{answer}}",
+   "doc_to_text": "Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{answer}}",
+    "doc_to_text": "Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": "train",
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "fewshot_split": "train",
+   "filter_list": [
+    {
+     "filter": [
+      {
+       "function": "regex",
+       "regex_pattern": "#### (\\-?[0-9\\.\\,]+)"
+      },
+      {
+       "function": "take_first"
+      }
+     ],
+     "name": "strict-match"
+    },
+    {
+     "filter": [
+      {
+       "function": "regex",
+       "group_select": -1,
+       "regex_pattern": "(-?[$0-9.,]{2,})|(-?[0-9]+)"
+      },
+      {
+       "function": "take_first"
+      }
+     ],
+     "name": "flexible-extract"
+    }
+   ],
+   "generation_kwargs": {
+    "do_sample": false,
+    "temperature": 0.0,
+    "until": [
+     "Question:",
+     "</s>",
+     "<|im_end|>"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/.venv/lib/python3.12/site-packages/lm_eval/tasks/gsm8k/gsm8k.yaml",
+    "version": 3.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "ignore_case": true,
+     "ignore_punctuation": false,
+     "metric": "exact_match",
+     "regexes_to_ignore": [
+      ",",
+      "\\$",
+      "(?s).*#### ",
+      "\\.$"
+     ]
+    }
+   ],
+   "num_fewshot": 5,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "gsm8k",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "matches_pin": true,
+  "pinned": "740312add88f781978c0658806c59bc2815b9866",
+  "resolved": {
+   "openai/gsm8k": "740312add88f781978c0658806c59bc2815b9866"
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   5.53759765625,
+   4.64208984375,
+   3.57958984375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:46:30Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "b2bae256b346f24a0d783676fb2a590a16f4877856d989650cf2e42fff53d865"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-uniform",
+  "checkpoint_id": "f8cd4924a6766c1e2ed50b68b944de15320051b055e3ba34b4685ba184d7ae4d",
+  "created": "2026-11-29T22:00:54Z",
+  "derived_from": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 7852557,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-uniform",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 10000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F1-10k-att-uniform",
+ "n_samples": {
+  "gsm8k": {
+   "effective": 50,
+   "original": 1319
+  }
+ },
+ "n_shot": {
+  "gsm8k": 5
+ },
+ "peak_rss_bytes_process": 501563392,
+ "results": {
+  "gsm8k": {
+   "alias": "gsm8k",
+   "exact_match,flexible-extract": 0.0,
+   "exact_match,strict-match": 0.0,
+   "exact_match_stderr,flexible-extract": 0.0,
+   "exact_match_stderr,strict-match": 0.0,
+   "name": "gsm8k",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/qlm-r-fblock-F1-10k-att-uniform/gsm8k.samples.jsonl",
+ "samples_sha256": "75a3587b36b6b654b3ea3a861e2a4b5c1ad29b24ab53c7cab6d421603c5cb06a",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "gsm8k",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "gsm8k": 3.0
+ },
+ "wall_seconds": 9.649471082986565
+}

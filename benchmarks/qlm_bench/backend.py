@@ -22,13 +22,18 @@ class QLMBackend:
     Text handling follows the training data (``qlm.tokenize``: lowercase words, numbers, single other
     characters). A sentence boundary (END) is inserted after ``.``, ``!`` or ``?`` (and a closing quote that
     follows it) when more text follows: QLM is trained on sentences, and END is part of how it represents text,
-    so its probability is scored like any other token. Words outside the vocabulary become ``<unk>``; the adapter
+    so its probability is scored like any other token. A sentence-level checkpoint (no story memory) restarts at each
+    END, so it cannot see earlier sentences; ``boundaries="none"`` (a labelled protocol variant) reads the whole text
+    as one sentence, which lets attention reach it at the cost of inputs unlike the training data. Words outside the vocabulary become ``<unk>``; the adapter
     counts them, because a model scoring ``<unk>`` is scoring an easier string than the one asked for.
     """
 
     lossy_text = True  # lowercased and re-spaced: stop sequences are also matched on tokens
 
-    def __init__(self, checkpoint, offline=True):
+    def __init__(self, checkpoint, offline=True, boundaries="sentences"):
+        if boundaries not in ("sentences", "none"):
+            raise ValueError("boundaries is 'sentences' (END after each sentence, as in training) or 'none'")
+        self.boundaries = boundaries
         import qlm
 
         self.qlm = qlm
@@ -47,6 +52,8 @@ class QLMBackend:
         for i, w in enumerate(ws):
             out.append(w)
             nxt = ws[i + 1] if i + 1 < len(ws) else None
+            if self.boundaries == "none":
+                continue
             if w in TERMINAL and nxt is not None and nxt != '"':
                 out.append(None)
             elif w == '"' and i > 0 and ws[i - 1] in TERMINAL and nxt is not None:

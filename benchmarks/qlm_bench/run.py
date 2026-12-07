@@ -49,18 +49,26 @@ def peak_rss_bytes():
     return r if platform.system() == "Darwin" else r * 1024
 
 
+def portable(text):
+    """Committed records carry no home-directory paths: the home prefix becomes ~."""
+    return text.replace(os.path.expanduser("~"), "~")
+
+
 def make_model(a):
     if a.model == "qlm":
         from .lm import QLMEval
 
-        lm = QLMEval(checkpoint=a.checkpoint, max_gen_toks=a.max_gen_toks)
+        from .registry import resolve
+
+        lm = QLMEval(checkpoint=resolve(a.checkpoint), max_gen_toks=a.max_gen_toks,
+                     boundaries=getattr(a, "boundaries", "sentences"))
         b = lm.backend
         prov = json.load(open(os.path.join(b.path, "manifest.json")))
-        info = {"kind": "qlm", "checkpoint": a.checkpoint, "checkpoint_id": b.checkpoint_id, "path": b.path,
+        info = {"kind": "qlm", "checkpoint": a.checkpoint, "checkpoint_id": b.checkpoint_id,
                 "footprint_bytes": dir_bytes(b.path), "arm": b.engine.arm, "story_memory": b.engine.story() is not None,
                 "derived_from": prov.get("provenance", {}).get("derived_from"),
                 "train_sentences": prov.get("data", {}).get("train_sentences"),
-                "created": prov.get("created"), "vocabulary": b.n_vocab - 1,
+                "created": prov.get("created"), "vocabulary": b.n_vocab - 1, "boundaries": b.boundaries,
                 "qlm_version": b.qlm.__version__, "engine_revision": b.qlm._engine.ENGINE_REVISION}
         return lm, info
     from lm_eval.models.huggingface import HFLM
@@ -127,20 +135,23 @@ def expressible(lm, samples):
 
 
 def dataset_revision(spec, tm):
-    """The dataset commit a standard task reads now (Hugging Face Hub), and whether it is the one the suite pinned."""
-    try:
-        cfg = tm.load([spec["task"]])["tasks"]
-        paths = {t.config.dataset_path for t in cfg.values()}
-        out = {}
-        for path in sorted(p for p in paths if p and "/" in p):
-            from huggingface_hub import HfApi
+    """The revisions the task's configuration passes to load_dataset (``dataset_kwargs.revision`` or ``@<commit>`` in
+    hf:// data files), and the loaded splits' sizes and fingerprints. A hub dataset without a revision is reported
+    as unpinned."""
+    import re
 
-            out[path] = HfApi().dataset_info(path).sha
-        pin = spec.get("dataset_revision")
-        ok = None if not pin or len(pin) != 40 else all(v == pin for v in out.values())
-        return {"resolved": out, "pinned": pin, "matches_pin": ok}
-    except Exception as e:
-        return {"error": f"{type(e).__name__}: {e}"}
+    out = {}
+    for name, t in tm.load([spec["task"]])["tasks"].items():
+        kw = t.config.dataset_kwargs or {}
+        urls = [u for v in (kw.get("data_files") or {}).values() for u in ([v] if isinstance(v, str) else v)]
+        pins = sorted({m for u in urls for m in re.findall(r"hf://datasets/[^@/]+/[^@/]+@([0-9a-f]{40})/", u)})
+        rev = kw.get("revision") or (pins[0] if len(pins) == 1 else pins or None)
+        hub = t.config.dataset_path not in ("json", "parquet", "csv", "text")
+        out[name] = {"dataset_path": t.config.dataset_path, "revision": rev,
+                     "pinned": bool(rev) or not (hub or urls),
+                     "splits": {k: {"rows": len(v), "fingerprint": getattr(v, "_fingerprint", None)}
+                                for k, v in (t.dataset or {}).items()}}
+    return out
 
 
 def run_task(lm, info, spec, a, tm):
@@ -150,9 +161,14 @@ def run_task(lm, info, spec, a, tm):
     sel = smoke_selection(spec, tm) if a.split == "smoke" else {}
     record = {"benchmark": spec["benchmark"], "task": spec["task"], "split": a.split, "model_key": a.key,
               "model": info, "tools": "none (native)", "selection": sel,
-              "dataset_revision": None if spec.get("custom") else dataset_revision(spec, tm)}
+              }
     if spec.get("requires_code_execution") and not a.allow_code_execution:
         record.update(status="not-run", reason="scoring executes model-generated code; needs --allow-code-execution")
+        return record, None
+    record["dataset_revision"] = dataset_revision(spec, tm)
+    unpinned = [k for k, v in record["dataset_revision"].items() if not v["pinned"]]
+    if unpinned:
+        record.update(status="refused", reason=f"dataset not pinned to a revision: {unpinned}")
         return record, None
     before = dict(getattr(lm, "stats", None).__dict__) if hasattr(lm, "stats") else None
     out = lm_eval.simple_evaluate(model=lm, tasks=[spec["task"]], task_manager=tm, log_samples=True,
@@ -194,6 +210,8 @@ def main(argv=None):
     p.add_argument("--extra", action="store_true", help="also run the suite's second external benchmarks")
     p.add_argument("--max-gen-toks", default=256, type=int)
     p.add_argument("--allow-code-execution", action="store_true")
+    p.add_argument("--boundaries", default="sentences", choices=["sentences", "none"],
+                   help="qlm: END after each sentence (default, as in training) or the whole text as one sentence")
     p.add_argument("--out", default=os.path.join(HERE, "results"))
     a = p.parse_args(argv)
 
@@ -220,7 +238,7 @@ def main(argv=None):
         d = os.path.join(a.out, a.split, a.key)
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, spec["task"] + ".json"), "w") as f:
-            json.dump(rec, f, indent=1, default=str, sort_keys=True)
+            f.write(portable(json.dumps(rec, indent=1, default=str, sort_keys=True)))
         print(f"{a.key} {spec['task']}: {rec['status']}", headline(rec, spec), flush=True)
 
 

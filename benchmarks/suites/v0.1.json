@@ -1,6 +1,6 @@
 {
  "suite": "qlm-benchmark-suite-v0.1",
- "note": "The eight benchmarks of QLM Benchmark Suite v0.1 (the user, 2026-12-07). Standard harness tasks keep their harness configuration (lm-eval version pinned in requirements.lock); custom tasks live in ../tasks with datasets pinned to a commit. 'smoke' is a fixed subset: the first N documents of the test split (per subtask for groups); 'full' is the whole test split. Dataset revisions of standard tasks are recorded at run time and checked against 'dataset_revision' here.",
+ "note": "The eight benchmarks of QLM Benchmark Suite v0.1 (the user, 2026-12-07), plus ARC-Easy and LAMBADA. Standard harness tasks run from pinned copies of the harness configuration (tasks/pinned, scripts/pin_tasks.py): the harness text unchanged except the dataset revision, which load_dataset receives. Custom tasks (tasks/*.yaml) pin their data files to a commit. 'smoke' is a fixed subset (see each task); 'full' is the whole test split. Round r1 (unpinned datasets, CLUTRR first 50) is kept in results/smoke-r1 with suites/v0.1-smoke-r1.json. MBPP is not pinned yet: it is not run until isolated code execution exists.",
  "tasks": [
   {
    "order": 1,
@@ -15,36 +15,40 @@
   {
    "order": 2,
    "benchmark": "Exact arithmetic",
-   "task": "arithmetic",
+   "task": "pinned_arithmetic",
    "group": true,
    "subtasks": [
-    "arithmetic_1dc",
-    "arithmetic_2da",
-    "arithmetic_2dm",
-    "arithmetic_2ds",
-    "arithmetic_3da",
-    "arithmetic_3ds",
-    "arithmetic_4da",
-    "arithmetic_4ds",
-    "arithmetic_5da",
-    "arithmetic_5ds"
+    "pinned_arithmetic_1dc",
+    "pinned_arithmetic_2da",
+    "pinned_arithmetic_2dm",
+    "pinned_arithmetic_2ds",
+    "pinned_arithmetic_3da",
+    "pinned_arithmetic_3ds",
+    "pinned_arithmetic_4da",
+    "pinned_arithmetic_4ds",
+    "pinned_arithmetic_5da",
+    "pinned_arithmetic_5ds"
    ],
    "metric": "acc",
    "smoke_limit": 5,
    "dataset_revision": "EleutherAI/arithmetic (harness data_files, unpinned upstream)",
-   "track": "mid-training"
+   "track": "mid-training",
+   "custom": false,
+   "pinned": true
   },
   {
    "order": 3,
    "benchmark": "bAbI",
-   "task": "babi",
+   "task": "pinned_babi",
    "metric": "exact_match",
    "smoke_stratify": {
     "field": "task",
     "per_value": 3
    },
    "dataset_revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
-   "track": "both"
+   "track": "both",
+   "custom": false,
+   "pinned": true
   },
   {
    "order": 4,
@@ -52,8 +56,12 @@
    "task": "qlm_clutrr",
    "custom": true,
    "metric": "acc",
-   "smoke_limit": 50,
-   "track": "mid-training"
+   "track": "mid-training",
+   "smoke_stratify": {
+    "field": "task_name",
+    "per_value": 6
+   },
+   "note": "test file is ordered by hop count; smoke takes the first 6 of each of the 9 tasks (2 to 10 hops)"
   },
   {
    "order": 5,
@@ -76,14 +84,16 @@
   {
    "order": 7,
    "benchmark": "GSM8K",
-   "task": "gsm8k",
+   "task": "pinned_gsm8k",
    "metric": "exact_match,flexible-extract",
    "also": [
     "exact_match,strict-match"
    ],
    "smoke_limit": 50,
    "dataset_revision": "740312add88f781978c0658806c59bc2815b9866",
-   "track": "mid-training"
+   "track": "mid-training",
+   "custom": false,
+   "pinned": true
   },
   {
    "order": 8,
@@ -98,20 +108,25 @@
  "second_external": [
   {
    "benchmark": "ARC-Easy",
-   "task": "arc_easy",
+   "task": "pinned_arc_easy",
    "metric": "acc",
    "smoke_limit": 50,
    "dataset_revision": "210d026faf9955653af8916fad021475a3f00453",
-   "track": "both"
+   "track": "both",
+   "custom": false,
+   "pinned": true
   },
   {
    "benchmark": "LAMBADA",
-   "task": "lambada_openai",
+   "task": "pinned_lambada_openai",
    "metric": "acc",
    "smoke_limit": 50,
    "track": "pre-training",
    "note": "contextual prediction of a story's last word; exposes context use",
-   "dataset_revision": "900124bf3b8235c6daf21033af9948b3f07346c4"
+   "dataset_revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+   "custom": false,
+   "pinned": true
   }
- ]
+ ],
+ "protocol_revision": "smoke-r2"
 }

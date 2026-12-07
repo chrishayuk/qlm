@@ -34,8 +34,11 @@ NOT_EVALUABLE = [
      "parent": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
      "reason": "MID-GROUND-001's frozen word-problem learner (q-lm mid/ground004.py, h2xl+words, direct, lam 0.1; "
                "docs/mid/ground-001-g4-freeze.md): reads a problem's text, chooses op(i,j) or op2(op1(i,j),k) over "
-               "add/absdiff/mul/rem/max2 and executes it on acquired programs. Research code, not an engine checkpoint; "
-               "takes the problem text, not the harness's few-shot prompt, so its rows need their own protocol label"},
+               "add/absdiff/mul/rem/max2 and computes it. Its G4 primary used NATIVE (supplied) arithmetic (ground003.calc); "
+               "execution on acquired programs was a separate coverage report (ground004_acquired.py). Research code, not "
+               "an engine checkpoint; reads the problem text, not the harness's few-shot prompt. Integration approved "
+               "(2026-12-07) as separate arms: frozen as is, + lossless number adapter, + expanded operations, oracle "
+               "grounding; native and acquired execution reported apart. Deferred: the overnight run is pre-training only"},
     {"key": "qlm-combined", "track": "both", "status": "not-available",
      "reason": "no model yet joins a pre-trained language checkpoint with mid-trained capabilities"},
 ]
@@ -52,13 +55,18 @@ def research_rows():
         m = json.load(open(p))
         pv, cfg = m.get("provenance", {}), m.get("config", {})
         rows.append({
-            "key": "qlm-r-" + d, "track": "pre-training", "status": "evaluable", "checkpoint": os.path.join(RESEARCH, d),
+            "key": "qlm-r-" + d, "track": "pre-training", "status": "evaluable", "checkpoint": "research:" + d,
             "checkpoint_id": m["checkpoint_id"], "derived_from_id": pv.get("derived_from"), "created": m.get("created"),
             "arm": cfg.get("arm"), "train_sentences": m.get("data", {}).get("train_sentences"),
             "story_memory": "story" in cfg, "producer": pv.get("producer"), "note": pv.get("note"),
             "research_revision": pv.get("research_revision"), "published": False,
         })
     return rows
+
+
+def resolve(checkpoint):
+    """A registry checkpoint reference as qlm.load takes it: ``research:DIR`` is DIR under $QLM_RESEARCH_CKPT."""
+    return os.path.join(RESEARCH, checkpoint[len("research:"):]) if checkpoint.startswith("research:") else checkpoint
 
 
 def build():

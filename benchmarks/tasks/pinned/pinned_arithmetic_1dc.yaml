@@ -1,0 +1,19 @@
+# Pinned copy of lm-eval 0.4.13 tasks/arithmetic/arithmetic_1dc.yaml (scripts/pin_tasks.py); do not edit by hand.
+task: pinned_arithmetic_1dc
+dataset_path: json
+dataset_kwargs:
+  data_files:
+    validation: hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/single_digit_three_ops.jsonl
+output_type: loglikelihood
+validation_split: validation
+test_split: null
+process_docs: !function utils.process_docs
+doc_to_text: "{{context}}"
+doc_to_target: "{{completion}}"
+target_delimiter: ""
+metric_list:
+  - metric: acc
+    aggregation: mean
+    higher_is_better: true
+metadata:
+  version: 2.0

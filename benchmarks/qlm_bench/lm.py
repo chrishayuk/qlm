@@ -174,6 +174,7 @@ class BackendLM(LM):
 class QLMEval(BackendLM):
     """``--model qlm --model_args checkpoint=bc`` (a published name, cached, or a checkpoint directory)."""
 
-    def __init__(self, checkpoint="bc", max_gen_toks=256, offline=True, unk_continuation="impossible", **_):
-        super().__init__(QLMBackend(checkpoint, offline=str(offline).lower() not in ("0", "false")), max_gen_toks,
-                         unk_continuation)
+    def __init__(self, checkpoint="bc", max_gen_toks=256, offline=True, unk_continuation="impossible",
+                 boundaries="sentences", **_):
+        backend = QLMBackend(checkpoint, offline=str(offline).lower() not in ("0", "false"), boundaries=boundaries)
+        super().__init__(backend, max_gen_toks, unk_continuation)

@@ -1,0 +1,117 @@
+{
+ "suite": "qlm-benchmark-suite-v0.1",
+ "note": "The eight benchmarks of QLM Benchmark Suite v0.1 (the user, 2026-12-07). Standard harness tasks keep their harness configuration (lm-eval version pinned in requirements.lock); custom tasks live in ../tasks with datasets pinned to a commit. 'smoke' is a fixed subset: the first N documents of the test split (per subtask for groups); 'full' is the whole test split. Dataset revisions of standard tasks are recorded at run time and checked against 'dataset_revision' here.",
+ "tasks": [
+  {
+   "order": 1,
+   "benchmark": "TinyStories",
+   "task": "qlm_tinystories",
+   "custom": true,
+   "metric": "word_perplexity",
+   "lower_is_better": true,
+   "smoke_limit": 50,
+   "track": "pre-training"
+  },
+  {
+   "order": 2,
+   "benchmark": "Exact arithmetic",
+   "task": "arithmetic",
+   "group": true,
+   "subtasks": [
+    "arithmetic_1dc",
+    "arithmetic_2da",
+    "arithmetic_2dm",
+    "arithmetic_2ds",
+    "arithmetic_3da",
+    "arithmetic_3ds",
+    "arithmetic_4da",
+    "arithmetic_4ds",
+    "arithmetic_5da",
+    "arithmetic_5ds"
+   ],
+   "metric": "acc",
+   "smoke_limit": 5,
+   "dataset_revision": "EleutherAI/arithmetic (harness data_files, unpinned upstream)",
+   "track": "mid-training"
+  },
+  {
+   "order": 3,
+   "benchmark": "bAbI",
+   "task": "babi",
+   "metric": "exact_match",
+   "smoke_stratify": {
+    "field": "task",
+    "per_value": 3
+   },
+   "dataset_revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "track": "both"
+  },
+  {
+   "order": 4,
+   "benchmark": "CLUTRR",
+   "task": "qlm_clutrr",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 50,
+   "track": "mid-training"
+  },
+  {
+   "order": 5,
+   "benchmark": "PrOntoQA",
+   "task": "qlm_prontoqa",
+   "custom": true,
+   "metric": "acc",
+   "smoke_limit": 50,
+   "track": "mid-training"
+  },
+  {
+   "order": 6,
+   "benchmark": "SVAMP",
+   "task": "qlm_svamp",
+   "custom": true,
+   "metric": "exact_match",
+   "smoke_limit": 50,
+   "track": "mid-training"
+  },
+  {
+   "order": 7,
+   "benchmark": "GSM8K",
+   "task": "gsm8k",
+   "metric": "exact_match,flexible-extract",
+   "also": [
+    "exact_match,strict-match"
+   ],
+   "smoke_limit": 50,
+   "dataset_revision": "740312add88f781978c0658806c59bc2815b9866",
+   "track": "mid-training"
+  },
+  {
+   "order": 8,
+   "benchmark": "MBPP",
+   "task": "mbpp",
+   "metric": "pass_at_1",
+   "smoke_limit": 50,
+   "requires_code_execution": true,
+   "track": "mid-training"
+  }
+ ],
+ "second_external": [
+  {
+   "benchmark": "ARC-Easy",
+   "task": "arc_easy",
+   "metric": "acc",
+   "smoke_limit": 50,
+   "dataset_revision": "210d026faf9955653af8916fad021475a3f00453",
+   "track": "both"
+  },
+  {
+   "benchmark": "LAMBADA",
+   "task": "lambada_openai",
+   "metric": "acc",
+   "smoke_limit": 50,
+   "track": "pre-training",
+   "note": "contextual prediction of a story's last word; exposes context use",
+   "dataset_revision": "900124bf3b8235c6daf21033af9948b3f07346c4"
+  }
+ ]
+}

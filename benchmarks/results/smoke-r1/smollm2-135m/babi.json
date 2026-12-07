@@ -1,0 +1,178 @@
+{
+ "adapter_stats_before": null,
+ "adapter_stats_cumulative": null,
+ "answer_expressible": null,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "bAbI",
+ "configs": {
+  "babi": {
+   "dataset_path": "Muennighoff/babi",
+   "description": "",
+   "doc_to_target": " {{answer}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": " {{answer}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "generation_kwargs": {
+    "until": [
+     "\n",
+     "Passage:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/.venv/lib/python3.12/site-packages/lm_eval/tasks/babi/babi.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "babi",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "valid"
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   5.72119140625,
+   3.76513671875,
+   2.93310546875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:41:09Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "dae378923fd76a55eec277d30e819f088e858970c090e338cbde72f6a015be84"
+ },
+ "model": {
+  "device": "mps",
+  "dtype": "float32",
+  "footprint_bytes": 538060032,
+  "kind": "hf",
+  "parameters": 134515008,
+  "pretrained": "HuggingFaceTB/SmolLM2-135M",
+  "revision": "93efa2f097d58c2a74874c7e644dbc9b0cee75a2"
+ },
+ "model_key": "smollm2-135m",
+ "n_samples": {
+  "babi": {
+   "effective": 60,
+   "original": 20000
+  }
+ },
+ "n_shot": {
+  "babi": 0
+ },
+ "peak_rss_bytes_process": 997179392,
+ "results": {
+  "babi": {
+   "alias": "babi",
+   "exact_match,none": 0.0,
+   "exact_match_stderr,none": 0.0,
+   "name": "babi",
+   "sample_len": 60
+  }
+ },
+ "samples_file": "smoke/smollm2-135m/babi.samples.jsonl",
+ "samples_sha256": "f92d5fb986c64e37a387230b2074efa89a244a23b419b4973333d330207818b4",
+ "selection": {
+  "samples": {
+   "babi": [
+    0,
+    1,
+    2,
+    1000,
+    1001,
+    1002,
+    2000,
+    2001,
+    2002,
+    3000,
+    3001,
+    3002,
+    4000,
+    4001,
+    4002,
+    5000,
+    5001,
+    5002,
+    6000,
+    6001,
+    6002,
+    7000,
+    7001,
+    7002,
+    8000,
+    8001,
+    8002,
+    9000,
+    9001,
+    9002,
+    10000,
+    10001,
+    10002,
+    11000,
+    11001,
+    11002,
+    12000,
+    12001,
+    12002,
+    13000,
+    13001,
+    13002,
+    14000,
+    14001,
+    14002,
+    15000,
+    15001,
+    15002,
+    16000,
+    16001,
+    16002,
+    17000,
+    17001,
+    17002,
+    18000,
+    18001,
+    18002,
+    19000,
+    19001,
+    19002
+   ]
+  }
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "babi",
+ "tools": "none (native)",
+ "unk_continuation": null,
+ "versions": {
+  "babi": 1.0
+ },
+ "wall_seconds": 9.261804249981651
+}

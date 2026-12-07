@@ -1,0 +1,149 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 1560,
+  "impossible_continuations": 46,
+  "prompt_tokens": 3730,
+  "requests": 160,
+  "scored_tokens": 8843,
+  "seconds": {
+   "generate_until": 1.1715128750074655,
+   "loglikelihood": 1.3741247919970192,
+   "loglikelihood_rolling": 7.157417499984149
+  },
+  "unk_tokens": 265
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 1560,
+  "generated_tokens_per_second": 1331.6114856954166,
+  "impossible_continuations": 96,
+  "prompt_tokens": 46009,
+  "requests": 1060,
+  "scored_tokens": 10493,
+  "seconds": {
+   "generate_until": 1.1715128750074655,
+   "loglikelihood": 1.3741247919970192,
+   "loglikelihood_rolling": 7.157417499984149
+  },
+  "tokens_per_second": 5983.888476439497,
+  "unk_fraction": 0.09891685250079643,
+  "unk_tokens": 5589
+ },
+ "answer_expressible": 1.0,
+ "answer_format_failure": {},
+ "benchmark": "CLUTRR",
+ "configs": {
+  "qlm_clutrr": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/test/0000.parquet",
+     "train": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/train/0000.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_choice": "def clutrr_choices(doc):\n    return CLUTRR_RELATIONS\n",
+   "doc_to_target": "def clutrr_target(doc):\n    return CLUTRR_RELATIONS.index(doc[\"target_text\"])\n",
+   "doc_to_text": "def clutrr_text(doc):\n    a, b = _query(doc)\n    story = doc[\"story\"].replace(\"[\", \"\").replace(\"]\", \"\")\n    return f\"{story}\\nQuestion: How is {b} related to {a}?\\nAnswer: {b} is {a}'s\"\n",
+   "fewshot_config": {
+    "doc_to_choice": "<function clutrr_choices at 0x12adedbc0>",
+    "doc_to_target": "<function clutrr_target at 0x12adedc60>",
+    "doc_to_text": "<function clutrr_text at 0x12adedb20>",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_clutrr.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "acc"
+    },
+    {
+     "metric": "acc_norm"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_clutrr",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   5.28125,
+   4.55419921875,
+   3.53125
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:46:13Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "b2bae256b346f24a0d783676fb2a590a16f4877856d989650cf2e42fff53d865"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-learnU",
+  "checkpoint_id": "f5afef111e7b60a4d0b7d1f33c53d61f11b8822e1cff4a009224628b6aef90c2",
+  "created": "2026-11-29T23:04:56Z",
+  "derived_from": "131f10f6d7ea894742ded8beffe1e88238e0223f2558ce8f480d515340c8e4cf",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 7852598,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/fblock-F1-10k-att-learnU",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 10000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-fblock-F1-10k-att-learnU",
+ "n_samples": {
+  "qlm_clutrr": {
+   "effective": 50,
+   "original": 1048
+  }
+ },
+ "n_shot": {
+  "qlm_clutrr": 0
+ },
+ "peak_rss_bytes_process": 499154944,
+ "results": {
+  "qlm_clutrr": {
+   "acc,none": 0.04,
+   "acc_norm,none": 0.46,
+   "acc_norm_stderr,none": 0.07119963311072636,
+   "acc_stderr,none": 0.027994168488950602,
+   "alias": "qlm_clutrr",
+   "name": "qlm_clutrr",
+   "sample_len": 50
+  }
+ },
+ "samples_file": "smoke/qlm-r-fblock-F1-10k-att-learnU/qlm_clutrr.samples.jsonl",
+ "samples_sha256": "d919f7c1f126baccf912b0b3bdf2b0c8c704845787acac48c36222955b8ca297",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "qlm_clutrr",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_clutrr": 1.0
+ },
+ "wall_seconds": 3.425248583982466
+}

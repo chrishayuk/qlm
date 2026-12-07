@@ -1,0 +1,211 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 46,
+  "prompt_tokens": 48,
+  "requests": 100,
+  "scored_tokens": 8843,
+  "seconds": {
+   "generate_until": 0.21409404199221171,
+   "loglikelihood": 0.005187708011362702,
+   "loglikelihood_rolling": 7.468241708993446
+  },
+  "unk_tokens": 160
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 240,
+  "generated_tokens_per_second": 1121.0027040767939,
+  "impossible_continuations": 46,
+  "prompt_tokens": 3730,
+  "requests": 160,
+  "scored_tokens": 8843,
+  "seconds": {
+   "generate_until": 0.21409404199221171,
+   "loglikelihood": 0.005187708011362702,
+   "loglikelihood_rolling": 7.468241708993446
+  },
+  "tokens_per_second": 1666.7266211727037,
+  "unk_fraction": 0.02107691084069037,
+  "unk_tokens": 265
+ },
+ "answer_expressible": 0.9833333333333333,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "bAbI",
+ "configs": {
+  "babi": {
+   "dataset_path": "Muennighoff/babi",
+   "description": "",
+   "doc_to_target": " {{answer}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": " {{answer}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "generation_kwargs": {
+    "until": [
+     "\n",
+     "Passage:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/.venv/lib/python3.12/site-packages/lm_eval/tasks/babi/babi.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "babi",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "valid"
+  }
+ },
+ "environment": {
+  "benchmarks_git": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   3.19384765625,
+   2.54248046875,
+   2.43212890625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T00:38:50Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "dae378923fd76a55eec277d30e819f088e858970c090e338cbde72f6a015be84"
+ },
+ "model": {
+  "arm": "F1",
+  "checkpoint": "~/chris-source/esoteric/q-lm/ckpt/ctx100k-K2@10-T",
+  "checkpoint_id": "31f63ec5ad8365f8bf89db1cb22a55f03bde3494f62a67c3ec17d1528b4b0e82",
+  "created": "2026-12-02T03:28:43Z",
+  "derived_from": "130e972c98360b1c07d0ee073ad140a7ff78f5539fc59980b5db4463c89f7c37",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 52269067,
+  "kind": "qlm",
+  "path": "~/chris-source/esoteric/q-lm/ckpt/ctx100k-K2@10-T",
+  "qlm_version": "0.2.2",
+  "story_memory": false,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx100k-K2@10-T",
+ "n_samples": {
+  "babi": {
+   "effective": 60,
+   "original": 20000
+  }
+ },
+ "n_shot": {
+  "babi": 0
+ },
+ "peak_rss_bytes_process": 579665920,
+ "results": {
+  "babi": {
+   "alias": "babi",
+   "exact_match,none": 0.0,
+   "exact_match_stderr,none": 0.0,
+   "name": "babi",
+   "sample_len": 60
+  }
+ },
+ "samples_file": "smoke/qlm-r-ctx100k-K2@10-T/babi.samples.jsonl",
+ "samples_sha256": "45185bda07e6d9fa035f29c0d188ebd350731619ee783295006cdb070a641ca4",
+ "selection": {
+  "samples": {
+   "babi": [
+    0,
+    1,
+    2,
+    1000,
+    1001,
+    1002,
+    2000,
+    2001,
+    2002,
+    3000,
+    3001,
+    3002,
+    4000,
+    4001,
+    4002,
+    5000,
+    5001,
+    5002,
+    6000,
+    6001,
+    6002,
+    7000,
+    7001,
+    7002,
+    8000,
+    8001,
+    8002,
+    9000,
+    9001,
+    9002,
+    10000,
+    10001,
+    10002,
+    11000,
+    11001,
+    11002,
+    12000,
+    12001,
+    12002,
+    13000,
+    13001,
+    13002,
+    14000,
+    14001,
+    14002,
+    15000,
+    15001,
+    15002,
+    16000,
+    16001,
+    16002,
+    17000,
+    17001,
+    17002,
+    18000,
+    18001,
+    18002,
+    19000,
+    19001,
+    19002
+   ]
+  }
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "babi",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "babi": 1.0
+ },
+ "wall_seconds": 4.351611375022912
+}
