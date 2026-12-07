@@ -431,3 +431,30 @@ fn errors_and_limits() {
     assert!(s.push(id("and")).is_err());
     assert_eq!(s.words(), ["how", "many"]);
 }
+
+#[test]
+fn prompt_pushes_equal_scored_pushes() {
+    // pushes without a prior next_log_probs skip the stack's distribution unless the read needs
+    // it (SPELL, the sign word, a spelled value): the states after either way agree
+    let (mut a, _, m) = pair(100.0);
+    let (mut b, _, _) = pair(100.0);
+    let spell = m.v1() as u32;
+    let c0 = spell + 2;
+    let mut doc: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    doc.push(m.end() as u32);
+    doc.extend(["answer", ":"].map(id));
+    doc.extend([spell, c0 + 1, c0 + 2, spell + 1, m.end() as u32]);
+    doc.extend(["answer", ":", "-"].map(id));
+    doc.extend([spell, c0 + 1, spell + 1, id("how")]);
+    for &t in &doc {
+        a.push(t).unwrap();
+        b.push_unscored(t).unwrap();
+        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+    }
+    let mut c = pair(100.0).0;
+    for &t in &doc {
+        c.push_unscored(t).unwrap();
+    }
+    assert_eq!(a.next_log_probs().unwrap(), c.next_log_probs().unwrap());
+    assert_eq!(a.words(), c.words());
+}

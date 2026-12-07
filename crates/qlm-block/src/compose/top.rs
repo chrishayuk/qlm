@@ -21,6 +21,11 @@ pub trait TopStage {
     /// Advance by `tok`. `below` is the distribution below the stage at this position; `ctx`
     /// is the context before the token.
     fn push(&mut self, tok: u32, below: &[f64], ctx: &TopContext<'_>) -> Result<(), String>;
+    /// Whether [`TopStage::push`] of `tok` reads `below` (when no stage does, a push without a
+    /// prior `next_log_probs` does not compute the stack's distribution, and `below` is empty).
+    fn needs_below(&self, _tok: u32) -> bool {
+        true
+    }
 }
 
 /// The latest question in a word stream: the words after the last delimiter before the last

@@ -263,6 +263,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     fn push_top(&mut self, tok: u32) -> Result<(), String> {
         let inputs = match self.top_inputs.take() {
             Some(i) => i,
+            None if !self.top.iter().any(|t| t.needs_below(tok)) => {
+                vec![Vec::new(); self.top.len()]
+            }
             None => {
                 let mut lp = self.below_top()?;
                 let ctx = TopContext {

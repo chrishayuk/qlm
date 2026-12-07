@@ -116,6 +116,8 @@ pub struct NumericStage {
     cache: Option<(usize, ValueRead)>,
     /// Reads computed (derivations run), for diagnostics.
     reads: usize,
+    /// A placeholder distribution for pushes that do not read the one below.
+    zeros: Vec<f64>,
 }
 
 fn gate_key<'w>(words: &'w [String], span: &QuestionSpan, k: QuestionKey) -> Vec<Option<&'w str>> {
@@ -151,6 +153,7 @@ impl NumericStage {
         } else {
             0.0
         };
+        let n_ext = vocab.len();
         let session = ValueReadSession::new(ValueReadConfig {
             vocab,
             base_words,
@@ -167,6 +170,7 @@ impl NumericStage {
             session,
             cache: None,
             reads: 0,
+            zeros: vec![0.0; n_ext],
         })
     }
 
@@ -270,7 +274,24 @@ impl TopStage for NumericStage {
         self.session.next_log_probs(&lp, answer.as_ref(), &read)
     }
 
+    fn needs_below(&self, tok: u32) -> bool {
+        // the distribution's value at the pushed token is read only by a spelled value's
+        // posterior, at SPELL and at the sign word (see ValueReadSession::push)
+        if self.session.spelling() {
+            return self.session.spelled_read();
+        }
+        let c = self.session.config();
+        tok == c.vocab.spell_id() || c.base_words.get(&self.cfg.sign) == Some(&tok)
+    }
+
     fn push(&mut self, tok: u32, below: &[f64], ctx: &TopContext<'_>) -> Result<(), String> {
+        if below.is_empty() {
+            // not read for this token (needs_below): any distribution of the right length
+            let z = std::mem::take(&mut self.zeros);
+            let r = self.push(tok, &z, ctx);
+            self.zeros = z;
+            return r;
+        }
         let spell_id = self.session.config().vocab.spell_id();
         let sign = self
             .session

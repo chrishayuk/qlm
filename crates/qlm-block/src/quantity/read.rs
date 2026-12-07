@@ -104,6 +104,11 @@ impl ValueReadSession {
     pub fn continuing(&self) -> bool {
         self.cont.is_some()
     }
+    /// Inside a spelled word, the read's component is still in the mixture (its posterior
+    /// weight is updated by the next push, which reads the backend's distribution).
+    pub fn spelled_read(&self) -> bool {
+        self.num.is_some()
+    }
     /// The last word was a read's answer.
     pub fn answered(&self) -> bool {
         self.answered

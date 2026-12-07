@@ -142,11 +142,13 @@ def run(name, docs):
         words_diff += n.words != r.words
     agree, sample = 0, []
     prompts = [(x, p) for x, p in docs if p is not None]
+    prompt_worst = 0.0
     for x, p in prompts:
-        outs = []
+        outs, first = [], []
         for s in (ref.session(len(p) + args.greedy + 4), cand.session(len(p) + args.greedy + 4)):
-            for t in p:
-                s.next_log_probs(); s.push_unscored(t)
+            for t in p:  # the prompt unscored, as the harness pushes a context
+                s.push_unscored(t)
+            first.append(np.asarray(s.next_log_probs()))
             g = []
             for _ in range(args.greedy):
                 t = int(np.argmax(s.next_log_probs()))
@@ -156,6 +158,8 @@ def run(name, docs):
                 s.push_unscored(t)
             outs.append(g)
         agree += outs[0] == outs[1]
+        f = np.isfinite(first[0])
+        prompt_worst = max(prompt_worst, float(np.abs(first[0][f] - first[1][f]).max()))
         if len(sample) < 3:
             sample.append(ov.decode([t for t in outs[1] if t != ref.END]))
     nb = sum(sum(1 for t in x if t < ov.V) for x, _ in docs)
@@ -166,7 +170,9 @@ def run(name, docs):
           f"differences {support_diff}, word streams differing {words_diff}")
     check(abs(bits[0] - bits[1]) < 1e-6, f"{name}: bits per base token research {bits[0]:.9f}, native {bits[1]:.9f}")
     if prompts:
-        check(agree == len(prompts), f"{name}: greedy answers identical {agree}/{len(prompts)} (native e.g. {sample})")
+        check(agree == len(prompts) and prompt_worst < 1e-4,
+              f"{name}: prompts pushed unscored: next distribution max |diff| {prompt_worst:.2e}; greedy answers "
+              f"identical {agree}/{len(prompts)} (native e.g. {sample})")
     print(f"    {name}: next_log_probs median ms research {1e3 * statistics.median(t_r):.2f}, native "
           f"{1e3 * statistics.median(t_n):.2f} (shared machine)", flush=True)
     report[name] = {"docs": len(docs), "positions": pos, "max_abs_diff": worst, "max_abs_diff_spelling": worst_spell,
