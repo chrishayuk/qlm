@@ -9,19 +9,22 @@ use qlm_block as b;
 /// A copy channel over the document's earlier spans (sentences): the current span's tokens
 /// (those of the `query` mask, weighted by `salience`) address the stored spans by overlap;
 /// `hops` successive reads, read h weighted rho**h; `gate` (None, or the gate of a single
-/// matched span) enables the sharpness gate on the first read; the scores re-weight `lp`
+/// matched span) enables the sharpness gate on the first read, and then `later_reads` is
+/// required: "renormalised" (the reference: each later read sums to 1 whatever the gate,
+/// discontinuous at gate 0) or "scaled" (each later read sums to the first read's mass,
+/// continuous); the scores re-weight `lp`
 /// within the remembered tokens (apply="zerosum") or log-linearly (apply="loglinear") with
 /// strength gamma (gamma + (gamma_hi - gamma) * gate with gamma_hi). Spans close at `end` and
 /// are stored without the `skip` tokens.
 #[pyclass(name = "SpanCopySession", module = "qlm", unsendable)]
 pub struct PySpanCopySession {
-    inner: b::SpanCopySession,
+    pub(crate) inner: b::SpanCopySession,
 }
 
 #[pymethods]
 impl PySpanCopySession {
     #[new]
-    #[pyo3(signature = (salience, query, skip, end, max_tokens, *, hops, rho, recency, gate, gamma, exclude_prefix, carry, apply, gamma_hi=None))]
+    #[pyo3(signature = (salience, query, skip, end, max_tokens, *, hops, rho, recency, gate, gamma, exclude_prefix, carry, apply, gamma_hi=None, later_reads=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         salience: PyReadonlyArray1<'_, f64>,
@@ -38,7 +41,18 @@ impl PySpanCopySession {
         carry: bool,
         apply: &str,
         gamma_hi: Option<f64>,
+        later_reads: Option<&str>,
     ) -> PyResult<Self> {
+        let later = match later_reads {
+            Some("renormalised") => Some(b::LaterReads::Renormalised),
+            Some("scaled") => Some(b::LaterReads::Scaled),
+            None => None,
+            Some(x) => {
+                return Err(PyValueError::new_err(format!(
+                    "later_reads {x:?}: 'renormalised' or 'scaled'"
+                )))
+            }
+        };
         let apply = match apply {
             "zerosum" => b::Apply::ZeroSum,
             "loglinear" => b::Apply::LogLinear,
@@ -57,9 +71,17 @@ impl PySpanCopySession {
                 hops,
                 rho,
                 recency,
-                gate: match gate {
-                    Some(single) => b::FirstGate::Sharpness { single },
-                    None => b::FirstGate::Off,
+                gate: match (gate, later) {
+                    (Some(single), Some(later)) => b::FirstGate::Sharpness { single, later },
+                    (None, None) => b::FirstGate::Off,
+                    (Some(_), None) => {
+                        return Err(PyValueError::new_err(
+                            "a gate needs later_reads ('renormalised' or 'scaled')",
+                        ))
+                    }
+                    (None, Some(_)) => {
+                        return Err(PyValueError::new_err("later_reads without a gate"))
+                    }
                 },
             },
             gamma,

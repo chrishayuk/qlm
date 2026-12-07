@@ -8,7 +8,7 @@
 //! - errors and limits.
 
 use qlm_block::span_copy::successive_read;
-use qlm_block::{Apply, FirstGate, SpanCopyConfig, SpanCopySession, SpanReadConfig};
+use qlm_block::{Apply, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -44,6 +44,7 @@ fn config_from(f: &Value, c: &Value) -> SpanCopyConfig {
             gate: if c["sharp"].as_bool().unwrap() {
                 FirstGate::Sharpness {
                     single: c["k1_gate"].as_f64().unwrap(),
+                    later: LaterReads::Renormalised,
                 }
             } else {
                 FirstGate::Off
@@ -129,7 +130,10 @@ fn single_read_is_a_softmax_of_matches() {
 fn the_gate_scales_a_diffuse_first_read() {
     let spans = sets(&[&[1], &[1]]);
     let q = BTreeMap::from([(1, 1.0)]);
-    let g = FirstGate::Sharpness { single: 1.0 };
+    let g = FirstGate::Sharpness {
+        single: 1.0,
+        later: LaterReads::Renormalised,
+    };
     let r = successive_read(
         &spans,
         q.clone(),
@@ -192,7 +196,13 @@ fn cfg(apply: Apply) -> SpanCopyConfig {
         query: (0..8).map(|w| w < 7).collect(),
         skip: (0..8).map(|w| w == 6).collect(),
         end: 7,
-        read: rc(2, FirstGate::Sharpness { single: 1.0 }),
+        read: rc(
+            2,
+            FirstGate::Sharpness {
+                single: 1.0,
+                later: LaterReads::Renormalised,
+            },
+        ),
         gamma: 2.0,
         gamma_hi: None,
         exclude_prefix: true,
@@ -246,7 +256,10 @@ fn errors_and_limits() {
     c.read.hops = 0;
     assert!(SpanCopySession::new(c, 10).is_err());
     let mut c = cfg(Apply::ZeroSum);
-    c.read.gate = FirstGate::Sharpness { single: 2.0 };
+    c.read.gate = FirstGate::Sharpness {
+        single: 2.0,
+        later: LaterReads::Scaled,
+    };
     assert!(SpanCopySession::new(c, 10).is_err());
     let mut c = cfg(Apply::ZeroSum);
     c.salience[0] = f64::NAN;
@@ -261,7 +274,10 @@ fn errors_and_limits() {
 fn the_gate_at_uniform_weights_rounds_as_numpy_does() {
     // 1 - H / log k at k equal weights is a rounding residue; numpy's pairwise sums give
     // 1.11e-16 at k = 28 (so the reference reads a second time) and 0 at k = 31
-    let g = FirstGate::Sharpness { single: 1.0 };
+    let g = FirstGate::Sharpness {
+        single: 1.0,
+        later: LaterReads::Renormalised,
+    };
     for (k, want) in [(28usize, 1.1102230246251565e-16), (31, 0.0)] {
         let spans: Vec<BTreeSet<u32>> = (0..k).map(|_| BTreeSet::from([1])).collect();
         let q = BTreeMap::from([(1, 1.0)]);
@@ -279,4 +295,97 @@ fn the_gate_at_uniform_weights_rounds_as_numpy_does() {
         .map(|i| 0.1 * (i % 7) as f64 + 1e-3 * i as f64)
         .collect();
     assert_eq!(qlm_block::span_copy::read::pairwise_sum(&a), 134.55);
+}
+
+fn chain(k: usize, later: LaterReads) -> Vec<f64> {
+    // k spans {1, 10 + i}: the query {1} addresses them uniformly; what it finds (10 + i) is new
+    let spans: Vec<BTreeSet<u32>> = (0..k).map(|i| BTreeSet::from([1, 10 + i as u32])).collect();
+    let q = BTreeMap::from([(1, 1.0)]);
+    let g = FirstGate::Sharpness { single: 1.0, later };
+    successive_read(
+        &spans,
+        q,
+        BTreeSet::from([1]),
+        vec![false; k],
+        &[1.0; 64],
+        &rc(2, g),
+    )
+    .total
+}
+
+#[test]
+fn later_reads_renormalised_jump_at_a_rounding_residue() {
+    // the reference: at k = 28 the residue +1.1e-16 seeds a full second read (rho / k per
+    // span); at k = 31 the gate rounds to 0 and nothing is read
+    let t28 = chain(28, LaterReads::Renormalised);
+    assert!(t28.iter().all(|&t| (t - 0.5 / 28.0).abs() < 1e-12));
+    assert!(chain(31, LaterReads::Renormalised)
+        .iter()
+        .all(|&t| t == 0.0));
+}
+
+#[test]
+fn later_reads_scaled_are_continuous_at_gate_zero() {
+    // scaled by the gate, the same residue adds about 1e-16 of weight, not a read
+    assert!(chain(28, LaterReads::Scaled)
+        .iter()
+        .all(|&t| t.abs() < 1e-17));
+    assert!(chain(31, LaterReads::Scaled).iter().all(|&t| t == 0.0));
+    // two spans whose matches differ by d: the gate is O(d^2), and so is everything read
+    let spans = sets(&[&[1, 5], &[2, 6], &[5, 6, 7]]);
+    let run = |d: f64, later| {
+        let g = FirstGate::Sharpness { single: 1.0, later };
+        let q = BTreeMap::from([(1, 1.0), (2, 1.0 + d)]);
+        successive_read(
+            &spans,
+            q,
+            BTreeSet::from([1, 2]),
+            vec![false; 3],
+            &[1.0; 8],
+            &rc(2, g),
+        )
+    };
+    let mut prev = f64::INFINITY;
+    for d in [1e-1, 1e-2, 1e-3, 1e-4] {
+        let s = run(d, LaterReads::Scaled);
+        let mass: f64 = s.total.iter().sum();
+        assert!(
+            mass < prev && mass <= 2.0 * s.gate,
+            "d {d}: mass {mass}, gate {}",
+            s.gate
+        );
+        prev = mass;
+        let r = run(d, LaterReads::Renormalised);
+        assert!(
+            r.total[2] > 0.5 / 3.0 - 1e-3,
+            "the reference's second read stays near rho / 3 (three spans, near uniform)"
+        );
+    }
+    assert!(prev < 1e-7);
+}
+
+#[test]
+fn later_reads_agree_without_scaling() {
+    // one matched span (first read not scaled; the single-span gate only sets strength), and
+    // a gate of 1: both modes are the same read
+    let spans = sets(&[&[1, 2], &[2, 5], &[6]]);
+    for single in [1.0, 0.6] {
+        let r: Vec<Vec<f64>> = [LaterReads::Renormalised, LaterReads::Scaled]
+            .into_iter()
+            .map(|later| {
+                let g = FirstGate::Sharpness { single, later };
+                successive_read(
+                    &spans,
+                    BTreeMap::from([(1, 1.0)]),
+                    BTreeSet::from([1]),
+                    vec![false; 3],
+                    &[1.0; 7],
+                    &rc(2, g),
+                )
+                .total
+            })
+            .collect();
+        assert_eq!(r[0], r[1]);
+        assert!((r[0][1] - 0.5).abs() < 1e-15);
+    }
 }

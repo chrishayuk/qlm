@@ -3,7 +3,7 @@ RESEARCH ?= ../esoteric/q-lm
 ARCH ?= ../esoteric/q-lm-arch
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test parity parity-block parity-arch bench bench-py bench-block check watch
+.PHONY: build test parity parity-block parity-arch sections parity-sections bench bench-py bench-block check watch
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -27,6 +27,14 @@ parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fix
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_span_copy.py
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_spell.py
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compute.py
+
+SECTIONS_OUT ?= target-ckpt/ov-st-mix4em
+
+sections: build   ## write the sections of the frozen candidate ov-st-mix4em onto its base checkpoint (SECTIONS_OUT), verified
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
+
+parity-sections: build  ## that checkpoint: backward compatibility, encode/decode parity, the candidate composed from its sections
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg

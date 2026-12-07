@@ -6,8 +6,13 @@
 //! ```text
 //! manifest.json   format, configuration, data identifiers, revisions, per-file sha256
 //! vocab.txt       the vocabulary in id order
-//! arrays/*.npy    little-endian float64, C order
+//! arrays/*.npy    little-endian float64, C order (format version 1); version 2 adds
+//!                 integer arrays (|u1, <u2, <u4, <u8, <i8), each with its dtype in the manifest
 //! ```
+//!
+//! **Versions.** A checkpoint with float64 arrays only is format version 1, written and hashed
+//! exactly as before; one with integer arrays is version 2 ([`write_typed`]). This engine opens
+//! both; an engine that knows only version 1 refuses a version 2 checkpoint by its version.
 //!
 //! The checkpoint id is the sha256 of the manifest's canonical content (every key except
 //! `checkpoint_id` and `created`, keys sorted, no whitespace), so equal ids mean equal
@@ -35,11 +40,14 @@ pub mod pull;
 pub mod text;
 
 pub use canonical::canonical;
-pub use checkpoint::{write, Checkpoint};
-pub use npy::{npy_bytes, npy_parse};
+pub use checkpoint::{write, write_typed, Checkpoint};
+pub use npy::{npy_bytes, npy_bytes_int, npy_parse, npy_parse_any, IntArray, IntData, NpyArray};
 
 pub const FORMAT: &str = "qlm-fblock-checkpoint";
+/// Format version of a checkpoint with float64 arrays only.
 pub const VERSION: u64 = 1;
+/// Format version of a checkpoint that also holds integer arrays.
+pub const VERSION_INT: u64 = 2;
 
 /// The engine source revision this build was compiled from: `git describe`-style
 /// `<commit>[-dirty]`, or `unknown` outside a git checkout (set by `build.rs`).

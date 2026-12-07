@@ -1,8 +1,10 @@
 //! Opening, verifying and writing checkpoints.
 
 use crate::canonical::{body_of, canonical};
-use crate::npy::{npy_bytes, npy_parse};
-use crate::{bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION};
+use crate::npy::{npy_bytes, npy_bytes_int, npy_parse_any, IntArray, NpyArray};
+use crate::{
+    bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
+};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +18,10 @@ pub struct Checkpoint {
     pub id: String,
     pub manifest: Value,
     pub vocab: Vec<String>,
+    /// The float64 arrays.
     pub arrays: BTreeMap<String, Array>,
+    /// The integer arrays (format version 2 only; empty in a version 1 checkpoint).
+    pub ints: BTreeMap<String, IntArray>,
 }
 
 /// A file named by a manifest: a relative path inside the checkpoint directory (no `..`, no root).
@@ -33,7 +38,8 @@ fn inside(dir: &Path, file: &str, what: &str) -> Result<PathBuf> {
 impl Checkpoint {
     /// Open and verify a checkpoint: its format and version, its id, every file's sha256 (each a
     /// relative path inside the checkpoint), and every array's dtype and shape against the
-    /// manifest.
+    /// manifest. Version 1 holds float64 arrays only; version 2 may also hold integer arrays,
+    /// each with its dtype in the manifest.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let mp = path.join("manifest.json");
@@ -42,14 +48,16 @@ impl Checkpoint {
         let obj = man
             .as_object()
             .ok_or(Error::Format("manifest is not an object".into()))?;
+        let version = obj.get("format_version").and_then(Value::as_u64);
         if obj.get("format").and_then(Value::as_str) != Some(FORMAT)
-            || obj.get("format_version").and_then(Value::as_u64) != Some(VERSION)
+            || !matches!(version, Some(VERSION) | Some(VERSION_INT))
         {
             return bad(format!(
-                "{}: not a {FORMAT} v{VERSION} checkpoint",
+                "{}: not a {FORMAT} v{VERSION} or v{VERSION_INT} checkpoint",
                 path.display()
             ));
         }
+        let typed = version == Some(VERSION_INT);
         let id = obj
             .get("checkpoint_id")
             .and_then(Value::as_str)
@@ -99,16 +107,32 @@ impl Checkpoint {
             return bad("vocab is shorter than its stated size");
         }
         let mut arrays = BTreeMap::new();
+        let mut ints = BTreeMap::new();
         for (name, m) in obj
             .get("arrays")
             .and_then(Value::as_object)
             .ok_or(Error::Format("manifest lacks arrays".into()))?
         {
-            if let Some(dt) = m.get("dtype") {
-                if dt.as_str() != Some("<f8") {
-                    return bad(format!("{name}: dtype {dt} (only \"<f8\")"));
+            let dtype = match (m.get("dtype"), typed) {
+                (None, false) => "<f8",
+                (Some(dt), _) if dt.as_str() == Some("<f8") => "<f8",
+                (Some(dt), true)
+                    if matches!(dt.as_str(), Some("|u1" | "<u2" | "<u4" | "<u8" | "<i8")) =>
+                {
+                    dt.as_str().unwrap_or_default()
                 }
-            }
+                (Some(dt), false) => {
+                    return bad(format!(
+                        "{name}: dtype {dt} (only \"<f8\" in a v{VERSION} checkpoint)"
+                    ))
+                }
+                (Some(dt), true) => return bad(format!("{name}: dtype {dt} is not supported")),
+                (None, true) => {
+                    return bad(format!(
+                        "{name}: a v{VERSION_INT} checkpoint gives every array's dtype"
+                    ))
+                }
+            };
             let shape: Vec<usize> = m
                 .get("shape")
                 .and_then(Value::as_array)
@@ -120,14 +144,25 @@ impl Checkpoint {
                 .ok_or(Error::Format(format!(
                     "{name}: the manifest gives no shape (a list of sizes)"
                 )))?;
-            let a = npy_parse(&read_checked(m, name)?)?;
-            if shape != a.shape {
+            let a = npy_parse_any(&read_checked(m, name)?)?;
+            let (got_dtype, got_shape) = match &a {
+                NpyArray::F8(a) => ("<f8", &a.shape),
+                NpyArray::Int(a) => (a.data.descr(), &a.shape),
+            };
+            if got_dtype != dtype {
                 return bad(format!(
-                    "{name}: shape {:?} differs from the manifest's {shape:?}",
-                    a.shape
+                    "{name}: dtype {got_dtype} differs from the manifest's {dtype}"
                 ));
             }
-            arrays.insert(name.clone(), a);
+            if &shape != got_shape {
+                return bad(format!(
+                    "{name}: shape {got_shape:?} differs from the manifest's {shape:?}"
+                ));
+            }
+            match a {
+                NpyArray::F8(a) => arrays.insert(name.clone(), a).map(|_| ()),
+                NpyArray::Int(a) => ints.insert(name.clone(), a).map(|_| ()),
+            };
         }
         Ok(Checkpoint {
             path,
@@ -135,7 +170,23 @@ impl Checkpoint {
             manifest: man,
             vocab,
             arrays,
+            ints,
         })
+    }
+
+    /// The format version (1: float64 arrays only; 2: integer arrays too).
+    pub fn format_version(&self) -> u64 {
+        self.manifest
+            .get("format_version")
+            .and_then(Value::as_u64)
+            .unwrap_or(VERSION)
+    }
+
+    /// An integer array (format version 2).
+    pub fn int_array(&self, name: &str) -> Result<&IntArray> {
+        self.ints.get(name).ok_or(Error::Format(format!(
+            "checkpoint has no integer array {name:?}"
+        )))
     }
 
     pub fn array(&self, name: &str) -> Result<&Array> {
@@ -194,6 +245,7 @@ impl Checkpoint {
 /// Write a new checkpoint. Refuses an existing `out`. Returns the checkpoint id.
 /// `config`, `data` and `provenance` must not contain floats (they are hashed canonically).
 /// An object `provenance` without `engine_revision` gets this build's ([`ENGINE_REVISION`]).
+/// Float64 arrays only: a format version 1 checkpoint, exactly as before.
 pub fn write(
     out: impl AsRef<Path>,
     arrays: &BTreeMap<String, Array>,
@@ -203,7 +255,36 @@ pub fn write(
     provenance: Value,
     created: &str,
 ) -> Result<String> {
+    write_typed(
+        out,
+        arrays,
+        &BTreeMap::new(),
+        vocab,
+        config,
+        data,
+        provenance,
+        created,
+    )
+}
+
+/// [`write`] with integer arrays too. Without any, the checkpoint is format version 1 (byte for
+/// byte what [`write`] gives); with some, format version 2, and every array's manifest entry
+/// gives its dtype. A name may not be both a float64 and an integer array.
+#[allow(clippy::too_many_arguments)]
+pub fn write_typed(
+    out: impl AsRef<Path>,
+    arrays: &BTreeMap<String, Array>,
+    ints: &BTreeMap<String, IntArray>,
+    vocab: &[String],
+    config: Value,
+    data: Value,
+    provenance: Value,
+    created: &str,
+) -> Result<String> {
     let out = out.as_ref();
+    if let Some(k) = ints.keys().find(|k| arrays.contains_key(*k)) {
+        return bad(format!("array {k:?} is given as both float64 and integer"));
+    }
     if out.exists() {
         return bad(format!(
             "checkpoint {} exists: checkpoints are immutable",
@@ -224,12 +305,23 @@ pub fn write(
         io(&fp, fs::write(&fp, &b))?;
         meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": "<f8", "shape": a.shape, "sha256": sha256_hex(&b)}));
     }
+    for (name, a) in ints {
+        let b = npy_bytes_int(a);
+        let fp = tmp.join("arrays").join(format!("{name}.npy"));
+        io(&fp, fs::write(&fp, &b))?;
+        meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": a.data.descr(), "shape": a.shape, "sha256": sha256_hex(&b)}));
+    }
+    let version = if ints.is_empty() {
+        VERSION
+    } else {
+        VERSION_INT
+    };
     let vt = vocab.join("\n") + "\n";
     let vp = tmp.join("vocab.txt");
     io(&vp, fs::write(&vp, vt.as_bytes()))?;
     let mut body = Map::new();
     body.insert("format".into(), FORMAT.into());
-    body.insert("format_version".into(), VERSION.into());
+    body.insert("format_version".into(), version.into());
     body.insert("config".into(), config);
     body.insert("data".into(), data);
     body.insert("provenance".into(), provenance);

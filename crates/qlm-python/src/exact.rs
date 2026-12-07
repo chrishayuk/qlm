@@ -27,7 +27,7 @@ fn f64s<'a>(a: &'a PyReadonlyArray1<'_, f64>, what: &str) -> PyResult<&'a [f64]>
 /// distribution with one discount; `floor` is added to every unigram count.
 #[pyclass(name = "ExactMemory", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyExactMemory {
-    inner: b::ExactMemory,
+    pub(crate) inner: b::ExactMemory,
 }
 
 #[pymethods]

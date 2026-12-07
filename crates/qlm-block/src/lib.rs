@@ -109,6 +109,7 @@ pub mod read;
 pub mod readout;
 pub mod role;
 pub mod route;
+pub mod sections;
 pub mod session;
 pub mod slots;
 pub mod span_copy;
@@ -133,7 +134,7 @@ pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
 pub use interact::{Interaction, InteractionParts};
 pub use memory::{Activation, Memory};
-pub use mix::Gate;
+pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
@@ -143,10 +144,11 @@ pub use quantity::{
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
+pub use sections::{CompositionStage, Mixture, Sections, SlotRead, SlotSection, SpellSection};
 pub use session::Session;
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
-    Apply, CopyScores, FirstGate, SpanCopyConfig, SpanCopySession, SpanReadConfig,
+    Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };
 pub use spell::{CharNgram, SpellParams, SpellSession, SpellVocab};
 pub use story::{

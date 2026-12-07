@@ -7,6 +7,14 @@
 //! - **gate** (read 0 only, optional): the weights are scaled by 1 - H(weights) / log k, k the
 //!   number of matched spans (a fixed value when k = 1): a read that picks out few spans
 //!   keeps its mass, a diffuse one loses it;
+//! - **later reads** (h >= 1, with the gate): [`LaterReads`] says how much mass they carry.
+//!   The reference renormalises each to sum 1 whatever the gate, which is discontinuous at
+//!   gate 0: a first read gated to exactly 0 finds nothing and ends the read, while one gated
+//!   to 1e-16 seeds a full-size second read. At uniform first-read weights the gate is 0 in
+//!   exact arithmetic and a rounding residue of either sign in floating point.
+//!   [`LaterReads::Scaled`] scales every later read by the first read's mass (the gate when it
+//!   scaled the read), so the whole chain carries the first read's informativeness and the
+//!   result is continuous in the gate;
 //! - **accumulate:** total_i += rho^h · weight_i;
 //! - **next query:** for each addressed span (weight > 0), its tokens not yet seen, weighted by
 //!   weight_i · salience(w), summed over spans; spans with weight > 0.5 are marked read.
@@ -21,8 +29,25 @@ use std::collections::{BTreeMap, BTreeSet};
 pub enum FirstGate {
     /// No gate (gate reported as 0).
     Off,
-    /// Scale by 1 - H / log k; `single` is the gate when one span matches.
-    Sharpness { single: f64 },
+    /// Scale the first read by 1 - H / log k; `single` is the gate when one span matches;
+    /// `later` is the mass of the later reads.
+    Sharpness { single: f64, later: LaterReads },
+}
+
+/// The mass of reads h >= 1 under the sharpness gate (no effect without the gate, or at
+/// gate 1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LaterReads {
+    /// Each later read sums to 1 (times rho^h), whatever the gate: the reference
+    /// (`eptr_backend.py`) exactly. Discontinuous at gate 0, where the gate's sign at uniform
+    /// first-read weights is a rounding residue (summed in numpy's order, [`pairwise_sum`]).
+    Renormalised,
+    /// Each later read sums to the first read's mass (times rho^h): the gate 1 - H / log k
+    /// when it scaled the first read (k > 1), else 1 (one matched span is not scaled; its
+    /// `single` gate only sets the strength). What the first read found is as informative as
+    /// the first read itself. Continuous in the gate; a residue of 1e-16 adds 1e-16 of weight
+    /// instead of a full read.
+    Scaled,
 }
 
 /// The successive read's parameters.
@@ -48,7 +73,7 @@ impl SpanReadConfig {
         if !(self.recency >= 0.0 && self.recency.is_finite()) {
             return Err(format!("recency {} must be finite and >= 0", self.recency));
         }
-        if let FirstGate::Sharpness { single } = self.gate {
+        if let FirstGate::Sharpness { single, .. } = self.gate {
             if !(0.0..=1.0).contains(&single) {
                 return Err(format!("single-span gate {single} outside [0, 1]"));
             }
@@ -77,6 +102,8 @@ pub fn successive_read(
     let n = spans.len();
     let mut total = vec![0.0; n];
     let mut gate = 0.0;
+    // the first read's total weight: the gate when it scaled the read, else 1
+    let mut first_mass = 1.0;
     let sal = |w: u32| salience.get(w as usize).copied().unwrap_or(0.0);
     for hop in 0..cfg.hops {
         let mut m = vec![f64::NEG_INFINITY; n];
@@ -106,7 +133,14 @@ pub fn successive_read(
         for x in &mut wt {
             *x /= z;
         }
-        if let (FirstGate::Sharpness { single }, 0) = (cfg.gate, hop) {
+        if let (FirstGate::Sharpness { later, .. }, true) = (cfg.gate, hop > 0) {
+            if later == LaterReads::Scaled {
+                for x in &mut wt {
+                    *x *= first_mass;
+                }
+            }
+        }
+        if let (FirstGate::Sharpness { single, .. }, 0) = (cfg.gate, hop) {
             let k = ok.iter().filter(|&&o| o).count();
             gate = if k == 1 { single } else { 0.0 };
             if k > 1 {
@@ -117,6 +151,7 @@ pub fn successive_read(
                     .collect();
                 let h = -pairwise_sum(&terms);
                 gate = (1.0 - h / (k as f64).ln()).max(0.0);
+                first_mass = gate;
                 for x in &mut wt {
                     *x *= gate;
                 }
