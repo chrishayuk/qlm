@@ -127,3 +127,6 @@ dev prompts 128–223 only.
 
 ### 2026-12-07 15:07
 - Frozen at 15:07: `cand-ov-st-mix4em` (ov-st-mix4 with the read weight fitted by EM; hashes in `ov-st-mix4em.FROZEN.sha256`). It was selected on dev bits, QA and generation readings. It was scored once on BENCH, BIND-C and babi25.
+
+### 2026-12-07 16:04 (computational-state window)
+- Frozen at 16:04: `cand-nr3-em` (ov-st-mix4em + operation read; hashes in `nr3-em.FROZEN.sha256`). Selected on dev only: the independent numeric corpus dev, GSM8K and SVAMP TRAIN splits, own arithmetic, TinyStories dev bits. No benchmark test item was seen before freezing.
