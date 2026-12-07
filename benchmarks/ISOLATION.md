@@ -42,3 +42,10 @@ design exposure. If such a choice is made, record it here and treat results on t
   independent evidence. Each such candidate is scored once, frozen. Independence rests on the session's held-out
   probe, TinyStories dev bits, LAMBADA, ARC-Easy and CLUTRR, none of which resemble the templates.
 - **Flagged by:** the pre-training session itself, before any result existed.
+- **~02:25, bAbI passage statistics.** BENCH-001 shared two aggregates with the pre-training session. On task 1, the
+  needed sentence is within the last 3 sentences in 86.6% of items. On task 2, the median passage is 14 sentences, and
+  both needed sentences are within the last 3 in about 20% of items. A later change to the story read's window is
+  therefore design-exposed for bAbI task 2. That session's rule: such a change must be justified on TinyStories alone,
+  and its bAbI task 2 results are marked exposed.
+- **Candidates actually scored overnight** (dv3-engine, dv3-engine-nocache, dv3-ro100k-engine) predate both exposures
+  in design. None of them was trained on the generated binding stories, and none of them changes the read's window.
