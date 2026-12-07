@@ -326,3 +326,11 @@ Accuracy (%):
 - Before that, from layers 12–16, each place token attends to its own sentence's name (+0.50). Part of this "write"
   signal is recency, because the own name is nearer.
 - GPT-2, which does not bind, has no such read (+0.01 at most).
+
+ARCH candidate `ekv-h1-g1-zs`, scored once and paired against dv3-ro100k:
+- LAMBADA 0.0 ± 0.0; ARC-E 0.0 ± 0.1.
+- bAbI-where −1.0 ± 0.4 / −0.2 ± 0.1 / −5.9 ± 0.7.
+- Smoke TinyStories perplexity 29.9 against 29.7. Context use unchanged.
+- In blind reading (58 fresh prompts, two readers) the coherent horizon is lower: −0.42 ± 0.23.
+- It is not adopted. It is a demonstrated mechanism (binding transfers to sealed BIND-T at no TinyStories cost), not a
+  better model.
