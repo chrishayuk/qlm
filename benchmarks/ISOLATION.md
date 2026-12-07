@@ -108,3 +108,5 @@ No public or BIND-C result was used to change a mechanism or parameter. Generati
 dev prompts 128–223 only.
 - **12:45, measurement only:** full CLUTRR and PrOntoQA for the frozen final candidate stack5-h2g2 and the base. No
   selection followed.
+- **12:55:** stack5-h2g3 (sharper second read, γ 3), frozen on the dev binding probe and bAbI dev, scored once on BIND-C,
+  then on BENCH. It is reported as an option; no further selection was made on these results.
