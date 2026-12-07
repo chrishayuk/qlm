@@ -1,0 +1,34 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "2905a2356bd5e3a5d7c633cd906a4be366f3894d",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.7001953125,
+   1.87353515625,
+   2.34619140625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T09:05:13Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/eboost-h1-g1-nocache.json",
+  "checkpoint_sha256": "300a14c8ab562b3e1126a8ba0f2d77a4a62a0ea596260946d1b0301fa56721c2",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/eptr_backend.py:EptrBackend",
+  "loader_sha256": "e5a84c7321728cc1ca2a5c6dac9304f75bb53a92c9b71c005e887aac5b4899ac"
+ },
+ "model_key": "cand-eboost-h1-g1-nocache",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

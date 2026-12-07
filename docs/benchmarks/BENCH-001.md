@@ -298,3 +298,31 @@ How much of bAbI a 3-sentence read can see:
   - If it holds, more readout fitting buys TinyStories bits at a small cost in using the passage.
   - The handover keeps dv3-ro100k as its "after" checkpoint. That was agreed before this result, so no checkpoint is
     chosen on test scores.
+
+## Architectural investigation (2026-12-07, 08:30–11:30)
+
+The user asked this track to take over pre-training for a three-hour investigation, so one agent ran both development
+and evaluation. Its safeguards are in `benchmarks/ISOLATION.md`. The full report is in q-lm branch
+`arch/2026-12-07-binding`, `docs/results/arch-2026-12-07.md`.
+
+**BIND-T** is a sealed transfer set: 4,200 items of entity binding and one-step composition in TinyStories vocabulary.
+Each item has a twin that asks about the other entity, so a model that ignores who is asked scores exactly 50%.
+Accuracy (%):
+
+| model | COPY | LOC | UPD | CARRY | ATTR | ORDER |
+|---|---|---|---|---|---|---|
+| FR (no story memory) | 50.0 | 49.9 | 49.8 | 49.7 | 49.5 | 50.0 |
+| G3H2xL | 86.0 | 48.8 | 50.5 | 49.4 | 51.3 | 49.8 |
+| dv3-ro100k-engine | 92.8 | 49.3 | 49.7 | 50.7 | 49.5 | 50.0 |
+| **ekv-h1-g1-zs** (ARCH candidate) | 94.3 | **59.7** | **58.7** | 50.7 | **73.2** | **60.2** |
+| ARCH capability arm (two reads, γ = 4; over the TinyStories budget) | 98.0 | 76.6 | 80.2 | 73.7 | 91.0 | 73.8 |
+| GPT-2 124M | 99.7 | 50.8 | 53.2 | 49.3 | 51.2 | 50.0 |
+| SmolLM2-135M | 98.3 | 52.4 | 54.7 | 49.4 | 52.7 | 54.7 |
+| Qwen3-0.6B-Base | 99.7 | 81.2 | 76.3 | 58.1 | 88.2 | 62.7 |
+
+**How a transformer binds** (`benchmarks/tools/binding_trace.py`, an external comparator that never feeds QLM):
+- Qwen3-0.6B, which binds, reads the right place at the answer position from layers 17–22 (+0.33 attention mass on the
+  gold place over the foil, layer 19, head 5).
+- Before that, from layers 12–16, each place token attends to its own sentence's name (+0.50). Part of this "write"
+  signal is recency, because the own name is nearer.
+- GPT-2, which does not bind, has no such read (+0.01 at most).

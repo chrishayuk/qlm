@@ -1,0 +1,34 @@
+{
+ "benchmark": "MBPP",
+ "environment": {
+  "benchmarks_git": "2905a2356bd5e3a5d7c633cd906a4be366f3894d",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.44384765625,
+   1.67529296875,
+   1.92333984375
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T09:32:38Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/ekv-h1-g1-zs.json",
+  "checkpoint_sha256": "a6216bf830fca7377f314f38e5d8a069eba00ff89ded5d87ec265986133b8040",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/eptr_backend.py:EptrBackend",
+  "loader_sha256": "4048b4dd47877603c09726273e28b432539d0b48371623204356f0dd72bd5fa3"
+ },
+ "model_key": "cand-ekv-h1-g1-zs",
+ "reason": "scoring executes model-generated code; needs --allow-code-execution",
+ "selection": {
+  "limit": 50
+ },
+ "split": "smoke",
+ "status": "not-run",
+ "task": "mbpp",
+ "tools": "none (native)"
+}

@@ -1,0 +1,263 @@
+{
+ "cells": {
+  "ATTR": {
+   "acc": 0.49333333333333335,
+   "margin": 0.0048642632592381324,
+   "margin_se": 0.06999164772957657,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.05
+  },
+  "ATTR+distractor": {
+   "acc": 0.5032679738562091,
+   "margin": 0.02736168651447765,
+   "margin_se": 0.10021872567540636,
+   "n": 306,
+   "nonfinite": 0,
+   "pair_acc": 0.058823529411764705
+  },
+  "ATTR-distractor": {
+   "acc": 0.48299319727891155,
+   "margin": -0.018551422169684636,
+   "margin_se": 0.09774075439601011,
+   "n": 294,
+   "nonfinite": 0,
+   "pair_acc": 0.04081632653061224
+  },
+  "ATTR@0": {
+   "acc": 0.5,
+   "margin": -0.002432123798172555,
+   "margin_se": 0.10331938294573463,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.06
+  },
+  "ATTR@2": {
+   "acc": 0.4866666666666667,
+   "margin": 0.012160650316648819,
+   "margin_se": 0.09461944890925533,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.04
+  },
+  "CARRY": {
+   "acc": 0.5055555555555555,
+   "margin": 0.020324505342387934,
+   "margin_se": 0.09382082152485947,
+   "n": 900,
+   "nonfinite": 0,
+   "pair_acc": 0.057777777777777775
+  },
+  "CARRY+distractor": {
+   "acc": 0.5022421524663677,
+   "margin": -0.008984216247913393,
+   "margin_se": 0.1379031763579307,
+   "n": 446,
+   "nonfinite": 0,
+   "pair_acc": 0.04932735426008968
+  },
+  "CARRY-distractor": {
+   "acc": 0.5088105726872246,
+   "margin": 0.04911677368880729,
+   "margin_se": 0.1275679683058828,
+   "n": 454,
+   "nonfinite": 0,
+   "pair_acc": 0.06607929515418502
+  },
+  "CARRY@0": {
+   "acc": 0.49333333333333335,
+   "margin": 0.011959305528540331,
+   "margin_se": 0.1781876915902363,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.02
+  },
+  "CARRY@2": {
+   "acc": 0.49666666666666665,
+   "margin": 0.02410257892622863,
+   "margin_se": 0.16557316938479383,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.04666666666666667
+  },
+  "CARRY@4": {
+   "acc": 0.5266666666666666,
+   "margin": 0.024911631572394833,
+   "margin_se": 0.1422394976058299,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.10666666666666667
+  },
+  "COPY": {
+   "acc": 0.7983333333333333,
+   "margin": 3.38022791026157,
+   "margin_se": 0.16053128249195778,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.5966666666666667
+  },
+  "COPY-distractor": {
+   "acc": 0.7983333333333333,
+   "margin": 3.38022791026157,
+   "margin_se": 0.16053128249195778,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.5966666666666667
+  },
+  "COPY@0": {
+   "acc": 0.87,
+   "margin": 4.617432414118821,
+   "margin_se": 0.23011147518391356,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.74
+  },
+  "COPY@2": {
+   "acc": 0.7266666666666667,
+   "margin": 2.1430234064043194,
+   "margin_se": 0.2001590055538305,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.4533333333333333
+  },
+  "LOC": {
+   "acc": 0.4922222222222222,
+   "margin": -0.005275101314082488,
+   "margin_se": 0.11647819540844437,
+   "n": 900,
+   "nonfinite": 0,
+   "pair_acc": 0.017777777777777778
+  },
+  "LOC+distractor": {
+   "acc": 0.493801652892562,
+   "margin": -0.019833131696308903,
+   "margin_se": 0.15904023186673094,
+   "n": 484,
+   "nonfinite": 0,
+   "pair_acc": 0.01652892561983471
+  },
+  "LOC-distractor": {
+   "acc": 0.49038461538461536,
+   "margin": 0.011662607111392474,
+   "margin_se": 0.1712678659215006,
+   "n": 416,
+   "nonfinite": 0,
+   "pair_acc": 0.019230769230769232
+  },
+  "LOC@0": {
+   "acc": 0.5033333333333333,
+   "margin": 0.04310361167684966,
+   "margin_se": 0.2223535105040261,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.03333333333333333
+  },
+  "LOC@2": {
+   "acc": 0.48333333333333334,
+   "margin": -0.037650834452069785,
+   "margin_se": 0.20388722062956444,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.013333333333333334
+  },
+  "LOC@4": {
+   "acc": 0.49,
+   "margin": -0.021278081167027337,
+   "margin_se": 0.17706922000526623,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.006666666666666667
+  },
+  "ORDER": {
+   "acc": 0.49833333333333335,
+   "margin": 0.0030514655120289953,
+   "margin_se": 0.1480979347833269,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.02666666666666667
+  },
+  "ORDER+distractor": {
+   "acc": 0.506993006993007,
+   "margin": 0.020878254239520326,
+   "margin_se": 0.20431194297084945,
+   "n": 286,
+   "nonfinite": 0,
+   "pair_acc": 0.04895104895104895
+  },
+  "ORDER-distractor": {
+   "acc": 0.49044585987261147,
+   "margin": -0.01318567326524018,
+   "margin_se": 0.2135030768251938,
+   "n": 314,
+   "nonfinite": 0,
+   "pair_acc": 0.006369426751592357
+  },
+  "ORDER@0": {
+   "acc": 0.51,
+   "margin": 0.03791096099968965,
+   "margin_se": 0.22611459573027162,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.04
+  },
+  "ORDER@2": {
+   "acc": 0.4866666666666667,
+   "margin": -0.03180802997563166,
+   "margin_se": 0.19168401978466362,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.013333333333333334
+  },
+  "UPD": {
+   "acc": 0.49166666666666664,
+   "margin": -0.007652112165971373,
+   "margin_se": 0.15461812629141275,
+   "n": 600,
+   "nonfinite": 0,
+   "pair_acc": 0.043333333333333335
+  },
+  "UPD+distractor": {
+   "acc": 0.4934640522875817,
+   "margin": -0.0514809481425713,
+   "margin_se": 0.22375965730460265,
+   "n": 306,
+   "nonfinite": 0,
+   "pair_acc": 0.06535947712418301
+  },
+  "UPD-distractor": {
+   "acc": 0.4897959183673469,
+   "margin": 0.0379656558913061,
+   "margin_se": 0.21326778670768853,
+   "n": 294,
+   "nonfinite": 0,
+   "pair_acc": 0.02040816326530612
+  },
+  "UPD@0": {
+   "acc": 0.49333333333333335,
+   "margin": -0.01772555184216893,
+   "margin_se": 0.20877397561256378,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.04
+  },
+  "UPD@2": {
+   "acc": 0.49,
+   "margin": 0.002421327510226187,
+   "margin_se": 0.22847257982680205,
+   "n": 300,
+   "nonfinite": 0,
+   "pair_acc": 0.04666666666666667
+  }
+ },
+ "diagnostic": "bind-t/1",
+ "items_sha256": "a2fe7444d5f066ad52f4f00599d44dc2485ec06fba5e3ae447bca8dc36fff250",
+ "model": {
+  "checkpoint": "/Users/christopherhay/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/eboost-h1-g0-nocache.json",
+  "checkpoint_sha256": "e9d39d131f88450696a4f567adfa6dd7b120f3879da8e9b1ff07fc87f137c74b",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "/Users/christopherhay/chris-source/esoteric/q-lm-arch/v6/eptr_backend.py:EptrBackend",
+  "loader_sha256": "e5a84c7321728cc1ca2a5c6dac9304f75bb53a92c9b71c005e887aac5b4899ac"
+ },
+ "model_key": "cand-eboost-h1-g0-nocache"
+}

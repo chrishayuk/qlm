@@ -67,3 +67,13 @@ independence:
 - Development is judged on dev probes and TinyStories dev only. BIND-T is scored once per frozen candidate, and never
   used to choose between variants of a candidate.
 - If BIND-T is ever used for a choice, that use is recorded here and BIND-T is spent.
+- **BIND-T use log, 2026-12-07.** Scored once each, never used to choose:
+  - **Baselines:** FR, FR-story, G3H2xL, dv3-engine, dv3-ro100k-engine, GPT-2, SmolLM2-135M and Qwen3-0.6B-Base.
+  - **ARCH arms:** `eboost-h1-g1-nocache` (chosen in round 1), `eboost-h1-g0-nocache` (ablation),
+    `eboost-h2-g4-nocache` (capability arm, labelled) and `ekv-h1-g1-zs` (chosen in round 4).
+  - Each choice was fixed on dev data and committed in q-lm branch `arch/2026-12-07-binding` before its scoring.
+  - The rounds after round 1 were prompted by *public-benchmark* regressions (LAMBADA, bAbI-where) and dev
+    decompositions, not by BIND-T.
+  - **Caveat:** the bAbI-where regression of the round-1 candidate shaped round 2 (keeping the cache, adding recency).
+    bAbI-where results for later ARCH arms are therefore partly design-exposed.
+  - **Status:** BIND-T stays sealed for item content. It has had 4 ARCH scorings.

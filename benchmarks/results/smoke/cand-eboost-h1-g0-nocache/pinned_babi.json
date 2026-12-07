@@ -1,0 +1,228 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 46,
+  "prompt_tokens": 37,
+  "requests": 100,
+  "scored_tokens": 8843,
+  "seconds": {
+   "generate_until": 1.1608019170234911,
+   "loglikelihood": 0.00691137500689365,
+   "loglikelihood_rolling": 9.362631208001403
+  },
+  "unk_tokens": 158
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 1202,
+  "generated_tokens_per_second": 1035.491053531466,
+  "impossible_continuations": 46,
+  "prompt_tokens": 3719,
+  "requests": 160,
+  "scored_tokens": 8843,
+  "seconds": {
+   "generate_until": 1.1608019170234911,
+   "loglikelihood": 0.00691137500689365,
+   "loglikelihood_rolling": 9.362631208001403
+  },
+  "tokens_per_second": 1307.0797446330887,
+  "unk_fraction": 0.02093615666295176,
+  "unk_tokens": 263
+ },
+ "answer_expressible": 0.9833333333333333,
+ "answer_format_failure": {
+  "none": 0.0
+ },
+ "benchmark": "bAbI",
+ "configs": {
+  "pinned_babi": {
+   "dataset_kwargs": {
+    "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667"
+   },
+   "dataset_path": "Muennighoff/babi",
+   "description": "",
+   "doc_to_target": " {{answer}}",
+   "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": " {{answer}}",
+    "doc_to_text": "Passage: {{passage}}Question: {{question}}\nAnswer:",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "generation_kwargs": {
+    "until": [
+     "\n",
+     "Passage:"
+    ]
+   },
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_babi.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "exact_match"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "generate_until",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_babi",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false,
+   "validation_split": "valid"
+  }
+ },
+ "dataset_revision": {
+  "pinned_babi": {
+   "dataset_path": "Muennighoff/babi",
+   "pinned": true,
+   "revision": "1da25875bda08552be0dbb0ec4ee1d37c6f31667",
+   "splits": {
+    "test": {
+     "fingerprint": "12c6fa3e66720326",
+     "rows": 20000
+    },
+    "train": {
+     "fingerprint": "515c2df2315d5103",
+     "rows": 18013
+    },
+    "validation": {
+     "fingerprint": "8eaa1a9048cd3541",
+     "rows": 1987
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "2905a2356bd5e3a5d7c633cd906a4be366f3894d",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   1.384765625,
+   1.7001953125,
+   2.1962890625
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T09:07:40Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "checkpoint": "~/chris-source/esoteric/q-lm-arch/docs/tables/explore/candidates/eboost-h1-g0-nocache.json",
+  "checkpoint_sha256": "e9d39d131f88450696a4f567adfa6dd7b120f3879da8e9b1ff07fc87f137c74b",
+  "describe": null,
+  "kind": "research-code backend (labelled: not an engine checkpoint)",
+  "loader": "~/chris-source/esoteric/q-lm-arch/v6/eptr_backend.py:EptrBackend",
+  "loader_sha256": "e5a84c7321728cc1ca2a5c6dac9304f75bb53a92c9b71c005e887aac5b4899ac"
+ },
+ "model_key": "cand-eboost-h1-g0-nocache",
+ "n_samples": {
+  "pinned_babi": {
+   "effective": 60,
+   "original": 20000
+  }
+ },
+ "n_shot": {
+  "pinned_babi": 0
+ },
+ "peak_rss_bytes_process": 721780736,
+ "results": {
+  "pinned_babi": {
+   "alias": "pinned_babi",
+   "exact_match,none": 0.0,
+   "exact_match_stderr,none": 0.0,
+   "name": "pinned_babi",
+   "sample_len": 60
+  }
+ },
+ "samples_file": "smoke/cand-eboost-h1-g0-nocache/pinned_babi.samples.jsonl",
+ "samples_sha256": "e5272f8346912b51985336ba8f7d884ef44b042bb772f3801c694e7d86de3f8a",
+ "selection": {
+  "samples": {
+   "pinned_babi": [
+    0,
+    1,
+    2,
+    1000,
+    1001,
+    1002,
+    2000,
+    2001,
+    2002,
+    3000,
+    3001,
+    3002,
+    4000,
+    4001,
+    4002,
+    5000,
+    5001,
+    5002,
+    6000,
+    6001,
+    6002,
+    7000,
+    7001,
+    7002,
+    8000,
+    8001,
+    8002,
+    9000,
+    9001,
+    9002,
+    10000,
+    10001,
+    10002,
+    11000,
+    11001,
+    11002,
+    12000,
+    12001,
+    12002,
+    13000,
+    13001,
+    13002,
+    14000,
+    14001,
+    14002,
+    15000,
+    15001,
+    15002,
+    16000,
+    16001,
+    16002,
+    17000,
+    17001,
+    17002,
+    18000,
+    18001,
+    18002,
+    19000,
+    19001,
+    19002
+   ]
+  }
+ },
+ "split": "smoke",
+ "status": "ok",
+ "task": "pinned_babi",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_babi": 1.0
+ },
+ "wall_seconds": 5.012517916999059
+}
