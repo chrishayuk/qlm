@@ -1,32 +1,32 @@
 {
  "adapter_stats_before": {
-  "generated_tokens": 0,
-  "impossible_continuations": 6148,
-  "prompt_tokens": 71887,
-  "requests": 9501,
-  "scored_tokens": 12046,
+  "generated_tokens": 745923,
+  "impossible_continuations": 26065,
+  "prompt_tokens": 3608142,
+  "requests": 70984,
+  "scored_tokens": 49184,
   "seconds": {
-   "generate_until": 0.0,
-   "loglikelihood": 31.093838958011474,
+   "generate_until": 1056.800783417013,
+   "loglikelihood": 131.6156061659567,
    "loglikelihood_rolling": 0.0
   },
-  "unk_tokens": 40151
+  "unk_tokens": 563102
  },
  "adapter_stats_cumulative": {
-  "generated_tokens": 0,
-  "generated_tokens_per_second": null,
-  "impossible_continuations": 8304,
-  "prompt_tokens": 312260,
-  "requests": 14654,
-  "scored_tokens": 15075,
+  "generated_tokens": 745923,
+  "generated_tokens_per_second": 705.8312330051133,
+  "impossible_continuations": 28221,
+  "prompt_tokens": 3848515,
+  "requests": 76137,
+  "scored_tokens": 52213,
   "seconds": {
-   "generate_until": 0.0,
-   "loglikelihood": 31.093838958011474,
+   "generate_until": 1056.800783417013,
+   "loglikelihood": 131.6156061659567,
    "loglikelihood_rolling": 0.0
   },
-  "tokens_per_second": 10527.326665646751,
-  "unk_fraction": 0.2208654742083798,
-  "unk_tokens": 72297
+  "tokens_per_second": 3909.95196694533,
+  "unk_fraction": 0.1525992071223628,
+  "unk_tokens": 595248
  },
  "answer_expressible": 0.5816029497380167,
  "answer_format_failure": {},
@@ -96,16 +96,16 @@
   }
  },
  "environment": {
-  "benchmarks_git": "c73e356f29f6c1f4fd287622a31951d4490fd620",
+  "benchmarks_git": "582c4e3fb0505746b773a4679ffe93e24f099469-dirty",
   "lm_eval": "0.4.13",
   "load_average": [
-   3.70654296875,
-   5.37744140625,
-   13.486328125
+   12.2451171875,
+   25.08740234375,
+   34.30029296875
   ],
   "platform": "macOS-27.0.1-arm64-arm-64bit",
   "python": "3.12.11",
-  "started": "2026-12-07T02:27:44Z",
+  "started": "2026-12-07T04:28:41Z",
   "suite": "qlm-benchmark-suite-v0.1",
   "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
  },
@@ -116,6 +116,8 @@
   "checkpoint_id": "60cba131d359ebd5da3264bd71f869d4f0410b360058936afd9b93d9904cc2e1",
   "created": "2026-12-05T23:33:16Z",
   "derived_from": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
+  "engine_binary_sha256": "8e79819bc7ef918d5b55669104cc3ea6d4952a566f204e93623a968c04a19cb8",
+  "engine_build": "pypi",
   "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
   "footprint_bytes": 108367893,
   "kind": "qlm",
@@ -134,7 +136,7 @@
  "n_shot": {
   "pinned_lambada_openai": 0
  },
- "peak_rss_bytes_process": 676446208,
+ "peak_rss_bytes_process": 789839872,
  "results": {
   "pinned_lambada_openai": {
    "acc,none": 0.0038812342324859306,
@@ -157,5 +159,5 @@
  "versions": {
   "pinned_lambada_openai": 1.0
  },
- "wall_seconds": 20.91355399999884
+ "wall_seconds": 73.48416958301095
 }

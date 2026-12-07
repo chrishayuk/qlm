@@ -33,7 +33,12 @@
  },
  "qlm-bc": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.14083279616481353,
+   "value": 0.25547138047138046
   },
   "CLUTRR": {
    "expressible": 0.8473282442748091,
@@ -52,10 +57,23 @@
    "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.13527062409096097,
+   "value": 0.0
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1404307206542075,
+   "value": 0.00038812342324859306
   },
   "MBPP": {
    "status": "missing"
@@ -525,98 +543,239 @@
  },
  "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.15396549282180477,
+   "value": 0.255050505050505
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.07376445198492719,
+   "value": 0.06583969465648855
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 4.8656764351666,
+   "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.1463457839649879,
+   "value": 0.0
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1525992071223628,
+   "value": 0.005821851348728896
   },
   "MBPP": {
    "status": "missing"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.0781219276973062,
+   "value": 0.516
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.07862631124554677,
+   "value": 0.0
   },
   "TinyStories": {
    "status": "missing"
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05906347935761525,
+   "value": 0.0
   }
  },
  "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.15396549282180477,
+   "value": 0.255050505050505
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.07376445198492719,
+   "value": 0.06583969465648855
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 4.8656764351666,
+   "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.1463457839649879,
+   "value": 0.0
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1525992071223628,
+   "value": 0.005821851348728896
   },
   "MBPP": {
    "status": "missing"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.0781219276973062,
+   "value": 0.516
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.07862631124554677,
+   "value": 0.0
   },
   "TinyStories": {
    "status": "missing"
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05906347935761525,
+   "value": 0.0
   }
  },
  "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.15396549282180477,
+   "value": 0.25462962962962965
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.07376445198492719,
+   "value": 0.06965648854961833
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 4.8656764351666,
+   "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.1463457839649879,
+   "value": 0.0
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1525992071223628,
+   "value": 0.00446341936735882
   },
   "MBPP": {
    "status": "missing"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.0781219276973062,
+   "value": 0.516
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.07862631124554677,
+   "value": 0.0
   },
   "TinyStories": {
    "status": "missing"
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05906347935761525,
+   "value": 0.0
   }
  },
  "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL": {
@@ -625,72 +784,156 @@
    "format_failure": {},
    "n": 2376,
    "status": "ok",
-   "unk_fraction": 0.42712452378248345,
+   "unk_fraction": 0.15396549282180477,
    "value": 0.25841750841750843
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.07376445198492719,
+   "value": 0.07347328244274809
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 4.8656764351666,
+   "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.1463457839649879,
+   "value": 0.0
   },
   "LAMBADA": {
    "expressible": 0.5816029497380167,
    "format_failure": {},
    "n": 5153,
    "status": "ok",
-   "unk_fraction": 0.21599764999632812,
+   "unk_fraction": 0.1525992071223628,
    "value": 0.00446341936735882
   },
   "MBPP": {
    "status": "missing"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.0781219276973062,
+   "value": 0.516
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.07862631124554677,
+   "value": 0.0
   },
   "TinyStories": {
    "status": "missing"
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05906347935761525,
+   "value": 0.0
   }
  },
  "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR": {
   "ARC-Easy": {
-   "status": "missing"
+   "expressible": 0.3489057239057239,
+   "format_failure": {},
+   "n": 2376,
+   "status": "ok",
+   "unk_fraction": 0.15396549282180477,
+   "value": 0.25673400673400676
   },
   "CLUTRR": {
-   "status": "missing"
+   "expressible": 0.8473282442748091,
+   "format_failure": {},
+   "n": 1048,
+   "status": "ok",
+   "unk_fraction": 0.07376445198492719,
+   "value": 0.06870229007633588
   },
   "Exact arithmetic": {
-   "status": "missing"
+   "expressible": 0.05655,
+   "format_failure": {},
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 4.8656764351666,
+   "value": 0.0
   },
   "GSM8K": {
-   "status": "missing"
+   "expressible": 0.23881728582259287,
+   "format_failure": {
+    "flexible-extract": 1.0,
+    "strict-match": 1.0
+   },
+   "n": 1319,
+   "status": "ok",
+   "unk_fraction": 0.1463457839649879,
+   "value": 0.0
   },
   "LAMBADA": {
-   "status": "missing"
+   "expressible": 0.5816029497380167,
+   "format_failure": {},
+   "n": 5153,
+   "status": "ok",
+   "unk_fraction": 0.1525992071223628,
+   "value": 0.0038812342324859306
   },
   "MBPP": {
    "status": "missing"
   },
   "PrOntoQA": {
-   "status": "missing"
+   "expressible": 1.0,
+   "format_failure": {},
+   "n": 500,
+   "status": "ok",
+   "unk_fraction": 0.0781219276973062,
+   "value": 0.516
   },
   "SVAMP": {
-   "status": "missing"
+   "expressible": 0.32,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 300,
+   "status": "ok",
+   "unk_fraction": 0.07862631124554677,
+   "value": 0.0
   },
   "TinyStories": {
    "status": "missing"
   },
   "bAbI": {
-   "status": "missing"
+   "expressible": 0.9792,
+   "format_failure": {
+    "none": 0.0
+   },
+   "n": 20000,
+   "status": "ok",
+   "unk_fraction": 0.05906347935761525,
+   "value": 0.0
   }
  },
  "qlm-r-ctx10k-H1": {
