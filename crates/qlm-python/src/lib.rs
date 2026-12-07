@@ -22,6 +22,7 @@
 //!   store and its learned read);
 //! - [`span_copy`]: the span copy channel (`SpanCopySession`: addressing earlier spans,
 //!   successive gated reads);
+//! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -45,6 +46,7 @@ mod metrics;
 mod readout;
 mod slots;
 mod span_copy;
+mod spell;
 mod state;
 mod steps;
 mod story;
@@ -92,6 +94,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     exact::register(m)?;
     slots::register(m)?;
     span_copy::register(m)?;
+    spell::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
