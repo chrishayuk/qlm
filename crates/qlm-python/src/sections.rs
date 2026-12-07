@@ -1,13 +1,17 @@
 //! Bindings for checkpoint sections (qlm_block::sections): `write_sections` (a base checkpoint
-//! plus sections, as a new checkpoint) and `CheckpointSections` (the sections of a checkpoint,
-//! and sessions built from them).
+//! plus sections, as a new checkpoint), `CheckpointSections` (the sections of a checkpoint,
+//! and sessions built from them) and `open_checkpoint` (the model and its sections from one
+//! verified open).
 
 use crate::args::err;
+use crate::block::PyBlockModel;
 use crate::exact::PyExactMemory;
+use crate::interact::PyInteraction;
 use crate::slots::{PySlotSession, PySlotTables};
 use crate::span_copy::PySpanCopySession;
 use crate::spell::{PyCharNgram, PySpellSession, PySpellVocab};
-use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
+use crate::story_read::PyStoryRead;
+use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -52,6 +56,24 @@ fn only(d: &Bound<'_, PyDict>, what: &str, keys: &[&str]) -> PyResult<()> {
 /// mixture = {"exact": None | {"kind": "log_linear", "k_base", "w", "floor"}
 ///                         | {"kind": "linear", "floor", "bias", "coef": [...], "features": [...]},
 ///            "mask_terms": [{"mask": bool array, "g_unseen", "g_seen", "after_end": id | None}]}
+fn story_params(d: &Bound<'_, PyDict>) -> PyResult<b::StoryParams> {
+    const KEYS: [&str; 5] = [
+        "cache_content",
+        "cache_stop",
+        "trigger",
+        "signed",
+        "in_sentence",
+    ];
+    only(d, "story_params", &KEYS)?;
+    Ok(b::StoryParams {
+        cache_content: item(d, "cache_content")?,
+        cache_stop: item(d, "cache_stop")?,
+        trigger: item(d, "trigger")?,
+        signed: item(d, "signed")?,
+        in_sentence: item(d, "in_sentence")?,
+    })
+}
+
 fn mixture(d: &Bound<'_, PyDict>) -> PyResult<sections::Mixture> {
     only(d, "mixture", &["exact", "mask_terms"])?;
     let exact = match d.get_item("exact")? {
@@ -120,8 +142,13 @@ fn mixture(d: &Bound<'_, PyDict>) -> PyResult<sections::Mixture> {
 /// a qlm.SpanCopySession; `spell` a qlm.SpellSession with `spell_text` the text layer's name.
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
+/// The model sections: `readout_refit` a refitted readout ((D + 1) x V1, replacing the base's),
+/// `story_read` a qlm.StoryRead, `interaction` a qlm.Interaction, `story_params` a dict of the
+/// five story coefficients (replacing the base's). `dependencies` ([{"path", "sha256"}]) is
+/// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
+/// made from (part of its id).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition, exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None))]
 #[allow(clippy::too_many_arguments)]
 fn write_sections(
     py: Python<'_>,
@@ -137,7 +164,41 @@ fn write_sections(
     span_copy: Option<PyRef<'_, PySpanCopySession>>,
     spell: Option<PyRef<'_, PySpellSession>>,
     spell_text: Option<String>,
+    readout_refit: Option<PyReadonlyArray2<'_, f64>>,
+    story_read: Option<PyRef<'_, PyStoryRead>>,
+    interaction: Option<PyRef<'_, PyInteraction>>,
+    story_params: Option<&Bound<'_, PyDict>>,
+    dependencies: Option<Vec<Bound<'_, PyDict>>>,
 ) -> PyResult<String> {
+    let model = b::ModelSections {
+        readout: readout_refit
+            .map(|w| -> PyResult<b::Readout> {
+                let (r, c) = w.as_array().dim();
+                if r < 2 {
+                    return Err(PyValueError::new_err("readout_refit is (D + 1) x V1"));
+                }
+                Ok(b::Readout {
+                    din: r - 1,
+                    v1: c,
+                    w: crate::args::slice2(&w, "readout_refit")?.to_vec(),
+                })
+            })
+            .transpose()?,
+        story_read: story_read.map(|r| r.inner.clone()),
+        interaction: interaction.map(|x| x.inner.clone()),
+        story_params: story_params.map(self::story_params).transpose()?,
+    };
+    let deps = dependencies
+        .unwrap_or_default()
+        .iter()
+        .map(|d| -> PyResult<sections::Dependency> {
+            only(d, "a dependency", &["path", "sha256"])?;
+            Ok(sections::Dependency {
+                path: item(d, "path")?,
+                sha256: item(d, "sha256")?,
+            })
+        })
+        .collect::<PyResult<Vec<_>>>()?;
     let slots = match (slots, slots_gamma) {
         (None, None) => None,
         (None, Some(_)) => return Err(PyValueError::new_err("slots_gamma without slots")),
@@ -179,13 +240,14 @@ fn write_sections(
             .iter()
             .map(|x| stage(x))
             .collect::<PyResult<_>>()?,
+        model,
     };
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);
     }
     let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
-    py.detach(|| sections::write(&ck, out, &s, &prov, created))
+    py.detach(|| sections::write(&ck, out, &s, &prov, &deps, created))
         .map_err(err)
 }
 
@@ -208,21 +270,79 @@ fn absent(name: &str) -> PyErr {
 impl PyCheckpointSections {
     #[new]
     fn new(py: Python<'_>, path: &str) -> PyResult<Self> {
-        let (s, id, config, provenance) = py
-            .detach(|| -> qlm_format::Result<_> {
-                let ck = qlm_format::Checkpoint::open(path)?;
-                let s = b::Sections::from_checkpoint(&ck)?;
-                let config = ck.manifest.get("config").cloned().unwrap_or_default();
-                let prov = ck.provenance().clone();
-                Ok((s, ck.id, config, prov))
-            })
-            .map_err(err)?;
-        Ok(PyCheckpointSections {
-            s,
-            id,
-            config,
-            provenance,
+        py.detach(|| -> qlm_format::Result<_> {
+            let ck = qlm_format::Checkpoint::open(path)?;
+            Self::of(&ck)
         })
+        .map_err(err)
+    }
+
+    /// Names of the model sections present (parts of the base model: readout_refit,
+    /// story_read, interaction, story_params), which `qlm.load`'s engine model already applies.
+    #[getter]
+    fn model_sections(&self) -> Vec<&'static str> {
+        let m = &self.s.model;
+        sections::MODEL_FEATURES
+            .iter()
+            .map(|(n, _)| *n)
+            .filter(|n| match *n {
+                "readout_refit" => m.readout.is_some(),
+                "story_read" => m.story_read.is_some(),
+                "interaction" => m.interaction.is_some(),
+                _ => m.story_params.is_some(),
+            })
+            .collect()
+    }
+
+    /// The frozen dependency manifest (`provenance.dependencies`: [{"path", "sha256"}]), or None.
+    #[getter]
+    fn dependencies(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        self.provenance
+            .get("dependencies")
+            .map(|v| crate::to_py_json(py, v))
+            .transpose()
+    }
+
+    /// The refitted readout ((D + 1) x V1).
+    fn readout_refit<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray2<f64>>> {
+        let r = self
+            .s
+            .model
+            .readout
+            .as_ref()
+            .ok_or_else(|| absent("readout_refit"))?;
+        crate::heads::arr(py, r.w.clone(), r.din + 1, r.v1)
+    }
+
+    /// The story read (a qlm.StoryRead).
+    fn story_read(&self) -> PyResult<PyStoryRead> {
+        let r = self.s.model.story_read.clone();
+        Ok(PyStoryRead {
+            inner: r.ok_or_else(|| absent("story_read"))?,
+        })
+    }
+
+    /// The interaction block (a qlm.Interaction).
+    fn interaction(&self) -> PyResult<PyInteraction> {
+        let x = self.s.model.interaction.clone();
+        Ok(PyInteraction {
+            inner: x.ok_or_else(|| absent("interaction"))?,
+        })
+    }
+
+    /// The replacing story coefficients (a dict), or None.
+    #[getter]
+    fn story_params<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Some(p) = self.s.model.story_params else {
+            return Ok(None);
+        };
+        let d = PyDict::new(py);
+        d.set_item("cache_content", p.cache_content)?;
+        d.set_item("cache_stop", p.cache_stop)?;
+        d.set_item("trigger", p.trigger)?;
+        d.set_item("signed", p.signed)?;
+        d.set_item("in_sentence", p.in_sentence)?;
+        Ok(Some(d))
     }
 
     #[getter]
@@ -241,7 +361,12 @@ impl PyCheckpointSections {
     /// A section's config object, or None.
     fn config(&self, py: Python<'_>, name: &str) -> PyResult<Option<Py<PyAny>>> {
         match self.config.get(name) {
-            Some(v) if sections::FEATURES.iter().any(|(n, _)| *n == name) => {
+            Some(v)
+                if sections::FEATURES
+                    .iter()
+                    .chain(sections::MODEL_FEATURES)
+                    .any(|(n, _)| *n == name) =>
+            {
                 Ok(Some(crate::to_py_json(py, v)?))
             }
             _ => Ok(None),
@@ -428,8 +553,47 @@ impl PyCheckpointSections {
     }
 }
 
+impl PyCheckpointSections {
+    fn of(ck: &qlm_format::Checkpoint) -> qlm_format::Result<Self> {
+        Ok(PyCheckpointSections {
+            s: b::Sections::from_checkpoint(ck)?,
+            id: ck.id.clone(),
+            config: ck.manifest.get("config").cloned().unwrap_or_default(),
+            provenance: ck.provenance().clone(),
+        })
+    }
+}
+
+/// A checkpoint opened and verified once: (its model, a qlm.BlockModel with its model sections
+/// applied; its sections, a qlm.CheckpointSections, or None without any). The sections are read
+/// first and the checkpoint's integer tables (used by sections only) are released before the
+/// model is built.
+#[pyfunction]
+#[pyo3(signature = (path, sparse=false))]
+fn open_checkpoint(
+    py: Python<'_>,
+    path: &str,
+    sparse: bool,
+) -> PyResult<(PyBlockModel, Option<PyCheckpointSections>)> {
+    let (model, manifest, secs) = py
+        .detach(|| -> qlm_format::Result<_> {
+            let mut ck = qlm_format::Checkpoint::open(path)?;
+            let secs = PyCheckpointSections::of(&ck)?;
+            ck.ints.clear();
+            let mut m = b::Model::from_checkpoint(&ck)?;
+            if sparse {
+                m = m.with_sparse_embeddings();
+            }
+            Ok((m, std::mem::take(&mut ck.manifest), secs))
+        })
+        .map_err(err)?;
+    let secs = (!secs.s.is_empty()).then_some(secs);
+    Ok((PyBlockModel::of(model, manifest), secs))
+}
+
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCheckpointSections>()?;
+    m.add_function(wrap_pyfunction!(open_checkpoint, m)?)?;
     m.add_function(wrap_pyfunction!(write_sections, m)?)?;
     Ok(())
 }

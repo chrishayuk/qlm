@@ -18,7 +18,6 @@ The forward pass for the next word after a text, written out (BC; see examples/a
 FR's state also has two role blocks; they are a separate, visible step: ``model.state(ctx.current, read,
 roles=model.role_columns(text))``.
 """
-import json
 import os
 from dataclasses import dataclass
 
@@ -27,8 +26,6 @@ import numpy as np
 from . import _engine
 
 PUBLISHED = ("bc", "fr")
-# config.requires features of the checkpoint sections (qlm_block::sections::FEATURES)
-SECTION_FEATURES = ("exact-memory/1", "mixture/1", "slots/1", "span-copy/1", "spell/1", "composition/1")
 
 
 def _cache():
@@ -144,24 +141,26 @@ class Model:
     """A checkpoint (verified on load) with text in and words out."""
 
     def __init__(self, path, name=None):
-        self.engine = _engine.BlockModel(path)
+        # One verified open gives the model and the sections. The model sections (refitted readout, story read,
+        # interaction block, story coefficients) are part of ``self.engine``; the composition sections (exact memory,
+        # mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built from them.
+        self.engine, self.sections = _engine.open_checkpoint(path)
         self.path, self.name, self.id = path, name, self.engine.id
         self.vocab = open(os.path.join(path, "vocab.txt"), encoding="utf-8").read().splitlines()
         self.index = {w: i for i, w in enumerate(self.vocab)}
         self.END = self.engine.v
         self._roles = self.engine.roles()
-        # Sections (exact memory, mixture, slots, span copy, spell): read only when the checkpoint has some. The base
-        # model (self.engine) does not use them; ``sections`` exposes them and the mechanisms built from them.
-        with open(os.path.join(path, "manifest.json"), encoding="utf-8") as f:
-            requires = json.load(f).get("config", {}).get("requires", [])
-        self.sections = _engine.CheckpointSections(path) if any(r in SECTION_FEATURES for r in requires) else None
-        self._open = None
+        from .openvocab import ClosedVocab, OpenVocab
         if self.sections is not None and "spell" in self.sections.composition:
-            from .openvocab import OpenVocab
-            self._open = OpenVocab(self.vocab, self.sections)
+            self._text = OpenVocab(self.vocab, self.sections)
+        else:
+            self._text = ClosedVocab(self.vocab)
 
     def __repr__(self):
-        sec = f", sections {'+'.join(self.sections.composition)}" if self.sections is not None else ""
+        sec = ""
+        if self.sections is not None:
+            parts = list(self.sections.model_sections) + list(self.sections.composition)
+            sec = f", sections {'+'.join(parts)}"
         return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}, roles {len(self._roles)}{sec})"
 
     # --- text and ids
@@ -180,23 +179,16 @@ class Model:
     def word(self, i):
         return "END" if i == self.END else self.vocab[i]
 
-    # --- open vocabulary (a checkpoint with a spell section)
+    # --- the text layer "sentences/1" (``qlm.openvocab``)
     def encode(self, text):
-        """Text to ids with an open vocabulary: words in the vocabulary are their ids, others are spelled
-        ([SPELL, c..., EOW]); END after each sentence (the spell section's text layer, ``qlm.openvocab``). Needs a
-        checkpoint with a spell section."""
-        return self._open_vocab().encode(text)
+        """Text to ids, END after each sentence. With a spell section the vocabulary is open: a word outside the
+        vocabulary is spelled ([SPELL, c..., EOW]). Without one it is ``<unk>`` (a checkpoint without ``<unk>``
+        refuses it)."""
+        return self._text.encode(text)
 
     def decode(self, ids):
-        """Ids (as ``encode`` gives them, or generated) to text, spelled words reassembled. Needs a checkpoint with a
-        spell section."""
-        return self._open_vocab().decode(ids)
-
-    def _open_vocab(self):
-        if self._open is None:
-            raise ValueError(f"{self.name or self.path}: no spell section; encode/decode are the open-vocabulary text "
-                             "layer (words and ids: model.words, model.ids)")
-        return self._open
+        """Ids (as ``encode`` gives them, or generated) to text: END a line break, spelled words reassembled."""
+        return self._text.decode(ids)
 
     # --- the engine's account of a prediction
     def _route(self, text, attend):
