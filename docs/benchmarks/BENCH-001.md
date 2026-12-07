@@ -506,5 +506,7 @@ distinct quantities on 53.8% of items. SVAMP by contrast is genuine: of its 52 c
 the loader only, so a research candidate's identity must be the hash of its whole FROZEN manifest; native-engine
 checkpoints will carry it in their id.
 
+**Memory, corrected.** The computational reads were reported as adding about 8 MB. That was wrong: their counted gate tables (1.76 M keys) take 553 MB as Python dicts, and peak RSS per benchmark process is 1.64–1.75 GB for nr7-em against 1.02–1.09 GB for ov-st-mix4em (+0.65 GB). The engine port (qlm PR #61) holds the same tables in 37.5 MB with identical gate values.
+
 **Harness.** Local data files are now pinned by their sha256 (`qlm_bench/run.py`), so fresh confirmation sets run
 under the same revision rule as hub datasets.
