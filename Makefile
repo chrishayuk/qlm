@@ -23,6 +23,7 @@ parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and
 
 parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
 	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg

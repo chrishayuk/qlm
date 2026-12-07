@@ -18,6 +18,8 @@
 //! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
+//! - [`slots`]: the slot memory (`SlotSession`, `SlotTables`: a document's key -> slot
+//!   store and its learned read);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -39,6 +41,7 @@ mod hmm;
 mod interact;
 mod metrics;
 mod readout;
+mod slots;
 mod state;
 mod steps;
 mod story;
@@ -84,6 +87,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     interact::register(m)?;
     story_read::register(m)?;
     exact::register(m)?;
+    slots::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
