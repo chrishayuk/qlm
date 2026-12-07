@@ -43,6 +43,10 @@
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellSession: word and spelling mode, the copy memory of
 //!                               spellings keyed by context)
+//!                       compose/: Composition, ComposedSession (the story session, then
+//!                               the stages above in configured order, then the open
+//!                               vocabulary, as one session; SlotRules: the slot memory's
+//!                               decisions as generic rules over supplied masks)
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
@@ -80,6 +84,7 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+pub mod compose;
 pub mod correct;
 pub mod embed;
 pub mod exact;
@@ -104,6 +109,7 @@ pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
+pub use compose::{ComposeConfig, ComposeData, ComposeStage, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};

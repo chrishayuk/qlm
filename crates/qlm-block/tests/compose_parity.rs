@@ -1,0 +1,251 @@
+//! The native composition (qlm_block::compose), parity with the numpy references run unchanged
+//! on synthetic data: the mask evidence term against q-lm-arch v6/entcons.py
+//! (fixtures/compose.json), and the slot decision rules and the slot stage against v6/state.py
+//! (fixtures/slot_state.json: the reference's own decisions at every position, its output
+//! distributions and its final state). Sessions, contracts, errors and limits: compose.rs.
+
+use qlm_block::compose::*;
+use qlm_block::slots::read::Key;
+use qlm_block::*;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+fn json(s: &str) -> Value {
+    serde_json::from_str(s).expect("fixture json")
+}
+fn u32s(v: &Value) -> Vec<u32> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as u32)
+        .collect()
+}
+fn bools(v: &Value) -> Vec<bool> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_bool().unwrap())
+        .collect()
+}
+fn f64s(v: &Value) -> Vec<f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect()
+}
+fn key(v: &Value) -> Key {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_i64().unwrap())
+        .collect()
+}
+fn counts(v: &Value) -> BTreeMap<u32, f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p[0].as_u64().unwrap() as u32, p[1].as_f64().unwrap()))
+        .collect()
+}
+fn keyed(v: &Value) -> HashMap<Key, f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (key(&p[0]), p[1].as_f64().unwrap()))
+        .collect()
+}
+
+/// The fixtures' stand-in model: raw_j = 3 sin(0.37 j + 0.1 pos), normalised.
+fn base_lp(pos: usize, v: usize) -> Vec<f64> {
+    let raw: Vec<f64> = (0..v)
+        .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
+        .collect();
+    let lz = qlm_block::readout::logsumexp(&raw);
+    raw.iter().map(|x| x - lz).collect()
+}
+
+fn max_diff(a: &[f64], b: &[f64]) -> f64 {
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(b)
+        .map(|(x, y)| if x == y { 0.0 } else { (x - y).abs() })
+        .fold(0.0, f64::max)
+}
+
+fn pushed(t: u32) -> Pushed<'static> {
+    Pushed {
+        token: t,
+        spelling: None,
+    }
+}
+
+#[test]
+fn mask_evidence_matches_the_reference() {
+    let f = json(include_str!("fixtures/compose.json"));
+    let v = f["vocab"].as_u64().unwrap() as usize;
+    let end = f["end"].as_u64().unwrap() as u32;
+    let mask = Arc::new(bools(&f["mask"]));
+    let mut n = 0;
+    for (_, c) in f["configs"].as_object().unwrap() {
+        let cfg = MaskEvidenceConfig {
+            g_new: c["g_new"].as_f64().unwrap(),
+            g_old: c["g_old"].as_f64().unwrap(),
+            after_segments: 1,
+        };
+        for run in c["runs"].as_array().unwrap() {
+            let mut s = MaskEvidence::new(cfg.clone(), mask.clone(), end).unwrap();
+            for (pos, st) in run.as_array().unwrap().iter().enumerate() {
+                let out = s.apply(base_lp(pos, v)).unwrap();
+                assert!(max_diff(&out, &f64s(&st["out"])) < 1e-12, "position {pos}");
+                s.push(&pushed(st["tok"].as_u64().unwrap() as u32)).unwrap();
+                n += 1;
+            }
+        }
+    }
+    assert!(n > 300);
+}
+
+/// The slot fixture's settings (tests/fixtures/slot_state.py): pronouns 20 and 21, label 27,
+/// question 28; topic on for learned_em only.
+fn rules_for(name: &str) -> SlotRulesConfig {
+    SlotRulesConfig {
+        topic: name == "learned_em",
+        pronouns: vec![20, 21],
+        label: Some(27),
+        question: Some(28),
+    }
+}
+
+fn slot_data(f: &Value, c: &Value) -> SlotConfig {
+    SlotConfig {
+        slot_of: u32s(&f["slot_of"]),
+        value: bools(&f["value"]),
+        addressable: bools(&f["addressable"]),
+        recency: c["recency"].as_f64().unwrap(),
+        rho: c["rho"].as_f64().unwrap(),
+        carry: c["carry"].as_bool().unwrap(),
+        consume: c["consume"].as_bool().unwrap(),
+    }
+}
+
+fn read_tables(f: &Value, t: &Value, beta: f64) -> ReadTables {
+    ReadTables {
+        context: 2,
+        n: keyed(&t["n"]),
+        hit: keyed(&t["hit"]),
+        lam: keyed(&t["lam"]),
+        a: f["lam_a"].as_f64().unwrap(),
+        b: f["lam_b"].as_f64().unwrap(),
+        classes: t["classes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| ((key(&c[0]), c[1].as_u64().map(|q| q as u32)), counts(&c[2])))
+            .collect(),
+        n_classes: f["n_classes"].as_u64().unwrap() as usize,
+        post: t["post"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (key(&p[0]), counts(&p[1])))
+            .collect(),
+        post_k: f["post_k"].as_f64().unwrap(),
+        beta,
+    }
+}
+
+fn opt(v: &Value) -> Option<u32> {
+    v.as_u64().map(|x| x as u32)
+}
+
+#[test]
+fn slot_rules_make_the_reference_decisions() {
+    let f = json(include_str!("fixtures/slot_state.json"));
+    let end = f["end"].as_u64().unwrap() as u32;
+    let mut checked = 0;
+    for (name, c) in f["configs"].as_object().unwrap() {
+        let cfg = slot_data(&f, c);
+        let rules = SlotRules::new(rules_for(name));
+        for run in c["runs"].as_array().unwrap() {
+            // the memory driven by the rules' decisions; every decision compared with the reference's
+            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000).unwrap();
+            let (mut last, mut cond) = (None, None);
+            for st in run["steps"].as_array().unwrap() {
+                let focus = rules.focus(s.span(), s.config(), s.memory(), last);
+                assert_eq!(focus, u32s(&st["focus"]), "{name}: focus");
+                assert_eq!(cond, opt(&st["cond"]), "{name}: condition");
+                let tok = st["tok"].as_u64().unwrap() as u32;
+                s.push(tok, &focus).unwrap();
+                if tok == end {
+                    let span = s.span().to_vec();
+                    let write = rules.writes(&span);
+                    let carry = rules.focus(&span, s.config(), s.memory(), last);
+                    let subject = if write {
+                        rules.subject(&span, s.config(), last)
+                    } else {
+                        None
+                    };
+                    let cm = &st["commit"];
+                    assert_eq!(write, cm["write"].as_bool().unwrap(), "{name}: write");
+                    assert_eq!(subject, opt(&cm["subject"]), "{name}: subject");
+                    assert_eq!(carry, u32s(&cm["carry"]), "{name}: carry");
+                    s.commit(subject, write, &carry).unwrap();
+                    if subject.is_some() {
+                        last = subject;
+                    }
+                    cond = rules.condition(&span);
+                }
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 500);
+}
+
+fn state_of(m: &SlotMemory) -> Vec<Value> {
+    m.entries()
+        .map(|(k, s)| {
+            let slots: Vec<Value> = s
+                .iter()
+                .map(|(&c, x)| serde_json::json!([c, x.value, x.time]))
+                .collect();
+            serde_json::json!([k, slots])
+        })
+        .collect()
+}
+
+#[test]
+fn slot_stage_matches_the_reference() {
+    let f = json(include_str!("fixtures/slot_state.json"));
+    let v = f["vocab"].as_u64().unwrap() as usize;
+    let end = f["end"].as_u64().unwrap() as u32;
+    for name in ["learned_em", "learned_counts_consume_beta"] {
+        let c = &f["configs"][name];
+        let sc = SlotStageConfig {
+            recency: c["recency"].as_f64().unwrap(),
+            rho: c["rho"].as_f64().unwrap(),
+            carry: c["carry"].as_bool().unwrap(),
+            consume: c["consume"].as_bool().unwrap(),
+            rules: rules_for(name),
+        };
+        let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
+        let mut worst = 0.0f64;
+        for run in c["runs"].as_array().unwrap() {
+            let mut s =
+                SlotStage::new(slot_data(&f, c), Arc::new(tab.clone()), &sc, end, 10_000).unwrap();
+            for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
+                assert_eq!(s.focus(), u32s(&st["focus"]));
+                worst = worst.max(max_diff(
+                    &s.apply(base_lp(pos, v)).unwrap(),
+                    &f64s(&st["out"]),
+                ));
+                s.push(&pushed(st["tok"].as_u64().unwrap() as u32)).unwrap();
+            }
+            let want: Vec<Value> = run["state"].as_array().unwrap().clone();
+            assert_eq!(state_of(s.session().memory()), want, "{name}: final state");
+        }
+        assert!(worst < 1e-12, "{name}: max |diff| {worst:e}");
+    }
+}

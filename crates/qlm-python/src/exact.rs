@@ -7,6 +7,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_block as b;
 use qlm_block::mix;
+use std::sync::Arc;
 
 fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
     v.iter()
@@ -27,7 +28,8 @@ fn f64s<'a>(a: &'a PyReadonlyArray1<'_, f64>, what: &str) -> PyResult<&'a [f64]>
 /// distribution with one discount; `floor` is added to every unigram count.
 #[pyclass(name = "ExactMemory", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyExactMemory {
-    inner: b::ExactMemory,
+    /// Shared with the compositions that read it (`qlm.Composition`).
+    pub(crate) inner: Arc<b::ExactMemory>,
 }
 
 #[pymethods]
@@ -51,7 +53,9 @@ impl PyExactMemory {
         let inner = py
             .detach(|| b::ExactMemory::build(&t, vocab, config))
             .map_err(err)?;
-        Ok(PyExactMemory { inner })
+        Ok(PyExactMemory {
+            inner: Arc::new(inner),
+        })
     }
 
     /// A memory from its tables: a list, order 1 first, of (ctx uint64, next int64, count
@@ -83,7 +87,7 @@ impl PyExactMemory {
             floor,
         };
         Ok(PyExactMemory {
-            inner: b::ExactMemory::from_tables(vocab, config, orders).map_err(err)?,
+            inner: Arc::new(b::ExactMemory::from_tables(vocab, config, orders).map_err(err)?),
         })
     }
 

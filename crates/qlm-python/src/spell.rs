@@ -81,7 +81,7 @@ fn symbols(v: &b::SpellVocab, s: &str) -> Vec<u16> {
 #[pyclass(name = "CharNgram", module = "qlm", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PyCharNgram {
-    inner: b::CharNgram,
+    pub(crate) inner: b::CharNgram,
     vocab: b::SpellVocab,
 }
 

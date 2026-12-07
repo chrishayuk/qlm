@@ -1,0 +1,411 @@
+//! The native composition (qlm_block::compose) over a synthetic model:
+//! - contracts: the empty stack is the story session, each stage is its mechanism in order, the
+//!   open vocabulary's push mapping and the spelled word handed to the stages, the
+//!   configuration's JSON form;
+//! - errors and limits.
+//!
+//! Parity with the references: compose_parity.rs.
+
+use qlm_block::bench_data;
+use qlm_block::compose::*;
+use qlm_block::spell::SpellParams;
+use qlm_block::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+fn pushed(t: u32) -> Pushed<'static> {
+    Pushed {
+        token: t,
+        spelling: None,
+    }
+}
+
+const UNK: u32 = 3;
+
+fn model() -> Arc<Model> {
+    Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
+}
+
+fn doc(m: &Model, seed: u64) -> Vec<u32> {
+    (0..4)
+        .flat_map(|k| {
+            let mut s = bench_data::sentence(3 + k % 3, m.v, seed + k as u64);
+            s.push(m.end());
+            s
+        })
+        .map(|t| t as u32)
+        .collect()
+}
+
+fn exact(m: &Model) -> Arc<ExactMemory> {
+    let toks: Vec<u32> = (0..30).flat_map(|k| doc(m, 100 + k)).collect();
+    let cfg = ExactConfig {
+        order: 3,
+        discount: 0.75,
+        floor: 0.01,
+    };
+    Arc::new(ExactMemory::build(&toks, m.v1(), cfg).unwrap())
+}
+
+fn ngram() -> CharNgram {
+    let words: Vec<(Vec<u16>, f64)> = ["ab", "abc", "ba", "cab", "bb"]
+        .iter()
+        .map(|w| (w.bytes().map(|b| (b - b'a') as u16).collect(), 1.0))
+        .collect();
+    CharNgram::count(&words, 3, 5).unwrap()
+}
+
+fn spell_cfg() -> SpellStageConfig {
+    SpellStageConfig {
+        symbols: vec!['a', 'b', 'c', '?'],
+        fallback: 3,
+        params: SpellParams {
+            lam: 0.9,
+            half: 1e9,
+            beta: 5.0,
+            max_len: 6,
+        },
+    }
+}
+
+fn exact_cfg(end: u32) -> ExactMixConfig {
+    ExactMixConfig {
+        k_base: 0.7,
+        w: 0.3,
+        floor: 1e-30,
+        prefix: vec![end],
+    }
+}
+
+fn evidence_cfg() -> MaskEvidenceConfig {
+    MaskEvidenceConfig {
+        g_new: -1.5,
+        g_old: 0.4,
+        after_segments: 1,
+    }
+}
+
+fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
+    ComposeConfig {
+        end: m.end() as u32,
+        unk: UNK,
+        stages,
+        spell: spell.then(spell_cfg),
+    }
+}
+
+fn mask(m: &Model) -> Arc<Vec<bool>> {
+    Arc::new((0..m.v1()).map(|i| i % 4 == 1).collect())
+}
+
+fn full(m: &Model) -> Composition {
+    let cfg = config(
+        m,
+        vec![
+            StageConfig::Exact(exact_cfg(m.end() as u32)),
+            StageConfig::Evidence(evidence_cfg()),
+        ],
+        true,
+    );
+    let data = ComposeData {
+        exact: Some(exact(m)),
+        evidence_mask: Some(mask(m)),
+        slots: None,
+        char_ngram: Some(Arc::new(ngram())),
+    };
+    Composition::new(cfg, data, m.v1()).unwrap()
+}
+
+#[test]
+fn the_empty_stack_is_the_story_session() {
+    let m = model();
+    let c = Composition::new(config(&m, vec![], false), ComposeData::default(), m.v1()).unwrap();
+    let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
+    let mut r = StorySession::new(
+        m.clone(),
+        Policy::Threshold,
+        StoryLimits { max_tokens: 200 },
+    )
+    .unwrap();
+    assert_eq!(s.n_vocab(), m.v1());
+    assert!(s.stage_kinds().is_empty());
+    for t in doc(&m, 7) {
+        assert_eq!(s.next_log_probs().unwrap(), r.next_log_probs());
+        assert_eq!(s.push(t).unwrap(), r.push(t as usize).unwrap());
+    }
+}
+
+#[test]
+fn each_stage_is_its_mechanism_in_order() {
+    let m = model();
+    let c = full(&m);
+    let end = m.end() as u32;
+    let mut s = c.session(m.clone(), Policy::Threshold, 200).unwrap();
+    assert_eq!(
+        s.stage_kinds(),
+        vec!["exact_log_linear", "mask_evidence", "spell"]
+    );
+    let mut r = StorySession::new(
+        m.clone(),
+        Policy::Threshold,
+        StoryLimits { max_tokens: 200 },
+    )
+    .unwrap();
+    let mem = exact(&m);
+    let mut ev = MaskEvidence::new(evidence_cfg(), mask(&m), end).unwrap();
+    let mut hist = vec![end];
+    for t in doc(&m, 9) {
+        let mixed = mix::log_linear(
+            &r.next_log_probs(),
+            &mem.dist(&hist).unwrap(),
+            0.7,
+            0.3,
+            1e-30,
+        )
+        .unwrap();
+        let want = ev.apply_to(mixed).unwrap();
+        let got = s.next_log_probs().unwrap();
+        // word mode: the base distribution, the unknown token's mass moved to SPELL
+        assert_eq!(got.len(), m.v1() + 2 + 4);
+        assert_eq!(got[m.v1()], want[UNK as usize]);
+        assert_eq!(got[UNK as usize], f64::NEG_INFINITY);
+        for i in (0..m.v1()).filter(|&i| i != UNK as usize) {
+            assert_eq!(got[i], want[i]);
+        }
+        s.push_unscored(t).unwrap();
+        r.push_unscored(t as usize).unwrap();
+        ev.observe(t).unwrap();
+        hist.push(t);
+    }
+}
+
+/// A stage that records what it is pushed.
+struct Recorder(Rc<RefCell<Vec<(u32, Option<String>)>>>);
+
+impl ComposeStage for Recorder {
+    fn kind(&self) -> &'static str {
+        "recorder"
+    }
+    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+        Ok(lp)
+    }
+    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String> {
+        self.0
+            .borrow_mut()
+            .push((tok.token, tok.spelling.map(str::to_string)));
+        Ok(())
+    }
+}
+
+#[test]
+fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap().clone();
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let base = StorySession::new(
+        m.clone(),
+        Policy::Threshold,
+        StoryLimits { max_tokens: 100 },
+    )
+    .unwrap();
+    let spell = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
+    let mut s = ComposedSession::new(
+        base,
+        vec![Box::new(Recorder(log.clone()))],
+        Some(spell),
+        100,
+    )
+    .unwrap();
+    let mut ids = vec![5u32];
+    ids.extend(v.spell("cab"));
+    ids.push(7);
+    ids.extend(v.spell("cab"));
+    let mut total = 0.0;
+    for &t in &ids {
+        let lp = s.next_log_probs().unwrap();
+        assert!((lp.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-9);
+        total += s.push(t).unwrap();
+    }
+    assert!(total.is_finite());
+    assert!(!s.spelling());
+    assert_eq!(s.base().state().tokens(), 4);
+    let got = log.borrow().clone();
+    let cab = Some("cab".to_string());
+    assert_eq!(
+        got,
+        vec![(5, None), (UNK, cab.clone()), (7, None), (UNK, cab)]
+    );
+    // the unknown token pushed directly is not a spelled word
+    s.push_unscored(UNK).unwrap();
+    assert_eq!(log.borrow().last().unwrap(), &(UNK, None));
+}
+
+#[test]
+fn refused_ids_change_nothing_and_the_limit_holds() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 3).unwrap();
+    let before = s.next_log_probs().unwrap();
+    assert!(s.push_unscored(v.len() as u32).is_err());
+    assert!(s.push_unscored(v.eow_id()).is_err()); // EOW outside a word
+    assert!(s.push_unscored(v.first_char_id()).is_err()); // a character outside a word
+    assert_eq!(s.pushed(), 0);
+    assert_eq!(s.next_log_probs().unwrap(), before);
+    s.push_unscored(v.spell_id()).unwrap();
+    assert!(s.push_unscored(5).is_err()); // a base token inside a word
+    assert!(s.push_unscored(v.eow_id()).is_err()); // an empty word
+    s.push_unscored(v.first_char_id()).unwrap();
+    s.push_unscored(v.eow_id()).unwrap();
+    let e = s.push_unscored(5).unwrap_err();
+    assert!(e.contains("limited to 3"), "{e}");
+}
+
+#[test]
+fn mask_evidence_waits_for_completed_segments() {
+    let mask = Arc::new(vec![false, true, true, false]);
+    let cfg = MaskEvidenceConfig {
+        g_new: 1.0,
+        g_old: -2.0,
+        after_segments: 2,
+    };
+    let mut e = MaskEvidence::new(cfg, mask, 3).unwrap();
+    let lp = vec![(0.25f64).ln(); 4];
+    e.observe(1).unwrap();
+    e.observe(3).unwrap();
+    assert_eq!(e.apply_to(lp.clone()).unwrap(), lp);
+    e.observe(3).unwrap();
+    assert!(e.active());
+    let out = e.apply_to(lp.clone()).unwrap();
+    // token 1 seen (-2), token 2 unseen (+1), others unchanged; then normalised
+    let z = 2.0 + (-2f64).exp() + 1f64.exp();
+    let want = [1.0 / z, (-2f64).exp() / z, 1f64.exp() / z, 1.0 / z];
+    for (a, b) in out.iter().zip(want) {
+        assert!((a.exp() - b).abs() < 1e-15);
+    }
+    assert!(e.apply_to(vec![0.0; 3]).is_err());
+    assert!(e.observe(4).is_err());
+    let bad = MaskEvidenceConfig {
+        g_new: f64::NAN,
+        ..evidence_cfg()
+    };
+    assert!(MaskEvidence::new(bad, Arc::new(vec![true; 4]), 3).is_err());
+    assert!(MaskEvidence::new(evidence_cfg(), Arc::new(vec![true; 3]), 3).is_err());
+}
+
+#[test]
+fn exact_stage_keeps_the_context_it_reads() {
+    let m = model();
+    let mem = exact(&m);
+    let end = m.end() as u32;
+    let mut s = ExactStage::new(mem.clone(), exact_cfg(end)).unwrap();
+    assert_eq!(s.history(), &[end]);
+    for t in [1, 2, 3, 4] {
+        s.push(&pushed(t)).unwrap();
+    }
+    assert_eq!(s.history(), &[3, 4]); // order 3 reads two tokens
+    assert!(s.push(&pushed(m.v1() as u32)).is_err());
+    let mut cfg = exact_cfg(end);
+    cfg.prefix = vec![m.v1() as u32];
+    assert!(ExactStage::new(mem, cfg).is_err());
+}
+
+#[test]
+fn the_configuration_reads_back_exactly() {
+    let m = model();
+    let mut cfg = full(&m).config().clone();
+    cfg.stages.push(StageConfig::Slots(SlotStageConfig {
+        recency: 0.5,
+        rho: 0.1 + 0.2,
+        carry: true,
+        consume: false,
+        rules: SlotRulesConfig {
+            topic: true,
+            pronouns: vec![1, 2],
+            label: Some(5),
+            question: None,
+        },
+    }));
+    let j = cfg.to_json();
+    assert_eq!(j["stages"][0]["floor"], "1e-30");
+    assert_eq!(j["stages"][2]["rho"], "0.30000000000000004");
+    assert_eq!(ComposeConfig::from_json(&j).unwrap(), cfg);
+    // numbers are accepted for floats too
+    let mut k = j.clone();
+    k["stages"][0]["w"] = serde_json::json!(0.3);
+    assert_eq!(ComposeConfig::from_json(&k).unwrap(), cfg);
+    for (path, bad) in [
+        ("version", serde_json::json!(2)),
+        ("end", serde_json::json!(UNK)),
+        ("stages", serde_json::json!([{"kind": "nope"}])),
+        (
+            "stages",
+            serde_json::json!([j["stages"][0].clone(), j["stages"][0].clone()]),
+        ),
+    ] {
+        let mut k = j.clone();
+        k[path] = bad;
+        assert!(ComposeConfig::from_json(&k).is_err(), "{path}");
+    }
+    let mut k = j.clone();
+    k["stages"][0].as_object_mut().unwrap().remove("w");
+    assert!(ComposeConfig::from_json(&k).is_err());
+}
+
+#[test]
+fn the_composition_refuses_inconsistent_data() {
+    let m = model();
+    let good = full(&m);
+    let (cfg, data) = (good.config().clone(), good.data().clone());
+    let v1 = m.v1();
+    // a configured stage without data, data without a stage
+    let mut d = data.clone();
+    d.evidence_mask = None;
+    assert!(Composition::new(cfg.clone(), d, v1).is_err());
+    let mut d = data.clone();
+    d.slots = Some(SlotData {
+        slots: SlotConfig {
+            slot_of: vec![0; v1],
+            value: vec![true; v1],
+            addressable: vec![false; v1],
+            recency: 0.0,
+            rho: 0.0,
+            carry: false,
+            consume: false,
+        },
+        tables: Arc::new(ReadTables {
+            context: 2,
+            a: 0.1,
+            b: 4.0,
+            n_classes: 1,
+            ..Default::default()
+        }),
+    });
+    assert!(Composition::new(cfg.clone(), d, v1).is_err());
+    let mut d = data.clone();
+    d.char_ngram = None;
+    assert!(Composition::new(cfg.clone(), d, v1).is_err());
+    // vocabularies
+    let mut d = data.clone();
+    d.evidence_mask = Some(Arc::new(vec![false; v1 - 1]));
+    assert!(Composition::new(cfg.clone(), d, v1).is_err());
+    assert!(Composition::new(cfg.clone(), data.clone(), v1 + 1).is_err());
+    let mut c = cfg.clone();
+    c.unk = v1 as u32;
+    assert!(Composition::new(c, data.clone(), v1).is_err());
+    let mut c = cfg.clone();
+    c.spell.as_mut().unwrap().params.lam = 1.5;
+    assert!(Composition::new(c, data.clone(), v1).is_err());
+    // a model of another vocabulary
+    let other = Arc::new(bench_data::model(
+        bench_data::Sizes {
+            v: 39,
+            ..bench_data::Sizes::SMALL
+        },
+        false,
+        3,
+    ));
+    assert!(good.session(other, Policy::Threshold, 10).is_err());
+}

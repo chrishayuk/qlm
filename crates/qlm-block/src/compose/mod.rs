@@ -1,0 +1,237 @@
+//! **Compose.** A native composition of the engine's own story session with the composable
+//! sources beside the block, run as one session over one (optionally extended) vocabulary:
+//!
+//! ```text
+//!  base model          stages over the base vocabulary, in configured order         on top
+//!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
+//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotSession +       (SpellSession:
+//!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
+//!   story memory)                          over a mask)      learned read)         characters)
+//! ```
+//!
+//! - **Stages** ([`ComposeStage`]) transform the next-token log-probabilities over the base vocabulary
+//!   (V1: words and END) and observe every base token pushed. The open vocabulary sits on top:
+//!   it extends the vocabulary and pushes the base's unknown token at the end of a spelled word,
+//!   with the assembled spelling ([`Pushed::spelling`]) for stages that need the word stream.
+//! - **Configuration** ([`ComposeConfig`]): the stages' order, coefficients and rule settings,
+//!   a plain struct with a JSON form. **Data** ([`ComposeData`]): the tables and masks each
+//!   stage reads (the exact-context memory, the evidence mask, the slot classes and masks with
+//!   the read tables, the character n-gram), supplied by the research layer.
+//! - **Decisions** the slot memory leaves to its caller are made by generic rules over that data
+//!   ([`SlotRules`]); the engine holds no word lists.
+//!
+//! [`Composition`] holds configuration and data (shared by its sessions); [`Composition::session`]
+//! starts a document over a model.
+//!
+//! Reference: `q-lm-arch/v6/openvocab.py` over `v6/state.py` over `v6/entcons.py` over
+//! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidate `ov-st-mix4em`).
+
+mod config;
+mod evidence;
+mod rules;
+mod session;
+mod stage;
+
+pub use config::{
+    ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
+    SpellStageConfig, StageConfig, VERSION,
+};
+pub use evidence::MaskEvidence;
+pub use rules::SlotRules;
+pub use session::ComposedSession;
+pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
+
+use crate::exact::ExactMemory;
+use crate::model::Model;
+use crate::route::Policy;
+use crate::slots::{ReadTables, SlotConfig};
+use crate::spell::{CharNgram, SpellSession, SpellVocab};
+use crate::story::{StoryLimits, StorySession};
+use std::ops::Deref;
+use std::sync::Arc;
+
+/// The slot stage's data: classes and masks (in a [`SlotConfig`]; its read parameters are
+/// replaced by the stage's configuration) and the learned read's tables.
+#[derive(Clone, Debug)]
+pub struct SlotData {
+    pub slots: SlotConfig,
+    pub tables: Arc<ReadTables>,
+}
+
+/// The data the stages read, each present when its stage is configured.
+#[derive(Clone, Debug, Default)]
+pub struct ComposeData {
+    pub exact: Option<Arc<ExactMemory>>,
+    /// The mask evidence term's mask (over the base vocabulary).
+    pub evidence_mask: Option<Arc<Vec<bool>>>,
+    pub slots: Option<SlotData>,
+    pub char_ngram: Option<Arc<CharNgram>>,
+}
+
+/// Configuration and data of a composition; [`Composition::session`] runs documents over it.
+#[derive(Clone, Debug)]
+pub struct Composition {
+    config: ComposeConfig,
+    data: ComposeData,
+    vocab: Option<SpellVocab>,
+    /// Size of the base vocabulary the data cover.
+    v1: usize,
+}
+
+impl Composition {
+    /// Check the data against the configuration: every configured stage has its data, every
+    /// table covers the same base vocabulary of V1 ids, and the special tokens are inside it.
+    /// Data for a stage that is not configured is refused (it would be silently unused).
+    pub fn new(config: ComposeConfig, data: ComposeData, v1: usize) -> Result<Self, String> {
+        config.check()?;
+        if config.end as usize >= v1 || config.unk as usize >= v1 {
+            return Err(format!(
+                "end {} and unknown {} tokens must be inside the {v1} base ids",
+                config.end, config.unk
+            ));
+        }
+        let has = |k: &str| config.stages.iter().any(|s| s.kind() == k);
+        let pairs = [
+            ("exact_log_linear", data.exact.is_some()),
+            ("mask_evidence", data.evidence_mask.is_some()),
+            ("slots", data.slots.is_some()),
+            ("spell", data.char_ngram.is_some()),
+        ];
+        for (k, present) in pairs {
+            let wanted = if k == "spell" {
+                config.spell.is_some()
+            } else {
+                has(k)
+            };
+            if wanted != present {
+                return Err(if wanted {
+                    format!("stage {k} is configured but has no data")
+                } else {
+                    format!("data for stage {k}, which is not configured")
+                });
+            }
+        }
+        if let Some(m) = &data.exact {
+            if m.vocab() != v1 {
+                return Err(format!(
+                    "the exact memory covers {} ids, not {v1}",
+                    m.vocab()
+                ));
+            }
+        }
+        if let Some(m) = &data.evidence_mask {
+            if m.len() != v1 {
+                return Err(format!(
+                    "the evidence mask covers {} ids, not {v1}",
+                    m.len()
+                ));
+            }
+        }
+        for s in &config.stages {
+            if let (StageConfig::Exact(c), Some(m)) = (s, &data.exact) {
+                if let Some(t) = c.prefix.iter().find(|&&t| t as usize >= m.vocab()) {
+                    return Err(format!("exact prefix token {t} outside the vocabulary"));
+                }
+            }
+            if let StageConfig::Slots(c) = s {
+                let r = &c.rules;
+                let toks = r.pronouns.iter().chain(&r.label).chain(&r.question);
+                if let Some(t) = toks.into_iter().find(|&&t| t as usize >= v1) {
+                    return Err(format!("slot rule token {t} outside the vocabulary"));
+                }
+            }
+        }
+        if let Some(d) = &data.slots {
+            d.slots.check()?;
+            d.tables.check()?;
+            if d.slots.slot_of.len() != v1 {
+                return Err(format!(
+                    "the slot data cover {} ids, not {v1}",
+                    d.slots.slot_of.len()
+                ));
+            }
+        }
+        let vocab = match &config.spell {
+            Some(s) => {
+                let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
+                let ng = data.char_ngram.as_ref().expect("checked above");
+                // validates the parameters and the n-gram against the alphabet
+                SpellSession::shared(v.clone(), ng.clone(), s.params)?;
+                Some(v)
+            }
+            None => None,
+        };
+        Ok(Composition {
+            config,
+            data,
+            vocab,
+            v1,
+        })
+    }
+
+    pub fn config(&self) -> &ComposeConfig {
+        &self.config
+    }
+    pub fn data(&self) -> &ComposeData {
+        &self.data
+    }
+    /// The extended vocabulary (with the open vocabulary).
+    pub fn vocab(&self) -> Option<&SpellVocab> {
+        self.vocab.as_ref()
+    }
+    /// Size of the base vocabulary.
+    pub fn v1(&self) -> usize {
+        self.v1
+    }
+
+    /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
+    pub fn session<M: Deref<Target = Model> + Clone>(
+        &self,
+        model: M,
+        policy: Policy,
+        max_tokens: usize,
+    ) -> Result<ComposedSession<M>, String> {
+        if model.v1() != self.v1 {
+            return Err(format!(
+                "the composition covers {} ids, the model {}",
+                self.v1,
+                model.v1()
+            ));
+        }
+        if model.end() != self.config.end as usize {
+            return Err(format!(
+                "the composition's end token is {}, the model's {}",
+                self.config.end,
+                model.end()
+            ));
+        }
+        let base = StorySession::new(model, policy, StoryLimits { max_tokens })?;
+        let end = self.config.end;
+        let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
+        for s in &self.config.stages {
+            stages.push(match s {
+                StageConfig::Exact(c) => {
+                    let m = self.data.exact.clone().expect("checked");
+                    Box::new(ExactStage::new(m, c.clone())?)
+                }
+                StageConfig::Evidence(c) => {
+                    let m = self.data.evidence_mask.clone().expect("checked");
+                    Box::new(MaskEvidence::new(c.clone(), m, end)?)
+                }
+                StageConfig::Slots(c) => {
+                    let d = self.data.slots.clone().expect("checked");
+                    Box::new(SlotStage::new(d.slots, d.tables, c, end, max_tokens)?)
+                }
+            });
+        }
+        let spell = match (&self.config.spell, &self.vocab) {
+            (Some(s), Some(v)) => Some(SpellSession::shared(
+                v.clone(),
+                self.data.char_ngram.clone().expect("checked"),
+                s.params,
+            )?),
+            _ => None,
+        };
+        ComposedSession::new(base, stages, spell, max_tokens)
+    }
+}

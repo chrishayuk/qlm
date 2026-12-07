@@ -20,6 +20,7 @@
 use super::{CharNgram, SpellVocab};
 use crate::mix::log_add_exp;
 use crate::readout::{logsumexp, pairwise_sum};
+use std::sync::Arc;
 
 /// The spelling read's parameters.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -42,7 +43,7 @@ struct Occurrence {
 /// One document's open-vocabulary state.
 pub struct SpellSession {
     vocab: SpellVocab,
-    ngram: CharNgram,
+    ngram: Arc<CharNgram>,
     params: SpellParams,
     memory: Vec<(Vec<u16>, Vec<Occurrence>)>,
     last: Option<Vec<f64>>,
@@ -56,6 +57,15 @@ pub struct SpellSession {
 
 impl SpellSession {
     pub fn new(vocab: SpellVocab, ngram: CharNgram, params: SpellParams) -> Result<Self, String> {
+        Self::shared(vocab, Arc::new(ngram), params)
+    }
+
+    /// As [`SpellSession::new`], reading an n-gram shared with other sessions.
+    pub fn shared(
+        vocab: SpellVocab,
+        ngram: Arc<CharNgram>,
+        params: SpellParams,
+    ) -> Result<Self, String> {
         if ngram.n_sym() != vocab.n_sym() {
             return Err(format!(
                 "the n-gram has {} symbols, the alphabet {}",

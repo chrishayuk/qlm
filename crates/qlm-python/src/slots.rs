@@ -29,7 +29,7 @@ fn counts(c: Counts, what: &str) -> PyResult<BTreeMap<u32, f64>> {
 /// classes ({(key, condition or None): {class: count}}), post ({key: {token: count}}).
 #[pyclass(name = "SlotTables", module = "qlm", frozen, skip_from_py_object)]
 pub struct PySlotTables {
-    inner: b::ReadTables,
+    pub(crate) inner: b::ReadTables,
 }
 
 #[pymethods]
