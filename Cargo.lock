@@ -494,6 +494,8 @@ version = "0.2.2"
 dependencies = [
  "criterion",
  "matrixmultiply",
+ "num-traits",
+ "qlm-alu",
  "qlm-format",
  "rayon",
  "serde_json",
@@ -548,8 +550,10 @@ name = "qlm-python"
 version = "0.2.2"
 dependencies = [
  "indexmap",
+ "num-traits",
  "numpy",
  "pyo3",
+ "qlm-alu",
  "qlm-block",
  "qlm-format",
  "qlm-metrics",

@@ -37,6 +37,7 @@ use pyo3::prelude::*;
 mod args;
 mod attention;
 mod block;
+mod compare;
 mod decoder;
 mod exact;
 mod graph;
@@ -44,6 +45,7 @@ mod heads;
 mod hmm;
 mod interact;
 mod metrics;
+mod quantity;
 mod readout;
 mod sections;
 mod slots;
@@ -97,6 +99,8 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     slots::register(m)?;
     span_copy::register(m)?;
     spell::register(m)?;
+    quantity::register(m)?;
+    compare::register(m)?;
     sections::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).

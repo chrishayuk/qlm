@@ -1,0 +1,298 @@
+//! The value read: computed values mixed into a backend's next-token distribution over an open
+//! vocabulary, as an exact mixture of two sequence models.
+
+use crate::spell::SpellVocab;
+use std::collections::{HashMap, HashSet};
+
+/// What a read offers at a word start: its weight λ (from a gate) and the said values'
+/// distribution (text, probability; see [`super::Expression::distribution`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ValueRead {
+    pub lam: f64,
+    pub values: Vec<(String, f64)>,
+}
+
+/// A categorical read of answer words at a word start (e.g. an answer table read on a
+/// comparison's status): its weight and its distribution over words.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AnswerRead {
+    pub lam: f64,
+    pub answers: Vec<(String, f64)>,
+}
+
+/// The session's fixed configuration (data and parameters).
+#[derive(Clone, Debug)]
+pub struct ValueReadConfig {
+    /// The open vocabulary (SPELL, EOW and character ids after the base's).
+    pub vocab: SpellVocab,
+    /// Base vocabulary words and their ids (a value or answer word in it is said as that id).
+    pub base_words: HashMap<String, u32>,
+    /// The end token (the post-answer mixture moves mass to it).
+    pub end: u32,
+    /// The sign word of a negative value (said as two words: the sign, then the magnitude).
+    pub sign: String,
+    /// A read applies only if its weight is at least this.
+    pub min_lam: f64,
+    /// After a read's answer word, P = (1 − μ) P + μ·[END] (0: off).
+    pub post_mu: f64,
+}
+
+/// A document's value read. Per position: [`ValueReadSession::next_log_probs`] with the
+/// backend's log-probabilities over the extended vocabulary, then
+/// [`ValueReadSession::push`] with the same.
+#[derive(Clone, Debug)]
+pub struct ValueReadSession {
+    cfg: ValueReadConfig,
+    sign_id: Option<u32>,
+    /// Inside a spelled word: its characters so far.
+    spell: Option<String>,
+    /// Inside a spelled word: the read's posterior weight and its spelled values.
+    num: Option<(f64, Vec<(String, f64)>)>,
+    /// Ids and spelled values the reads offered at the current word start.
+    support_ids: HashSet<u32>,
+    support_values: HashSet<String>,
+    answered: bool,
+    /// After the read's sign word: the read of the magnitude (posterior weight, magnitudes).
+    cont: Option<ValueRead>,
+}
+
+fn mix(lp: &[f64], w: f64, q: &[f64]) -> Vec<f64> {
+    (lp.iter().zip(q))
+        .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x).ln())
+        .collect()
+}
+
+impl ValueReadSession {
+    pub fn new(cfg: ValueReadConfig) -> Result<Self, String> {
+        if !(0.0..=1.0).contains(&cfg.post_mu) || cfg.min_lam.is_nan() || cfg.min_lam < 0.0 {
+            return Err("post_mu in [0, 1] and min_lam >= 0".into());
+        }
+        if let Some((w, &i)) = cfg
+            .base_words
+            .iter()
+            .find(|(_, &i)| i as usize >= cfg.vocab.base)
+        {
+            return Err(format!(
+                "base word {w:?} has id {i} outside the base vocabulary"
+            ));
+        }
+        if cfg.end as usize >= cfg.vocab.base {
+            return Err("the end token is outside the base vocabulary".into());
+        }
+        let sign_id = cfg.base_words.get(&cfg.sign).copied();
+        Ok(ValueReadSession {
+            cfg,
+            sign_id,
+            spell: None,
+            num: None,
+            support_ids: HashSet::new(),
+            support_values: HashSet::new(),
+            answered: false,
+            cont: None,
+        })
+    }
+
+    pub fn config(&self) -> &ValueReadConfig {
+        &self.cfg
+    }
+    /// Inside a spelled word.
+    pub fn spelling(&self) -> bool {
+        self.spell.is_some()
+    }
+    /// The read the session will use at the next word start is its own continuation (after
+    /// the read's sign word), so the caller's read is not needed.
+    pub fn continuing(&self) -> bool {
+        self.cont.is_some()
+    }
+    /// The last word was a read's answer.
+    pub fn answered(&self) -> bool {
+        self.answered
+    }
+
+    /// The read in force: the sign continuation if there is one, else the caller's read, whose
+    /// values count only if its weight reaches `min_lam`.
+    fn read(&self, given: &ValueRead) -> ValueRead {
+        match &self.cont {
+            Some(c) => c.clone(),
+            None if given.lam >= self.cfg.min_lam => given.clone(),
+            None => ValueRead {
+                lam: given.lam,
+                values: Vec::new(),
+            },
+        }
+    }
+
+    fn check(&self, lp: &[f64]) -> Result<(), String> {
+        if lp.len() != self.cfg.vocab.len() {
+            return Err(format!(
+                "{} log-probabilities for an extended vocabulary of {}",
+                lp.len(),
+                self.cfg.vocab.len()
+            ));
+        }
+        Ok(())
+    }
+
+    fn char_id(&self, c: char) -> usize {
+        self.cfg.vocab.first_char_id() as usize + self.cfg.vocab.symbol(c)
+    }
+
+    /// The next-token log-probabilities: `lp` (the backend's) mixed with the reads.
+    pub fn next_log_probs(
+        &mut self,
+        lp: &[f64],
+        answer: Option<&AnswerRead>,
+        read: &ValueRead,
+    ) -> Result<Vec<f64>, String> {
+        self.check(lp)?;
+        let n = lp.len();
+        let Some(pre) = &self.spell else {
+            self.support_ids.clear();
+            self.support_values.clear();
+            let mut lp = lp.to_vec();
+            if self.answered && self.cfg.post_mu > 0.0 {
+                let mut q = vec![0.0; n];
+                q[self.cfg.end as usize] = 1.0;
+                lp = mix(&lp, self.cfg.post_mu, &q);
+            }
+            if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
+                let mut q = vec![0.0; n];
+                for (w, p) in &a.answers {
+                    if let Some(&i) = self.cfg.base_words.get(w) {
+                        q[i as usize] += p;
+                        self.support_ids.insert(i);
+                    }
+                }
+                lp = mix(&lp, a.lam, &q);
+            }
+            let r = self.read(read);
+            if r.lam < self.cfg.min_lam || r.values.is_empty() {
+                return Ok(lp);
+            }
+            let mut q = vec![0.0; n];
+            for (s, p) in &r.values {
+                let w = if s.starts_with('-') {
+                    &self.cfg.sign
+                } else {
+                    s
+                };
+                match self.cfg.base_words.get(w) {
+                    Some(&i) => {
+                        q[i as usize] += p;
+                        self.support_ids.insert(i);
+                    }
+                    None => {
+                        q[self.cfg.vocab.spell_id() as usize] += p;
+                        self.support_values.insert(s.clone());
+                    }
+                }
+            }
+            return Ok(mix(&lp, r.lam, &q));
+        };
+        let Some((w, vals)) = &self.num else {
+            return Ok(lp.to_vec());
+        };
+        let mut q = vec![0.0; n];
+        let mut tot = 0.0;
+        for (s, p) in vals {
+            if let Some(rest) = s.strip_prefix(pre.as_str()) {
+                tot += p;
+                let i = match rest.chars().next() {
+                    None => self.cfg.vocab.eow_id() as usize,
+                    Some(c) => self.char_id(c),
+                };
+                q[i] += p;
+            }
+        }
+        if tot <= 0.0 {
+            return Ok(lp.to_vec());
+        }
+        let w = *w;
+        Ok((lp.iter().zip(&q))
+            .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x / tot).ln())
+            .collect())
+    }
+
+    /// Advance by `tok`; `lp` is the backend's log-probabilities at this position (as given to
+    /// [`ValueReadSession::next_log_probs`]) and `read` the read offered here.
+    pub fn push(&mut self, tok: u32, lp: &[f64], read: &ValueRead) -> Result<(), String> {
+        self.check(lp)?;
+        let v = &self.cfg.vocab;
+        if tok as usize >= v.len() {
+            return Err(format!("token {tok} outside the extended vocabulary"));
+        }
+        let p_tok = lp[tok as usize].exp();
+        if self.spell.is_none() && tok == v.spell_id() {
+            let r = self.read(read);
+            self.cont = None;
+            if r.lam >= self.cfg.min_lam && !r.values.is_empty() {
+                let spelled: Vec<(String, f64)> = (r.values.iter())
+                    .filter(|(s, _)| !s.starts_with('-') && !self.cfg.base_words.contains_key(s))
+                    .cloned()
+                    .collect();
+                let m: f64 = spelled.iter().map(|x| x.1).sum();
+                if m > 0.0 {
+                    let mix = (1.0 - r.lam) * p_tok + r.lam * m;
+                    let q = spelled.into_iter().map(|(s, p)| (s, p / m)).collect();
+                    self.num = Some((r.lam * m / mix, q));
+                }
+            }
+            self.spell = Some(String::new());
+            return Ok(());
+        }
+        if let Some(pre) = self.spell.clone() {
+            let ch = v.char_symbol(tok).map(|k| v.symbols[k]);
+            if tok != v.eow_id() && ch.is_none() {
+                return Err(format!("token {tok} inside a spelled word"));
+            }
+            if let Some((w, vals)) = self.num.take() {
+                let tot: f64 = (vals.iter())
+                    .filter(|(s, _)| s.starts_with(pre.as_str()))
+                    .map(|x| x.1)
+                    .sum();
+                let hit: f64 = match ch {
+                    None => vals.iter().filter(|(s, _)| *s == pre).map(|x| x.1).sum(),
+                    Some(c) => {
+                        let next = format!("{pre}{c}");
+                        (vals.iter())
+                            .filter(|(s, _)| s.starts_with(next.as_str()))
+                            .map(|x| x.1)
+                            .sum()
+                    }
+                };
+                let pn = if tot != 0.0 { hit / tot } else { 0.0 };
+                let mix = (1.0 - w) * p_tok + w * pn;
+                if mix > 0.0 && pn > 0.0 {
+                    self.num = Some((w * pn / mix, vals));
+                }
+            }
+            match ch {
+                None => {
+                    self.answered = self.support_values.contains(&pre);
+                    self.spell = None;
+                    self.num = None;
+                }
+                Some(c) => self.spell.as_mut().expect("spelling").push(c),
+            }
+            return Ok(());
+        }
+        let mut cont = None;
+        if Some(tok) == self.sign_id && self.support_ids.contains(&tok) {
+            let r = self.read(read);
+            let neg: Vec<(String, f64)> = (r.values.iter())
+                .filter_map(|(s, p)| s.strip_prefix('-').map(|m| (m.to_string(), *p)))
+                .collect();
+            let m: f64 = neg.iter().map(|x| x.1).sum();
+            let mix = (1.0 - r.lam) * p_tok + r.lam * m;
+            if m > 0.0 && mix > 0.0 {
+                cont = Some(ValueRead {
+                    lam: r.lam * m / mix,
+                    values: neg.into_iter().map(|(s, p)| (s, p / m)).collect(),
+                });
+            }
+        }
+        self.cont = cont;
+        self.answered = self.support_ids.contains(&tok) && Some(tok) != self.sign_id;
+        Ok(())
+    }
+}

@@ -1,6 +1,7 @@
 //! Shared test fixtures: synthetic story memories.
 #![allow(dead_code)]
 
+pub mod quantity;
 pub mod roles;
 pub mod story_ck;
 

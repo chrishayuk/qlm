@@ -16,6 +16,7 @@ qlm-wgraph = { path = "crates/qlm-wgraph" }
 qlm-metrics = { path = "crates/qlm-metrics" }
 qlm-format = { path = "crates/qlm-format" }
 qlm-block = { path = "crates/qlm-block" }
+qlm-alu = { path = "crates/qlm-alu" }
 matrixmultiply = "0.3"
 
 [profile.release]
