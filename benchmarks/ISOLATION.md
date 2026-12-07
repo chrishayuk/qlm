@@ -52,3 +52,18 @@ design exposure. If such a choice is made, record it here and treat results on t
   - dv3-ro100k-engine only refits dv3's readout on more TinyStories sentences.
   - None of the three was trained on the generated binding stories, and none changes the read's window, so their bAbI
     results are not exposed.
+
+## BIND-T sealed transfer set (frozen 2026-12-07 ~08:50, before any development in the architectural investigation)
+
+From 08:40 on 2026-12-07 one agent runs both pre-training development and evaluation; the user asked it to take over
+the pre-training work. BENCH is therefore no longer independent of the developer, and these controls replace that
+independence:
+- BIND-T was written and frozen before any mechanism was examined, and its hashes are recorded here.
+  - Generator `916a77fbd278aca1a605476f92c85b2c18a718d5695c7e20fb02c2aae6ecfa86`.
+  - Items `a2fe7444d5f066ad52f4f00599d44dc2485ec06fba5e3ae447bca8dc36fff250`: 4,200 items, 2,100 twin pairs.
+  - Both are kept in `$QLM_BENCH_ARTIFACTS/sealed/bind-t/`, outside git. The scorer is `qlm_bench/bindt.py`.
+- Entity pools are split in half (`pools.json`). BIND-T uses the sealed half. Development probes must use the dev
+  half and **other templates**.
+- Development is judged on dev probes and TinyStories dev only. BIND-T is scored once per frozen candidate, and never
+  used to choose between variants of a candidate.
+- If BIND-T is ever used for a choice, that use is recorded here and BIND-T is spent.
