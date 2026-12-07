@@ -38,6 +38,7 @@ use pyo3::prelude::*;
 mod args;
 mod attention;
 mod block;
+mod compare;
 mod compose;
 mod decoder;
 mod exact;
@@ -46,6 +47,7 @@ mod heads;
 mod hmm;
 mod interact;
 mod metrics;
+mod quantity;
 mod readout;
 mod slots;
 mod span_copy;
@@ -99,6 +101,8 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     span_copy::register(m)?;
     spell::register(m)?;
     compose::register(m)?;
+    quantity::register(m)?;
+    compare::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
