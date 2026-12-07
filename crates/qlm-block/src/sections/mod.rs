@@ -263,7 +263,8 @@ fn feature_of(name: &str) -> &'static str {
 /// Write a new checkpoint: `base` (its vocabulary, arrays, config, data and provenance) with
 /// `sections` added, their features appended to `config.requires`, `provenance.sections` set
 /// from `provenance` (one object per section written, each with `"writer"` and `"sources"`, a
-/// list of `{"path", "sha256"}`) and `provenance.derived_from` the base's id. Refuses a base
+/// list of `{"path", "sha256"}`) and `provenance.sections_base` the base's id (the base's own
+/// provenance, `derived_from` included, is kept). Refuses a base
 /// that already has any of these sections. Returns the new checkpoint id.
 pub fn write(
     base: &Checkpoint,
@@ -332,11 +333,11 @@ pub fn write(
     let po = prov
         .as_object_mut()
         .ok_or(Error::Format("base provenance is not an object".into()))?;
-    if po.contains_key("sections") || po.contains_key("derived_from") {
+    if po.contains_key("sections") || po.contains_key("sections_base") {
         return bad("the base provenance already records sections");
     }
     po.insert("sections".into(), Value::Object(prov_secs));
-    po.insert("derived_from".into(), base.id.clone().into());
+    po.insert("sections_base".into(), base.id.clone().into());
     let mut floats: BTreeMap<String, Array> = base.arrays.clone();
     let mut ints: BTreeMap<String, IntArray> = base.ints.clone();
     for (k, a) in arrays.floats {

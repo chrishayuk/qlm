@@ -28,25 +28,6 @@ pub struct Mixture {
     pub mask_terms: Vec<MaskTerm>,
 }
 
-fn feature_name(f: &GateFeature) -> String {
-    match f {
-        GateFeature::LogTotal(l) => format!("log_total:{l}"),
-        GateFeature::LogTypes(l) => format!("log_types:{l}"),
-    }
-}
-
-fn feature(s: &str) -> Result<GateFeature> {
-    let parse = |l: &str| {
-        l.parse::<usize>()
-            .map_err(|_| Error::Format(format!("gate feature {s:?}: length {l:?}")))
-    };
-    match s.split_once(':') {
-        Some(("log_total", l)) => Ok(GateFeature::LogTotal(parse(l)?)),
-        Some(("log_types", l)) => Ok(GateFeature::LogTypes(parse(l)?)),
-        _ => bad(format!("gate feature {s:?}: log_total:L or log_types:L")),
-    }
-}
-
 pub(super) fn to_section(m: &Mixture, out: &mut Out) -> Value {
     let exact = match &m.exact {
         None => Value::Null,
@@ -60,7 +41,7 @@ pub(super) fn to_section(m: &Mixture, out: &mut Out) -> Value {
         }) => json!({
             "kind": "linear", "floor": dec(*floor), "bias": dec(gate.bias),
             "coef": gate.coef.iter().map(|&c| dec(c)).collect::<Vec<_>>(),
-            "features": features.iter().map(feature_name).collect::<Vec<_>>()}),
+            "features": features.iter().map(GateFeature::name).collect::<Vec<_>>()}),
     };
     let terms: Vec<Value> = m
         .mask_terms
@@ -99,7 +80,7 @@ fn exact_mix(v: &Value) -> Result<ExactMix> {
                 .collect::<Result<_>>()?;
             let features = list("features")?
                 .iter()
-                .map(|f| feature(f.as_str().unwrap_or_default()))
+                .map(|f| GateFeature::parse(f.as_str().unwrap_or_default()).map_err(Error::Format))
                 .collect::<Result<_>>()?;
             ExactMix::Linear {
                 floor: s.real("floor")?,

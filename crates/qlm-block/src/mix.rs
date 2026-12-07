@@ -124,6 +124,27 @@ pub enum GateFeature {
 }
 
 impl GateFeature {
+    /// Its name: "log_total:L" or "log_types:L".
+    pub fn name(&self) -> String {
+        match self {
+            GateFeature::LogTotal(l) => format!("log_total:{l}"),
+            GateFeature::LogTypes(l) => format!("log_types:{l}"),
+        }
+    }
+
+    /// The feature of a name ([`GateFeature::name`]).
+    pub fn parse(s: &str) -> Result<GateFeature, String> {
+        let len = |l: &str| {
+            l.parse::<usize>()
+                .map_err(|_| format!("gate feature {s:?}: length {l:?}"))
+        };
+        match s.split_once(':') {
+            Some(("log_total", l)) => Ok(GateFeature::LogTotal(len(l)?)),
+            Some(("log_types", l)) => Ok(GateFeature::LogTypes(len(l)?)),
+            _ => Err(format!("gate feature {s:?}: log_total:L or log_types:L")),
+        }
+    }
+
     /// The feature's value from a history's evidence (0 for a length without evidence).
     pub fn value(&self, evidence: &[crate::ContextEvidence]) -> f64 {
         let (len, f): (usize, fn(&crate::ContextEvidence) -> f64) = match *self {

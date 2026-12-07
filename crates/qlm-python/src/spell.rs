@@ -13,7 +13,7 @@ use std::collections::HashMap;
 #[pyclass(name = "SpellVocab", module = "qlm", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PySpellVocab {
-    inner: b::SpellVocab,
+    pub(crate) inner: b::SpellVocab,
 }
 
 #[pymethods]
@@ -81,8 +81,8 @@ fn symbols(v: &b::SpellVocab, s: &str) -> Vec<u16> {
 #[pyclass(name = "CharNgram", module = "qlm", frozen, skip_from_py_object)]
 #[derive(Clone)]
 pub struct PyCharNgram {
-    inner: b::CharNgram,
-    vocab: b::SpellVocab,
+    pub(crate) inner: b::CharNgram,
+    pub(crate) vocab: b::SpellVocab,
 }
 
 #[pymethods]
@@ -173,7 +173,7 @@ impl PyCharNgram {
 /// the base model, or None.
 #[pyclass(name = "SpellSession", module = "qlm", unsendable)]
 pub struct PySpellSession {
-    inner: b::SpellSession,
+    pub(crate) inner: b::SpellSession,
 }
 
 #[pymethods]

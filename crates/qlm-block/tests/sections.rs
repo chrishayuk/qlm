@@ -263,7 +263,7 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         assert!(req.iter().any(|r| r == f), "{f}");
     }
     assert_eq!(ck.provenance()["engine_revision"], "base");
-    assert_eq!(ck.provenance()["derived_from"], base(&t).id);
+    assert_eq!(ck.provenance()["sections_base"], base(&t).id);
     let p = Sections::provenance(&ck, "spell").unwrap();
     assert_eq!(p["writer"], "tests/sections.rs");
     assert!(p["engine_revision"].is_string());
