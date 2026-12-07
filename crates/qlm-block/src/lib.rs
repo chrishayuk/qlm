@@ -36,6 +36,9 @@
 //!                               ReadTables (the learned read's statistics, as data),
 //!                               SlotSession (the memory along a document, composed with a
 //!                               model's distribution)
+//!                       span_copy/: SpanCopySession (a copy channel over earlier spans:
+//!                               configurable addressing, successive reads with a sharpness
+//!                               gate, zero-sum or log-linear application)
 //!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
@@ -91,6 +94,7 @@ pub mod role;
 pub mod route;
 pub mod session;
 pub mod slots;
+pub mod span_copy;
 pub mod story;
 
 pub use address::{top_k, Addressing, Relevance};
@@ -117,6 +121,9 @@ pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
 pub use session::Session;
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
+pub use span_copy::{
+    Apply, CopyScores, FirstGate, SpanCopyConfig, SpanCopySession, SpanReadConfig,
+};
 pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
     StoryRead, StoryReadParts, StorySession, StoryState,

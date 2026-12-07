@@ -20,6 +20,8 @@
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`slots`]: the slot memory (`SlotSession`, `SlotTables`: a document's key -> slot
 //!   store and its learned read);
+//! - [`span_copy`]: the span copy channel (`SpanCopySession`: addressing earlier spans,
+//!   successive gated reads);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -42,6 +44,7 @@ mod interact;
 mod metrics;
 mod readout;
 mod slots;
+mod span_copy;
 mod state;
 mod steps;
 mod story;
@@ -88,6 +91,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story_read::register(m)?;
     exact::register(m)?;
     slots::register(m)?;
+    span_copy::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;
