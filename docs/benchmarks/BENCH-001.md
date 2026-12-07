@@ -218,6 +218,7 @@ LAMBADA (5,153 items) and ARC-Easy (2,376) are compared item by item, so each di
 | G3H2xL (baseline A) | 35.5 | 1.901 ± 0.124 | 0.45% | 25.8% |
 | dv3-engine (g3H2xLR + BND-005 distance-aware read + INT, cache on) | 33.5 | 1.952 ± 0.155 | 1.07% (+0.62pp ± 0.14) | 25.6% (−0.2 ± 0.3) |
 | dv3-engine-nocache | 37.5 | 0.336 ± 0.105 | 0.2% (−0.2pp ± 0.1) | 25.8% (−0.1 ± 0.3) |
+| **dv3-ro100k-engine** (dv3, readout refitted on ~100k sentences) | **29.7** | 2.042 ± 0.152 | **1.3% (+0.8pp ± 0.1)** | 26.1% (+0.3 ± 0.4) |
 
 - **Throughput:** measured back to back with the same texts (`qlm_bench/speed.py`), dv3 shows no regression: scoring
   133 tok/s against 134, generation 171 against 127, at load 17–26. An earlier report of a fivefold slowdown came from
@@ -242,9 +243,42 @@ How much of bAbI a 3-sentence read can see:
 - **BND-008** (contextual keys fitted on TinyStories plus generated binding stories; see `benchmarks/ISOLATION.md`):
   - It binds in distribution (S2, 11 names: location 0.73, two-hop 0.68, against 0.50).
   - It does **not** transfer to held-out names and phrasings (0.50 on every probe task).
-  - With 100 names, the rank-16 keys learn nothing; a rank-64 run (S5) was still going at 03:45.
+  - With 100 names, the keys learn nothing at rank 16 (S4) or at rank 64 (S5).
   - Reported here as binding taught in distribution, not a capability.
   - The engine path exists: contextual keys are ported (`engine/story-read-context-keys@2fd590d`, parity 2.7e-14
     against the numpy reference).
 
-CANDIDATES_PLACEHOLDER
+- **Fixed prefix-similarity addressing** binds held-out names (location 0.61, one hop 0.74) but costs 0.13 to 2 bits
+  on TinyStories. Negative as a pre-training change.
+- **Blind reading of generated stories** (pre-training track; 55 fresh prompts, 165 stories, two readers, 78% exact
+  agreement):
+  - coherent horizon: G3H2xL 0.88, G3H2xLR 0.86, dv3 1.67 (paired +0.79 ± 0.27; better 36, worse 13);
+  - character breaks 29 → 7, loops 15 → 40.
+  - Not measured by this track, which has no generation-quality benchmark.
+  - dv3 reads better as stories while retrieving bAbI locations slightly worse.
+
+**dv3-ro100k-engine**, the night's scorecard candidate, scored once at 04:30:
+- **Identity:** spec sha256 `ddca9149…2dde`; it runs on the released qlm 0.2.2.
+- **What changed:** only dv3's readout was refitted, on about 100k TinyStories training sentences instead of 30k.
+- **Paired differences, on the full splits:**
+
+| against | LAMBADA | ARC-E | bAbI-where 1 | bAbI-where 2 | bAbI-where 3 |
+|---|---|---|---|---|---|
+| G3H2xL (baseline A) | +0.8 ± 0.1 | +0.3 ± 0.4 | +0.2 ± 1.3 | +1.9 ± 1.1 | +0.8 ± 0.8 |
+| G3H2xLR (baseline B, dv3's parent) | +0.9 ± 0.1 | +0.5 ± 0.4 | +2.5 ± 1.3 | +3.5 ± 1.2 | +0.9 ± 1.1 |
+| dv3-engine | +0.2 ± 0.1 | +0.5 ± 0.3 | +5.4 ± 1.4 | +5.1 ± 1.3 | +2.6 ± 1.0 |
+
+- **Smoke perplexity** falls from 35.5 to 29.7. The pre-training track reports TinyStories dev bits falling from 3.950
+  to 3.725, with the fit stopped by its budget before converging.
+- **Context use** moves up but within noise: LAMBADA 2.04 ± 0.15 against 1.90, ARC-E 1.15 ± 0.44 against 0.92.
+- **Retrieval:** the larger readout fit removes dv3's bAbI-where regression and is now level with or above both
+  baselines.
+- **Throughput:** no regression. Back to back it scores 1,023 tok/s against 892 for G3H2xL and 963 for dv3, and
+  generates 1,004 against 886.
+- **What does not change:**
+  - Every accuracy is still near the floor: LAMBADA 1.3%, ARC-E 26%.
+  - bAbI-where stays below the recency control (34.7% against 52.7% on task 1; 29.3% against 39.9% on task 2).
+  - Cross-sentence context use is still about a third of GPT-2's.
+  - The pre-training track's probe gives binding and hops at 0.50.
+- **Reading:** this is the strongest QLM checkpoint so far on every measure this track takes. The gain comes from
+  scale in the readout, not a new capability.

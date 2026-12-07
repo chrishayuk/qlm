@@ -1,0 +1,784 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 0,
+  "impossible_continuations": 0,
+  "prompt_tokens": 0,
+  "requests": 0,
+  "scored_tokens": 0,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 5.654764875012916,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 0
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 0,
+  "generated_tokens_per_second": null,
+  "impossible_continuations": 18869,
+  "prompt_tokens": 10901,
+  "requests": 20000,
+  "scored_tokens": 1554,
+  "seconds": {
+   "generate_until": 0.0,
+   "loglikelihood": 5.654764875012916,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 2202.567264120164,
+  "unk_fraction": 4.8656764351666,
+  "unk_tokens": 60602
+ },
+ "answer_expressible": 0.05655,
+ "answer_format_failure": {},
+ "benchmark": "Exact arithmetic",
+ "configs": {
+  "pinned_arithmetic_1dc": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/single_digit_three_ops.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_1dc.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_1dc",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_2da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/two_digit_addition.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_2da.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_2da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_2dm": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/two_digit_multiplication.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_2dm.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_2dm",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_2ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/two_digit_subtraction.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_2ds.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_2ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_3da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/three_digit_addition.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_3da.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_3da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_3ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/three_digit_subtraction.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_3ds.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_3ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_4da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/four_digit_addition.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_4da.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_4da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_4ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/four_digit_subtraction.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_4ds.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_4ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_5da": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/five_digit_addition.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_5da.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_5da",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  },
+  "pinned_arithmetic_5ds": {
+   "dataset_kwargs": {
+    "data_files": {
+     "validation": "hf://datasets/EleutherAI/arithmetic@cf5ec4512aaa47cdebf02ca032b7af870528c272/data/five_digit_subtraction.jsonl"
+    }
+   },
+   "dataset_path": "json",
+   "description": "",
+   "doc_to_target": "{{completion}}",
+   "doc_to_text": "{{context}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{completion}}",
+    "doc_to_text": "{{context}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": "<function process_docs at 0x11f1b0fe0>",
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": ""
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_arithmetic_5ds.yaml",
+    "version": 2.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "process_docs": "def process_docs(dataset: datasets.Dataset) -> datasets.Dataset:\n    def _helper(doc):\n        # The dataset's own loading script normalised the raw context before\n        # yielding it, and the prompts depend on that exact shape, so keep the\n        # same four steps here now that the script is read as plain jsonl.\n        return {\n            \"context\": doc[\"context\"]\n            .strip()\n            .replace(\"\\n\\n\", \"\\n\")\n            .replace(\"Q:\", \"Question:\")\n            .replace(\"A:\", \"Answer:\"),\n            \"completion\": doc[\"completion\"],\n        }\n\n    return dataset.map(_helper)\n",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": "",
+   "task": "pinned_arithmetic_5ds",
+   "unsafe_code": false,
+   "validation_split": "validation"
+  }
+ },
+ "dataset_revision": {
+  "pinned_arithmetic_1dc": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "9ab70970478b3282",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_2da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "036cfb792850a6f5",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_2dm": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "73babfc4b71c6c77",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_2ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "d7ad2aa0396c844f",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_3da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "77cdd2d8ddea2c17",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_3ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "9098d980d0e50e3e",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_4da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "0a86510e48971ce6",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_4ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "b903094ade65d8b7",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_5da": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "0f16230009862d17",
+     "rows": 2000
+    }
+   }
+  },
+  "pinned_arithmetic_5ds": {
+   "dataset_path": "json",
+   "pinned": true,
+   "revision": "cf5ec4512aaa47cdebf02ca032b7af870528c272",
+   "splits": {
+    "validation": {
+     "fingerprint": "8c236617c8dd5c44",
+     "rows": 2000
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "582c4e3fb0505746b773a4679ffe93e24f099469",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   35.08447265625,
+   37.47705078125,
+   46.27685546875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T03:45:33Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
+  "checkpoint_id": "1d79f06acbeb0889ccd6d23f39c6aaa60422cda53304d82f385bb15ca2fe098f",
+  "created": "2026-12-05T23:31:11Z",
+  "derived_from": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
+  "engine_binary_sha256": "8e79819bc7ef918d5b55669104cc3ea6d4952a566f204e93623a968c04a19cb8",
+  "engine_build": "pypi",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 108367889,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": true,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL",
+ "n_samples": {
+  "pinned_arithmetic_1dc": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_2da": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_2dm": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_2ds": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_3da": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_3ds": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_4da": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_4ds": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_5da": {
+   "effective": 2000,
+   "original": 2000
+  },
+  "pinned_arithmetic_5ds": {
+   "effective": 2000,
+   "original": 2000
+  }
+ },
+ "n_shot": {
+  "pinned_arithmetic": 0,
+  "pinned_arithmetic_1dc": 0,
+  "pinned_arithmetic_2da": 0,
+  "pinned_arithmetic_2dm": 0,
+  "pinned_arithmetic_2ds": 0,
+  "pinned_arithmetic_3da": 0,
+  "pinned_arithmetic_3ds": 0,
+  "pinned_arithmetic_4da": 0,
+  "pinned_arithmetic_4ds": 0,
+  "pinned_arithmetic_5da": 0,
+  "pinned_arithmetic_5ds": 0
+ },
+ "peak_rss_bytes_process": 710344704,
+ "results": {
+  "pinned_arithmetic": {
+   "alias": "pinned_arithmetic",
+   "name": "pinned_arithmetic"
+  },
+  "pinned_arithmetic_1dc": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_1dc",
+   "name": "pinned_arithmetic_1dc",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_2da": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_2da",
+   "name": "pinned_arithmetic_2da",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_2dm": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_2dm",
+   "name": "pinned_arithmetic_2dm",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_2ds": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_2ds",
+   "name": "pinned_arithmetic_2ds",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_3da": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_3da",
+   "name": "pinned_arithmetic_3da",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_3ds": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_3ds",
+   "name": "pinned_arithmetic_3ds",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_4da": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_4da",
+   "name": "pinned_arithmetic_4da",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_4ds": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_4ds",
+   "name": "pinned_arithmetic_4ds",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_5da": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_5da",
+   "name": "pinned_arithmetic_5da",
+   "sample_len": 2000
+  },
+  "pinned_arithmetic_5ds": {
+   "acc,none": 0.0,
+   "acc_stderr,none": 0.0,
+   "alias": "pinned_arithmetic_5ds",
+   "name": "pinned_arithmetic_5ds",
+   "sample_len": 2000
+  }
+ },
+ "samples_file": "full/qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xL/pinned_arithmetic.samples.jsonl",
+ "samples_sha256": "1d3315c9a65973d87f24d81341173b7179d1f2877eb929be2e5c49ea261f9380",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "pinned_arithmetic",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_arithmetic": "2.0",
+  "pinned_arithmetic_1dc": 2.0,
+  "pinned_arithmetic_2da": 2.0,
+  "pinned_arithmetic_2dm": 2.0,
+  "pinned_arithmetic_2ds": 2.0,
+  "pinned_arithmetic_3da": 2.0,
+  "pinned_arithmetic_3ds": 2.0,
+  "pinned_arithmetic_4da": 2.0,
+  "pinned_arithmetic_4ds": 2.0,
+  "pinned_arithmetic_5da": 2.0,
+  "pinned_arithmetic_5ds": 2.0
+ },
+ "wall_seconds": 39.73404333399958
+}

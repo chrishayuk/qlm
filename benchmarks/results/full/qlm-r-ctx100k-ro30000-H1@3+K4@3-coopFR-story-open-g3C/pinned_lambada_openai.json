@@ -1,0 +1,161 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 563351,
+  "impossible_continuations": 26065,
+  "prompt_tokens": 3608142,
+  "requests": 70984,
+  "scored_tokens": 49184,
+  "seconds": {
+   "generate_until": 2604.893200917024,
+   "loglikelihood": 202.13144791597733,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 563102
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 563351,
+  "generated_tokens_per_second": 216.2664480070348,
+  "impossible_continuations": 28221,
+  "prompt_tokens": 3848515,
+  "requests": 76137,
+  "scored_tokens": 52213,
+  "seconds": {
+   "generate_until": 2604.893200917024,
+   "loglikelihood": 202.13144791597733,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 1590.3241184062656,
+  "unk_fraction": 0.1525992071223628,
+  "unk_tokens": 595248
+ },
+ "answer_expressible": 0.5816029497380167,
+ "answer_format_failure": {},
+ "benchmark": "LAMBADA",
+ "configs": {
+  "pinned_lambada_openai": {
+   "dataset_kwargs": {
+    "revision": "900124bf3b8235c6daf21033af9948b3f07346c4"
+   },
+   "dataset_name": "default",
+   "dataset_path": "EleutherAI/lambada_openai",
+   "description": "",
+   "doc_to_decontamination_query": "{{text}}",
+   "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+   "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+   "fewshot_config": {
+    "doc_to_choice": null,
+    "doc_to_target": "{{' '+text.split(' ')[-1]}}",
+    "doc_to_text": "{{text.split(' ')[:-1]|join(' ')}}",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/pinned/pinned_lambada_openai.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "aggregation": "perplexity",
+     "higher_is_better": false,
+     "metric": "perplexity"
+    },
+    {
+     "aggregation": "mean",
+     "higher_is_better": true,
+     "metric": "acc"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "loglikelihood",
+   "repeats": 1,
+   "should_decontaminate": true,
+   "target_delimiter": " ",
+   "task": "pinned_lambada_openai",
+   "test_split": "test",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "pinned_lambada_openai": {
+   "dataset_path": "EleutherAI/lambada_openai",
+   "pinned": true,
+   "revision": "900124bf3b8235c6daf21033af9948b3f07346c4",
+   "splits": {
+    "test": {
+     "fingerprint": "b7a20cd35991215a",
+     "rows": 5153
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "ac2b9972775985cf70c41501e55d0114282b0a1e",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   25.734375,
+   25.95263671875,
+   21.58154296875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T02:56:28Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
+  "checkpoint_id": "0975537d3beaa9bf5294722b561915753adac2fbb4e56ebd227470d69d2c5114",
+  "created": "2026-12-05T18:14:42Z",
+  "derived_from": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 103931763,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": true,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
+ "n_samples": {
+  "pinned_lambada_openai": {
+   "effective": 5153,
+   "original": 5153
+  }
+ },
+ "n_shot": {
+  "pinned_lambada_openai": 0
+ },
+ "peak_rss_bytes_process": 782483456,
+ "results": {
+  "pinned_lambada_openai": {
+   "acc,none": 0.00446341936735882,
+   "acc_stderr,none": 0.0009286980441681944,
+   "alias": "pinned_lambada_openai",
+   "name": "pinned_lambada_openai",
+   "perplexity,none": Infinity,
+   "perplexity_stderr,none": NaN,
+   "sample_len": 5153
+  }
+ },
+ "samples_file": "full/qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C/pinned_lambada_openai.samples.jsonl",
+ "samples_sha256": "6934019794a68a0ef3bec8a7a68e0214650ec648a940d41162d0f79318a9a181",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "pinned_lambada_openai",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "pinned_lambada_openai": 1.0
+ },
+ "wall_seconds": 44.540704291983275
+}

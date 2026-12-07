@@ -1,0 +1,164 @@
+{
+ "adapter_stats_before": {
+  "generated_tokens": 216087,
+  "impossible_continuations": 18869,
+  "prompt_tokens": 1691201,
+  "requests": 40000,
+  "scored_tokens": 1554,
+  "seconds": {
+   "generate_until": 908.823783291009,
+   "loglikelihood": 124.44929525000043,
+   "loglikelihood_rolling": 0.0
+  },
+  "unk_tokens": 99980
+ },
+ "adapter_stats_cumulative": {
+  "generated_tokens": 216087,
+  "generated_tokens_per_second": 237.76556464830992,
+  "impossible_continuations": 19917,
+  "prompt_tokens": 2251956,
+  "requests": 58864,
+  "scored_tokens": 36138,
+  "seconds": {
+   "generate_until": 908.823783291009,
+   "loglikelihood": 124.44929525000043,
+   "loglikelihood_rolling": 0.0
+  },
+  "tokens_per_second": 2423.5422871327737,
+  "unk_fraction": 0.07376445198492719,
+  "unk_tokens": 168780
+ },
+ "answer_expressible": 0.8473282442748091,
+ "answer_format_failure": {},
+ "benchmark": "CLUTRR",
+ "configs": {
+  "qlm_clutrr": {
+   "dataset_kwargs": {
+    "data_files": {
+     "test": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/test/0000.parquet",
+     "train": "hf://datasets/CLUTRR/v1@6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722/gen_train234_test2to10/train/0000.parquet"
+    }
+   },
+   "dataset_path": "parquet",
+   "description": "",
+   "doc_to_choice": "def clutrr_choices(doc):\n    return CLUTRR_RELATIONS\n",
+   "doc_to_target": "def clutrr_target(doc):\n    return CLUTRR_RELATIONS.index(doc[\"target_text\"])\n",
+   "doc_to_text": "def clutrr_text(doc):\n    a, b = _query(doc)\n    story = doc[\"story\"].replace(\"[\", \"\").replace(\"]\", \"\")\n    return f\"{story}\\nQuestion: How is {b} related to {a}?\\nAnswer: {b} is {a}'s\"\n",
+   "fewshot_config": {
+    "doc_to_choice": "<function clutrr_choices at 0x126ec4720>",
+    "doc_to_target": "<function clutrr_target at 0x126ec7380>",
+    "doc_to_text": "<function clutrr_text at 0x11f55eac0>",
+    "fewshot_delimiter": "\n\n",
+    "fewshot_indices": null,
+    "gen_prefix": null,
+    "process_docs": null,
+    "sampler": "default",
+    "samples": null,
+    "split": null,
+    "target_delimiter": " "
+   },
+   "fewshot_delimiter": "\n\n",
+   "metadata": {
+    "config_source": "~/chris-source/qlm-bench/benchmarks/tasks/qlm_clutrr.yaml",
+    "version": 1.0
+   },
+   "metric_list": [
+    {
+     "metric": "acc"
+    },
+    {
+     "metric": "acc_norm"
+    }
+   ],
+   "num_fewshot": 0,
+   "output_type": "multiple_choice",
+   "repeats": 1,
+   "should_decontaminate": false,
+   "target_delimiter": " ",
+   "task": "qlm_clutrr",
+   "test_split": "test",
+   "training_split": "train",
+   "unsafe_code": false
+  }
+ },
+ "dataset_revision": {
+  "qlm_clutrr": {
+   "dataset_path": "parquet",
+   "pinned": true,
+   "revision": "6e5a7ac1425b8009b81ebc78c4f2b4d8ccd77722",
+   "splits": {
+    "test": {
+     "fingerprint": "6949947483f6b8c3",
+     "rows": 1048
+    },
+    "train": {
+     "fingerprint": "49d78d9f6934ff0f",
+     "rows": 12064
+    }
+   }
+  }
+ },
+ "environment": {
+  "benchmarks_git": "ac2b9972775985cf70c41501e55d0114282b0a1e",
+  "lm_eval": "0.4.13",
+  "load_average": [
+   25.734375,
+   25.95263671875,
+   21.58154296875
+  ],
+  "platform": "macOS-27.0.1-arm64-arm-64bit",
+  "python": "3.12.11",
+  "started": "2026-12-07T02:56:28Z",
+  "suite": "qlm-benchmark-suite-v0.1",
+  "suite_sha256": "92fe086535241c7051b1dadfcf7237e305c34abf26ba049da8c26119cbb83615"
+ },
+ "model": {
+  "arm": "F1",
+  "boundaries": "sentences",
+  "checkpoint": "research:ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
+  "checkpoint_id": "0975537d3beaa9bf5294722b561915753adac2fbb4e56ebd227470d69d2c5114",
+  "created": "2026-12-05T18:14:42Z",
+  "derived_from": "fa8beefa8328f94c5e7be5d72dc82a6ebdcd256037a433b20ecc9dfd512653fa",
+  "engine_revision": "3fecaa7791c1d0de71fe0f61fe15eabd375cacd2",
+  "footprint_bytes": 103931763,
+  "kind": "qlm",
+  "qlm_version": "0.2.2",
+  "story_memory": true,
+  "train_sentences": 100000,
+  "vocabulary": 8525
+ },
+ "model_key": "qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C",
+ "n_samples": {
+  "qlm_clutrr": {
+   "effective": 1048,
+   "original": 1048
+  }
+ },
+ "n_shot": {
+  "qlm_clutrr": 0
+ },
+ "peak_rss_bytes_process": 782483456,
+ "results": {
+  "qlm_clutrr": {
+   "acc,none": 0.06965648854961833,
+   "acc_norm,none": 0.08874045801526717,
+   "acc_norm_stderr,none": 0.008788374121564265,
+   "acc_stderr,none": 0.007867361649518376,
+   "alias": "qlm_clutrr",
+   "name": "qlm_clutrr",
+   "sample_len": 1048
+  }
+ },
+ "samples_file": "full/qlm-r-ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3C/qlm_clutrr.samples.jsonl",
+ "samples_sha256": "12808b4325d2263f58c32574e7ac9420889821b8ce423bd7bb988c3406299942",
+ "selection": {},
+ "split": "full",
+ "status": "ok",
+ "task": "qlm_clutrr",
+ "tools": "none (native)",
+ "unk_continuation": "impossible",
+ "versions": {
+  "qlm_clutrr": 1.0
+ },
+ "wall_seconds": 124.9974135000084
+}
