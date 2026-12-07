@@ -1,0 +1,353 @@
+//! The exact-context memory (qlm_block::exact) and the distribution mixtures (qlm_block::mix):
+//! - parity with the numpy reference (fixtures/exact_memory.json, from q-lm-arch v6/ngram5.py
+//!   and v6/ngram.py): equal tables from the same token stream, distributions and mixtures to
+//!   1e-12;
+//! - contracts: normalisation, backoff to the unigram, the role of each order, evidence;
+//! - errors and limits: configuration, tokens outside the vocabulary, malformed tables.
+
+use qlm_block::exact::{count_rows, key_bits};
+use qlm_block::mix::{linear, log_add_exp, log_linear};
+use qlm_block::{ExactConfig, ExactMemory, Gate, OrderRows};
+use serde_json::Value;
+
+fn fixture() -> Value {
+    let s = include_str!("fixtures/exact_memory.json");
+    serde_json::from_str(s).expect("fixture json")
+}
+
+fn ids(v: &Value) -> Vec<u32> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_u64().unwrap() as u32)
+        .collect()
+}
+
+fn floats(v: &Value) -> Vec<f64> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap())
+        .collect()
+}
+
+fn reference_config(f: &Value) -> ExactConfig {
+    ExactConfig {
+        order: f["order"].as_u64().unwrap() as usize,
+        discount: f["discount"].as_f64().unwrap(),
+        floor: f["floor"].as_f64().unwrap(),
+    }
+}
+
+fn reference_memory() -> (Value, ExactMemory) {
+    let f = fixture();
+    let m = ExactMemory::build(
+        &ids(&f["stream"]),
+        f["vocab"].as_u64().unwrap() as usize,
+        reference_config(&f),
+    )
+    .unwrap();
+    (f, m)
+}
+
+#[test]
+fn tables_equal_the_reference_build() {
+    let (f, m) = reference_memory();
+    assert_eq!(
+        m.bits(),
+        14,
+        "a 10000-id vocabulary packs at the reference's 14 bits"
+    );
+    for (k, (t, o)) in f["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(m.tables())
+        .enumerate()
+    {
+        let ctx: Vec<u64> = t["ctx"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_u64().unwrap())
+            .collect();
+        assert_eq!(o.ctx, ctx, "order {} keys", k + 1);
+        assert_eq!(o.next, ids(&t["next"]), "order {} next", k + 1);
+        assert_eq!(o.count, ids(&t["count"]), "order {} counts", k + 1);
+    }
+}
+
+#[test]
+fn dist_matches_the_reference() {
+    let (f, m) = reference_memory();
+    let probe: Vec<usize> = ids(&f["probe"]).into_iter().map(|x| x as usize).collect();
+    for d in f["dists"].as_array().unwrap() {
+        let h = ids(&d["history"]);
+        let p = m.dist(&h).unwrap();
+        let want = floats(&d["p"]);
+        for (&j, &w) in probe.iter().zip(&want) {
+            assert!(
+                (p[j] - w).abs() < 1e-12,
+                "history {h:?} id {j}: {} vs {w}",
+                p[j]
+            );
+        }
+        let s: f64 = p.iter().sum();
+        assert!((s - d["sum"].as_f64().unwrap()).abs() < 1e-12);
+        assert!((s - 1.0).abs() < 1e-9, "sums to 1: {s}");
+    }
+}
+
+#[test]
+fn tables_round_trip_through_from_tables() {
+    let (f, m) = reference_memory();
+    let again =
+        ExactMemory::from_tables(m.vocab(), reference_config(&f), m.tables().to_vec()).unwrap();
+    assert_eq!(again, m);
+}
+
+fn base(phase: f64, n: usize) -> Vec<f64> {
+    let raw: Vec<f64> = (0..n)
+        .map(|j| 3.0 * (0.37 * j as f64 + phase).sin())
+        .collect();
+    let lz = qlm_block::readout::logsumexp(&raw);
+    raw.iter().map(|x| x - lz).collect()
+}
+
+#[test]
+fn mixtures_match_the_reference() {
+    let (f, m) = reference_memory();
+    let probe: Vec<usize> = ids(&f["probe"]).into_iter().map(|x| x as usize).collect();
+    for x in f["mixes"].as_array().unwrap() {
+        let lq = base(x["phase"].as_f64().unwrap(), m.vocab());
+        let pn = m.dist(&ids(&x["history"])).unwrap();
+        let w = x["w"].as_f64().unwrap();
+        let lam = x["lam"].as_f64().unwrap();
+        let ll = log_linear(&lq, &pn, 1.0 - w, w, 1e-30).unwrap();
+        let li = linear(&lq, &pn, lam, 1e-30).unwrap();
+        for (i, &j) in probe.iter().enumerate() {
+            let a = floats(&x["loglin"])[i];
+            let b = floats(&x["linear"])[i];
+            assert!(
+                (ll[j] - a).abs() < 1e-12,
+                "log-linear id {j}: {} vs {a}",
+                ll[j]
+            );
+            assert!((li[j] - b).abs() < 1e-12, "linear id {j}: {} vs {b}", li[j]);
+        }
+    }
+}
+
+// ---- contracts ----
+
+fn cfg(order: usize) -> ExactConfig {
+    ExactConfig {
+        order,
+        discount: 0.75,
+        floor: 0.01,
+    }
+}
+
+#[test]
+fn unseen_context_backs_off_to_the_unigram() {
+    let m = ExactMemory::build(&[0, 1, 2, 0, 1, 3], 6, cfg(3)).unwrap();
+    // token 5 never occurs: no context ending in it has rows
+    assert_eq!(m.dist(&[5]).unwrap(), m.unigram().to_vec());
+    assert_eq!(m.dist(&[]).unwrap(), m.unigram().to_vec());
+    // the unseen token keeps the floor's mass
+    assert!(m.unigram()[5] > 0.0);
+}
+
+#[test]
+fn order_one_is_the_smoothed_raw_unigram() {
+    let m = ExactMemory::build(&[0, 0, 1], 3, cfg(1)).unwrap();
+    let z = 3.0 + 3.0 * 0.01;
+    let want = [2.01 / z, 1.01 / z, 0.01 / z];
+    for (a, b) in m.dist(&[0, 1]).unwrap().iter().zip(want) {
+        assert!((a - b).abs() < 1e-15);
+    }
+}
+
+#[test]
+fn seen_context_follows_its_counts() {
+    // after 0, the stream always continues with 1: the bigram dominates
+    let toks = [0, 1, 2, 0, 1, 3, 0, 1, 2];
+    let m = ExactMemory::build(&toks, 4, cfg(2)).unwrap();
+    let p = m.dist(&[0]).unwrap();
+    let best = (0..4).max_by(|&a, &b| p[a].total_cmp(&p[b])).unwrap();
+    assert_eq!(best, 1);
+    // one type, three counts: p(1|0) = (3 - D)/3 + (D·1/3)·p1(1)
+    let want = (3.0 - 0.75) / 3.0 + 0.75 / 3.0 * m.unigram()[1];
+    assert!((p[1] - want).abs() < 1e-15);
+}
+
+#[test]
+fn continuation_counts_and_raw_counts() {
+    let toks = [0, 1, 0, 1, 2, 1];
+    let rows = count_rows(&toks, 2, key_bits(3));
+    // order 2 (raw): (0,1) x2, (1,0) x1, (1,2) x1, (2,1) x1
+    assert_eq!(rows[1].ctx, vec![0, 1, 1, 2]);
+    assert_eq!(rows[1].next, vec![1, 0, 2, 1]);
+    assert_eq!(rows[1].count, vec![2, 1, 1, 1]);
+    // order 1 (continuation): 0 follows {1}; 1 follows {0, 2}; 2 follows {1}
+    assert_eq!(rows[0].next, vec![0, 1, 2]);
+    assert_eq!(rows[0].count, vec![1, 2, 1]);
+}
+
+#[test]
+fn a_gram_only_at_the_start_keeps_a_zero_row() {
+    let rows = count_rows(&[3, 0, 1], 2, key_bits(4));
+    // token 3 is never preceded by anything: its unigram row has continuation count 0
+    let i = rows[0].next.iter().position(|&w| w == 3).unwrap();
+    assert_eq!(rows[0].count[i], 0);
+}
+
+#[test]
+fn evidence_reports_types_and_totals() {
+    let toks = [0, 1, 2, 0, 1, 3, 0, 1, 2];
+    let m = ExactMemory::build(&toks, 4, cfg(3)).unwrap();
+    let e = m.evidence(&[0, 1]);
+    assert_eq!(e.len(), 2);
+    // context [1] (order 2, continuation counts): 1 -> {2, 3}, each with one left extension (0)
+    assert_eq!(e[0].length, 1);
+    assert_eq!((e[0].types, e[0].total), (2, 2));
+    // context [0, 1] (order 3, raw): 0 1 -> 2 (x2), 3 (x1)
+    assert_eq!((e[1].length, e[1].types, e[1].total), (2, 2, 3));
+    assert_eq!(m.evidence(&[]).len(), 0);
+    assert_eq!(m.evidence(&[3]).first().unwrap().types, 1);
+}
+
+#[test]
+fn every_distribution_sums_to_one() {
+    let toks: Vec<u32> = (0..500u32).map(|i| (i * 7 + i / 3) % 11).collect();
+    let m = ExactMemory::build(&toks, 12, cfg(4)).unwrap();
+    for i in 0..60 {
+        let p = m.dist(&toks[i..i + (i % 6)]).unwrap();
+        assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+        assert!(p.iter().all(|&x| x > 0.0));
+    }
+}
+
+#[test]
+fn nbytes_counts_rows_and_unigram() {
+    let m = ExactMemory::build(&[0, 1, 2], 3, cfg(2)).unwrap();
+    let rows: usize = m.tables().iter().map(OrderRows::len).sum();
+    assert_eq!(m.nbytes(), rows * 16 + 3 * 8);
+}
+
+#[test]
+fn mixtures_contracts() {
+    let lq = base(0.3, 50);
+    let p: Vec<f64> = (0..50).map(|j| if j < 5 { 0.2 } else { 0.0 }).collect();
+    // w = 0 leaves the base; normalised output
+    let same = log_linear(&lq, &p, 1.0, 0.0, 1e-30).unwrap();
+    for (a, b) in same.iter().zip(&lq) {
+        assert!((a - b).abs() < 1e-12);
+    }
+    let ll = log_linear(&lq, &p, 0.7, 0.3, 1e-30).unwrap();
+    assert!((ll.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
+    // lam 0 and 1 are the endpoints
+    let l0 = linear(&lq, &p, 0.0, 1e-30).unwrap();
+    for (a, b) in l0.iter().zip(&lq) {
+        assert!((a - b).abs() < 1e-12);
+    }
+    let l1 = linear(&lq, &p, 1.0, 1e-30).unwrap();
+    assert!((l1[0] - 0.2f64.ln()).abs() < 1e-12);
+    let li = linear(&lq, &p, 0.4, 1e-30).unwrap();
+    assert!((li.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
+    assert_eq!(
+        log_add_exp(f64::NEG_INFINITY, f64::NEG_INFINITY),
+        f64::NEG_INFINITY
+    );
+    assert!((log_add_exp(0.0, 0.0) - 2f64.ln()).abs() < 1e-15);
+}
+
+#[test]
+fn gate_is_a_logistic_of_its_features() {
+    let g = Gate {
+        bias: -1.0,
+        coef: vec![0.5, 2.0],
+    };
+    let x = [2.0, 0.25];
+    let want = 1.0 / (1.0 + (-(-1.0 + 1.0 + 0.5f64)).exp());
+    assert!((g.weight(&x).unwrap() - want).abs() < 1e-15);
+    assert!(g.weight(&[1.0]).is_err());
+    assert!(g.weight(&[f64::INFINITY, 0.0]).is_err());
+}
+
+// ---- errors and limits ----
+
+#[test]
+fn configuration_errors() {
+    let bad = |c: ExactConfig, v: usize| ExactMemory::build(&[0, 1], v, c).is_err();
+    assert!(bad(cfg(0), 4));
+    assert!(bad(
+        ExactConfig {
+            discount: 1.5,
+            ..cfg(2)
+        },
+        4
+    ));
+    assert!(bad(
+        ExactConfig {
+            floor: -1.0,
+            ..cfg(2)
+        },
+        4
+    ));
+    assert!(bad(cfg(2), 0));
+    // 14 bits x 5 tokens = 70 > 64: contexts too wide for one key
+    assert!(bad(cfg(6), 10000));
+    assert!(ExactMemory::build(&[0, 1], 10000, cfg(5)).is_ok());
+    // tokens outside the vocabulary, at build and at read
+    assert!(ExactMemory::build(&[0, 9], 4, cfg(2)).is_err());
+    let m = ExactMemory::build(&[0, 1], 4, cfg(2)).unwrap();
+    assert!(m.dist(&[7]).is_err());
+    // empty stream with floor 0: no mass
+    assert!(ExactMemory::build(
+        &[],
+        4,
+        ExactConfig {
+            floor: 0.0,
+            ..cfg(2)
+        }
+    )
+    .is_err());
+    // an empty stream with a floor is the uniform distribution
+    let u = ExactMemory::build(&[], 4, cfg(3)).unwrap();
+    assert!(u
+        .dist(&[1, 2])
+        .unwrap()
+        .iter()
+        .all(|&x| (x - 0.25).abs() < 1e-15));
+}
+
+#[test]
+fn malformed_tables_are_refused() {
+    let m = ExactMemory::build(&[0, 1, 2, 0, 1], 4, cfg(2)).unwrap();
+    let t = m.tables().to_vec();
+    let mut unsorted = t.clone();
+    unsorted[1].ctx.swap(0, 1);
+    unsorted[1].next.swap(0, 1);
+    assert!(ExactMemory::from_tables(4, cfg(2), unsorted).is_err());
+    let mut short = t.clone();
+    short[1].count.pop();
+    assert!(ExactMemory::from_tables(4, cfg(2), short).is_err());
+    assert!(ExactMemory::from_tables(4, cfg(3), t.clone()).is_err());
+    let mut wide = t.clone();
+    wide[0].ctx[0] = 1; // order 1 has empty contexts
+    assert!(ExactMemory::from_tables(4, cfg(2), wide).is_err());
+    let mut outside = t;
+    outside[1].next[0] = 9;
+    assert!(ExactMemory::from_tables(4, cfg(2), outside).is_err());
+}
+
+#[test]
+fn mixture_errors() {
+    let a = vec![-1.0; 3];
+    assert!(log_linear(&a, &[0.5; 2], 0.5, 0.5, 1e-30).is_err());
+    assert!(log_linear(&a, &[0.5; 3], 0.5, 0.5, 0.0).is_err());
+    assert!(log_linear(&a, &[0.5; 3], f64::NAN, 0.5, 1e-30).is_err());
+    assert!(linear(&a, &[0.5; 3], 1.5, 1e-30).is_err());
+    assert!(linear(&[], &[], 0.5, 1e-30).is_err());
+}

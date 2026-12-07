@@ -16,6 +16,8 @@
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
 //! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
+//! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
+//!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
@@ -30,6 +32,7 @@ mod args;
 mod attention;
 mod block;
 mod decoder;
+mod exact;
 mod graph;
 mod heads;
 mod hmm;
@@ -80,6 +83,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     heads::register(m)?;
     interact::register(m)?;
     story_read::register(m)?;
+    exact::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

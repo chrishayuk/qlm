@@ -26,6 +26,12 @@
 //!                       correct.rs: the corrections: additive evidence on the logits, softmax,
 //!                                   class-preserving redistribution, in an explicit order
 //!
+//!  composable sources beside the block (off unless the caller composes them):
+//!                       exact/: ExactMemory (exact-context count tables from a token stream,
+//!                               read as an interpolated Kneser-Ney distribution)
+//!                       mix.rs: composition of two distributions (log-linear, linear, and a
+//!                               context-dependent Gate for the linear weight)
+//!
 //!  learning (fit/, over a frozen model; inference never depends on it):
 //!                       fit/attention.rs: AttnStep (the attention step's forward pass and
 //!                                         parameter gradient, streamed; optional value
@@ -64,12 +70,14 @@ pub mod attention;
 pub mod bench_data;
 pub mod correct;
 pub mod embed;
+pub mod exact;
 pub mod explain;
 pub mod fit;
 pub mod heads;
 pub mod hmm;
 pub mod interact;
 pub mod memory;
+pub mod mix;
 pub mod model;
 pub mod provenance;
 pub mod read;
@@ -83,6 +91,7 @@ pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use embed::Embeddings;
+pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation};
 pub use fit::attention::{AttnStep, Bands, Sequences};
 pub use fit::interact::InteractionGrads;
@@ -94,6 +103,7 @@ pub use heads::{ContextValue, Head};
 pub use hmm::Hmm;
 pub use interact::{Interaction, InteractionParts};
 pub use memory::{Activation, Memory};
+pub use mix::Gate;
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use readout::Readout;

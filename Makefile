@@ -1,8 +1,9 @@
 PY := .venv/bin/python
 RESEARCH ?= ../esoteric/q-lm
+ARCH ?= ../esoteric/q-lm-arch
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test parity parity-block bench bench-py bench-block check watch
+.PHONY: build test parity parity-block parity-arch bench bench-py bench-block check watch
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -19,6 +20,9 @@ parity: build     ## engine against the Python reference (graph bit-identical; H
 
 parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and v6/t2r1.py (F1 and F3)
 	$(PY) python/tests/test_block_parity.py
+
+parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
+	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg
