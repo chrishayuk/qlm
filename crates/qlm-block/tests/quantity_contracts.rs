@@ -1,0 +1,324 @@
+//! Computation over contextual state (qlm_block::quantity, counted_gate, compare): contracts,
+//! errors and limits. Parity with the research code: tests/quantity.rs.
+
+mod common;
+
+use common::quantity::*;
+use qlm_alu::{Alu, AluOp, Limits, Value};
+use qlm_block::compare::{equal, member, Item};
+use qlm_block::quantity::Record;
+use qlm_block::{
+    derive, AnswerTable, Comparison, CountedGate, Derivation, DerivationPolicy, Expression,
+    GateParams, Operand, QuantityLexicon, QuantityState, QuestionStatus, SlotConfig, SlotMemory,
+    ValueRead, ValueReadSession,
+};
+use std::collections::HashMap;
+use std::ops::Range;
+
+fn toks(s: &str) -> Vec<String> {
+    s.split(' ').map(|x| x.to_string()).collect()
+}
+
+#[test]
+fn state_reads_exact_values_and_scales() {
+    let f = fixture();
+    let lex = lexicon(&f);
+    let st = QuantityState::read(
+        &toks("it was 33 % of $1,000.10 and half . what ?"),
+        &lex,
+        &alu(),
+    )
+    .unwrap();
+    let v: Vec<Value> = st.records.iter().map(|r| r.value.clone()).collect();
+    assert_eq!(
+        v,
+        vec![
+            Value::ratio(33, 100).unwrap(),
+            Value::ratio(100_010, 100).unwrap(),
+            Value::ratio(1, 2).unwrap()
+        ]
+    );
+    assert_eq!(st.question, Some(1));
+    assert!(st.records[2].word && !st.records[0].word);
+    // a numeral longer than max_chars is not read; nothing is built in
+    let mut short = lex.clone();
+    short.max_chars = 3;
+    assert_eq!(
+        QuantityState::read(&toks("1234 and 12"), &short, &alu())
+            .unwrap()
+            .records
+            .len(),
+        1
+    );
+    let empty = QuantityLexicon {
+        max_chars: 40,
+        ..QuantityLexicon::default()
+    };
+    let st = QuantityState::read(&toks("two and 3 . what ?"), &empty, &alu()).unwrap();
+    assert_eq!(
+        st.records,
+        vec![Record {
+            value: Value::int(3),
+            sentence: 0,
+            position: 2,
+            word: false
+        }]
+    );
+    assert_eq!(st.sentences.len(), 1);
+    // a scale the ALU refuses under its limits drops the record
+    let tiny = Alu::new(Limits::bounded(4, 4));
+    assert!(QuantityState::read(&toks("99 %"), &lex, &tiny)
+        .unwrap()
+        .records
+        .is_empty());
+}
+
+/// Scores by level: a fixed table, for contracts.
+struct ByLevel(Vec<f64>);
+
+impl DerivationPolicy for ByLevel {
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok(new
+            .map(|i| self.0[items[i].level] + i as f64 * 1e-3)
+            .collect())
+    }
+}
+
+#[test]
+fn derivations_are_exact_bounded_and_scored_by_the_policy() {
+    let lex = lexicon(&fixture());
+    let st = QuantityState::read(&toks("1 and 3 and 0 ."), &lex, &alu()).unwrap();
+    let d = derive(
+        &st,
+        &mut ByLevel(vec![0.0, 1.0, 2.0]),
+        &config(2, 2),
+        &alu(),
+    )
+    .unwrap();
+    // 3 records; 6 ordered pairs x 4 ops minus the 2 divisions by zero; 2 beam items x 1 record x 4 ops x 2 orders minus zero divisors
+    assert_eq!(d.items.iter().filter(|x| x.level == 1).count(), 22);
+    assert!(d
+        .items
+        .iter()
+        .any(|x| x.value == Value::ratio(1, 3).unwrap()));
+    assert!((d.probs.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    let lvl2: Vec<&Derivation> = d.items.iter().filter(|x| x.level == 2).collect();
+    assert!(!lvl2.is_empty() && lvl2.iter().all(|x| x.used.len() == 3));
+    // the beam takes the two best level-1 items (here the last ones enumerated)
+    let parents: std::collections::BTreeSet<usize> = (lvl2.iter())
+        .flat_map(|x| x.operands.iter())
+        .filter_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parents.len(), 2);
+    assert!(parents.iter().all(|&j| j >= d.items.len() - lvl2.len() - 2));
+    // depth 0: records only; the policy must give one score per item
+    let d0 = derive(&st, &mut ByLevel(vec![0.0]), &config(2, 0), &alu()).unwrap();
+    assert_eq!(d0.items.len(), 3);
+    struct Bad;
+    impl DerivationPolicy for Bad {
+        fn score(
+            &mut self,
+            _: &QuantityState,
+            _: &[Derivation],
+            _: Range<usize>,
+        ) -> Result<Vec<f64>, String> {
+            Ok(vec![0.0])
+        }
+    }
+    assert!(derive(&st, &mut Bad, &config(2, 1), &alu()).is_err());
+    let mut bad = config(2, 1);
+    bad.ops.push(AluOp::Neg);
+    assert!(derive(&st, &mut ByLevel(vec![0.0; 3]), &bad, &alu()).is_err());
+    // the ALU's result bound refuses (and counts) what the caller's limits exclude
+    let big = QuantityState::read(&toks("100000 and 100000 ."), &lex, &alu()).unwrap();
+    let small = Alu::new(Limits::bounded(20, 64));
+    let d = derive(&big, &mut ByLevel(vec![0.0; 3]), &config(2, 1), &small).unwrap();
+    assert!(
+        d.refused >= 2
+            && d.items
+                .iter()
+                .all(|x| x.value != Value::int(10_000_000_000i64))
+    );
+    // values group exactly
+    let v = derive(&st, &mut ByLevel(vec![0.0; 3]), &config(2, 1), &alu())
+        .unwrap()
+        .values();
+    let total: f64 = v.iter().map(|x| x.1).sum();
+    assert!((total - 1.0).abs() < 1e-12);
+    let mut seen = v.iter().map(|x| x.0.clone()).collect::<Vec<_>>();
+    seen.dedup();
+    assert_eq!(seen.len(), v.len());
+}
+
+#[test]
+fn expression_says_integers_within_bounds() {
+    let e = said();
+    assert_eq!(e.text(&Value::int(-12)), Some("-12".into()));
+    assert_eq!(e.text(&Value::ratio(1, 2).unwrap()), None);
+    assert_eq!(e.text(&Value::int(2_000_000_000)), None);
+    let e2 = Expression {
+        max_abs: Value::int(10),
+        max_places: 2,
+    };
+    assert_eq!(e2.text(&Value::ratio(5, 2).unwrap()), Some("2.5".into()));
+    assert!(Expression {
+        max_abs: Value::int(-1),
+        max_places: 0
+    }
+    .check()
+    .is_err());
+    let d = e.distribution(&[
+        (Value::int(3), 0.2),
+        (Value::ratio(1, 3).unwrap(), 0.6),
+        (Value::int(3), 0.2),
+    ]);
+    assert_eq!(d, vec![("3".to_string(), 1.0)]);
+    assert!(e
+        .distribution(&[(Value::ratio(1, 3).unwrap(), 1.0)])
+        .is_empty());
+}
+
+#[test]
+fn value_read_contracts_and_errors() {
+    let (cfg, _) = session_fixture(&fixture());
+    let n = cfg.vocab.len();
+    let lp = lp_at(0, n);
+    let mut s = ValueReadSession::new(cfg.clone()).unwrap();
+    // no read, or a read below min_lam: the backend unchanged
+    assert_eq!(
+        s.next_log_probs(&lp, None, &ValueRead::default()).unwrap(),
+        lp
+    );
+    let weak = ValueRead {
+        lam: 0.05,
+        values: vec![("12".into(), 1.0)],
+    };
+    assert_eq!(s.next_log_probs(&lp, None, &weak).unwrap(), lp);
+    // a read: the mixture is normalised, and puts the value's mass on its word
+    let r = ValueRead {
+        lam: 0.5,
+        values: vec![("12".into(), 0.5), ("999".into(), 0.5)],
+    };
+    let out = s.next_log_probs(&lp, None, &r).unwrap();
+    let z: f64 = out.iter().map(|x| x.exp()).sum();
+    assert!((z - 1.0).abs() < 1e-12);
+    let i12 = cfg.base_words["12"] as usize;
+    assert!((out[i12].exp() - (0.5 * lp[i12].exp() + 0.25)).abs() < 1e-12);
+    // the spelled value's posterior carries to its digits: after SPELL, "9" is most likely
+    s.push(cfg.vocab.spell_id(), &lp, &r).unwrap();
+    let out = s.next_log_probs(&lp, None, &r).unwrap();
+    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9');
+    assert!(out[nine].exp() > 0.4);
+    // errors: wrong length, a base token inside a spelled word, a token outside the vocabulary
+    assert!(s.next_log_probs(&lp[1..], None, &r).is_err());
+    assert!(s.push(3, &lp, &r).is_err());
+    assert!(s.push(n as u32, &lp, &r).is_err());
+    let mut bad = cfg.clone();
+    bad.post_mu = 1.5;
+    assert!(ValueReadSession::new(bad).is_err());
+    let mut bad = cfg.clone();
+    bad.base_words.insert("x".into(), n as u32);
+    assert!(ValueReadSession::new(bad).is_err());
+}
+
+#[test]
+fn gate_errors_and_back_off() {
+    let p = GateParams {
+        a: 0.1,
+        b: 20.0,
+        s: 2.0,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    let k = |a: &str, b: &str, c: &str| vec![a.to_string(), b.to_string(), c.to_string()];
+    let g = CountedGate::from_counts(
+        [
+            (k("a", ":", "q1"), 10.0, 9.0),
+            (k("a", ":", "q2"), 10.0, 1.0),
+        ],
+        p,
+    )
+    .unwrap();
+    // an unseen fine key backs off to its coarse key's estimate
+    let lc = (10.0 + 0.1) / (20.0 + 20.1);
+    assert!((g.lam(&k("a", ":", "q3")) - lc).abs() < 1e-15);
+    assert!(g.lam(&k("a", ":", "q1")) > g.lam(&k("a", ":", "q2")));
+    assert_eq!(g.len(), 2);
+    assert!(g.nbytes() > 0);
+    assert!(CountedGate::from_counts([(k("a", "b", "c"), 1.0, 2.0)], p).is_err());
+    assert!(CountedGate::from_counts([(vec!["a".to_string()], 1.0, 0.0)], p).is_err());
+    assert!(CountedGate::from_counts(
+        Vec::new(),
+        GateParams {
+            a: 0.0,
+            b: 0.0,
+            ..p
+        }
+    )
+    .is_err());
+    assert!(CountedGate::from_counts(Vec::new(), GateParams { s: 0.0, ..p }).is_err());
+}
+
+#[test]
+fn comparison_primitives() {
+    let a = alu();
+    let n = |x: i64| Item::Number(Value::int(x));
+    assert!(equal(&a, &n(2), &Item::Number(Value::ratio(4, 2).unwrap())).unwrap());
+    assert!(!equal(&a, &n(2), &Item::Number(Value::ratio(5, 2).unwrap())).unwrap());
+    assert!(equal(&a, &Item::Token(4), &Item::Token(4)).unwrap());
+    assert!(equal(&a, &n(2), &Item::Token(2)).is_err());
+    assert!(member(&a, &n(3), &[Item::Token(3), n(1), n(3)]).unwrap());
+    assert!(!member(&a, &Item::Token(1), &[n(1)]).unwrap());
+    // status against a SlotMemory: an entity with a value of the question word's kind
+    let emb = vec![1.0, 0.0, 0.0, 1.0, 1.0, 0.1, 0.9, 0.2, 0.0, 1.0];
+    let content = vec![true; 5];
+    let cmp = Comparison::new(emb, 2, true, content, 0.8).unwrap();
+    let cfg = SlotConfig {
+        slot_of: vec![0, 1, 0, 0, 1],
+        value: vec![false, false, true, true, true],
+        addressable: vec![false; 5],
+        recency: 0.0,
+        rho: 0.0,
+        carry: false,
+        consume: false,
+    };
+    let mut mem = SlotMemory::new();
+    mem.commit(0, &[2], &cfg).unwrap();
+    assert_eq!(cmp.status_in(&[0, 2], &mem), Some(QuestionStatus::Match));
+    assert_eq!(cmp.status_in(&[0, 3], &mem), Some(QuestionStatus::Mismatch));
+    assert_eq!(cmp.status_in(&[0, 1], &mem), Some(QuestionStatus::Unknown));
+    assert_eq!(cmp.status_in(&[1, 2], &mem), None);
+    assert!(Comparison::new(vec![1.0; 5], 2, true, vec![], 0.4).is_err());
+    // the answer table: smoothing over every answer; no entry, no read
+    let t = AnswerTable::new(
+        [
+            (
+                QuestionStatus::Match,
+                [("yes".to_string(), 3.0)].into_iter().collect(),
+            ),
+            (
+                QuestionStatus::Mismatch,
+                [("no".to_string(), 1.0)].into_iter().collect(),
+            ),
+        ]
+        .into_iter()
+        .collect(),
+        0.5,
+    )
+    .unwrap();
+    assert_eq!(t.answers(), ["no", "yes"]);
+    assert_eq!(
+        t.distribution(QuestionStatus::Match).unwrap(),
+        vec![("no".to_string(), 0.125), ("yes".to_string(), 0.875)]
+    );
+    assert!(t.distribution(QuestionStatus::Unknown).is_none());
+    assert!(AnswerTable::new(HashMap::new(), -1.0).is_err());
+}
