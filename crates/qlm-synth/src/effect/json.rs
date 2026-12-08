@@ -157,6 +157,35 @@ pub fn term_json(t: &Term) -> Value {
     }
 }
 
+/// The term `v` describes (the form [`term_json`] writes): `"n"`, `"r<i>"` or `[OP, TERM, TERM]` with a
+/// binary ALU operation; nested at most `max_depth` levels.
+pub fn term_from_json(v: &Value, max_depth: usize) -> Result<Term, String> {
+    match v {
+        Value::String(s) if s == "n" => Ok(Term::Number),
+        Value::String(s) => (s.strip_prefix('r'))
+            .filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_digit()))
+            .and_then(|i| i.parse().ok())
+            .map(Term::Role)
+            .ok_or(format!("a term leaf is \"n\" or \"r<i>\", not {s:?}")),
+        Value::Array(a) if a.len() == 3 => {
+            if max_depth == 0 {
+                return Err("a term nested too deeply".into());
+            }
+            let op = (a[0].as_str().and_then(|o| o.parse::<AluOp>().ok()))
+                .filter(|o| o.arity() == 2)
+                .ok_or(format!("not a binary operation: {}", a[0]))?;
+            Ok(Term::Apply(
+                op,
+                Box::new(term_from_json(&a[1], max_depth - 1)?),
+                Box::new(term_from_json(&a[2], max_depth - 1)?),
+            ))
+        }
+        other => Err(format!(
+            "a term is \"n\", \"r<i>\" or [OP, TERM, TERM], not {other}"
+        )),
+    }
+}
+
 fn hypothesis_json(h: &Hypothesis) -> Value {
     match h {
         Hypothesis::Keep => json!("keep"),

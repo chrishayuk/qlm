@@ -331,3 +331,53 @@ fn the_json_request_path_runs_the_stage() {
     req["effect"]["extra"] = json!(1);
     assert!(run_request(&req, Arc::new(AtomicBool::new(false))).is_err());
 }
+
+#[test]
+fn terms_round_trip_through_their_json_form() {
+    use qlm_synth::effect::json::{term_from_json, term_json};
+    let t = app(
+        AluOp::Sub,
+        app(AluOp::Add, Term::Number, Term::Role(1)),
+        Term::Role(0),
+    );
+    assert_eq!(term_json(&t), json!(["SUB", ["ADD", "n", "r1"], "r0"]));
+    assert_eq!(term_from_json(&term_json(&t), 8).unwrap(), t);
+    assert!(term_from_json(&term_json(&t), 1).is_err(), "depth bound");
+    for bad in [
+        json!("x"),
+        json!("r"),
+        json!("r-1"),
+        json!(["NOT", "n", "n"]),
+        json!(["ADD", "n"]),
+        json!(3),
+    ] {
+        assert!(term_from_json(&bad, 8).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_bare_input_effect_has_a_json_form() {
+    // "own": the state becomes n, a program that is one register copy (written as op COPY)
+    let req = json!({
+        "effect": {"ops": ["ADD", "SUB"], "max_size": 2, "max_terms": 1000, "max_orientations": 2,
+                   "steps": {"base": 16, "per_unit": 0, "max": 16}, "store_bits": 65536,
+                   "result_bits": 256, "work_bits": 512},
+        "budget": {"max_expansions": 1_000_000, "max_steps": 1_000_000},
+        "examples": [{"n": 4, "before": [7], "after": [4]}, {"n": 2, "before": ["absent"], "after": [2]}],
+    });
+    let out = run_request(&req, Arc::new(AtomicBool::new(false))).unwrap();
+    assert_eq!(out["status"], "found");
+    assert_eq!(out["hypotheses"], json!(["n"]));
+    let library = qlm_synth::json::capabilities(&out).unwrap();
+    let e = qlm_program::effect::json::effect_from_json(&out["effect"], &library).unwrap();
+    let want = Term::Number.compile(1, plan().steps).unwrap();
+    assert_eq!(e.updates, vec![Update::Set(want)]);
+    let caps = qlm_synth::json::capabilities_json(&library).unwrap();
+    assert!(caps.to_string().contains("\"COPY\""));
+    assert_eq!(
+        qlm_synth::json::capabilities(&json!({ "capabilities": caps }))
+            .unwrap()
+            .len(),
+        1
+    );
+}

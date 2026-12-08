@@ -19,6 +19,8 @@ qlm-block.workspace = true
 qlm-alu.workspace = true
 qlm-program.workspace = true
 qlm-synth.workspace = true
+qlm-step = { path = "../qlm-step" }
+qlm-store = { path = "../qlm-store" }
 num-traits = "0.2"
 rayon.workspace = true
 serde_json = "1.0"

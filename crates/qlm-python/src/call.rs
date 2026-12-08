@@ -152,6 +152,34 @@ impl PyLibrary {
         )
     }
 
+    /// Executes the operation stored under `id` as `trace_call` does: per-step records within `trace_bits`.
+    /// The records are those of the stored (canonical) form, whose registers may be numbered differently
+    /// from the entry added: the same results and steps, not necessarily the same register names.
+    #[pyo3(signature = (id, args, work, *, result_bits, work_bits, store_bits, trace_bits))]
+    #[allow(clippy::too_many_arguments)]
+    fn trace(
+        &self,
+        py: Python<'_>,
+        id: &str,
+        args: Vec<i64>,
+        work: u64,
+        result_bits: u64,
+        work_bits: u64,
+        store_bits: u64,
+        trace_bits: u64,
+    ) -> PyResult<Py<PyAny>> {
+        crate::trace::traced(
+            py,
+            &self.get(id)?,
+            args,
+            work,
+            result_bits,
+            work_bits,
+            store_bits,
+            trace_bits,
+        )
+    }
+
     fn __contains__(&self, id: &str) -> bool {
         self::id(id).is_ok_and(|i| self.inner.get(i).is_ok())
     }

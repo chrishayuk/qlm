@@ -12,7 +12,8 @@ The engine (``qlm._engine``, Rust) does every numerical step; this package wraps
 the architecture:
 
 - ``qlm.graph``: state and addressing (the working graph, typed state, the addressing contract);
-- ``qlm.capabilities``: transformation by acquired capabilities, executed exactly;
+- ``qlm.capabilities``: transformation by acquired capabilities, executed exactly (traced per step on request), and
+  effects: capabilities whose output is a new version of working-graph state;
 - ``qlm.block``: the embedding-native block's steps, sessions and checkpoints;
 - ``qlm.learn``: learning (readout fits, local credit, EM, counting), separate from inference;
 - ``qlm.observe``: metrics, run directories, file identity;

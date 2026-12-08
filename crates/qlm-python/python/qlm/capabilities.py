@@ -14,6 +14,9 @@
   ``qlm.graph.Graph`` (Result nodes carry provenance "supplied" or "acquired" with the capability's id), and
   ``answer_values(graph, goal)``: the answer distribution read back from the graph.
 
+Also ``trace_call`` (per-step execution records) and effects (``Effect``, ``observe``, ``current_state``, ``versions``,
+``apply_effect``, ``acquire_effect``), described where they are imported below.
+
 Every bound is the caller's; a failed or over-budget call raises ``ValueError``, never a guess.
 """
 from ._engine import acquire, merge  # noqa: F401
@@ -32,3 +35,30 @@ __all__ = [
 from ._engine import EXECUTION_MODES, ModeExecutor, step_allowance  # noqa: E402,F401
 
 __all__ += ["EXECUTION_MODES", "ModeExecutor", "step_allowance"]
+
+# Per-step execution records (requirement 9): ``trace_call(entry, args, work, *, result_bits, work_bits, store_bits,
+# trace_bits)`` and ``Library.trace(id, ...)``: the same execution as ``call_operation`` / ``Library.call`` with every
+# machine step recorded (index, instruction, reads, writes, error, the registers after it) within ``trace_bits``;
+# ``status`` says "halted", "trace_full" or "failed". A nested call's inner steps are not recorded: one literal WRITE
+# per result stands for the call.
+from ._engine import trace_call  # noqa: E402,F401
+
+__all__ += ["trace_call"]
+
+# Effects (``qlm_program::effect``, ``qlm_block::effects``, ``qlm_synth::effect``; docs/architecture/effects.md):
+# capabilities whose output is a change of working-graph state.
+# - ``Effect.from_terms(arity, updates | None, query | None, *, steps)``, ``Effect.from_json(doc)``, ``to_json()``,
+#   ``id``, ``arity``, ``kind``, ``evaluate(n, roles, *, result_bits, work_bits, store_bits, work)``;
+# - ``observe(graph, entity, value | None, *, mode, op, max_versions)``: a new state version (None: unknown);
+# - ``current_state(graph, entity) -> EntityState`` (``kind`` "absent" / "unknown" / "value", ``value``);
+# - ``versions(graph, entity)``: the entity's state nodes, oldest first;
+# - ``apply_effect(graph, effect, bindings, n, *, mode, region_nodes, region_edges, max_versions, result_bits,
+#   work_bits, store_bits, work)``: ``{"event", "states"}`` or ``{"result", "value"}``, or ``EffectRefusal``
+#   (``kind``, ``role``, ``read``) with the graph unchanged;
+# - ``acquire_effect(examples, *, ops, max_size, max_terms, max_orientations, steps, store_bits, result_bits,
+#   work_bits, max_expansions, max_steps, time_limit_secs)``: the acquisition result, ``effect`` an ``Effect``.
+from ._engine import (Effect, EffectRefusal, EntityState, acquire_effect, apply_effect, current_state,  # noqa: E402,F401
+                      observe, versions)
+
+__all__ += ["Effect", "EffectRefusal", "EntityState", "observe", "current_state", "versions", "apply_effect",
+            "acquire_effect"]

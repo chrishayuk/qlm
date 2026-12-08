@@ -18,6 +18,10 @@
 //! any is made (the caller's remaining steps and work, every destination, the store's capacity and
 //! the trace's): if one could not be made, none is, and none is recorded.
 //!
+//! [`call_traced`] is the same call with its machine's step records kept, within a caller-supplied
+//! trace bound (requirement 9: per-step execution records); what it does and does not record is
+//! documented there.
+//!
 //! # Memory
 //! The callee never writes the caller's memory and never sees the caller's registers. What it may
 //! READ is decided by its declaration ([`Memory`]) and the call:
@@ -36,7 +40,7 @@
 
 use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
-use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, Target};
+use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
 use qlm_store::{Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
@@ -209,6 +213,21 @@ fn call_valid(
     seen: Seen,
     work: &mut Work,
 ) -> Result<Vec<Value>, ExecError> {
+    let mut m = machine(op, args, alu, bits, seen, u64::MAX)?;
+    run_valid(&mut m, &op.graph, work)?;
+    results(&m, op)
+}
+
+/// The machine a call of `op` on `args` runs on: its frame, the arguments in its input registers,
+/// its constants protected, the memory `seen`, its step allowance for `args`, and `trace_bits`.
+fn machine(
+    op: &Operation,
+    args: &[Value],
+    alu: &Alu,
+    bits: u64,
+    seen: Seen,
+    trace_bits: u64,
+) -> Result<Machine, ExecError> {
     let mut regs = vec![Value::Int(BigInt::from(0)); op.data];
     regs.extend(op.constants.iter().cloned());
     for (r, v) in op.inputs.iter().zip(args) {
@@ -225,13 +244,80 @@ fn call_valid(
     }
     let budget = Budget {
         steps: allowance(op, args),
-        trace_bits: u64::MAX,
+        trace_bits,
     };
-    let mut m = Machine::new(store, *alu, budget);
-    run_valid(&mut m, &op.graph, work)?;
+    Ok(Machine::new(store, *alu, budget))
+}
+
+/// The values of `op`'s output registers, in declared order.
+fn results(m: &Machine, op: &Operation) -> Result<Vec<Value>, ExecError> {
     (op.outputs.iter())
         .map(|r| m.store().reg(*r).cloned().map_err(ExecError::Read))
         .collect()
+}
+
+/// A call executed with its machine's trace kept ([`call_traced`]).
+#[derive(Clone, Debug)]
+pub struct Traced {
+    /// The store before the first step (the frame, the arguments, the constants protected).
+    pub initial: Store,
+    /// One record per step of the call's own machine, in order (see [`call_traced`] for what a
+    /// nested call leaves in it).
+    pub trace: Vec<StepRecord>,
+    /// The store after the last recorded step.
+    pub last: Store,
+    /// Steps the machine attempted (failed ones included).
+    pub steps: u64,
+    /// The results in declared output order, or why there are none. A trace that would exceed
+    /// `trace_bits` ends at the refused step: `ExecError::Step(StepError::TraceFull)`, the steps
+    /// before it recorded, the refused one neither executed nor recorded.
+    pub outcome: Result<Vec<Value>, ExecError>,
+}
+
+/// [`call`] on an operation that reads no memory, keeping the machine's step records within
+/// `trace_bits` (accounted by `qlm_step::record_bits`). It is the same execution as [`call`] (the same
+/// machine, allowance, ALU, store and aggregate `work`); only the trace bound differs.
+///
+/// What is recorded is the call's **own** machine: every instruction, its reads, its writes and its
+/// error, as `qlm_step` records them, and the final `HALT`. A nested call ([`crate::graph::Call`])
+/// runs on its own machine, whose steps are **not** recorded; the caller's trace holds, per result,
+/// the one `WRITE` of a literal that put it in its destination (with the inner steps counted in
+/// `work`). Replaying the trace (`qlm_step::replay` from `initial`) therefore reproduces `last` without
+/// re-executing the callee.
+///
+/// `Err` before any step: a malformed operation, a wrong number of arguments, an operation that reads
+/// memory ([`ExecError::NoMemory`]: there is no caller store at the top level), or a store that cannot
+/// be built.
+pub fn call_traced(
+    op: &Operation,
+    args: &[Value],
+    alu: &Alu,
+    bits: u64,
+    trace_bits: u64,
+    work: &mut Work,
+) -> Result<Traced, ExecError> {
+    if !op.is_valid() {
+        return Err(ExecError::Operation);
+    }
+    if args.len() != op.inputs.len() {
+        return Err(ExecError::Arity {
+            expected: op.inputs.len(),
+            given: args.len(),
+        });
+    }
+    if op.memory != Memory::None {
+        return Err(ExecError::NoMemory);
+    }
+    let mut m = machine(op, args, alu, bits, Seen::Nothing, trace_bits)?;
+    let initial = m.store().clone();
+    let outcome = run_valid(&mut m, &op.graph, work).and_then(|()| results(&m, op));
+    Ok(Traced {
+        initial,
+        steps: m.steps_used(),
+        last: m.store().clone(),
+        trace: m.take_trace(),
+        outcome,
+    })
 }
 
 /// The window the registers `w` hold for the call at `node`.
