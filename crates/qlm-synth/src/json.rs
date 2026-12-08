@@ -1,4 +1,5 @@
-//! The JSON interface: an acquisition request in, its result out. Used by the `qlm-synth` binary
+//! The JSON interface: an acquisition request in, its result out ([`run_request`]). Used by the
+//! `qlm-synth` binary and the Python package (`qlm.capabilities.acquire`, `qlm.capabilities.merge`)
 //! so that experiments (for example the Python research layer) drive the engine without
 //! re-implementing it.
 //!
@@ -66,8 +67,10 @@ use serde_json::{json, Value};
 
 mod calls;
 mod program;
+mod run;
 
 pub use program::{capabilities, capabilities_json, merge, node_json, parse_nodes};
+pub use run::run_request;
 
 /// A promoted library operation (an entry with its `interface`, the form a request's `operations` use).
 pub fn operation_from_json(v: &Value) -> Result<Operation, String> {

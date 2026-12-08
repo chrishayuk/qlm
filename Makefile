@@ -26,7 +26,7 @@ test:             ## Rust unit tests
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
 
 test-py: build    ## the self-contained Python tests (as CI runs them)
-	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_invoke.py
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_invoke.py python/tests/test_acquire.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
 
