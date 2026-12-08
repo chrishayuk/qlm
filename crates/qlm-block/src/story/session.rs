@@ -154,6 +154,14 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.sentence.next_logits().0
     }
 
+    /// The readout input at the next position (engine requirement 13): the vector the readout
+    /// multiplies to give [`StorySession::base_logits`], i.e. the block state with this story's read
+    /// added and the interaction block applied. The story corrections (cache, opening prior) come
+    /// after the readout and are not in it.
+    pub fn readout_input(&self) -> Vec<f64> {
+        self.sentence.next_state()
+    }
+
     /// A session for the next sentence, reading the story's recent sentences (if the model has a
     /// story read), on the token graph `tg` (graph path).
     fn new_sentence(&self, tg: Option<TokenGraph>) -> Session<M> {

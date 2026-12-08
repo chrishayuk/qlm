@@ -37,7 +37,9 @@ pub struct Session<M: Deref<Target = Model>> {
     /// or `None` where the token was appended unscored ([`Session::push_unscored`]).
     history: Vec<Option<(Route, f64)>>,
     /// The logits and route for the current prefix, computed at most once per prefix.
-    pending: std::cell::RefCell<Option<(Vec<f64>, Route)>>,
+    /// The next position's logits, route and readout input (the vector the readout multiplies), cached until a
+    /// token is pushed.
+    pending: std::cell::RefCell<Option<(Vec<f64>, Route, Vec<f64>)>>,
     /// The role blocks' filters after the appended tokens (empty without role blocks).
     roles: Vec<RoleFilter>,
     /// First-pass states of the appended positions ([`crate::heads`]; empty for single-read
@@ -171,8 +173,8 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// The logits for the next token given the prefix, and the route used.
     pub fn next_logits(&self) -> (Vec<f64>, Route) {
-        if let Some(p) = self.pending.borrow().as_ref() {
-            return p.clone();
+        if let Some((z, r, _)) = self.pending.borrow().as_ref() {
+            return (z.clone(), r.clone());
         }
         let t = self.tokens.len();
         let route = self.route();
@@ -191,8 +193,20 @@ impl<M: Deref<Target = Model>> Session<M> {
         // the position's own first-pass state is kept only once its token is appended
         first.truncate(t);
         let out = (self.model.readout.logits(&x, 1), route);
-        *self.pending.borrow_mut() = Some(out.clone());
+        *self.pending.borrow_mut() = Some((out.0.clone(), out.1.clone(), x));
         out
+    }
+
+    /// The readout input at the next position: the state the readout multiplies (the position's state row
+    /// with the story read added and the interaction block applied), so that
+    /// `readout.logits(next_state())` equals [`Session::next_logits`]. It is computed with, and cached
+    /// beside, the next position's logits.
+    pub fn next_state(&self) -> Vec<f64> {
+        if self.pending.borrow().is_none() {
+            self.next_logits();
+        }
+        let p = self.pending.borrow();
+        p.as_ref().expect("cached by next_logits").2.clone()
     }
 
     /// The next-token log-probabilities (over words and END).

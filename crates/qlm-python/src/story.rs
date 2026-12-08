@@ -115,6 +115,13 @@ impl PyStorySession {
         self.inner.base_logits().into_pyarray(py)
     }
 
+    /// The readout input at the next position: the vector the readout multiplies to give
+    /// ``base_logits()`` (block state, story read added, interaction block applied). Call it before
+    /// each ``push`` to collect a sentence's states.
+    fn readout_input<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.readout_input().into_pyarray(py)
+    }
+
     /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1).
     fn sample(&self, u: f64) -> PyResult<usize> {
         if !(0.0..1.0).contains(&u) {
