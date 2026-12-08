@@ -504,6 +504,7 @@ dependencies = [
  "qlm-wgraph",
  "rayon",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

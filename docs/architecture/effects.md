@@ -181,3 +181,10 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
 ## Resolved questions
 
 The earlier open questions (versioning budgets, role binding, crate placement) are settled by decisions 4, 6 and 9.
+
+## Under the cycle
+
+`effects::apply_versions` is `apply` at caller-given state versions (one per role) instead of the current ones, with
+the event's number optional. The cycle's effect transform ([cycle.md](cycle.md)) uses it so each derivation reads and
+extends its own version of an entity's state, and records which version it read in its template. `apply` is
+`apply_versions` at the current versions; its behaviour is unchanged.

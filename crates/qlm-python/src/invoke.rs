@@ -25,7 +25,7 @@ fn parse_domain(d: &str) -> PyResult<Domain> {
     }
 }
 
-fn parse_bindings(b: &str) -> PyResult<iv::Bindings> {
+pub(crate) fn parse_bindings(b: &str) -> PyResult<iv::Bindings> {
     match b {
         "distinct" => Ok(iv::Bindings::Distinct),
         "with_repetition" => Ok(iv::Bindings::WithRepetition),
@@ -39,7 +39,7 @@ fn parse_bindings(b: &str) -> PyResult<iv::Bindings> {
 /// inside `domain`, each execution bounded by `work` steps and `store_bits`.
 #[pyclass(name = "Invocable", module = "qlm", frozen, skip_from_py_object)]
 pub(crate) struct PyInvocable {
-    inner: iv::Invocable,
+    pub(crate) inner: iv::Invocable,
 }
 
 #[pymethods]
@@ -100,7 +100,7 @@ impl PyCountedKeys {
 /// Counted binding of operands to a capability's input slots.
 #[pyclass(name = "BindTable", module = "qlm")]
 pub(crate) struct PyBindTable {
-    inner: iv::BindTable,
+    pub(crate) inner: iv::BindTable,
 }
 
 #[pymethods]

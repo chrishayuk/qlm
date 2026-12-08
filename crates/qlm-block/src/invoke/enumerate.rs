@@ -1,0 +1,159 @@
+//! The candidates of one invocation step: filter by arity, domain and definedness, bind, execute, score. The one
+//! implementation behind [`super::invoke_step`] and the cycle's invoke transform (`crate::cycle::InvokeTransform`).
+
+use super::bind::BindTable;
+use super::step::{Bindings, Invocable, Operand, StepCandidate};
+use qlm_alu::{Alu, Value};
+use qlm_wgraph::basics::NodeId;
+
+/// The enumeration's bounds and switches (see [`super::InvokeConfig`]).
+pub(crate) struct Enumerate<'a> {
+    pub top_caps: usize,
+    pub max_bindings: usize,
+    pub bindings: Bindings,
+    /// Every binding must use at least one of these nodes (`None`: no requirement).
+    pub require: Option<&'a [NodeId]>,
+}
+
+/// The bindings of `k` slots over `n` operands in lexicographic order (see [`Bindings`]), at most `limit`.
+fn bindings(
+    n: usize,
+    k: usize,
+    mode: Bindings,
+    limit: usize,
+    out: &mut Vec<Vec<usize>>,
+) -> Result<(), String> {
+    fn rec(
+        n: usize,
+        k: usize,
+        reuse: bool,
+        cur: &mut Vec<usize>,
+        used: &mut [bool],
+        out: &mut Vec<Vec<usize>>,
+        limit: usize,
+    ) -> bool {
+        if cur.len() == k {
+            if out.len() >= limit {
+                return false;
+            }
+            out.push(cur.clone());
+            return true;
+        }
+        for i in 0..n {
+            if used[i] && !reuse {
+                continue;
+            }
+            let was = used[i];
+            used[i] = true;
+            cur.push(i);
+            let ok = rec(n, k, reuse, cur, used, out, limit);
+            cur.pop();
+            used[i] = was;
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+    let reuse = mode == Bindings::WithRepetition;
+    if rec(
+        n,
+        k,
+        reuse,
+        &mut Vec::new(),
+        &mut vec![false; n],
+        out,
+        limit,
+    ) {
+        Ok(())
+    } else {
+        Err(format!(
+            "more than {limit} bindings of {k} slots over {n} operands"
+        ))
+    }
+}
+
+pub(crate) fn logsumexp(xs: &[f64]) -> f64 {
+    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    if !m.is_finite() {
+        return m;
+    }
+    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+}
+
+/// The executed candidates with their log-probabilities, most probable first (ties: capability index, then binding order), with `prob`
+/// normalised over them and `node` unset. `values[i]` is `ops[i]`'s value; `address[i]` scores `caps[i]`
+/// (−∞ masks it). The caller has checked the address, the operands and the capabilities.
+pub(crate) fn candidates(
+    caps: &[Invocable],
+    address: &[f64],
+    bind: &BindTable,
+    ops: &[Operand],
+    values: &[Value],
+    e: &Enumerate<'_>,
+    alu: &Alu,
+) -> Result<Vec<(StepCandidate, f64)>, String> {
+    let lp = address;
+    let mut order: Vec<usize> = (0..caps.len()).collect();
+    order.sort_by(|&a, &b| lp[b].total_cmp(&lp[a]).then(a.cmp(&b)));
+    // (cap, binding, value, log P(cap) + log P(binding | cap))
+    let mut cands: Vec<(usize, Vec<usize>, Value, f64)> = Vec::new();
+    let mut taken = 0;
+    for c in order {
+        if taken >= e.top_caps {
+            break;
+        }
+        let k = caps[c].arity();
+        let enough = match e.bindings {
+            Bindings::Distinct => k <= ops.len(),
+            Bindings::WithRepetition => !ops.is_empty(),
+        };
+        // -inf: the caller masks the capability (not proposed).
+        if !enough || lp[c] == f64::NEG_INFINITY {
+            continue;
+        }
+        let mut perms = Vec::new();
+        bindings(ops.len(), k, e.bindings, e.max_bindings, &mut perms)?;
+        let mut mine: Vec<(Vec<usize>, Value, f64)> = Vec::new();
+        for p in perms {
+            if let Some(r) = e.require {
+                if !p.iter().any(|&i| r.contains(&ops[i].node)) {
+                    continue;
+                }
+            }
+            let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
+            let (Some(v), _) = caps[c].apply(&args, alu) else {
+                continue;
+            };
+            let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
+            let s = bind.score(c, &per);
+            if s == f64::NEG_INFINITY {
+                continue; // the binding table excludes it
+            }
+            mine.push((p, v, s));
+        }
+        if mine.is_empty() {
+            continue; // the state admits no binding: not proposed
+        }
+        taken += 1;
+        let z = logsumexp(&mine.iter().map(|m| m.2).collect::<Vec<_>>());
+        for (p, v, s) in mine {
+            cands.push((c, p, v, lp[c] + s - z));
+        }
+    }
+    let z = logsumexp(&cands.iter().map(|c| c.3).collect::<Vec<_>>());
+    let mut out: Vec<(StepCandidate, f64)> = (cands.into_iter())
+        .map(|(cap, p, value, s)| {
+            let c = StepCandidate {
+                cap,
+                operands: p.iter().map(|&i| ops[i].node).collect(),
+                value,
+                prob: (s - z).exp(),
+                node: None,
+            };
+            (c, s - z)
+        })
+        .collect();
+    out.sort_by(|(a, _), (b, _)| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));
+    Ok(out)
+}

@@ -26,6 +26,7 @@ processes that operate on one architecture:
 | state | [state.md](state.md) | what the model knows (model graph) and is thinking about (working graph): identity, typed values, relations, provenance, budgets, the lifecycle of a result |
 | addressing | [addressing.md](addressing.md) | finding relevant information or computation: one contract, many scorers (lift, bilinear attention, exact, relations, capability proposal) |
 | transformation | [transformation.md](transformation.md) | applying operations to what was read: supplied ALU, acquired capabilities, statistical transforms; writing results back |
+| cycle | [cycle.md](cycle.md) | the ONE bounded cycle driver over acquired capabilities, effects and dense transforms: beam, budgets, regions, templates, goal tests and stopping |
 | capabilities | [capabilities.md](capabilities.md) | executable knowledge: acquisition, identity, verification, composition, merging, execution modes |
 | effects (target) | [effects.md](effects.md) | design: executed capabilities change working-graph state as versioned Event nodes in regions; base for collection and event state |
 | readout | [readout.md](readout.md) | expressing the resulting state as language |

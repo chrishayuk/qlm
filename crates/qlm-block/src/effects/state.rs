@@ -93,7 +93,7 @@ pub fn current_node(
 }
 
 /// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).
-fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId) -> bool {
+pub(crate) fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId) -> bool {
     g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
 }
 
@@ -137,6 +137,28 @@ pub fn versions(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<Vec<NodeId
     }
     out.reverse();
     Ok(out)
+}
+
+/// How many versions the chain ending at `s` holds (0 for `None`): `s` and every state of `entity` it supersedes
+/// through `version_of`. For an entity's current node this is its whole history.
+pub(crate) fn chain_len(
+    g: &Graph,
+    t: &EffectTypes,
+    entity: NodeId,
+    s: Option<NodeId>,
+) -> Result<usize, StateError> {
+    let mut len = 0;
+    let mut at = s;
+    while let Some(s) = at {
+        len += 1;
+        if len > g.len() {
+            return Err(StateError::Malformed("a state chain that cycles"));
+        }
+        at = (g.edges(s, t.version_of).into_iter())
+            .map(|e| e.dst)
+            .find(|&p| is_state_of(g, t, p, entity));
+    }
+    Ok(len)
 }
 
 /// Writes a new state node for `entity` holding `state` (Unknown or a Value), superseding `previous`.
