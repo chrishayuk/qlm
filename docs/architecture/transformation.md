@@ -29,13 +29,23 @@ One step of the cycle:
 1. **Address:** a log-score per capability, from any scorer.
 2. **Filter:** arity against the operands, declared domain, and definedness (the program executes within its work
    bound).
-3. **Bind:** counted `BindTable`, P(slot | operand features), over Quantity and Result nodes.
+3. **Bind:** counted `BindTable`, P(slot | operand features), over Quantity nodes, caller-declared constants and
+   Result nodes. `InvokeConfig.bindings` says how slots are filled: `Distinct` (k-permutations of distinct operands)
+   or `WithRepetition` (every k-tuple, so `square = multiply(x, x)`). Both enumerate in lexicographic order of operand
+   indices (the distinct tuples keep their relative order under repetition), and both are bounded by `max_bindings`
+   per capability: enumeration past it is refused, never truncated. Ties in probability keep this order.
 4. **Execute:** exactly, through `qlm_program::exec`.
 5. **Write:** a Result node per candidate (`derived_from` in slot order; provenance Acquired with the content id),
    linked from the goal by probability.
 
 A later step can require the previous result, so it re-addresses through the graph. `write = false` is the
 writes-disabled control.
+
+**Constants** (`invoke::write_constant`) are operands the caller declares as data: a Quantity node with an exact value,
+the attribute `constant = true` and provenance Supplied (op `constant`). `operands` lists them after the quantities and
+before the results, with features `kind:constant` and `constant:<value>`; they take no `rank`, and `state_features`
+does not count them, so declaring a constant leaves the problem's features unchanged. A Result computed from one
+names it in `derived_from` (`successor = add(x, 1)`). The engine declares no constant itself.
 
 ## Rules
 
