@@ -383,7 +383,9 @@ fn open_checkpoint(
             let mut ck = qlm_format::Checkpoint::open(path)?;
             let secs = PyCheckpointSections::of(&ck)?;
             ck.ints.clear();
-            let mut m = b::Model::from_checkpoint(&ck)?;
+            // the composition sections are returned beside the model (`secs`), for the composed
+            // session to run; the base model alone does not read them
+            let mut m = b::Model::from_checkpoint_base_only(&ck)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }

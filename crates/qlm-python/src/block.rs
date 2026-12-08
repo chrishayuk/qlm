@@ -37,11 +37,27 @@ impl PyBlockModel {
 
 #[pymethods]
 impl PyBlockModel {
+    /// The checkpoint's model. A checkpoint with composition sections is refused (this model
+    /// does not run them; `qlm.load(path).session()` does) unless `base_only=True` asks for its
+    /// base model alone.
     #[new]
-    #[pyo3(signature = (path, sparse=false))]
-    fn new(path: &str, sparse: bool) -> PyResult<Self> {
+    #[pyo3(signature = (path, sparse=false, base_only=false))]
+    fn new(path: &str, sparse: bool, base_only: bool) -> PyResult<Self> {
         let ck = qlm_format::Checkpoint::open(path).map_err(err)?;
-        let mut inner = b::Model::from_checkpoint(&ck).map_err(err)?;
+        let mut inner = if base_only {
+            b::Model::from_checkpoint_base_only(&ck)
+        } else {
+            b::Model::from_checkpoint(&ck)
+        }
+        .map_err(|e| {
+            let hint = if e.to_string().contains(b::model::COMPOSED_REFUSED) {
+                "; in Python, qlm.load(path).session() runs the composition and \
+                 qlm.BlockModel(path, base_only=True) the base model alone"
+            } else {
+                ""
+            };
+            PyValueError::new_err(format!("{e}{hint}"))
+        })?;
         if sparse {
             inner = inner.with_sparse_embeddings();
         }

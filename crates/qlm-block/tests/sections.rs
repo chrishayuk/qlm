@@ -455,7 +455,7 @@ fn checkpoints_without_sections_are_unchanged() {
         "now"
     )
     .is_err());
-    // the model accepts exactly the section features
+    // the engine knows every section feature (Model::from_checkpoint then refuses the composition ones)
     for (_, f) in FEATURES.iter().chain(sections::MODEL_FEATURES) {
         assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
     }

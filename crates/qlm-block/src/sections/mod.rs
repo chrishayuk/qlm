@@ -38,7 +38,8 @@
 //! hashed into the checkpoint id like the rest of the manifest).
 //!
 //! The composition sections are data for a composed session; the base model ([`crate::Model`])
-//! does not read them.
+//! does not read them, and [`crate::Model::from_checkpoint`] refuses a checkpoint that has them
+//! (a composed session loads its base with [`crate::Model::from_checkpoint_base_only`]).
 
 mod composition;
 pub mod exact;
@@ -395,7 +396,7 @@ pub fn write(
     }
     sections.check()?;
     if !sections.model.is_empty() {
-        let m = crate::Model::from_checkpoint(base)?;
+        let m = crate::Model::from_checkpoint_base_only(base)?;
         sections.model.clone().apply(m)?;
     }
     let deps = Dependency::manifest(dependencies)?;

@@ -11,6 +11,10 @@
 //! qlm block bench    CKPT [--sentences 500] [--seed 1]
 //! ```
 //!
+//! A checkpoint with composition sections (exact memory, slots, spell, numeric read, ...) is
+//! refused: this command runs the base model only, never a composed session. `--base-only`
+//! (after the positional arguments) runs its base model alone and says so on stderr.
+//!
 //! Text is normalised as the training data was (`q-lm/tools/ts_prep.py`): lowercase; tokens are
 //! runs of letters, runs of digits, or single other characters; words outside the vocabulary
 //! become `<unk>`. The model is sentence-level: a prefix is the start of one sentence.
@@ -39,9 +43,34 @@ pub(crate) struct Loaded {
     index: std::collections::HashMap<String, usize>,
 }
 
-pub(crate) fn load(path: &str) -> Loaded {
+/// Open the checkpoint and its model. The CLI runs the base model only (no composed session), so a
+/// checkpoint with composition sections is refused unless `--base-only` is given, which says
+/// on stderr that the composition is not run.
+pub(crate) fn load(path: &str, args: &[String]) -> Loaded {
     let ck = Checkpoint::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let m = Model::from_checkpoint(&ck).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let base_only = args.iter().any(|a| a == "--base-only");
+    let m = if base_only {
+        let comp = qlm_block::model::composition_features(&ck)
+            .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+        if !comp.is_empty() {
+            eprintln!(
+                "qlm: --base-only: running the base model alone; the composition ({}) is not run",
+                comp.join(", ")
+            );
+        }
+        Model::from_checkpoint_base_only(&ck)
+    } else {
+        Model::from_checkpoint(&ck)
+    }
+    .unwrap_or_else(|e| {
+        let hint = if e.to_string().contains(qlm_block::model::COMPOSED_REFUSED) {
+            "; the qlm command runs no composed session (use qlm.load(CKPT).session() in Python), \
+             or pass --base-only to run its base model alone"
+        } else {
+            ""
+        };
+        fail(&format!("{path}: {e}{hint}"))
+    });
     let index = ck
         .vocab
         .iter()
@@ -75,7 +104,7 @@ pub fn main(args: &[String]) {
     let Some(path) = args.get(1) else {
         fail("give a checkpoint directory: qlm block inspect CKPT")
     };
-    let l = load(path);
+    let l = load(path, args);
     let num = |f: &str, d: usize| {
         value(args, f)
             .map(|v| {
