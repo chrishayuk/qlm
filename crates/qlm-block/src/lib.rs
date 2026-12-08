@@ -149,9 +149,9 @@ pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
-    derive, AnswerRead, CapabilityOp, Derivation, DerivationPolicy, Derivations, DeriveConfig,
-    Domain, Expression, Operand, QuantityLexicon, QuantityState, Transform, ValueRead,
-    ValueReadConfig, ValueReadSession,
+    derive, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Domain,
+    Expression, Operand, QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig,
+    ValueReadSession,
 };
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};

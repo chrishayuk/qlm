@@ -123,8 +123,12 @@ pub enum Norm {
     TopK(usize),
 }
 
-/// Applies a normalisation to scored nodes (in the order given).
+/// Applies a normalisation to scored nodes (in the order given). A score that is not finite (NaN, ±inf) is
+/// refused under every normalisation: it has no place in an order or a weight.
 pub fn normalise(xs: &[(NodeId, f64)], norm: Norm) -> Result<Vec<(NodeId, f64)>, String> {
+    if let Some(&(n, s)) = xs.iter().find(|x| !x.1.is_finite()) {
+        return Err(format!("node {n} has a score {s} that is not finite"));
+    }
     Ok(match norm {
         Norm::Raw => xs.to_vec(),
         Norm::TopK(k) => xs.iter().take(k).copied().collect(),

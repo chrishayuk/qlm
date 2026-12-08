@@ -16,24 +16,6 @@
 //! - [`hop_weight`]: the weight ρ^h of read h of a successive read (slot read, span copy);
 //! - [`finite_nonneg`]: the check of a non-negative weight parameter.
 
-/// How a mixture weight is obtained.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Weight {
-    /// Supplied, or fitted elsewhere (by EM or a convex fit) and stored.
-    Fixed(f64),
-    /// A counted hit rate with a Beta(a, b) prior.
-    Counted { hits: f64, n: f64, a: f64, b: f64 },
-}
-
-impl Weight {
-    pub fn value(self) -> f64 {
-        match self {
-            Weight::Fixed(w) => w,
-            Weight::Counted { hits, n, a, b } => rate(hits, n, a, b),
-        }
-    }
-}
-
 /// (hits + a) / (n + a + b).
 #[inline]
 pub fn rate(hits: f64, n: f64, a: f64, b: f64) -> f64 {
@@ -126,17 +108,6 @@ mod tests {
         assert_eq!(rate(3.0, 4.0, 1.0, 1.0), 4.0 / 6.0);
         assert_eq!(backoff(0.0, 0.0, 2.0, 0.3), 0.3);
         assert_eq!(backoff(5.0, 10.0, 0.0, 0.3), 0.5);
-        assert_eq!(Weight::Fixed(0.7).value(), 0.7);
-        assert_eq!(
-            Weight::Counted {
-                hits: 1.0,
-                n: 2.0,
-                a: 1.0,
-                b: 1.0
-            }
-            .value(),
-            0.5
-        );
     }
 
     #[test]

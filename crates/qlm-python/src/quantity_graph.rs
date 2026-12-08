@@ -9,8 +9,9 @@ use crate::graph_state::state_err;
 use crate::quantity::{value_f64, PyDerivations, PyQuantityState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{self as qg, QuantityTypes};
-use qlm_block::{CapabilityOp, Domain};
+use qlm_block::Domain;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, NodeKind, Provenance};
 
@@ -19,7 +20,7 @@ use qlm_wgraph::{Mode, NodeKind, Provenance};
 /// `work` steps and `store_bits` of callee store. `id` is its content identity.
 #[pyclass(name = "Capability", module = "qlm", frozen, skip_from_py_object)]
 pub(crate) struct PyCapability {
-    pub(crate) inner: CapabilityOp,
+    pub(crate) inner: Invocable,
 }
 
 #[pymethods]
@@ -37,7 +38,12 @@ impl PyCapability {
                 )))
             }
         };
-        let inner = CapabilityOp {
+        if op.inputs.len() != 2 {
+            return Err(PyValueError::new_err(format!(
+                "capability {name} is not binary with one output"
+            )));
+        }
+        let inner = Invocable {
             id: id_of(&op)?,
             name,
             op,

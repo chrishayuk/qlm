@@ -204,6 +204,23 @@ def test_ties_are_broken_by_node_id():
     assert Follow("r").address(g, a) == [(n, 1.0) for n in others]
 
 
+def test_token_passes_and_reads_by_id_refuse_cleanly():
+    lift = LiftTable({(5, 5): 2.0})
+    g = Graph([["w", "w"]], [lift], [0] * 10, 9, p_uni=[0.1] * 10)
+    g.set_state_budgets(max_nodes=4, max_edges=2)
+    for t in (5, 3, 5):
+        g.add(t)
+    g.open_region(max_nodes=2, max_edges=1)
+    for call in (g.run, g.dist, lambda: g.story_probs([1, 2])):
+        with pytest.raises(ValueError, match="region is open"):
+            call()
+    assert len(g) == 3
+    g.discard_region()
+    assert g.run() and g.story_probs([5])
+    # an id not in the graph reads as nothing, never a panic
+    assert g.features(99, "w") == {} and g.discarded(99, "w") == 0.0 and g.successor(99) is None
+
+
 def test_lift_addressing_on_token_nodes():
     # one pass (w, w): the token 5 at the current position addresses earlier 5s through the lift table
     lift = LiftTable({(5, 5): 2.0})
@@ -223,6 +240,9 @@ def test_normalise():
     sm = normalise(xs, "softmax", temperature=1.0)
     assert [n for n, _ in sm] == [0, 1, 2] and abs(sum(w for _, w in sm) - 1) < 1e-12
     assert normalise([], "softmax", temperature=1.0) == [] and normalise([(0, -1.0)], "sum") == []
+    for x in (math.nan, math.inf, -math.inf):
+        with pytest.raises(ValueError, match="not finite"):
+            normalise([(0, 1.0), (1, x)], "raw")
     for bad in [dict(norm="softmax"), dict(norm="softmax", temperature=0.0), dict(norm="top_k"),
                 dict(norm="raw", k=1), dict(norm="nope")]:
         with pytest.raises(ValueError):

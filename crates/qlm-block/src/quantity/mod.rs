@@ -41,7 +41,7 @@ pub use derive::{
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession};
 pub use tokens::NumeralTokens;
-pub use transform::{CapabilityOp, Domain, Transform};
+pub use transform::{Domain, Transform};
 
 use qlm_alu::number::{locate, NumberWords};
 use qlm_alu::{Alu, AluOp, Value};

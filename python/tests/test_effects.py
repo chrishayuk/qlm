@@ -18,7 +18,7 @@ ACQUIRE = os.path.join(HERE, "../../crates/qlm-synth/tests/fixtures/sem001_effec
 
 STEPS = {"base": 16, "per_unit": 0, "max": 16}
 ALU = dict(result_bits=256, work_bits=512, store_bits=1 << 16)
-BOUNDS = dict(mode="acquired", region_nodes=8, region_edges=8, max_versions=16, work=64, **ALU)
+BOUNDS = dict(mode="supplied", region_nodes=8, region_edges=8, max_versions=16, work=64, **ALU)
 PLAN = dict(ops=["ADD", "SUB"], max_size=2, max_terms=1000, max_orientations=2, steps=STEPS, store_bits=1 << 16,
             result_bits=256, work_bits=512, max_expansions=1 << 40, max_steps=1 << 40, time_limit_secs=None)
 OBS = dict(mode="observed", op="stated", max_versions=16)
@@ -235,3 +235,29 @@ def test_acquisition_budgets_are_the_callers():
     assert ok["found"] and ok["hypotheses"] == [["ADD", "n", "r0"]]
     with pytest.raises(TypeError):
         C.acquire_effect(ex, ops=["ADD"])  # every bound is required
+
+
+def test_the_acquired_label_needs_an_acquired_effect():
+    g = graph()
+    a, b = (g.add_node("entity", mode="observed", op="name") for _ in range(2))
+    C.observe(g, a, 5, **OBS)
+    C.observe(g, b, 2, **OBS)
+    supplied = transfer()
+    assert supplied.origin == "supplied"
+    before = fingerprint(g)
+    with pytest.raises(ValueError, match="acquired"):
+        C.apply_effect(g, supplied, [a, b], 1, **dict(BOUNDS, mode="acquired"))
+    for mode in ("verified", "unverified-native"):
+        with pytest.raises(ValueError):
+            C.apply_effect(g, supplied, [a, b], 1, **dict(BOUNDS, mode=mode))
+    assert fingerprint(g) == before
+    ex = [{"n": 2, "before": [3], "after": [5]}, {"n": 4, "before": [1], "after": [5]}]
+    acquired = C.acquire_effect(ex, **PLAN)["effect"]
+    assert acquired.origin == "acquired"
+    # loaded from a document, the same effect is supplied: a document cannot prove acquisition
+    loaded = C.Effect.from_json(acquired.to_json())
+    assert loaded == acquired and loaded.origin == "supplied"
+    c = g.add_node("entity", mode="observed", op="name")
+    C.observe(g, c, 3, **OBS)
+    out = C.apply_effect(g, acquired, [c], 2, **dict(BOUNDS, mode="acquired"))
+    assert g.provenance(out["event"])["mode"] == "acquired" and C.current_state(g, c).value == 5

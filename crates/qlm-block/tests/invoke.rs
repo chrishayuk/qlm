@@ -431,3 +431,68 @@ fn deterministic_and_counting_is_a_posterior() {
     };
     assert_eq!(run(), run());
 }
+
+/// Inside a region, a step's writes are checked against the region's budgets before the first: a Result node
+/// that needs more edges than the region allows is refused with nothing written.
+#[test]
+fn a_step_in_a_region_is_checked_against_the_regions_budgets() {
+    let c = caps(&["arithmetic.quotient"]);
+    let (mut g, t, _) = setup(&[8, 0]); // 0 / 8 is the only defined binding
+    let ops = operands(&g, &t, &|_| vec![]);
+    let r = g
+        .open_region(StateBudgets {
+            max_nodes: 8,
+            max_edges: 1,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let goal = g
+        .add_node(
+            NodeKind::Goal,
+            Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "q".into(),
+            },
+        )
+        .unwrap();
+    let len = g.len();
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &[0.0],
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    );
+    assert!(out.unwrap_err().contains("at most 1 edges"));
+    assert_eq!(g.len(), len, "nothing was written");
+    g.discard_region(&r).unwrap();
+}
+
+/// An offered capability's id must be its program's content id: it is the provenance written on results.
+#[test]
+fn an_invocable_whose_id_is_not_its_programs_is_refused() {
+    let mut c = caps(&["arithmetic.quotient", "arithmetic.add"]);
+    c[0].id = c[1].id;
+    assert!(c[0].check().unwrap_err().contains("content id"));
+    let (mut g, t, goal) = setup(&[8, 0]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let len = g.len();
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &[0.0, 0.0],
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    );
+    assert!(out.is_err());
+    assert_eq!(g.len(), len);
+}

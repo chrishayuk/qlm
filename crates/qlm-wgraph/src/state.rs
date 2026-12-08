@@ -189,6 +189,12 @@ impl Graph {
         self.state.budgets
     }
 
+    /// The budgets of the current scope: the innermost open region's, or the graph's. A caller that writes several
+    /// items checks them against these, so that a refusal inside a region leaves nothing half-written.
+    pub fn scope_budgets(&self) -> Result<StateBudgets, StateError> {
+        Ok(self.scope()?.budgets)
+    }
+
     /// Checks, without writing, that `new_nodes` typed nodes fit and that each `(node, k)` exists
     /// and can take `k` more edges: a caller that writes several items checks first, so a refusal
     /// leaves the graph unchanged.
@@ -258,10 +264,21 @@ impl Graph {
             .collect()
     }
 
-    /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it.
+    /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it. A [`Exact::Ref`] must
+    /// name a node in the graph (as an edge's target must), so a region commit can keep and remap it.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
         self.scope()?;
         self.writable(n)?;
+        if let Exact::Ref(r) = &v {
+            match r.index() {
+                Some(m) => self.check(m)?,
+                None => {
+                    return Err(StateError::Malformed(
+                        "a reference that is not a node index",
+                    ))
+                }
+            }
+        }
         if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
             if let Some(set) = self
                 .state

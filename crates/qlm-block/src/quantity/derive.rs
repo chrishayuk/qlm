@@ -1,7 +1,8 @@
 //! Derivations over quantity state: enumerated and executed by the engine, scored by a policy.
 
-use super::transform::{CapabilityOp, Transform};
+use super::transform::Transform;
 use super::QuantityState;
+use crate::invoke::Invocable;
 use crate::readout::pairwise_sum;
 use qlm_alu::{Alu, AluOp, ErrorClass, Value};
 use std::ops::Range;
@@ -51,7 +52,8 @@ pub struct DeriveConfig {
     pub max_abs: Option<Value>,
     pub bound_from: usize,
     /// Acquired capabilities offered after the ALU operations, in this order (empty: ALU only).
-    pub capabilities: Vec<CapabilityOp>,
+    /// Each is binary (two inputs, one output).
+    pub capabilities: Vec<Invocable>,
 }
 
 impl DeriveConfig {
@@ -60,6 +62,12 @@ impl DeriveConfig {
             return Err(format!("{op} is not a binary operation"));
         }
         for c in &self.capabilities {
+            if c.arity() != 2 {
+                return Err(format!(
+                    "capability {} is not binary with one output",
+                    c.name
+                ));
+            }
             c.check()?;
         }
         if self
@@ -139,7 +147,8 @@ impl Builder<'_> {
         let op = match t {
             (Transform::Alu(op), _) => *op,
             (Transform::Capability { .. }, Some(i)) => {
-                let (v, resource) = self.cfg.capabilities[*i].apply(a, b, self.alu);
+                let (v, resource) =
+                    self.cfg.capabilities[*i].apply(&[a.clone(), b.clone()], self.alu);
                 if resource {
                     self.refused += 1;
                 }

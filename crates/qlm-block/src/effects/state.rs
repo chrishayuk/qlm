@@ -76,14 +76,25 @@ pub fn current_node(
     if g.kind(entity).is_none() {
         return Err(StateError::NoNode(entity));
     }
-    let heads: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
-        .filter(|&s| g.incoming(s, t.version_of).is_empty())
+    let states = g.incoming(entity, t.state_of);
+    // only a state node of the same entity supersedes one: a `version_of` edge from any other node is not
+    // part of this entity's chain
+    let heads: Vec<NodeId> = (states.iter().copied())
+        .filter(|&s| {
+            !(g.incoming(s, t.version_of).into_iter()).any(|v| is_state_of(g, t, v, entity))
+        })
         .collect();
     match heads[..] {
-        [] => Ok(None),
+        [] if states.is_empty() => Ok(None),
+        [] => Err(StateError::Malformed("a state chain with no current state")),
         [one] => Ok(Some(one)),
         _ => Err(StateError::Malformed("an entity with two current states")),
     }
+}
+
+/// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).
+fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId) -> bool {
+    g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
 }
 
 /// What state node `s` holds.
@@ -118,6 +129,11 @@ pub fn versions(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<Vec<NodeId
             ));
         }
         at = prev.first().map(|e| e.dst);
+        if at.is_some_and(|p| !is_state_of(g, t, p, entity)) {
+            return Err(StateError::Malformed(
+                "a version_of edge to a node that is not a state of the entity",
+            ));
+        }
     }
     out.reverse();
     Ok(out)
@@ -168,10 +184,10 @@ pub fn observe(
         return Err(StateError::Budget("max_versions"));
     }
     let previous = current_node(g, t, entity)?;
+    // Checked before writing against the current scope (the innermost open region's budgets, or the graph's),
+    // so a refusal leaves nothing: the new state node takes one edge (`state_of`), two with a `version_of`.
     g.room_for(1, &[])?;
-    // a state node takes two edges; checked before writing (inside an open region, the region's own
-    // budgets apply and a refusal there is released with the region)
-    if (g.open_regions() == 0) && g.state_budgets().is_some_and(|b| b.max_edges < 2) {
+    if g.scope_budgets()?.max_edges < 1 + usize::from(previous.is_some()) {
         return Err(StateError::Budget("max_edges"));
     }
     write_state(g, t, entity, state, previous, prov)

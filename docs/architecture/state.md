@@ -101,7 +101,9 @@ mechanism keeps a private graph for temporary state.
 - **Lifetime.** Regions nest and close innermost first. A region's nodes occupy the ids from its start, and token
   nodes cannot be added while one is open.
 - **Isolation.** While a region is open only its own nodes can be written. They may point at nodes outside it, so
-  every reference to a node outside the region stays valid whatever happens to the region.
+  every reference to a node outside the region stays valid whatever happens to the region. Token-feature writes
+  (`Graph::write`, token nodes only) and the token passes (`run`, `dist`, `story_probs`) are refused while a region
+  is open. A `Ref` attribute, like an edge, must name a node already in the graph.
 - **Reference validity and provenance.** A commit keeps the selected nodes and everything they reach in the region
   (edges and `Ref` attributes): a kept result keeps what it was derived from. Kept nodes are compacted in order, and a
   `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) and dense

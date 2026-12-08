@@ -100,16 +100,41 @@ fn write_item(
         Transform::Alu(_) => (Mode::Supplied, None),
         Transform::Capability { id, .. } => (Mode::Acquired, Some(ModelRef(id.bytes()))),
     };
-    let n = g.add_node(NodeKind::Result, prov(mode, &tr.name(), by))?;
-    g.set_attr(n, t.value, item.value.clone())?;
+    let from = (item.operands.iter())
+        .map(|o| {
+            match *o {
+                Operand::Record(i) => records.get(i).copied(),
+                Operand::Derived(i) => nodes.get(i).copied(),
+            }
+            .ok_or(StateError::Malformed("an operand is not yet written"))
+        })
+        .collect::<Result<Vec<NodeId>, _>>()?;
+    let n = write_result(
+        g,
+        (t.value, t.derived_from),
+        item.value.clone(),
+        &from,
+        prov(mode, &tr.name(), by),
+    )?;
     g.set_attr(n, t.level, int(item.level))?;
-    for o in &item.operands {
-        let src = match *o {
-            Operand::Record(i) => records.get(i).copied(),
-            Operand::Derived(i) => nodes.get(i).copied(),
-        }
-        .ok_or(StateError::Malformed("an operand is not yet written"))?;
-        g.add_edge(n, t.derived_from, src, 1.0)?;
+    Ok(n)
+}
+
+/// Writes a computed value as a **Result** node: provenance `prov`, the exact value as attribute `types.0`
+/// (`value`), and a `types.1` (`derived_from`) edge to each node in `from`, in order. The one writer of Result
+/// nodes for derivations, invoked capabilities and effect queries; a caller adds what is its own (a level, a
+/// goal's `candidate` edge) and checks room first when it needs the write to be atomic.
+pub fn write_result(
+    g: &mut Graph,
+    types: (TypeId, TypeId),
+    value: Value,
+    from: &[NodeId],
+    prov: Provenance,
+) -> Result<NodeId, StateError> {
+    let n = g.add_node(NodeKind::Result, prov)?;
+    g.set_attr(n, types.0, value)?;
+    for &src in from {
+        g.add_edge(n, types.1, src, 1.0)?;
     }
     Ok(n)
 }

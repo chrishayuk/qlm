@@ -305,3 +305,104 @@ fn absent_unknown_and_value_are_distinct_reads() {
     g.add_edge(s, t.state_of, es[2], 1.0).unwrap();
     assert!(current_state(&g, &t, es[2]).is_err());
 }
+
+/// `observe` inside a region is checked against the region's budgets before it writes: a state that needs two
+/// edges in a region allowing one is refused with nothing written, and the entity keeps one current state.
+#[test]
+fn observe_in_a_region_is_atomic() {
+    let (mut g, t) = graph();
+    let e = entities(&mut g, &t, &[State::Value(5)])[0];
+    let r = g
+        .open_region(StateBudgets {
+            max_nodes: 4,
+            max_edges: 1,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let print = fingerprint(&g);
+    let err = observe(&mut g, &t, e, State::Value(6), observed(), 16);
+    assert_eq!(err, Err(StateError::Budget("max_edges")));
+    assert_eq!(fingerprint(&g), print, "the refused observe wrote nothing");
+    assert_eq!(current_state(&g, &t, e), Ok(State::Value(5)));
+    // a first state needs one edge, which the region allows
+    let fresh = g.add_node(NodeKind::Entity, observed()).unwrap();
+    observe(&mut g, &t, fresh, State::Value(1), observed(), 16).unwrap();
+    assert_eq!(current_state(&g, &t, fresh), Ok(State::Value(1)));
+    g.discard_region(&r).unwrap();
+    assert_eq!(current_state(&g, &t, e), Ok(State::Value(5)));
+}
+
+/// Outside a region, a first state (one `state_of` edge) fits a one-edge budget; a second (with `version_of`)
+/// does not, and is refused before anything is written.
+#[test]
+fn observe_needs_one_edge_for_a_first_state_and_two_after() {
+    let mut g = qlm_wgraph::Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 1,
+        max_dense_values: 0,
+    });
+    let t = qlm_block::effects::EffectTypes::intern(&mut g, 2);
+    let e = g.add_node(NodeKind::Entity, observed()).unwrap();
+    observe(&mut g, &t, e, State::Value(1), observed(), 4).unwrap();
+    let print = fingerprint(&g);
+    assert_eq!(
+        observe(&mut g, &t, e, State::Value(2), observed(), 4),
+        Err(StateError::Budget("max_edges"))
+    );
+    assert_eq!(fingerprint(&g), print);
+    assert_eq!(current_state(&g, &t, e), Ok(State::Value(1)));
+}
+
+/// A chain whose every state is superseded has no current state: that is malformed, never Absent. A
+/// `version_of` edge from a node that is not a state of the same entity supersedes nothing.
+#[test]
+fn a_chain_with_no_current_state_is_malformed() {
+    let (mut g, t) = graph();
+    let e = entities(&mut g, &t, &[State::Value(5)])[0];
+    let s = current_node(&g, &t, e).unwrap().unwrap();
+    // a stray version_of from a goal, and one from another entity's state, leave the chain as it was
+    let other = g.add_node(NodeKind::Goal, observed()).unwrap();
+    g.add_edge(other, t.version_of, s, 1.0).unwrap();
+    let f = entities(&mut g, &t, &[State::Value(9)])[0];
+    let fs = current_node(&g, &t, f).unwrap().unwrap();
+    g.add_edge(fs, t.version_of, s, 1.0).unwrap();
+    assert_eq!(current_state(&g, &t, e), Ok(State::Value(5)));
+    assert_eq!(versions(&g, &t, e), Ok(vec![s]));
+    // f's own chain now points at a state of e: refused when read back
+    assert!(matches!(versions(&g, &t, f), Err(StateError::Malformed(_))));
+    // two states of e that supersede each other: none is current
+    let s2 = observe(&mut g, &t, e, State::Value(6), observed(), 16).unwrap();
+    g.add_edge(s, t.version_of, s2, 1.0).unwrap();
+    let malformed = Err(StateError::Malformed("a state chain with no current state"));
+    assert_eq!(current_state(&g, &t, e), malformed);
+    assert_eq!(versions(&g, &t, e), malformed.map(|_: State| vec![]));
+    assert!(observe(&mut g, &t, e, State::Value(1), observed(), 16).is_err());
+}
+
+/// An effect is labelled `Acquired` or `Supplied` only, and its id must be its own content id.
+#[test]
+fn effect_provenance_is_checked() {
+    let alu = alu();
+    for m in [Execution::Verified, Execution::UnverifiedNative] {
+        let e = give(Execution::Supplied).effect;
+        assert_eq!(EffectCapability::new(e, m), Err(Refusal::Mode(m)));
+    }
+    let (mut g, t) = graph();
+    let es = entities(&mut g, &t, &[State::Value(10), State::Value(2)]);
+    let print = fingerprint(&g);
+    let mut cap = give(Execution::Supplied);
+    cap.mode = Execution::Verified;
+    assert_eq!(
+        apply(&mut g, &t, &cap, &es, 3, bounds(&alu)),
+        Err(Refusal::Mode(Execution::Verified))
+    );
+    let mut cap = give(Execution::Acquired);
+    cap.id = total().id;
+    assert_eq!(
+        apply(&mut g, &t, &cap, &es, 3, bounds(&alu)),
+        Err(Refusal::Identity)
+    );
+    assert_eq!(fingerprint(&g), print);
+    assert!(apply(&mut g, &t, &give(Execution::Acquired), &es, 3, bounds(&alu)).is_ok());
+}

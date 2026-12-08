@@ -85,6 +85,18 @@ impl PyLiftTable {
     }
 }
 
+impl PyGraph {
+    /// Refuses a token pass while a region is open (the passes and token additions write outside it).
+    fn no_open_region(&self, what: &str) -> PyResult<()> {
+        if self.inner.open_regions() > 0 {
+            return Err(PyValueError::new_err(format!(
+                "{what} while a region is open"
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// The working graph of one story prefix.
 ///
 /// ops: [(q, k)] or [(q, k, v)] with v "w" or "succ"; lifts: one LiftTable per op;
@@ -140,13 +152,17 @@ impl PyGraph {
         self.inner.current()
     }
 
-    /// Apply every pass at the current position; the last pass's addressed nodes [(node, score)].
-    fn run(&mut self) -> Vec<(usize, f64)> {
-        self.inner.run()
+    /// Apply every pass at the current position; the last pass's addressed nodes [(node, score)]. Raises
+    /// ValueError while a region is open (the passes write the current token, outside the region).
+    fn run(&mut self) -> PyResult<Vec<(usize, f64)>> {
+        self.no_open_region("run")?;
+        Ok(self.inner.run())
     }
 
-    /// The next-token distribution: ({token: probability}, rest), rest the unigram weight.
+    /// The next-token distribution: ({token: probability}, rest), rest the unigram weight. Raises ValueError while
+    /// a region is open.
     fn dist(&mut self) -> PyResult<(IndexMap<i64, f64>, f64)> {
+        self.no_open_region("dist")?;
         if self.p_uni.is_empty() {
             return Err(PyValueError::new_err(
                 "construct the graph with p_uni to use dist",
@@ -157,8 +173,10 @@ impl PyGraph {
     }
 
     /// Probability of every token of a story (a flat token list, sentence ends included),
-    /// predicting each from the graph built so far; the graph grows as it goes.
+    /// predicting each from the graph built so far; the graph grows as it goes. Raises ValueError while a region
+    /// is open.
     fn story_probs(&mut self, py: Python<'_>, toks: Vec<i64>) -> PyResult<Vec<f64>> {
+        self.no_open_region("story_probs")?;
         if self.p_uni.is_empty() {
             return Err(PyValueError::new_err(
                 "construct the graph with p_uni to use story_probs",

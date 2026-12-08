@@ -583,3 +583,33 @@ fn a_read_keeps_only_its_selected_result_in_the_document_graph() {
         vec![0, 1, t.support[0]]
     );
 }
+
+/// A read whose commit is refused (here: an enclosing region with room for no node) releases its own region
+/// before it reports the refusal, so no region of the read is left open.
+#[test]
+fn a_refused_commit_releases_the_reads_region() {
+    let (mut a, _, m) = pair(0.0);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    let outer = a
+        .document()
+        .graph_mut()
+        .open_region(qlm_wgraph::StateBudgets {
+            max_nodes: 0,
+            max_edges: 0,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let len = a.document().graph().len();
+    let err = a.next_log_probs().unwrap_err();
+    assert!(err.contains("max_nodes"), "{err}");
+    let mut g = a.document().graph_mut();
+    assert_eq!(g.open_regions(), 1, "only the caller's region is open");
+    assert_eq!(g.len(), len);
+    g.discard_region(&outer).unwrap();
+}

@@ -7,12 +7,11 @@ mod common;
 
 use common::quantity::*;
 use qlm_alu::{AluOp, Value};
+use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{
     answer_values, derive_on_graph, write_derivations, write_records, QuantityTypes,
 };
-use qlm_block::{
-    derive, CapabilityOp, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform,
-};
+use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
 use qlm_wgraph::{
     Address, Back, Graph, HasValue, Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets,
@@ -143,10 +142,10 @@ fn acquired_add() -> qlm_program::graph::Operation {
     qlm_synth::json::operation_from_json(&v).unwrap()
 }
 
-fn add_capability() -> CapabilityOp {
+fn add_capability() -> Invocable {
     let mut lib = Library::new();
     let id = lib.insert(&acquired_add()).unwrap();
-    CapabilityOp {
+    Invocable {
         id,
         name: "arithmetic.add".into(),
         op: lib.get(id).unwrap(),
@@ -207,12 +206,12 @@ fn a_capability_is_refused_outside_its_domain() {
     let cap = add_capability();
     let alu = alu();
     assert_eq!(
-        cap.apply(&Value::int(3), &Value::int(4), &alu).0,
+        cap.apply(&[Value::int(3), Value::int(4)], &alu).0,
         Some(Value::int(7))
     );
-    assert_eq!(cap.apply(&Value::int(-3), &Value::int(4), &alu).0, None);
+    assert_eq!(cap.apply(&[Value::int(-3), Value::int(4)], &alu).0, None);
     assert_eq!(
-        cap.apply(&Value::ratio(1, 2).unwrap(), &Value::int(4), &alu)
+        cap.apply(&[Value::ratio(1, 2).unwrap(), Value::int(4)], &alu)
             .0,
         None
     );
@@ -220,7 +219,7 @@ fn a_capability_is_refused_outside_its_domain() {
     let mut tight = cap.clone();
     tight.work = 0;
     assert_eq!(
-        tight.apply(&Value::int(3), &Value::int(4), &alu),
+        tight.apply(&[Value::int(3), Value::int(4)], &alu),
         (None, true)
     );
     // A capability that is not binary is refused by the configuration check.

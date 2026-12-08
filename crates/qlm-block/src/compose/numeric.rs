@@ -238,10 +238,16 @@ impl NumericStage {
             }
         };
         let kept = match keep {
-            Some(_) => g.commit_region(&region, &[goal]),
-            None => g.discard_region(&region),
-        }
-        .map_err(|e| format!("{e:?}"))?;
+            Some(_) => match g.commit_region(&region, &[goal]) {
+                Ok(m) => m,
+                Err(e) => {
+                    // a refused commit leaves the region open: release it, then report the refusal
+                    g.discard_region(&region).map_err(|e| format!("{e:?}"))?;
+                    return Err(format!("{e:?}"));
+                }
+            },
+            None => g.discard_region(&region).map_err(|e| format!("{e:?}"))?,
+        };
         let retained = (keep.iter().flat_map(|k| &k.1).enumerate())
             .filter_map(|(i, &n)| kept.get(n).map(|m| (i, m)))
             .collect();
