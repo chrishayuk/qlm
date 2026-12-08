@@ -69,7 +69,8 @@ the `capability-address/1` section.
     16, the fitted scorer reaches 4 of 16 held-out items, a uniform address none. These are engine tests, not research
     claims. Naive Bayes counts correlated families (depth, `state:results`, `prev:none`) as independent evidence; by
     mean rank the full family set is no better than the input families (4.8 against 4.6).
-  - *not yet*: the table is not a checkpoint section (its JSON form is the persisted form; a `capability-address/1`
-    section beside `capabilities/1` is follow-up), and the numeric read still offers its configured list.
+  - *persisted* as the checkpoint section `capability-address/1` beside `capabilities/1` (its JSON form, content id
+    verified on load; [SECTIONS.md](../SECTIONS.md)). *Not yet*: the composed session does not use it; the numeric
+    read still offers its configured list.
 - A capability is applied only inside its declared domain and within caller-stated bounds.
 - Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).

@@ -5,7 +5,7 @@ These are three processes over one architecture, not three systems.
 | process | input | changes | output |
 |---|---|---|---|
 | **pre-training** | text corpora | the model graph: representations, roles, statistical transitions, address scorers, readout | a checkpoint (FBLOCK with sections) |
-| **mid-training** | examples, curricula, stories with answers | the model graph: capabilities (acquired, verified, promoted, merged), semantic effects, capability addressing | capability libraries and effect sections, merged by content identity |
+| **mid-training** | examples, curricula, stories with answers | the model graph: capabilities (acquired, verified, promoted, merged), semantic effects, capability addressing | capability libraries (checkpoint section `capabilities/1`), a fitted capability address (`capability-address/1`) and effects, all content-addressed; libraries merge by identity |
 | **inference** | a document | **only the working graph**: token nodes, typed nodes, edges, results | predictions and text, with provenance |
 
 **Integration is architectural, not a pipeline.** A capability acquired in mid-training is available to inference

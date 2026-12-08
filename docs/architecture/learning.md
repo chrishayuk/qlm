@@ -21,7 +21,8 @@ public checkpoints bc and fr contain no class-C fit.
 | interaction block | P, R and O fitted jointly by credit through the frozen readout; its kernel also returns the credit of its input, for an upstream read | **transitional (B) for its own fit; two components (C) when an upstream read uses that credit, as dv3 did** | `qlm_block::fit::interact` |
 | read weights, derivation policies | EM / marginal likelihood (convex log-linear) | local | research layer |
 | capabilities | exact program search, refinement, composition, merging | none | `qlm-synth`, `qlm-program` |
-| semantic effects | counting and log-linear fits over executed candidates | local | research layer |
+| semantic effects | acquisition: exact search for the smallest consistent hypothesis per role (Keep, Unknown, a term), checked by execution; role-binding weights: counting and log-linear fits over executed candidates | none (acquisition); local (binding) | `qlm_synth::effect` (acquisition); research layer (binding) |
+| capability address | counted naive Bayes P(capability \| features) from the cycle's accepted chains or supplied traces (class A) | none | `qlm_block::capability_address` |
 
 **Rules**
 - A fit changes one part of the model graph with the rest frozen.

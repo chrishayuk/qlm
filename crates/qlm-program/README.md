@@ -1,11 +1,32 @@
 # qlm-program
 
-Acquired programs as data. This crate holds what an acquired program IS: its representation
-(`graph`: program graphs, the single representation used for acquisition), its executable rule
-form and executor (`rules`), and, to come, register binding, composition and the library of
-acquired programs. How programs are ACQUIRED is `qlm-synth`. (Formerly `qlm-rule`.)
+Acquired programs as data. This crate holds what an acquired program IS. How programs are
+ACQUIRED is `qlm-synth`. (Formerly `qlm-rule`.)
 
-## Rules
+## Modules
+
+- `graph`: program graphs, the single representation used for acquisition. A graph may call
+  operations (programs acquired earlier, promoted to one action `dsts := L(args)`), optionally
+  through a read-only window onto the caller's memory.
+- `rules`: the executable rule form and its executor (`rules::run`, `rules::verify_run`), below.
+- `exec`: exact execution of any graph, calls included. `exec::call_traced` is the same call with
+  its machine's step records kept within a caller-supplied trace bound; `exec::caller_memory` builds
+  the memory a top-level call may read, so operations that read memory can be traced too.
+- `compose`: a relabelled copy of one graph placed inside another.
+- `capability`: content-addressed identity (`Id`, the SHA-256 of the canonical form) and the
+  `Library` of operations, which merges without loss. `capability::json` is the one canonical JSON
+  store form of a library and of the programs and operations in it; `qlm-synth` re-exports it, and
+  the checkpoint section `capabilities/1` is that form.
+- `modes`: labelled calls (supplied, acquired, verified, unverified native); a call no allowed mode
+  can serve is refused and counted.
+- `effect`: capabilities whose output is a change of state (per role `Keep`, `Unknown` or `Set` by a
+  program, or a read-only query), read from one snapshot, content-addressed with their programs.
+- `template`: what a cycle derivation applied, to what (capabilities, effects or dense maps by
+  content id, operands relative to the derivation), with order-free content identity and a JSON
+  form. Data only: `qlm_block::cycle` writes templates, and `qlm_synth::compose::from_template`
+  compiles an invoke-only one into a program.
+
+## Rules (`rules`)
 
 Executes acquired rules over a `qlm-step` machine. The rules are data, loaded from text written by
 a learner. This crate contains no task-specific or algorithm-specific code.
@@ -53,6 +74,15 @@ IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>
   - Mutating one acquired rule makes the test fail.
 - **Program graphs (`tests/graph.rs`):** a graph's rule form executes; an empty cell is `NoRule`,
   never a guess; structural defects are reported.
+- **Execution and calls (`tests/exec.rs`, `outputs.rs`, `window.rs`, `window_nesting.rs`):** the
+  same trace as the rule executor on graphs without calls; nested calls, several results, windows.
+- **Traced calls (`tests/exec_traced.rs`, `exec_traced_memory.rs`):** a traced call equals the
+  untraced one, with or without caller memory; replay reproduces the final store.
+- **Identity and libraries (`tests/capability.rs`, `capability_json.rs`, `canonical_settle.rs`,
+  `interface_identity.rs`, `unchanged.rs`):** structural identity, the canonical form's fixed point,
+  lossless merges, byte-identical JSON round trips of every library fixture, and pinned ids of
+  operations that predate several results and windows.
+- **Labelled calls (`tests/modes.rs`, `modes_outputs.rs`)** and **composition (`tests/compose.rs`)**.
 - **Unit tests:**
   - a loop written as rules, exact at lengths 0 to 1,000;
   - budget stopping;
