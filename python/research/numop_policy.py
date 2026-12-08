@@ -13,12 +13,22 @@ the word classes and embedding its features read) and DESCRIPTION; ``factory`` b
 here, research-side: the feature extraction (numop.parse, numop.Doc: tokens, records, units, subjects, the feature
 templates and their hashing) and this adapter. Everything numeric it reads comes from the checkpoint.
 """
+import hashlib
 import itertools
 import os
 import sys
 
-_V6 = os.path.join(os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                                                              "..", "..", "..", "esoteric", "q-lm-arch")), "v6")
+# numop.py at its frozen revision fec6c71: the sha256 nr7-em.FROZEN.sha256 records for v6/numop.py (checked by register())
+NUMOP_SHA256 = "49ddedab9bd435b71a82d6ac919b39267ce70ad22a5013f84b0b3238d4617630"
+
+
+def _arch():
+    """The q-lm-arch checkout, from QLM_ARCH (required: engine code does not default to a research worktree)."""
+    a = os.environ.get("QLM_ARCH")
+    if not a:
+        raise RuntimeError("QLM_ARCH is not set: set it to the q-lm-arch checkout that holds v6/numop.py "
+                           "(make passes ARCH=...; the qualify harness passes its QLM_ARCH)")
+    return os.path.abspath(os.path.expanduser(a))
 
 
 def _numop():
@@ -27,7 +37,7 @@ def _numop():
     if "numop" in sys.modules:
         return sys.modules["numop"]
     import importlib.util
-    spec = importlib.util.spec_from_file_location("numop", os.path.join(_V6, "numop.py"))
+    spec = importlib.util.spec_from_file_location("numop", os.path.join(_arch(), "v6", "numop.py"))
     m = importlib.util.module_from_spec(spec)
     sys.modules["numop"] = m
     spec.loader.exec_module(m)
@@ -145,7 +155,18 @@ def factory(params, description, vocab):
     return lambda text: numop_policy(numop.Doc(text), theta, W)
 
 
+def numop_sha256():
+    """sha256 of the numop.py this module runs (the file it was loaded from)."""
+    with open(numop.__file__, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
 def register():
-    """Register this policy with qlm under NAME."""
+    """Register this policy with qlm under NAME, after checking that the numop.py it runs is the frozen revision NAME
+    names (NUMOP_SHA256): a policy registered under a frozen name must run that code."""
+    got = numop_sha256()
+    if got != NUMOP_SHA256:
+        raise RuntimeError(f"{numop.__file__} has sha256 {got}, not {NUMOP_SHA256} ({NAME}, nr7-em.FROZEN.sha256); "
+                           f"the policy {NAME} is not registered over different code")
     from qlm.transitional import register_read_policy
     register_read_policy(NAME, factory)

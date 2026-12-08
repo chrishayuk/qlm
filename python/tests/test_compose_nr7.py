@@ -7,12 +7,15 @@ engine's, the derivation policy is the research selector (numop's scorer, python
 numop_policy.py) called by the engine per read. Independent documents only (no public benchmark
 test items):
   (a) the first N items of runs/explore/arch045-numC-dev.jsonl ("question : ..." / "answer : N");
-  (b) the first N items of qlm-bench's fresh arithmetic set (benchmarks/data/fresh/
-      arithmetic-s20261207.jsonl, generated for the engine's checks): the context, then the
-      greedy answer;
+  (b) the first N items of qlm-bench's fresh arithmetic set (arithmetic-s20261207.jsonl, generated
+      for the engine's checks; sealed by the benchmark track): the context, then the greedy answer.
+      A parity input only (nothing is fitted or selected on it), pinned by sha256 and looked up
+      by frozen_refs.fresh_arithmetic ($QLM_FRESH_ARITH, $QLM_BENCH_ARTIFACTS/sealed/..., or the
+      old qlm-bench path if present); skipped, with a "skip" line, when absent;
   (c) the first N documents of runs/explore/arch044-yn.txt (the Boolean read's yes/no corpus);
   (d) held-out TinyStories dev stories (as test_compose.py).
-Checks: at every position the full distribution (identical support, max |diff|); the native slot
+First, the FROZEN manifests of nr7-em and ov-st-mix4em are verified by sha256 (frozen_refs.py; allowlisted
+drift only). Checks: at every position the full distribution (identical support, max |diff|); the native slot
 memory equals the research state (_StS.state) at every position, and at every position where the
 Boolean read's gate opens the comparison status over the native memory equals boolread.status
 over the research state; bits (word mode exact to 1e-9; inside spelled words the
@@ -29,6 +32,16 @@ A = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(HERE, "..", "..",
 B = os.path.abspath(os.environ.get("QLM_BENCH") or os.path.join(HERE, "..", "..", "..", "qlm-bench"))
 sys.path.insert(0, os.path.join(A, "v6"))
 sys.path.insert(0, os.path.join(HERE, "..", "research"))
+sys.path.insert(0, HERE)
+import frozen_refs  # noqa: E402
+
+problems, drift, n_files = frozen_refs.verify(A)
+for p, why in drift:
+    print(f"  allowlisted drift: {p}: {why}", flush=True)
+if problems:
+    print("FAILED: frozen reference drift: " + "; ".join(problems))
+    sys.exit(1)
+print(f"  ok   frozen reference: {n_files} files at their recorded sha256 ({len(drift)} allowlisted drifts)", flush=True)
 os.chdir(A)
 import arch_candidate as AC  # noqa: E402
 import arch_gates as G  # noqa: E402
@@ -87,12 +100,15 @@ def held_out(n):
 
 num = [json.loads(x) for x in open("runs/explore/arch045-numC-dev.jsonl")][: args.num]
 num = [[f"{d['q_label']} : {d['text']}", f"{d['a_label']} : {d['answer']}"] for d in num]
-arith = [json.loads(x) for x in open(os.path.join(B, "benchmarks/data/fresh/arithmetic-s20261207.jsonl"))][: args.arith]
+arith_path, arith_absent = frozen_refs.fresh_arithmetic(B)
+if arith_absent:
+    print(f"  skip arithmetic: {arith_absent}", flush=True)
+arith = [json.loads(x) for x in open(arith_path)][: args.arith] if arith_path else []
 yn = [json.loads(x) for x in open("runs/explore/arch044-yn.txt")][: args.yn]
 sets = {
     # (documents as ids, the prompt of each greedy answer)
     "numC-dev": [(lines_ids(d), lines_ids(d[:-1]) + ref.encode(d[-1].split(":", 1)[0].strip() + " :")) for d in num],
-    "arithmetic": [(ref.encode(d["context"]), ref.encode(d["context"])) for d in arith],
+    **({"arithmetic": [(ref.encode(d["context"]), ref.encode(d["context"])) for d in arith]} if arith else {}),
     "yes-no": [(lines_ids(d), lines_ids(d[:-1]) + ref.encode(d[-1].split(":", 1)[0].strip() + " :")) for d in yn],
     "ts-dev": [(ref.encode(t), None) for t in held_out(args.stories)],
 }

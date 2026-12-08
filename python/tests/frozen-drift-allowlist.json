@@ -1,0 +1,35 @@
+{
+ "about": "Known drift of the frozen nr7-em reference (python/tests/frozen_refs.py): per file, the sha256 recorded (in a FROZEN manifest or the nr7-em checkpoint's provenance.dependencies), the sha256 accepted now, and why the drift does not change what the parity suites compare. Any other difference fails. Changing one of these files again needs a new entry here, with its reason.",
+ "drift": {
+  "v6/lamdev.py": {
+   "recorded": "c3e30cbc384a9486d7523390eaee2a3d1f23f5e10de8b9b1ffb0e04fc09869aa",
+   "current": "bcefcdcb618fb46ad30abd6b24a4eba164ab68c0432507ef839306c7de1e57de",
+   "reason": "q-lm-arch acd9922 (ARCH-050/051) added 3 lines to lamdev.load: a dispatch to the collection read (v6/collread.py) when the spec has a 'collread' key, ahead of the numread branch. nr7-em's spec chain has no 'collread' key, so its load path is unchanged."
+  },
+  "qlm:python/bin/qlm_write_sections.py": {
+   "recorded": "b2fcecb215140be55c4c8e0c5c4b8568df0b37a89f4b00ffd33b4617eab266a7",
+   "current": "e1435a51bf7877c02723d814b557c8edfb42e150e41ab9734c8a88e32fe3e505",
+   "reason": "The writer (engine side; recorded at 37da998). 8f47f7a: the engine's namespace moves (qlm.observe.file_sha256 for its own sha helper, qlm.learn.StoryRead / Interaction, qlm.block.write_sections / CheckpointSections). engine/review-infra: QLM_ARCH required (no default to a research worktree). The tables it writes and verifies are unchanged; it is not run by the parity suites."
+  },
+  "qlm:python/research/arch_candidate.py": {
+   "recorded": "f60c27bb89ce96a1cac8d620bfe05f2d7f32dbdf072ed1b9ea3f51d8b0eebe4b",
+   "current": "026d2df0dd8771b664965e9f77ba38c823c6089d1522c6c2cf4cd8ee9d8375ea",
+   "reason": "Engine side (recorded at 37da998). 8f47f7a: the transitional classes moved to qlm.transitional (Composition, QuantityLexicon, Comparison, AnswerTable, ExactMemory, SlotTables, SpellVocab, CharNgram); 11 lines, names only. test_compose_checkpoint compares the composition it builds with the checkpoint's, config for config."
+  },
+  "qlm:python/research/arch_gates.py": {
+   "recorded": "846aaf873afc25f18ffb7f911eea928f1a515f56aa5edb4e227df8403833a560",
+   "current": "9432989fd3f58cd92f8b02199c02a842caf085f686a515276d00f2ab03e33e98",
+   "reason": "Engine side (recorded at cb8d191). 8f47f7a: qlm.CountedGate imported as qlm.transitional.CountedGate; 3 lines, names only."
+  },
+  "qlm:python/research/numop_policy.py": {
+   "recorded": "29d1ef592ca8d200f330db5f916b9818ad1a465cacf7ddf0c2a5b25d151a5f1f",
+   "current": "8df1155f3ad5657cf8acff240c5ef07818931e54a5063aab5842f0e35d7dfb7b",
+   "reason": "Engine side. The recorded content is not in git: the checkpoint was written from an uncommitted tree (engine_revision 78680ea-dirty) and the file was committed in 37da998 with further edits. Since then 8f47f7a moved qlm.derive / register_read_policy to qlm.transitional (docstrings and register()), and engine/review-infra made QLM_ARCH required and added the sha256 check of numop.py in register(). The scorer (numop_policy, NAME, DESCRIPTION, params, factory) is the one the checkpoint's parity is tested against."
+  },
+  "docs/tables/explore/candidates/dv3-ro100k-engine.json": {
+   "recorded": "ddca9149788a5936f4a468abba99119371339a4fcf09475224d48f98c55f2dde",
+   "current": "51bd6895b5aceffe894320c976d0a2209f8228039846e5c7d7cbe30d6bb915c7",
+   "reason": "q-lm-arch d85667d (2026-12-08, DV3C adopted) marked this spec superseded: its 'note' text was extended and a 'superseded_by' key added. Metadata only: base, state, values, norm, their sha256 and base_checkpoint_id are unchanged, and no research or engine loader reads 'note' or 'superseded_by'."
+  }
+ }
+}

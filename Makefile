@@ -1,6 +1,8 @@
 PY := .venv/bin/python
 RESEARCH ?= ../esoteric/q-lm
-ARCH ?= ../esoteric/q-lm-arch
+# the q-lm-arch checkout (another repository): no default; give ARCH=... or set QLM_ARCH for the targets that read it
+ARCH ?= $(QLM_ARCH)
+ARCH_DIR = $(if $(ARCH),$(abspath $(ARCH)),$(error ARCH is not set: make TARGET ARCH=<q-lm-arch checkout> (or export QLM_ARCH)))
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
 .PHONY: build test test-py test-py-unit parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
@@ -45,29 +47,29 @@ parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and
 	$(PY) python/tests/test_block_parity.py
 
 parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_span_copy.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_spell.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compose.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compute.py
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compose_nr7.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_span_copy.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compute.py
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose_nr7.py
 
 SECTIONS_OUT ?= target-ckpt/ov-st-mix4em
 
 sections: build   ## write the sections of the frozen candidate ov-st-mix4em onto its base checkpoint (SECTIONS_OUT), verified
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(SECTIONS_OUT)
 
 NR7_OUT ?= target-ckpt/nr7-em
 
 sections-nr7: build  ## the complete nr7-em checkpoint (composition, numeric read, read policy) onto its base (NR7_OUT), verified
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(NR7_OUT) --spec docs/tables/explore/candidates/nr7-em.json
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/bin/qlm_write_sections.py $(NR7_OUT) --spec docs/tables/explore/candidates/nr7-em.json
 
 parity-checkpoint: build  ## that checkpoint alone (python -I, sandbox, audit hook) against the research-built composition
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_compose_checkpoint.py $(NR7_OUT)
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose_checkpoint.py $(NR7_OUT)
 
 parity-sections: build  ## that checkpoint: backward compatibility, encode/decode parity, the candidate composed from its sections
-	QLM_ARCH=$(abspath $(ARCH)) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)
+	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_sections.py $(SECTIONS_OUT)
 
 bench:            ## criterion microbenchmarks on synthetic stories (load average printed first)
 	@sysctl -n vm.loadavg 2>/dev/null || cat /proc/loadavg
