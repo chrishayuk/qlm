@@ -109,6 +109,27 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
   - **Story-read learning.** The class-C fit is replaced by the clean dv3c lineage (credit-audit.md); it is a
     replacement, not a port.
 
+## Implementation debt after convergence (2026-12-08, night)
+
+The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewers then looked for defects; every one they confirmed is fixed and tested. What remains below is debt: none of it blocks capability research. The earlier list in [review-2026-12-08.md](review-2026-12-08.md#remaining-technical-debt) still applies: closed-world loader, `python/research/`, native `ReadPolicy`, naming, sizes.
+
+- **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity and for `Model::run`. The contextual value, story-read candidates, role filters and the transform still read the token arrays. Retire the array path once generation research runs on the graph path.
+- **Parallel streams.** `Document` keeps token, seen and word streams beside the Token nodes. They have one writer, and `Document::push` checks node counts, so they cannot silently diverge, but they are still a second copy.
+- **Composed stages off the cycle.** The slot, numeric, span-copy and spell stages call their mechanisms directly. Only invoke, effect and dense transforms run under `run_cycle`.
+- **Cycle.**
+  - An applied candidate runs twice, once when proposed and once when applied, and both runs are charged.
+  - Unscoped `run_cycle` still lets sibling derivations commit versions of the same entity; this is documented, and `run_cycle_scoped` is the route that avoids it.
+  - `cycle/driver.rs` and `cycle/types.rs` are close to 500 lines.
+- **Capability address.**
+  - Naive Bayes double counts correlated feature families, so partial features improve top-3 but not mean rank.
+  - Features of value relations between bindings are absent.
+  - A goal's declared type is read from an attribute named `type`, by convention.
+- **Promotion.** Verification is a functional test only; there is no formal kind. A template id is relative to its constants, and `Provenance.constants` identifies the constants.
+- **Learning.** Attention, story read, INT and the value tables still take class B credit ([credit-audit.md](credit-audit.md)). INT is kept, labelled as an excluded form. Its replacement route is selected named conjunctions.
+- **Harness.**
+  - `qualify.sh --out` must be a git-ignored directory.
+  - Two criterion benchmarks are bimodal by build (route_at at 102,400 nodes; "F3 intervene one slot"). Both were waived with evidence. Building the bench profile with one codegen unit would remove the cause.
+
 ## Reference models (frozen; must still reproduce)
 
 | reference | what | number |
