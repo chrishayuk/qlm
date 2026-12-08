@@ -34,7 +34,7 @@ def cycle(caps, address, bind, max_steps):
     g = G.Graph.typed(max_nodes=10_000, max_edges=64)
     n = g.add_node("quantity", mode="observed", op="record")
     g.set_attr(n, "value", 9)
-    consts = [C.add_constant(g, 1), C.add_constant(g, 2)]
+    consts = [C.write_constant(g, 1), C.write_constant(g, 2)]
     inv = dict(caps=caps, address=address, bind=bind, top_caps=8, max_operands=16, max_bindings=256,
                bindings="distinct", result_bits=4096, work_bits=8192)
     return C.run_cycle(g, [n], consts, goal_test=lambda i: "accept" if i["step_values"][0] == 45 else "continue",

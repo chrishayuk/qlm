@@ -56,7 +56,7 @@ def test_the_triangular_composition():
     g = G.Graph.typed(max_nodes=10_000, max_edges=64)
     n = g.add_node("quantity", mode="observed", op="record")
     g.set_attr(n, "value", 9)
-    one, two = C.add_constant(g, 1), C.add_constant(g, 2)
+    one, two = C.write_constant(g, 1), C.write_constant(g, 2)
     # a research scorer: per-depth address scores (multiply, add, quotient), here a callable
     table = [[-3.0, 0.0, -3.0], [0.0, -3.0, -3.0], [-3.0, -3.0, 0.0]]
     address = lambda p: table[p["depth"]]
@@ -81,7 +81,7 @@ def test_the_triangular_composition():
     g2 = G.Graph.typed(max_nodes=10_000, max_edges=64)
     n2 = g2.add_node("quantity", mode="observed", op="record")
     g2.set_attr(n2, "value", 9)
-    c2 = [C.add_constant(g2, 1), C.add_constant(g2, 2)]
+    c2 = [C.write_constant(g2, 1), C.write_constant(g2, 2)]
     out2 = C.run_cycle(g2, [n2], c2, goal_test=oracle(45), invoke=invoke(caps, table, b), **bounds())
     assert [c["template_id"] for c in out2["chains"]] == [c["template_id"] for c in out["chains"]]
 

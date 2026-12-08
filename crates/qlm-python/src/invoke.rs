@@ -1,6 +1,6 @@
 //! Bindings for `qlm_block::invoke`: capabilities addressed, bound, executed and written over the
 //! working graph. `Invocable`, `CountedKeys`, `BindTable`, `operands`, `state_features`,
-//! `add_constant`, `is_constant`, `invoke_step`.
+//! `write_constant`, `is_constant`, `invoke_step`.
 
 use crate::call::{id_of, operation};
 use crate::graph::PyGraph;
@@ -148,7 +148,7 @@ fn operands(
 /// `value` (int, Fraction or bool) and returns its node; `operands` offers it with features `kind:constant`,
 /// `constant:<value>`. The engine declares no constant itself.
 #[pyfunction]
-fn add_constant(graph: &mut PyGraph, value: &Bound<'_, PyAny>) -> PyResult<NodeId> {
+fn write_constant(graph: &mut PyGraph, value: &Bound<'_, PyAny>) -> PyResult<NodeId> {
     let t = QuantityTypes::intern(&mut graph.inner);
     let v = exact(value)?;
     iv::write_constant(&mut graph.inner, &t, v).map_err(state_err)
@@ -239,7 +239,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBindTable>()?;
     m.add_function(wrap_pyfunction!(operands, m)?)?;
     m.add_function(wrap_pyfunction!(state_features, m)?)?;
-    m.add_function(wrap_pyfunction!(add_constant, m)?)?;
+    m.add_function(wrap_pyfunction!(write_constant, m)?)?;
     m.add_function(wrap_pyfunction!(is_constant, m)?)?;
     m.add_function(wrap_pyfunction!(invoke_step, m)?)?;
     Ok(())
