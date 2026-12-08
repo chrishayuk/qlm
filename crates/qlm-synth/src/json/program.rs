@@ -125,7 +125,8 @@ pub(super) fn operation(v: &Value, interface: &Value) -> Result<Operation, Strin
     Ok(op)
 }
 
-/// Parses nodes written by [`node_json`] (the inverse, for register operands).
+/// Parses nodes written by [`node_json`] (the inverse, for register operands). A register compared
+/// with itself with three equal cells is the form's encoding of `Always`.
 pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
     let items = v.as_array().ok_or("`nodes` must be an array")?;
     let k = items.len() as u64;
@@ -187,9 +188,13 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
                     },
                 }),
                 name => Action::Instr(Instr::Apply {
-                    op: name
-                        .parse::<AluOp>()
-                        .map_err(|_| format!("unknown operation {name}"))?,
+                    op: Some(name.parse::<AluOp>())
+                        .and_then(Result::ok)
+                        .ok_or_else(|| format!("unknown operation {name}"))
+                        .and_then(|op| match op.arity() {
+                            2 => Ok(op),
+                            _ => Err(format!("{name} is not a binary operation")),
+                        })?,
                     dst,
                     args: vec![Operand::Reg(r(&f[2])?), Operand::Reg(r(&f[3])?)],
                 }),
@@ -228,7 +233,10 @@ fn reg(o: &Operand) -> Result<Value, String> {
 
 /// A node as `[op, dst, a, b, p, q, [lt, eq, gt]]`: targets are node indices, the number of
 /// nodes for HALT, or null for an empty cell. `Always(t)` is written as a comparison of the first
-/// constant register with itself whose three cells are `t` (the same behaviour); `READ` is written
+/// constant register with itself whose three cells are `t` (the same behaviour; register 0 in a
+/// frame with no constants). So a comparison of a DATA register with itself whose three cells agree
+/// has no JSON form (it would read back as `Always`, which cannot fail where the comparison does, on
+/// a value that is not a number): it is refused. `READ` is written
 /// as op `LOAD` with `b` = `a`, and a register copy (`WRITE` of a register to a register) as op `COPY`
 /// with `b` = `a`.
 pub fn node_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
@@ -280,6 +288,18 @@ pub fn node_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
             };
             let (p, q, cells) = match &n.control {
                 Control::Always(t) => (c0, c0, [*t; 3]),
+                Control::Compare { a, b, cells }
+                    if a == b
+                        && a.0 < frame.data
+                        && cells[0] == cells[1]
+                        && cells[1] == cells[2] =>
+                {
+                    return Err(format!(
+                        "a comparison of data register {} with itself whose cells agree has no \
+                         JSON form (it reads as `Always`)",
+                        a.0
+                    ))
+                }
                 Control::Compare { a, b, cells } => (a.0, b.0, *cells),
             };
             let cells = cells.iter().map(|t| target(*t)).collect::<Vec<_>>();

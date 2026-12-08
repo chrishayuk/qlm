@@ -52,6 +52,11 @@ pub struct Acquisition {
 
 /// Acquires a program for `task` from `initial` examples, refined against `pool`. A task or
 /// example that does not fit its frame is refused.
+///
+/// It draws on an UNLIMITED account (`Meter::new(u64::MAX, u64::MAX)`): the total is bounded by
+/// `plan` alone: at most `max_nodes + max_rounds` queries, each within the per-query limits, and
+/// at most `max_rounds + 1` exact checks of the pool, each within `max_steps_per_query`. To bound
+/// the total, use [`acquire_within`].
 pub fn acquire(
     task: &Task,
     space: &Space,

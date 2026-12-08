@@ -200,6 +200,66 @@ fn malformed_effects_are_refused() {
     ));
 }
 
+/// A constant that is not an integer is refused by `check` (review F2): an unknown constant would
+/// otherwise be read as the number or a role (here "role 49" of an effect with one).
+#[test]
+fn a_constant_that_is_not_an_integer_is_refused() {
+    // r2 := r1 + c
+    let with = |c: Value| Operation {
+        graph: ProgramGraph::new(vec![GraphNode {
+            action: Action::Instr(Instr::Apply {
+                op: AluOp::Add,
+                dst: Reg(2),
+                args: vec![Operand::Reg(Reg(1)), Operand::Reg(Reg(3))],
+            }),
+            control: Control::Always(Some(Next::Halt)),
+        }]),
+        data: 3,
+        constants: vec![c],
+        inputs: vec![Reg(0), Reg(1)],
+        outputs: vec![Reg(2)],
+        steps: STEPS,
+        memory: Memory::None,
+    };
+    let effect = |c: Value| Effect {
+        arity: 1,
+        updates: vec![Update::Set(with(c))],
+        query: None,
+    };
+    assert_eq!(effect(Value::Int(big(1))).check(), Ok(()));
+    assert_eq!(
+        eval(&effect(Value::Int(big(1))), 0, &[Some(4)], 100),
+        Ok(Outcome::Update(vec![Written::Value(big(5))]))
+    );
+    for c in [Value::Unknown(SymbolId(50)), Value::Bool(true)] {
+        let e = effect(c);
+        assert_eq!(e.check(), Err(EffectError::Program(Some(0))));
+        assert_eq!(
+            eval(&e, 1, &[Some(4)], 100),
+            Err(Refusal::Malformed(EffectError::Program(Some(0))))
+        );
+    }
+    // a callee's constants too
+    let inner = with(Value::Unknown(SymbolId(1)));
+    let outer = Operation {
+        graph: ProgramGraph {
+            nodes: vec![GraphNode {
+                action: Action::Call(crate::graph::Call::new(0, Reg(2), vec![Reg(0), Reg(1)])),
+                control: Control::Always(Some(Next::Halt)),
+            }],
+            operations: vec![inner],
+        },
+        constants: vec![],
+        ..with(Value::Int(big(0)))
+    };
+    let e = Effect {
+        arity: 1,
+        updates: vec![Update::Set(outer)],
+        query: None,
+    };
+    assert_eq!(e.check(), Err(EffectError::Program(Some(0))));
+}
+
 #[test]
 fn identity_is_content() {
     let a = transfer().id().unwrap();

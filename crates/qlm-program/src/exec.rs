@@ -38,6 +38,7 @@
 //! The step allowance is computed from the arguments alone; the window's registers are not
 //! arguments.
 
+use crate::capability::{id, Id};
 use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
@@ -45,6 +46,11 @@ use qlm_store::{Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
+///
+/// What is counted: each node's action, BEFORE it runs ([`Action::steps`](crate::graph::Action::steps):
+/// one per instruction, one per result a call writes), at every depth. The final `HALT` of a
+/// program (its own and each callee's) is NOT counted, although the machine takes it as a step
+/// against the call's own allowance: a computation of `k` actions uses `k` work.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Work {
     pub used: u64,
@@ -214,7 +220,7 @@ fn call_valid(
     work: &mut Work,
 ) -> Result<Vec<Value>, ExecError> {
     let mut m = machine(op, args, alu, bits, seen, u64::MAX)?;
-    run_valid(&mut m, &op.graph, work)?;
+    run_valid(&mut m, &op.graph, work, None)?;
     results(&m, op)
 }
 
@@ -268,10 +274,27 @@ pub struct Traced {
     pub last: Store,
     /// Steps the machine attempted (failed ones included).
     pub steps: u64,
+    /// The nested calls whose results the trace holds, in order of execution: which records are
+    /// results of a callee rather than instructions of this program.
+    pub calls: Vec<NestedCall>,
     /// The results in declared output order, or why there are none. A trace that would exceed
     /// `trace_bits` ends at the refused step: `ExecError::Step(StepError::TraceFull)`, the steps
     /// before it recorded, the refused one neither executed nor recorded.
     pub outcome: Result<Vec<Value>, ExecError>,
+}
+
+/// A nested call in a [`Traced`] trace: its results are the `WRITE`s of literals at positions
+/// `record..record + n` of `trace`, one per destination in order (fewer if the trace ended there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NestedCall {
+    /// The position in `trace` of the first `WRITE` of its results.
+    pub record: usize,
+    /// The calling node.
+    pub node: usize,
+    /// The identity of the operation called.
+    pub callee: Id,
+    /// The registers its arguments were read from, in order.
+    pub args: Vec<Reg>,
 }
 
 /// [`call`] on an operation that reads no memory, keeping the machine's step records within
@@ -283,7 +306,7 @@ pub struct Traced {
 /// runs on its own machine, whose steps are **not** recorded; the caller's trace holds, per result,
 /// the one `WRITE` of a literal that put it in its destination (with the inner steps counted in
 /// `work`). Replaying the trace (`qlm_step::replay` from `initial`) therefore reproduces `last` without
-/// re-executing the callee.
+/// re-executing the callee. [`Traced::calls`] says which records those are.
 ///
 /// `Err` before any step: a malformed operation, a wrong number of arguments, an operation that reads
 /// memory ([`ExecError::NoMemory`]: there is no caller store at the top level), or a store that cannot
@@ -310,10 +333,25 @@ pub fn call_traced(
     }
     let mut m = machine(op, args, alu, bits, Seen::Nothing, trace_bits)?;
     let initial = m.store().clone();
-    let outcome = run_valid(&mut m, &op.graph, work).and_then(|()| results(&m, op));
+    let mut marks = Vec::new();
+    let outcome =
+        run_valid(&mut m, &op.graph, work, Some(&mut marks)).and_then(|()| results(&m, op));
+    let ids = (op.graph.operations.iter())
+        .map(id)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ExecError::Operation)?;
+    let calls = (marks.into_iter())
+        .map(|(record, node, k, args)| NestedCall {
+            record,
+            node,
+            callee: ids[k],
+            args,
+        })
+        .collect();
     Ok(Traced {
         initial,
         steps: m.steps_used(),
+        calls,
         last: m.store().clone(),
         trace: m.take_trace(),
         outcome,
@@ -366,11 +404,15 @@ fn write_results(m: &mut Machine, dsts: &[Reg], results: Vec<Value>) -> Result<(
     Ok(())
 }
 
+/// A nested call's results in a trace: (position of the first, node, operation, argument registers).
+type Mark = (usize, usize, usize, Vec<Reg>);
+
 fn perform(
     m: &mut Machine,
     g: &ProgramGraph,
     node: usize,
     work: &mut Work,
+    marks: Option<&mut Vec<Mark>>,
 ) -> Result<(), ExecError> {
     // a spent allowance refuses the action before it is counted as work, and before a call runs
     let (allowed, action) = (m.budget().steps, &g.nodes[node].action);
@@ -403,6 +445,9 @@ fn perform(
                         error: Box::new(e),
                     },
                 })?;
+            if let Some(marks) = marks {
+                marks.push((m.trace().len(), node, c.operation, c.args.clone()));
+            }
             write_results(m, &c.dsts, results)
         }
     }
@@ -411,17 +456,18 @@ fn perform(
 /// Runs `graph` on `machine` from node 0 until `HALT` or an error, within `work`.
 pub fn run(machine: &mut Machine, graph: &ProgramGraph, work: &mut Work) -> Result<(), ExecError> {
     graph.validate().map_err(ExecError::Graph)?;
-    run_valid(machine, graph, work)
+    run_valid(machine, graph, work, None)
 }
 
 fn run_valid(
     machine: &mut Machine,
     graph: &ProgramGraph,
     work: &mut Work,
+    mut marks: Option<&mut Vec<Mark>>,
 ) -> Result<(), ExecError> {
     let mut at = 0;
     loop {
-        perform(machine, graph, at, work)?;
+        perform(machine, graph, at, work, marks.as_deref_mut())?;
         let node = &graph.nodes[at];
         let c = cell(machine, &node.control, at)?;
         match node.cell(c) {

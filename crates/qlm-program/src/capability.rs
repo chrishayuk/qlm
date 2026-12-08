@@ -11,8 +11,11 @@
 //!   never mentioned are dropped. A constant register is known by its VALUE, so the order of the
 //!   constants, duplicates and unused ones do not matter;
 //! - operations never called are dropped and the rest numbered by first call;
-//! - a comparison of a register with itself takes its `=` cell (registers hold numbers): it is written
-//!   as `Always`.
+//! - a comparison of two constant registers holding the same number takes its `=` cell: it is written
+//!   as `Always`. A comparison of a data register with itself is kept (it fails on a value that is not
+//!   a number). The form is a fixed point: `canonical(canonical(op)) == canonical(op)`.
+//!   (One exception to "same failures" below: an ALU whose work limit is smaller than such a
+//!   constant's size refuses the original comparison.)
 //!
 //! Operand order, instruction choice and the order of nodes' work are kept: they are the program.
 //!

@@ -34,6 +34,9 @@ fn mode_error(e: ModeError) -> PyErr {
         }
         ModeError::Library(e) => format!("a callable's program is not in the library: {e:?}"),
         ModeError::NoCallable(i) => format!("no callable number {i}"),
+        ModeError::SuppliedAndAcquired(i) => {
+            format!("callable number {i} is both supplied and acquired (one or the other)")
+        }
         ModeError::Work => "the work limit is spent (nothing was counted)".to_string(),
     })
 }

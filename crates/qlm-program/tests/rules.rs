@@ -1,5 +1,6 @@
 use qlm_alu::{Alu, Limits, SymbolId, Value};
-use qlm_program::{parse_rule, parse_rules, run, verify_run, Recorded, RunError, Selection};
+use qlm_program::rules::{run, verify_run};
+use qlm_program::{parse_rule, parse_rules, Recorded, RunError, Selection};
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Capacity, Reg, Store, StoreError};
 

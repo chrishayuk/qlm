@@ -80,7 +80,8 @@ pub enum EffectError {
     /// Neither a query nor any update other than `Keep`.
     NoChange,
     /// A program (update `Some(role)`, or the query `None`) that is not a valid operation of one
-    /// result over `1 + arity` arguments without memory.
+    /// result over `1 + arity` arguments without memory, whose constants (its callees' included) are
+    /// all integers.
     Program(Option<usize>),
     /// A term naming a role the effect does not have.
     Role(usize),
@@ -246,11 +247,17 @@ impl Effect {
             (None, false) => return Err(EffectError::NoChange),
             _ => {}
         }
+        // an unknown constant would be read as the number or a role (by its symbol): integers only
+        fn integers(op: &Operation) -> bool {
+            op.constants.iter().all(|c| matches!(c, Value::Int(_)))
+                && op.graph.operations.iter().all(integers)
+        }
         let fits = |op: &Operation| {
             op.is_valid()
                 && op.inputs.len() == self.arity + 1
                 && op.outputs.len() == 1
                 && op.memory == Memory::None
+                && integers(op)
         };
         for (i, u) in self.updates.iter().enumerate() {
             if matches!(u, Update::Set(op) if !fits(op)) {

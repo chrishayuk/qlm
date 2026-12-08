@@ -128,6 +128,9 @@ def test_malformed_declarations(doc):
         mk([dict(name="x", supplied="ADD", acquired=None)])
     with pytest.raises(ValueError, match="not in the library"):
         mk([dict(name="x", supplied=None, acquired="0" * 64, native=None)])
+    acquired = next(c["acquired"] for c in caps if c["acquired"])
+    with pytest.raises(ValueError, match="both supplied and acquired"):
+        mk([dict(name="x", supplied="ADD", acquired=acquired, native=None)])
     with pytest.raises(ValueError, match="per_unit"):
         mk(caps, contract=dict(base=1, max=2))
     with pytest.raises(TypeError):

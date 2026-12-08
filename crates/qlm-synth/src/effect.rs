@@ -19,7 +19,8 @@
 //!
 //! **Consistency** is decided by EXECUTING the candidate: each `Set` (and each query) runs as an effect
 //! through [`Effect::evaluate_on`] on the example's pre-event snapshot, so a refusal (a value-less input
-//! read, a negative count, no number) is never consistent. For one role under one orientation:
+//! read, a negative count, no number, a value too large for the ALU or the store) is never consistent.
+//! For one role under one orientation:
 //! - `Keep` fits when the state after equals the state before (absent, unknown or the same count);
 //! - `Unknown` fits when the state after is unknown and the state before was not;
 //! - `Set` fits when the program's result equals the count after.
@@ -41,9 +42,11 @@ pub mod order;
 
 use crate::budget::{Meter, Spent};
 use order::Hypothesis;
-use qlm_alu::{Alu, AluOp, BigInt, Limits};
+use qlm_alu::{Alu, AluOp, BigInt, ErrorClass, Limits};
 use qlm_program::effect::{self, Effect, Outcome, Update, Written, MAX_ROLES};
+use qlm_program::exec::ExecError;
 use qlm_program::graph::{Operation, StepBound};
+use qlm_step::StepError;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -156,9 +159,19 @@ pub enum EffectError {
     Orientations,
     /// A program could not be built.
     Effect(effect::EffectError),
-    /// A program exceeded its own allowance (not the account): the plan's per-program bounds are too
-    /// small for its terms.
+    /// A program exceeded its own step allowance (not the account): the plan's per-program bounds are
+    /// too small for its terms. (A value too large for the ALU's limits, like a full store, means the
+    /// candidate does not fit that example: the search goes on.)
     Program(effect::Refusal),
+}
+
+/// Whether `e` is the ALU refusing a value too large for its limits (in the program or a call).
+fn alu_resource(e: &ExecError) -> bool {
+    match e {
+        ExecError::Step(StepError::Alu(a)) => a.class() == ErrorClass::Resource,
+        ExecError::Call { error, .. } => alu_resource(error),
+        _ => false,
+    }
 }
 
 /// Why the search stopped early.
@@ -210,6 +223,9 @@ impl Search<'_> {
             Err(effect::Refusal::Budget(_)) if meter.steps_left() == 0 => {
                 Err(Stop::Spent(Spent::Steps))
             }
+            // a number too large for the ALU's limits on this example: the candidate does not fit
+            // it (as a full store does), and the search goes on
+            Err(effect::Refusal::Budget(e)) if alu_resource(&e) => Ok(None),
             Err(r @ effect::Refusal::Budget(_)) => Err(Stop::Error(EffectError::Program(r))),
             Err(_) => Ok(None),
         }

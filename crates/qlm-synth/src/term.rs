@@ -223,9 +223,6 @@ pub fn lower(
     Ok(Lowered { graph, frame })
 }
 
-/// The most arguments of an operation that terms may call (a limit of the engine).
-pub const MAX_ARITY: usize = 8;
-
 /// Whether `op` may be called by terms of `task`. A term is one value computed from its arguments
 /// on the task's whole memory, so an operation with several results (no term projects one of them)
 /// or one that reads only relative to a window (no term supplies one) may not.

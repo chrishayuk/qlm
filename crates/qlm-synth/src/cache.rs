@@ -56,9 +56,6 @@ pub struct Calls {
     pub stats: CallStats,
 }
 
-/// The bytes one slot takes.
-pub const SLOT_BYTES: usize = std::mem::size_of::<Option<Entry>>();
-
 impl Calls {
     /// Memory for at most `slots` calls (rounded down to a power of two; 0: none).
     pub fn new(slots: usize) -> Calls {

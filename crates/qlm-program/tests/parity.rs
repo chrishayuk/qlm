@@ -7,7 +7,8 @@
 //! the rules is re-learned or corrected for the port.
 
 use qlm_alu::{Alu, BigInt, Limits, Value};
-use qlm_program::{parse_rules, run, Rule, RunError};
+use qlm_program::rules::run;
+use qlm_program::{parse_rules, Rule, RunError};
 use qlm_step::{Budget, Machine, ParseLimits, StepError};
 use qlm_store::{Address, Capacity, Location, Reg, Store, Write};
 

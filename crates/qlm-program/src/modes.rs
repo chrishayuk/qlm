@@ -117,6 +117,9 @@ pub enum ModeError {
     Library(CapabilityError),
     /// No callable has this number.
     NoCallable(usize),
+    /// This callable (by number) is both a supplied primitive and an acquired program: the primitive
+    /// would serve it as `supplied` and the program would never run nor be audited.
+    SuppliedAndAcquired(usize),
     /// The caller's aggregate work limit is spent (see [`Work`]); nothing is remembered or counted.
     Work,
 }
@@ -236,6 +239,11 @@ impl Executor {
             && setup.callables.iter().all(|c| c.native.is_none())
         {
             return Err(ModeError::NoNative);
+        }
+        if let Some(i) =
+            (setup.callables.iter()).position(|c| c.supplied.is_some() && c.acquired.is_some())
+        {
+            return Err(ModeError::SuppliedAndAcquired(i));
         }
         let mut entries = Vec::with_capacity(setup.callables.len());
         for callable in setup.callables {

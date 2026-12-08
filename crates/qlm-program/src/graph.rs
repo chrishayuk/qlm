@@ -321,13 +321,6 @@ impl ProgramGraph {
         })
     }
 
-    /// Whether some node calls an operation.
-    pub fn has_calls(&self) -> bool {
-        self.nodes
-            .iter()
-            .any(|n| matches!(n.action, Action::Call(_)))
-    }
-
     /// The equivalent rule set (start label `start`). Empty cells give no rule. A graph with calls
     /// has none ([`GraphError::HasCalls`]); [`crate::exec`] runs it.
     pub fn to_rules(&self) -> Result<Vec<Rule>, GraphError> {
