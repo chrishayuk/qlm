@@ -7,8 +7,9 @@
 //!   state admits: arity (enough operands), declared domain, and definedness (the program executes
 //!   within its bound). No gold answer is consulted.
 //! - **Read / bind** ([`BindTable`]): a proposed capability's inputs are bound to operand nodes
-//!   (Quantity and Result nodes with an exact value) by counted P(features of the operand | capability,
-//!   slot).
+//!   (Quantity and Result nodes with an exact value, and caller-declared constants, [`write_constant`]) by
+//!   counted P(features of the operand | capability, slot). [`Bindings`] says whether one operand may fill
+//!   several slots (`square = multiply(x, x)`).
 //! - **Transform**: the capability runs exactly by [`qlm_program::exec`] under stated bounds.
 //! - **Write**: each executed candidate becomes a Result node (value, `derived_from` edges to the
 //!   bound nodes in slot order, provenance Acquired with the capability's content id), linked from the
@@ -17,11 +18,14 @@
 //! Every bound is the caller's ([`InvokeConfig`]); every learned table is data with counts.
 
 mod bind;
+mod constant;
 mod keys;
 mod step;
 
 pub use bind::BindTable;
+pub use constant::{is_constant, write_constant, CONSTANT};
 pub use keys::CountedKeys;
 pub use step::{
-    invoke_step, operands, state_features, Invocable, InvokeConfig, Operand, StepCandidate,
+    invoke_step, operands, state_features, Bindings, Invocable, InvokeConfig, Operand,
+    StepCandidate,
 };

@@ -90,6 +90,7 @@ fn cfg(write: bool, require: Option<usize>) -> InvokeConfig {
         top_caps: 3,
         max_operands: 8,
         max_bindings: 64,
+        bindings: Bindings::Distinct,
         require,
         write,
     }
@@ -495,4 +496,176 @@ fn an_invocable_whose_id_is_not_its_programs_is_refused() {
     );
     assert!(out.is_err());
     assert_eq!(g.len(), len);
+}
+
+// R11a (operand reuse) and R11b (caller-declared constants).
+
+fn reuse(write: bool) -> InvokeConfig {
+    InvokeConfig {
+        bindings: Bindings::WithRepetition,
+        ..cfg(write, None)
+    }
+}
+
+fn step(
+    g: &mut Graph,
+    t: &QuantityTypes,
+    goal: usize,
+    c: &[Invocable],
+    ops: &[Operand],
+    cfg: &InvokeConfig,
+) -> Result<Vec<StepCandidate>, String> {
+    let flat = vec![0.0; c.len()];
+    let none = BindTable::new(0.5).unwrap();
+    invoke_step(g, t, goal, c, &flat, &none, ops, cfg, &alu())
+}
+
+/// `square = multiply(x, x)` and `double = add(x, x)` from one operand: unreachable with distinct bindings,
+/// reachable with repetition; the Result's `derived_from` names the operand once per slot.
+#[test]
+fn reuse_expresses_square_and_double() {
+    for (name, x, want) in [("arithmetic.multiply", 7, 49), ("arithmetic.add", 6, 12)] {
+        let c = caps(&[name]);
+        let (mut g, t, goal) = setup(&[x]);
+        let ops = operands(&g, &t, &|_| vec![]);
+        assert!(step(&mut g, &t, goal, &c, &ops, &cfg(true, None))
+            .unwrap()
+            .is_empty());
+        let out = step(&mut g, &t, goal, &c, &ops, &reuse(true)).unwrap();
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].value, Value::int(want));
+        let q = ops[0].node;
+        assert_eq!(out[0].operands, vec![q, q]);
+        let n = out[0].node.unwrap();
+        let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
+        assert_eq!(from, vec![q, q]);
+    }
+}
+
+/// `successor = add(x, 1)` with a caller-declared constant 1: the constant is an operand (it takes no rank, so the
+/// quantities' features and the state's features are unchanged), the counted binding puts it in slot 1, and the
+/// Result's `derived_from` names the constant node.
+#[test]
+fn a_declared_constant_expresses_successor() {
+    let c = caps(&["arithmetic.add"]);
+    let (mut g, t, goal) = setup(&[9]);
+    let (ops0, f0) = (operands(&g, &t, &|_| vec![]), state_features(&g, &t));
+    let one = write_constant(&mut g, &t, Value::int(1)).unwrap();
+    assert!(is_constant(&g, one) && !is_constant(&g, ops0[0].node));
+    let p = g.provenance(one).unwrap();
+    assert_eq!(
+        (p.mode, p.by, p.op.as_str()),
+        (Mode::Supplied, None, "constant")
+    );
+    assert_eq!(state_features(&g, &t), f0);
+    let ops = operands(&g, &t, &|_| vec![]);
+    assert_eq!(ops[0], ops0[0]);
+    assert_eq!(ops[1].node, one);
+    assert_eq!(ops[1].feats, vec!["kind:constant", "constant:1"]);
+    let mut b = BindTable::new(0.5).unwrap();
+    for _ in 0..5 {
+        b.count(0, 2, 0, &["kind:quantity".into()]).unwrap();
+        b.count(0, 2, 1, &["kind:constant".into(), "constant:1".into()])
+            .unwrap();
+    }
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &[0.0],
+        &b,
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(out[0].value, Value::int(10));
+    assert_eq!(out[0].operands, vec![ops[0].node, one]);
+    let n = out[0].node.unwrap();
+    let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
+    assert_eq!(from, vec![ops[0].node, one]);
+    // Refusals write nothing: a value that is not a number, a full budget.
+    let len = g.len();
+    assert!(write_constant(&mut g, &t, Value::Ref(qlm_alu::NodeId(0))).is_err());
+    g.set_state_budgets(StateBudgets {
+        max_nodes: len,
+        max_edges: 1000,
+        max_dense_values: 0,
+    });
+    assert!(write_constant(&mut g, &t, Value::int(2)).is_err());
+    assert_eq!(g.len(), len);
+}
+
+/// The enumeration order is lexicographic in operand indices; the distinct bindings keep their relative order, and
+/// `max_bindings` refuses (never truncates) past n^k in the repetition mode, as past n!/(n-k)! in the distinct one.
+#[test]
+fn binding_order_and_bound() {
+    let c = caps(&["arithmetic.add"]);
+    let (mut g, t, goal) = setup(&[1, 10, 100]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let x: Vec<usize> = ops.iter().map(|o| o.node).collect();
+    // A never-counted binding table and one capability: every candidate ties, so the output is the enumeration.
+    let all = step(&mut g, &t, goal, &c, &ops, &reuse(false)).unwrap();
+    let got: Vec<Vec<usize>> = all.iter().map(|o| o.operands.clone()).collect();
+    let mut want = Vec::new();
+    for i in 0..3 {
+        for j in 0..3 {
+            want.push(vec![x[i], x[j]]);
+        }
+    }
+    assert_eq!(got, want);
+    let distinct = step(&mut g, &t, goal, &c, &ops, &cfg(false, None)).unwrap();
+    let d: Vec<Vec<usize>> = distinct.iter().map(|o| o.operands.clone()).collect();
+    let filtered: Vec<Vec<usize>> = want.into_iter().filter(|p| p[0] != p[1]).collect();
+    assert_eq!(d, filtered);
+    assert_eq!(
+        all,
+        step(&mut g, &t, goal, &c, &ops, &reuse(false)).unwrap()
+    );
+    let mut at = reuse(false);
+    at.max_bindings = 9;
+    assert_eq!(step(&mut g, &t, goal, &c, &ops, &at).unwrap().len(), 9);
+    at.max_bindings = 8;
+    let e = step(&mut g, &t, goal, &c, &ops, &at).unwrap_err();
+    assert!(e.contains("more than 8 bindings"), "{e}");
+    let mut d6 = cfg(false, None);
+    d6.max_bindings = 6;
+    assert_eq!(step(&mut g, &t, goal, &c, &ops, &d6).unwrap().len(), 6);
+    // `require` holds with repetition: every binding uses the required node.
+    let mut req = reuse(false);
+    req.require = Some(x[2]);
+    let r = step(&mut g, &t, goal, &c, &ops, &req).unwrap();
+    assert_eq!(r.len(), 5);
+    assert!(r.iter().all(|o| o.operands.contains(&x[2])));
+}
+
+/// With repetition, a refusal inside a region (a Result needing more edges than the region allows) writes nothing.
+#[test]
+fn a_reuse_step_refused_in_a_region_writes_nothing() {
+    let c = caps(&["arithmetic.multiply"]);
+    let (mut g, t, _) = setup(&[5]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let r = g
+        .open_region(StateBudgets {
+            max_nodes: 8,
+            max_edges: 1,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let goal = g
+        .add_node(
+            NodeKind::Goal,
+            Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "q".into(),
+            },
+        )
+        .unwrap();
+    let len = g.len();
+    let e = step(&mut g, &t, goal, &c, &ops, &reuse(true)).unwrap_err();
+    assert!(e.contains("at most 1 edges"), "{e}");
+    assert_eq!(g.len(), len, "nothing was written");
+    g.discard_region(&r).unwrap();
 }
