@@ -1,6 +1,7 @@
 //! One step of the cycle: address capabilities, bind them to operands, execute, write.
 
 use super::bind::BindTable;
+use super::constant::is_constant;
 #[cfg(doc)]
 use super::keys::CountedKeys;
 use crate::quantity::graph::{write_result, QuantityTypes};
@@ -73,6 +74,20 @@ impl Invocable {
     }
 }
 
+/// How a capability's input slots may be filled from the operands (engine requirement R11a).
+///
+/// Bindings are enumerated in lexicographic order of operand indices (slot 0 most significant), and
+/// `max_bindings` bounds the number enumerated per capability in either mode; enumeration past it is refused.
+/// - `Distinct`: k-permutations of distinct operands (n!/(n-k)! bindings); a k-input capability needs k operands.
+/// - `WithRepetition`: every k-tuple, an operand in several slots (n^k bindings), so `square = multiply(x, x)` and
+///   `double = add(x, x)` are expressible; one operand suffices. The distinct tuples come in the same relative
+///   order as under `Distinct` (both are lexicographic), the repeated ones interleaved in their lexicographic place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bindings {
+    Distinct,
+    WithRepetition,
+}
+
 /// The step's bounds and switches.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvokeConfig {
@@ -80,8 +95,10 @@ pub struct InvokeConfig {
     pub top_caps: usize,
     /// Operands considered (refused beyond: the caller states the bound).
     pub max_operands: usize,
-    /// Bindings enumerated per capability (refused beyond).
+    /// Bindings enumerated per capability (refused beyond), in either [`Bindings`] mode.
     pub max_bindings: usize,
+    /// Whether an operand may fill several slots of one binding.
+    pub bindings: Bindings,
     /// An operand every binding must use (the previous step's result, to chain).
     pub require: Option<NodeId>,
     /// Write the candidates as Result nodes (off: the "graph writes disabled" control).
@@ -109,20 +126,34 @@ pub struct StepCandidate {
     pub node: Option<NodeId>,
 }
 
-/// Operand nodes of the graph: Quantity then Result nodes carrying a value (node order), with
-/// features `kind:quantity|result`, `rank:<i>` (order among the Quantity nodes; `rank:result` for
-/// results) and `extra(node)`.
+/// Operand nodes of the graph carrying a value, in three groups, each in node order:
+/// 1. Quantity nodes, features `kind:quantity`, `rank:<i>` (order among these);
+/// 2. caller-declared constants ([`super::write_constant`]), features `kind:constant`, `constant:<value>`
+///    (they take no rank, so declaring a constant leaves the quantities' features unchanged);
+/// 3. Result nodes, features `kind:result`, `rank:result`;
+///
+/// each followed by `extra(node)`.
 pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
     extra: &dyn Fn(NodeId) -> Vec<String>,
 ) -> Vec<Operand> {
     let mut out = Vec::new();
-    for (i, n) in (g.nodes_of(NodeKind::Quantity).into_iter())
+    let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
         .filter(|&n| g.attr(n, t.value).is_some())
+        .collect();
+    for (i, &n) in quantities
+        .iter()
+        .filter(|&&n| !is_constant(g, n))
         .enumerate()
     {
         let mut feats = vec!["kind:quantity".to_string(), format!("rank:{i}")];
+        feats.extend(extra(n));
+        out.push(Operand { node: n, feats });
+    }
+    for &n in quantities.iter().filter(|&&n| is_constant(g, n)) {
+        let v = g.attr(n, t.value).expect("filtered on a value");
+        let mut feats = vec!["kind:constant".to_string(), format!("constant:{v}")];
         feats.extend(extra(n));
         out.push(Operand { node: n, feats });
     }
@@ -138,15 +169,18 @@ pub fn operands(
 }
 
 /// Features of the typed state: how many quantities and results it holds (capped), and which
-/// kinds of value.
+/// kinds of value. Caller-declared constants are not part of the problem's state and are not counted.
 pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
-    let q = g.nodes_of(NodeKind::Quantity).len();
+    let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
+        .filter(|&n| !is_constant(g, n))
+        .collect();
+    let q = quantities.len();
     let r = g.nodes_of(NodeKind::Result).len();
     let mut f = vec![
         format!("state:quantities={}", q.min(4)),
         format!("state:results={}", r.min(2)),
     ];
-    let vals = (g.nodes_of(NodeKind::Quantity).into_iter())
+    let vals = (quantities.into_iter())
         .chain(g.nodes_of(NodeKind::Result))
         .filter_map(|n| g.attr(n, t.value).cloned());
     let (mut b, mut ratio) = (false, false);
@@ -166,10 +200,18 @@ pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
     f
 }
 
-fn permutations(n: usize, k: usize, limit: usize, out: &mut Vec<Vec<usize>>) -> Result<(), String> {
+/// The bindings of `k` slots over `n` operands in lexicographic order (see [`Bindings`]), at most `limit`.
+fn bindings(
+    n: usize,
+    k: usize,
+    mode: Bindings,
+    limit: usize,
+    out: &mut Vec<Vec<usize>>,
+) -> Result<(), String> {
     fn rec(
         n: usize,
         k: usize,
+        reuse: bool,
         cur: &mut Vec<usize>,
         used: &mut [bool],
         out: &mut Vec<Vec<usize>>,
@@ -183,21 +225,31 @@ fn permutations(n: usize, k: usize, limit: usize, out: &mut Vec<Vec<usize>>) -> 
             return true;
         }
         for i in 0..n {
-            if used[i] {
+            if used[i] && !reuse {
                 continue;
             }
+            let was = used[i];
             used[i] = true;
             cur.push(i);
-            let ok = rec(n, k, cur, used, out, limit);
+            let ok = rec(n, k, reuse, cur, used, out, limit);
             cur.pop();
-            used[i] = false;
+            used[i] = was;
             if !ok {
                 return false;
             }
         }
         true
     }
-    if rec(n, k, &mut Vec::new(), &mut vec![false; n], out, limit) {
+    let reuse = mode == Bindings::WithRepetition;
+    if rec(
+        n,
+        k,
+        reuse,
+        &mut Vec::new(),
+        &mut vec![false; n],
+        out,
+        limit,
+    ) {
         Ok(())
     } else {
         Err(format!(
@@ -271,12 +323,16 @@ pub fn invoke_step(
             break;
         }
         let k = caps[c].arity();
+        let enough = match cfg.bindings {
+            Bindings::Distinct => k <= ops.len(),
+            Bindings::WithRepetition => !ops.is_empty(),
+        };
         // -inf: the caller masks the capability (not proposed).
-        if k > ops.len() || lp[c] == f64::NEG_INFINITY {
+        if !enough || lp[c] == f64::NEG_INFINITY {
             continue;
         }
         let mut perms = Vec::new();
-        permutations(ops.len(), k, cfg.max_bindings, &mut perms)?;
+        bindings(ops.len(), k, cfg.bindings, cfg.max_bindings, &mut perms)?;
         let mut mine: Vec<(Vec<usize>, Value, f64)> = Vec::new();
         for p in perms {
             if let Some(r) = cfg.require {

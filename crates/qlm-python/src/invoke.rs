@@ -1,10 +1,10 @@
 //! Bindings for `qlm_block::invoke`: capabilities addressed, bound, executed and written over the
 //! working graph. `Invocable`, `CountedKeys`, `BindTable`, `operands`, `state_features`,
-//! `invoke_step`.
+//! `add_constant`, `is_constant`, `invoke_step`.
 
 use crate::call::{id_of, operation};
 use crate::graph::PyGraph;
-use crate::graph_state::to_py;
+use crate::graph_state::{exact, state_err, to_py};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -21,6 +21,16 @@ fn parse_domain(d: &str) -> PyResult<Domain> {
         "any" => Ok(Domain::Any),
         d => Err(PyValueError::new_err(format!(
             "unknown domain {d:?} (non_negative_integers, any)"
+        ))),
+    }
+}
+
+fn parse_bindings(b: &str) -> PyResult<iv::Bindings> {
+    match b {
+        "distinct" => Ok(iv::Bindings::Distinct),
+        "with_repetition" => Ok(iv::Bindings::WithRepetition),
+        b => Err(PyValueError::new_err(format!(
+            "unknown bindings {b:?} (distinct, with_repetition)"
         ))),
     }
 }
@@ -134,6 +144,22 @@ fn operands(
     .collect()
 }
 
+/// Writes a caller-declared constant operand (a Quantity node marked `constant`, provenance supplied) holding
+/// `value` (int, Fraction or bool) and returns its node; `operands` offers it with features `kind:constant`,
+/// `constant:<value>`. The engine declares no constant itself.
+#[pyfunction]
+fn add_constant(graph: &mut PyGraph, value: &Bound<'_, PyAny>) -> PyResult<NodeId> {
+    let t = QuantityTypes::intern(&mut graph.inner);
+    let v = exact(value)?;
+    iv::write_constant(&mut graph.inner, &t, v).map_err(state_err)
+}
+
+/// Whether `node` is a caller-declared constant.
+#[pyfunction]
+fn is_constant(graph: &PyGraph, node: NodeId) -> bool {
+    iv::is_constant(&graph.inner, node)
+}
+
 /// Features of the graph's typed state.
 #[pyfunction]
 fn state_features(graph: &mut PyGraph) -> Vec<String> {
@@ -145,9 +171,11 @@ fn state_features(graph: &mut PyGraph) -> Vec<String> {
 /// `caps` from any scorer (e.g. `CountedKeys.log_posterior` over graph features). Returns the candidates, most
 /// probable first, as dicts: cap (index into `caps`), operands (nodes, slot order), value, prob,
 /// node (the Result node, or None with write=False). `result_bits` and `work_bits` bound the ALU
-/// (each capability's own `work` and `store_bits` bound its execution).
+/// (each capability's own `work` and `store_bits` bound its execution). `bindings` is `"distinct"` (each operand
+/// in at most one slot: the step's behaviour before R11a) or `"with_repetition"` (`square = multiply(x, x)`);
+/// `max_bindings` bounds the enumeration per capability in both, refused beyond.
 #[pyfunction]
-#[pyo3(signature = (graph, goal, caps, address, bind, operands, *, top_caps, max_operands, max_bindings, result_bits, work_bits, require = None, write = true))]
+#[pyo3(signature = (graph, goal, caps, address, bind, operands, *, top_caps, max_operands, max_bindings, result_bits, work_bits, require = None, write = true, bindings = "distinct"))]
 #[allow(clippy::too_many_arguments)]
 fn invoke_step<'py>(
     py: Python<'py>,
@@ -164,6 +192,7 @@ fn invoke_step<'py>(
     work_bits: u64,
     require: Option<NodeId>,
     write: bool,
+    bindings: &str,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
     let t = QuantityTypes::intern(&mut graph.inner);
     let caps: Vec<iv::Invocable> = caps.iter().map(|c| c.inner.clone()).collect();
@@ -174,6 +203,7 @@ fn invoke_step<'py>(
         top_caps,
         max_operands,
         max_bindings,
+        bindings: parse_bindings(bindings)?,
         require,
         write,
     };
@@ -209,6 +239,8 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyBindTable>()?;
     m.add_function(wrap_pyfunction!(operands, m)?)?;
     m.add_function(wrap_pyfunction!(state_features, m)?)?;
+    m.add_function(wrap_pyfunction!(add_constant, m)?)?;
+    m.add_function(wrap_pyfunction!(is_constant, m)?)?;
     m.add_function(wrap_pyfunction!(invoke_step, m)?)?;
     Ok(())
 }
