@@ -62,6 +62,40 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
 - The shared parameter check `select::finite_nonneg` replaces four copies (slot and span-copy `recency`, `rho`) and
   the slot read tables' private one.
 
+## Remaining gaps (inventory of 2026-12-08)
+
+- **Parity-preserving moves.** An existing mechanism moves onto graph state or a common contract, with a fixture
+  that covers it.
+  - **Still to wrap as `Address`:**
+    - counted gate (`counted_gate.rs`)
+    - span overlap (`span_copy/mod.rs`)
+    - spell dot product (`spell/session.rs`)
+    - comparison cosine (`compare.rs`)
+    - both question-frame finders
+  - **Per-document memory still private to a stage:**
+    - `SlotSession` buffers and `SlotStage.last` / `cond`
+    - `NumericStage.traces` and `cache`
+    - `SpanCopySession` spans
+    - `SpellSession` occurrences (f32 keys)
+    - `Document` token, seen and word streams (the target is token nodes)
+    - `StoryState` / `StorySession` (largest)
+  - **Learned statistics fitted in research Python and only consumed by the engine:**
+    - value-gate counts (`numread.build_stats`, consumed by `CountedGate`)
+    - Boolean answer-table counts (`boolread.stats`, consumed by `AnswerTable`)
+    - EM mixture weight `lam_em` (`state_em.py`)
+    - operation-selector scoring: the engine calls Python through `PyReadPolicy`; there is no native `ReadPolicy`
+- **Intentional changes.** A new mechanism or a research decision, each needing its own evaluation.
+  - **Statistical addressing of computed results.** `set_features` / `LiftTyped` exist, but no stage writes features
+    on Goal, Result or Quantity nodes. The Boolean read's status is not written to the graph. Choosing the features
+    is the decision that comes before the G3 follow-up.
+  - **Collection and event state.** The `Collection` and `Event` node kinds exist, but nothing creates them. The
+    research versions (`collread.py`, the counts in `sem001.apply_effect`) are private Python.
+  - **Semantic effects.** A capability returns a value (`Invocable::apply`, `exec::run`). There is no contract for
+    an executed capability to write typed nodes, edges or attributes. The research version is `sem001`
+    `acquire_effect` / `apply_effect`.
+  - **Story-read learning.** The class-C fit is replaced by the clean dv3c lineage (credit-audit.md); it is a
+    replacement, not a port.
+
 ## Reference models (frozen; must still reproduce)
 
 | reference | what | number |
