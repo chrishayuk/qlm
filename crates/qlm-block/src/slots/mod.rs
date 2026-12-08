@@ -1,7 +1,8 @@
 //! **Slots.** A per-document associative memory: keys (tokens) with slots, each slot holding
 //! the latest value written to it and the time of the write.
 //!
-//! - **Store** ([`SlotMemory`]): key -> {slot -> (value, time)}. A write overwrites the slot's
+//! - **Store** ([`SlotMemory`]): key -> {slot -> (value, time)}, held in a working graph as Entity
+//!   nodes and slot edges. A write overwrites the slot's
 //!   value (an update, not an accumulation).
 //! - **Transition** ([`SlotMemory::commit`]): one tick of the clock. The subject's slots get every
 //!   value token of a span, each in its slot class `slot_of[value]`; every addressable value in
@@ -28,7 +29,10 @@ mod session;
 pub use read::ReadTables;
 pub use session::SlotSession;
 
-use std::collections::BTreeMap;
+use qlm_alu::{BigInt, Value};
+use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
+use std::collections::{BTreeMap, HashMap};
 
 /// The memory's data and read parameters.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,34 +86,149 @@ pub struct Fact {
     pub time: u64,
 }
 
-/// key -> {slot -> fact}, with the write clock.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// key -> {slot -> fact}, with the write clock, held in a working graph: every key or value token
+/// is an Entity node (exact attribute `token`), and a slot is an edge `slot/<class>` from the key's
+/// node to its value's node, overwritten on write ([`Graph::set_edge`]), whose weight is the clock
+/// tick of the write. A key is in the memory when its node has a slot edge.
+///
+/// The graph is a [`SharedGraph`]: in a composed session it is the document's working graph
+/// ([`SlotMemory::on`]), shared with every other mechanism of the document; on its own
+/// ([`SlotMemory::new`]) it is a fresh graph. Cloning copies the graph (the clone is detached).
 pub struct SlotMemory {
-    keys: BTreeMap<u32, BTreeMap<u32, Fact>>,
+    g: SharedGraph,
+    token: TypeId,
+    /// Slot class → its relation type, and back.
+    rel: BTreeMap<u32, TypeId>,
+    class: HashMap<TypeId, u32>,
     time: u64,
 }
 
+impl Clone for SlotMemory {
+    fn clone(&self) -> Self {
+        SlotMemory {
+            g: std::rc::Rc::new(std::cell::RefCell::new(self.g.borrow().clone())),
+            token: self.token,
+            rel: self.rel.clone(),
+            class: self.class.clone(),
+            time: self.time,
+        }
+    }
+}
+
+impl std::fmt::Debug for SlotMemory {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SlotMemory")
+            .field("time", &self.time)
+            .field("entries", &self.entries().collect::<Vec<_>>())
+            .finish()
+    }
+}
+
+impl PartialEq for SlotMemory {
+    fn eq(&self, o: &Self) -> bool {
+        self.time == o.time && self.entries().eq(o.entries())
+    }
+}
+
 impl SlotMemory {
-    pub fn new() -> Self {
-        Self::default()
+    /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
+    /// `budgets.max_edges` edges per node; a write beyond them is refused.
+    pub fn new(budgets: StateBudgets) -> Self {
+        Self::on(shared_graph(budgets))
+    }
+    /// An empty memory in the working graph `g` (its budgets bound the memory's writes).
+    pub fn on(g: SharedGraph) -> Self {
+        let token = g.borrow_mut().types.id("token");
+        SlotMemory {
+            g,
+            token,
+            rel: BTreeMap::new(),
+            class: HashMap::new(),
+            time: 0,
+        }
+    }
+    /// The working graph holding the memory.
+    pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
+        self.g.borrow()
     }
     /// Clock ticks so far (one per committed transition).
     pub fn time(&self) -> u64 {
         self.time
     }
+    fn node(&self, g: &Graph, key: u32) -> Option<NodeId> {
+        g.with_attr(self.token, &Value::Int(BigInt::from(key)))
+            .first()
+            .copied()
+    }
+    fn node_or_add(&mut self, key: u32) -> Result<NodeId, String> {
+        if let Some(n) = self.node(&self.g.borrow(), key) {
+            return Ok(n);
+        }
+        let prov = Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: "slot".into(),
+        };
+        let mut g = self.g.borrow_mut();
+        let n = (g.add_node(NodeKind::Entity, prov)).map_err(|e| format!("{e:?}"))?;
+        (g.set_attr(n, self.token, Value::Int(BigInt::from(key)))).map_err(|e| format!("{e:?}"))?;
+        Ok(n)
+    }
+    fn rel_of(&mut self, class: u32) -> TypeId {
+        if let Some(&r) = self.rel.get(&class) {
+            return r;
+        }
+        let r = self.g.borrow_mut().types.id(&format!("slot/{class}"));
+        self.rel.insert(class, r);
+        self.class.insert(r, class);
+        r
+    }
+    fn token_of(&self, g: &Graph, n: NodeId) -> u32 {
+        match g.attr(n, self.token) {
+            Some(Value::Int(i)) => num_traits::ToPrimitive::to_u32(i).expect("a token id"),
+            _ => unreachable!("every memory node carries its token"),
+        }
+    }
+    fn write(&mut self, key: u32, class: u32, value: u32, t: u64) -> Result<(), String> {
+        let (k, v) = (self.node_or_add(key)?, self.node_or_add(value)?);
+        let r = self.rel_of(class);
+        (self.g.borrow_mut().set_edge(k, r, v, t as f64)).map_err(|e| format!("{e:?}"))
+    }
+    /// A node's slots: its edges whose relation is one of this memory's slot classes.
+    fn slots_of(&self, g: &Graph, n: NodeId) -> BTreeMap<u32, Fact> {
+        (g.out_edges(n).iter())
+            .filter_map(|e| {
+                let c = *self.class.get(&e.rel)?;
+                let f = Fact {
+                    value: self.token_of(g, e.dst),
+                    time: e.weight as u64,
+                };
+                Some((c, f))
+            })
+            .collect()
+    }
     pub fn contains(&self, key: u32) -> bool {
-        self.keys.contains_key(&key)
+        let g = self.g.borrow();
+        self.node(&g, key)
+            .is_some_and(|n| !self.slots_of(&g, n).is_empty())
     }
     /// The slots of `key` (None if it was never written).
-    pub fn slots(&self, key: u32) -> Option<&BTreeMap<u32, Fact>> {
-        self.keys.get(&key)
+    pub fn slots(&self, key: u32) -> Option<BTreeMap<u32, Fact>> {
+        let g = self.g.borrow();
+        let n = self.node(&g, key)?;
+        let s = self.slots_of(&g, n);
+        (!s.is_empty()).then_some(s)
     }
     /// Every key and its slots, in key order.
-    pub fn entries(&self) -> impl Iterator<Item = (u32, &BTreeMap<u32, Fact>)> {
-        self.keys.iter().map(|(&k, v)| (k, v))
-    }
-    pub fn clear(&mut self) {
-        *self = Self::default();
+    pub fn entries(&self) -> impl Iterator<Item = (u32, BTreeMap<u32, Fact>)> + '_ {
+        let g = self.g.borrow();
+        let mut keys: Vec<(u32, BTreeMap<u32, Fact>)> = (g.nodes_of(NodeKind::Entity).into_iter())
+            .filter(|&n| g.attr(n, self.token).is_some())
+            .map(|n| (self.token_of(&g, n), self.slots_of(&g, n)))
+            .filter(|(_, s)| !s.is_empty())
+            .collect();
+        keys.sort_unstable_by_key(|(k, _)| *k);
+        keys.into_iter()
     }
 
     /// One transition: tick the clock, write every value token of `span` (except the subject;
@@ -128,24 +247,14 @@ impl SlotMemory {
             if w == subject || !cfg.is(&cfg.value, w) {
                 continue;
             }
-            let slot = cfg.slot_of[w as usize];
-            self.keys
-                .entry(subject)
-                .or_default()
-                .insert(slot, Fact { value: w, time: t });
+            self.write(subject, cfg.slot_of[w as usize], w, t)?;
             if cfg.is(&cfg.addressable, w) {
                 linked.push(w);
             }
         }
         let back = cfg.slot_of[subject as usize];
         for o in linked {
-            self.keys.entry(o).or_default().insert(
-                back,
-                Fact {
-                    value: subject,
-                    time: t,
-                },
-            );
+            self.write(o, back, subject, t)?;
         }
         Ok(())
     }
@@ -172,16 +281,16 @@ impl SlotMemory {
         keys.sort_unstable();
         keys.dedup();
         for &e in &keys {
-            let Some(sl) = self.keys.get(&e) else {
+            let Some(sl) = self.slots(e) else {
                 continue;
             };
-            let tmax = newest(sl);
+            let tmax = newest(&sl);
             for f in sl.values() {
                 let a = decay(tmax - f.time);
                 put(f.value, a);
                 if cfg.rho > 0.0 && (cfg.is(&cfg.addressable, f.value) || self.contains(f.value)) {
-                    if let Some(s2) = self.keys.get(&f.value) {
-                        let t2 = newest(s2);
+                    if let Some(s2) = self.slots(f.value) {
+                        let t2 = newest(&s2);
                         for g in s2.values() {
                             if g.value != e {
                                 put(g.value, cfg.rho * a * decay(t2 - g.time));

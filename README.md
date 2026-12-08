@@ -9,6 +9,11 @@ its neighbours frozen, alternately, never by end-to-end backpropagation through 
 linear algebra (SVD embeddings, bilinear addressing, a linear-softmax readout); the claim is
 explicit, inspectable operations, not "no matrices".
 
+**Architecture:** [`docs/architecture/`](docs/architecture/README.md) explains each element. Its principles,
+[`docs/architecture/principles.md`](docs/architecture/principles.md), are the rules every change and experiment
+follows: graph-native, neural-network-free, no backpropagation beyond one frozen stage, and acquired capabilities as
+first-class objects.
+
 It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
 model is still short of a small transformer trained on the same data, and its stories are not
 yet coherent.
@@ -72,6 +77,25 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 
 ## Architecture
 
+> QLM learns representations, relationships and executable transformations. It addresses and applies those
+> transformations over a working graph to produce predictions.
+
+The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
+- principles;
+- representation;
+- state (an immutable model graph and a typed working graph);
+- addressing;
+- transformation;
+- capabilities;
+- readout;
+- learning;
+- processes;
+- code;
+- status.
+
+What follows describes the crates as they are today. Several mechanisms in `qlm-block` are transitional; see
+[`docs/architecture/status.md`](docs/architecture/status.md).
+
 The engine is layered: stable, qualified mechanisms in Rust; experiments in Python. Two tracks
 share the formats, observability and interfaces: the **language model** and **computation**
 (executable knowledge acquired from examples).
@@ -125,8 +149,9 @@ module with its own type, and the model is their composition:
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
 **Division of labour.** The engine provides operations, traces and counterfactual
-execution. It does not decide how the model learns: credit assignment, refits and learning
-policies stay in Python until they are established. The research layer can drive an
+execution. Established learning procedures live in `qlm-block::fit`, and new learning policies are
+prototyped in Python. Every learning procedure obeys the constraint in
+[`docs/architecture/principles.md`](docs/architecture/principles.md) §3. The research layer can drive an
 optimiser (SciPy's L-BFGS) with the engine's objective and gradient
 (`qlm.linear_nll_grad`).
 

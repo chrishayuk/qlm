@@ -40,7 +40,8 @@ pub(crate) fn fail(msg: &str) -> ! {
 pub(crate) struct Loaded {
     ck: Checkpoint,
     m: Model,
-    index: std::collections::HashMap<String, usize>,
+    /// The engine's text layer over the checkpoint's vocabulary (closed: `<unk>` for unknown words).
+    text: qlm_block::spell::TextLayer,
 }
 
 /// Open the checkpoint and its model. The CLI runs the base model only (no composed session), so a
@@ -71,13 +72,9 @@ pub(crate) fn load(path: &str, args: &[String]) -> Loaded {
         };
         fail(&format!("{path}: {e}{hint}"))
     });
-    let index = ck
-        .vocab
-        .iter()
-        .enumerate()
-        .map(|(i, w)| (w.clone(), i))
-        .collect();
-    Loaded { ck, m, index }
+    let text = qlm_block::spell::TextLayer::closed(ck.vocab.clone())
+        .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    Loaded { ck, m, text }
 }
 
 /// splitmix64: a small deterministic generator for reproducible sampling.

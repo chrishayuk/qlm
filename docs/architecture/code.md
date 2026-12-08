@@ -1,0 +1,49 @@
+# Code: crates, layering, and how Python wraps the engine
+
+## Crates (no crate depends on one above it)
+
+```
+qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementary operations
+  ├── qlm-store    memory: registers, addressable memory, atomic writes
+  │     └── qlm-step     bounded execution: atomic budgeted instructions, traces, replay
+  │           └── qlm-program  executable capabilities: program graphs, exec, content-addressed library, modes
+  │                 └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection
+  └── qlm-wgraph   the working graph: typed state, statistical features, the Address contract, lift tables, the decoder
+qlm-block    language: representation, addressing kernels, reads, transforms, readout, learning (fit/), orchestration;
+             depends on qlm-wgraph and qlm-program
+qlm-format   checkpoints · qlm-metrics observability · qlm-python (import qlm) · qlm-cli (the qlm command)
+```
+
+Responsibilities:
+- `qlm-alu`: identity and typed values.
+- `qlm-wgraph`: state, addressing, reading and writing.
+- `qlm-program`: executable capabilities and composition.
+- `qlm-step`: bounded execution.
+- `qlm-store`: memory.
+- `qlm-synth`: acquisition.
+- `qlm-block`: language, orchestration, learning and readout.
+
+Do not add a crate to solve fragmentation; connect the existing ones.
+
+## Where code goes
+
+1. Machinery in Rust, knowledge as data ([principles.md](principles.md) §4).
+2. A new mechanism goes in the crate of its element: state and addressing in `qlm-wgraph`; execution in
+   `qlm-program`; acquisition in `qlm-synth`; language-side kernels, transforms, readout and learning in `qlm-block`.
+3. Small files (aim under ~500 lines). Names say what they are.
+
+## Python wraps the engine
+
+`import qlm` is the only way experiments reach the engine:
+- **The package is thin.** It re-exports engine types by architectural element and adds conveniences (loading,
+  sessions, text encoding).
+- **It implements no mechanism the engine has.** Where Python still holds a mechanism (named read policies), it is
+  listed as transitional and scheduled for Rust. The `sentences/1` text layer is the engine's (`TextLayer`, beside
+  `SpellVocab` in qlm-block `spell`); its former Python copy is a test reference (`python/tests/text_reference.py`).
+- **Stable and transitional names are separate.** The stable API is the top-level `qlm`. Per-mechanism sessions that
+  the convergence replaces live in `qlm.transitional`, and new experiments must not build on them.
+- **The research layer** (`chrishayuk/q-lm`) prototypes new mechanisms. It may prototype in Python, but:
+  - a prototype must follow [principles.md](principles.md) §5;
+  - once a mechanism is in the engine, experiments call the engine and not a Python copy.
+
+The package layout is documented in the package itself (`crates/qlm-python/python/qlm/__init__.py`).

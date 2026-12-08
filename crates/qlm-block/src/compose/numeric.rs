@@ -22,13 +22,16 @@ use super::top::{QuestionSpan, TopContext, TopStage};
 use super::trace::{self, ReadRecord, ValueTrace};
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
+use crate::quantity::graph::{answer_values, derive_on_graph, write_records, QuantityTypes};
 use crate::quantity::{
-    derive, frame, AnswerRead, Derivation, DerivationPolicy, DeriveConfig, Expression,
-    NumeralTokens, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
+    frame, AnswerRead, Derivation, DerivationPolicy, DeriveConfig, Expression, NumeralTokens,
+    QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
 };
 use crate::slots::SlotMemory;
 use crate::spell::SpellVocab;
 use qlm_alu::{Alu, Limits};
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -156,7 +159,7 @@ impl NumericStage {
         cfg.expression.check()?;
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
-            (cfg.post_n + g.a) / (cfg.post_n + g.a + g.b)
+            crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)
         } else {
             0.0
         };
@@ -215,17 +218,30 @@ impl NumericStage {
         }
         self.reads += 1;
         self.policy.begin(&text)?;
-        let d = derive(
+        // The question's working graph: the derivations run on it (operands read from nodes, each
+        // result written as it is derived) and the value distribution is read back from the goal.
+        let (mut g, t, records, goal) = question_graph(&state, &self.cfg.derive)?;
+        let (d, nodes) = derive_on_graph(
             &state,
             &mut Adapter(self.policy.as_mut()),
             &self.cfg.derive,
             &self.alu,
+            &mut g,
+            &t,
+            &records,
+            goal,
         )?;
-        let dist = self.cfg.expression.distribution(&d.values());
+        let dist = self
+            .cfg
+            .expression
+            .distribution(&answer_values(&g, goal, &t));
         let rec = ReadRecord {
             frame: text,
             state,
             derivations: d,
+            graph: g,
+            goal,
+            nodes,
         };
         Ok((dist, Some(Arc::new(rec))))
     }
@@ -295,6 +311,46 @@ impl NumericStage {
             .and_then(|s| b.table.distribution(s));
         Ok(dist.map(|answers| AnswerRead { lam, answers }))
     }
+}
+
+/// A working graph for one question: its budgets are the derivation bound of `cfg` over the read's
+/// records (every item a node; the goal links to every item), the records as Quantity nodes, and the
+/// Goal node.
+fn question_graph(
+    state: &QuantityState,
+    cfg: &DeriveConfig,
+) -> Result<(Graph, QuantityTypes, Vec<NodeId>, NodeId), String> {
+    let n = state.records.len();
+    let ops = cfg.ops.len() + cfg.capabilities.len();
+    // Level 1: ordered pairs × operations; each later level: beam items × records × operations × 2 orders.
+    let items = n
+        .saturating_add(n.saturating_mul(n).saturating_mul(ops))
+        .saturating_add(
+            (cfg.depth.saturating_sub(1))
+                .saturating_mul(cfg.beam)
+                .saturating_mul(n)
+                .saturating_mul(ops)
+                .saturating_mul(2),
+        );
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: items.saturating_add(1),
+        max_edges: items.saturating_add(2),
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let records = write_records(state, &mut g, &t).map_err(e)?;
+    let goal = g
+        .add_node(
+            NodeKind::Goal,
+            Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "question".into(),
+            },
+        )
+        .map_err(e)?;
+    Ok((g, t, records, goal))
 }
 
 impl TopStage for NumericStage {

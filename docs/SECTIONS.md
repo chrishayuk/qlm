@@ -61,8 +61,8 @@ Rules checked on load and on write:
 - `exact_prefix` needs the exact memory, `slot_rules` the slots section, `read_policy` the
   numeric read; token ids are inside the vocabulary.
 
-`spell.text` names the text layer the ids were made with. The Python package implements
-`sentences/1` (`qlm.openvocab`) and refuses any other.
+`spell.text` names the text layer the ids were made with. The engine implements `sentences/1`
+(`qlm_block::spell::TextLayer`, bound as `qlm.block.TextLayer`) and refuses any other.
 
 ### Model sections
 
@@ -137,7 +137,8 @@ parameters and a description; the policy itself is registered by name from Pytho
     `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read
     emitted (the frame and its records, the gate's λ, the posterior, every derivation with its
     probability, the most probable derivation of the value as a tree).
-  - `model.encode(text)` / `model.decode(ids)` are the text layer `sentences/1`. With a spell
+  - `model.encode(text)` / `model.decode(ids)` are the engine's text layer `sentences/1`
+    (`model.text`, from the verified open `qlm.block.open_model`). With a spell
     section the vocabulary is open (unknown words spelled). Without one it is closed: unknown
     words are `<unk>` (refused if the vocabulary has none), as the research `CandidateBackend`.
 - **The frozen candidate.** `make sections` writes `ov-st-mix4em`'s sections onto its base

@@ -8,15 +8,19 @@ composition section and the stages above the open vocabulary), with text in and 
     s.generate(max_tokens=20)               # greedy, up to the end of the line
     s.trace()                               # the account of each value the numeric read emitted
 
-Every prediction is the engine's (``qlm.ComposedSession``). The one part that is not: a checkpoint whose numeric read
+Every prediction is the engine's (``qlm.transitional.ComposedSession``). The one part that is not: a checkpoint whose numeric read
 needs a derivation policy names it (its ``read_policy`` section: a name, a description of what its parameters mean,
-the parameters). The policy is registered by name, ``qlm.register_read_policy(name, factory)``, by whoever provides
+the parameters). The policy is registered by name, ``qlm.transitional.register_read_policy(name, factory)``, by whoever provides
 it (e.g. a research layer); ``factory(params, description, vocab)`` returns ``begin(frame_text) -> policy(level, items)``
-(``items`` as ``qlm.derive``'s policy receives them). Or pass ``read_policy=`` (a ``begin`` callable) to
+(``items`` as ``qlm.transitional.derive``'s policy receives them). Or pass ``read_policy=`` (a ``begin`` callable) to
 ``Model.session`` directly.
 """
 import numpy as np
 
+# WRAPPING (not yet ported): the named read-policy registry. A checkpoint's derivation policy is executed by Python
+# code registered under its name, so an nr7-style checkpoint is not self-contained. Engine home: qlm-block quantity
+# (a DerivationPolicy built from the read_policy section's parameters and declared feature templates), bound in
+# qlm.transitional until the numeric read moves onto the working graph.
 _POLICIES = {}
 
 
@@ -42,7 +46,7 @@ def policy_for(sections, vocab):
     f = _POLICIES.get(rp["name"])
     if f is None:
         raise LookupError(f"the checkpoint's numeric read needs the derivation policy {rp['name']!r}; register it "
-                          f"with qlm.register_read_policy (registered: {read_policies() or 'none'})")
+                          f"with qlm.transitional.register_read_policy (registered: {read_policies() or 'none'})")
     return f(rp["params"], rp["description"], vocab)
 
 
@@ -82,20 +86,20 @@ class Session:
 
     def generate(self, max_tokens=20, stop_at_end=True):
         """Greedy continuation (the most probable id, the lowest on ties), up to ``max_tokens`` ids or, with
-        ``stop_at_end``, the end token (included). Returns the continuation's text."""
-        out = []
-        for _ in range(max_tokens):
-            lp = self._s.next_log_probs()
-            t = int(np.argmax(lp))
-            self.push(t)
-            out.append(t)
-            if stop_at_end and t == self.model.END:
-                break
+        ``stop_at_end``, the end token (included). Returns the continuation's text. The loop is the engine's
+        (``ComposedSession.greedy``)."""
+        try:
+            out = [int(t) for t in self._s.greedy(max_tokens, stop=self.model.END if stop_at_end else None)]
+        except Exception:
+            # ids pushed before a refusal stay in the engine's document: keep ``ids`` equal to it
+            self.ids = [int(t) for t in self._s.tokens()]
+            raise
+        self.ids.extend(out)
         return self.model.decode(out)
 
     def trace(self):
         """The account of each value the numeric read emitted (generated or scored values; see
-        ``qlm.ComposedSession.trace``)."""
+        ``qlm.transitional.ComposedSession.trace``)."""
         return self._s.trace()
 
     @property

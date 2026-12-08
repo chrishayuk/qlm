@@ -1,0 +1,136 @@
+# Principles
+
+These are the rules that define QLM. They change only by an explicit decision of the project owner, recorded here with
+its date. An experiment, a port or a refactor that conflicts with them is wrong, however well it scores.
+
+## 1. What QLM is
+
+**Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
+
+QLM asks whether an intelligent language model can be built without neural networks or backpropagation. It does not
+imitate a transformer internally. It competes with a transformer's observable capabilities.
+
+QLM is **a computational architecture that acquires language capabilities**, not a language model with computation
+attached. Exact program acquisition, composition, merging and verification are among its strongest results. They are
+part of the core architecture, not an extension.
+
+| | conventional transformer | graph-native QLM |
+|---|---|---|
+| knowledge | distributed parameter weights | learned representations and relationships |
+| attention | neural query/key/value projections | learned graph addressing |
+| computation | neural layer transformations | acquired executable transformations |
+| reasoning | successive neural activations | successive graph-state transformations |
+| learning | end-to-end gradient descent | statistical learning and capability acquisition |
+| growth | more training or adaptation | composable capability acquisition and merging |
+| verification | behavioural evaluation | behavioural and structural verification (exact execution, proofs) |
+
+## 2. Graph-native requirements (2026-12-08)
+
+1. **Everything meaningful is addressable.** That includes tokens, entities, facts, relations, events, quantities,
+   capabilities, goals and intermediate results.
+2. **Attention is addressing.** It decides which information or computation is relevant to the current state.
+3. **Capabilities are executable graph structures.** They are acquired, stored by content identity, addressed,
+   composed and merged.
+4. **Computation transforms state.** A result is **written to the working graph** where later operations can address
+   it. Merely shifting output probabilities is not enough. This is the principle we lost sight of before the 2026-12-08
+   stocktake.
+5. **Learning changes the model graph; inference changes the working graph.** The model graph is immutable at
+   inference. The working graph is per document and bounded.
+6. **Generation expresses computational state.** The readout says what the state holds.
+
+**Graph-native does not mean "everything is a lift table".** Embeddings, attention kernels, statistical tables and
+specialised execution kernels stay where they are efficient. What is required is common semantics: shared identity,
+shared state, common contracts for addressing and transformation, and results written back.
+
+**The graph has to be richer than the original token graph.** The research showed that the graph pays when its nodes
+are exact typed things (entities, quantities, results, capabilities) and its transformations execute. Re-addressing
+written statistical features gained nothing (WG-001 to WG-003). The working graph therefore holds uncertain statistical
+features *and* exact typed values side by side.
+
+## 3. Learning constraints (2026-12-08, tightened the same day)
+
+**The claim QLM is building towards: no neural networks, no backpropagation; statistical optimisation is allowed.**
+
+| learning method | status |
+|---|---|
+| counting and probability estimation | allowed |
+| factorisation (PPMI, SVD, NMF) | allowed |
+| EM, Baum-Welch, Bayesian inference | allowed |
+| local regression and convex optimisation of one component (log-linear readouts, penalised fits) | allowed |
+| the local gradient of a single statistical objective with respect to that objective's own parameters | allowed |
+| exact program synthesis, refinement, induction, composition, content-addressed merging | allowed |
+| formal verification | allowed |
+| **credit propagated backwards through another component**, even a single frozen one (the attention step, value tables, read and story-read credit through the frozen readout, the interaction block) | **transitional**: kept for parity with the reference models, to be replaced by allowed methods (EM over addressing, counted relevance, closed-form fits). No new mechanism may introduce it |
+| credit across two or more components; end-to-end backpropagation | not allowed |
+| neural networks, MLPs/FFNs, learned affine and activation stacks, random-feature networks, learned projection stacks fitted jointly | not allowed |
+| neural embeddings, transformer-derived features, distillation from neural language models | not allowed |
+
+Neural models may exist only as labelled comparators and as external evaluation judges. They never feed training,
+features or inference.
+
+Matrix products, embeddings, softmax and SVD are mathematics, not neural networks. **Today QLM is not gradient-free
+and not yet backpropagation-free**: the transitional cross-component credit remains. Say that until it is removed.
+
+The audit of every learning procedure is
+[`../stocktake/09-learning-audit.md`](../stocktake/09-learning-audit.md). The interaction block is the first case to
+resolve: its credit can cross two components.
+
+**Learned structures must be inspectable and mergeable on their own.** Every learned object (a table, an addressing
+matrix, a capability, an effect) can be examined, attributed and, where it applies, merged by content identity.
+
+## 4. Engineering principles
+
+1. **Machinery in Rust, knowledge as data.** Acquired algorithms, tasks and learned summaries are data with recorded
+   provenance. They are never compiled into Rust functions.
+2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
+   research layer.
+3. **One implementation per mechanism.** A fast path has a parity test against the exact path. A migration that is
+   meant to be equivalent is proven by parity.
+4. **Determinism and bounds.** Every search, execution and write takes budgets supplied by the caller. Nothing has a
+   default that hides a limit. A refusal is named; nothing is guessed.
+5. **A crate is an architectural responsibility, not a technique.** Add modules before crates. The layering is in
+   [code.md](code.md).
+6. **Python wraps the engine.** Experiments call the engine through `import qlm`. They do not reimplement a mechanism
+   the engine has. A mechanism prototyped in Python is ported only once established, and is qualified by parity.
+7. **Reproducibility.**
+   - Evaluated candidates are frozen, by hashing their code, spec and artifacts, before they are scored.
+   - Every score names its candidate's identity.
+   - Corpora and evaluation sets have manifests.
+   - Spent and sealed sets are recorded.
+   - Nothing is tuned on test data.
+
+## 5. Experimentation rules (preventing architectural drift)
+
+Before 2026-12-08, experiments accumulated 9 private stores, 12 addressing mechanisms, 7 gate mechanisms, 6 executors
+and 7 Python wrapper layers outside the architecture. To keep that from happening again, every new mechanism or
+experiment must answer these questions before it is built:
+
+1. **Which element does it belong to?** Representation, state, addressing, transformation, capability, readout or
+   learning.
+2. **Does it use the shared state?**
+   - Contextual information lives in the working graph, as typed nodes, attributes and edges.
+   - Results are written back.
+   - No new private store, and no private copy of the token stream.
+3. **Does it use the common contracts?**
+   - Addressing is an `Address` implementation.
+   - Execution goes through `qlm_program::exec`.
+   - Mixing weights use the common weighted-selection contract.
+   - No new gate family, executor or library format.
+4. **Is its learning allowed** by §3? (No new cross-component credit.)
+5. **Is it general?** No benchmark-specific rules, no routing by benchmark, no gold answers used at inference.
+
+A mechanism that cannot answer these questions may still be explored as a **labelled spike**, but it is not merged
+into a model, a candidate or the engine until it does.
+
+## 6. Public language
+
+| claim | defensible? |
+|---|---|
+| No neural-network framework is required for QLM learning | yes |
+| No conventional multilayer neural network | yes |
+| No end-to-end backpropagation | yes |
+| No backpropagation | **not yet**: credit through one frozen component remains (transitional, §3) |
+| Learned capabilities are executable, verifiable and mergeable | yes, for the acquired capabilities (exact execution; 9 programs proved in Lean) |
+| No gradients | **no** (convex statistical fits use gradients of their own objective) |
+| No matrices or learned parameters | **no** |
+| QLM cannot be written as a neural network | **do not claim** (many statistical models can be written in that notation) |

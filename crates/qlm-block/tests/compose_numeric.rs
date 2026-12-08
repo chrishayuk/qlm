@@ -67,6 +67,7 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
             beam: 20,
             max_abs: Some(cap.clone()),
             bound_from: 2,
+            capabilities: Vec::new(),
         },
         result_bits: 4096,
         work_bits: 1 << 16,
@@ -373,7 +374,7 @@ fn an_emitted_value_has_its_trace() {
         Node::Apply {
             op, level, args, ..
         } => {
-            assert_eq!((*op, *level, args.len()), (AluOp::Add, 1, 2));
+            assert_eq!((op.alu(), *level, args.len()), (Some(AluOp::Add), 1, 2));
             assert!(matches!(
                 args[0],
                 Node::Record {

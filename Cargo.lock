@@ -497,6 +497,9 @@ dependencies = [
  "num-traits",
  "qlm-alu",
  "qlm-format",
+ "qlm-program",
+ "qlm-synth",
+ "qlm-wgraph",
  "rayon",
  "serde_json",
 ]
@@ -557,6 +560,8 @@ dependencies = [
  "qlm-block",
  "qlm-format",
  "qlm-metrics",
+ "qlm-program",
+ "qlm-synth",
  "qlm-wgraph",
  "rayon",
  "serde_json",
@@ -594,6 +599,7 @@ version = "0.2.2"
 dependencies = [
  "criterion",
  "indexmap",
+ "qlm-alu",
  "rayon",
 ]
 

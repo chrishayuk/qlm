@@ -3,7 +3,7 @@ RESEARCH ?= ../esoteric/q-lm
 ARCH ?= ../esoteric/q-lm-arch
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test test-py parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch
+.PHONY: build test test-py test-py-unit parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch qualify
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
@@ -26,8 +26,13 @@ test:             ## Rust unit tests
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
 
 test-py: build    ## the self-contained Python tests (as CI runs them)
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_invoke.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
+
+test-py-unit: build  ## the Python package's self-contained tests (layout, typed state, addressing, capabilities) and test_api.py
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py
+	$(PY) python/tests/test_api.py
 
 parity: build     ## engine against the Python reference (graph bit-identical; HMM to 1e-12)
 	$(PY) python/tests/test_parity.py
@@ -78,6 +83,9 @@ bench-block: build   ## the block against the reference on real data (evaluation
 
 check:            ## format and lint
 	cargo fmt --check && cargo clippy --release --all-targets -- -D warnings
+
+qualify:          ## every qualification check (Rust, Python suites, parity, checkpoints, perf vs origin/main, determinism); qualify/summary.json
+	scripts/qualify.sh
 
 watch:            ## watch a run from outside: make watch RUN=path/to/run
 	python3 python/bin/qlm_watch.py $(RUN)

@@ -1,12 +1,14 @@
 //! The composed session: the model's story session, the stages in order, the open vocabulary,
 //! and the stages above it, behind one `next_log_probs` / `push` interface.
 
+use super::document::Document;
 use super::stage::{ComposeStage, Pushed};
 use super::top::{TopContext, TopStage};
 use crate::model::Model;
 use crate::slots::SlotMemory;
 use crate::spell::SpellSession;
 use crate::story::StorySession;
+use qlm_wgraph::StateBudgets;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -24,14 +26,24 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     top_inputs: Option<Vec<Vec<f64>>>,
     /// The symbols of the word being spelled.
     word: String,
-    /// The base vocabulary's words (for the word stream), and the words read so far.
+    /// The base vocabulary's words (for the word stream).
     base_words: Option<Arc<Vec<String>>>,
-    words: Vec<String>,
+    /// The document's shared state: tokens, words, working graph.
+    doc: Document,
     end_word: String,
 }
 
 fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
     stages.iter().find_map(|s| s.slot_memory())
+}
+
+/// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
+/// edges per node bounded likewise.
+pub fn document_budgets(max_tokens: usize) -> StateBudgets {
+    StateBudgets {
+        max_nodes: max_tokens.saturating_mul(4).saturating_add(16),
+        max_edges: max_tokens.saturating_add(16),
+    }
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
@@ -42,6 +54,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         stages: Vec<Box<dyn ComposeStage>>,
         spell: Option<SpellSession>,
         max_tokens: usize,
+    ) -> Result<Self, String> {
+        let doc = Document::new(document_budgets(max_tokens));
+        Self::with_document(base, stages, spell, max_tokens, doc)
+    }
+
+    /// As [`ComposedSession::new`], over a document whose working graph the stages may already
+    /// share (the slot stage writes its entities into it).
+    pub fn with_document(
+        base: StorySession<M>,
+        stages: Vec<Box<dyn ComposeStage>>,
+        spell: Option<SpellSession>,
+        max_tokens: usize,
+        doc: Document,
     ) -> Result<Self, String> {
         if let Some(s) = &spell {
             if s.vocab().base != base.model().v1() {
@@ -63,7 +88,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             top_inputs: None,
             word: String::new(),
             base_words: None,
-            words: Vec::new(),
+            doc,
             end_word: "\n".into(),
         })
     }
@@ -129,7 +154,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     pub fn words(&self) -> &[String] {
-        &self.words
+        self.doc.words()
+    }
+    /// The document's shared state.
+    pub fn document(&self) -> &Document {
+        &self.doc
     }
     /// True inside a spelled word.
     pub fn spelling(&self) -> bool {
@@ -148,7 +177,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         let mut lp = self.base.next_log_probs();
         for s in &self.stages {
-            lp = s.apply(lp)?;
+            lp = s.apply(&self.doc, lp)?;
         }
         self.cache = Some(lp.clone());
         Ok(lp)
@@ -173,7 +202,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(lp);
         }
         let ctx = TopContext {
-            words: &self.words,
+            doc: &self.doc,
+            words: self.doc.words(),
             memory: memory_of(&self.stages),
         };
         let mut inputs = Vec::with_capacity(self.top.len());
@@ -246,19 +276,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             self.base
                 .push_unscored(b as usize)
                 .map_err(|e| e.to_string())?;
-            for s in &mut self.stages {
-                s.push(&p)?;
-            }
-            self.cache = None;
-            if let Some(w) = &self.base_words {
-                self.words.push(if ends_word {
-                    word
+            let read = self.base_words.as_ref().map(|w| {
+                if ends_word {
+                    word.clone()
                 } else if b as usize == self.base.model().end() {
                     self.end_word.clone()
                 } else {
                     w[b as usize].clone()
-                });
+                }
+            });
+            self.doc.push(b, read);
+            for s in &mut self.stages {
+                s.push(&self.doc, &p)?;
             }
+            self.cache = None;
         }
         Ok(())
     }
@@ -274,7 +305,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => {
                 let mut lp = self.below_top()?;
                 let ctx = TopContext {
-                    words: &self.words,
+                    doc: &self.doc,
+                    words: self.doc.words(),
                     memory: memory_of(&self.stages),
                 };
                 let n = self.top.len();
@@ -287,7 +319,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
         };
         let ctx = TopContext {
-            words: &self.words,
+            doc: &self.doc,
+            words: self.doc.words(),
             memory: memory_of(&self.stages),
         };
         for (t, below) in self.top.iter_mut().zip(&inputs) {

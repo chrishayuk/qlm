@@ -11,9 +11,13 @@
 //!
 //! The credit `g` is the frozen readout's input gradient on the block's output columns (the
 //! chain rule across one frozen stage: `linear_nll_grad_input`). The states are whatever the
-//! block reads: a [`crate::ReadPlan`]'s states, for example. The state credit is what an
-//! upstream read needs when it is fitted with the block downstream: add it to the readout's
-//! direct credit on the same columns, and pass the read columns on (`ReadPlan::grads`).
+//! block reads: a [`crate::ReadPlan`]'s states, for example.
+//!
+//! **Learning constraint (docs/architecture/principles.md §3, credit-audit.md).** The block's own
+//! fit (P, R, O through the frozen readout) is transitional: credit through one frozen component.
+//! The input credit `state` is kept for parity tests only. Adding it to the readout's credit to fit
+//! an upstream read passes credit across two components (class C, not allowed). The dv3 reference
+//! story read was fitted that way, in the research layer. No engine fit may consume `state`.
 //!
 //! Deterministic: rows are summed in [`super::reads`]'s fixed parts, in order, so results do
 //! not depend on the thread count.
@@ -29,6 +33,8 @@ pub struct InteractionGrads {
     pub r: Vec<f64>,
     pub o: Vec<f64>,
     /// dL/dx through the block only (the caller adds any direct credit on x).
+    /// Credit on the block's input. For parity tests only: no fit may consume it (class C; see the
+    /// module docs).
     pub state: Vec<f64>,
 }
 

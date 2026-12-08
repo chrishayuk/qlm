@@ -1,4 +1,4 @@
-"""The research selector of q-lm-arch v6/numop.py as an engine selection policy (qlm.derive).
+"""The research selector of q-lm-arch v6/numop.py as an engine selection policy (qlm.transitional.derive).
 
 The engine enumerates and executes the derivations; this adapter scores them with numop's own
 features and its unchanged scorer Doc.score (θ·φ + Σ W·svec). It is research-layer code: the
@@ -40,7 +40,7 @@ SYM = {"ADD": "+", "SUB": "-", "MUL": "*", "DIV": "/"}
 
 
 def numop_policy(doc, theta, W):
-    """A callable policy(level, items) -> scores for qlm.derive over the records of `doc`."""
+    """A callable policy(level, items) -> scores for qlm.transitional.derive over the records of `doc`."""
     R = doc.recs
     c0, d1 = doc.candidates()
     by_pair, j = {}, 0
@@ -147,5 +147,5 @@ def factory(params, description, vocab):
 
 def register():
     """Register this policy with qlm under NAME."""
-    import qlm
-    qlm.register_read_policy(NAME, factory)
+    from qlm.transitional import register_read_policy
+    register_read_policy(NAME, factory)

@@ -11,14 +11,27 @@
 //!   with the unknown token's mass moved to SPELL; spelling mode gives the exact conditional of
 //!   the next symbol under a word-level mixture of a context-keyed copy memory of the spellings
 //!   seen in the document and the character n-gram.
+//! - **Text layer** ([`TextLayer`]): text to ids and back under a named layer ("sentences/1":
+//!   words with sentence ends, encode, decode), over a closed vocabulary or this open one.
 //!
 //! Reference: `q-lm-arch/v6/openvocab.py` (`OVBackend`, `char_ngram`, `_OS`).
 
 mod ngram;
 mod session;
+mod text;
 
 pub use ngram::CharNgram;
 pub use session::{SpellParams, SpellSession};
+pub use text::{TextLayer, TextWord, SENTENCES_1, TEXT_LAYERS};
+
+/// One piece of a sequence of extended ids ([`SpellVocab::pieces`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Piece {
+    /// A base id (below SPELL).
+    Base(u32),
+    /// A spelled word.
+    Spelled(String),
+}
 
 /// The extended vocabulary: the base's ids, then SPELL, EOW and the character symbols.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,24 +117,37 @@ impl SpellVocab {
         out.push(self.eow_id());
         out
     }
-    /// The words spelled in `ids` (complete or unfinished), in order.
-    pub fn spelled_words(&self, ids: &[u32]) -> Vec<String> {
+    /// `ids` read as base ids and spelled words, in order: a spelled word is complete at its
+    /// EOW, or unfinished at the end (kept when it has a character); a SPELL restarts the
+    /// word. Inside a spelled word a base id (below SPELL) is passed through and the word goes
+    /// on; ids that are neither base ids nor part of a spelled word are skipped.
+    pub fn pieces(&self, ids: &[u32]) -> Vec<Piece> {
         let mut out = Vec::new();
         let mut cur: Option<String> = None;
         for &t in ids {
             if t == self.spell_id() {
                 cur = Some(String::new());
-            } else if t == self.eow_id() {
-                if let Some(w) = cur.take() {
-                    out.push(w);
-                }
+            } else if cur.is_some() && t == self.eow_id() {
+                out.push(Piece::Spelled(cur.take().unwrap_or_default()));
             } else if let (Some(w), Some(k)) = (cur.as_mut(), self.char_symbol(t)) {
                 w.push(self.symbols[k]);
+            } else if t < self.spell_id() {
+                out.push(Piece::Base(t));
             }
         }
         if let Some(w) = cur.filter(|w| !w.is_empty()) {
-            out.push(w);
+            out.push(Piece::Spelled(w));
         }
         out
+    }
+    /// The words spelled in `ids` (complete or unfinished), in order.
+    pub fn spelled_words(&self, ids: &[u32]) -> Vec<String> {
+        self.pieces(ids)
+            .into_iter()
+            .filter_map(|p| match p {
+                Piece::Spelled(w) => Some(w),
+                Piece::Base(_) => None,
+            })
+            .collect()
     }
 }

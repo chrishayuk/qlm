@@ -2,6 +2,10 @@
 //!
 //! One module per bound area:
 //! - [`graph`]: the working graph and lift counting (`q-lm/v4/wgraph.py` semantics, `TIE = "node"`);
+//! - [`graph_state`]: the working graph's typed state (node kinds, exact attributes, typed edges,
+//!   provenance, budgets, `NodeRef`, `StateError`);
+//! - [`graph_address`]: the common addressing contract (`Lift`, `Same`, `HasValue`, `Follow`,
+//!   `Back`, `normalise`);
 //! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
@@ -25,13 +29,18 @@
 //! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
+//! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
+//! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
+//!   the working graph (`write_quantities`, `answer_values`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
 //!   the `qlm` Python package composes.
 //!
 //! The same library is the extension module `qlm` (a standalone `qlm.so`, the research layer's
-//! convention) and `qlm._engine` (inside the installable `qlm` package, which re-exports it).
+//! convention) and `qlm._engine` (inside the installable `qlm` package, whose submodules re-export
+//! it by architectural concept: `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`,
+//! `qlm.observe`, `qlm.transitional`).
 
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -39,17 +48,22 @@ use pyo3::prelude::*;
 mod args;
 mod attention;
 mod block;
+mod call;
 mod compare;
 mod compose;
 mod compose_numeric;
 mod decoder;
 mod exact;
 mod graph;
+mod graph_address;
+mod graph_state;
 mod heads;
 mod hmm;
 mod interact;
+mod invoke;
 mod metrics;
 mod quantity;
+mod quantity_graph;
 mod readout;
 mod sections;
 mod sections_write;
@@ -60,6 +74,7 @@ mod state;
 mod steps;
 mod story;
 mod story_read;
+mod text;
 mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
@@ -87,6 +102,8 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
+    graph_state::register(m)?;
+    graph_address::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
@@ -104,10 +121,14 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     slots::register(m)?;
     span_copy::register(m)?;
     spell::register(m)?;
+    text::register(m)?;
     quantity::register(m)?;
     compare::register(m)?;
     sections::register(m)?;
     compose::register(m)?;
+    call::register(m)?;
+    quantity_graph::register(m)?;
+    invoke::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

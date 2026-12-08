@@ -12,15 +12,15 @@
 //! Reference: `q-lm-arch/v6/entcons.py` (`EntBackend`, `_ES`: `after_segments` 1).
 
 use super::config::MaskEvidenceConfig;
+use super::document::Document;
 use super::stage::{ComposeStage, Pushed};
 use crate::mix::MaskTerm;
 use std::sync::Arc;
 
-/// The term with its document state.
+/// The term; "seen" is read from the document.
 #[derive(Clone, Debug)]
 pub struct MaskEvidence {
     term: Arc<MaskTerm>,
-    seen: Vec<bool>,
 }
 
 /// The term of a configuration over `mask` (`after_segments` 0: always on; 1: on after the
@@ -76,38 +76,25 @@ impl MaskEvidence {
         Ok(Self::of(Arc::new(mask_term(&cfg, mask.to_vec(), end)?)))
     }
 
-    /// A fresh document of a (checked) term.
+    /// The stage of a (checked) term.
     pub fn of(term: Arc<MaskTerm>) -> Self {
-        let n = term.mask.len();
-        MaskEvidence {
-            term,
-            seen: vec![false; n],
-        }
+        MaskEvidence { term }
     }
 
     pub fn term(&self) -> &MaskTerm {
         &self.term
     }
-    /// Whether the term acts at the current position.
-    pub fn active(&self) -> bool {
-        self.term.after_end.is_none_or(|e| self.seen[e as usize])
-    }
-    pub fn seen(&self, tok: u32) -> bool {
-        self.seen.get(tok as usize).copied().unwrap_or(false)
+    /// Whether the term acts at the current position of `doc`.
+    pub fn active(&self, doc: &Document) -> bool {
+        self.term.after_end.is_none_or(|e| doc.seen(e))
     }
 
     /// The term applied to log-probabilities over the mask's vocabulary.
-    pub fn apply_to(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        self.term.apply(&lp, &self.seen)
-    }
-
-    /// Record a token of the document.
-    pub fn observe(&mut self, tok: u32) -> Result<(), String> {
-        let Some(s) = self.seen.get_mut(tok as usize) else {
-            return Err(format!("token {tok} outside the mask's vocabulary"));
-        };
-        *s = true;
-        Ok(())
+    pub fn apply_to(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+        let seen: Vec<bool> = (0..self.term.mask.len() as u32)
+            .map(|t| doc.seen(t))
+            .collect();
+        self.term.apply(&lp, &seen)
     }
 }
 
@@ -115,10 +102,13 @@ impl ComposeStage for MaskEvidence {
     fn kind(&self) -> &'static str {
         "mask_evidence"
     }
-    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        self.apply_to(lp)
+    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+        self.apply_to(doc, lp)
     }
-    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String> {
-        self.observe(tok.token)
+    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
+        if tok.token as usize >= self.term.mask.len() {
+            return Err(format!("token {} outside the mask's vocabulary", tok.token));
+        }
+        Ok(())
     }
 }

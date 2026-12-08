@@ -1,0 +1,2611 @@
+{
+ "capabilities": {
+  "arithmetic.abs_diff": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      1,
+      2,
+      0,
+      3,
+      [
+       1,
+       2,
+       2
+      ]
+     ],
+     [
+      "ADD",
+      2,
+      0,
+      1,
+      4,
+      4,
+      [
+       0,
+       0,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.add": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      1,
+      2,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.compare": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       2,
+       3,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      5,
+      [
+       null,
+       3,
+       2
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      0,
+      5,
+      0,
+      5,
+      [
+       3,
+       3,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.divides": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      5,
+      0,
+      1,
+      3,
+      [
+       2,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      3,
+      2,
+      3,
+      1,
+      3,
+      [
+       0,
+       2,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.double": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      1,
+      1,
+      3,
+      3,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "arithmetic.is_zero": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      0,
+      1,
+      [
+       2,
+       1,
+       null
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      4,
+      3,
+      3,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "arithmetic.less_than": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       1,
+       2,
+       2
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.max2": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       1,
+       2,
+       2
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      0,
+      2,
+      [
+       1,
+       2,
+       null
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.min2": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       2,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      2,
+      3,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.mod_add": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 5
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      1,
+      2,
+      0,
+      3,
+      [
+       2,
+       1,
+       1
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      0,
+      3,
+      0,
+      3,
+      [
+       2,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.monus": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       2,
+       2,
+       1
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      1,
+      2,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.multiply": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      3,
+      3,
+      5,
+      1,
+      3,
+      [
+       2,
+       1,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      2,
+      0,
+      3,
+      [
+       2,
+       0,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.predecessor": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      1,
+      4,
+      3,
+      3,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "arithmetic.quotient": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      3,
+      2,
+      3,
+      1,
+      3,
+      [
+       2,
+       1,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      1,
+      3,
+      [
+       null,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.remainder": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       2,
+       0,
+       1
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      0,
+      2,
+      0,
+      2,
+      [
+       2,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.square": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       null,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      2,
+      2,
+      4,
+      1,
+      2,
+      [
+       null,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "arithmetic.subtract": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      1,
+      2,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "arithmetic.successor": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      4,
+      0,
+      1,
+      [
+       0,
+       0,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "arithmetic.triangular": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      1,
+      4,
+      [
+       2,
+       2,
+       1
+      ]
+     ],
+     [
+      "SUB",
+      1,
+      1,
+      4,
+      3,
+      3,
+      [
+       0,
+       0,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "graph.successor": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "LOAD",
+      0,
+      1,
+      1,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int"
+   ]
+  },
+  "graph.tree_root": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      1,
+      3,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ],
+     [
+      "LOAD",
+      1,
+      0,
+      0,
+      0,
+      1,
+      [
+       0,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int"
+   ]
+  },
+  "logic.all": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      2,
+      0,
+      2,
+      1,
+      2,
+      [
+       null,
+       2,
+       1
+      ]
+     ],
+     [
+      "LOAD",
+      0,
+      2,
+      2,
+      0,
+      3,
+      [
+       null,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bools"
+   ]
+  },
+  "logic.and": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      1,
+      0,
+      0,
+      2,
+      [
+       1,
+       1,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool"
+   ]
+  },
+  "logic.any": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      1,
+      1,
+      4,
+      0,
+      1,
+      [
+       1,
+       1,
+       2
+      ]
+     ],
+     [
+      "LOAD",
+      0,
+      1,
+      1,
+      0,
+      2,
+      [
+       null,
+       0,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bools"
+   ]
+  },
+  "logic.between": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 5
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      1,
+      0,
+      1,
+      1,
+      3,
+      [
+       1,
+       1,
+       2
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      6,
+      0,
+      1,
+      2,
+      [
+       0,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int",
+    "int"
+   ]
+  },
+  "logic.equal": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       2,
+       1,
+       2
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "logic.if_then_else": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 5
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      2,
+      0,
+      3,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "SUB",
+      2,
+      3,
+      0,
+      1,
+      4,
+      [
+       null,
+       0,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "int",
+    "int"
+   ]
+  },
+  "logic.implies": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       1,
+       1,
+       2
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool"
+   ]
+  },
+  "logic.majority3": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 5
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      3,
+      4,
+      5,
+      5,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool",
+    "bool"
+   ]
+  },
+  "logic.nand": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       1,
+       1,
+       2
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      5,
+      0,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool"
+   ]
+  },
+  "logic.not": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "SUB",
+      0,
+      4,
+      0,
+      0,
+      1,
+      [
+       1,
+       0,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool"
+   ]
+  },
+  "logic.not_equal": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "logic.or": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      0,
+      2,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      2,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool"
+   ]
+  },
+  "logic.xor": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    0,
+    0
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      0,
+      1,
+      2,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "ADD",
+      0,
+      0,
+      5,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "bool",
+    "bool"
+   ]
+  },
+  "program.apply_twice": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "LOAD",
+      0,
+      1,
+      1,
+      0,
+      1,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "LOAD",
+      0,
+      0,
+      0,
+      4,
+      4,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int"
+   ]
+  },
+  "program.assign_const": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 6
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3,
+      4
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      2,
+      1,
+      3,
+      [
+       1,
+       2,
+       1
+      ]
+     ],
+     [
+      "LOAD",
+      0,
+      3,
+      3,
+      6,
+      6,
+      [
+       2,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int",
+    "int",
+    "int"
+   ]
+  },
+  "program.clamp": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 5
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2,
+      3
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      2,
+      0,
+      3,
+      [
+       1,
+       2,
+       null
+      ]
+     ],
+     [
+      "ADD",
+      2,
+      4,
+      6,
+      0,
+      1,
+      [
+       0,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int",
+    "int",
+    "int"
+   ]
+  },
+  "program.josephus": {
+   "arm": "B",
+   "called": [
+    "arithmetic.mod_add"
+   ],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      3,
+      3,
+      5,
+      1,
+      5,
+      [
+       null,
+       2,
+       1
+      ]
+     ],
+     [
+      "L0",
+      0,
+      [
+       0,
+       2,
+       3
+      ],
+      null,
+      1,
+      3,
+      [
+       null,
+       2,
+       0
+      ]
+     ]
+    ],
+    "operations": [
+     {
+      "frame": {
+       "constants": [
+        0,
+        1
+       ],
+       "data": 5
+      },
+      "interface": {
+       "inputs": [
+        1,
+        2,
+        3
+       ],
+       "memory": "none",
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "max": 16384,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        0,
+        1,
+        2,
+        0,
+        3,
+        [
+         2,
+         1,
+         1
+        ]
+       ],
+       [
+        "SUB",
+        0,
+        0,
+        3,
+        0,
+        3,
+        [
+         2,
+         1,
+         1
+        ]
+       ]
+      ],
+      "operations": []
+     },
+     {
+      "frame": {
+       "constants": [
+        0,
+        1
+       ],
+       "data": 3
+      },
+      "interface": {
+       "inputs": [
+        1
+       ],
+       "memory": "none",
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "max": 16384,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "SUB",
+        0,
+        1,
+        4,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "operations": []
+     }
+    ]
+   },
+   "types": [
+    "int",
+    "int"
+   ]
+  },
+  "program.read_var": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "LOAD",
+      0,
+      1,
+      1,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int"
+   ]
+  },
+  "program.sign": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "none",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      4,
+      1,
+      2,
+      [
+       1,
+       1,
+       2
+      ]
+     ],
+     [
+      "SUB",
+      0,
+      2,
+      0,
+      0,
+      1,
+      [
+       0,
+       2,
+       2
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "int"
+   ]
+  },
+  "sequence.element_at": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 4
+    },
+    "interface": {
+     "inputs": [
+      1,
+      2
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "LOAD",
+      0,
+      1,
+      1,
+      4,
+      4,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints",
+    "int"
+   ]
+  },
+  "sequence.length": {
+   "arm": "A",
+   "called": [],
+   "extrap": [
+    32,
+    32
+   ],
+   "operation": {
+    "frame": {
+     "constants": [
+      0,
+      1
+     ],
+     "data": 3
+    },
+    "interface": {
+     "inputs": [
+      1
+     ],
+     "memory": "read_only",
+     "output": 0,
+     "steps": {
+      "base": 6,
+      "max": 16384,
+      "per_unit": 4
+     }
+    },
+    "nodes": [
+     [
+      "ADD",
+      0,
+      0,
+      1,
+      3,
+      3,
+      [
+       1,
+       1,
+       1
+      ]
+     ]
+    ],
+    "operations": []
+   },
+   "types": [
+    "ints"
+   ]
+  }
+ },
+ "engine": "qlm-synth-stages-caedca2",
+ "source": "training-corpus:experiments/curriculum001/runs/main.json",
+ "source_sha256": "9b743beae843b2679634fb7f29a06e61f1add5a9f2acc3921f70da5b8fd497c3"
+}

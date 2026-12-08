@@ -1,0 +1,27 @@
+//! **Invoking capabilities over the working graph** (graph-native convergence, window 2.4): the
+//! cycle Address → Read → Transform → Write → Re-address for acquired capabilities.
+//!
+//! - **Address** ([`CountedKeys`]): capabilities are proposed from features of the working graph
+//!   (the caller's lexical features of the goal, and [`state_features`] of the typed state) by
+//!   counted naive Bayes, a model-graph table estimated by counting; then filtered by what the
+//!   state admits: arity (enough operands), declared domain, and definedness (the program executes
+//!   within its bound). No gold answer is consulted.
+//! - **Read / bind** ([`BindTable`]): a proposed capability's inputs are bound to operand nodes
+//!   (Quantity and Result nodes with an exact value) by counted P(features of the operand | capability,
+//!   slot).
+//! - **Transform**: the capability runs exactly by [`qlm_program::exec`] under stated bounds.
+//! - **Write**: each executed candidate becomes a Result node (value, `derived_from` edges to the
+//!   bound nodes in slot order, provenance Acquired with the capability's content id), linked from the
+//!   goal by its probability; a later step reads it as an operand (re-address).
+//!
+//! Every bound is the caller's ([`InvokeConfig`]); every learned table is data with counts.
+
+mod bind;
+mod keys;
+mod step;
+
+pub use bind::BindTable;
+pub use keys::CountedKeys;
+pub use step::{
+    invoke_step, operands, state_features, Invocable, InvokeConfig, Operand, StepCandidate,
+};

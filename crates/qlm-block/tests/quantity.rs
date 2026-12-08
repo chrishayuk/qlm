@@ -73,11 +73,11 @@ fn label(items: &[Derivation], i: usize) -> String {
         Operand::Record(r) => format!("r{r}"),
         Operand::Derived(j) => label(items, j),
     };
-    match d.op {
+    match &d.op {
         None => part(&d.operands[0]),
         Some(op) => format!(
             "({} {} {})",
-            op_symbol(op),
+            op_symbol(op.alu().expect("ALU derivations")),
             part(&d.operands[0]),
             part(&d.operands[1])
         ),

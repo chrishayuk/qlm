@@ -1,5 +1,6 @@
 //! Derivations over quantity state: enumerated and executed by the engine, scored by a policy.
 
+use super::transform::{CapabilityOp, Transform};
 use super::QuantityState;
 use crate::readout::pairwise_sum;
 use qlm_alu::{Alu, AluOp, ErrorClass, Value};
@@ -17,7 +18,7 @@ pub enum Operand {
 pub struct Derivation {
     pub value: Value,
     pub level: usize,
-    pub op: Option<AluOp>,
+    pub op: Option<Transform>,
     pub operands: Vec<Operand>,
     /// The records it uses, ascending.
     pub used: Vec<usize>,
@@ -49,12 +50,17 @@ pub struct DeriveConfig {
     /// Results with |v| above this bound are not items, from level `bound_from` on.
     pub max_abs: Option<Value>,
     pub bound_from: usize,
+    /// Acquired capabilities offered after the ALU operations, in this order (empty: ALU only).
+    pub capabilities: Vec<CapabilityOp>,
 }
 
 impl DeriveConfig {
     pub fn check(&self) -> Result<(), String> {
         if let Some(op) = self.ops.iter().find(|op| op.arity() != 2) {
             return Err(format!("{op} is not a binary operation"));
+        }
+        for c in &self.capabilities {
+            c.check()?;
         }
         if self
             .max_abs
@@ -114,8 +120,34 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    /// op(a, b), or None if the ALU refuses it or it is out of bounds at this level.
-    fn apply(&mut self, op: AluOp, a: &Value, b: &Value, level: usize) -> Option<Value> {
+    /// The transformations in enumeration order: the ALU operations, then the capabilities.
+    fn transforms(&self) -> Vec<(Transform, Option<usize>)> {
+        let alu = self.cfg.ops.iter().map(|&op| (Transform::Alu(op), None));
+        let caps =
+            (self.cfg.capabilities.iter().enumerate()).map(|(i, c)| (c.transform(), Some(i)));
+        alu.chain(caps).collect()
+    }
+
+    /// t(a, b), or None if it is refused or out of bounds at this level.
+    fn apply(
+        &mut self,
+        t: &(Transform, Option<usize>),
+        a: &Value,
+        b: &Value,
+        level: usize,
+    ) -> Option<Value> {
+        let op = match t {
+            (Transform::Alu(op), _) => *op,
+            (Transform::Capability { .. }, Some(i)) => {
+                let (v, resource) = self.cfg.capabilities[*i].apply(a, b, self.alu);
+                if resource {
+                    self.refused += 1;
+                }
+                return v
+                    .filter(|v| level < self.cfg.bound_from || !too_large(v, &self.cfg.max_abs));
+            }
+            (Transform::Capability { .. }, None) => unreachable!("capabilities carry their index"),
+        };
         match self.alu.apply(op, &[a.clone(), b.clone()]) {
             Ok(v) if level >= self.cfg.bound_from && too_large(&v, &self.cfg.max_abs) => None,
             Ok(v) => Some(v),
@@ -140,26 +172,75 @@ pub fn derive(
     cfg: &DeriveConfig,
     alu: &Alu,
 ) -> Result<Derivations, String> {
+    derive_with(state, policy, cfg, alu, &mut Records(&state.records))
+}
+
+/// Where derivations read their operands and write their results: the records' values and
+/// sentences, and the value of every earlier item, are read from it; every new item is reported
+/// to it in enumeration order. [`Records`] is the state's own record list; the working graph's
+/// implementation ([`super::graph::GraphDerivation`]) reads every operand from node attributes
+/// and writes each result as a node as soon as it is derived, so later levels consume it there.
+pub trait DerivationState {
+    fn records(&self) -> usize;
+    /// Record `k`'s value and sentence.
+    fn record(&self, k: usize) -> Result<(Value, usize), String>;
+    /// The value of item `ix` (already reported by `wrote`).
+    fn item_value(&self, ix: usize, items: &[Derivation]) -> Result<Value, String>;
+    /// A new item, at index `ix`.
+    fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String>;
+}
+
+/// The records of a [`QuantityState`], with items held in memory.
+pub struct Records<'a>(pub &'a [super::Record]);
+
+impl DerivationState for Records<'_> {
+    fn records(&self) -> usize {
+        self.0.len()
+    }
+    fn record(&self, k: usize) -> Result<(Value, usize), String> {
+        let r = self.0.get(k).ok_or("no such record")?;
+        Ok((r.value.clone(), r.sentence))
+    }
+    fn item_value(&self, ix: usize, items: &[Derivation]) -> Result<Value, String> {
+        Ok(items.get(ix).ok_or("no such item")?.value.clone())
+    }
+    fn wrote(&mut self, _: usize, _: &Derivation) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// [`derive`], reading operands from and reporting results to `src` (same enumeration, same
+/// scores; the policy still sees `state` for its features).
+pub fn derive_with(
+    state: &QuantityState,
+    policy: &mut dyn DerivationPolicy,
+    cfg: &DeriveConfig,
+    alu: &Alu,
+    src: &mut dyn DerivationState,
+) -> Result<Derivations, String> {
     cfg.check()?;
-    let recs = &state.records;
-    let mut items: Vec<Derivation> = recs
-        .iter()
-        .enumerate()
-        .map(|(i, r)| Derivation {
-            value: r.value.clone(),
+    let n = src.records();
+    let mut items: Vec<Derivation> = Vec::with_capacity(n);
+    for i in 0..n {
+        let (value, sentence) = src.record(i)?;
+        let d = Derivation {
+            value,
             level: 0,
             op: None,
             operands: vec![Operand::Record(i)],
             used: vec![i],
-            last_sentence: r.sentence,
-        })
-        .collect();
+            last_sentence: sentence,
+        };
+        src.wrote(i, &d)?;
+        items.push(d);
+    }
     let mut scores = Vec::new();
     let mut b = Builder {
         alu,
         cfg,
         refused: 0,
     };
+    let transforms = b.transforms();
     let mut score = |items: &[Derivation], new: Range<usize>, scores: &mut Vec<f64>| {
         if new.is_empty() {
             return Ok(());
@@ -179,24 +260,25 @@ pub fn derive(
     let mut level_range = items.len()..items.len();
     if cfg.depth >= 1 {
         let start = items.len();
-        for i in 0..recs.len() {
-            for k in 0..recs.len() {
+        for i in 0..n {
+            for k in 0..n {
                 if i == k {
                     continue;
                 }
-                let (a, c) = (&recs[i], &recs[k]);
-                for &op in &cfg.ops {
-                    if let Some(v) = b.apply(op, &a.value, &c.value, 1) {
+                let (a, c) = (src.record(i)?, src.record(k)?);
+                for t in &transforms {
+                    if let Some(v) = b.apply(t, &a.0, &c.0, 1) {
                         let mut used = vec![i, k];
                         used.sort_unstable();
                         items.push(Derivation {
                             value: v,
                             level: 1,
-                            op: Some(op),
+                            op: Some(t.0.clone()),
                             operands: vec![Operand::Record(i), Operand::Record(k)],
                             used,
-                            last_sentence: a.sentence.max(c.sentence),
+                            last_sentence: a.1.max(c.1),
                         });
+                        src.wrote(items.len() - 1, items.last().expect("pushed"))?;
                     }
                 }
             }
@@ -211,32 +293,35 @@ pub fn derive(
         });
         let start = items.len();
         for &ix in order.iter().take(cfg.beam) {
-            for (k, c) in recs.iter().enumerate() {
+            for k in 0..n {
                 if items[ix].used.contains(&k) {
                     continue;
                 }
-                for &op in &cfg.ops {
+                let c = src.record(k)?;
+                let pv = src.item_value(ix, &items)?;
+                for t in &transforms {
                     for item_first in [true, false] {
                         let p = &items[ix];
                         let v = if item_first {
-                            b.apply(op, &p.value, &c.value, level)
+                            b.apply(t, &pv, &c.0, level)
                         } else {
-                            b.apply(op, &c.value, &p.value, level)
+                            b.apply(t, &c.0, &pv, level)
                         };
                         let Some(v) = v else { continue };
                         let (d, r) = (Operand::Derived(ix), Operand::Record(k));
                         let mut used = p.used.clone();
                         used.push(k);
                         used.sort_unstable();
-                        let last_sentence = p.last_sentence.max(c.sentence);
+                        let last_sentence = p.last_sentence.max(c.1);
                         items.push(Derivation {
                             value: v,
                             level,
-                            op: Some(op),
+                            op: Some(t.0.clone()),
                             operands: if item_first { vec![d, r] } else { vec![r, d] },
                             used,
                             last_sentence,
                         });
+                        src.wrote(items.len() - 1, items.last().expect("pushed"))?;
                     }
                 }
             }

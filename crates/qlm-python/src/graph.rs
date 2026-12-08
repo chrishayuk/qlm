@@ -1,10 +1,16 @@
 //! Bindings for the working graph (`qlm-wgraph`): `LiftTable`, `Graph`, `Program`, `count_lift`.
+//! The graph's typed state and the addressing contract are bound in [`crate::graph_state`].
 
+use crate::graph_state::{
+    exact, kind, kind_name, mode_name, model_ref, model_ref_text, provenance, state_err, to_py,
+    PyNodeRef,
+};
 use indexmap::IndexMap;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use qlm_wgraph as g;
+use qlm_wgraph::basics::NodeId;
 
 fn parse_ops(ops: Vec<Vec<String>>) -> PyResult<Vec<g::Op>> {
     ops.into_iter()
@@ -41,8 +47,8 @@ fn parse_predict(p: &str) -> PyResult<g::Predict> {
 /// A learned lift table: {(query value, key value): lift}, in insertion order.
 #[pyclass(name = "LiftTable", module = "qlm", skip_from_py_object)]
 #[derive(Clone)]
-struct PyLiftTable {
-    inner: g::LiftTable,
+pub(crate) struct PyLiftTable {
+    pub(crate) inner: g::LiftTable,
 }
 
 #[pymethods]
@@ -85,9 +91,9 @@ impl PyLiftTable {
 /// cls: the class of each token id (tokens beyond it have class -1); end: the end token;
 /// predict: "final", "all" or "id"; p_uni: the unigram over tokens (needed for dist).
 #[pyclass(name = "Graph", module = "qlm", unsendable)]
-struct PyGraph {
-    inner: g::Graph,
-    p_uni: std::sync::Arc<Vec<f64>>,
+pub(crate) struct PyGraph {
+    pub(crate) inner: g::Graph,
+    pub(crate) p_uni: std::sync::Arc<Vec<f64>>,
 }
 
 #[pymethods]
@@ -205,6 +211,169 @@ impl PyGraph {
     #[getter]
     fn lookups(&self) -> u64 {
         self.inner.lookups
+    }
+
+    // --- typed state (`qlm_wgraph::state`; conversions in `graph_state`). Typed writes need budgets
+    // first (`set_state_budgets`); there are no defaults.
+    /// An empty graph (no token passes) for typed state alone, with its budgets set.
+    #[staticmethod]
+    #[pyo3(signature = (*, max_nodes, max_edges))]
+    fn typed(max_nodes: usize, max_edges: usize) -> PyGraph {
+        let mut inner = g::Graph::new(&[], vec![], vec![], 0, true, g::Predict::Final);
+        inner.set_state_budgets(g::StateBudgets {
+            max_nodes,
+            max_edges,
+        });
+        PyGraph {
+            inner,
+            p_uni: std::sync::Arc::new(Vec::new()),
+        }
+    }
+
+    /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
+    /// one node.
+    #[pyo3(signature = (*, max_nodes, max_edges))]
+    fn set_state_budgets(&mut self, max_nodes: usize, max_edges: usize) {
+        self.inner.set_state_budgets(g::StateBudgets {
+            max_nodes,
+            max_edges,
+        });
+    }
+
+    /// Adds a node of `kind` (not "token": tokens enter with `add`) with its provenance: `mode`
+    /// ("statistical", "supplied", "acquired", "verified", "observed"), `op` (the operation's name)
+    /// and `by` (the producing model-graph object's 64-hex id, or None). Returns its id.
+    #[pyo3(signature = (kind, *, mode, op, by=None))]
+    fn add_node(&mut self, kind: &str, mode: &str, op: &str, by: Option<&str>) -> PyResult<NodeId> {
+        let prov = provenance(mode, op, by)?;
+        self.inner
+            .add_node(self::kind(kind)?, prov)
+            .map_err(state_err)
+    }
+
+    /// The kind of node `n` (None outside the graph).
+    fn kind(&self, n: NodeId) -> Option<&'static str> {
+        self.inner.kind(n).map(kind_name)
+    }
+
+    /// The nodes of a kind, in id order.
+    fn nodes_of(&self, kind: &str) -> PyResult<Vec<NodeId>> {
+        Ok(self.inner.nodes_of(self::kind(kind)?))
+    }
+
+    /// What produced node `n`: {"mode", "op", "by" (64-hex id or None)}, or None.
+    fn provenance<'py>(&self, py: Python<'py>, n: NodeId) -> PyResult<Option<Bound<'py, PyDict>>> {
+        let Some(p) = self.inner.provenance(n) else {
+            return Ok(None);
+        };
+        let d = PyDict::new(py);
+        d.set_item("mode", mode_name(p.mode))?;
+        d.set_item("op", &p.op)?;
+        d.set_item("by", p.by.map(model_ref_text))?;
+        Ok(Some(d))
+    }
+
+    /// Records provenance on an existing node (e.g. a token node a read wrote state onto).
+    #[pyo3(signature = (n, *, mode, op, by=None))]
+    fn set_provenance(
+        &mut self,
+        n: NodeId,
+        mode: &str,
+        op: &str,
+        by: Option<&str>,
+    ) -> PyResult<()> {
+        let prov = provenance(mode, op, by)?;
+        self.inner.set_provenance(n, prov).map_err(state_err)
+    }
+
+    /// Sets the model-graph object node `n` stands for (a capability occurrence; 64-hex id).
+    fn set_model_ref(&mut self, n: NodeId, id: &str) -> PyResult<()> {
+        let m = model_ref(id)?;
+        self.inner.set_model_ref(n, m).map_err(state_err)
+    }
+
+    fn model_ref(&self, n: NodeId) -> Option<String> {
+        self.inner.model_ref(n).map(model_ref_text)
+    }
+
+    /// Sets attribute `t` of node `n` to the exact value `v` (replacing a previous one).
+    fn set_attr(&mut self, n: NodeId, t: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
+        let v = exact(v)?;
+        let t = self.tid(t);
+        self.inner.set_attr(n, t, v).map_err(state_err)
+    }
+
+    /// Attribute `t` of node `n` (None if unset).
+    fn attr(&self, py: Python<'_>, n: NodeId, t: &str) -> PyResult<Option<Py<PyAny>>> {
+        match self.known(t).and_then(|t| self.inner.attr(n, t)) {
+            Some(v) => Ok(Some(to_py(py, v)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
+    fn with_attr(&self, t: &str, v: &Bound<'_, PyAny>) -> PyResult<Vec<NodeId>> {
+        let v = exact(v)?;
+        Ok(self
+            .known(t)
+            .map(|t| self.inner.with_attr(t, &v))
+            .unwrap_or_default())
+    }
+
+    /// Adds an edge `src --rel--> dst` of a finite weight.
+    #[pyo3(signature = (src, rel, dst, weight=1.0))]
+    fn add_edge(&mut self, src: NodeId, rel: &str, dst: NodeId, weight: f64) -> PyResult<()> {
+        let rel = self.tid(rel);
+        self.inner
+            .add_edge(src, rel, dst, weight)
+            .map_err(state_err)
+    }
+
+    /// Replaces every `rel` edge out of `src` by one edge to `dst` (an overwrite, as a slot).
+    #[pyo3(signature = (src, rel, dst, weight=1.0))]
+    fn set_edge(&mut self, src: NodeId, rel: &str, dst: NodeId, weight: f64) -> PyResult<()> {
+        let rel = self.tid(rel);
+        self.inner
+            .set_edge(src, rel, dst, weight)
+            .map_err(state_err)
+    }
+
+    /// Removes every `rel` edge out of `src`; returns how many were removed.
+    fn remove_edges(&mut self, src: NodeId, rel: &str) -> usize {
+        match self.known(rel) {
+            Some(rel) => self.inner.remove_edges(src, rel),
+            None => 0,
+        }
+    }
+
+    /// The `rel` edges out of `n`: [(target, weight)], in insertion order.
+    fn edges(&self, n: NodeId, rel: &str) -> Vec<(NodeId, f64)> {
+        self.known(rel)
+            .map(|r| {
+                self.inner
+                    .edges(n, r)
+                    .iter()
+                    .map(|e| (e.dst, e.weight))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The sources of `rel` edges into `n`, in insertion order.
+    fn incoming(&self, n: NodeId, rel: &str) -> Vec<NodeId> {
+        self.known(rel)
+            .map(|r| self.inner.incoming(n, r))
+            .unwrap_or_default()
+    }
+
+    /// Node `n` as the computation crates see it (`NodeRef`), or None outside the graph.
+    fn node_ref(&self, n: NodeId) -> Option<PyNodeRef> {
+        self.inner.node_ref(n).map(|inner| PyNodeRef { inner })
+    }
+
+    /// The node a `NodeRef` denotes, if it is in this graph.
+    fn resolve(&self, r: &PyNodeRef) -> Option<NodeId> {
+        self.inner.resolve(r.inner)
     }
 
     fn __len__(&self) -> usize {

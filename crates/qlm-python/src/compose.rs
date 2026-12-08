@@ -185,8 +185,10 @@ impl PyComposedSession {
         self.inner.push_unscored(t).map_err(err)
     }
 
-    /// Greedy continuation: up to `n` ids, each the most probable (lowest id on ties), pushed.
-    fn greedy(&mut self, n: usize) -> PyResult<Vec<u32>> {
+    /// Greedy continuation: up to `n` ids, each the most probable (lowest id on ties), pushed;
+    /// with `stop`, it ends after pushing that id.
+    #[pyo3(signature = (n, stop=None))]
+    fn greedy(&mut self, n: usize, stop: Option<u32>) -> PyResult<Vec<u32>> {
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
             let lp = self.inner.next_log_probs().map_err(err)?;
@@ -198,6 +200,9 @@ impl PyComposedSession {
             }
             self.inner.push_unscored(best as u32).map_err(err)?;
             out.push(best as u32);
+            if stop == Some(best as u32) {
+                break;
+            }
         }
         Ok(out)
     }
@@ -235,6 +240,10 @@ impl PyComposedSession {
     #[getter]
     fn pushed(&self) -> usize {
         self.inner.pushed()
+    }
+    /// The document's token stream: every id pushed, in order (the engine's own record).
+    fn tokens(&self) -> Vec<u32> {
+        self.inner.document().tokens().to_vec()
     }
     /// The accounts of the values the numeric read emitted (values scored or generated after
     /// `next_log_probs`), in order: a list of dicts with the value's `position` in `words`,

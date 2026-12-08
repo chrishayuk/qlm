@@ -1,0 +1,22 @@
+"""Learning, separate from inference: statistics, EM, convex fits and local credit through at most one frozen
+stage.
+
+- the readout's objective and gradients (the penalised log-linear fit): ``linear_logits``, ``linear_log_probs``,
+  ``linear_nll``, ``linear_nll_grad``, ``linear_nll_grad_l2``, ``linear_nll_grad_input``,
+  ``linear_grouped_nll_grad_l2``, ``linear_grouped_tied_nll_grad``;
+- attention credit through the frozen readout: ``AttentionStep``, ``attn_queries``;
+- read credit: ``ReadPlan`` (further heads), ``ReadGraph`` (value learning by graph walk);
+- the interaction block and the story read, with their credit: ``Interaction``, ``StoryRead``,
+  ``StoryCandidates``;
+- EM: ``Hmm`` (Baum-Welch over contextual roles);
+- counting: ``count_lift`` (a working-graph lift table from stories).
+"""
+from ._engine import (AttentionStep, Hmm, Interaction, ReadGraph, ReadPlan, StoryCandidates, StoryRead,  # noqa: F401
+                      attn_queries, count_lift, linear_grouped_nll_grad_l2, linear_grouped_tied_nll_grad,
+                      linear_log_probs, linear_logits, linear_nll, linear_nll_grad, linear_nll_grad_input,
+                      linear_nll_grad_l2)
+
+__all__ = ["linear_logits", "linear_log_probs", "linear_nll", "linear_nll_grad", "linear_nll_grad_l2",
+           "linear_nll_grad_input", "linear_grouped_nll_grad_l2", "linear_grouped_tied_nll_grad",
+           "AttentionStep", "attn_queries", "ReadPlan", "ReadGraph", "Interaction", "StoryRead",
+           "StoryCandidates", "Hmm", "count_lift"]

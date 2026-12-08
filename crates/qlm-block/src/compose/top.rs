@@ -7,7 +7,9 @@ use crate::slots::SlotMemory;
 /// What a stage above the open vocabulary reads at the current position.
 #[derive(Clone, Copy, Debug)]
 pub struct TopContext<'a> {
-    /// The words read so far (not including a word being spelled).
+    /// The document (its word stream: the words read so far, not including a word being spelled).
+    pub doc: &'a super::Document,
+    /// The words read so far (`doc.words()`).
     pub words: &'a [String],
     /// The slot memory of the stack below, if a stage keeps one.
     pub memory: Option<&'a SlotMemory>,

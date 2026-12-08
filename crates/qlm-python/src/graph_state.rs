@@ -1,0 +1,200 @@
+//! Bindings for the working graph's typed state (`qlm_wgraph::state`): nodes of any kind, exact
+//! attributes, typed edges, provenance, budgets and the shared node identity (`NodeRef`).
+//!
+//! Names cross as text: node kinds (`"quantity"`, `"result"`, ...), modes (`"observed"`, ...) and
+//! attribute / relation types (any name; interned in the graph on first write, so reads of a name never
+//! written find nothing). Exact values cross as Python values: `bool`, `int` (any size),
+//! `fractions.Fraction` and `NodeRef`. A refused write raises `StateError` (a `ValueError`) naming
+//! the reason; nothing is clamped or guessed. The `Graph` methods themselves are in `graph.rs` (one
+//! `#[pymethods]` block per class); the conversions they use are here.
+
+use crate::graph::PyGraph;
+use num_traits::ToPrimitive;
+use pyo3::exceptions::{PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyInt};
+use qlm_alu::{NodeId as RefId, Value};
+use qlm_wgraph as g;
+use qlm_wgraph::basics::TypeId;
+
+pyo3::create_exception!(
+    qlm,
+    StateError,
+    PyValueError,
+    "A typed-state operation the working graph refused (no budgets set, a budget reached, no such node, a weight that is not finite)."
+);
+
+pub(crate) fn state_err(e: g::StateError) -> PyErr {
+    StateError::new_err(match e {
+        g::StateError::NoBudgets => {
+            "no state budgets: call set_state_budgets before any typed write".to_string()
+        }
+        g::StateError::Budget(b) => format!("budget: {b}"),
+        g::StateError::NoNode(n) => format!("no node {n}"),
+        g::StateError::Weight => "an edge weight must be finite".to_string(),
+        g::StateError::Malformed(m) => format!("malformed: {m}"),
+    })
+}
+
+const KINDS: [(&str, g::NodeKind); 9] = [
+    ("token", g::NodeKind::Token),
+    ("sentence", g::NodeKind::Sentence),
+    ("entity", g::NodeKind::Entity),
+    ("quantity", g::NodeKind::Quantity),
+    ("collection", g::NodeKind::Collection),
+    ("event", g::NodeKind::Event),
+    ("result", g::NodeKind::Result),
+    ("goal", g::NodeKind::Goal),
+    ("capability", g::NodeKind::Capability),
+];
+
+const MODES: [(&str, g::Mode); 5] = [
+    ("statistical", g::Mode::Statistical),
+    ("supplied", g::Mode::Supplied),
+    ("acquired", g::Mode::Acquired),
+    ("verified", g::Mode::Verified),
+    ("observed", g::Mode::Observed),
+];
+
+pub(crate) fn kind(s: &str) -> PyResult<g::NodeKind> {
+    (KINDS.iter().find(|k| k.0 == s).map(|k| k.1)).ok_or_else(|| {
+        let names: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
+        PyValueError::new_err(format!("unknown node kind {s:?} ({})", names.join(", ")))
+    })
+}
+
+pub(crate) fn kind_name(k: g::NodeKind) -> &'static str {
+    KINDS
+        .iter()
+        .find(|x| x.1 == k)
+        .map(|x| x.0)
+        .expect("every kind is named")
+}
+
+fn mode(s: &str) -> PyResult<g::Mode> {
+    (MODES.iter().find(|m| m.0 == s).map(|m| m.1)).ok_or_else(|| {
+        let names: Vec<&str> = MODES.iter().map(|m| m.0).collect();
+        PyValueError::new_err(format!("unknown mode {s:?} ({})", names.join(", ")))
+    })
+}
+
+pub(crate) fn mode_name(m: g::Mode) -> &'static str {
+    MODES
+        .iter()
+        .find(|x| x.1 == m)
+        .map(|x| x.0)
+        .expect("every mode is named")
+}
+
+/// A model-graph object's identity from its 64 hex digits (a capability id's text).
+pub(crate) fn model_ref(s: &str) -> PyResult<g::ModelRef> {
+    let id: qlm_program::capability::Id = s.parse().map_err(|e| {
+        PyValueError::new_err(format!("not a model reference (64 hex digits): {e:?}"))
+    })?;
+    Ok(g::ModelRef(id.bytes()))
+}
+
+pub(crate) fn model_ref_text(m: g::ModelRef) -> String {
+    m.0.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// A graph node as the computation crates see it (`Value::Ref`): the shared identity that
+/// `Graph.node_ref` gives and `Graph.resolve` reads back.
+#[pyclass(
+    name = "NodeRef",
+    module = "qlm",
+    frozen,
+    eq,
+    hash,
+    skip_from_py_object
+)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct PyNodeRef {
+    pub(crate) inner: RefId,
+}
+
+#[pymethods]
+impl PyNodeRef {
+    #[new]
+    fn new(raw: u64) -> Self {
+        PyNodeRef { inner: RefId(raw) }
+    }
+    /// The reference's raw number.
+    #[getter]
+    fn raw(&self) -> u64 {
+        self.inner.0
+    }
+    fn __repr__(&self) -> String {
+        format!("NodeRef({})", self.inner.0)
+    }
+}
+
+/// A Python value as an exact value: bool, int, fractions.Fraction or NodeRef.
+pub(crate) fn exact(v: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if let Ok(b) = v.cast::<PyBool>() {
+        return Ok(Value::Bool(b.is_true()));
+    }
+    if let Ok(r) = v.cast::<PyNodeRef>() {
+        return Ok(Value::Ref(r.get().inner));
+    }
+    let fraction = v.py().import("fractions")?.getattr("Fraction")?;
+    if v.is_instance_of::<PyInt>() || v.is_instance(&fraction)? {
+        let s: String = v.str()?.extract()?;
+        return Value::parse_bounded(&s, 1 << 16).map_err(|e| PyValueError::new_err(e.to_string()));
+    }
+    Err(PyTypeError::new_err(format!(
+        "an exact value is a bool, int, fractions.Fraction or NodeRef, not {}",
+        v.get_type().name()?
+    )))
+}
+
+/// An exact value as a Python value (an undetermined value is refused).
+pub(crate) fn to_py(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
+    Ok(match v {
+        Value::Bool(b) => PyBool::new(py, *b).to_owned().into_any().unbind(),
+        Value::Int(i) => match i.to_i64() {
+            Some(x) => x.into_pyobject(py)?.into_any().unbind(),
+            None => py
+                .import("builtins")?
+                .getattr("int")?
+                .call1((i.to_string(),))?
+                .unbind(),
+        },
+        Value::Rat(_) => py
+            .import("fractions")?
+            .getattr("Fraction")?
+            .call1((v.to_string(),))?
+            .unbind(),
+        Value::Ref(r) => Py::new(py, PyNodeRef { inner: *r })?.into_any(),
+        Value::Unknown(_) => {
+            return Err(PyValueError::new_err(format!(
+                "an undetermined value ({v}) has no Python form"
+            )))
+        }
+    })
+}
+
+impl PyGraph {
+    /// The id of a type name, interning it (writes).
+    pub(crate) fn tid(&mut self, name: &str) -> TypeId {
+        self.inner.types.id(name)
+    }
+    /// The id of a type name if it was ever used (reads: an unknown name holds nothing).
+    pub(crate) fn known(&self, name: &str) -> Option<TypeId> {
+        self.inner.types.get(name)
+    }
+}
+
+pub(crate) fn provenance(mode: &str, op: &str, by: Option<&str>) -> PyResult<g::Provenance> {
+    Ok(g::Provenance {
+        mode: self::mode(mode)?,
+        by: by.map(model_ref).transpose()?,
+        op: op.to_string(),
+    })
+}
+
+pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<PyNodeRef>()?;
+    m.add("StateError", m.py().get_type::<StateError>())?;
+    Ok(())
+}

@@ -13,6 +13,7 @@
 use super::read::{Key, ReadTables};
 use super::{SlotConfig, SlotMemory};
 use crate::readout::logsumexp;
+use qlm_wgraph::StateBudgets;
 use std::sync::Arc;
 
 /// A document's slot memory and read state.
@@ -66,6 +67,29 @@ impl SlotSession {
         end: u32,
         max_tokens: usize,
     ) -> Result<Self, String> {
+        // Entities: at most every pushed token and every committed subject; one slot per class.
+        let budgets = StateBudgets {
+            max_nodes: max_tokens.saturating_mul(2).saturating_add(1),
+            max_edges: cfg.slot_of.iter().max().map_or(1, |&c| c as usize + 1),
+        };
+        Self::on_graph(
+            cfg,
+            tables,
+            end,
+            max_tokens,
+            qlm_wgraph::shared_graph(budgets),
+        )
+    }
+
+    /// As [`SlotSession::with_checked_tables`], with the memory in the working graph `g` (a
+    /// document's, shared with its other mechanisms; its budgets bound the memory's writes).
+    pub fn on_graph(
+        cfg: SlotConfig,
+        tables: Option<Arc<ReadTables>>,
+        end: u32,
+        max_tokens: usize,
+        g: qlm_wgraph::SharedGraph,
+    ) -> Result<Self, String> {
         cfg.check()?;
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
@@ -75,7 +99,7 @@ impl SlotSession {
             tables,
             end,
             max_tokens,
-            mem: SlotMemory::new(),
+            mem: SlotMemory::on(g),
             pushed: 0,
             recent: Vec::new(),
             span: Vec::new(),

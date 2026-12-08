@@ -1,6 +1,6 @@
 """``qlm.load`` and ``qlm.Model``: a checkpoint with text in and words out, and the block's steps one call at a
-time. Every number comes from the engine (``qlm._engine``); this module only converts between words and ids and
-composes the engine's steps.
+time. Every number comes from the engine (``qlm._engine``), the conversion between text and ids too (the checkpoint's
+text layer, ``Model.text``); this module only composes the engine's steps.
 
 The forward pass for the next word after a text, written out (BC; see examples/attention_by_hand.py):
 
@@ -141,26 +141,23 @@ class Model:
     """A checkpoint (verified on load) with text in and words out."""
 
     def __init__(self, path, name=None):
-        # One verified open gives the model and the sections. The model sections (refitted readout, story read,
-        # interaction block, story coefficients) are part of ``self.engine``; the composition sections (exact memory,
-        # mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built from them.
-        self.engine, self.sections = _engine.open_checkpoint(path)
+        # One verified open gives the model, the sections and the text layer. The model sections (refitted readout,
+        # story read, interaction block, story coefficients) are part of ``self.engine``; the composition sections
+        # (exact memory, mixture, slots, span copy, spell) are not: ``sections`` exposes them and the mechanisms built
+        # from them. The text layer (``qlm.block.TextLayer``, "sentences/1") holds the verified vocabulary; it is open
+        # (unknown words spelled) when the checkpoint has a spell section.
+        self.engine, self.sections, self.text = _engine.open_model(path)
         self.path, self.name, self.id = path, name, self.engine.id
         self._composition = None
-        self.vocab = open(os.path.join(path, "vocab.txt"), encoding="utf-8").read().splitlines()
+        self.vocab = self.text.vocab
         self.index = {w: i for i, w in enumerate(self.vocab)}
         self.END = self.engine.v
         self._roles = self.engine.roles()
-        from .openvocab import ClosedVocab, OpenVocab
-        if self.sections is not None and "spell" in self.sections.composition:
-            self._text = OpenVocab(self.vocab, self.sections)
-        else:
-            self._text = ClosedVocab(self.vocab)
 
     # --- the whole composition
     @property
     def composition(self):
-        """The checkpoint's composition (``qlm.Composition``: the composition section's stages over the data
+        """The checkpoint's composition (``qlm.transitional.Composition``: the composition section's stages over the data
         sections), built on first use; None without a composition section."""
         if self.sections is None or not self.sections.composition:
             return None
@@ -187,32 +184,28 @@ class Model:
             sec = f", sections {'+'.join(parts)}"
         return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}, roles {len(self._roles)}{sec})"
 
-    # --- text and ids
+    # --- text and ids: the engine's text layer (``self.text``)
     def words(self, text):
-        return _engine.tokenize(text) if isinstance(text, str) else list(text)
+        """The tokens of a text (a list of words is returned as it is)."""
+        return self.text.tokens(text) if isinstance(text, str) else list(text)
 
     def ids(self, words):
-        unk = self.index.get("<unk>")
-        out = []
-        for w in self.words(words):
-            if w not in self.index and unk is None:
-                raise ValueError(f"{w!r} is not in the vocabulary")
-            out.append(self.index.get(w, unk))
-        return out
+        """Base ids of words or of a text's tokens (no spelling, no sentence ends): a word outside the vocabulary is
+        ``<unk>`` (a checkpoint without ``<unk>`` refuses it)."""
+        return self.text.ids(self.words(words))
 
     def word(self, i):
         return "END" if i == self.END else self.vocab[i]
 
-    # --- the text layer "sentences/1" (``qlm.openvocab``)
     def encode(self, text):
         """Text to ids, END after each sentence. With a spell section the vocabulary is open: a word outside the
         vocabulary is spelled ([SPELL, c..., EOW]). Without one it is ``<unk>`` (a checkpoint without ``<unk>``
         refuses it)."""
-        return self._text.encode(text)
+        return self.text.encode(text)
 
     def decode(self, ids):
         """Ids (as ``encode`` gives them, or generated) to text: END a line break, spelled words reassembled."""
-        return self._text.decode(ids)
+        return self.text.decode([int(t) for t in ids])
 
     # --- the engine's account of a prediction
     def _route(self, text, attend):

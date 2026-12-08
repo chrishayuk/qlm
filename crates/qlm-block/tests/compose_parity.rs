@@ -96,10 +96,16 @@ fn mask_evidence_matches_the_reference() {
         };
         for run in c["runs"].as_array().unwrap() {
             let mut s = MaskEvidence::new(cfg.clone(), mask.clone(), end).unwrap();
+            let mut d = Document::new(qlm_wgraph::StateBudgets {
+                max_nodes: 64,
+                max_edges: 64,
+            });
             for (pos, st) in run.as_array().unwrap().iter().enumerate() {
-                let out = s.apply(base_lp(pos, v)).unwrap();
+                let out = s.apply(&d, base_lp(pos, v)).unwrap();
                 assert!(max_diff(&out, &f64s(&st["out"])) < 1e-12, "position {pos}");
-                s.push(&pushed(st["tok"].as_u64().unwrap() as u32)).unwrap();
+                let t = st["tok"].as_u64().unwrap() as u32;
+                d.push(t, None);
+                s.push(&d, &pushed(t)).unwrap();
                 n += 1;
             }
         }
@@ -235,13 +241,19 @@ fn slot_stage_matches_the_reference() {
         for run in c["runs"].as_array().unwrap() {
             let mut s =
                 SlotStage::new(slot_data(&f, c), Arc::new(tab.clone()), &sc, end, 10_000).unwrap();
+            let mut d = Document::new(qlm_wgraph::StateBudgets {
+                max_nodes: 64,
+                max_edges: 64,
+            });
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 assert_eq!(s.focus(), u32s(&st["focus"]));
                 worst = worst.max(max_diff(
-                    &s.apply(base_lp(pos, v)).unwrap(),
+                    &s.apply(&d, base_lp(pos, v)).unwrap(),
                     &f64s(&st["out"]),
                 ));
-                s.push(&pushed(st["tok"].as_u64().unwrap() as u32)).unwrap();
+                let t = st["tok"].as_u64().unwrap() as u32;
+                d.push(t, None);
+                s.push(&d, &pushed(t)).unwrap();
             }
             let want: Vec<Value> = run["state"].as_array().unwrap().clone();
             assert_eq!(state_of(s.session().memory()), want, "{name}: final state");

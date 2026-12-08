@@ -1,0 +1,431 @@
+//! Invoking acquired capabilities over the working graph: address by counted keys, filter by
+//! arity/domain/definedness, bind, execute, write; a later step consumes an earlier result node.
+//! Capabilities: MID-CURRICULUM-001's frozen library (qlm-synth fixture).
+
+use qlm_alu::{Alu, Limits, Value};
+use qlm_block::invoke::*;
+use qlm_block::quantity::graph::QuantityTypes;
+use qlm_block::Domain;
+use qlm_synth::import::library_from_export;
+use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets};
+
+fn caps(names: &[&str]) -> Vec<Invocable> {
+    let v: serde_json::Value = serde_json::from_str(include_str!(
+        "../../qlm-synth/tests/fixtures/curriculum001-library.json"
+    ))
+    .unwrap();
+    let (lib, imported, _) = library_from_export(&v).unwrap();
+    names
+        .iter()
+        .map(|n| {
+            let c = imported.iter().find(|c| c.name == *n).unwrap();
+            Invocable {
+                id: c.id,
+                name: c.name.clone(),
+                op: lib.get(c.id).unwrap(),
+                domain: Domain::NonNegativeIntegers,
+                work: 1 << 16,
+                store_bits: 1 << 16,
+            }
+        })
+        .collect()
+}
+
+fn alu() -> Alu {
+    Alu::new(Limits::bounded(4096, 8192))
+}
+
+fn setup(vals: &[i64]) -> (Graph, QuantityTypes, usize) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 1000,
+        max_edges: 1000,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let obs = |op: &str| Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: op.into(),
+    };
+    for &v in vals {
+        let n = g.add_node(NodeKind::Quantity, obs("record")).unwrap();
+        g.set_attr(n, t.value, Value::int(v)).unwrap();
+    }
+    let goal = g.add_node(NodeKind::Goal, obs("question")).unwrap();
+    (g, t, goal)
+}
+
+fn w(s: &str) -> Vec<String> {
+    s.split_whitespace().map(|x| format!("w:{x}")).collect()
+}
+
+fn keys() -> CountedKeys {
+    // classes: 0 add, 1 double, 2 subtract
+    let mut k = CountedKeys::new(3, 0.5).unwrap();
+    for s in ["what is the sum of", "add together", "total of"] {
+        k.count(0, &w(s)).unwrap();
+    }
+    for s in ["twice", "double the number", "two times"] {
+        k.count(1, &w(s)).unwrap();
+    }
+    for s in ["take away", "minus", "how many are left after removing"] {
+        k.count(2, &w(s)).unwrap();
+    }
+    k
+}
+
+fn binds() -> BindTable {
+    let mut b = BindTable::new(0.5).unwrap();
+    // subtract: the first-mentioned number is the minuend
+    for _ in 0..5 {
+        b.count(2, 2, 0, &["rank:0".into()]).unwrap();
+        b.count(2, 2, 1, &["rank:1".into()]).unwrap();
+    }
+    b
+}
+
+fn cfg(write: bool, require: Option<usize>) -> InvokeConfig {
+    InvokeConfig {
+        top_caps: 3,
+        max_operands: 8,
+        max_bindings: 64,
+        require,
+        write,
+    }
+}
+
+#[test]
+fn addresses_binds_executes_and_writes() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let (mut g, t, goal) = setup(&[9, 4]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("minus")),
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    )
+    .unwrap();
+    let best = &out[0];
+    assert_eq!(c[best.cap].name, "arithmetic.subtract");
+    assert_eq!(best.value, Value::int(5)); // 9 - 4 by the counted binding, not 4 - 9
+    let n = best.node.unwrap();
+    assert_eq!(g.kind(n), Some(NodeKind::Result));
+    let p = g.provenance(n).unwrap();
+    assert_eq!(
+        (p.mode, p.by),
+        (Mode::Acquired, Some(ModelRef(c[2].id.bytes())))
+    );
+    let from: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
+    assert_eq!(from, best.operands);
+    let total: f64 = out.iter().map(|x| x.prob).sum();
+    assert!((total - 1.0).abs() < 1e-12);
+    let linked: f64 = g.edges(goal, t.candidate).iter().map(|e| e.weight).sum();
+    assert!((linked - 1.0).abs() < 1e-12);
+}
+
+#[test]
+fn a_later_step_consumes_the_written_result() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let (mut g, t, goal) = setup(&[3, 4]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let s1 = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("sum of")),
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(s1[0].value, Value::int(7));
+    let r = s1[0].node.unwrap();
+    // Re-address: the result is an operand now; the chain requires it.
+    let ops2 = operands(&g, &t, &|_| vec![]);
+    assert!(ops2
+        .iter()
+        .any(|o| o.node == r && o.feats.contains(&"kind:result".to_string())));
+    let s2 = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("twice")),
+        &binds(),
+        &ops2,
+        &cfg(true, Some(r)),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(c[s2[0].cap].name, "arithmetic.double");
+    assert_eq!(s2[0].value, Value::int(14));
+    let n = s2[0].node.unwrap();
+    assert_eq!(g.edges(n, t.derived_from)[0].dst, r);
+}
+
+#[test]
+fn writes_disabled_leave_the_graph_unchanged() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let (mut g, t, goal) = setup(&[3, 4]);
+    let before = g.nodes_of(NodeKind::Result).len();
+    let ops = operands(&g, &t, &|_| vec![]);
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("sum of")),
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(out.iter().all(|x| x.node.is_none()));
+    assert_eq!(g.nodes_of(NodeKind::Result).len(), before);
+    assert!(g.edges(goal, t.candidate).is_empty());
+}
+
+#[test]
+fn the_state_filters_arity_domain_and_definedness() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    // One operand: binary capabilities are not proposed, whatever the address says.
+    let (mut g, t, goal) = setup(&[6]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("sum of minus")),
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(out.iter().all(|x| c[x.cap].name == "arithmetic.double"));
+    assert_eq!(out[0].value, Value::int(12));
+    // Outside the declared domain: refused, not guessed.
+    let (mut g, t, goal) = setup(&[-6]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("twice")),
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(out.is_empty());
+    // A work bound too small to finish: no candidate.
+    let mut tight = c.clone();
+    for x in &mut tight {
+        x.work = 0;
+    }
+    let (mut g, t, goal) = setup(&[2, 3]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &tight,
+        &keys().log_posterior(&w("sum")),
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(out.is_empty());
+}
+
+#[test]
+fn bounds_and_errors_are_named() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let (mut g, t, goal) = setup(&[1, 2, 3, 4, 5]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let mut small = cfg(false, None);
+    small.max_operands = 4;
+    let e = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&[]),
+        &binds(),
+        &ops,
+        &small,
+        &alu(),
+    );
+    assert!(e.unwrap_err().contains("at most 4"));
+    let mut few = cfg(false, None);
+    few.max_bindings = 3;
+    let e = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&[]),
+        &binds(),
+        &ops,
+        &few,
+        &alu(),
+    );
+    assert!(e.unwrap_err().contains("bindings"));
+    let k2 = CountedKeys::new(2, 0.5).unwrap();
+    let e = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &k2.log_posterior(&[]),
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    );
+    assert!(e.unwrap_err().contains("address scores"));
+    let nan = [f64::NAN, 0.0, 0.0];
+    let e = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &nan,
+        &binds(),
+        &ops,
+        &cfg(false, None),
+        &alu(),
+    );
+    assert!(e.unwrap_err().contains("NaN"));
+    assert!(CountedKeys::new(0, 1.0).is_err());
+    assert!(CountedKeys::new(2, 0.0).is_err());
+    let mut k = CountedKeys::new(2, 1.0).unwrap();
+    assert!(k.count(2, &[]).is_err());
+    let mut b = BindTable::new(1.0).unwrap();
+    b.count(0, 2, 0, &[]).unwrap();
+    assert!(b.count(0, 3, 0, &[]).is_err());
+    // Writes beyond the graph's budget are refused.
+    let (mut g, t, goal) = setup(&[2, 3]);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 3,
+        max_edges: 1000,
+    });
+    let ops = operands(&g, &t, &|_| vec![]);
+    let e = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &keys().log_posterior(&w("sum")),
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    );
+    assert!(e.is_err());
+    // A refusal writes nothing: the budget, an unknown goal.
+    assert!(g.nodes_of(NodeKind::Result).is_empty());
+    assert!(g.edges(goal, t.candidate).is_empty());
+    let (mut g, t, goal) = setup(&[2, 3]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let e = invoke_step(
+        &mut g,
+        &t,
+        999,
+        &c,
+        &keys().log_posterior(&w("sum")),
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    );
+    assert!(e.unwrap_err().contains("goal"));
+    assert!(g.nodes_of(NodeKind::Result).is_empty());
+    assert_eq!(operands(&g, &t, &|_| vec![]).len(), 2);
+    let _ = goal;
+}
+
+/// An address score of -inf masks a capability: it is not proposed, and the rest are written.
+#[test]
+fn a_masked_capability_is_not_proposed() {
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let (mut g, t, goal) = setup(&[9, 4]);
+    let ops = operands(&g, &t, &|_| vec![]);
+    let mut lp = keys().log_posterior(&w("minus"));
+    let best = (0..lp.len())
+        .max_by(|&a, &b| lp[a].total_cmp(&lp[b]))
+        .unwrap();
+    lp[best] = f64::NEG_INFINITY;
+    let out = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &lp,
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(!out.is_empty());
+    assert!(out.iter().all(|x| x.cap != best && x.prob.is_finite()));
+    assert!((out.iter().map(|x| x.prob).sum::<f64>() - 1.0).abs() < 1e-12);
+    assert_eq!(g.nodes_of(NodeKind::Result).len(), out.len());
+    let all_masked = vec![f64::NEG_INFINITY; c.len()];
+    let none = invoke_step(
+        &mut g,
+        &t,
+        goal,
+        &c,
+        &all_masked,
+        &binds(),
+        &ops,
+        &cfg(true, None),
+        &alu(),
+    )
+    .unwrap();
+    assert!(none.is_empty());
+}
+
+#[test]
+fn deterministic_and_counting_is_a_posterior() {
+    let k = keys();
+    let lp = k.log_posterior(&w("twice"));
+    let z: f64 = lp.iter().map(|x| x.exp()).sum();
+    assert!((z - 1.0).abs() < 1e-12);
+    assert!(lp[1] > lp[0] && lp[1] > lp[2]);
+    assert_eq!(k.log_posterior(&w("unseen words")), k.log_posterior(&[]));
+    let c = caps(&["arithmetic.add", "arithmetic.double", "arithmetic.subtract"]);
+    let run = || {
+        let (mut g, t, goal) = setup(&[9, 4, 2]);
+        let ops = operands(&g, &t, &|_| vec![]);
+        invoke_step(
+            &mut g,
+            &t,
+            goal,
+            &c,
+            &keys().log_posterior(&w("minus")),
+            &binds(),
+            &ops,
+            &cfg(true, None),
+            &alu(),
+        )
+        .unwrap()
+    };
+    assert_eq!(run(), run());
+}

@@ -1,0 +1,97 @@
+"""The package's layout (no research data needed): every engine name is exposed in exactly one module of the
+architecture, ``qlm.__all__`` is exactly the stable set, and a moved name is still reachable at the top level for
+one release, with a DeprecationWarning naming its new home.
+
+    python -m pytest python/tests/test_package_layout.py
+"""
+import importlib
+import warnings
+
+import pytest
+
+import qlm
+from qlm import _engine
+
+STABLE = {"load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
+          "__version__", "ENGINE_REVISION"}
+MODULES = ["qlm"] + [f"qlm.{m}" for m in qlm.SUBMODULES]
+# engine functions the package wraps rather than re-exports (engine name -> the module whose wrapper it is)
+WRAPPED = {"pull": "qlm"}
+
+
+def engine_names():
+    return sorted(n for n in dir(_engine) if not n.startswith("__") or n == "__version__")
+
+
+def exposing(name):
+    out = []
+    for m in MODULES:
+        mod = importlib.import_module(m)
+        if name in getattr(mod, "__all__", ()):
+            obj = getattr(mod, name)
+            if obj is getattr(_engine, name) or WRAPPED.get(name) == m:
+                out.append(m)
+    return out
+
+
+def test_stable_all_is_exactly_the_stable_set():
+    assert set(qlm.__all__) == STABLE
+    assert len(qlm.__all__) == len(STABLE)
+
+
+@pytest.mark.parametrize("name", engine_names())
+def test_every_engine_name_is_in_exactly_one_module(name):
+    assert len(exposing(name)) == 1, f"{name}: exposed in {exposing(name)}"
+
+
+def test_submodules_export_only_what_they_define():
+    for m in MODULES[1:]:
+        mod = importlib.import_module(m)
+        assert mod.__doc__, f"{m} has no docstring"
+        for n in mod.__all__:
+            assert hasattr(mod, n), f"{m}.{n} in __all__ but missing"
+
+
+def test_no_name_in_two_submodules():
+    seen = {}
+    for m in MODULES:
+        for n in importlib.import_module(m).__all__:
+            assert n not in seen, f"{n} in {seen.get(n)} and {m}"
+            seen[n] = m
+
+
+def test_moved_names_warn_and_resolve():
+    for name, new in [("BlockModel", "block"), ("AttentionStep", "learn"), ("Graph", "graph"),
+                      ("SlotSession", "transitional"), ("call_operation", "capabilities"), ("Metrics", "observe"),
+                      ("register_read_policy", "transitional"), ("Session", "block")]:
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            obj = getattr(qlm, name)
+        assert obj is getattr(importlib.import_module(f"qlm.{new}"), name)
+        assert len(w) == 1 and issubclass(w[0].category, DeprecationWarning)
+        assert f"qlm.{new}.{name}" in str(w[0].message)
+
+
+def test_stable_names_do_not_warn():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        for n in STABLE:
+            getattr(qlm, n)
+        for m in qlm.SUBMODULES:
+            getattr(qlm, m)
+
+
+def test_unknown_name_is_an_attribute_error():
+    with pytest.raises(AttributeError):
+        qlm.no_such_name  # noqa: B018
+    assert not hasattr(qlm, "no_such_name")
+
+
+def test_transitional_says_so():
+    import qlm.transitional as t
+    assert t.__doc__.startswith("TRANSITIONAL")
+    assert "must not add private state" in t.__doc__
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-q"]))

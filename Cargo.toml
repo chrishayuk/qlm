@@ -17,6 +17,8 @@ qlm-metrics = { path = "crates/qlm-metrics" }
 qlm-format = { path = "crates/qlm-format" }
 qlm-block = { path = "crates/qlm-block" }
 qlm-alu = { path = "crates/qlm-alu" }
+qlm-program = { path = "crates/qlm-program" }
+qlm-synth = { path = "crates/qlm-synth" }
 matrixmultiply = "0.3"
 
 [profile.release]

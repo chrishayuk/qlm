@@ -20,11 +20,11 @@ pub(crate) fn value(s: &str) -> PyResult<Value> {
     Value::parse_bounded(s, 4096).map_err(err)
 }
 
-fn value_f64(v: &Value) -> f64 {
+pub(crate) fn value_f64(v: &Value) -> f64 {
     v.as_rational().and_then(|r| r.to_f64()).unwrap_or(f64::NAN)
 }
 
-fn alu(result_bits: u64, work_bits: u64) -> Alu {
+pub(crate) fn alu(result_bits: u64, work_bits: u64) -> Alu {
     Alu::new(Limits::bounded(result_bits, work_bits))
 }
 
@@ -82,7 +82,7 @@ fn quantity_frame(words: Vec<String>, lexicon: &PyQuantityLexicon) -> (usize, us
 /// The quantity state of a token sequence.
 #[pyclass(name = "QuantityState", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyQuantityState {
-    inner: b::QuantityState,
+    pub(crate) inner: b::QuantityState,
 }
 
 #[pymethods]
@@ -180,7 +180,7 @@ pub(crate) fn derivation_list<'py>(
     for d in &items[new] {
         let ops: Vec<(&str, usize)> = d.operands.iter().map(operand).collect();
         let t = (
-            d.op.map(|o| o.name()),
+            d.op.as_ref().map(|o| o.name()),
             ops,
             d.value.to_string(),
             value_f64(&d.value),
@@ -200,8 +200,10 @@ fn ops(names: Vec<String>) -> PyResult<Vec<AluOp>> {
 }
 
 /// Every derivation of a state (enumerated and executed by the engine, scored by `policy`).
+/// `capabilities`: acquired capabilities (`qlm.capabilities.Capability`) offered after the ALU
+/// operations, in order (none by default: ALU only).
 #[pyfunction]
-#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits))]
+#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, capabilities=Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn derive(
     state: &PyQuantityState,
@@ -213,6 +215,7 @@ fn derive(
     bound_from: usize,
     result_bits: u64,
     work_bits: u64,
+    capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
 ) -> PyResult<PyDerivations> {
     let cfg = b::DeriveConfig {
         ops: self::ops(ops)?,
@@ -220,6 +223,7 @@ fn derive(
         beam,
         max_abs: max_abs.as_deref().map(value).transpose()?,
         bound_from,
+        capabilities: capabilities.iter().map(|c| c.inner.clone()).collect(),
     };
     let mut p = PyPolicy {
         f: policy,
@@ -234,26 +238,19 @@ fn derive(
 /// Derivations, scores and probabilities.
 #[pyclass(name = "Derivations", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyDerivations {
-    inner: b::Derivations,
+    pub(crate) inner: b::Derivations,
 }
 
 #[pymethods]
 impl PyDerivations {
     /// [(level, op name or None, operands, value text)].
     #[getter]
-    fn items(
-        &self,
-    ) -> Vec<(
-        usize,
-        Option<&'static str>,
-        Vec<(&'static str, usize)>,
-        String,
-    )> {
+    fn items(&self) -> Vec<(usize, Option<String>, Vec<(&'static str, usize)>, String)> {
         (self.inner.items.iter())
             .map(|d| {
                 (
                     d.level,
-                    d.op.map(|o| o.name()),
+                    d.op.as_ref().map(|o| o.name()),
                     d.operands.iter().map(operand).collect(),
                     d.value.to_string(),
                 )

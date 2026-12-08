@@ -59,11 +59,11 @@ def record(name, secs, tokens, **kw):
 
 print(f"lift counting on {len(lift_st)} stories ({ltok} tokens)")
 ref1, t = timed(lambda: wgraph.count_lift(lift_st, [], [], "w", "w", cls, END)); record("count_lift (w,w): reference", t, ltok)
-rs1, t2 = timed(lambda: qlm.count_lift(lift_st, [], [], "w", "w", cls_list, END)); record("count_lift (w,w): engine sequential", t2, ltok, speedup=round(t / t2, 1))
-_, t3 = timed(lambda: qlm.count_lift(lift_st, [], [], "w", "w", cls_list, END, parallel=True)); record("count_lift (w,w): engine parallel", t3, ltok, speedup=round(t / t3, 1))
+rs1, t2 = timed(lambda: qlm.learn.count_lift(lift_st, [], [], "w", "w", cls_list, END)); record("count_lift (w,w): engine sequential", t2, ltok, speedup=round(t / t2, 1))
+_, t3 = timed(lambda: qlm.learn.count_lift(lift_st, [], [], "w", "w", cls_list, END, parallel=True)); record("count_lift (w,w): engine parallel", t3, ltok, speedup=round(t / t3, 1))
 ref2, t = timed(lambda: wgraph.count_lift(lift_st, [("w", "w", "succ")], [ref1], "p1", "p1b", cls, END)); record("count_lift (p1,p1b) after 1 pass: reference", t, ltok)
-rs2, t2 = timed(lambda: qlm.count_lift(lift_st, [["w", "w", "succ"]], [rs1], "p1", "p1b", cls_list, END)); record("count_lift (p1,p1b): engine sequential", t2, ltok, speedup=round(t / t2, 1))
-_, t3 = timed(lambda: qlm.count_lift(lift_st, [["w", "w", "succ"]], [rs1], "p1", "p1b", cls_list, END, parallel=True)); record("count_lift (p1,p1b): engine parallel", t3, ltok, speedup=round(t / t3, 1))
+rs2, t2 = timed(lambda: qlm.learn.count_lift(lift_st, [["w", "w", "succ"]], [rs1], "p1", "p1b", cls_list, END)); record("count_lift (p1,p1b): engine sequential", t2, ltok, speedup=round(t / t2, 1))
+_, t3 = timed(lambda: qlm.learn.count_lift(lift_st, [["w", "w", "succ"]], [rs1], "p1", "p1b", cls_list, END, parallel=True)); record("count_lift (p1,p1b): engine parallel", t3, ltok, speedup=round(t / t3, 1))
 
 print(f"story scoring on {len(flat)} stories ({ntok} tokens)")
 for name, ops, pl, rl, frozen, pred in [
@@ -79,7 +79,7 @@ for name, ops, pl, rl, frozen, pred in [
                     g.dist(lambda w: p_uni_list[w])
                 g.add(tok, END)
     _, t = timed(ref_run); record(f"{name}: reference", t, ntok)
-    prog = qlm.Program([list(o) for o in ops], rl, cls_list, END, frozen, pred, p_uni_list)
+    prog = qlm.graph.Program([list(o) for o in ops], rl, cls_list, END, frozen, pred, p_uni_list)
     _, t2 = timed(lambda: [prog.graph().story_probs(f) for f in flat])
     record(f"{name}: engine sequential", t2, ntok, speedup=round(t / t2, 1))
     _, t3 = timed(lambda: prog.story_probs(flat)); record(f"{name}: engine parallel", t3, ntok, speedup=round(t / t3, 1))

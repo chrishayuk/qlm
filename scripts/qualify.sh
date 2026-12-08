@@ -1,65 +1,29 @@
 #!/usr/bin/env bash
-# Qualify a revision of the engine: formatting, all-target clippy, the full workspace tests, and every
-# numerical parity suite against the Python reference. Every step's full output goes to a log; the
-# script stops at the first failing step and exits non-zero, so a failure is never hidden by
-# filtering. A summary line per step is printed.
+# Qualify a revision of the engine: every check, one record each, a machine-readable summary.
 #
-#   scripts/qualify.sh [LOG_DIR]
+#   scripts/qualify.sh [--only rust,python,parity,checkpoint,perf] [--skip GROUP,...] [--out DIR]
+#   make qualify
 #
-# Environment: PY (a Python with numpy; default python3), QLM_RESEARCH (the q-lm checkout the
-# parity suites read), CARGO_TARGET_DIR (optional; use a separate one so binaries used by running
-# jobs are not replaced). Bound the whole run from outside: perl -e 'alarm 3600; exec @ARGV' ...
+# Checks (scripts/qualify/run.py documents each): cargo fmt, clippy (all targets, -D warnings), the workspace tests;
+# the Python extension built into .venv and every python/tests suite (the Makefile's parity targets as their own
+# commands, the rest directly; a suite whose data is missing is skipped with the missing paths); native nr7-em parity
+# against the frozen reference; checkpoint hashes, tamper refusal, round trip and composed-checkpoint refusal;
+# performance and peak RSS against the base ref (default origin/main, built in a temporary worktree that is removed
+# afterwards); determinism within and across processes.
+#
+# Writes qualify/summary.json and qualify/logs/ (ignored by git) and prints a markdown table. Exit 1 if any check
+# fails. Bounded: the whole run is killed after QUALIFY_TIMEOUT seconds (default 14400).
+#
+# Environment: QLM_RESEARCH, QLM_ARCH, QLM_BENCH, QUALIFY_REF_CKPT, QUALIFY_NR7_CKPT, QUALIFY_BASE_REF,
+# QUALIFY_BASE_DIR, QUALIFY_KEEP_BASE, QUALIFY_TOKENS, QUALIFY_ROUNDS, QUALIFY_MAX_LOAD, QUALIFY_LOAD_WAIT (see run.py). PYTHON_BASE: the interpreter the
+# venv is created from when .venv is missing (default python3; it then needs maturin, numpy, scipy, scikit-learn and pytest installed).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-PY=${PY:-python3}
-LOG_DIR=${1:-target/qualify}
-TARGET=${CARGO_TARGET_DIR:-target}
-mkdir -p "$LOG_DIR"
-export PYO3_PYTHON=${PYO3_PYTHON:-$PY}
-
-step() {
-    local name=$1
-    shift
-    local log="$LOG_DIR/$name.log"
-    local start=$SECONDS
-    if "$@" >"$log" 2>&1; then
-        echo "PASS $name ($((SECONDS - start))s)"
-    else
-        local code=$?
-        echo "FAIL $name (exit $code); last lines of $log:"
-        tail -20 "$log"
-        exit "$code"
-    fi
-}
-
-REV=$(git rev-parse HEAD)
-tree() { { git status --porcelain; git diff HEAD; } | shasum | cut -c1-16; }
-TREE=$(tree)
-DIRTY=$([ -z "$(git status --porcelain)" ] || echo ' (dirty)')
-echo "revision $REV$DIRTY"
-step fmt cargo fmt --all --check
-step clippy cargo clippy --release --all-targets -- -D warnings
-step test cargo test --release
-grep -E '^test result' "$LOG_DIR/test.log" |
-    awk '{p += $4; f += $6} END {print "  tests: " p " passed, " f " failed"}'
-step build cargo build --release -p qlm-python -p qlm-cli
-
-EXT="$LOG_DIR/ext"
-mkdir -p "$EXT"
-cp "$TARGET/release/libqlm.dylib" "$EXT/qlm.so" 2>/dev/null || cp "$TARGET/release/libqlm.so" "$EXT/qlm.so"
-# the installable package (qlm/ with the engine as qlm/_engine), which every suite imports: its
-# re-exports are the research API, so the suites also check that compatibility
-PKG="$LOG_DIR/pkg"
-rm -rf "$PKG" && mkdir -p "$PKG"
-cp -R crates/qlm-python/python/qlm "$PKG/qlm"
-cp "$EXT/qlm.so" "$PKG/qlm/_engine.so"
-for t in python/tests/test_*.py; do
-    step "$(basename "$t" .py)" env PYTHONPATH="$PKG" "$PY" "$t"
-done
-# the checkout must not have moved under the run (a branch switch or an edit would qualify a mixture)
-if [ "$(git rev-parse HEAD)" != "$REV" ] || [ "$(tree)" != "$TREE" ]; then
-    echo "FAIL the checkout changed during the run; nothing is qualified"
-    exit 1
+export HF_DATASETS_OFFLINE=1 QLM_OFFLINE=1
+if [ ! -x .venv/bin/python ]; then
+    echo "creating .venv from ${PYTHON_BASE:-python3}"
+    "${PYTHON_BASE:-python3}" -m venv .venv
+    .venv/bin/pip install -q maturin numpy scipy scikit-learn pytest
 fi
-echo "QUALIFIED $REV$DIRTY"
+exec perl -e 'alarm shift; exec @ARGV' "${QUALIFY_TIMEOUT:-14400}" .venv/bin/python scripts/qualify/run.py "$@"

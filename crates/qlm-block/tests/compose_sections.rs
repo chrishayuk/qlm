@@ -396,3 +396,41 @@ fn incomplete_or_unsupported_sections_are_refused() {
     );
     refuse(&|x| x.composition.insert(2, St::SpanCopy), "span copy");
 }
+
+/// The slot memory of a composed session is the document's: its entities are nodes of
+/// `session.document().graph()`. A composition has at most one slot stage.
+#[test]
+fn a_composed_sessions_slots_are_in_its_document_graph() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    let end = m.end() as u32;
+    for t in [20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 11] {
+        s.push(t).unwrap();
+    }
+    let mem = s.slot_memory().expect("the configuration has a slot stage");
+    let keys: Vec<u32> = mem.entries().map(|(k, _)| k).collect();
+    assert!(!keys.is_empty(), "the story wrote slots");
+    let g = s.document().graph();
+    let token = g.types.get("token").expect("the memory's attribute");
+    for k in keys {
+        let v = qlm_alu::Value::Int(qlm_alu::BigInt::from(k));
+        assert_eq!(
+            g.with_attr(token, &v).len(),
+            1,
+            "key {k} is one document node"
+        );
+    }
+    drop(g);
+    let mut two = config(&m);
+    let slot = (two.stages.iter())
+        .find(|x| matches!(x, StageConfig::Slots(_)))
+        .cloned()
+        .unwrap();
+    two.stages.push(slot);
+    // one slot memory per document graph
+    let e = Composition::new(two, data(&m), m.v1()).unwrap_err();
+    assert!(e.contains("at most one stage of each kind"), "{e}");
+}

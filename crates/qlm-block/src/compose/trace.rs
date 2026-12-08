@@ -4,7 +4,7 @@
 //! the whole derivation set with its probabilities, and the most probable derivation of the
 //! emitted value as a tree (operation, operands: records or derivations, level).
 
-use crate::quantity::{Derivation, Derivations, Expression, Operand, QuantityState};
+use crate::quantity::{Derivation, Derivations, Expression, Operand, QuantityState, Transform};
 use qlm_alu::AluOp;
 use std::sync::Arc;
 
@@ -15,6 +15,13 @@ pub struct ReadRecord {
     pub frame: String,
     pub state: QuantityState,
     pub derivations: Derivations,
+    /// The read's working graph: Quantity nodes, the Goal, and a Result node per derivation (the
+    /// derivations were computed on it, each operand read from a node), with `candidate` edges
+    /// from the goal carrying each derivation's probability.
+    pub graph: qlm_wgraph::Graph,
+    pub goal: qlm_wgraph::basics::NodeId,
+    /// Each derivation's node, in item order.
+    pub nodes: Vec<qlm_wgraph::basics::NodeId>,
 }
 
 /// The account of one emitted value.
@@ -46,7 +53,7 @@ pub enum Node {
     },
     /// An operation over two derivations.
     Apply {
-        op: AluOp,
+        op: Transform,
         value: String,
         level: usize,
         args: Vec<Node>,
@@ -77,7 +84,7 @@ impl ValueTrace {
                 position: x.position,
             }
         };
-        match d.op {
+        match d.op.clone() {
             None => match d.operands.first() {
                 Some(Operand::Record(r)) => rec(*r),
                 _ => rec(d.used[0]),
@@ -103,12 +110,12 @@ impl Node {
         match self {
             Node::Record { value, .. } => value.clone(),
             Node::Apply { op, args, .. } => {
-                let sym = match op {
-                    AluOp::Add => "+",
-                    AluOp::Sub => "-",
-                    AluOp::Mul => "*",
-                    AluOp::Div => "/",
-                    other => other.name(),
+                let sym = match op.alu() {
+                    Some(AluOp::Add) => "+".to_string(),
+                    Some(AluOp::Sub) => "-".to_string(),
+                    Some(AluOp::Mul) => "*".to_string(),
+                    Some(AluOp::Div) => "/".to_string(),
+                    _ => op.name(),
                 };
                 let part = |n: &Node| match n {
                     Node::Apply { .. } => format!("({})", n.expression()),

@@ -2,19 +2,14 @@
 
 use super::{fail, Loaded};
 
-pub use qlm_format::text::tokenize;
-
+/// Token ids of `text` by the engine's text layer (ts_prep's tokens; `<unk>` for unknown words,
+/// refused without one).
 pub(crate) fn ids(l: &Loaded, text: &str) -> Vec<usize> {
-    let unk = l.index.get("<unk>").copied();
-    tokenize(text)
-        .iter()
-        .map(|w| {
-            l.index.get(w).copied().or(unk).unwrap_or_else(|| {
-                fail(&format!(
-                    "{w:?} is not in the vocabulary (and it has no <unk>)"
-                ))
-            })
-        })
+    let t = &l.text;
+    (t.ids(&t.tokens(text)))
+        .unwrap_or_else(|e| fail(&e))
+        .into_iter()
+        .map(|i| i as usize)
         .collect()
 }
 

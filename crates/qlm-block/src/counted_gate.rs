@@ -266,9 +266,9 @@ impl CountedGate {
     fn lam_packed(&self, key: Option<u64>, coarse: Option<u64>) -> f64 {
         let p = &self.params;
         let (nc, hc) = coarse.map_or((0.0, 0.0), |c| self.coarse.get(c));
-        let lc = (hc + p.a) / (nc + p.a + p.b);
+        let lc = crate::select::rate(hc, nc, p.a, p.b);
         let (n, h) = key.map_or((0.0, 0.0), |k| self.fine.get(k));
-        (h + p.s * lc) / (n + p.s)
+        crate::select::backoff(h, n, p.s, lc)
     }
 
     /// λ of a key given as symbol ids (unseen keys back off to their coarse key, then to

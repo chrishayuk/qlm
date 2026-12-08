@@ -68,6 +68,15 @@ mod calls;
 mod program;
 
 pub use program::{capabilities, capabilities_json, merge, node_json, parse_nodes};
+
+/// A promoted library operation (an entry with its `interface`, the form a request's `operations` use).
+pub fn operation_from_json(v: &Value) -> Result<Operation, String> {
+    operation(
+        v,
+        v.get("interface")
+            .ok_or("an operation needs an `interface`")?,
+    )
+}
 use std::time::Duration;
 
 /// The most calls a request may ask to remember (a limit of the engine).
@@ -526,4 +535,41 @@ pub fn result_json(
                   "blocks": space.blocks.len(), "calls": calls, "windowed_calls": windowed_calls},
         "secs": secs,
     }))
+}
+
+#[cfg(test)]
+mod operation_from_json_tests {
+    use super::operation_from_json;
+    use serde_json::json;
+
+    fn add_loop() -> serde_json::Value {
+        // MID-CURRICULUM-001's acquired arithmetic.add, as promoted: r0 = r1 + r2, then halt
+        json!({"frame": {"data": 4, "constants": [0, 1]},
+               "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+               "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                             "steps": {"base": 6, "per_unit": 4, "max": 16384}}})
+    }
+
+    #[test]
+    fn parses_an_operation_with_its_interface() {
+        let op = operation_from_json(&add_loop()).expect("valid");
+        assert_eq!(op.inputs.len(), 2);
+        assert_eq!(op.outputs.len(), 1);
+        let alu = qlm_alu::Alu::new(qlm_alu::Limits::bounded(4096, 8192));
+        let mut work = qlm_program::exec::Work::new(1000);
+        let args = [
+            qlm_alu::Value::Int(7.into()),
+            qlm_alu::Value::Int(12.into()),
+        ];
+        let out =
+            qlm_program::exec::call_one(&op, &args, &alu, 1 << 16, None, &mut work).expect("runs");
+        assert_eq!(out, qlm_alu::Value::Int(19.into()));
+    }
+
+    #[test]
+    fn refuses_an_entry_without_interface() {
+        let mut v = add_loop();
+        v.as_object_mut().unwrap().remove("interface");
+        assert!(operation_from_json(&v).is_err());
+    }
 }
