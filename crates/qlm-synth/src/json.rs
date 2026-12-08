@@ -51,7 +51,8 @@
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 //!
-//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]).
+//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]); one with a
+//! `promote` field promotes a cycle template into a capability (see [`crate::compose::json`]).
 
 use crate::address::{Cut, Rule, Select};
 use crate::budget::{Meter, Spent};
@@ -71,7 +72,7 @@ mod calls;
 mod program;
 mod run;
 
-pub use program::{capabilities, capabilities_json, merge, node_json, parse_nodes};
+pub use program::{capabilities, capabilities_json, merge, node_json, operation_json, parse_nodes};
 pub use run::run_request;
 
 /// A promoted library operation (an entry with its `interface`, the form a request's `operations` use).

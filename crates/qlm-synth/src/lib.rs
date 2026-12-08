@@ -22,6 +22,8 @@
 //! - [`stages`]: selection, terms and graphs on one account;
 //! - [`effect`]: effect acquisition, the smallest effect (per role keep, unknown or a term) consistent
 //!   with observed state transitions, checked by executing it;
+//! - [`compose`]: promotion of an invoke-only cycle template into one program, verified on the caller's cases
+//!   (a functional test) and admitted with its provenance;
 //! - [`json`]: the request/result interface of the `qlm-synth` binary.
 //!
 //! Learning here is search and refinement against observations: no neural network, no gradient,
@@ -30,6 +32,7 @@
 pub mod address;
 pub mod budget;
 pub mod cache;
+pub mod compose;
 pub mod effect;
 pub mod enumerate;
 pub mod eval;

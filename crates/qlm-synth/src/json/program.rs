@@ -322,7 +322,8 @@ pub(super) fn program_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value,
     }))
 }
 
-fn operation_json(op: &Operation) -> Result<Value, String> {
+/// A promoted operation as a library entry with its `interface` (what [`super::operation_from_json`] reads).
+pub fn operation_json(op: &Operation) -> Result<Value, String> {
     let mut v = program_json(&op.graph, &int_frame(op.data, &op.constants)?)?;
     v["interface"] = interface_json(&op.inputs, &op.outputs, op.steps, op.memory);
     Ok(v)

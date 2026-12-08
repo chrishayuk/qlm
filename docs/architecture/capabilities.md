@@ -11,6 +11,7 @@ language and executed over the working graph's state. They are not an attached s
 | execution | the exact executor; call memory as a qualified fast path | `qlm_program::exec`, `qlm-synth::cache` | call memory 5–9× faster, outcomes identical |
 | acquisition | exact-execution graph search, counterexample refinement, Occam order; the term stage (bottom-up, observational dedup); staged search on one budget. One request path (`qlm_synth::json::run_request`) behind the `qlm-synth` binary and, in-process, `qlm.capabilities.acquire` / `merge` | `qlm-synth`, `qlm-python` | 10/10 tasks found 5/5; sealed acquisition 8/10; in-process results equal the binary's (`tests/run_request.rs`, `python/tests/test_acquire.py`) |
 | promotion and composition | an acquired graph becomes one instruction (`dst := L(a, b)`), and later acquisitions call it | `qlm-program`, `qlm-synth` | factorial through promotion 5/5 against controls 0/5 |
+| promotion of a cycle template | an invoke-only derivation template compiled into ONE program (a `Call` per step by content id, by the term stage's lowering), verified by execution on the caller's cases (a functional test), admitted with provenance Acquired, composed from the step ids and the template id; reused as one invoke step | `qlm_synth::compose` (`from_template`; JSON `promote`); Python `qlm.capabilities.promote_template` | triangular composed by the cycle in three steps, promoted, then reached in one (Rust and Python) |
 | identity | SHA-256 of the canonical form (`qlm-program/1` semantics) | `qlm_program::capability` | 2,000 disguised programs given one id |
 | merging | libraries merge losslessly by identity; merged libraries solve tasks neither solves alone | `qlm_program::capability::Library` | M3: scale 5/5, far 4/5 against 0/5 alone |
 | verification | exact replay; formal proofs | `qlm-step` replay; Lean (research layer) | 9 programs proved |
@@ -18,6 +19,20 @@ language and executed over the working graph's state. They are not an attached s
 | import | an exported library inserted unchanged into the content-addressed store; names, types and provenance kept beside it | `qlm_synth::import` | MID-CURRICULUM-001: 42 capabilities; 1,320 calls identical from store and export, 1,279 of them values (the 41 refusals are out-of-domain inputs, refused identically) |
 | use over the working graph | addressed, filtered, bound, executed and written as Result nodes | `qlm_block::invoke` | engine tests; G3 |
 | use in inference | `invoke::Invocable` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired | `qlm_block::quantity` | the acquired add derives what the ALU add derives, item for item |
+
+**Lifecycle: acquire → compose → verify (functional) → promote → reuse** ([cycle.md](cycle.md#promotion-from-a-template-to-a-capability-r12)).
+A capability is acquired from examples or imported; the cycle composes capabilities into a derivation; the
+derivation's template is compiled into one program and executed on the caller's cases; if every case matches it is
+promoted into the library; later cycles call it as one step.
+
+**Functional test is not formal verification.** A promotion's `VerificationRecord` says "functional test (caller
+cases)": the program gave the caller's expected outputs on those cases (their number, the caller's domain statement
+and the case-set hash are recorded). It proves nothing beyond them. Formal verification (proofs, research-layer Lean)
+is a separate kind of evidence and is never recorded under that label; the engine has no exhaustive mode. Cases are
+the caller's, from its own reference; the engine never derives them from evaluation items.
+
+**Provenance of promoted capabilities** is kept beside the content-addressed store (as an import's names and sources
+are): never part of an identity, so an identical program reached by two routes is one capability.
 
 **Rules**
 - A capability's identity is its content hash. Names are for people.

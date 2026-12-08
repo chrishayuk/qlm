@@ -47,6 +47,11 @@
 //! result of a program over the event's number and the roles' values, all read from one snapshot;
 //! or a read-only query. Content-addressed with the programs it runs; executed by [`exec`].
 //!
+//! # Templates ([`template`])
+//! What a cycle derivation applied, to what (capabilities, effects or dense maps by content id, operands relative to
+//! the derivation), with order-free content identity and a JSON form. Data only: an invoke-only template is compiled
+//! into a program by `qlm_synth::compose`.
+//!
 //! # Text form
 //! One rule per line: `IF <label> [<a> <rel> <b>]... THEN <instruction> GOTO <label>`. Labels use
 //! `A-Z a-z 0-9 _ : | . -`. Blank lines and (optionally indented) lines starting with `--` are
@@ -60,6 +65,7 @@ pub mod exec;
 pub mod graph;
 pub mod modes;
 pub mod rules;
+pub mod template;
 
 // The rule form's types at the crate root; its executor is `rules::run` (and `rules::verify_run`), so
 // that a bare `run` is not mistaken for the graph executor (`exec::run`).
