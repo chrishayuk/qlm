@@ -1,7 +1,8 @@
 # Effects: how executed capabilities change working-graph state (design, target)
 
-Status: **target**. This is a design for review; nothing here is implemented yet. It answers the open item "semantic
-effects over the working graph" in [status.md](status.md), and gives collection and event state a common base.
+Status: **target, direction approved (2026-12-08)**. Nothing here is implemented yet. It answers the open item "semantic
+effects over the working graph" in [status.md](status.md), and gives collection and event state a common base. The
+decisions below settle the earlier open questions.
 
 ## The gap
 
@@ -87,12 +88,36 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
 3. **Write the states.** Then move sem009 and sem011 to read their states from the graph.
 4. **Collections** follow as the first new use. They are an intentional change, evaluated separately.
 
-## Open questions
+## Decisions (2026-12-08)
 
-- **Versioning and budgets.** Keep all versions (simplest, fully addressable) or only the latest per entity, with
-  older versions released when a region closes? This has budget consequences in long documents.
-- **Role binding.** The candidates come from the sentence's entities. Should the role-to-entity assignment that
-  `acquire_effect` searches become a weighted selection learned from data (allowed: statistical selection), or stay
-  exact enumeration under a bound?
-- **Crate placement.** Should `apply` live in `qlm-block`, which knows about sentences and spans, or in `qlm-wgraph`
-  plus `qlm-program`, keeping language out of it? The trigger edge is the only language-specific part.
+1. **Effects are capabilities.** They are acquired from examples, content-addressed and executable. They are never
+   hard-coded linguistic rules.
+2. **Versioned state and Event nodes.** An event adds versions; it never overwrites.
+3. **One pre-event snapshot.** Every update of an event reads the state as it was before the event, and the event's
+   writes commit together, atomically, inside one region. The order in which a multi-role event's updates run can
+   never change its result: "Tom gives Ann 3" reads Tom's and Ann's counts first, then writes both new counts.
+4. **History within explicit budgets.** Versions are kept, and their number per entity and per document is a
+   caller-supplied budget. Exceeding it is a refusal, never silent pruning.
+5. **Unknown, absent and false are different states:**
+   - *absent*: no state node, nothing was ever said;
+   - *unknown*: a state node with no value, the information was destroyed or never given ("Ann lost some apples");
+   - *false*: an explicit negative value or negated fact ("Ann has no apples", "Tom is not at home").
+
+   Reads and queries report which of the three they met. An answer never treats unknown or absent as zero or false.
+6. **Role binding is learned weighted selection** over bounded candidate bindings. The candidates are the sentence's
+   entities under a caller-stated bound. Weights are statistical (allowed learning) and never use gold answers at
+   inference.
+7. **Competing hypotheses are kept where useful.** Each lives in its own region until evidence selects one. Committing
+   at once is the default only when one binding dominates.
+8. **No new executor.** Effects reuse the exact executor (`qlm_program::exec`, with execution modes) and the
+   acquisition machinery (`qlm_synth`'s term search; effect acquisition becomes a stage).
+9. **Placement:**
+   - effect definitions, with their content identity and serialisation, go in `qlm-program`;
+   - graph application goes in `qlm-block` at first, since it binds roles from sentences;
+   - it can move down to `qlm-wgraph` once the trigger is the only language-specific part.
+10. **Order of work.** Port SEM-001 with parity (`apply_effect`, then `acquire_effect`) before any new semantic
+    behaviour.
+
+## Resolved questions
+
+The earlier open questions (versioning budgets, role binding, crate placement) are settled by decisions 4, 6 and 9.
