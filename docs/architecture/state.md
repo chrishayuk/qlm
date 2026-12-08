@@ -1,0 +1,83 @@
+# State
+
+State is what the model knows and what it is currently thinking about. QLM has **two graphs that share one identity
+and one set of semantics**, with different lifecycles.
+
+| | model graph | working graph |
+|---|---|---|
+| holds | what was learned: representations, statistical transitions, address scorers, the readout, capabilities, semantic effects | what the current document is about: tokens, sentences, entities, quantities, collections, events, goals, results, capability occurrences, and their relations |
+| lifecycle | immutable at inference; built by pre-training, extended by mid-training, merged by content identity | created per document, mutable, bounded by budgets |
+| identity | content hashes: a capability's `qlm_program::capability::Id` (SHA-256 of its canonical form), a checkpoint's id, its sections | `NodeId`: the node's index in its graph |
+| persistence | FBLOCK checkpoints with sections ([`../SECTIONS.md`](../SECTIONS.md)) and capability libraries | the session |
+
+## Identity
+
+- **One identity for a working-graph node.** `qlm_wgraph::basics::NodeId` is the node's index.
+  - `Graph::node_ref` converts it exactly to `qlm_alu::NodeId`, as the computation crates see it in `Value::Ref` and
+    `qlm_store::Address::Node`.
+  - `Graph::resolve` converts back and refuses a reference to a node that is not in the graph.
+- **A working node may stand for a model-graph object.** `Graph::set_model_ref(n, ModelRef(hash))` records it; for
+  example, a capability occurrence refers to the capability's content id.
+
+## The working graph's data model (`qlm-wgraph`: `graph.rs`, `node.rs`, `state.rs`)
+
+| part | type | semantics |
+|---|---|---|
+| kind | `NodeKind` | Token (added by `Graph::add`; the only kind that is ever the current position), Sentence, Entity, Quantity, Collection, Event, Result, Goal, Capability (added by `Graph::add_node`) |
+| statistical features | `Features` (`TypeId → value → weight`) | uncertain evidence; accumulated by `Graph::write` with bounded mass and pruning; indexed; read by lift addressing |
+| exact attributes | `TypeId → qlm_alu::Value` (integers, rationals, booleans, references) | exact state; set semantics (a write replaces); indexed by value (`with_attr`) |
+| edges | `Edge { rel, dst, weight }` with a reverse index | relations: slots, `holds`, `derived_from`, `candidate`, …; `add_edge`, `set_edge` (a slot overwrite), `remove_edges`, `edges`, `incoming` |
+| provenance | `Provenance { mode, by, op }` | what produced the node: Observed (stated in the text), Statistical, Supplied (ALU), Acquired (capability), Verified (proved capability) |
+
+**Budgets.**
+- `StateBudgets { max_nodes, max_edges }` are supplied by the caller.
+- A graph whose budgets were never set refuses typed writes (`StateError::NoBudgets`).
+- A write that would exceed a budget is refused by name.
+- Statistical writes keep their own `Budgets` (`max_feat`, `prune`, `max_addr`, `max_nodes`).
+
+**The current position.**
+- The current position is the last token node.
+- Typed nodes never become the query of the statistical passes.
+- A graph with typed nodes interleaved predicts tokens exactly as the same graph without them. The addressing window
+  (`Budgets::max_nodes`) counts token nodes, so typed nodes do not shorten it. Tests check both, including a window of
+  1, 3 and 8 tokens with a typed node after every token.
+
+## The lifecycle of a result
+
+1. **Address.** A transformation is chosen: an ALU operation or a capability, proposed by addressing and filtered by
+   types, domain and constraints, never by a gold answer.
+2. **Bind.** Its inputs are bound to nodes: quantity nodes or earlier results.
+3. **Execute.** It runs exactly, within its budget, or is refused.
+4. **Write.** It is written as a **Result node** with:
+   - an exact `value` attribute;
+   - `derived_from` edges to its operands;
+   - provenance: the mode, and the capability's content id when there is one.
+5. **Use.** The result is indexed at once. It is addressable by exact value and by relation, and its attributes are
+   features for the capability scorers (`invoke::operands`, `state_features`). Typed nodes carry no statistical
+   features, so lift addressing does not reach them (target: [status.md](status.md)). Later transformations consume
+   it, and the readout expresses it.
+
+**The graph is the substrate, not a record.** `quantity::graph::derive_on_graph` runs the derivation enumeration
+over a `DerivationState` backed by the graph: every operand value is read from a node's `value` attribute and every
+result is written as a node before the next level reads it. A quantity changed on the graph is what every later
+transformation consumes (tested). The composed session's numeric read derives this way and reads its value
+distribution back from the goal's `candidate` edges, but on a graph of its own per question, built from the framed
+words and kept only in the trace (transitional: the target writes it into the document graph). `qlm_block::invoke` does the same for capabilities proposed by
+addressing.
+
+**The composed session's document** (`compose::Document`) is the per-document state every stage reads: the token
+stream, the tokens seen, the word stream and a working graph. The exact and evidence stages keep no copy of the token
+stream. The slot memory is Entity nodes with `slot/<class>` edges in the document's graph (one `SharedGraph`, tested
+at the composition level), overwritten on write. Still transitional: the token and word streams are vectors beside
+the graph, not token nodes, and the slot session keeps its own short `recent` and `span` buffers.
+
+Implemented for quantities in `qlm_block::quantity::graph`:
+- `write_records`;
+- `write_derivations`, where the goal's `candidate` edges carry the derivation probabilities;
+- `answer_values`, which equals the derivation set's own distribution exactly.
+
+## Rules
+
+- Contextual information lives in the working graph. **No private per-document stores** and no private copies of the
+  token stream. The existing ones are transitional ([status.md](status.md)).
+- Exact values are `qlm_alu::Value`. Uncertainty is a weight on an edge or a feature, never a rounded exact value.

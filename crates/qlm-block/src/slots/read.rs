@@ -120,7 +120,7 @@ impl ReadTables {
         }
         let n = self.n.get(key).copied().unwrap_or(0.0);
         let hit = self.hit.get(key).copied().unwrap_or(0.0);
-        (hit + self.a) / (n + self.a + self.b)
+        crate::select::rate(hit, n, self.a, self.b)
     }
 
     /// The class counts used at (key, condition), with the fallback to no condition.

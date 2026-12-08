@@ -1,0 +1,38 @@
+# The Rust contract checks on every pull request and on main (python.yml, on main, runs the self-contained Python
+# tests): formatting, clippy on all targets with warnings as
+# errors, and the whole workspace's tests. No research data and no Python suites (those need local data; run
+# `make qualify` for the full qualification). macOS, as qualified locally: the qlm-python crate's test binary links
+# there (pyo3's extension-module leaves Python symbols to the loader); on Linux it would need --exclude qlm-python.
+name: rust
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: Swatinem/rust-cache@v2
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Clippy
+        run: cargo clippy --workspace --release --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace --release --locked

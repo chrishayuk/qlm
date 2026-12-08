@@ -1,0 +1,51 @@
+# Status: implemented, transitional, target
+
+**Last updated:** 2026-12-08 (overnight convergence). Classes:
+- **F**: implemented, fundamental.
+- **O**: an efficient implementation of a fundamental operation, kept.
+- **T**: transitional, kept until it is migrated, with parity.
+- **Target**: not yet built.
+
+The full inventory is [`../stocktake/`](../stocktake/README.md).
+
+## Convergence progress
+
+| step | what | state |
+|---|---|---|
+| W1.1 | shared identity (wgraph ↔ alu `NodeId`, `ModelRef`) | done (Python parity identical) |
+| W1.2 | typed working-graph state (kinds, exact attributes, edges, provenance, budgets) | done |
+| W1.3 | the `Address` contract: Lift, Same, HasValue, Follow, Back; shared normalisation | done |
+| W1.4 | the CLI refuses composition sections it cannot run | done (PR #67, merged) |
+| W2.1–2.2 | quantities, goal, Result nodes on the graph; derivations by `Transform::{Alu, Capability}` | done (nr7-em native parity identical) |
+| W2.2b | **derivations consume the graph**: `derive_on_graph` reads every operand from node attributes and writes each result before the next level reads it; the composed session's numeric read derives on its question's working graph and reads the value distribution back from the goal's `candidate` edges | done (`DerivationState`; parity with the in-memory enumeration exact; nr7-em native parity) |
+| W2.3 | capability libraries in the canonical store: `qlm_synth::import::library_from_export` (MID-CURRICULUM-001: 42 capabilities; 1,320 calls identical from store and export, 1,279 of them values) | done |
+| W2.4 | capability addressing and execution over the graph: `qlm_block::invoke` (any address scorer → arity/domain/definedness filter → counted binding → exact execution → Result node with provenance; re-address consumes the written result) | done (engine); research result below |
+| G3 | research gate: graph-state capability addressing against the lexical and static controls, on 356 fresh items | **FAIL** (graph 0.289 vs lexical 0.278, static 0.247, shuffled 0.104; compositions 0/90 exact chains): H1 stops in this form; consolidation continues |
+| W3.1 | slots on the working graph (Entity nodes, `slot/<class>` edges; private BTreeMap removed) | done (numpy parity 1e-12; compose parity) |
+| W3.2 | one shared `Document` per composed session (token stream, seen set, word stream, working graph); stages read it | done (two private token histories removed) |
+| W3.3 | weighted selection: `qlm_block::select` (Weight fixed/counted; one counted estimator for every gate) | done for the estimators; the mixtures were already one (`mix::linear`, `mix::log_linear`) |
+| W3.4 | text layer `sentences/1` in Rust (`spell::TextLayer`); Python and CLI delegate to it | done (188,401 comparisons, 0 mismatches against package and research references) |
+| W3.5 | Python wraps the engine: `qlm` stable API; `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`, `qlm.observe`, `qlm.transitional` | done (layout test: every engine name in exactly one module) |
+| — | collections, events, sentence nodes; token nodes for the document's token and word streams; the numeric read's per-question graph written into the document graph; statistical features on typed nodes; step-local (span) addressing | target |
+
+A negative G3 result stops only the semantic-addressing hypothesis it tests. Consolidation that preserves parity
+continues ([principles.md](principles.md) §2).
+
+## Mechanisms by element
+
+| element | F / O | T (to migrate) | drift (to retire) |
+|---|---|---|---|
+| state | wgraph typed state; the composed session's `Document`; quantity graph writes; slots as Entity nodes and edges | the numeric read's per-question graph; the document's token and word vectors; collection state (research layer); span copy and spell memory | remaining private per-document state: span copy, spell, value-read session caches |
+| addressing | Lift, exact, relations; bilinear attention (O); story read (O); capability address scores (`invoke`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | duplicate recency decays (3), ρ-weighted reads (2), question-frame finders (2) |
+| transformation | ALU; capability transforms (`Transform::Capability`, `invoke::Invocable`); derivations on the graph; H2x | Boolean read | – |
+| capabilities | exec, canonical library, import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |
+| readout | linear readout; KN5 and exact memory (O); spell (O); `select` estimators | the gate mechanisms' remaining private state; `compose`'s fixed stage list | – |
+| learning | counting, EM, convex fits, program search | one-frozen-component credit (attention, values, reads, story read, INT's own fit): transitional | **class C in the reference lineage**: the dv3 story read was fitted with credit through INT and the readout ([credit-audit.md](credit-audit.md)); INT's upstream option |
+
+## Reference models (frozen; must still reproduce)
+
+| reference | what | number |
+|---|---|---|
+| cand-cr1-em | best pre-training candidate (Python stack over the engine) | TinyStories smoke ppl 19.68; bAbI-gen 37.4%; arithmetic 90.2% / fresh 90.5%; SVAMP 17.0%; GSM8K 1.29%; LAMBADA 4.5% |
+| nr7-em native | engine composition checkpoint | parity with its Python candidate, except 1 ARC-Easy item |
+| MID-CURRICULUM-001 | acquired capability library | 42 qualified capabilities |

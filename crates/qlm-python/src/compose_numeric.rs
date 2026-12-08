@@ -148,7 +148,7 @@ pub(crate) fn trace_dict<'py>(
             let e = PyDict::new(py);
             e.set_item("value", x.value.to_string())?;
             e.set_item("level", x.level)?;
-            e.set_item("op", x.op.map(|o| o.name()))?;
+            e.set_item("op", x.op.as_ref().map(|o| o.name()))?;
             let ops: Vec<(&str, usize)> = (x.operands.iter())
                 .map(|o| match o {
                     b::Operand::Record(i) => ("record", *i),

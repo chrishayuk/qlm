@@ -1,0 +1,300 @@
+//! Quantity state, derivations and capabilities on the working graph (graph-native convergence,
+//! window 2): the graph read of the answer equals the derivation set's, results are addressable
+//! nodes that later derivations consume, and acquired capabilities are transformations whose results
+//! carry their identity.
+
+mod common;
+
+use common::quantity::*;
+use qlm_alu::{AluOp, Value};
+use qlm_block::quantity::graph::{
+    answer_values, derive_on_graph, write_derivations, write_records, QuantityTypes,
+};
+use qlm_block::{
+    derive, CapabilityOp, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform,
+};
+use qlm_program::capability::Library;
+use qlm_wgraph::{
+    Address, Back, Graph, HasValue, Mode, ModelRef, NodeKind, Predict, Provenance, StateBudgets,
+};
+use std::ops::Range;
+
+struct ByLevel;
+
+impl DerivationPolicy for ByLevel {
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok(new
+            .map(|i| -(items[i].level as f64) + i as f64 * 1e-3)
+            .collect())
+    }
+}
+
+fn graph() -> Graph {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 100_000,
+        max_edges: 100_000,
+    });
+    g
+}
+
+fn goal(g: &mut Graph) -> usize {
+    g.add_node(
+        NodeKind::Goal,
+        Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: "question".into(),
+        },
+    )
+    .unwrap()
+}
+
+fn toks(s: &str) -> Vec<String> {
+    s.split_whitespace().map(String::from).collect()
+}
+
+#[test]
+fn the_graph_read_equals_the_derivation_set() {
+    let f = fixture();
+    let lex = lexicon(&f);
+    let mut cases = 0;
+    for c in f["derive"].as_array().unwrap() {
+        let st = QuantityState::read(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let d = derive(&st, &mut ByLevel, &config(4, 2), &alu()).unwrap();
+        let mut g = graph();
+        let t = QuantityTypes::intern(&mut g);
+        let recs = write_records(&st, &mut g, &t).unwrap();
+        let q = goal(&mut g);
+        let nodes = write_derivations(&d, &recs, q, &mut g, &t).unwrap();
+        assert_eq!(answer_values(&g, q, &t), d.values(), "{}", c["text"]);
+        assert_eq!(nodes.len(), d.items.len());
+        // Every derived item is a Result node whose value and operands are on the graph.
+        for (item, &n) in d.items.iter().zip(&nodes) {
+            assert_eq!(g.attr(n, t.value), Some(&item.value));
+            if item.op.is_some() {
+                assert_eq!(g.kind(n), Some(NodeKind::Result));
+                assert_eq!(g.provenance(n).unwrap().mode, Mode::Supplied);
+                let src: Vec<usize> = g.edges(n, t.derived_from).iter().map(|e| e.dst).collect();
+                let want: Vec<usize> = (item.operands.iter())
+                    .map(|o| match *o {
+                        Operand::Record(i) => recs[i],
+                        Operand::Derived(i) => nodes[i],
+                    })
+                    .collect();
+                assert_eq!(src, want);
+            }
+        }
+        cases += 1;
+    }
+    assert!(cases > 0);
+}
+
+#[test]
+fn a_later_derivation_consumes_an_earlier_result_node() {
+    let lex = lexicon(&fixture());
+    let st = QuantityState::read(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let d = derive(&st, &mut ByLevel, &config(100, 2), &alu()).unwrap();
+    let mut g = graph();
+    let t = QuantityTypes::intern(&mut g);
+    let recs = write_records(&st, &mut g, &t).unwrap();
+    let q = goal(&mut g);
+    let nodes = write_derivations(&d, &recs, q, &mut g, &t).unwrap();
+    // (2 + 3) * 4: the level-2 Result node reads the level-1 Result node for 5 through the graph.
+    let top = (d.items.iter().position(|x| {
+        x.level == 2
+            && x.value == Value::int(20)
+            && x.op.as_ref().and_then(Transform::alu) == Some(AluOp::Mul)
+            && matches!(x.operands[0], Operand::Derived(_))
+    }))
+    .expect("(2 + 3) * 4 is derived");
+    let Operand::Derived(inner) = d.items[top].operands[0] else {
+        unreachable!()
+    };
+    assert_eq!(g.attr(nodes[inner], t.value), Some(&Value::int(5)));
+    assert_eq!(g.kind(nodes[inner]), Some(NodeKind::Result));
+    assert!(Back {
+        rel: t.derived_from
+    }
+    .address(&mut g, nodes[inner])
+    .iter()
+    .any(|&(n, _)| n == nodes[top]));
+    // Results are addressable by their exact value.
+    let fives = HasValue {
+        k: t.value,
+        value: Value::int(5),
+    }
+    .address(&mut g, q);
+    assert!(fives.iter().any(|&(n, _)| n == nodes[inner]));
+}
+
+/// MID-CURRICULUM-001's acquired arithmetic.add, as promoted (the library export's form).
+fn acquired_add() -> qlm_program::graph::Operation {
+    let v = serde_json::json!({"frame": {"data": 4, "constants": [0, 1]},
+        "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}});
+    qlm_synth::json::operation_from_json(&v).unwrap()
+}
+
+fn add_capability() -> CapabilityOp {
+    let mut lib = Library::new();
+    let id = lib.insert(&acquired_add()).unwrap();
+    CapabilityOp {
+        id,
+        name: "arithmetic.add".into(),
+        op: lib.get(id).unwrap(),
+        domain: Domain::NonNegativeIntegers,
+        work: 100_000,
+        store_bits: 1 << 16,
+    }
+}
+
+#[test]
+fn an_acquired_capability_is_a_transformation_with_its_identity() {
+    let lex = lexicon(&fixture());
+    let st = QuantityState::read(&toks("7 and 12 ."), &lex, &alu()).unwrap();
+    let cap = add_capability();
+    let mut only_alu = config(4, 1);
+    only_alu.ops = vec![AluOp::Add];
+    let mut only_cap = config(4, 1);
+    only_cap.ops = Vec::new();
+    only_cap.capabilities = vec![cap.clone()];
+    let a = derive(&st, &mut ByLevel, &only_alu, &alu()).unwrap();
+    let c = derive(&st, &mut ByLevel, &only_cap, &alu()).unwrap();
+    // The acquired add derives what the supplied add derives, item for item.
+    let vals =
+        |d: &qlm_block::Derivations| d.items.iter().map(|x| x.value.clone()).collect::<Vec<_>>();
+    assert_eq!(vals(&a), vals(&c));
+    assert_eq!(a.values(), c.values());
+    let mut g = graph();
+    let t = QuantityTypes::intern(&mut g);
+    let recs = write_records(&st, &mut g, &t).unwrap();
+    let q = goal(&mut g);
+    let nodes = write_derivations(&c, &recs, q, &mut g, &t).unwrap();
+    let derived: Vec<usize> = (0..c.items.len())
+        .filter(|&i| c.items[i].op.is_some())
+        .collect();
+    assert_eq!(derived.len(), 2);
+    for i in derived {
+        let p = g.provenance(nodes[i]).unwrap();
+        assert_eq!(p.mode, Mode::Acquired);
+        assert_eq!(p.by, Some(ModelRef(cap.id.bytes())));
+        assert_eq!(p.op, "arithmetic.add");
+        assert_eq!(g.attr(nodes[i], t.value), Some(&Value::int(19)));
+    }
+    // Both orders, and ALU then capability when both are offered (enumeration order).
+    let mut both = config(4, 1);
+    both.ops = vec![AluOp::Add];
+    both.capabilities = vec![cap];
+    let b = derive(&st, &mut ByLevel, &both, &alu()).unwrap();
+    let names: Vec<String> = (b
+        .items
+        .iter()
+        .filter_map(|x| x.op.as_ref().map(Transform::name)))
+    .collect();
+    assert_eq!(names, ["ADD", "arithmetic.add", "ADD", "arithmetic.add"]);
+}
+
+#[test]
+fn a_capability_is_refused_outside_its_domain() {
+    let cap = add_capability();
+    let alu = alu();
+    assert_eq!(
+        cap.apply(&Value::int(3), &Value::int(4), &alu).0,
+        Some(Value::int(7))
+    );
+    assert_eq!(cap.apply(&Value::int(-3), &Value::int(4), &alu).0, None);
+    assert_eq!(
+        cap.apply(&Value::ratio(1, 2).unwrap(), &Value::int(4), &alu)
+            .0,
+        None
+    );
+    // A work bound too small to finish is a refusal for a bound, not a value.
+    let mut tight = cap.clone();
+    tight.work = 0;
+    assert_eq!(
+        tight.apply(&Value::int(3), &Value::int(4), &alu),
+        (None, true)
+    );
+    // A capability that is not binary is refused by the configuration check.
+    let mut cfg = config(4, 1);
+    let mut unary = cap;
+    unary.op.inputs.pop();
+    cfg.capabilities = vec![unary];
+    assert!(cfg.check().is_err());
+}
+
+#[test]
+fn typed_writes_respect_the_budgets() {
+    let lex = lexicon(&fixture());
+    let st = QuantityState::read(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    let t = QuantityTypes::intern(&mut g);
+    assert!(write_records(&st, &mut g, &t).is_err()); // no budgets set
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 2,
+        max_edges: 4,
+    });
+    assert!(write_records(&st, &mut g, &t).is_err()); // three records, two nodes allowed
+}
+
+#[test]
+fn derivation_on_the_graph_equals_derivation_in_memory() {
+    let f = fixture();
+    let lex = lexicon(&f);
+    for c in f["derive"].as_array().unwrap() {
+        let st = QuantityState::read(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let want = derive(&st, &mut ByLevel, &config(4, 2), &alu()).unwrap();
+        let mut g = graph();
+        let t = QuantityTypes::intern(&mut g);
+        let recs = write_records(&st, &mut g, &t).unwrap();
+        let q = goal(&mut g);
+        let (got, nodes) = derive_on_graph(
+            &st,
+            &mut ByLevel,
+            &config(4, 2),
+            &alu(),
+            &mut g,
+            &t,
+            &recs,
+            q,
+        )
+        .unwrap();
+        assert_eq!(got, want, "{}", c["text"]);
+        assert_eq!(nodes.len(), want.items.len());
+        assert_eq!(answer_values(&g, q, &t), want.values());
+    }
+}
+
+/// The graph is the substrate: a quantity corrected on the graph (here 3 → 30, as a later
+/// transformation or a binding might) is what every transformation consumes, at every level.
+#[test]
+fn transformations_consume_the_graph_state() {
+    let lex = lexicon(&fixture());
+    let st = QuantityState::read(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
+    let mut g = graph();
+    let t = QuantityTypes::intern(&mut g);
+    let recs = write_records(&st, &mut g, &t).unwrap();
+    g.set_attr(recs[1], t.value, Value::int(30)).unwrap();
+    let q = goal(&mut g);
+    let mut cfg = config(100, 2);
+    cfg.ops = vec![AluOp::Add];
+    let (d, nodes) =
+        derive_on_graph(&st, &mut ByLevel, &cfg, &alu(), &mut g, &t, &recs, q).unwrap();
+    let vals: Vec<Value> = d.items.iter().map(|x| x.value.clone()).collect();
+    assert!(vals.contains(&Value::int(32))); // 2 + 30, level 1
+    assert!(vals.contains(&Value::int(36))); // (2 + 30) + 4, level 2 from the level-1 node
+    assert!(!vals.contains(&Value::int(5))); // the parsed 3 is not used
+    let in_memory = derive(&st, &mut ByLevel, &cfg, &alu()).unwrap();
+    assert!(in_memory.items.iter().any(|x| x.value == Value::int(5)));
+    // Every derived value on the graph is the node's attribute.
+    for (x, &n) in d.items.iter().zip(&nodes) {
+        assert_eq!(g.attr(n, t.value), Some(&x.value));
+    }
+}

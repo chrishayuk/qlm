@@ -6,6 +6,7 @@
 //! word's end), so a stage that needs the word stream reads the assembled word there.
 
 use super::config::{ExactMixConfig, SlotStageConfig};
+use super::document::Document;
 use super::rules::SlotRules;
 use crate::exact::ExactMemory;
 use crate::mix;
@@ -24,10 +25,10 @@ pub struct Pushed<'a> {
 pub trait ComposeStage {
     /// The stage's kind (its configuration's `kind`).
     fn kind(&self) -> &'static str;
-    /// The distribution at the current position, given the one below the stage.
-    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String>;
-    /// Observe a pushed base token.
-    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String>;
+    /// The distribution at the current position, given the one below the stage and the document.
+    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String>;
+    /// Observe a pushed base token (already appended to `doc`).
+    fn push(&mut self, doc: &Document, tok: &Pushed<'_>) -> Result<(), String>;
     /// The stage's slot memory, if it keeps one (read by stages above the open vocabulary).
     fn slot_memory(&self) -> Option<&SlotMemory> {
         None
@@ -35,11 +36,11 @@ pub trait ComposeStage {
 }
 
 /// The exact-context memory, mixed log-linearly ([`crate::mix::log_linear`]) with the
-/// distribution below. The history starts with the configured prefix.
+/// distribution below. It reads the last `order - 1` tokens of the configured prefix followed by
+/// the document's tokens.
 pub struct ExactStage {
     mem: Arc<ExactMemory>,
     cfg: ExactMixConfig,
-    history: Vec<u32>,
 }
 
 impl ExactStage {
@@ -47,22 +48,18 @@ impl ExactStage {
         if let Some(&t) = cfg.prefix.iter().find(|&&t| t as usize >= mem.vocab()) {
             return Err(format!("prefix token {t} outside the memory's vocabulary"));
         }
-        let history = cfg.prefix.clone();
-        let mut s = ExactStage { mem, cfg, history };
-        s.trim();
-        Ok(s)
+        Ok(ExactStage { mem, cfg })
     }
 
-    /// Keep the tokens the memory reads (the last order - 1).
-    fn trim(&mut self) {
+    /// The context the memory reads in `doc`: the last `order - 1` tokens of prefix + document.
+    pub fn context(&self, doc: &Document) -> Vec<u32> {
         let keep = self.mem.config().order.saturating_sub(1);
-        if self.history.len() > keep {
-            self.history.drain(..self.history.len() - keep);
-        }
-    }
-
-    pub fn history(&self) -> &[u32] {
-        &self.history
+        let d = doc.tokens();
+        let from_doc = d.len().min(keep);
+        let from_prefix = (keep - from_doc).min(self.cfg.prefix.len());
+        let mut c = self.cfg.prefix[self.cfg.prefix.len() - from_prefix..].to_vec();
+        c.extend_from_slice(&d[d.len() - from_doc..]);
+        c
     }
 }
 
@@ -70,16 +67,14 @@ impl ComposeStage for ExactStage {
     fn kind(&self) -> &'static str {
         "exact_log_linear"
     }
-    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        let p = self.mem.dist(&self.history)?;
+    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+        let p = self.mem.dist(&self.context(doc))?;
         mix::log_linear(&lp, &p, self.cfg.k_base, self.cfg.w, self.cfg.floor)
     }
-    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String> {
+    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
         if tok.token as usize >= self.mem.vocab() {
             return Err(format!("token {} outside the memory", tok.token));
         }
-        self.history.push(tok.token);
-        self.trim();
         Ok(())
     }
 }
@@ -115,6 +110,29 @@ impl SlotStage {
         end: u32,
         max_tokens: usize,
     ) -> Result<Self, String> {
+        let budgets = qlm_wgraph::StateBudgets {
+            max_nodes: max_tokens.saturating_mul(2).saturating_add(1),
+            max_edges: slots.slot_of.iter().max().map_or(1, |&c| c as usize + 1),
+        };
+        Self::on_graph(
+            slots,
+            tables,
+            cfg,
+            end,
+            max_tokens,
+            qlm_wgraph::shared_graph(budgets),
+        )
+    }
+
+    /// As [`SlotStage::with_checked_tables`], with the slot memory in the document's working graph.
+    pub(crate) fn on_graph(
+        slots: SlotConfig,
+        tables: Arc<ReadTables>,
+        cfg: &SlotStageConfig,
+        end: u32,
+        max_tokens: usize,
+        g: qlm_wgraph::SharedGraph,
+    ) -> Result<Self, String> {
         let slots = SlotConfig {
             recency: cfg.recency,
             rho: cfg.rho,
@@ -123,7 +141,7 @@ impl SlotStage {
             ..slots
         };
         Ok(SlotStage {
-            session: SlotSession::with_checked_tables(slots, Some(tables), end, max_tokens)?,
+            session: SlotSession::on_graph(slots, Some(tables), end, max_tokens, g)?,
             rules: SlotRules::new(cfg.rules.clone()),
             end,
             last: None,
@@ -158,10 +176,10 @@ impl ComposeStage for SlotStage {
     fn slot_memory(&self) -> Option<&SlotMemory> {
         Some(self.session.memory())
     }
-    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+    fn apply(&self, _: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
         self.session.next_log_probs(&lp, &self.focus(), self.cond)
     }
-    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String> {
+    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
         let focus = self.focus();
         self.session.push(tok.token, &focus)?;
         if tok.token != self.end {

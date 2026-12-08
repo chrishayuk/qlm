@@ -134,7 +134,7 @@ fn count_story(
     for (t, &tok) in toks.iter().enumerate() {
         if t >= 2 {
             g.run();
-            let qn = g.nodes.len() - 1;
+            let qn = g.current().expect("a token was added");
             let qf = g.nodes[qn].get(qt).cloned().unwrap_or_default();
             for n in 0..qn {
                 let succ = g.nodes[n].succ;

@@ -185,7 +185,10 @@ fn cfg(n: usize) -> SlotConfig {
 #[test]
 fn commit_overwrites_and_links_back() {
     let c = cfg(10);
-    let mut m = SlotMemory::new();
+    let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
+        max_nodes: 64,
+        max_edges: 16,
+    });
     // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
     m.commit(0, &[0, 4, 1, 5], &c).unwrap();
     let s = m.slots(0).unwrap();
@@ -209,7 +212,10 @@ fn commit_overwrites_and_links_back() {
 #[test]
 fn recency_and_successive_reads() {
     let mut c = cfg(10);
-    let mut m = SlotMemory::new();
+    let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
+        max_nodes: 64,
+        max_edges: 16,
+    });
     m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
     m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
     m.commit(1, &[6], &c).unwrap(); // 1: slot 0 <- 6 at t3
@@ -355,5 +361,90 @@ fn errors_and_limits() {
     s.push(2, &[]).unwrap();
     assert!(s.push(3, &[]).is_err(), "budget");
     assert!(s.commit(None, true, &[]).is_err(), "no end token");
-    assert!(SlotMemory::new().commit(9, &[1], &cfg(5)).is_err());
+    assert!(SlotMemory::new(qlm_wgraph::StateBudgets {
+        max_nodes: 64,
+        max_edges: 16
+    })
+    .commit(9, &[1], &cfg(5))
+    .is_err());
+}
+
+/// The memory lives in the working graph: keys and values are Entity nodes carrying their token,
+/// slots are edges; and its writes are bounded by the graph's budgets.
+#[test]
+fn the_memory_is_entity_nodes_and_slot_edges() {
+    use qlm_wgraph::{NodeKind, StateBudgets};
+    let c = cfg(5);
+    let mut m = SlotMemory::new(StateBudgets {
+        max_nodes: 64,
+        max_edges: 16,
+    });
+    m.commit(0, &[1, 2], &c).unwrap();
+    let g = m.graph();
+    let ents = g.nodes_of(NodeKind::Entity);
+    assert!(ents.len() >= 2);
+    let token = g.types.get("token").expect("token attribute");
+    let subject = g
+        .with_attr(token, &qlm_alu::Value::int(0))
+        .first()
+        .copied()
+        .unwrap();
+    assert!(!g.out_edges(subject).is_empty());
+    // Too few nodes for a subject and its values: the write is refused, not truncated.
+    let mut small = SlotMemory::new(StateBudgets {
+        max_nodes: 1,
+        max_edges: 16,
+    });
+    assert!(small.commit(0, &[1, 2], &c).is_err());
+}
+
+/// In a composed session the slot memory writes into the document's working graph: one graph,
+/// shared. Other typed state in that graph (a Result node with edges) leaves the slots unchanged.
+#[test]
+fn the_memory_shares_the_documents_graph() {
+    use qlm_block::compose::Document;
+    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    let doc = Document::new(StateBudgets {
+        max_nodes: 64,
+        max_edges: 16,
+    });
+    // another mechanism's state, written first
+    let other = {
+        let mut g = doc.graph_mut();
+        let n = g
+            .add_node(
+                NodeKind::Result,
+                Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: "ADD".into(),
+                },
+            )
+            .unwrap();
+        let v = g.types.id("value");
+        g.set_attr(n, v, qlm_alu::Value::int(7)).unwrap();
+        let rel = g.types.id("derived_from");
+        g.add_edge(n, rel, n, 1.0).unwrap();
+        n
+    };
+    let end = 3;
+    let mut s = SlotSession::on_graph(cfg(4), None, end, 10, doc.shared()).unwrap();
+    s.push(1, &[]).unwrap();
+    s.push(end, &[]).unwrap();
+    s.commit(Some(0), true, &[]).unwrap();
+    let mut alone = SlotSession::new(cfg(4), None, end, 10).unwrap();
+    alone.push(1, &[]).unwrap();
+    alone.push(end, &[]).unwrap();
+    alone.commit(Some(0), true, &[]).unwrap();
+    // the same memory as on its own graph
+    assert_eq!(s.memory(), alone.memory());
+    assert_eq!(s.weights(&[0]), alone.weights(&[0]));
+    // and its entities are the document's nodes
+    let g = doc.graph();
+    assert_eq!(g.kind(other), Some(NodeKind::Result));
+    assert!(g.nodes_of(NodeKind::Entity).len() >= 2);
+    assert!(
+        !s.memory().contains(7),
+        "a Result node's value is not a slot key"
+    );
 }

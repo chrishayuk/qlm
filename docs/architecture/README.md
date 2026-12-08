@@ -1,0 +1,41 @@
+# QLM architecture
+
+> **QLM learns representations, relationships and executable transformations. It addresses and applies those
+> transformations over a working graph to produce predictions.**
+
+QLM is a **graph-native, neural-network-free** language model. Pre-training, mid-training and inference are different
+processes that operate on one architecture:
+
+```
+                 ┌──────────────────────────── MODEL GRAPH (immutable, content-addressed, mergeable) ───────────────────────────┐
+                 │ representations · statistical transitions · address scorers · capabilities (program graphs) · effects · readout │
+                 └───────────────▲───────────────────────────────────────────────┬──────────────────────────────────────────────┘
+          pre-training builds it │ mid-training extends it (acquire, verify, merge)│ inference reads it
+                                 │                                               ▼
+ text ──► tokens ──► WORKING GRAPH (mutable, per document, typed, bounded) ◄──── the cycle ────► READOUT ──► text
+                     tokens · sentences · entities · quantities · collections      ADDRESS → READ → TRANSFORM → WRITE → (re-address | STOP)
+                     events · goals · results · capability occurrences
+```
+
+## The elements
+
+| element | document | responsibility |
+|---|---|---|
+| principles | [principles.md](principles.md) | **the rules that do not change**: identity, graph-native requirements, learning constraints, engineering and experimentation rules |
+| representation | [representation.md](representation.md) | what something means: embeddings, roles, classes, value representations |
+| state | [state.md](state.md) | what the model knows (model graph) and is thinking about (working graph): identity, typed values, relations, provenance, budgets, the lifecycle of a result |
+| addressing | [addressing.md](addressing.md) | finding relevant information or computation: one contract, many scorers (lift, bilinear attention, exact, relations, capability proposal) |
+| transformation | [transformation.md](transformation.md) | applying operations to what was read: supplied ALU, acquired capabilities, statistical transforms; writing results back |
+| capabilities | [capabilities.md](capabilities.md) | executable knowledge: acquisition, identity, verification, composition, merging, execution modes |
+| readout | [readout.md](readout.md) | expressing the resulting state as language |
+| learning | [learning.md](learning.md) | how each part is learned, and what is allowed |
+| processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
+| code | [code.md](code.md) | crates and their layering, where code goes, how Python wraps the engine |
+| status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
+
+Every mechanism in the engine or in an experiment must have a place in one of these elements. If it does not, it is
+architectural drift: see [principles.md](principles.md) §5.
+
+The evidence behind this design (what was tried, what worked and what failed) is the stocktake of 2026-12-08
+([`docs/stocktake/`](../stocktake/README.md): the current and target architecture, the consolidation plan, the learning audit),
+summarised in [status.md](status.md).

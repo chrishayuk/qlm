@@ -4,6 +4,37 @@ This repository is the QLM engine (published): the implementation of QLM. `chris
 experimentation only; its Python prototypes are parity references for mechanisms ported here.
 This file is the canonical statement of the architectural principles.
 
+## Read first: the architecture
+
+The architecture of QLM is specified in [`docs/architecture/`](docs/architecture/README.md). Its non-negotiable rules
+are in [`docs/architecture/principles.md`](docs/architecture/principles.md). Read both before changing the engine or
+designing an experiment. They take precedence over convenience, and over a better score.
+
+**Learning:** no neural networks and no backpropagation; statistical optimisation is allowed. Credit through another
+component is transitional: it stays for parity until replaced, and no new mechanism may add it (principles.md §3).
+
+In brief:
+- **QLM is graph-native and neural-network-free.** It learns representations, relationships and executable
+  transformations, and applies them over a working graph to produce predictions.
+- **There are two graphs with one identity.**
+  - The model graph is immutable and content-addressed: it holds what was learned.
+  - The working graph is mutable, typed and bounded: it holds what the model is thinking about.
+- **The cycle** is address → read → transform → **write** → re-address. Results are written to the working graph,
+  where later steps can address them.
+- **Capabilities** (acquired, verified, mergeable programs) are first-class, addressable parts of the model graph.
+
+**Before adding any mechanism or experiment**, answer the five questions of principles.md §5:
+1. Its element.
+2. Shared state: no private stores.
+3. Common contracts: `Address`, `qlm_program::exec`, weighted selection.
+4. Allowed learning.
+5. Generality.
+
+Otherwise it is a labelled spike and is not merged into a model, a candidate or the engine.
+
+Python wraps the engine (`docs/architecture/code.md`). Experiments call `import qlm` and do not reimplement engine
+mechanisms. Names in `qlm.transitional` must not be built on.
+
 ## Architectural principles
 
 Q-LM is a statistical, graph-native language model. Its objective is to recover transformer
@@ -57,9 +88,10 @@ Do not claim that Q-LM cannot be represented as a neural network: many statistic
 neural-network notation. The distinction is how the mechanisms are constructed, how knowledge is represented, and
 how parameters are learned.
 
-## Architecture
+## Architecture (crates)
 
-Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
+The element-by-element specification is `docs/architecture/`; the current/transitional/target status is
+`docs/architecture/status.md`. Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
 - **Language model:** `qlm-block` (the block: inference stages, and learning in `fit`),
   `qlm-wgraph` (the working graph and its signed decoder); `qlm-grammar` holds the earlier
   grammar-induction experiments on the Q-systems language (QLM-001 to QLM-005).

@@ -1,14 +1,40 @@
 # Q-LM engine: design
 
+> **The architecture specification is [`architecture/`](architecture/README.md)**, with its principles in
+> [`architecture/principles.md`](architecture/principles.md). This document records the engine's design decisions
+> and history. Where they differ, `architecture/` describes the target and `architecture/status.md` what is built.
+
 The engine runs Q-LM's learned computation natively. The research layer stays in Python
 (`chrishayuk/q-lm`) and decides *what* to compute. The engine implements the operations
 whose semantics have stabilised, and it must reproduce the Python reference exactly.
+
+## Status of this document (2026-12-08 stocktake)
+
+This document mixes three things, now kept apart. Details are in `docs/stocktake/`.
+- **Current architecture** (`stocktake/02`). Three engines share no state:
+  - the working graph (`qlm-wgraph`), used by no shipped model;
+  - the language model (`qlm-block`), with its own private stores and a fixed pipeline;
+  - the computation crates (`qlm-alu` → `qlm-synth`).
+- **Transitional mechanisms.** These are kept until migrated, with parity:
+  - `compose`'s fixed stage list and its per-mechanism sessions (slots, span copy, spell, quantity, counted gate,
+    compare);
+  - the Python wrapper layers of research candidates.
+- **Target architecture** (`stocktake/03`, under review). Graph-native QLM:
+  - an immutable, content-addressed model graph;
+  - a mutable, typed working graph of tokens, entities, quantities, collections, events, results and capabilities,
+    with shared `NodeId` identity;
+  - one cycle, address → read → transform → write → re-address, with common contracts and several implementations
+    of each.
+
+Sections below that describe intent rather than code are marked. The principle "No layer sequence is hard-coded"
+holds for `qlm-wgraph` only: `qlm-block` runs a fixed order (`model/execute.rs`).
 
 ## Principles
 
 - **Port the machinery, not the architecture.** The engine provides operations
   (address, read, write, decode, count). The learned model says which operations run,
-  in what order, with which tables. No layer sequence is hard-coded.
+  in what order, with which tables. No layer sequence is hard-coded (true of `qlm-wgraph`; not yet of
+  `qlm-block`, see the status above).
 - **The Python reference is the specification.** Every ported operation has a parity
   test against `q-lm/v4/wgraph.py`. "Same" means bit-identical: the same keys in the same
   order, and the same floating-point values. Where the engine is deliberately not
@@ -75,13 +101,14 @@ another:
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); learning over a frozen model in `fit`: the attention step's forward pass and parameter gradient (`fit::attention`), value learning by graph walk (`fit::values`), Baum-Welch (`fit::hmm`) | implemented, parity-tested |
 | `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
-| `qlm-format` (further) | the working graph's programs, lift tables and HMMs in the same format | next |
-| `qlm-runtime` | inference sessions, scheduling, budgets, sampling | next |
-| `qlm-ir` | a declarative representation of a model's operations (QLIR) | designed later, when the operation set settles |
-| learning (further) | decoders (signed log-linear, maximum entropy), n-gram and class models, structure selection | next, after Python validation |
-| `qlm-distributed` | sharded counting with deterministic reduction; model shards | later |
-| `qlm-hub` | Hugging Face Hub distribution | with `qlm-format` |
-| `qlm-server`, `qlm-cli` | inference API, command line | later |
+| `qlm-alu`, `qlm-store`, `qlm-step` | exact values (including `Value::Ref(NodeId)`), bounded memory, bounded steps and rules | implemented, parity-tested |
+| `qlm-program` | program graphs, exact execution, promotion to operations, content-addressed capability library (`capability`), execution modes | implemented |
+| `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory | implemented |
+| `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
+| `qlm-cli` | command line (`trace`, `lift`, `block ...`, `story`, `pull`) | implemented (no composed-checkpoint support) |
+| `qlm-grammar` | QLM-001..005 grammar experiments | experimental; to move out of the workspace |
+| `qlm-format` (further) | the working graph's programs, lift tables and capabilities as sections | next (stocktake C10) |
+| `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
 ## Observability
 

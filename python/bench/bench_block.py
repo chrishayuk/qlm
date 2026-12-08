@@ -6,7 +6,7 @@ Measures the operations the experiments repeat, at their real sizes:
 - T2's same-slot measurement on fit sentences: reference `t2r1.measure`, engine
   `BlockModel.slot_sweep` (the raw counterfactuals; centring and refits stay in Python);
 - the readout objective and gradient on every training position: reference fblock's `nll`,
-  engine `qlm.linear_nll_grad`.
+  engine `qlm.learn.linear_nll_grad`.
 
 The block is fitted with a small readout (--ml-sents 300): speed does not depend on the
 readout's quality. Results (with the machine's load average) are written as JSON to
@@ -42,7 +42,7 @@ exec(compile(src, "t2r1.py", "exec"), T)
 G = T["G"]
 out = os.path.join(tempfile.mkdtemp(prefix="qlm-bench-block-"), "ck")
 ckpt.from_fblock(G, out, sys.argv[1:], here)
-m = qlm.BlockModel(out)
+m = qlm.block.BlockModel(out)
 wid, dev, END, enc = G["wid"], G["dev"], G["END"], G["enc"]
 res = {"arm": args.arm, "checkpoint_id": m.id, "threads": os.cpu_count(), "machine": platform.machine(), "load_average_start": load0}
 
@@ -77,7 +77,7 @@ Y = np.concatenate([np.array(list(s) + [END]) for s in enc])
 W = np.ascontiguousarray(G["W_ml"])
 G["Xm"], G["Ym"] = X, Y
 (f_ref, _), t_ref = timed(lambda: G["nll"](W.ravel()))
-(f_e, _), t_e = timed(lambda: qlm.linear_nll_grad(X, Y.astype(np.int64), W))
+(f_e, _), t_e = timed(lambda: qlm.learn.linear_nll_grad(X, Y.astype(np.int64), W))
 res["readout_nll_grad"] = {"positions": int(len(Y)), "width": int(X.shape[1]), "classes": int(W.shape[1]), "reference_s": t_ref, "engine_s": t_e,
                            "speedup": t_ref / t_e, "relative_difference": abs(f_e - f_ref) / abs(f_ref)}
 print(json.dumps(res["readout_nll_grad"]), flush=True)

@@ -23,6 +23,7 @@ impl Dist {
     }
 }
 /// The working graph of one story prefix, built token by token.
+#[derive(Clone)]
 pub struct Graph {
     pub budgets: Budgets,
     pub frozen: bool,
@@ -44,6 +45,11 @@ pub struct Graph {
     /// The `Trace` observability level: when set, every pass of `run` records what it did.
     pub tracing: bool,
     trace: Vec<PassTrace>,
+    /// The current position: the last token node (typed nodes never become it).
+    current: Option<NodeId>,
+    /// The token nodes in order: the addressing window counts tokens, not typed nodes.
+    token_nodes: Vec<NodeId>,
+    pub(crate) state: crate::state::State,
 }
 
 /// One pass of one `run`, as computed (the `Trace` level). Recording copies values the
@@ -108,6 +114,9 @@ impl Graph {
             lookups: 0,
             tracing: false,
             trace: Vec::new(),
+            current: None,
+            token_nodes: Vec::new(),
+            state: Default::default(),
         }
     }
 
@@ -155,10 +164,12 @@ impl Graph {
 
     /// Append the next token as a new node (and record it as the previous node's successor).
     pub fn add(&mut self, tok: Token) {
-        if let Some(last) = self.nodes.last_mut() {
-            last.succ = Some(tok);
+        if let Some(last) = self.current {
+            self.nodes[last].succ = Some(tok);
         }
         let n = self.nodes.len();
+        self.current = Some(n);
+        self.token_nodes.push(n);
         let vals = [
             (self.t_w, tok),
             (self.t_c, self.class_of(tok)),
@@ -235,15 +246,53 @@ impl Graph {
     /// Scores over earlier nodes (the last node is the query), the `max_addr` highest kept,
     /// equal scores in node order.
     pub fn address(&mut self, q: TypeId, k: TypeId, lift: &LiftTable) -> Vec<(NodeId, f64)> {
-        self.address_rows(q, k, &LiftRows::new(lift))
+        match self.current {
+            Some(qn) => self.address_rows(qn, q, k, &LiftRows::new(lift)),
+            None => Vec::new(),
+        }
+    }
+
+    /// Lift addressing with any node as the query (its q-features), over earlier nodes.
+    pub fn address_from(
+        &mut self,
+        qn: NodeId,
+        q: TypeId,
+        k: TypeId,
+        lift: &LiftTable,
+    ) -> Vec<(NodeId, f64)> {
+        if qn >= self.nodes.len() {
+            return Vec::new();
+        }
+        self.address_rows(qn, q, k, &LiftRows::new(lift))
+    }
+
+    /// The first node of the addressing window ending at `qn`: the token node `max_nodes`
+    /// tokens back (typed nodes between tokens do not shorten the window). On a graph of tokens
+    /// only this is `qn - max_nodes`.
+    fn window_start(&self, qn: NodeId) -> NodeId {
+        let ord = self.token_nodes.partition_point(|&t| t < qn);
+        match ord.checked_sub(self.budgets.max_nodes) {
+            Some(i) => self.token_nodes[i],
+            None => 0,
+        }
+    }
+
+    /// The current position (the last token node), if any token was added.
+    pub fn current(&self) -> Option<NodeId> {
+        self.current
     }
 
     /// Addressing through a row-indexed lift table. Visits only the key values in the query
     /// value's lift row that are indexed, in index order, so every node's score is summed in
     /// the reference's order (which scans the whole index).
-    fn address_rows(&mut self, q: TypeId, k: TypeId, lift: &LiftRows) -> Vec<(NodeId, f64)> {
-        let qn = self.nodes.len() - 1;
-        let lo = qn as i64 - self.budgets.max_nodes as i64;
+    fn address_rows(
+        &mut self,
+        qn: NodeId,
+        q: TypeId,
+        k: TypeId,
+        lift: &LiftRows,
+    ) -> Vec<(NodeId, f64)> {
+        let lo = self.window_start(qn) as i64;
         let mut score: IndexMap<NodeId, f64> = IndexMap::new();
         let qf = match self.nodes[qn].get(q) {
             Some(f) => f.clone(),
@@ -293,11 +342,10 @@ impl Graph {
 
     /// Apply every pass at the current position; return the last pass's addressed nodes.
     pub fn run(&mut self) -> Vec<(NodeId, f64)> {
-        if self.nodes.is_empty() {
+        let Some(qn) = self.current else {
             return Vec::new();
-        }
+        };
         self.all_addr.clear();
-        let qn = self.nodes.len() - 1;
         let mut addr = Vec::new();
         let prog = Arc::clone(&self.prog);
         for p in 0..prog.resolved.len() {
@@ -308,7 +356,7 @@ impl Graph {
                 out: out_t,
                 back: back_t,
             } = prog.resolved[p];
-            addr = self.address_rows(q, k, &prog.rows[p]);
+            addr = self.address_rows(qn, q, k, &prog.rows[p]);
             let tot = py_sum(addr.iter().map(|x| x.1));
             let mut pt = self.tracing.then(|| PassTrace {
                 node: qn,
@@ -406,16 +454,16 @@ impl Graph {
 
     /// The next-token distribution at the current position (runs every pass once).
     pub fn dist(&mut self, p_uni: &[f64]) -> Dist {
-        if self.nodes.is_empty() {
+        let Some(cur) = self.current else {
             return Dist {
                 explicit: IndexMap::new(),
                 rest: 1.0,
             }; // an empty prefix: the unigram
-        }
+        };
         let mut addr = self.run();
         if self.predict == Predict::Identity {
             let last = format!("p{}", self.prog.resolved.len());
-            let vals = self.features(self.nodes.len() - 1, &last);
+            let vals = self.features(cur, &last);
             let rest = 1.0 - py_sum(vals.values().copied());
             let explicit = vals
                 .iter()
@@ -475,4 +523,12 @@ pub fn story_probs_many(
         .par_iter()
         .map(|toks| Graph::from_program(Arc::clone(prog)).story_probs(toks, p_uni))
         .collect()
+}
+
+impl std::fmt::Debug for Graph {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Graph")
+            .field("nodes", &self.nodes.len())
+            .finish_non_exhaustive()
+    }
 }

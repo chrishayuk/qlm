@@ -31,6 +31,7 @@ pub mod cache;
 pub mod enumerate;
 pub mod eval;
 pub mod exact;
+pub mod import;
 pub mod json;
 pub mod library;
 pub mod observe;

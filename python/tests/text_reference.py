@@ -1,25 +1,16 @@
-"""The text layer of a checkpoint: text to ids and back. ``OpenVocab`` for a checkpoint with a spell section
-(``config.spell``), ``ClosedVocab`` for any other (the same layer, with unknown words as ``<unk>``).
+"""Test reference (not part of the package): the Python text layer "sentences/1" as it was before the port to the
+engine (qlm-block ``spell::TextLayer``, bound as ``qlm.block.TextLayer``), kept to qualify the engine byte for byte
+(python/tests/test_text_layer.py). ``ClosedVocab`` for a checkpoint without a spell section, ``OpenVocab`` with one;
+``model_ids`` is the old ``qlm.Model.ids``; ``read_vocab`` the old ``qlm.Model``'s read of ``vocab.txt``.
 
-Text layer "sentences/1" (the one the research candidates were made with: q-lm-arch v6/engine_candidate.py's
-``CandidateBackend.words/encode/decode`` under v6/openvocab.py's ``OVBackend.encode/decode``):
-
-- **words:** the engine's ``tokenize``, with a sentence end (END) after ``.``, ``!`` or ``?`` when a word follows
-  (not a closing quote), and after a closing quote that follows one of them when a word follows;
-- **encode:** a word in the base vocabulary is its id; any other word is spelled, ``[SPELL, c1, ..., ck, EOW]``,
-  over the section's alphabet (a character outside it is the fallback symbol); END is the base's END;
-- **decode:** spelled words are reassembled (an unfinished one too); the base ids are joined with spaces, END as a
-  line break, no space before ``.,!?;:%)'`` or after ``($``; each ``<unk>`` of the base text is replaced by its spelled
-  word, unless the counts disagree.
-
-Without a spell section (``ClosedVocab``), encode maps a word outside the vocabulary to ``<unk>`` (refused when the
-vocabulary has none) and decode is the base decode above; for ids without spelled words the two layers agree.
-
-Only the id-level pieces (the token extension and the spelling) are the engine's (``qlm.SpellVocab``).
+It mirrors q-lm-arch v6/engine_candidate.py's ``CandidateBackend.words/encode/decode`` under v6/openvocab.py's
+``OVBackend.encode/decode`` (the research reference; the differences are only refusals: ``ClosedVocab`` refuses
+unknown words without ``<unk>`` and ids outside 0..END where the research code returns None or raises IndexError).
 """
+import os
 import re
 
-from . import _engine
+from qlm import _engine
 
 TEXT_LAYERS = ("sentences/1",)
 TERMINAL = {".", "!", "?"}
@@ -138,3 +129,20 @@ class OpenVocab:
         for s, p in zip(spelled, parts[1:]):
             out.append("<unk>" if s is None else s); out.append(p)
         return "".join(out)
+
+
+def model_ids(vocab, words):
+    """The old ``qlm.Model.ids``: base ids of words (a string is tokenised), ``<unk>`` for unknown words."""
+    index = {w: i for i, w in enumerate(vocab)}
+    unk = index.get("<unk>")
+    out = []
+    for w in (_engine.tokenize(words) if isinstance(words, str) else list(words)):
+        if w not in index and unk is None:
+            raise ValueError(f"{w!r} is not in the vocabulary")
+        out.append(index.get(w, unk))
+    return out
+
+
+def read_vocab(path):
+    """The old ``qlm.Model``'s vocabulary: ``vocab.txt`` read beside the engine's verified open."""
+    return open(os.path.join(path, "vocab.txt"), encoding="utf-8").read().splitlines()

@@ -81,14 +81,14 @@ for w in words:
     if w in (".", "!", "?"):
         toks.append(END)  # the model reads a sentence end after sentence-final punctuation
 
-lift = qlm.count_lift(lift_st, [], [], "w", "w", cls_list, END)
+lift = qlm.learn.count_lift(lift_st, [], [], "w", "w", cls_list, END)
 ref_lift = wgraph.count_lift(lift_st, [], [], "w", "w", cls, END)
 assert list(lift.to_dict().items()) == list(ref_lift.items()), "lift table differs from the reference"
 wgraph.TIE = "node"
 
 
 def native(v, predict):
-    g = qlm.Graph([["w", "w", v]], [lift], cls_list, END, False, predict, p_uni)
+    g = qlm.graph.Graph([["w", "w", v]], [lift], cls_list, END, False, predict, p_uni)
     g.tracing = True
     for t, tok in enumerate(toks):
         if t >= 1:

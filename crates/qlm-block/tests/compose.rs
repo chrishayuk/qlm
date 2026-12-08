@@ -155,7 +155,8 @@ fn each_stage_is_its_mechanism_in_order() {
     )
     .unwrap();
     let mem = exact(&m);
-    let mut ev = MaskEvidence::new(evidence_cfg(), mask(&m), end).unwrap();
+    let ev = MaskEvidence::new(evidence_cfg(), mask(&m), end).unwrap();
+    let mut d = doc_state();
     let mut hist = vec![end];
     for t in doc(&m, 9) {
         let mixed = mix::log_linear(
@@ -166,7 +167,7 @@ fn each_stage_is_its_mechanism_in_order() {
             1e-30,
         )
         .unwrap();
-        let want = ev.apply_to(mixed).unwrap();
+        let want = ev.apply_to(&d, mixed).unwrap();
         let got = s.next_log_probs().unwrap();
         // word mode: the base distribution, the unknown token's mass moved to SPELL
         assert_eq!(got.len(), m.v1() + 2 + 4);
@@ -177,7 +178,7 @@ fn each_stage_is_its_mechanism_in_order() {
         }
         s.push_unscored(t).unwrap();
         r.push_unscored(t as usize).unwrap();
-        ev.observe(t).unwrap();
+        d.push(t, None);
         hist.push(t);
     }
 }
@@ -189,10 +190,10 @@ impl ComposeStage for Recorder {
     fn kind(&self) -> &'static str {
         "recorder"
     }
-    fn apply(&self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+    fn apply(&self, _: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
         Ok(lp)
     }
-    fn push(&mut self, tok: &Pushed<'_>) -> Result<(), String> {
+    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
         self.0
             .borrow_mut()
             .push((tok.token, tok.spelling.map(str::to_string)));
@@ -274,21 +275,23 @@ fn mask_evidence_waits_for_the_first_segment() {
         after_segments: 1,
     };
     let mut e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
+    let mut d = doc_state();
     let lp = vec![(0.25f64).ln(); 4];
-    e.observe(1).unwrap();
-    assert!(!e.active());
-    assert_eq!(e.apply_to(lp.clone()).unwrap(), lp);
-    e.observe(3).unwrap();
-    assert!(e.active());
-    let out = e.apply_to(lp.clone()).unwrap();
+    d.push(1, None);
+    e.push(&d, &pushed(1)).unwrap();
+    assert!(!e.active(&d));
+    assert_eq!(e.apply_to(&d, lp.clone()).unwrap(), lp);
+    d.push(3, None);
+    assert!(e.active(&d));
+    let out = e.apply_to(&d, lp.clone()).unwrap();
     // token 1 seen (-2), token 2 unseen (+1), others unchanged; then normalised
     let z = 2.0 + (-2f64).exp() + 1f64.exp();
     let want = [1.0 / z, (-2f64).exp() / z, 1f64.exp() / z, 1.0 / z];
     for (a, b) in out.iter().zip(want) {
         assert!((a.exp() - b).abs() < 1e-15);
     }
-    assert!(e.apply_to(vec![0.0; 3]).is_err());
-    assert!(e.observe(4).is_err());
+    assert!(e.apply_to(&d, vec![0.0; 3]).is_err());
+    assert!(e.push(&d, &pushed(4)).is_err());
     let bad = MaskEvidenceConfig {
         g_new: f64::NAN,
         ..evidence_cfg()
@@ -314,7 +317,7 @@ fn mask_evidence_waits_for_the_first_segment() {
         3,
     )
     .unwrap();
-    assert!(always.active());
+    assert!(always.active(&doc_state()));
 }
 
 #[test]
@@ -323,12 +326,16 @@ fn exact_stage_keeps_the_context_it_reads() {
     let mem = exact(&m);
     let end = m.end() as u32;
     let mut s = ExactStage::new(mem.clone(), exact_cfg(end)).unwrap();
-    assert_eq!(s.history(), &[end]);
-    for t in [1, 2, 3, 4] {
-        s.push(&pushed(t)).unwrap();
+    let mut d = doc_state();
+    assert_eq!(s.context(&d), &[end]);
+    d.push(1, None);
+    assert_eq!(s.context(&d), &[end, 1]); // the prefix, then the document
+    for t in [2, 3, 4] {
+        d.push(t, None);
+        s.push(&d, &pushed(t)).unwrap();
     }
-    assert_eq!(s.history(), &[3, 4]); // order 3 reads two tokens
-    assert!(s.push(&pushed(m.v1() as u32)).is_err());
+    assert_eq!(s.context(&d), &[3, 4]); // order 3 reads two tokens
+    assert!(s.push(&d, &pushed(m.v1() as u32)).is_err());
     let mut cfg = exact_cfg(end);
     cfg.prefix = vec![m.v1() as u32];
     assert!(ExactStage::new(mem, cfg).is_err());
@@ -430,4 +437,11 @@ fn the_composition_refuses_inconsistent_data() {
         3,
     ));
     assert!(good.session(other, Policy::Threshold, 10).is_err());
+}
+
+fn doc_state() -> Document {
+    Document::new(qlm_wgraph::StateBudgets {
+        max_nodes: 64,
+        max_edges: 64,
+    })
 }

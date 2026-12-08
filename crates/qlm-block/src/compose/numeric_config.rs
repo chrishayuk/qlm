@@ -106,6 +106,7 @@ impl NumericReadConfig {
                 beam: u(o, "beam")? as usize,
                 max_abs,
                 bound_from: u(o, "bound_from")? as usize,
+                capabilities: Vec::new(),
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,

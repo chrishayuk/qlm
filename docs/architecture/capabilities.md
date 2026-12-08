@@ -1,0 +1,27 @@
+# Capabilities
+
+A capability is **executable knowledge**: a program graph that QLM acquired from examples. It is stored by content
+identity, verified, composed and merged. Capabilities are first-class objects of the model graph, addressable from
+language and executed over the working graph's state. They are not an attached symbolic subsystem.
+
+| part | mechanism | where | evidence |
+|---|---|---|---|
+| substrate | exact values, registers and memory, bounded steps | `qlm-alu`, `qlm-store`, `qlm-step` | Rust/Python parity: 1,640/1,640 outcomes |
+| representation | program graphs: control flow, registers, calls | `qlm-program::graph` | |
+| execution | the exact executor; call memory as a qualified fast path | `qlm_program::exec`, `qlm-synth::cache` | call memory 5–9× faster, outcomes identical |
+| acquisition | exact-execution graph search, counterexample refinement, Occam order; the term stage (bottom-up, observational dedup); staged search on one budget | `qlm-synth` | 10/10 tasks found 5/5; sealed acquisition 8/10 |
+| promotion and composition | an acquired graph becomes one instruction (`dst := L(a, b)`), and later acquisitions call it | `qlm-program`, `qlm-synth` | factorial through promotion 5/5 against controls 0/5 |
+| identity | SHA-256 of the canonical form (`qlm-program/1` semantics) | `qlm_program::capability` | 2,000 disguised programs given one id |
+| merging | libraries merge losslessly by identity; merged libraries solve tasks neither solves alone | `qlm_program::capability::Library` | M3: scale 5/5, far 4/5 against 0/5 alone |
+| verification | exact replay; formal proofs | `qlm-step` replay; Lean (research layer) | 9 programs proved |
+| execution modes | every call labelled supplied / acquired / verified / unverified | `qlm_program::modes` | |
+| import | an exported library inserted unchanged into the content-addressed store; names, types and provenance kept beside it | `qlm_synth::import` | MID-CURRICULUM-001: 42 capabilities; 1,320 calls identical from store and export, 1,279 of them values (the 41 refusals are out-of-domain inputs, refused identically) |
+| use over the working graph | addressed, filtered, bound, executed and written as Result nodes | `qlm_block::invoke` | engine tests; G3 |
+| use in inference | `CapabilityOp` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired | `qlm_block::quantity` | the acquired add derives what the ALU add derives, item for item |
+
+**Rules**
+- A capability's identity is its content hash. Names are for people.
+- The canonical library format is `qlm_program::capability::Library`. The other formats (synth JSON for requests,
+  research pickles) are interchange formats, not stores.
+- A capability is applied only inside its declared domain and within caller-stated bounds.
+- Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).

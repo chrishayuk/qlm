@@ -1,7 +1,7 @@
-"""Build a native `qlm.Composition` from a q-lm-arch candidate's research artifacts.
+"""Build a native `qlm.transitional.Composition` from a q-lm-arch candidate's research artifacts.
 
 This module READS research artifacts and hands data to the engine; it implements no inference.
-The engine runs the whole stack natively (`qlm.ComposedSession`): the base model's story
+The engine runs the whole stack natively (`qlm.transitional.ComposedSession`): the base model's story
 session, the exact-context memory's log-linear mix, the mask evidence term, the slot memory with
 its decision rules and learned read, and the open vocabulary.
 
@@ -38,7 +38,7 @@ import sys
 import types
 
 import numpy as np
-import qlm
+from qlm import transitional as T
 
 KEYS = {  # every key each level may carry (anything else is refused)
     "num": {"numread", "base_spec", "model", "stats", "lam_a", "lam_b", "min_lam", "beam", "depth", "bool_stats",
@@ -188,7 +188,7 @@ def numeric_data(root, specs, words, mk):
     finally:
         os.chdir(cwd)
     out = dict(
-        quantity_lexicon=qlm.QuantityLexicon(  # numop.parse's lexicons and rules
+        quantity_lexicon=T.QuantityLexicon(  # numop.parse's lexicons and rules
             number_words={w: str(Fraction(v)) for w, v in numop.NUMERAL.items()}, max_chars=400, prefixes=["$"],
             scale_after={"%": "1/100", "percent": "1/100"}, sentence_end=[".", "?", "!"], question_end=["?"],
             not_in_question=["half", "double", "twice", "triple"], frame_labels=["question", "q"], label_sep=":",
@@ -198,8 +198,8 @@ def numeric_data(root, specs, words, mk):
         bs = pickle.load(open(p(n["bool_stats"]), "rb"))
         out.update(
             bool_gate=G.load_gate(bs, G.bool_key, 3, words, a, b, min_lam),
-            comparison=qlm.Comparison(emb, np.ascontiguousarray(mk["content"], dtype=bool), tau=TAU, normalize=False),
-            answer_table=qlm.AnswerTable({k: {w: float(c) for w, c in v.items()} for k, v in bs["tab"].items()
+            comparison=T.Comparison(emb, np.ascontiguousarray(mk["content"], dtype=bool), tau=TAU, normalize=False),
+            answer_table=T.AnswerTable({k: {w: float(c) for w, c in v.items()} for k, v in bs["tab"].items()
                                           if k is not None}, smoothing=0.5))
     return out, (theta, W)
 
@@ -241,20 +241,20 @@ def load(root, spec_path, check=True, built=None):
     z = np.load(p(specs["ngram"]["ngram"]))
     if int(z["V"]) != V1:
         raise ValueError(f"KN5 tables over {int(z['V'])} ids, the model has {V1}")
-    exact = qlm.ExactMemory.from_tables(
+    exact = T.ExactMemory.from_tables(
         V1, [(z[f"c{k}"].astype(np.uint64), z[f"w{k}"].astype(np.int64), z[f"n{k}"].astype(np.int64)) for k in range(1, 6)],
         discount=0.75, floor=0.01)  # v6/ngram5.py's D and unigram floor
     st = specs["state"]
     stats = pickle.load(open(p(st["stats"]), "rb"))
-    tables = qlm.SlotTables(2, stats["n"], stats["hit"], stats["cls"], stats.get("post", {}),
+    tables = T.SlotTables(2, stats["n"], stats["hit"], stats["cls"], stats.get("post", {}),
                             a=float(st.get("lam_a", 0.5)), b=float(st.get("lam_b", 2.0)), n_classes=int(st["k"]),
                             post_k=float(st.get("post_k", 0.0)), beta=float(st.get("beta", 0.0)),
                             lam=stats.get("lam_em") if st.get("lam_em") else None)
     sp = specs["spell"]
     order, skip = int(sp.get("order", 5)), int(sp.get("skip", 1000))
-    voc = qlm.SpellVocab(V1, model.index["<unk>"], mk["symbols"], mk["fallback"])
+    voc = T.SpellVocab(V1, model.index["<unk>"], mk["symbols"], mk["fallback"])
     zc = np.load(os.path.join(root, f"runs/explore/arch031-charngram-o{order}-skip{skip}.npz"), allow_pickle=True)
-    ngram = qlm.CharNgram.from_tables(order, voc, {str(k): np.asarray(c, np.float64) for k, c in zip(zc["ctx"], zc["cnt"])})
+    ngram = T.CharNgram.from_tables(order, voc, {str(k): np.asarray(c, np.float64) for k, c in zip(zc["ctx"], zc["cnt"])})
     extra, policy = {}, None
     if "num" in specs:
         # the base words in id order; the end token has no word (the word stream reads it as "\n")
@@ -265,7 +265,7 @@ def load(root, spec_path, check=True, built=None):
         extra, (theta, W) = numeric_data(root, specs, words[:-1], mk)
         extra["words"] = words
         policy = read_policy(theta, W)
-    comp = qlm.Composition(config(specs, model, mk), V1, exact=exact, evidence_mask=mk["names"],
+    comp = T.Composition(config(specs, model, mk), V1, exact=exact, evidence_mask=mk["names"],
                            slot_of=mk["slot_of"], slot_value=mk["content"], slot_addressable=mk["entity"],
                            slot_tables=tables, char_ngram=ngram, **extra)
     return Candidate(comp, engine, model, specs, mk, policy, extra.get("words"))

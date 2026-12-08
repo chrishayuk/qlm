@@ -1,7 +1,7 @@
 //! Bindings for checkpoint sections (qlm_block::sections): `write_sections` (a base checkpoint
 //! plus sections, as a new checkpoint; in `sections_write`), `CheckpointSections` (the sections of a checkpoint,
 //! and sessions built from them) and `open_checkpoint` (the model and its sections from one
-//! verified open).
+//! verified open; `open_model`, the same with the checkpoint's text layer).
 
 use crate::args::err;
 use crate::block::PyBlockModel;
@@ -12,6 +12,7 @@ use crate::slots::{PySlotSession, PySlotTables};
 use crate::span_copy::PySpanCopySession;
 use crate::spell::{PyCharNgram, PySpellSession, PySpellVocab};
 use crate::story_read::PyStoryRead;
+use crate::text::PyTextLayer;
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -378,10 +379,40 @@ fn open_checkpoint(
     path: &str,
     sparse: bool,
 ) -> PyResult<(PyBlockModel, Option<PyCheckpointSections>)> {
-    let (model, manifest, secs) = py
+    // The text layer is not built here: a checkpoint opens whatever its spell section's text.
+    let (model, secs, _) = open(py, path, sparse, false)?;
+    Ok((model, secs))
+}
+
+/// `open_checkpoint` with the checkpoint's text layer: (model, sections or None, a
+/// qlm.TextLayer over the verified vocabulary, open when the checkpoint has a spell section).
+#[pyfunction]
+#[pyo3(signature = (path, sparse=false))]
+fn open_model(
+    py: Python<'_>,
+    path: &str,
+    sparse: bool,
+) -> PyResult<(PyBlockModel, Option<PyCheckpointSections>, PyTextLayer)> {
+    let (model, secs, text) = open(py, path, sparse, true)?;
+    let inner = text.expect("built when asked for");
+    Ok((model, secs, PyTextLayer { inner }))
+}
+
+type Opened = (
+    PyBlockModel,
+    Option<PyCheckpointSections>,
+    Option<b::TextLayer>,
+);
+
+fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<Opened> {
+    let (model, manifest, secs, text) = py
         .detach(|| -> qlm_format::Result<_> {
             let mut ck = qlm_format::Checkpoint::open(path)?;
             let secs = PyCheckpointSections::of(&ck)?;
+            let text = with_text
+                .then(|| b::TextLayer::of_checkpoint(ck.vocab.clone(), secs.s.spell.as_ref()))
+                .transpose()
+                .map_err(qlm_format::Error::Format)?;
             ck.ints.clear();
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
@@ -389,16 +420,17 @@ fn open_checkpoint(
             if sparse {
                 m = m.with_sparse_embeddings();
             }
-            Ok((m, std::mem::take(&mut ck.manifest), secs))
+            Ok((m, std::mem::take(&mut ck.manifest), secs, text))
         })
         .map_err(err)?;
     let secs = (!secs.s.is_empty()).then_some(secs);
-    Ok((PyBlockModel::of(model, manifest), secs))
+    Ok((PyBlockModel::of(model, manifest), secs, text))
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCheckpointSections>()?;
     m.add_function(wrap_pyfunction!(open_checkpoint, m)?)?;
+    m.add_function(wrap_pyfunction!(open_model, m)?)?;
     m.add_function(wrap_pyfunction!(crate::sections_write::write_sections, m)?)?;
     Ok(())
 }

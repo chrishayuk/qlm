@@ -1,0 +1,362 @@
+//! Typed working-graph state: nodes of any kind, exact attributes, typed edges and provenance
+//! (the graph-native convergence, `docs/stocktake/03-target-architecture.md` §2).
+//!
+//! Token nodes (added by [`Graph::add`]) carry the statistical features that lift addressing reads.
+//! Every node, of any kind, may also carry:
+//! - **exact attributes**: one [`qlm_alu::Value`] per attribute type, indexed by value, so exact
+//!   addressing finds the nodes holding a value without scanning;
+//! - **edges** `(relation, target, weight)`, indexed in reverse, so a relation can be read in
+//!   either direction;
+//! - **provenance**: what produced the node and in which execution mode.
+//!
+//! Identity is shared with the computation crates: a node's index is the `NodeId` of this graph,
+//! and [`Graph::node_ref`] / [`Graph::resolve`] convert it exactly to and from
+//! [`qlm_alu::NodeId`] (`Value::Ref`, `qlm_store::Address::Node`). Objects of the immutable model
+//! graph (capabilities, learned tables) are referred to by their content hash, [`ModelRef`].
+//!
+//! Bounds: non-token nodes and edges are bounded by caller-supplied [`StateBudgets`]; a graph whose
+//! budgets were never set refuses typed writes rather than assume a limit. Attribute writes
+//! *set* (an exact value replaces the previous one); edge writes either add or set (replace every
+//! edge of that relation from the source), as slot state needs.
+
+use crate::basics::{NodeId, TypeId};
+use crate::Graph;
+use qlm_alu::Value as Exact;
+use std::collections::{BTreeSet, HashMap};
+
+/// What a working-graph node stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub enum NodeKind {
+    /// One token occurrence (the only kind [`Graph::add`] creates).
+    #[default]
+    Token,
+    Sentence,
+    Entity,
+    Quantity,
+    Collection,
+    Event,
+    /// The result of a transformation (an ALU operation or a capability call).
+    Result,
+    Goal,
+    /// An occurrence of a model-graph capability in the working state.
+    Capability,
+}
+
+/// The content identity of an immutable model-graph object (for a capability, its
+/// `qlm_program::capability::Id` bytes).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ModelRef(pub [u8; 32]);
+
+/// How a node's content was obtained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// Estimated statistically (a read, a learned scorer).
+    Statistical,
+    /// Computed by supplied machinery (the ALU).
+    Supplied,
+    /// Computed by an acquired capability.
+    Acquired,
+    /// Computed by an acquired capability whose program is formally verified.
+    Verified,
+    /// Stated in the input text.
+    Observed,
+}
+
+/// What produced a node.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Provenance {
+    pub mode: Mode,
+    /// The model-graph object that produced it (a capability), if any.
+    pub by: Option<ModelRef>,
+    /// The operation's name (an ALU operation, a read), for tracing.
+    pub op: String,
+}
+
+/// One typed edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edge {
+    pub rel: TypeId,
+    pub dst: NodeId,
+    pub weight: f64,
+}
+
+/// Bounds on typed state (caller-supplied; no defaults that hide limits).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StateBudgets {
+    /// Nodes of any kind other than Token.
+    pub max_nodes: usize,
+    /// Edges out of one node.
+    pub max_edges: usize,
+}
+
+/// Why a typed-state operation was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StateError {
+    /// Typed state was used before [`Graph::set_state_budgets`].
+    NoBudgets,
+    /// A budget would be exceeded (the bound is named).
+    Budget(&'static str),
+    /// A node id outside the graph.
+    NoNode(NodeId),
+    /// A weight that is not finite.
+    Weight,
+    /// A write that is not well formed (named), e.g. an item whose operands are not yet written.
+    Malformed(&'static str),
+}
+
+/// One working graph shared by the mechanisms of one document (single-threaded: a document's
+/// session is not shared across threads). Every holder reads and writes the same nodes.
+pub type SharedGraph = std::rc::Rc<std::cell::RefCell<Graph>>;
+
+/// A new shared working graph with typed-state budgets.
+pub fn shared_graph(budgets: StateBudgets) -> SharedGraph {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, crate::Predict::Final);
+    g.set_state_budgets(budgets);
+    std::rc::Rc::new(std::cell::RefCell::new(g))
+}
+
+/// Typed state of one graph: per-node data lives on the nodes; these are the indexes.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct State {
+    pub(crate) budgets: Option<StateBudgets>,
+    pub(crate) typed_nodes: usize,
+    /// (attribute type, exact value) → nodes holding it.
+    pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
+    /// Reverse edges: target → (relation, source).
+    pub(crate) incoming: HashMap<NodeId, Vec<(TypeId, NodeId)>>,
+}
+
+impl Graph {
+    /// Sets the typed-state budgets (required before any typed write).
+    pub fn set_state_budgets(&mut self, b: StateBudgets) {
+        self.state.budgets = Some(b);
+    }
+
+    /// The typed-state budgets, if set.
+    pub fn state_budgets(&self) -> Option<StateBudgets> {
+        self.state.budgets
+    }
+
+    /// Checks, without writing, that `new_nodes` typed nodes fit and that each `(node, k)` exists
+    /// and can take `k` more edges: a caller that writes several items checks first, so a refusal
+    /// leaves the graph unchanged.
+    pub fn room_for(&self, new_nodes: usize, edges: &[(NodeId, usize)]) -> Result<(), StateError> {
+        let b = self.budgets_set()?;
+        if self.state.typed_nodes.saturating_add(new_nodes) > b.max_nodes {
+            return Err(StateError::Budget("max_nodes"));
+        }
+        for &(n, k) in edges {
+            self.check(n)?;
+            if self.nodes[n].edges.len().saturating_add(k) > b.max_edges {
+                return Err(StateError::Budget("max_edges"));
+            }
+        }
+        Ok(())
+    }
+
+    fn budgets_set(&self) -> Result<StateBudgets, StateError> {
+        self.state.budgets.ok_or(StateError::NoBudgets)
+    }
+
+    fn check(&self, n: NodeId) -> Result<(), StateError> {
+        if n < self.nodes.len() {
+            Ok(())
+        } else {
+            Err(StateError::NoNode(n))
+        }
+    }
+
+    /// Adds a node of a kind other than Token (tokens enter through [`Graph::add`]). It carries no
+    /// statistical features and is never the current position.
+    pub fn add_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
+        let b = self.budgets_set()?;
+        if kind == NodeKind::Token {
+            return Err(StateError::Budget("tokens are added with Graph::add"));
+        }
+        if self.state.typed_nodes >= b.max_nodes {
+            return Err(StateError::Budget("max_nodes"));
+        }
+        let n = self.nodes.len();
+        self.nodes.push(crate::node::Node {
+            kind,
+            prov: Some(prov),
+            ..Default::default()
+        });
+        self.state.typed_nodes += 1;
+        Ok(n)
+    }
+
+    pub fn kind(&self, n: NodeId) -> Option<NodeKind> {
+        self.nodes.get(n).map(|x| x.kind)
+    }
+
+    pub fn provenance(&self, n: NodeId) -> Option<&Provenance> {
+        self.nodes.get(n).and_then(|x| x.prov.as_ref())
+    }
+
+    /// Records provenance on an existing node (e.g. a token node that a read wrote state onto).
+    pub fn set_provenance(&mut self, n: NodeId, prov: Provenance) -> Result<(), StateError> {
+        self.check(n)?;
+        self.nodes[n].prov = Some(prov);
+        Ok(())
+    }
+
+    /// Nodes of a kind, in id order.
+    pub fn nodes_of(&self, kind: NodeKind) -> Vec<NodeId> {
+        (0..self.nodes.len())
+            .filter(|&n| self.nodes[n].kind == kind)
+            .collect()
+    }
+
+    /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it.
+    pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
+        self.budgets_set()?;
+        self.check(n)?;
+        if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
+            if let Some(set) = self
+                .state
+                .attr_index
+                .get_mut(&t)
+                .and_then(|m| m.get_mut(&old))
+            {
+                set.remove(&n);
+            }
+        }
+        self.state
+            .attr_index
+            .entry(t)
+            .or_default()
+            .entry(v)
+            .or_default()
+            .insert(n);
+        Ok(())
+    }
+
+    pub fn attr(&self, n: NodeId, t: TypeId) -> Option<&Exact> {
+        self.nodes.get(n).and_then(|x| x.attrs.get(&t))
+    }
+
+    /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
+    pub fn with_attr(&self, t: TypeId, v: &Exact) -> Vec<NodeId> {
+        self.state
+            .attr_index
+            .get(&t)
+            .and_then(|m| m.get(v))
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Adds an edge `src --rel--> dst`.
+    pub fn add_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+    ) -> Result<(), StateError> {
+        let b = self.budgets_set()?;
+        self.check(src)?;
+        self.check(dst)?;
+        if !weight.is_finite() {
+            return Err(StateError::Weight);
+        }
+        if self.nodes[src].edges.len() >= b.max_edges {
+            return Err(StateError::Budget("max_edges"));
+        }
+        self.nodes[src].edges.push(Edge { rel, dst, weight });
+        self.state.incoming.entry(dst).or_default().push((rel, src));
+        Ok(())
+    }
+
+    /// Replaces every `rel` edge out of `src` by one edge to `dst` (an overwrite, as a slot).
+    pub fn set_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+    ) -> Result<(), StateError> {
+        let b = self.budgets_set()?;
+        self.check(src)?;
+        self.check(dst)?;
+        if !weight.is_finite() {
+            return Err(StateError::Weight);
+        }
+        // Checked before the old edges go, so a refusal keeps the old value.
+        let others = self.nodes[src]
+            .edges
+            .iter()
+            .filter(|e| e.rel != rel)
+            .count();
+        if others >= b.max_edges {
+            return Err(StateError::Budget("max_edges"));
+        }
+        self.remove_edges(src, rel);
+        self.add_edge(src, rel, dst, weight)
+    }
+
+    /// Removes every `rel` edge out of `src`; returns how many were removed.
+    pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> usize {
+        let Some(node) = self.nodes.get_mut(src) else {
+            return 0;
+        };
+        let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
+        node.edges = kept;
+        for e in &gone {
+            if let Some(v) = self.state.incoming.get_mut(&e.dst) {
+                if let Some(i) = v.iter().position(|&(r, s)| r == rel && s == src) {
+                    v.remove(i);
+                }
+            }
+        }
+        gone.len()
+    }
+
+    /// Edges out of `n` with relation `rel`, in insertion order.
+    pub fn edges(&self, n: NodeId, rel: TypeId) -> Vec<Edge> {
+        self.nodes
+            .get(n)
+            .map(|x| x.edges.iter().filter(|e| e.rel == rel).copied().collect())
+            .unwrap_or_default()
+    }
+
+    /// Every edge out of `n`, in insertion order (empty for a node not in the graph).
+    pub fn out_edges(&self, n: NodeId) -> &[Edge] {
+        self.nodes.get(n).map(|x| x.edges.as_slice()).unwrap_or(&[])
+    }
+
+    /// Sources of `rel` edges into `n`, in insertion order.
+    pub fn incoming(&self, n: NodeId, rel: TypeId) -> Vec<NodeId> {
+        self.state
+            .incoming
+            .get(&n)
+            .map(|v| {
+                v.iter()
+                    .filter(|&&(r, _)| r == rel)
+                    .map(|&(_, s)| s)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The shared identity of node `n` as the computation crates see it (`Value::Ref`).
+    pub fn node_ref(&self, n: NodeId) -> Option<qlm_alu::NodeId> {
+        (n < self.nodes.len()).then(|| qlm_alu::NodeId::from_index(n))
+    }
+
+    /// The node a computation-side reference denotes, if it is in this graph.
+    pub fn resolve(&self, r: qlm_alu::NodeId) -> Option<NodeId> {
+        r.index().filter(|&n| n < self.nodes.len())
+    }
+
+    /// Sets the model-graph object a node stands for (a capability occurrence).
+    pub fn set_model_ref(&mut self, n: NodeId, m: ModelRef) -> Result<(), StateError> {
+        self.check(n)?;
+        self.nodes[n].model = Some(m);
+        Ok(())
+    }
+
+    pub fn model_ref(&self, n: NodeId) -> Option<ModelRef> {
+        self.nodes.get(n).and_then(|x| x.model)
+    }
+}

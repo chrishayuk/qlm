@@ -11,6 +11,12 @@ pub(crate) struct Node {
     pub(crate) feats: Vec<Features>, // by TypeId; an empty map is an absent type
     pub(crate) disc: Vec<f64>,       // discarded mass by TypeId
     pub(crate) succ: Option<Token>,
+    // Typed state (crate::state): kind, exact attributes, edges, provenance, model-graph object.
+    pub(crate) kind: crate::state::NodeKind,
+    pub(crate) attrs: IndexMap<TypeId, qlm_alu::Value>,
+    pub(crate) edges: Vec<crate::state::Edge>,
+    pub(crate) prov: Option<crate::state::Provenance>,
+    pub(crate) model: Option<crate::state::ModelRef>,
 }
 
 impl Node {

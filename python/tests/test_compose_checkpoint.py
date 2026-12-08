@@ -92,7 +92,7 @@ def held_out(n):
     for i, (s, line) in enumerate(zip(sid, lines)):
         st.setdefault(s, []).append((i, line))
     pool = [" ".join(line for _, line in v) + " ." for v in st.values() if v[0][0] >= 3000][:3000]
-    sp = model._text.SPELL
+    sp = model.sections.spell_vocab().spell_id
     return [t for t in pool if sp in model.encode(t)][:n]
 
 

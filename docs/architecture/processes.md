@@ -1,0 +1,17 @@
+# Processes: pre-training, mid-training, inference
+
+These are three processes over one architecture, not three systems.
+
+| process | input | changes | output |
+|---|---|---|---|
+| **pre-training** | text corpora | the model graph: representations, roles, statistical transitions, address scorers, readout | a checkpoint (FBLOCK with sections) |
+| **mid-training** | examples, curricula, stories with answers | the model graph: capabilities (acquired, verified, promoted, merged), semantic effects, capability addressing | capability libraries and effect sections, merged by content identity |
+| **inference** | a document | **only the working graph**: token nodes, typed nodes, edges, results | predictions and text, with provenance |
+
+**Integration is architectural, not a pipeline.** A capability acquired in mid-training is available to inference
+once it is in the model graph. Language addresses it, binds it to working-graph nodes, executes it and writes its
+result. No wrapper layer or extra mixture is needed.
+
+**Rule.** New behaviour comes from the model graph, which is learned, and the cycle, which is general. It does not
+come from a new special-purpose reader per task. A "collection reader" or a "Boolean reader" in the old sense is a
+symptom of drift. The graph-native form is a typed state plus transformations, addressed like everything else.

@@ -42,7 +42,8 @@
 //!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellSession: word and spelling mode, the copy memory of
-//!                               spellings keyed by context)
+//!                               spellings keyed by context; TextLayer: the checkpoint's
+//!                               text layer, "sentences/1", text to ids and back)
 //!                       compose/: Composition, ComposedSession (the story session, then
 //!                               the stages above in configured order, then the open
 //!                               vocabulary, as one session; SlotRules: the slot memory's
@@ -105,6 +106,7 @@ pub mod fit;
 pub mod heads;
 pub mod hmm;
 pub mod interact;
+pub mod invoke;
 pub mod memory;
 pub mod mix;
 pub mod model;
@@ -115,6 +117,7 @@ pub mod readout;
 pub mod role;
 pub mod route;
 pub mod sections;
+pub mod select;
 pub mod session;
 pub mod slots;
 pub mod span_copy;
@@ -144,8 +147,9 @@ pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
-    derive, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
-    Operand, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
+    derive, AnswerRead, CapabilityOp, Derivation, DerivationPolicy, Derivations, DeriveConfig,
+    Domain, Expression, Operand, QuantityLexicon, QuantityState, Transform, ValueRead,
+    ValueReadConfig, ValueReadSession,
 };
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
@@ -159,7 +163,7 @@ pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
     Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };
-pub use spell::{CharNgram, SpellParams, SpellSession, SpellVocab};
+pub use spell::{CharNgram, Piece, SpellParams, SpellSession, SpellVocab, TextLayer, TextWord};
 pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
     StoryRead, StoryReadParts, StorySession, StoryState,

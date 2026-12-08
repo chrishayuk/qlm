@@ -1,0 +1,325 @@
+//! One step of the cycle: address capabilities, bind them to operands, execute, write.
+
+use super::bind::BindTable;
+#[cfg(doc)]
+use super::keys::CountedKeys;
+use crate::quantity::graph::QuantityTypes;
+use crate::quantity::Domain;
+use qlm_alu::{Alu, Value};
+use qlm_program::capability::Id;
+use qlm_program::exec::{call_one, Work};
+use qlm_program::graph::Operation;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
+
+/// A capability offered to the cycle: its identity, program, declared domain and bounds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Invocable {
+    pub id: Id,
+    pub name: String,
+    /// One output; any number of inputs.
+    pub op: Operation,
+    pub domain: Domain,
+    /// Steps one execution may use.
+    pub work: u64,
+    pub store_bits: u64,
+}
+
+impl Invocable {
+    pub fn check(&self) -> Result<(), String> {
+        if self.op.outputs.len() != 1 || self.op.inputs.is_empty() || !self.op.is_valid() {
+            return Err(format!(
+                "{}: a capability with inputs and one output",
+                self.name
+            ));
+        }
+        if self.op.memory != qlm_program::graph::Memory::None {
+            return Err(format!("{}: reads memory", self.name));
+        }
+        Ok(())
+    }
+    pub fn arity(&self) -> usize {
+        self.op.inputs.len()
+    }
+    /// op(args) exactly, or None outside the domain, on failure, or past the work bound.
+    pub fn apply(&self, args: &[Value], alu: &Alu) -> Option<Value> {
+        if !args.iter().all(|a| self.domain.admits(a)) {
+            return None;
+        }
+        let mut w = Work::new(self.work);
+        call_one(&self.op, args, alu, self.store_bits, None, &mut w).ok()
+    }
+}
+
+/// The step's bounds and switches.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvokeConfig {
+    /// Capabilities considered, best first by the address, among those the state admits.
+    pub top_caps: usize,
+    /// Operands considered (refused beyond: the caller states the bound).
+    pub max_operands: usize,
+    /// Bindings enumerated per capability (refused beyond).
+    pub max_bindings: usize,
+    /// An operand every binding must use (the previous step's result, to chain).
+    pub require: Option<NodeId>,
+    /// Write the candidates as Result nodes (off: the "graph writes disabled" control).
+    pub write: bool,
+}
+
+/// A node a capability may read, with the features binding scores it by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operand {
+    pub node: NodeId,
+    pub feats: Vec<String>,
+}
+
+/// One executed candidate of a step.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StepCandidate {
+    /// Index into the offered capabilities.
+    pub cap: usize,
+    /// The operand nodes bound to its slots, in slot order.
+    pub operands: Vec<NodeId>,
+    pub value: Value,
+    /// Probability among the step's candidates.
+    pub prob: f64,
+    /// Its Result node, when written.
+    pub node: Option<NodeId>,
+}
+
+/// Operand nodes of the graph: Quantity then Result nodes carrying a value (node order), with
+/// features `kind:quantity|result`, `rank:<i>` (order among the Quantity nodes; `rank:result` for
+/// results) and `extra(node)`.
+pub fn operands(
+    g: &Graph,
+    t: &QuantityTypes,
+    extra: &dyn Fn(NodeId) -> Vec<String>,
+) -> Vec<Operand> {
+    let mut out = Vec::new();
+    for (i, n) in (g.nodes_of(NodeKind::Quantity).into_iter())
+        .filter(|&n| g.attr(n, t.value).is_some())
+        .enumerate()
+    {
+        let mut feats = vec!["kind:quantity".to_string(), format!("rank:{i}")];
+        feats.extend(extra(n));
+        out.push(Operand { node: n, feats });
+    }
+    for n in g.nodes_of(NodeKind::Result) {
+        if g.attr(n, t.value).is_none() {
+            continue;
+        }
+        let mut feats = vec!["kind:result".to_string(), "rank:result".to_string()];
+        feats.extend(extra(n));
+        out.push(Operand { node: n, feats });
+    }
+    out
+}
+
+/// Features of the typed state: how many quantities and results it holds (capped), and which
+/// kinds of value.
+pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
+    let q = g.nodes_of(NodeKind::Quantity).len();
+    let r = g.nodes_of(NodeKind::Result).len();
+    let mut f = vec![
+        format!("state:quantities={}", q.min(4)),
+        format!("state:results={}", r.min(2)),
+    ];
+    let vals = (g.nodes_of(NodeKind::Quantity).into_iter())
+        .chain(g.nodes_of(NodeKind::Result))
+        .filter_map(|n| g.attr(n, t.value).cloned());
+    let (mut b, mut ratio) = (false, false);
+    for v in vals {
+        match v {
+            Value::Bool(_) => b = true,
+            Value::Rat(_) => ratio = true,
+            _ => {}
+        }
+    }
+    if b {
+        f.push("state:bool-values".into());
+    }
+    if ratio {
+        f.push("state:ratio-values".into());
+    }
+    f
+}
+
+fn permutations(n: usize, k: usize, limit: usize, out: &mut Vec<Vec<usize>>) -> Result<(), String> {
+    fn rec(
+        n: usize,
+        k: usize,
+        cur: &mut Vec<usize>,
+        used: &mut [bool],
+        out: &mut Vec<Vec<usize>>,
+        limit: usize,
+    ) -> bool {
+        if cur.len() == k {
+            if out.len() >= limit {
+                return false;
+            }
+            out.push(cur.clone());
+            return true;
+        }
+        for i in 0..n {
+            if used[i] {
+                continue;
+            }
+            used[i] = true;
+            cur.push(i);
+            let ok = rec(n, k, cur, used, out, limit);
+            cur.pop();
+            used[i] = false;
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+    if rec(n, k, &mut Vec::new(), &mut vec![false; n], out, limit) {
+        Ok(())
+    } else {
+        Err(format!(
+            "more than {limit} bindings of {k} slots over {n} operands"
+        ))
+    }
+}
+
+fn logsumexp(xs: &[f64]) -> f64 {
+    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    if !m.is_finite() {
+        return m;
+    }
+    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+}
+
+/// One step: given the address's log-scores of the capabilities (`address[i]` for `caps[i]`, from
+/// any scorer: [`CountedKeys::log_posterior`] over graph features, or another), filter by arity,
+/// domain and definedness, bind (`bind`), execute, and write. Candidates are returned most probable
+/// first.
+#[allow(clippy::too_many_arguments)]
+pub fn invoke_step(
+    g: &mut Graph,
+    t: &QuantityTypes,
+    goal: NodeId,
+    caps: &[Invocable],
+    address: &[f64],
+    bind: &BindTable,
+    ops: &[Operand],
+    cfg: &InvokeConfig,
+    alu: &Alu,
+) -> Result<Vec<StepCandidate>, String> {
+    if address.len() != caps.len() {
+        return Err(format!(
+            "{} address scores for {} capabilities",
+            address.len(),
+            caps.len()
+        ));
+    }
+    if address.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
+        return Err("an address score is NaN or +inf".into());
+    }
+    if cfg.write && g.kind(goal).is_none() {
+        return Err(format!("goal {goal} is not a node"));
+    }
+    if ops.len() > cfg.max_operands {
+        return Err(format!(
+            "{} operands, at most {}",
+            ops.len(),
+            cfg.max_operands
+        ));
+    }
+    for c in caps {
+        c.check()?;
+    }
+    let values: Vec<Value> = (ops.iter())
+        .map(|o| {
+            g.attr(o.node, t.value)
+                .cloned()
+                .ok_or(format!("operand {} has no value", o.node))
+        })
+        .collect::<Result<_, _>>()?;
+    let lp = address;
+    let mut order: Vec<usize> = (0..caps.len()).collect();
+    order.sort_by(|&a, &b| lp[b].total_cmp(&lp[a]).then(a.cmp(&b)));
+    // (cap, binding, value, log P(cap) + log P(binding | cap))
+    let mut cands: Vec<(usize, Vec<usize>, Value, f64)> = Vec::new();
+    let mut taken = 0;
+    for c in order {
+        if taken >= cfg.top_caps {
+            break;
+        }
+        let k = caps[c].arity();
+        // -inf: the caller masks the capability (not proposed).
+        if k > ops.len() || lp[c] == f64::NEG_INFINITY {
+            continue;
+        }
+        let mut perms = Vec::new();
+        permutations(ops.len(), k, cfg.max_bindings, &mut perms)?;
+        let mut mine: Vec<(Vec<usize>, Value, f64)> = Vec::new();
+        for p in perms {
+            if let Some(r) = cfg.require {
+                if !p.iter().any(|&i| ops[i].node == r) {
+                    continue;
+                }
+            }
+            let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
+            let Some(v) = caps[c].apply(&args, alu) else {
+                continue;
+            };
+            let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
+            let s = bind.score(c, &per);
+            if s == f64::NEG_INFINITY {
+                continue; // the binding table excludes it
+            }
+            mine.push((p, v, s));
+        }
+        if mine.is_empty() {
+            continue; // the state admits no binding: not proposed
+        }
+        taken += 1;
+        let z = logsumexp(&mine.iter().map(|m| m.2).collect::<Vec<_>>());
+        for (p, v, s) in mine {
+            cands.push((c, p, v, lp[c] + s - z));
+        }
+    }
+    let z = logsumexp(&cands.iter().map(|c| c.3).collect::<Vec<_>>());
+    let mut out: Vec<StepCandidate> = (cands.into_iter())
+        .map(|(cap, p, value, s)| StepCandidate {
+            cap,
+            operands: p.iter().map(|&i| ops[i].node).collect(),
+            value,
+            prob: (s - z).exp(),
+            node: None,
+        })
+        .collect();
+    out.sort_by(|a, b| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));
+    if cfg.write {
+        let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+        // Every write is checked before the first, so a refusal leaves the graph unchanged.
+        if let Some(c) = out.iter().find(|c| !c.prob.is_finite()) {
+            return Err(format!("candidate probability {} is not finite", c.prob));
+        }
+        let widest = out.iter().map(|c| c.operands.len()).max().unwrap_or(0);
+        let b = g.state_budgets().ok_or("the graph has no state budgets")?;
+        if widest > b.max_edges {
+            return Err(format!("{widest} operands, at most {} edges", b.max_edges));
+        }
+        g.room_for(out.len(), &[(goal, out.len())]).map_err(e)?;
+        for c in &mut out {
+            let cap = &caps[c.cap];
+            let prov = Provenance {
+                mode: Mode::Acquired,
+                by: Some(ModelRef(cap.id.bytes())),
+                op: cap.name.clone(),
+            };
+            let n = g.add_node(NodeKind::Result, prov).map_err(e)?;
+            g.set_attr(n, t.value, c.value.clone()).map_err(e)?;
+            for &o in &c.operands {
+                g.add_edge(n, t.derived_from, o, 1.0).map_err(e)?;
+            }
+            g.add_edge(goal, t.candidate, n, c.prob).map_err(e)?;
+            c.node = Some(n);
+        }
+    }
+    Ok(out)
+}

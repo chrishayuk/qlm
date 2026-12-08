@@ -27,7 +27,7 @@ jobs:
       - name: Virtual environment
         run: |
           python -m venv .venv
-          .venv/bin/pip install -q maturin numpy
+          .venv/bin/pip install -q maturin numpy pytest
       - name: Cache the published checkpoints
         uses: actions/cache@v4
         with:

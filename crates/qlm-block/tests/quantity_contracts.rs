@@ -345,7 +345,10 @@ fn comparison_primitives() {
         carry: false,
         consume: false,
     };
-    let mut mem = SlotMemory::new();
+    let mut mem = SlotMemory::new(qlm_wgraph::StateBudgets {
+        max_nodes: 64,
+        max_edges: 16,
+    });
     mem.commit(0, &[2], &cfg).unwrap();
     assert_eq!(cmp.status_in(&[0, 2], &mem), Some(QuestionStatus::Match));
     assert_eq!(cmp.status_in(&[0, 3], &mem), Some(QuestionStatus::Mismatch));

@@ -24,7 +24,7 @@ writer), so the checkpoint id changes when any of them does.
 
     QLM_ARCH=../esoteric/q-lm-arch python python/bin/qlm_write_sections.py OUT_DIR [--spec SPEC]
 """
-import argparse, datetime, hashlib, json, os, subprocess, sys
+import argparse, datetime, json, os, subprocess, sys
 
 import numpy as np
 import qlm
@@ -46,12 +46,7 @@ import arch_candidate as AC  # noqa: E402
 WRITER = "qlm python/bin/qlm_write_sections.py"
 
 
-def sha(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for b in iter(lambda: f.read(1 << 20), b""):
-            h.update(b)
-    return h.hexdigest()
+sha = qlm.observe.file_sha256  # the engine's file identity (the one checkpoints record)
 
 
 def src(path):
@@ -110,12 +105,12 @@ assert not np.any(stt.get("G1", 0)) and not np.any(stt.get("G2", 0)), "mention l
 c_ = np.ascontiguousarray
 VP = c_(np.load(cs["values"]).reshape(V1 + 1, -1))
 nrm = np.load(cs["norm"])
-story_read = qlm.StoryRead(VP, c_(stt["Q"]), c_(stt["K"]), int(stt["win"]), value_maps=c_(stt["M"]),
+story_read = qlm.learn.StoryRead(VP, c_(stt["Q"]), c_(stt["K"]), int(stt["win"]), value_maps=c_(stt["M"]),
                            query_bias=c_(stt["U"]), bias=c_(stt["beta"]))
 DS, DO = 192, 128  # engine_candidate.DS, DO
 assert (DS, DO) == (cand_mod.DS, cand_mod.DO)
 xi = stt["INT"]; mi = len(xi) // (2 * DS + DO)
-interaction = qlm.Interaction(c_(xi[:DS * mi].reshape(DS, mi)), c_(xi[DS * mi:2 * DS * mi].reshape(DS, mi)),
+interaction = qlm.learn.Interaction(c_(xi[:DS * mi].reshape(DS, mi)), c_(xi[DS * mi:2 * DS * mi].reshape(DS, mi)),
                               c_(xi[2 * DS * mi:].reshape(mi, DO)), c_(nrm["mu"]), c_(nrm["sd"]))
 readout_w = c_(stt["W"])
 story_params = None
@@ -198,7 +193,7 @@ dependencies = [src(p) for p in deps] + [{"path": "qlm:python/bin/qlm_write_sect
 native = AC.load(A, os.path.join(A, args.spec), built=(cand.model, cand.engine))
 STAGES = ["exact_memory", "mask_terms", "slots", "spell"] + (["numeric_read"] if num else [])
 created = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
-cid = qlm.write_sections(base, out, created, provenance=prov, compose=native.composition, spell_text="sentences/1",
+cid = qlm.block.write_sections(base, out, created, provenance=prov, compose=native.composition, spell_text="sentences/1",
                          readout_refit=readout_w, story_read=story_read, interaction=interaction,
                          story_params=story_params, dependencies=dependencies, read_policy=policy)
 print(f"wrote {out}: checkpoint {cid} (base {cand.spec['base_checkpoint_id'][:12]}…)", flush=True)
@@ -213,7 +208,7 @@ def check(ok, what):
         fails.append(what)
 
 
-sec = qlm.CheckpointSections(out)
+sec = qlm.block.CheckpointSections(out)
 check(sec.id == cid and sec.composition == STAGES, f"reopened: id and composition {STAGES}")
 cc, nc = sec.config("composition"), native.composition.config
 want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question")}

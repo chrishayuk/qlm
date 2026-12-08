@@ -21,6 +21,7 @@
 //! log-linear decoder over the graph's and other evidence, with its Newton fitting). The
 //! numerical rule for Python-compatible sums is [`crate::basics::py_sum`].
 
+pub mod address;
 pub mod basics;
 pub mod bench_data;
 pub mod decoder;
@@ -28,9 +29,12 @@ pub mod graph;
 pub mod lift;
 pub mod node;
 pub mod ops;
+pub mod state;
 
 pub use crate::basics::py_sum;
+pub use address::*;
 pub use graph::*;
 pub use lift::*;
 pub use node::*;
 pub use ops::*;
+pub use state::*;

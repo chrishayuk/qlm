@@ -40,6 +40,7 @@
 //! `v6/ngram.py` over `v6/engine_candidate.py` (the frozen candidates `nr7-em` and `ov-st-mix4em`).
 
 mod config;
+mod document;
 mod evidence;
 mod numeric;
 mod numeric_config;
@@ -54,6 +55,7 @@ pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
     SpellStageConfig, StageConfig, TopStageConfig, VERSION,
 };
+pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence};
 pub use numeric::{
     BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
@@ -294,6 +296,8 @@ impl Composition {
         }
         let base = StorySession::new(model, policy, StoryLimits { max_tokens })?;
         let end = self.config.end;
+        // The document's working graph, shared with the stages that write state into it.
+        let graph = qlm_wgraph::shared_graph(session::document_budgets(max_tokens));
         let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
@@ -306,8 +310,13 @@ impl Composition {
                 }
                 StageConfig::Slots(c) => {
                     let d = self.data.slots.clone().expect("checked");
-                    Box::new(SlotStage::with_checked_tables(
-                        d.slots, d.tables, c, end, max_tokens,
+                    Box::new(SlotStage::on_graph(
+                        d.slots,
+                        d.tables,
+                        c,
+                        end,
+                        max_tokens,
+                        graph.clone(),
                     )?)
                 }
             });
@@ -349,10 +358,7 @@ impl Composition {
             })
             .next()
             .unwrap_or("\n");
-        ComposedSession::new(base, stages, spell, max_tokens)?.with_top(
-            top,
-            self.data.words.clone(),
-            end_word,
-        )
+        ComposedSession::with_document(base, stages, spell, max_tokens, Document::on(graph))?
+            .with_top(top, self.data.words.clone(), end_word)
     }
 }

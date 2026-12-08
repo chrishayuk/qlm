@@ -30,7 +30,7 @@ def trace_summary(tr):
 
 def run_docs(make_session, sets, greedy):
     """{set: {"sha256", "logprob", "positions", "greedy": [ids], "traces": [...]}} for sessions of `make_session(n)`
-    (a qlm.ComposedSession)."""
+    (a qlm.transitional.ComposedSession)."""
     import numpy as np
     out = {}
     for name, docs in sets.items():
@@ -60,6 +60,7 @@ def main():
     import importlib.util
 
     import qlm
+    from qlm.transitional import read_policies
     spec = importlib.util.spec_from_file_location("numop_policy", policy)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -72,7 +73,7 @@ def main():
         s = model.session()
         s.push_text(text)
         api.append({"prompt": text, "generated": s.generate(max_tokens=20), "trace": trace_summary(s.trace())})
-    json.dump({"checkpoint": model.id, "policies": qlm.read_policies(), "results": res, "api": api,
+    json.dump({"checkpoint": model.id, "policies": read_policies(), "results": res, "api": api,
                "opened": sorted(set(OPENED))}, open(out_path, "w"), indent=1)
 
 
