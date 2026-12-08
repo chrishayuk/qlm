@@ -1,9 +1,12 @@
-# Effects: how executed capabilities change working-graph state (design; step 1 implemented)
+# Effects: how executed capabilities change working-graph state (design; steps 1 and 2 implemented)
 
-Status: **step 1 (apply) ported with parity (2026-12-08)**; direction approved 2026-12-08. Implemented:
+Status: **step 1 (apply) ported with parity (2026-12-08); step 2 (acquisition) ported with parity (2026-12-08)**;
+direction approved 2026-12-08. Implemented:
 `qlm_program::effect` (the contract, content identity, JSON) and `qlm_block::effects` (application on the working
-graph), qualified against MID-SEM-001's `apply_effect` (440/440 cases, `crates/qlm-block/tests/effects_parity.rs`).
-Acquisition (step 2), role binding, collections and the trigger span are still target. It answers the open item "semantic
+graph), qualified against MID-SEM-001's `apply_effect` (440/440 cases, `crates/qlm-block/tests/effects_parity.rs`);
+`qlm_synth::effect` (acquisition from examples), qualified against `acquire_effect` (11/11 effects, 550/550
+orientations, `crates/qlm-synth/tests/effect_acquire_parity.rs`). Role binding, writing the states from sentences
+(step 3), collections and the trigger span are still target. It answers the open item "semantic
 effects over the working graph" in [status.md](status.md), and gives collection and event state a common base. The
 decisions below settle the earlier open questions.
 
@@ -105,8 +108,31 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
        `after` edge from the Event, and `version_of`). For a query, it writes a Result node with `derived_from`
        edges to the read states. Then it commits, or it discards and refuses. Caller bounds: region budgets,
        `max_versions` per entity, ALU, store bits and work.
-2. **Port `acquire_effect`** as a synth stage.
-   - Parity: the same hypotheses, in the same Occam order, on the SEM-001 packs.
+2. **Port `acquire_effect`** as a synth stage. **Done (step 2).**
+   - Parity: the 50 training examples per operation that `acquire_effect` receives (the same learners, seed and
+     packs as step 1), stripped of all text: every one of the 11 effects, all 550 per-example orientations (134 bind
+     the participants in the other order) and the counts fitted match; each effect's id equals the step-1 fixture's.
+     The generator re-ran the reference on the stripped examples and got the same results.
+   - As built (`qlm_synth::effect`):
+     - Examples are transitions: the event's number (or none), each participant's state before (count, unknown,
+       absent) in order of mention, then the states after or an answer. The arity is the most frequent participant
+       count (ties: the smallest); other examples are not fitted.
+     - Hypotheses per role: `Keep`, `Unknown`, then terms (`qlm_program::effect::Term`, compiled to the term
+       stage's lowering). Their order is a documented enumeration **policy** (`effect::order`): linear terms by
+       size; within a size, by operator, then the smaller term on the left before on the right, then the leaf;
+       leaves are `n` then the roles. The term stage's own enumerator is not used, because it keeps one term per
+       tuple of values and orders by its arena, while which of two equivalent terms is chosen (`n + x` or
+       `x + n`) decides the effect's identity.
+     - Search: combinations by total size, then lexicographically by index; all-`Keep` skipped; the first one
+       consistent with every example under some orientation (participants to roles, permutations in
+       lexicographic order); each example's orientation is the first that fits. Queries: the first consistent term.
+     - Consistency is decided by executing each candidate through `Effect::evaluate_on` (a refusal never fits;
+       an event without a number refuses programs that read `n`), and the chosen effect is executed whole on every
+       fitted example before it is returned.
+     - Bounds are the caller's: largest term, terms per role, orientations, each program's step allowance, store,
+       ALU, and one account (`Meter`: one expansion per combination tested, every step). A spent account or a
+       cancellation is a status; no consistent hypothesis is `Exhausted`. Deterministic.
+     - JSON: a `run_request` with an `effect` field (`qlm_synth::effect::json`).
 3. **Write the states.** Then move sem009 and sem011 to read their states from the graph.
 4. **Collections** follow as the first new use. They are an intentional change, evaluated separately.
 

@@ -50,6 +50,8 @@
 //! `calls` those without a window, `windowed_calls` those with one, [`Space::calls`]). A
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
+//!
+//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]).
 
 use crate::address::{Cut, Rule, Select};
 use crate::budget::{Meter, Spent};
@@ -110,12 +112,12 @@ pub struct Request {
     pub windows: Windows,
 }
 
-fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
+pub(crate) fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
     v.get(key).ok_or_else(|| format!("missing field `{key}`"))
 }
 
 /// Refuses any field of the object `v` that is not in `known`.
-fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), String> {
+pub(crate) fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), String> {
     let o = v
         .as_object()
         .ok_or_else(|| format!("{what} must be an object"))?;
@@ -126,14 +128,14 @@ fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), String> {
 }
 
 /// A limit: a positive integer.
-fn limit(v: &Value, key: &str) -> Result<u64, String> {
+pub(crate) fn limit(v: &Value, key: &str) -> Result<u64, String> {
     match uint(v, key)? {
         0 => Err(format!("`{key}` must be positive")),
         n => Ok(n),
     }
 }
 
-fn uint(v: &Value, key: &str) -> Result<u64, String> {
+pub(crate) fn uint(v: &Value, key: &str) -> Result<u64, String> {
     field(v, key)?
         .as_u64()
         .ok_or_else(|| format!("`{key}` must be a non-negative integer"))

@@ -237,3 +237,31 @@ fn json_round_trips_through_the_capability_library() {
 }
 
 use serde_json::json;
+
+#[test]
+fn an_event_without_a_number_refuses_only_programs_that_read_it() {
+    let roles = [Some(big(5)), Some(big(4))];
+    let mut work = Work::new(100);
+    assert_eq!(
+        transfer().evaluate_on(None, &roles, &alu(), 1 << 16, &mut work),
+        Err(Refusal::NoNumber)
+    );
+    let q = Effect {
+        arity: 2,
+        updates: vec![Update::Keep, Update::Keep],
+        query: Some(
+            app(AluOp::Add, Term::Role(0), Term::Role(1))
+                .compile(2, STEPS)
+                .unwrap(),
+        ),
+    };
+    assert_eq!(
+        q.evaluate_on(None, &roles, &alu(), 1 << 16, &mut work),
+        Ok(Outcome::Answer(big(9)))
+    );
+    // with a number, `evaluate_on` is `evaluate`
+    assert_eq!(
+        transfer().evaluate_on(Some(&big(3)), &roles, &alu(), 1 << 16, &mut Work::new(100)),
+        eval(&transfer(), 3, &[Some(5), Some(4)], 100)
+    );
+}
