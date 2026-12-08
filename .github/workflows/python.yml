@@ -1,0 +1,37 @@
+# The self-contained Python tests (the same set as `make test-py`): build the extension into a
+# virtual environment and run every test in python/tests that needs no research data. They use the
+# published checkpoints bc and fr (public release assets, downloaded and verified into QLM_HOME).
+# The other tests in python/tests need the research repositories' data or checkpoints and are not
+# run here; the Makefile (test-py) lists them and why.
+name: python
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Virtual environment
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q maturin numpy
+      - name: Cache the published checkpoints
+        uses: actions/cache@v4
+        with:
+          path: target/qlm-home
+          key: qlm-home-${{ hashFiles('checkpoints.json') }}
+      - name: Build the extension and run the self-contained Python tests
+        run: make test-py
