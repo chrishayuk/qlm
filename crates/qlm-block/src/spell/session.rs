@@ -107,10 +107,6 @@ impl SpellSession {
     pub fn spelling(&self) -> bool {
         self.cur.is_some()
     }
-    /// Base tokens pushed so far.
-    pub fn base_position(&self) -> u64 {
-        self.pos
-    }
     /// The spellings remembered, with their occurrence counts, in first-seen order.
     pub fn remembered(&self) -> Vec<(String, usize)> {
         self.memory

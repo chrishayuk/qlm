@@ -10,8 +10,8 @@ The readout expresses the state as language: a next-token distribution and, from
 | open vocabulary | spelling of words outside the vocabulary (character n-gram, copy) | `qlm_block::spell` |
 
 **Weighted selection** (`qlm_block::select`):
-- A weight is fixed (supplied or fitted elsewhere) or counted (`select::Weight`). The stages do not hold a `Weight`
-  yet: what they share today is the estimator below.
+- A weight is fixed (supplied or fitted elsewhere) or counted. There is no weight type yet (an unused
+  `select::Weight` was removed, 2026-12-08): what the stages share today is the estimator below.
 - `select::rate` and `select::backoff` are the one counted estimator that the slot read, the counted gate and the
   numeric stage share.
 - The mixtures are `mix::linear` and `mix::log_linear`.

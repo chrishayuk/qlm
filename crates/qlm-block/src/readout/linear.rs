@@ -65,21 +65,6 @@ pub fn logits(x: &[f64], n: usize, dd: usize, w: &[f64], v: usize) -> Vec<f64> {
     out
 }
 
-/// In place: each row of z (m x v) becomes its log-softmax. Returns nothing.
-pub fn log_softmax_rows(z: &mut [f64], v: usize) {
-    z.par_chunks_mut(v).for_each(|row| {
-        let mx = row.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-        let mut s = 0.0;
-        for x in row.iter() {
-            s += (x - mx).exp();
-        }
-        let l = mx + s.ln();
-        for x in row.iter_mut() {
-            *x -= l;
-        }
-    });
-}
-
 fn group_bounds(n: usize) -> Vec<(usize, usize)> {
     let g = GROUPS.min(n.max(1));
     (0..g)

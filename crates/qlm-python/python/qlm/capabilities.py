@@ -48,13 +48,15 @@ __all__ += ["trace_call"]
 # Effects (``qlm_program::effect``, ``qlm_block::effects``, ``qlm_synth::effect``; docs/architecture/effects.md):
 # capabilities whose output is a change of working-graph state.
 # - ``Effect.from_terms(arity, updates | None, query | None, *, steps)``, ``Effect.from_json(doc)``, ``to_json()``,
-#   ``id``, ``arity``, ``kind``, ``evaluate(n, roles, *, result_bits, work_bits, store_bits, work)``;
+#   ``id``, ``arity``, ``kind``, ``origin`` ("acquired" from ``acquire_effect``; "supplied" from ``from_terms`` or
+#   ``from_json``, whatever the document says), ``evaluate(n, roles, *, result_bits, work_bits, store_bits, work)``;
 # - ``observe(graph, entity, value | None, *, mode, op, max_versions)``: a new state version (None: unknown);
 # - ``current_state(graph, entity) -> EntityState`` (``kind`` "absent" / "unknown" / "value", ``value``);
 # - ``versions(graph, entity)``: the entity's state nodes, oldest first;
 # - ``apply_effect(graph, effect, bindings, n, *, mode, region_nodes, region_edges, max_versions, result_bits,
 #   work_bits, store_bits, work)``: ``{"event", "states"}`` or ``{"result", "value"}``, or ``EffectRefusal``
-#   (``kind``, ``role``, ``read``) with the graph unchanged;
+#   (``kind``, ``role``, ``read``) with the graph unchanged; ``mode`` "supplied", or "acquired" for an effect whose
+#   ``origin`` is "acquired" (ValueError otherwise);
 # - ``acquire_effect(examples, *, ops, max_size, max_terms, max_orientations, steps, store_bits, result_bits,
 #   work_bits, max_expansions, max_steps, time_limit_secs)``: the acquisition result, ``effect`` an ``Effect``.
 from ._engine import (Effect, EffectRefusal, EntityState, acquire_effect, apply_effect, current_state,  # noqa: E402,F401

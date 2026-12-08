@@ -92,3 +92,14 @@ def test_token_nodes_carry_dense_features_by_their_returned_ids():
     g.set_dense(t1, "ctx", [0.0, 2.0])
     assert g.dense(t1, "ctx") == [0.0, 2.0]
     assert np.allclose(g.read_dense([(t0, 0.5), (t1, 0.5)], "ctx"), [0.5, 1.0])
+
+
+def test_a_score_that_overflows_is_refused():
+    g = Graph.typed(max_nodes=8, max_edges=4, max_dense_values=8)
+    g.declare_dense("d", 1)
+    q, a, b = (g.add_node("result", mode="supplied", op="x") for _ in range(3))
+    g.set_dense(q, "d", [1e300])
+    g.set_dense(a, "d", [1.0])
+    g.set_dense(b, "d", [0.0])  # (1e300 * 1e10) * (0 * 1e10) is NaN
+    with pytest.raises(StateError):
+        g.address_dense(q, "d", "d", [[1e10]], [[1e10]])

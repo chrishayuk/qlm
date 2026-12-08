@@ -23,18 +23,18 @@ fn write_bounds_and_discarded_mass() {
     let t = g.types.id("x");
     // 20 values of weight 0.1 (total 2): scaled by 1/2, the top 16 kept, the rest discarded.
     let vals: Features = (0..20).map(|v| (v, 0.1)).collect();
-    g.write(0, t, &vals);
+    g.write(0, t, &vals).unwrap();
     let f = g.features(0, "x");
     assert_eq!(f.len(), 16);
     assert!(f.values().all(|&w| (w - 0.05).abs() < 1e-15));
     assert!((g.discarded(0, "x") - 0.2).abs() < 1e-12);
     // Weak evidence stays weak: a single write of 0.3 is not scaled up.
     let t2 = g.types.id("y");
-    g.write(1, t2, &[(5, 0.3)].into_iter().collect());
+    g.write(1, t2, &[(5, 0.3)].into_iter().collect()).unwrap();
     assert_eq!(g.features(1, "y").get(&5), Some(&0.3));
     // Below the prune threshold: dropped, its mass recorded.
     let t3 = g.types.id("z");
-    g.write(2, t3, &[(1, 0.005)].into_iter().collect());
+    g.write(2, t3, &[(1, 0.005)].into_iter().collect()).unwrap();
     assert!(g.features(2, "z").is_empty());
     assert!((g.discarded(2, "z") - 0.005).abs() < 1e-15);
 }

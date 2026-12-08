@@ -64,7 +64,8 @@ impl DenseBilinear<'_> {
     }
 
     /// The scores for query node `from` (see the module), or the reason the addresser does not fit the graph. A query
-    /// node without a type-`q` vector addresses nothing.
+    /// node without a type-`q` vector addresses nothing. A score that is not finite (an overflow) is refused
+    /// (`StateError::Weight`).
     pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
         self.check(g)?;
         let Some(qv) = g.dense(from, self.q) else {
@@ -85,6 +86,10 @@ impl DenseBilinear<'_> {
                     }
                 }
             }
+            if !s.is_finite() {
+                // finite vectors and maps can still overflow (inf · 0 = NaN); never rank such a score
+                return Err(StateError::Weight);
+            }
             out.push((j, s));
         }
         out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -94,7 +99,7 @@ impl DenseBilinear<'_> {
 
 impl Address for DenseBilinear<'_> {
     /// [`DenseBilinear::scores`]; an addresser that does not fit the graph (an undeclared type, maps of the wrong
-    /// shape) addresses nothing. Call [`DenseBilinear::check`] or [`DenseBilinear::scores`] to see why.
+    /// shape, a score that overflows) addresses nothing. Call [`DenseBilinear::check`] or [`DenseBilinear::scores`] to see why.
     fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
         self.scores(g, from).unwrap_or_default()
     }

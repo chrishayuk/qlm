@@ -143,23 +143,25 @@ impl Graph {
         }
     }
 
-    /// The features of type `t` on node `n` (empty if absent).
+    /// The features of type `t` on node `n` (empty if absent, or if `n` is not in the graph).
     pub fn features(&self, n: NodeId, t: &str) -> Features {
-        match self.types.get(t) {
-            Some(id) => self.nodes[n].get(id).cloned().unwrap_or_default(),
-            None => Features::new(),
+        match (self.types.get(t), self.nodes.get(n)) {
+            (Some(id), Some(node)) => node.get(id).cloned().unwrap_or_default(),
+            _ => Features::new(),
         }
     }
 
+    /// The mass discarded from node `n`'s features of type `t` (0 if absent, or if `n` is not in the graph).
     pub fn discarded(&self, n: NodeId, t: &str) -> f64 {
-        self.types
-            .get(t)
-            .map(|id| self.nodes[n].disc(id))
-            .unwrap_or(0.0)
+        match (self.types.get(t), self.nodes.get(n)) {
+            (Some(id), Some(node)) => node.disc(id),
+            _ => 0.0,
+        }
     }
 
+    /// The token that follows node `n` (`None` for the last token, a typed node, or an id not in the graph).
     pub fn successor(&self, n: NodeId) -> Option<Token> {
-        self.nodes[n].succ
+        self.nodes.get(n).and_then(|node| node.succ)
     }
 
     /// Append the next token as a new node (and record it as the previous node's successor).
@@ -197,11 +199,32 @@ impl Graph {
         }
     }
 
-    /// Add evidence to node `n`'s features of type `t`. Weights carry absolute strength; they
+    /// Add evidence to token node `n`'s features of type `t`. Weights carry absolute strength; they
     /// are scaled down only if their total with the discarded mass exceeds 1. The top
     /// `max_feat` at or above `prune` are kept; pruned features leave the index and their
     /// mass is recorded as discarded.
-    pub fn write(&mut self, n: NodeId, t: TypeId, vals: &Features) {
+    ///
+    /// Refused, with nothing written: a node not in the graph (`NoNode`); a typed node, whose statistical
+    /// features are written by [`Graph::set_features`] and indexed apart from the token index; and any write
+    /// while a region is open (`crate::region`), where only the region's own (typed) nodes can be written.
+    pub fn write(&mut self, n: NodeId, t: TypeId, vals: &Features) -> Result<(), StateError> {
+        let node = self.nodes.get(n).ok_or(StateError::NoNode(n))?;
+        if node.kind != NodeKind::Token {
+            return Err(StateError::Malformed(
+                "a token-feature write on a typed node",
+            ));
+        }
+        if !self.state.regions.is_empty() {
+            return Err(StateError::Malformed(
+                "a token-feature write while a region is open",
+            ));
+        }
+        self.write_token(n, t, vals);
+        Ok(())
+    }
+
+    /// [`Graph::write`] once its checks hold (the passes write the current token node, outside any region).
+    fn write_token(&mut self, n: NodeId, t: TypeId, vals: &Features) {
         let mut new_keys = Vec::new();
         {
             let cur = self.nodes[n].slot(t);
@@ -317,7 +340,7 @@ impl Graph {
     ) -> Vec<(NodeId, f64)> {
         let lo = self.window_start(qn) as i64;
         let mut score: IndexMap<NodeId, f64> = IndexMap::new();
-        let qf = match self.nodes[qn].get(q) {
+        let qf = match self.nodes.get(qn).and_then(|node| node.get(q)) {
             Some(f) => f.clone(),
             None => return Vec::new(),
         };
@@ -369,7 +392,14 @@ impl Graph {
     }
 
     /// Apply every pass at the current position; return the last pass's addressed nodes.
+    ///
+    /// The passes write the current token node, which lies outside any open region, so while a region is open
+    /// `run` is refused: it writes nothing and returns no nodes (check [`Graph::open_regions`] to tell this
+    /// refusal from a pass that addressed nothing).
     pub fn run(&mut self) -> Vec<(NodeId, f64)> {
+        if !self.state.regions.is_empty() {
+            return Vec::new();
+        }
         let Some(qn) = self.current else {
             return Vec::new();
         };
@@ -437,7 +467,7 @@ impl Graph {
                     *wvals.entry(x).or_insert(0.0) += c;
                 }
             }
-            self.write(qn, out_t, &wvals);
+            self.write_token(qn, out_t, &wvals);
             if let Some(pt) = pt.as_mut() {
                 pt.written = self.nodes[qn]
                     .get(out_t)
@@ -454,7 +484,7 @@ impl Graph {
                         .iter()
                         .map(|(&x, &w)| (x, strength * s / tot * w))
                         .collect();
-                    self.write(n, back_t, &back);
+                    self.write_token(n, back_t, &back);
                 }
             }
             for &(n, s) in &addr {
@@ -481,7 +511,13 @@ impl Graph {
     }
 
     /// The next-token distribution at the current position (runs every pass once).
+    ///
+    /// Refused while a region is open (see [`Graph::run`]): nothing is written and the result is the empty
+    /// `Dist::default()`, with no mass on any token (`rest` 0), never a distribution.
     pub fn dist(&mut self, p_uni: &[f64]) -> Dist {
+        if !self.state.regions.is_empty() {
+            return Dist::default();
+        }
         let Some(cur) = self.current else {
             return Dist {
                 explicit: IndexMap::new(),
@@ -524,7 +560,12 @@ impl Graph {
     /// The probability of every token of a story under this graph's predictions: at each
     /// position with a prefix, the passes run once and the next token is scored; at the
     /// story's first token, the unigram. Matches composite.py's WGComp.probs_ctx.
+    ///
+    /// Refused while a region is open (tokens cannot be added then): nothing is written and the result is empty.
     pub fn story_probs(&mut self, toks: &[Token], p_uni: &[f64]) -> Vec<f64> {
+        if !self.state.regions.is_empty() {
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(toks.len());
         for &tok in toks {
             let p = if self.nodes.is_empty() {

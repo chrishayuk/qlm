@@ -153,10 +153,6 @@ impl SlotStage {
     pub fn session(&self) -> &SlotSession {
         &self.session
     }
-    /// The most recent subject written.
-    pub fn last_subject(&self) -> Option<u32> {
-        self.last
-    }
     /// The condition set by the previous span.
     pub fn condition(&self) -> Option<u32> {
         self.cond

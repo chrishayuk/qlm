@@ -23,6 +23,7 @@ pub mod state;
 pub use state::{current_node, current_state, observe, versions, EffectTypes, State};
 
 use crate::labelled::provenance;
+use crate::quantity::graph::write_result;
 use qlm_alu::{Alu, BigInt, Value};
 use qlm_program::capability::Id;
 use qlm_program::effect::{self, Effect, EffectError, Outcome, Written};
@@ -33,6 +34,10 @@ use qlm_wgraph::{Graph, ModelRef, NodeKind, Provenance, StateBudgets, StateError
 
 /// An effect offered for application: its content id (computed once) and the execution mode its values are
 /// labelled with (`Acquired` for an acquired effect, `Supplied` for a given one).
+///
+/// The fields are public, so [`apply`] checks them again: the id must be the effect's own content id, and the
+/// mode `Acquired` or `Supplied`. `Verified` and `UnverifiedNative` label a primitive standing in for a program;
+/// an effect is always run as its own programs, so they have no meaning here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EffectCapability {
     pub id: Id,
@@ -41,13 +46,36 @@ pub struct EffectCapability {
 }
 
 impl EffectCapability {
-    pub fn new(effect: Effect, mode: Execution) -> Result<EffectCapability, EffectError> {
+    /// The effect with its content id, labelled `mode` (refused: a malformed effect, or a mode other than
+    /// `Acquired` or `Supplied`).
+    pub fn new(effect: Effect, mode: Execution) -> Result<EffectCapability, Refusal> {
+        check_mode(mode)?;
         Ok(EffectCapability {
-            id: effect.id()?,
+            id: effect.id().map_err(malformed)?,
             effect,
             mode,
         })
     }
+
+    /// Checks that the id is the effect's content id and the mode one an effect can have.
+    pub fn check(&self) -> Result<(), Refusal> {
+        check_mode(self.mode)?;
+        if self.effect.id().map_err(malformed)? != self.id {
+            return Err(Refusal::Identity);
+        }
+        Ok(())
+    }
+}
+
+fn check_mode(mode: Execution) -> Result<(), Refusal> {
+    match mode {
+        Execution::Acquired | Execution::Supplied => Ok(()),
+        m => Err(Refusal::Mode(m)),
+    }
+}
+
+fn malformed(e: EffectError) -> Refusal {
+    Refusal::Effect(effect::Refusal::Malformed(e))
 }
 
 /// The caller's bounds for one application.
@@ -95,6 +123,10 @@ pub enum Refusal {
     Effect(effect::Refusal),
     /// The graph refused a read or a write (a state budget, a malformed chain).
     State(StateError),
+    /// An execution mode an effect cannot be labelled with (`Verified`, `UnverifiedNative`).
+    Mode(Execution),
+    /// A capability whose id is not its effect's content id.
+    Identity,
 }
 
 /// Applies `cap` to the entities `bindings` (one per role, in role order) with number `n` (see the module
@@ -107,6 +139,7 @@ pub fn apply(
     n: i64,
     bounds: Bounds<'_>,
 ) -> Result<Applied, Refusal> {
+    cap.check()?;
     let e = &cap.effect;
     if bindings.len() != e.arity {
         return Err(Refusal::Bindings("not one binding per role"));
@@ -164,11 +197,8 @@ pub fn apply(
             let value = i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })?;
             let read: Vec<NodeId> = nodes.iter().flatten().copied().collect();
             in_region(g, bounds.region, |g| {
-                let r = g.add_node(NodeKind::Result, prov)?;
-                g.set_attr(r, t.value, Value::Int(BigInt::from(value)))?;
-                for &s in &read {
-                    g.add_edge(r, t.derived_from, s, 1.0)?;
-                }
+                let v = Value::Int(BigInt::from(value));
+                let r = write_result(g, (t.value, t.derived_from), v, &read, prov)?;
                 Ok((r, vec![]))
             })
             .map(|(result, _)| Applied::Answer { result, value })

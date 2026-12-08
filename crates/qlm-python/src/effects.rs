@@ -86,6 +86,18 @@ fn apply_refusal(r: fx::Refusal) -> PyErr {
         fx::Refusal::Budget(e) => refusal("budget", None, None, format!("{e:?}")),
         fx::Refusal::Effect(e) => evaluate_refusal(e),
         fx::Refusal::State(e) => refusal("state", None, None, state_err(e).to_string()),
+        fx::Refusal::Mode(m) => refusal(
+            "mode",
+            None,
+            None,
+            format!("an effect is not labelled {:?}", m.name()),
+        ),
+        fx::Refusal::Identity => refusal(
+            "identity",
+            None,
+            None,
+            "an id that is not the effect's content id".into(),
+        ),
     }
 }
 
@@ -136,18 +148,28 @@ fn alu(result_bits: u64, work_bits: u64) -> PyResult<Alu> {
 
 /// An effect: per role `keep`, `unknown` or a program over `(n, role values...)`, or a read-only query
 /// (`qlm_program::effect`). Its programs are capabilities; `id` is its content identity.
+///
+/// `origin` is how this object was obtained: "acquired" for the effect `acquire_effect` returns, "supplied" for
+/// one built by `from_terms` or loaded by `from_json`. A document cannot prove that its effect was acquired, so a
+/// loaded effect is always "supplied", whatever the document says. Only an "acquired" effect may be applied with
+/// `mode="acquired"`. Equality and hashing are by content identity alone.
 #[pyclass(name = "Effect", module = "qlm", frozen, skip_from_py_object)]
 pub(crate) struct PyEffect {
     effect: Effect,
     id: String,
+    acquired: bool,
 }
 
 impl PyEffect {
-    fn new(effect: Effect) -> PyResult<Self> {
+    fn new(effect: Effect, acquired: bool) -> PyResult<Self> {
         let id = (effect.id())
             .map_err(|e| PyValueError::new_err(format!("effect: {e:?}")))?
             .to_string();
-        Ok(PyEffect { effect, id })
+        Ok(PyEffect {
+            effect,
+            id,
+            acquired,
+        })
     }
 }
 
@@ -190,7 +212,7 @@ impl PyEffect {
             },
             _ => return Err(PyValueError::new_err("give `updates` or `query`, not both")),
         };
-        Self::new(effect)
+        Self::new(effect, false)
     }
 
     /// The effect a document describes: `{"effect": EFFECT, "capabilities": {ID: ...}}` (what `to_json` writes,
@@ -202,7 +224,10 @@ impl PyEffect {
             .get("effect")
             .ok_or_else(|| PyValueError::new_err("a document with `effect`"))?;
         let library = qlm_synth::json::capabilities(&v).map_err(PyValueError::new_err)?;
-        Self::new(ej::effect_from_json(e, &library).map_err(PyValueError::new_err)?)
+        Self::new(
+            ej::effect_from_json(e, &library).map_err(PyValueError::new_err)?,
+            false,
+        )
     }
 
     /// `{"effect": EFFECT, "capabilities": {ID: ...}}`: the effect, its programs by capability id.
@@ -221,6 +246,16 @@ impl PyEffect {
     #[getter]
     fn id(&self) -> &str {
         &self.id
+    }
+
+    /// "acquired" (returned by `acquire_effect`) or "supplied" (built by `from_terms` or loaded by `from_json`).
+    #[getter]
+    fn origin(&self) -> &'static str {
+        if self.acquired {
+            "acquired"
+        } else {
+            "supplied"
+        }
     }
 
     #[getter]
@@ -384,6 +419,8 @@ fn versions(graph: &mut PyGraph, entity: NodeId) -> PyResult<Vec<NodeId>> {
 /// `region_edges`, an Event node (provenance: the effect's id and execution `mode`) with a new state version per
 /// changed role, or for a query a Result node. Bounds: `max_versions` per entity, the ALU's `result_bits` /
 /// `work_bits`, each program's `store_bits`, and `work` steps for all the event's programs.
+/// `mode` is "supplied" or "acquired"; "acquired" only for an effect whose `origin` is "acquired" (ValueError
+/// otherwise), and "verified" / "unverified-native" have no meaning for an effect (ValueError).
 /// Returns `{"event": id, "states": [id | None per role]}` or `{"result": id, "value": int}`; raises
 /// `EffectRefusal` (the graph unchanged).
 #[pyfunction]
@@ -405,7 +442,13 @@ fn apply_effect(
     store_bits: u64,
     work: u64,
 ) -> PyResult<Py<PyAny>> {
-    let cap = EffectCapability::new(effect.effect.clone(), crate::modes::mode(mode)?)
+    let mode = crate::modes::mode(mode)?;
+    if mode == qlm_program::modes::Mode::Acquired && !effect.acquired {
+        return Err(PyValueError::new_err(
+            "mode \"acquired\" for an effect that `acquire_effect` did not return (origin \"supplied\")",
+        ));
+    }
+    let cap = EffectCapability::new(effect.effect.clone(), mode)
         .map_err(|e| PyValueError::new_err(format!("effect: {e:?}")))?;
     let alu = alu(result_bits, work_bits)?;
     let bounds = fx::Bounds {
@@ -482,7 +525,7 @@ fn acquire_effect(
         Some(e) if !e.is_null() => {
             let library = qlm_synth::json::capabilities(&out).map_err(PyValueError::new_err)?;
             let effect = ej::effect_from_json(e, &library).map_err(PyValueError::new_err)?;
-            Some(Py::new(py, PyEffect::new(effect)?)?)
+            Some(Py::new(py, PyEffect::new(effect, true)?)?)
         }
         _ => None,
     };

@@ -15,7 +15,7 @@ A transformation applies an operation to what addressing read, and **writes its 
 
 - `Transform::{Alu(AluOp), Capability { id, name }}` is one step of a derivation.
 - `DeriveConfig { ops, capabilities, depth, beam, max_abs, bound_from }` states every bound.
-  - Capabilities (`CapabilityOp`) are offered after the ALU operations.
+  - Capabilities (`invoke::Invocable`, binary) are offered after the ALU operations.
   - Each states its declared `Domain`, its work bound and its store bound.
   - Outside its domain, an application is refused.
   - A failed or over-budget execution gives no derivation.

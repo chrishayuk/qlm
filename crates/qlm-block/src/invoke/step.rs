@@ -3,8 +3,8 @@
 use super::bind::BindTable;
 #[cfg(doc)]
 use super::keys::CountedKeys;
-use crate::quantity::graph::QuantityTypes;
-use crate::quantity::Domain;
+use crate::quantity::graph::{write_result, QuantityTypes};
+use crate::quantity::{Domain, Transform};
 use qlm_alu::{Alu, Value};
 use qlm_program::capability::Id;
 use qlm_program::exec::{call_one, Work};
@@ -12,7 +12,11 @@ use qlm_program::graph::Operation;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 
-/// A capability offered to the cycle: its identity, program, declared domain and bounds.
+/// A capability offered to the cycle (and to the derivation enumeration, `crate::quantity::DeriveConfig`): its
+/// identity, program, declared domain and every bound, stated by the caller. It is applied only to arguments in its
+/// declared domain (where it was acquired and checked); outside it the application is refused, never guessed. The
+/// identity is checked ([`Invocable::check`]): it must be the program's own content id, since it is the provenance
+/// written on results.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Invocable {
     pub id: Id,
@@ -36,18 +40,36 @@ impl Invocable {
         if self.op.memory != qlm_program::graph::Memory::None {
             return Err(format!("{}: reads memory", self.name));
         }
-        Ok(())
+        match qlm_program::capability::id(&self.op) {
+            Ok(id) if id == self.id => Ok(()),
+            _ => Err(format!(
+                "{}: an id that is not the program's content id",
+                self.name
+            )),
+        }
     }
     pub fn arity(&self) -> usize {
         self.op.inputs.len()
     }
-    /// op(args) exactly, or None outside the domain, on failure, or past the work bound.
-    pub fn apply(&self, args: &[Value], alu: &Alu) -> Option<Value> {
+    /// op(args) exactly, or None outside the domain, on failure, or past the work bound. The second value is
+    /// true when the failure was the work bound (a resource refusal, as the ALU's).
+    pub fn apply(&self, args: &[Value], alu: &Alu) -> (Option<Value>, bool) {
         if !args.iter().all(|a| self.domain.admits(a)) {
-            return None;
+            return (None, false);
         }
         let mut w = Work::new(self.work);
-        call_one(&self.op, args, alu, self.store_bits, None, &mut w).ok()
+        match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
+            Ok(v) => (Some(v), false),
+            Err(_) => (None, w.used >= self.work),
+        }
+    }
+
+    /// The transformation a derivation records for it.
+    pub fn transform(&self) -> Transform {
+        Transform::Capability {
+            id: self.id,
+            name: self.name.clone(),
+        }
     }
 }
 
@@ -263,7 +285,7 @@ pub fn invoke_step(
                 }
             }
             let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
-            let Some(v) = caps[c].apply(&args, alu) else {
+            let (Some(v), _) = caps[c].apply(&args, alu) else {
                 continue;
             };
             let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
@@ -300,7 +322,8 @@ pub fn invoke_step(
             return Err(format!("candidate probability {} is not finite", c.prob));
         }
         let widest = out.iter().map(|c| c.operands.len()).max().unwrap_or(0);
-        let b = g.state_budgets().ok_or("the graph has no state budgets")?;
+        // the current scope's budgets: inside a region, the region's
+        let b = g.scope_budgets().map_err(e)?;
         if widest > b.max_edges {
             return Err(format!("{widest} operands, at most {} edges", b.max_edges));
         }
@@ -312,11 +335,8 @@ pub fn invoke_step(
                 by: Some(ModelRef(cap.id.bytes())),
                 op: cap.name.clone(),
             };
-            let n = g.add_node(NodeKind::Result, prov).map_err(e)?;
-            g.set_attr(n, t.value, c.value.clone()).map_err(e)?;
-            for &o in &c.operands {
-                g.add_edge(n, t.derived_from, o, 1.0).map_err(e)?;
-            }
+            let types = (t.value, t.derived_from);
+            let n = write_result(g, types, c.value.clone(), &c.operands, prov).map_err(e)?;
             g.add_edge(goal, t.candidate, n, c.prob).map_err(e)?;
             c.node = Some(n);
         }
