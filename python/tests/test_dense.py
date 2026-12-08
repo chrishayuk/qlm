@@ -78,3 +78,17 @@ def test_errors():
         z.declare_dense("h", 1)
         z.set_dense(z.add_node("entity", mode="supplied", op="x"), "h", [1.0])
     assert g.dense(keys[0], "key") == list(fx["keys"][0])
+
+
+def test_token_nodes_carry_dense_features_by_their_returned_ids():
+    g = Graph.typed(max_nodes=8, max_edges=2, max_dense_values=100)
+    assert g.current() is None
+    g.declare_dense("ctx", 2)
+    t0 = g.add(3)
+    e = g.add_node("entity", mode="observed", op="fixture")  # a typed node between tokens: the id space is shared
+    t1 = g.add(4)
+    assert g.current() == t1 and t0 != t1 and e not in (t0, t1)
+    g.set_dense(t0, "ctx", [1.0, 0.0])
+    g.set_dense(t1, "ctx", [0.0, 2.0])
+    assert g.dense(t1, "ctx") == [0.0, 2.0]
+    assert np.allclose(g.read_dense([(t0, 0.5), (t1, 0.5)], "ctx"), [0.5, 1.0])
