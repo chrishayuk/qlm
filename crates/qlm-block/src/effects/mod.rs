@@ -140,35 +140,54 @@ pub fn apply(
     bounds: Bounds<'_>,
 ) -> Result<Applied, Refusal> {
     cap.check()?;
+    check_bindings(g, t, &cap.effect, bindings)?;
+    let mut previous = Vec::with_capacity(bindings.len());
+    for &b in bindings {
+        previous.push(current_node(g, t, b).map_err(Refusal::State)?);
+    }
+    apply_versions(g, t, cap, bindings, &previous, Some(n), bounds).map(|(a, _)| a)
+}
+
+/// [`apply`] reading, for each role, the state version `previous[i]` (a state node of `bindings[i]`, or `None`
+/// for no state) instead of the entity's current one, so a caller that keeps several hypothetical histories
+/// (the cycle's derivations, `crate::cycle`) reads and extends its own. The new state node supersedes
+/// `previous[i]`; `max_versions` bounds the length of that version's chain. `n` may be absent (a program that
+/// reads it is then refused, [`qlm_program::effect::Refusal::NoNumber`], and the Event carries no `number`).
+/// Also returns the steps the effect's programs used. [`apply`] is this with the current versions.
+pub fn apply_versions(
+    g: &mut Graph,
+    t: &EffectTypes,
+    cap: &EffectCapability,
+    bindings: &[NodeId],
+    previous: &[Option<NodeId>],
+    n: Option<i64>,
+    bounds: Bounds<'_>,
+) -> Result<(Applied, u64), Refusal> {
+    cap.check()?;
     let e = &cap.effect;
-    if bindings.len() != e.arity {
-        return Err(Refusal::Bindings("not one binding per role"));
+    check_bindings(g, t, e, bindings)?;
+    if previous.len() != bindings.len() {
+        return Err(Refusal::Bindings("not one version per role"));
     }
-    if e.arity > t.roles.len() {
-        return Err(Refusal::Bindings(
-            "more roles than the interned role relations",
-        ));
-    }
-    if (1..bindings.len()).any(|i| bindings[..i].contains(&bindings[i])) {
-        return Err(Refusal::Bindings("one entity bound to two roles"));
-    }
-    if bindings
-        .iter()
-        .any(|&b| g.kind(b) != Some(NodeKind::Entity))
-    {
-        return Err(Refusal::Bindings("a binding that is not an entity node"));
-    }
-    // 1. one pre-event snapshot
+    // 1. one pre-event snapshot, at the versions given
     let mut nodes = Vec::with_capacity(e.arity);
     let mut snapshot = Vec::with_capacity(e.arity);
-    for &b in bindings {
-        let s = current_node(g, t, b).map_err(Refusal::State)?;
+    let mut history = Vec::with_capacity(e.arity);
+    for (&b, &s) in bindings.iter().zip(previous) {
         let st = match s {
             None => State::Absent,
-            Some(s) => state::state_of_node(g, t, s).map_err(Refusal::State)?,
+            Some(s) => {
+                if !state::is_state_of(g, t, s, b) {
+                    return Err(Refusal::State(StateError::Malformed(
+                        "a version that is not a state of its entity",
+                    )));
+                }
+                state::state_of_node(g, t, s).map_err(Refusal::State)?
+            }
         };
         nodes.push(s);
         snapshot.push(st);
+        history.push(state::chain_len(g, t, b, s).map_err(Refusal::State)?);
     }
     // 2. evaluate on it
     let values: Vec<Option<BigInt>> = (snapshot.iter())
@@ -178,15 +197,17 @@ pub fn apply(
         })
         .collect();
     let mut work = Work::new(bounds.work);
+    let number = n.map(BigInt::from);
     let outcome = e
-        .evaluate(
-            &BigInt::from(n),
+        .evaluate_on(
+            number.as_ref(),
             &values,
             bounds.alu,
             bounds.store_bits,
             &mut work,
         )
         .map_err(|r| refusal(r, &snapshot))?;
+    let used = work.used;
     let prov = Provenance {
         mode: provenance(cap.mode),
         by: Some(ModelRef(cap.id.bytes())),
@@ -201,7 +222,7 @@ pub fn apply(
                 let r = write_result(g, (t.value, t.derived_from), v, &read, prov)?;
                 Ok((r, vec![]))
             })
-            .map(|(result, _)| Applied::Answer { result, value })
+            .map(|(result, _)| (Applied::Answer { result, value }, used))
         }
         Outcome::Update(written) => {
             // checked before writing: values in range, every entity's history within its bound
@@ -214,14 +235,15 @@ pub fn apply(
                         i64::try_from(v).map_err(|_| Refusal::NotInteger { role: Some(i) })?,
                     )),
                 });
-                let history = g.incoming(bindings[i], t.state_of).len();
-                if new[i].is_some() && history >= bounds.max_versions {
+                if new[i].is_some() && history[i] >= bounds.max_versions {
                     return Err(Refusal::Versions { role: i });
                 }
             }
             in_region(g, bounds.region, |g| {
                 let ev = g.add_node(NodeKind::Event, prov.clone())?;
-                g.set_attr(ev, t.number, Value::Int(BigInt::from(n)))?;
+                if let Some(n) = n {
+                    g.set_attr(ev, t.number, Value::Int(BigInt::from(n)))?;
+                }
                 for (i, &b) in bindings.iter().enumerate() {
                     g.add_edge(ev, t.roles[i], b, 1.0)?;
                 }
@@ -239,9 +261,36 @@ pub fn apply(
                 }
                 Ok((ev, states))
             })
-            .map(|(event, states)| Applied::Event { event, states })
+            .map(|(event, states)| (Applied::Event { event, states }, used))
         }
     }
+}
+
+/// One distinct entity node per role.
+fn check_bindings(
+    g: &Graph,
+    t: &EffectTypes,
+    e: &Effect,
+    bindings: &[NodeId],
+) -> Result<(), Refusal> {
+    if bindings.len() != e.arity {
+        return Err(Refusal::Bindings("not one binding per role"));
+    }
+    if e.arity > t.roles.len() {
+        return Err(Refusal::Bindings(
+            "more roles than the interned role relations",
+        ));
+    }
+    if (1..bindings.len()).any(|i| bindings[..i].contains(&bindings[i])) {
+        return Err(Refusal::Bindings("one entity bound to two roles"));
+    }
+    if bindings
+        .iter()
+        .any(|&b| g.kind(b) != Some(NodeKind::Entity))
+    {
+        return Err(Refusal::Bindings("a binding that is not an entity node"));
+    }
+    Ok(())
 }
 
 /// Runs `write` in a new region and commits what it returns (reached from the first node), or discards the

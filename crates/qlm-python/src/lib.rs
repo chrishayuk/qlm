@@ -61,6 +61,7 @@ mod call;
 mod compare;
 mod compose;
 mod compose_numeric;
+mod cycle;
 mod decoder;
 mod effects;
 mod exact;
@@ -147,6 +148,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     modes::register(m)?;
     trace::register(m)?;
     effects::register(m)?;
+    cycle::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

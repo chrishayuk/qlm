@@ -41,6 +41,12 @@ One step of the cycle:
 A later step can require the previous result, so it re-addresses through the graph. `write = false` is the
 writes-disabled control.
 
+**Under the cycle.** `invoke_step` is now one transform kind of the bounded cycle ([cycle.md](cycle.md)):
+`cycle::InvokeTransform` runs the same enumeration (`invoke::enumerate`, shared with `invoke_step`, which stays as a
+thin wrapper with unchanged behaviour), beside `cycle::EffectTransform` (effects) and `cycle::DenseTransform` (a
+content-addressed matrix map between dense types, written as a new node). The driver owns the beam, budgets, regions,
+templates and goal tests; multi-step derivations are run by it rather than by callers chaining `invoke_step`.
+
 **Constants** (`invoke::write_constant`) are operands the caller declares as data: a Quantity node with an exact value,
 the attribute `constant = true` and provenance Supplied (op `constant`). `operands` lists them after the quantities and
 before the results, with features `kind:constant` and `constant:<value>`; they take no `rank`, and `state_features`
