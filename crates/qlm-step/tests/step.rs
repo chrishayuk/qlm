@@ -326,6 +326,46 @@ fn replay_reproduces_and_detects_tampering() {
     assert!(replay(initial, alu, m2.trace()).is_ok());
 }
 
+/// A drained segment of a trace replays from the store at its first step (review F7b): indices
+/// count from the segment's first record, and a gap or a tampered index is still a mismatch.
+#[test]
+fn replay_verifies_a_drained_segment() {
+    let store = Store::new(
+        vec![Value::int(1), Value::int(2), Value::int(0)],
+        Capacity {
+            cells: 0,
+            bits: 1 << 16,
+        },
+    )
+    .unwrap();
+    let alu = Alu::new(Limits::bounded(1024, 4096));
+    let mut m = Machine::new(
+        store,
+        alu,
+        Budget {
+            steps: 10,
+            trace_bits: TRACE,
+        },
+    );
+    let add = Instr::Apply {
+        op: AluOp::Add,
+        dst: Reg(2),
+        args: vec![r(0), r(2)],
+    };
+    m.step(&add).unwrap();
+    let first = m.take_trace();
+    let mid = m.store().clone();
+    m.step(&add).unwrap();
+    m.step(&add).unwrap();
+    let seg = m.take_trace();
+    assert_eq!((first[0].index, seg[0].index), (0, 1));
+    let fin = replay(mid.clone(), alu, &seg).unwrap();
+    assert_eq!(snapshot(&fin), snapshot(m.store()));
+    let mut gap = seg.clone();
+    gap[1].index = 3;
+    assert_eq!(replay(mid, alu, &gap).unwrap_err().index, 3);
+}
+
 #[test]
 fn instruction_text_round_trips_and_rejects_non_canonical() {
     let instrs = vec![

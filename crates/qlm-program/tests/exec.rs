@@ -100,7 +100,12 @@ fn same_trace_as_the_rule_executor_without_calls() {
             let mut a = machine(&regs, &[3, 4], 1000);
             let mut b = machine(&regs, &[3, 4], 1000);
             let ra = exec::run(&mut a, &mul(), &mut Work::new(1 << 24));
-            let rb = qlm_program::run(&mut b, &mul().to_rules().unwrap(), "start", &mut Vec::new());
+            let rb = qlm_program::rules::run(
+                &mut b,
+                &mul().to_rules().unwrap(),
+                "start",
+                &mut Vec::new(),
+            );
             assert_eq!(ra.is_ok(), rb.is_ok());
             assert_eq!(a.trace(), b.trace(), "n {n} k {k}");
             assert_eq!(a.store().register_values(), b.store().register_values());

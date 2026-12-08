@@ -348,7 +348,12 @@ pub struct ReplayMismatch {
 
 /// Re-executes `trace` from `initial` (with the given ALU and a budget of the trace's length) and
 /// checks that every step reads, writes and fails exactly as recorded. Returns the final store.
+///
+/// `trace` may be a segment that does not start at step 0 (one drained by [`Machine::take_trace`]),
+/// with `initial` the store when its first step began: indices are counted from the first record's,
+/// and must follow on from it.
 pub fn replay(initial: Store, alu: Alu, trace: &[StepRecord]) -> Result<Store, ReplayMismatch> {
+    let first = trace.first().map_or(0, |r| r.index);
     let mut m = Machine::new(
         initial,
         alu,
@@ -359,7 +364,8 @@ pub fn replay(initial: Store, alu: Alu, trace: &[StepRecord]) -> Result<Store, R
     );
     for rec in trace {
         let _ = m.step(&rec.instr);
-        let got = m.trace.last().expect("a step was recorded");
+        let got = m.trace.last_mut().expect("a step was recorded");
+        got.index += first;
         if got != rec {
             return Err(ReplayMismatch {
                 index: rec.index,

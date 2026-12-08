@@ -131,6 +131,51 @@ fn a_nested_call_is_one_literal_write_in_the_callers_trace() {
     );
 }
 
+/// The trace says which records are a callee's results (review F7c): position, node, callee id and
+/// argument registers; a program without calls has none, and a failed call leaves none.
+#[test]
+fn the_nested_calls_are_marked_in_the_trace() {
+    let t = exec::call_traced(
+        &host(),
+        &[int(3), int(4)],
+        &alu(),
+        BITS,
+        u64::MAX,
+        &mut Work::new(1 << 20),
+    )
+    .unwrap();
+    assert_eq!(
+        t.calls,
+        vec![exec::NestedCall {
+            record: 0,
+            node: 0,
+            callee: qlm_program::capability::id(&mul()).unwrap(),
+            args: vec![Reg(1), Reg(2)],
+        }]
+    );
+    let plain = exec::call_traced(
+        &mul(),
+        &[int(3), int(4)],
+        &alu(),
+        BITS,
+        u64::MAX,
+        &mut Work::new(1 << 20),
+    )
+    .unwrap();
+    assert!(plain.calls.is_empty());
+    // the callee's own work runs out: the call fails, and no result is marked
+    let short = exec::call_traced(
+        &host(),
+        &[int(3), int(4)],
+        &alu(),
+        BITS,
+        u64::MAX,
+        &mut Work::new(3),
+    )
+    .unwrap();
+    assert!(short.outcome.is_err() && short.calls.is_empty());
+}
+
 #[test]
 fn the_trace_bound_ends_the_trace_at_the_refused_step() {
     let args = [int(3), int(4)];
@@ -200,4 +245,16 @@ fn refusals_before_any_step() {
     let t = exec::call_traced(&tight, &[int(5), int(2)], &alu(), BITS, u64::MAX, &mut w).unwrap();
     assert_eq!(t.trace.len(), 2);
     assert!(t.outcome.is_err());
+}
+
+/// What `Work` counts (review F7a): every action, not the final `HALT` the machine also takes.
+#[test]
+fn work_counts_the_actions_not_the_halt() {
+    let mut w = Work::new(1 << 20);
+    let t = exec::call_traced(&mul(), &[int(3), int(4)], &alu(), BITS, u64::MAX, &mut w).unwrap();
+    assert_eq!(t.trace.last().unwrap().instr, Instr::Halt);
+    assert_eq!(t.steps, w.used + 1);
+    // exactly the actions' work suffices
+    let mut exact = Work::new(w.used);
+    assert!(exec::call(&mul(), &[int(3), int(4)], &alu(), BITS, None, &mut exact).is_ok());
 }

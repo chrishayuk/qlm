@@ -257,6 +257,37 @@ fn budgets_are_the_callers() {
     ));
 }
 
+/// A number too large for the ALU, in a candidate tried before the one that fits, means that the
+/// candidate does not fit that example, as a full store does; the search goes on (review F3).
+#[test]
+fn a_candidate_too_large_for_the_alu_does_not_fit_and_the_search_goes_on() {
+    let big = 1i64 << 20;
+    let ex = |x: i64| Transition {
+        n: Some(BigInt::from(big)),
+        before: vec![v(x)],
+        observation: Observation::After(vec![v(x + big)]),
+    };
+    let examples = vec![ex(1), ex(2), ex(3)];
+    let p = |ops: Vec<AluOp>| EffectPlan {
+        ops,
+        max_size: 1,
+        limits: Limits::bounded(30, 4096),
+        ..plan()
+    };
+    let add = acquire(&examples, &p(vec![AluOp::Add]), &mut meter(), None).unwrap();
+    assert_eq!(add.status, EffectStatus::Found);
+    // MUL(n, n) = 2^40 is beyond 30 bits: refused on every example, then ADD fits
+    let both = acquire(
+        &examples,
+        &p(vec![AluOp::Mul, AluOp::Add]),
+        &mut meter(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(both.status, EffectStatus::Found);
+    assert_eq!(both.effect, add.effect);
+}
+
 #[test]
 fn malformed_requests_are_refused() {
     assert_eq!(

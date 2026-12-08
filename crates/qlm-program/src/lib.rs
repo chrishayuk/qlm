@@ -14,7 +14,7 @@
 //! comparisons; termination is a rule whose instruction is `HALT`. None of these is a construct
 //! of the executor.
 //!
-//! # Execution ([`run`])
+//! # Execution ([`rules::run`])
 //! At each step exactly one rule must match the current label and state:
 //! - none matches: [`RunError::NoRule`];
 //! - more than one matches: [`RunError::Ambiguous`] (a rule set must be deterministic; the executor
@@ -25,7 +25,7 @@
 //!
 //! Then the instruction runs through the `qlm-step` machine (atomic, budgeted, traced) and the label
 //! moves on. Every choice is logged ([`Selection`]: step, label, rule, values read), and
-//! [`verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
+//! [`rules::verify_run`] re-executes a run to check the choices as well as the instructions. Execution ends at `HALT`, at the first error, or when the machine's step budget is
 //! spent. Comparisons cost no machine steps.
 //!
 //! # Program graphs ([`graph`]) and composition ([`compose`])
@@ -61,4 +61,8 @@ pub mod graph;
 pub mod modes;
 pub mod rules;
 
-pub use rules::*;
+// The rule form's types at the crate root; its executor is `rules::run` (and `rules::verify_run`), so
+// that a bare `run` is not mistaken for the graph executor (`exec::run`).
+pub use rules::{
+    parse_rule, parse_rules, ParseError, Recorded, Rel, Rule, RunError, Selection, Test,
+};

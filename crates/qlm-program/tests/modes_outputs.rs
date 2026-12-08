@@ -9,7 +9,7 @@ use qlm_alu::{AluOp, Value};
 use qlm_program::capability::{Id, Library};
 use qlm_program::exec::Work;
 use qlm_program::graph::{Memory, Next, Operation, ProgramGraph, StepBound};
-use qlm_program::modes::{Bound, Callable, Executor, Mode, Proof, Setup};
+use qlm_program::modes::{Bound, Callable, Executor, Mode, ModeError, Proof, Setup};
 use qlm_store::Reg;
 use std::collections::BTreeMap;
 
@@ -28,7 +28,6 @@ fn double() -> Operation {
 
 const QUOT_MOD: usize = 0;
 const DOUBLE: usize = 1;
-const SUPPLIED_AND_TWO: usize = 2;
 
 struct World {
     library: Library,
@@ -49,8 +48,7 @@ fn world() -> World {
 
 impl World {
     /// 0: the two-result program, with QUOT claimed as its native equal and "proved" so; 1: the
-    /// one-argument program with the two-argument ADD claimed and "proved"; 2: QUOT declared
-    /// supplied for a callable whose program has two results.
+    /// one-argument program with the two-argument ADD claimed and "proved".
     fn executor(&self, order: &[Mode]) -> Executor {
         let proof = |native| Proof {
             native,
@@ -68,11 +66,6 @@ impl World {
                 Callable {
                     acquired: Some(self.double),
                     native: Some(AluOp::Add),
-                    ..Callable::default()
-                },
-                Callable {
-                    supplied: Some(AluOp::Quot),
-                    acquired: Some(self.quot_mod),
                     ..Callable::default()
                 },
             ],
@@ -108,15 +101,13 @@ fn every_result_of_a_program_is_served_and_labelled_acquired() {
     let mut ex = w.executor(&EVERY);
     let mut work = Work::new(1000);
     // the primitives come first in the order and would give a value: none applies
-    for callable in [QUOT_MOD, SUPPLIED_AND_TWO] {
-        let s = ex.call(callable, &pair(), &mut work).unwrap();
-        assert_eq!(s.mode, Some(Mode::Acquired));
-        assert_eq!(
-            (s.value.clone(), s.further.clone()),
-            (Some(int(3)), vec![int(2)])
-        );
-        assert_eq!(s.values(), Some(vec![int(3), int(2)]));
-    }
+    let s = ex.call(QUOT_MOD, &pair(), &mut work).unwrap();
+    assert_eq!(s.mode, Some(Mode::Acquired));
+    assert_eq!(
+        (s.value.clone(), s.further.clone()),
+        (Some(int(3)), vec![int(2)])
+    );
+    assert_eq!(s.values(), Some(vec![int(3), int(2)]));
     // a repeated call is counted, not re-executed, and gives every result again
     let used = work.used;
     let again = ex.call(QUOT_MOD, &pair(), &mut work).unwrap();
@@ -127,11 +118,11 @@ fn every_result_of_a_program_is_served_and_labelled_acquired() {
     let r = ex.report();
     assert_eq!(
         (r.calls.of(Mode::Acquired), r.distinct.of(Mode::Acquired)),
-        (3, 2)
+        (2, 1)
     );
-    assert_eq!(r.calls.total(), 3);
-    // two instructions each (the halt is the allowance's, not work)
-    assert_eq!((r.acquired_steps, r.acquired_max_steps), (4, 2));
+    assert_eq!(r.calls.total(), 2);
+    // two instructions (the halt is the allowance's, not work)
+    assert_eq!((r.acquired_steps, r.acquired_max_steps), (2, 2));
     // nothing was substituted, so there is nothing to audit
     assert_eq!(ex.audit(10, STEPS, &mut work), Ok((0, vec![])));
 }
@@ -141,15 +132,13 @@ fn no_primitive_stands_in_for_a_program_with_another_number_of_results() {
     let w = world();
     let mut ex = w.executor(&NATIVE_ONLY);
     let mut work = Work::new(1000);
-    for callable in [QUOT_MOD, SUPPLIED_AND_TWO] {
-        let s = ex.call(callable, &pair(), &mut work).unwrap();
-        assert_eq!((s.mode, s.value.clone(), s.values()), (None, None, None));
-        assert!(s.further.is_empty());
-    }
+    let s = ex.call(QUOT_MOD, &pair(), &mut work).unwrap();
+    assert_eq!((s.mode, s.value.clone(), s.values()), (None, None, None));
+    assert!(s.further.is_empty());
     let r = ex.report();
     assert_eq!(
         (r.calls.refused, r.distinct.refused, r.calls.total()),
-        (2, 2, 2)
+        (1, 1, 1)
     );
     assert_eq!(work.used, 0);
 }
@@ -211,4 +200,44 @@ fn a_wider_contract_serves_several_results_too() {
     let s = wide.call(0, &pair(), &mut work).unwrap();
     assert_eq!(s.values(), Some(vec![int(3), int(2)]));
     assert!(s.beyond_own_contract);
+}
+
+/// A callable that is both a supplied primitive and an acquired program is refused: the primitive
+/// would serve it as `supplied`, and the program would never run nor be audited (review F4).
+#[test]
+fn a_callable_both_supplied_and_acquired_is_refused() {
+    let w = world();
+    for order in [
+        [Mode::Supplied, Mode::Acquired],
+        [Mode::Acquired, Mode::Supplied],
+    ] {
+        let r = Executor::new(Setup {
+            library: &w.library,
+            callables: vec![
+                Callable {
+                    acquired: Some(w.double),
+                    ..Callable::default()
+                },
+                Callable {
+                    supplied: Some(AluOp::Quot),
+                    acquired: Some(w.quot_mod),
+                    ..Callable::default()
+                },
+            ],
+            proofs: BTreeMap::from([(
+                w.quot_mod,
+                Proof {
+                    native: AluOp::Quot,
+                    domain: vec![Bound::default(), Bound::default()],
+                    source: "test".into(),
+                },
+            )]),
+            order: &order,
+            contract: None,
+            alu: ops::alu(),
+            bits: 1 << 16,
+            memory: None,
+        });
+        assert_eq!(r.err(), Some(ModeError::SuppliedAndAcquired(1)));
+    }
 }

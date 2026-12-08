@@ -7,7 +7,7 @@ use qlm_program::graph::{
     Action, Call, Control, GraphError, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
     WindowRegs,
 };
-use qlm_program::run;
+use qlm_program::rules::run;
 use qlm_step::{Budget, Instr, Machine, Operand};
 use qlm_store::{Capacity, Reg, Store};
 

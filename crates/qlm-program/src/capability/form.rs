@@ -38,10 +38,20 @@ impl Names<'_> {
     }
 }
 
-/// The comparison cell order of a node's control, as `Always` where it cannot matter.
-fn settled(control: &Control) -> Control {
+/// The comparison cell order of a node's control, as `Always` where it cannot matter: a comparison of
+/// two constant registers that hold the same number (the same canonical register) always takes its
+/// `=` cell. A comparison of a DATA register with itself is kept: it fails when the register holds a
+/// value that is not a number. Deciding on values, not register numbers, makes the form a fixed point
+/// (constants are merged by value).
+fn settled(op: &Operation, control: &Control) -> Control {
+    let number = |r: &Reg| {
+        let v = op.constants.get(r.0.checked_sub(op.data)?)?;
+        v.kind().is_numeric().then_some(v)
+    };
     match control {
-        Control::Compare { a, b, cells } if a == b => Control::Always(cells[1]),
+        Control::Compare { a, b, cells } if number(a).is_some() && number(a) == number(b) => {
+            Control::Always(cells[1])
+        }
         c => c.clone(),
     }
 }
@@ -108,7 +118,7 @@ pub(super) fn skeleton(op: &Operation) -> (Capability, Vec<&Operation>) {
     let mut order = vec![0];
     let mut at = 0;
     while at < order.len() {
-        for t in cells_mut(&mut settled(&op.graph.nodes[order[at]].control))
+        for t in cells_mut(&mut settled(op, &op.graph.nodes[order[at]].control))
             .iter()
             .flatten()
         {
@@ -148,7 +158,7 @@ pub(super) fn skeleton(op: &Operation) -> (Capability, Vec<&Operation>) {
                 }
             };
         }
-        let mut control = settled(&node.control);
+        let mut control = settled(op, &node.control);
         if let Control::Compare { a, b, .. } = &mut control {
             *a = name(*a);
             *b = name(*b);

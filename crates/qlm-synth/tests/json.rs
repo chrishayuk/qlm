@@ -123,3 +123,56 @@ fn strict_parsing() {
     r.as_object_mut().unwrap().remove("plan");
     assert!(parse_request(&r).unwrap_err().contains("plan"));
 }
+
+/// A node naming an operation that is not binary is refused when read, not when run (review F7d).
+#[test]
+fn a_node_naming_a_unary_operation_is_refused() {
+    let doc = |op: &str| {
+        json!({
+            "frame": {"data": 2, "constants": []},
+            "nodes": [[op, 1, 0, 0, 0, 0, [1, 1, 1]]],
+            "interface": {"inputs": [0], "output": 1, "steps": {"base": 4, "per_unit": 0, "max": 4}}
+        })
+    };
+    assert!(qlm_synth::json::operation_from_json(&doc("ADD")).is_ok());
+    for op in ["NEG", "NOT"] {
+        let e = qlm_synth::json::operation_from_json(&doc(op)).unwrap_err();
+        assert!(e.contains("not a binary operation"), "{e}");
+    }
+}
+
+/// `[p, p, [t, t, t]]` is the JSON form of `Always(t)`. A data register compared with itself with
+/// three equal cells fails where `Always` does not, so it has no JSON form; any other comparison
+/// round-trips (review F1).
+#[test]
+fn a_data_register_compared_with_itself_has_no_always_form() {
+    use qlm_program::graph::{Control, GraphNode, Next, ProgramGraph};
+    use qlm_synth::json::parse_nodes;
+    use qlm_synth::task::Frame;
+    let frame = Frame {
+        data: 2,
+        constants: vec![1],
+    };
+    let node = |a: usize, cells: [Option<Next>; 3]| {
+        let n = parse_nodes(&json!([["ADD", 1, 0, 0, 0, 0, [1, 1, 1]]])).unwrap();
+        GraphNode {
+            control: Control::Compare {
+                a: qlm_store::Reg(a),
+                b: qlm_store::Reg(a),
+                cells,
+            },
+            ..n[0].clone()
+        }
+    };
+    let halt = Some(Next::Halt);
+    let refused = ProgramGraph::new(vec![node(0, [halt; 3])]);
+    let e = node_json(&refused, &frame).unwrap_err();
+    assert!(e.contains("no JSON form"), "{e}");
+    // other cells, or a constant register: written, and read back to the same behaviour
+    let kept = ProgramGraph::new(vec![node(0, [None, halt, halt])]);
+    let back = parse_nodes(&node_json(&kept, &frame).unwrap()).unwrap();
+    assert_eq!(back, kept.nodes);
+    let constant = ProgramGraph::new(vec![node(2, [halt; 3])]);
+    let back = parse_nodes(&node_json(&constant, &frame).unwrap()).unwrap();
+    assert_eq!(back[0].control, Control::Always(halt));
+}
