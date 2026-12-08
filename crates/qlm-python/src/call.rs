@@ -103,7 +103,7 @@ fn capability_id(entry: &str) -> PyResult<String> {
 /// A content-addressed library of operations: `add(entry)` stores an entry under its id (the same
 /// program added twice is stored once), `call(id, args, work)` executes it as `call_operation`.
 #[pyclass(name = "Library", module = "qlm", skip_from_py_object)]
-struct PyLibrary {
+pub(crate) struct PyLibrary {
     inner: capability::Library,
 }
 
@@ -162,6 +162,11 @@ impl PyLibrary {
 }
 
 impl PyLibrary {
+    /// The library itself.
+    pub(crate) fn library(&self) -> &capability::Library {
+        &self.inner
+    }
+
     /// The operation stored under `id`, its dependencies resolved.
     pub(crate) fn get(&self, id: &str) -> PyResult<Operation> {
         self.inner

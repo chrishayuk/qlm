@@ -107,6 +107,7 @@ pub mod heads;
 pub mod hmm;
 pub mod interact;
 pub mod invoke;
+pub mod labelled;
 pub mod memory;
 pub mod mix;
 pub mod model;

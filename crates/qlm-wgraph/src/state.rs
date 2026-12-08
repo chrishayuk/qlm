@@ -48,18 +48,58 @@ pub enum NodeKind {
 pub struct ModelRef(pub [u8; 32]);
 
 /// How a node's content was obtained.
+///
+/// One vocabulary with the execution labels of `qlm_program::modes::Mode`: the four ways an
+/// executed value can be obtained (supplied, acquired, verified, unverified-native) have the same
+/// names and meanings here, and a node also records the two ways a value is obtained without
+/// execution (statistical, observed). An executed value written to the graph keeps its label
+/// (`qlm_block::labelled::provenance` is the one mapping), so a substituted value is never written
+/// as supplied or acquired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
     /// Estimated statistically (a read, a learned scorer).
     Statistical,
-    /// Computed by supplied machinery (the ALU).
+    /// Computed by supplied machinery (the ALU), declared as given and never learned.
     Supplied,
-    /// Computed by an acquired capability.
+    /// Computed by an acquired capability's program, executed exactly.
     Acquired,
-    /// Computed by an acquired capability whose program is formally verified.
+    /// Computed for an acquired capability by a primitive whose equality with the capability's
+    /// program is recorded as proved, on arguments inside the proof's domain.
     Verified,
+    /// Computed for an acquired capability (or a callable) by a primitive standing in for it with
+    /// no proof.
+    UnverifiedNative,
     /// Stated in the input text.
     Observed,
+}
+
+impl Mode {
+    /// Every mode, in a fixed order.
+    pub const ALL: [Mode; 6] = [
+        Mode::Statistical,
+        Mode::Supplied,
+        Mode::Acquired,
+        Mode::Verified,
+        Mode::UnverifiedNative,
+        Mode::Observed,
+    ];
+
+    /// The mode's name (the execution labels use the same names).
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Statistical => "statistical",
+            Mode::Supplied => "supplied",
+            Mode::Acquired => "acquired",
+            Mode::Verified => "verified",
+            Mode::UnverifiedNative => "unverified-native",
+            Mode::Observed => "observed",
+        }
+    }
+
+    /// The mode named `s` (`None`: no such mode).
+    pub fn from_name(s: &str) -> Option<Mode> {
+        Mode::ALL.into_iter().find(|m| m.name() == s)
+    }
 }
 
 /// What produced a node.
