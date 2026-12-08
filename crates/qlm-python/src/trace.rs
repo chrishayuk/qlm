@@ -3,9 +3,16 @@
 //! `Library.call` with the machine's `qlm_step::StepRecord`s kept within the caller's `trace_bits`.
 //!
 //! What is recorded is the called operation's own machine: per step its index, instruction, reads, writes and
-//! error, and (rebuilt here by committing each record's writes to the initial store, the store's own commit,
-//! not a second executor) the registers and memory after it. A nested call's inner steps are **not** recorded:
-//! the caller's trace holds one `WRITE` of a literal per result (see `call_traced`). Nothing is invented for them.
+//! error. The registers before the first step (`initial`) and after the last (`final`) are always returned; the
+//! registers between are returned only on request (`snapshots = k`: after every k-th step), rebuilt here by
+//! committing each record's writes to the initial store (the store's own commit, not a second executor). A nested
+//! call's inner steps are **not** recorded: the caller's trace holds one `WRITE` of a literal per result (see
+//! `call_traced`). Nothing is invented for them.
+//!
+//! Memory bound: the returned object is proportional to the records (at most `trace_bits /
+//! qlm_step::record_bits` of them, each its reads and writes) plus two register files, plus one register file per
+//! snapshot (`steps / k` of them) when asked. Without snapshots it is bounded by `trace_bits`; a register file per
+//! step (the earlier default) grew with registers x steps, far beyond the record bits.
 
 use crate::graph_state::to_py;
 use pyo3::exceptions::PyValueError;
@@ -49,12 +56,6 @@ fn registers(py: Python<'_>, s: &Store) -> PyResult<Vec<Py<PyAny>>> {
     s.register_values().iter().map(|v| value(py, v)).collect()
 }
 
-fn memory(py: Python<'_>, s: &Store) -> PyResult<Vec<(String, Py<PyAny>)>> {
-    s.memory()
-        .map(|(a, v)| Ok((format!("[{a}]"), value(py, v)?)))
-        .collect()
-}
-
 /// Runs `op` traced and returns the record (see the module documentation and `trace_call`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn traced(
@@ -66,6 +67,7 @@ pub(crate) fn traced(
     work_bits: u64,
     store_bits: u64,
     trace_bits: u64,
+    snapshots: u64,
 ) -> PyResult<Py<PyAny>> {
     let args: Vec<Value> = args
         .into_iter()
@@ -100,11 +102,20 @@ pub(crate) fn traced(
     d.set_item("allowance", allowance(op, &args))?;
     d.set_item("initial", registers(py, &t.initial)?)?;
     let records = PyList::empty(py);
-    let mut store = t.initial.clone();
+    let snaps = PyList::empty(py);
+    let mut store = (snapshots > 0).then(|| t.initial.clone());
     for r in &t.trace {
-        store.commit(&r.writes).map_err(|e| {
-            PyValueError::new_err(format!("a recorded write does not commit: {e:?}"))
-        })?;
+        if let Some(store) = store.as_mut() {
+            store.commit(&r.writes).map_err(|e| {
+                PyValueError::new_err(format!("a recorded write does not commit: {e:?}"))
+            })?;
+            if (r.index + 1) % snapshots == 0 {
+                let snap = PyDict::new(py);
+                snap.set_item("after", r.index)?;
+                snap.set_item("registers", registers(py, store)?)?;
+                snaps.append(snap)?;
+            }
+        }
         let rec = PyDict::new(py);
         rec.set_item("index", r.index)?;
         rec.set_item("instr", r.instr.to_string())?;
@@ -118,11 +129,10 @@ pub(crate) fn traced(
             .collect::<PyResult<Vec<_>>>()?;
         rec.set_item("writes", writes)?;
         rec.set_item("error", r.error.as_ref().map(ToString::to_string))?;
-        rec.set_item("registers", registers(py, &store)?)?;
-        rec.set_item("memory", memory(py, &store)?)?;
         records.append(rec)?;
     }
     d.set_item("records", records)?;
+    d.set_item("snapshots", snaps)?;
     d.set_item("final", registers(py, &t.last)?)?;
     // the engine's own replay of the records from the initial store
     let replayed = replay(t.initial.clone(), alu, &t.trace)
@@ -139,12 +149,16 @@ pub(crate) fn traced(
 /// - `initial`: the registers before the first step; `final`: after the last recorded one; `replayed`: the
 ///   registers `qlm_step::replay` reproduces from `initial` and the records;
 /// - `records`: per machine step `index`, `instr` (canonical text), `op` (tag), `reads` [(site, value)],
-///   `writes` [(site, value)], `error`, and `registers` / `memory` after it.
+///   `writes` [(site, value)], `error`;
+/// - `snapshots`: `[]` unless `snapshots = k > 0` (opt-in): then `{after, registers}` after every k-th step
+///   (`after` = the record's index, for indices k-1, 2k-1, ...).
+///
+/// The result's size is bounded by `trace_bits` (the records) plus two register files, plus one per snapshot.
 ///
 /// A nested call's inner steps are not recorded (one literal WRITE per result stands for the call). Raises
 /// ValueError before any step for a malformed entry, a wrong argument count, or an operation that reads memory.
 #[pyfunction]
-#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits, trace_bits))]
+#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits, trace_bits, snapshots = 0))]
 #[allow(clippy::too_many_arguments)]
 fn trace_call(
     py: Python<'_>,
@@ -155,6 +169,7 @@ fn trace_call(
     work_bits: u64,
     store_bits: u64,
     trace_bits: u64,
+    snapshots: u64,
 ) -> PyResult<Py<PyAny>> {
     traced(
         py,
@@ -165,6 +180,7 @@ fn trace_call(
         work_bits,
         store_bits,
         trace_bits,
+        snapshots,
     )
 }
 

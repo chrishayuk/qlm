@@ -37,10 +37,14 @@ from ._engine import EXECUTION_MODES, ModeExecutor, step_allowance  # noqa: E402
 __all__ += ["EXECUTION_MODES", "ModeExecutor", "step_allowance"]
 
 # Per-step execution records (requirement 9): ``trace_call(entry, args, work, *, result_bits, work_bits, store_bits,
-# trace_bits)`` and ``Library.trace(id, ...)``: the same execution as ``call_operation`` / ``Library.call`` with every
-# machine step recorded (index, instruction, reads, writes, error, the registers after it) within ``trace_bits``;
-# ``status`` says "halted", "trace_full" or "failed". A nested call's inner steps are not recorded: one literal WRITE
-# per result stands for the call.
+# trace_bits, snapshots=0)`` and ``Library.trace(id, ...)``: the same execution as ``call_operation`` /
+# ``Library.call`` with every machine step recorded (``index``, ``instr``, ``op``, ``reads``, ``writes``, ``error``)
+# within ``trace_bits``; ``initial`` and ``final`` are the registers before the first and after the last step;
+# ``status`` says "halted", "trace_full" or "failed". Registers between steps are opt-in: ``snapshots=k`` adds
+# ``snapshots`` = [{after, registers}] after every k-th step (0, the default: none; replay ``writes`` from
+# ``initial`` to rebuild any step). Memory bound: without snapshots the result is proportional to the records, so
+# bounded by ``trace_bits``, plus two register files; each snapshot adds one register file. A nested call's inner
+# steps are not recorded: one literal WRITE per result stands for the call.
 from ._engine import trace_call  # noqa: E402,F401
 
 __all__ += ["trace_call"]

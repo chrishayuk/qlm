@@ -13,7 +13,7 @@ import qlm
 from qlm import _engine
 
 STABLE = {"load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
-          "__version__", "ENGINE_REVISION"}
+          "__version__", "ENGINE_REVISION", "ENGINE_BINARY"}
 MODULES = ["qlm"] + [f"qlm.{m}" for m in qlm.SUBMODULES]
 # engine functions the package wraps rather than re-exports (engine name -> the module whose wrapper it is)
 WRAPPED = {"pull": "qlm"}
@@ -95,3 +95,9 @@ def test_transitional_says_so():
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))
+
+
+def test_engine_binary_is_the_loaded_extension():
+    import os
+    assert os.path.isabs(qlm.ENGINE_BINARY) and qlm.ENGINE_BINARY == os.path.abspath(_engine.__file__)
+    assert len(qlm.observe.file_sha256(qlm.ENGINE_BINARY)) == 64

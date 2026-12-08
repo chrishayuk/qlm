@@ -19,17 +19,27 @@ the architecture:
 - ``qlm.observe``: metrics, run directories, file identity;
 - ``qlm.transitional``: the per-mechanism sessions the convergence will replace (no new private state there).
 
+Build identity: ``qlm.ENGINE_REVISION`` is the source revision the engine was built from (``-dirty`` when the
+Rust sources differed from it); ``qlm.ENGINE_BINARY`` is the absolute path of the loaded extension module
+(``qlm._engine.__file__``). A run that reports results should record both, and the sha256 of ENGINE_BINARY
+(``qlm.observe.file_sha256(qlm.ENGINE_BINARY)``) as the identity of the build it ran: a revision names sources, the
+hash names the binary.
+
 Every name of the engine is exposed in exactly one of these (or here). Top-level access to a moved name
 (``qlm.BlockModel``) still works for one release, with a DeprecationWarning naming its new home.
 """
 import importlib as _importlib
+import os as _os
 import warnings as _warnings
 
+from . import _engine as _engine_module
 from ._engine import ENGINE_REVISION, __version__, softmax, tokenize
 from .model import Attention, Context, Model, Ranked, Row, load, pull
 
+ENGINE_BINARY = _os.path.abspath(_engine_module.__file__)  # the loaded extension module (hash it)
+
 __all__ = ["load", "pull", "Model", "Attention", "Context", "Ranked", "Row", "tokenize", "softmax",
-           "__version__", "ENGINE_REVISION"]
+           "__version__", "ENGINE_REVISION", "ENGINE_BINARY"]
 
 SUBMODULES = ("graph", "capabilities", "block", "learn", "observe", "transitional")
 
