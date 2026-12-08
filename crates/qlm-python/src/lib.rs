@@ -75,6 +75,7 @@ mod interact;
 mod invoke;
 mod metrics;
 mod modes;
+mod promote;
 mod quantity;
 mod quantity_graph;
 mod readout;
@@ -149,6 +150,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     trace::register(m)?;
     effects::register(m)?;
     cycle::register(m)?;
+    promote::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

@@ -120,9 +120,7 @@ impl PyCheckpointSections {
     /// qlm.capabilities.Library, or None without the section.
     #[getter]
     fn capabilities(&self) -> Option<PyLibrary> {
-        (self.s.capabilities.as_ref()).map(|l| PyLibrary {
-            inner: l.library().clone(),
-        })
+        (self.s.capabilities.as_ref()).map(|l| PyLibrary::from_library(l.library().clone()))
     }
 
     #[getter]

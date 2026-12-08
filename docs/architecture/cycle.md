@@ -88,10 +88,35 @@ Scorers (capability address, effect and dense-map scores, binding tables, kind p
 supplied by the caller. Learned ones must be class A: counted or convexly fitted, never trained through another
 component. The cycle itself learns nothing.
 
+## Promotion: from a template to a capability (R12)
+
+The lifecycle is **acquire → compose → verify (functional) → promote → reuse**:
+1. **Acquire.** Capabilities are acquired from examples (`qlm-synth`) or imported into the `Library`.
+2. **Compose.** The cycle composes them: an accepted derivation's `Template` says which capabilities were applied
+   to which inputs, constants and earlier Results. The template vocabulary (`Kind`, `Ref`, `TemplateStep`,
+   `Template`, the step and template ids) is data in `qlm_program::template`, re-exported here.
+3. **Verify (functional).** `qlm_synth::compose::from_template` compiles an invoke-only template into ONE program
+   (a `Call` node per step, by content id; built by the term stage's lowering, `qlm_synth::term::lower`) and executes
+   it through `qlm_program::exec` on the CALLER's cases: fresh, domain-correct inputs with the outputs of the
+   caller's own reference. Every case must match. This is a **functional test**, recorded as such
+   (`VerificationRecord`: kind "functional test (caller cases)", the number of cases, the caller's domain
+   statement, the case-set hash). It is not formal verification: the engine has no formal or exhaustive mode, and
+   a proof (research-layer Lean) would be another kind of record, never this one. The engine never makes cases
+   from evaluation items.
+4. **Promote.** The program is inserted into the `Library` under its content id, its dependencies the step
+   capabilities (the library is validated: closed). Provenance: mode Acquired, composed from the step ids, the
+   template id, the verification record. An identical program is not duplicated. Any refusal (an Effect or Dense
+   step, "not executable as a program yet"; a bad reference; an unknown id; an arity mismatch; a failing case) leaves
+   the library unchanged.
+5. **Reuse.** As an `Invocable`, the promoted capability is one invoke step of a later cycle: triangular, three steps
+   when composed, is reached in one.
+
+JSON: `run_request` with a `promote` field (`qlm_synth::compose::json`). Python:
+`qlm.capabilities.promote_template(chain["template"], constants, library, cases, *, domain, work, store_bits,
+result_bits, work_bits, max_steps)` takes exactly the template `run_cycle` returns.
+
 ## Not yet
 
 - The composed session's stages (`compose::ComposedSession`) do not yet run under the cycle; qualifying the driver by
   parity against `ComposedSession` is next ([status.md](status.md)).
-- R12, `qlm_synth::compose::from_template`: compile an Invoke-only template (plus constants) into one program graph,
-  verify it on fresh inputs, and insert it with provenance "composed from <ids>".
 - Python: no cancellation handle; no per-operand binding features (`extra`).

@@ -3,7 +3,8 @@
 //!
 //! A request runs in stages (`budget`), as a term search (`terms`) or as the graph search with
 //! counterexample refinement, exactly as [`crate::json`] describes; a request with an `effect` field is an
-//! effect acquisition ([`crate::effect::json`]). Its budgets are its own
+//! effect acquisition ([`crate::effect::json`]); one with a `promote` field a promotion of a cycle
+//! template ([`crate::compose::json`]: compile, verify on the caller's cases, admit). Its budgets are its own
 //! (`plan`, `terms`, `budget`); `time_limit_secs`, when given, sets `cancel` once that much wall-clock
 //! time has passed. A caller may also set `cancel` itself. Either way the acquisition stops at its
 //! next check and reports itself cancelled: a cancellation is a result, not an error.
@@ -24,6 +25,9 @@ use std::time::{Duration, Instant};
 /// `Err` for a request that is refused (malformed, out of the engine's limits) or an acquisition
 /// that fails (the error named); a spent budget or a cancellation is an `Ok` result that says so.
 pub fn run_request(v: &Value, cancel: Arc<AtomicBool>) -> Result<Value, String> {
+    if v.get("promote").is_some() {
+        return crate::compose::json::run(v);
+    }
     if v.get("effect").is_some() {
         let mut req = effect_json::parse_effect_request(v)?;
         let _timer = Timer::start(time_limit(v)?, &cancel);
