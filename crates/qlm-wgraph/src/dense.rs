@@ -237,15 +237,22 @@ impl Graph {
     pub fn read_dense(&self, weights: &[(NodeId, f64)], t: TypeId) -> Result<Vec<f64>, StateError> {
         let s = (self.state.dense.stores.get(&t))
             .ok_or(StateError::Malformed("an undeclared dense type"))?;
-        let mut out = vec![0.0; s.width];
+        let width = s.width;
+        let mut out = vec![0.0; width];
+        // nodes are often read in the order their rows were written (a sentence's tokens): the
+        // row after the previous one is tried first, by its owner, before the node -> row map
+        let mut next = 0;
         for &(n, w) in weights {
             if !w.is_finite() {
                 return Err(StateError::Weight);
             }
-            let x = s
-                .get(n)
-                .ok_or(StateError::Malformed("a read node without the dense type"))?;
-            for (o, &xi) in out.iter_mut().zip(x) {
+            let r = match s.owners.get(next) {
+                Some(&o) if o == n => next,
+                _ => *(s.rows.get(&n))
+                    .ok_or(StateError::Malformed("a read node without the dense type"))?,
+            };
+            next = r + 1;
+            for (o, &xi) in out.iter_mut().zip(&s.data[r * width..(r + 1) * width]) {
                 *o += w * xi;
             }
         }

@@ -131,8 +131,8 @@ impl PyStorySession {
     }
 
     /// Begin a new story.
-    fn reset(&mut self) {
-        self.inner.reset()
+    fn reset(&mut self) -> PyResult<()> {
+        self.inner.reset().map_err(story_err)
     }
 
     /// Summed log-probability of the appended tokens; None if any was unscored.

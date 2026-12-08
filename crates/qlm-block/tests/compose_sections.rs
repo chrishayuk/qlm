@@ -434,3 +434,93 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     let e = Composition::new(two, data(&m), m.v1()).unwrap_err();
     assert!(e.contains("at most one stage of each kind"), "{e}");
 }
+
+/// One graph per document: on the graph read path (the default) the base story's Token and
+/// Sentence nodes are in the document graph beside the stages' state, and every stage (exact
+/// memory, mask term, slots, open vocabulary, numeric read in its regions) gives the same
+/// distribution bit for bit as on the array path.
+#[test]
+fn a_composed_session_is_equal_on_both_read_paths_in_one_document_graph() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let on = |path| {
+        c.session_on_path(
+            m.clone(),
+            Policy::Threshold,
+            200,
+            Some(Box::new(Flat)),
+            path,
+        )
+        .unwrap()
+    };
+    let mut a = on(ReadPath::Array);
+    let mut g = on(ReadPath::Graph { max_tokens: 200 });
+    assert!(c
+        .session_on_path(
+            m.clone(),
+            Policy::Threshold,
+            200,
+            None,
+            ReadPath::Graph { max_tokens: 199 }
+        )
+        .is_err());
+    let v = g.spell().unwrap().vocab().clone();
+    let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
+    let end = m.end() as u32;
+    let mut doc = vec![20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 10, 11];
+    doc.extend([
+        v.spell_id(),
+        ch('1'),
+        ch('2'),
+        v.eow_id(),
+        14,
+        end,
+        11,
+        20,
+        end,
+    ]);
+    for _ in 0..3 {
+        doc.extend([10, 11, 12, 13, 14, end, 10, 11]);
+    }
+    let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
+    for &t in &doc {
+        let (p, q) = (a.next_log_probs().unwrap(), g.next_log_probs().unwrap());
+        assert_eq!(bits(&p), bits(&q));
+        let base = (a.base().readout_input(), g.base().readout_input());
+        assert_eq!(bits(&base.0), bits(&base.1));
+        assert_eq!(a.push(t).unwrap().to_bits(), g.push(t).unwrap().to_bits());
+    }
+    // the document's tokens are the graph's Token nodes, one Sentence node per sentence and one
+    assert_eq!(a.document().tokens(), g.document().tokens());
+    assert!(g.document().tokens_on_graph() && !a.document().tokens_on_graph());
+    let dg = g.document().graph();
+    let tg = g.base().token_graph_ref().unwrap();
+    assert!(std::rc::Rc::ptr_eq(&tg.graph(), &g.document().shared()));
+    assert_eq!(dg.token_nodes().len(), g.document().len());
+    let ends = doc.iter().filter(|&&t| t == end).count();
+    assert_eq!(dg.nodes_of(qlm_wgraph::NodeKind::Sentence).len(), ends + 1);
+    assert_eq!(a.document().graph().token_nodes().len(), 0);
+    // the numeric read kept its derived nodes in the same graph (in regions between tokens)
+    use qlm_wgraph::NodeKind::{Goal, Quantity, Result};
+    let kept = |d: &Document| {
+        let g = d.graph();
+        [Goal, Quantity, Result].map(|k| g.nodes_of(k).len())
+    };
+    assert_eq!(kept(a.document()), kept(g.document()));
+    assert!(
+        kept(g.document()).iter().sum::<usize>() > 0,
+        "the numeric read ran"
+    );
+    // the slot entities share the graph with the tokens
+    assert!(g.slot_memory().is_some_and(|s| s.entries().count() > 0));
+    drop(dg);
+    // a story on a document's graph cannot begin another story
+    let mut s = StorySession::on_graph(
+        m.clone(),
+        Policy::Threshold,
+        StoryLimits { max_tokens: 4 },
+        g.document().shared(),
+    )
+    .unwrap();
+    assert!(s.reset().is_err());
+}

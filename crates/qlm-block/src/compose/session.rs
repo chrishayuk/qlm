@@ -50,18 +50,37 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A session over `base` with `stages` applied in order and the open vocabulary (if any)
     /// on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
+    ///
+    /// The document's graph is the base story session's token graph when it has one (one graph
+    /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
     pub fn new(
         base: StorySession<M>,
         stages: Vec<Box<dyn ComposeStage>>,
         spell: Option<SpellSession>,
         max_tokens: usize,
     ) -> Result<Self, String> {
-        let doc = Document::new(document_budgets(max_tokens));
+        let doc = match base.token_graph_ref() {
+            Some(tg) => {
+                let g = tg.graph();
+                {
+                    let mut gm = g.borrow_mut();
+                    let b = gm.state_budgets().ok_or("a token graph without budgets")?;
+                    gm.set_state_budgets(crate::token_graph::add_budgets(
+                        b,
+                        document_budgets(max_tokens),
+                    ));
+                }
+                Document::with_token_nodes(g)
+            }
+            None => Document::new(document_budgets(max_tokens)),
+        };
         Self::with_document(base, stages, spell, max_tokens, doc)
     }
 
     /// As [`ComposedSession::new`], over a document whose working graph the stages may already
-    /// share (the slot stage writes its entities into it).
+    /// share (the slot stage writes its entities into it). A document whose tokens are its
+    /// graph's Token nodes ([`Document::with_token_nodes`]) must share that graph with the base
+    /// story session, and be empty.
     pub fn with_document(
         base: StorySession<M>,
         stages: Vec<Box<dyn ComposeStage>>,
@@ -69,6 +88,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
+        if doc.tokens_on_graph() {
+            let same = (base.token_graph_ref())
+                .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
+            if !same {
+                return Err(
+                    "a document whose tokens are graph nodes needs the base story session on its graph"
+                        .into(),
+                );
+            }
+            if base.state().tokens() != doc.len() {
+                return Err(
+                    "the document and its base story session disagree on the tokens".into(),
+                );
+            }
+        }
         if let Some(s) = &spell {
             if s.vocab().base != base.model().v1() {
                 return Err(format!(
@@ -286,7 +320,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     w[b as usize].clone()
                 }
             });
-            self.doc.push(b, read);
+            self.doc.push(b, read)?;
             for s in &mut self.stages {
                 s.push(&self.doc, &p)?;
             }

@@ -4,7 +4,10 @@
 
 use criterion::{black_box, criterion_group, criterion_main, Criterion};
 use qlm_block::readout::linear;
-use qlm_block::{bench_data, Intervention, Policy, ReadPath, Session};
+use qlm_block::{
+    bench_data, AttentionConfig, Candidates, Intervention, Policy, ReadPath, Selection, Session,
+    Weighting,
+};
 
 fn bench(c: &mut Criterion) {
     let seq = bench_data::sentence(20, bench_data::Sizes::TS10K.v, 1);
@@ -99,5 +102,121 @@ fn long_context(c: &mut Criterion) {
     g.finish();
 }
 
-criterion_group!(benches, bench, long_context);
+/// The read over every earlier node (softmax over all candidates): the read's cost grows with
+/// the context, so this measures the graph-addressed read (`Graph::read_dense` over the route's
+/// nodes) against the table read at scale, on both read paths.
+fn long_context_dense_read(c: &mut Criterion) {
+    let mut m = bench_data::model(bench_data::Sizes::TS10K, false, 4);
+    m.attention = AttentionConfig {
+        candidates: Candidates {
+            self_node: true,
+            start: true,
+            window: None,
+        },
+        selection: Selection::All,
+        weighting: Weighting::Softmax { temp: 1.0 },
+    };
+    let mut g = c.benchmark_group("session step, softmax read over every stored node");
+    g.sample_size(10);
+    for n in [128usize, 1024, 10240] {
+        let ctx = bench_data::sentence(n, m.v, 5);
+        let mut s = Session::new(&m, Policy::Threshold).unwrap();
+        let mut sg =
+            Session::on_path(&m, Policy::Threshold, ReadPath::Graph { max_tokens: n }).unwrap();
+        for &t in &ctx[..n] {
+            s.push_unscored(t);
+            sg.push_unscored(t);
+        }
+        assert_eq!(sg.next_logits_uncached(), s.next_logits_uncached());
+        g.bench_function(format!("{n} stored nodes (array)"), |b| {
+            b.iter(|| black_box(s.next_logits_uncached()))
+        });
+        g.bench_function(format!("{n} stored nodes (graph)"), |b| {
+            b.iter(|| black_box(sg.next_logits_uncached()))
+        });
+    }
+    g.finish();
+}
+
+/// A composed session (exact-context memory and mask term, synthetic data) at the 10k model's
+/// sizes: 200 scored pushes from an empty document, on both read paths (graph: one document
+/// graph holding the tokens, their rows and the stages' state).
+fn composed_step(c: &mut Criterion) {
+    use qlm_block::compose::*;
+    use qlm_block::{ExactConfig, ExactMemory};
+    use std::sync::Arc;
+    let m = bench_data::model(bench_data::Sizes::TS10K, false, 4);
+    let v1 = m.v1();
+    let end = m.end() as u32;
+    let toks: Vec<u32> = (0..50_000u32)
+        .map(|i| (i * 7919 + i / 3) % v1 as u32)
+        .collect();
+    let exact = ExactMemory::build(
+        &toks,
+        v1,
+        ExactConfig {
+            order: 3,
+            discount: 0.75,
+            floor: 0.01,
+        },
+    )
+    .unwrap();
+    let config = ComposeConfig {
+        end,
+        unk: 0,
+        stages: vec![
+            StageConfig::Exact(ExactMixConfig {
+                k_base: 0.7,
+                w: 0.3,
+                floor: 1e-30,
+                prefix: vec![end],
+            }),
+            StageConfig::Evidence(MaskEvidenceConfig {
+                g_new: -1.5,
+                g_old: 0.4,
+                after_segments: 1,
+            }),
+        ],
+        spell: None,
+        top: vec![],
+    };
+    let data = ComposeData {
+        exact: Some(Arc::new(exact)),
+        evidence_mask: Some(Arc::new((0..v1).map(|i| i % 4 == 1).collect())),
+        ..Default::default()
+    };
+    let comp = Composition::new(config, data, v1).unwrap();
+    let doc: Vec<u32> = (0..10)
+        .flat_map(|k| bench_data::sentence(19, m.v, 40 + k))
+        .map(|t| t as u32)
+        .collect();
+    let mut g = c.benchmark_group("composed session, 200 scored pushes");
+    g.sample_size(10);
+    for (name, path) in [
+        ("array", ReadPath::Array),
+        ("graph", ReadPath::Graph { max_tokens: 200 }),
+    ] {
+        g.bench_function(name, |b| {
+            b.iter(|| {
+                let mut s = comp
+                    .session_on_path(&m, Policy::Threshold, 200, None, path)
+                    .unwrap();
+                let mut lp = 0.0;
+                for &t in &doc {
+                    lp += s.push(t).unwrap();
+                }
+                black_box(lp)
+            })
+        });
+    }
+    g.finish();
+}
+
+criterion_group!(
+    benches,
+    bench,
+    long_context,
+    long_context_dense_read,
+    composed_step
+);
 criterion_main!(benches);

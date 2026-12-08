@@ -14,16 +14,16 @@
 //! from the position's route), so they are identical too.
 //!
 //! **Read path.** On [`ReadPath::Graph`] the session also writes every token it takes into a
-//! token graph ([`TokenGraph`]: Token nodes with their positions and addressing rows) and
-//! addresses the attention over those nodes ([`Model::route_on_graph`]); on [`ReadPath::Array`]
-//! (the parity reference) it addresses the token array. Both give the same routes and logits,
-//! bit for bit.
+//! token graph ([`TokenGraph`]: Token nodes with their positions, addressing and value rows),
+//! addresses the attention over those nodes ([`Model::route_on_graph`]) and takes its reads'
+//! value rows from them; on [`ReadPath::Array`] (the parity reference) it uses the token array
+//! and the tables. Both give the same routes, readout inputs and logits, bit for bit.
 
 use crate::model::Model;
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
-use crate::token_graph::{ReadPath, TokenGraph};
+use crate::token_graph::{ReadPath, Reads, Table, TokenGraph};
 use qlm_wgraph::StateError;
 use std::ops::Deref;
 
@@ -180,15 +180,28 @@ impl<M: Deref<Target = Model>> Session<M> {
         let route = self.route();
         let mut x = Vec::with_capacity(self.model.width());
         let mut first = self.first.borrow_mut();
-        let (rt, _, _) =
-            self.model
-                .position(&self.tokens, t, &route, &self.roles, &mut first, &mut x);
+        let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
+        let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
+        let reads = match &borrowed {
+            None => Reads::Array,
+            Some((tg, g)) => Reads::Graph { tg, g },
+        };
         let (m, story) = (&self.model, self.story.as_ref());
+        let (rt, _, _) = m.position_from(
+            reads,
+            &self.tokens,
+            t,
+            &route,
+            &self.roles,
+            &mut first,
+            &mut x,
+        );
         let s1 = if story.is_some() && m.story_read.is_some() {
-            m.first_pass_at(&self.tokens, t, &route, &rt, &x, &first)
+            m.first_pass_at_from(reads, &self.tokens, t, &route, &rt, &x, &first)
         } else {
             Vec::new()
         };
+        drop(borrowed);
         m.finish_state(&mut x, &s1, story);
         // the position's own first-pass state is kept only once its token is appended
         first.truncate(t);
@@ -280,11 +293,17 @@ impl<M: Deref<Target = Model>> Session<M> {
             return;
         }
         let t = self.tokens.len();
-        let g = self.model.role_columns(&self.roles, &self.tokens, t, route);
-        let primary = crate::read::read(self.model.value_table(), &self.tokens, route);
-        let s = self
-            .model
-            .first_pass_state(&self.tokens, route, &g, &primary);
+        let m = &self.model;
+        let cols = m.role_columns(&self.roles, &self.tokens, t, route);
+        let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
+        let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
+        let reads = match &borrowed {
+            None => Reads::Array,
+            Some((tg, g)) => Reads::Graph { tg, g },
+        };
+        let primary = m.read_from(reads, Table::Values, &self.tokens, route);
+        let s = m.first_pass_state(reads, &self.tokens, route, &cols, &primary);
+        drop(borrowed);
         self.first.get_mut().push(s);
     }
 

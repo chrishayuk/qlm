@@ -1,9 +1,11 @@
-//! **Token prediction over the working graph** (review 2026-12-08, compromise 3).
+//! **Token prediction over the working graph** (review 2026-12-08, compromises 3 and 4).
 //!
 //! A session on the [`ReadPath::Graph`] path writes every token it takes into a working graph
 //! ([`qlm_wgraph::Graph`]) as a Token node, through the graph's own token index ([`Graph::add`]),
-//! and the block's attention addresses those nodes through the common [`qlm_wgraph::Address`]
-//! contract ([`BlockAttention`]) instead of indexing token arrays.
+//! with the rows the block reads. The block's attention addresses those nodes through the common
+//! [`qlm_wgraph::Address`] contract ([`BlockAttention`]) instead of indexing token arrays, and its
+//! reads sum the value rows of the nodes addressed ([`Graph::read_dense`]). Dense kernels do the
+//! arithmetic; the graph holds the identity, the rows and the order they operate on.
 //!
 //! ## What is on the graph
 //!
@@ -11,37 +13,59 @@
 //!   statistical features). Each carries
 //!   - the exact attribute [`POSITION`]: its position in its sentence (0-based);
 //!   - the dense row [`KEY`] (width q1): the token's addressing vector, the representation the
-//!     block's attention reads as query and key (`eq1`, [`crate::Addressing::vector`]).
+//!     block's attention reads as query and key (`eq1`, [`crate::Addressing::vector`]);
+//!   - the dense row [`VALUE`] (width d): the token's row of the value table
+//!     ([`Model::value_table`]), what the primary read sums;
+//!   - where the model reads them, the dense rows [`EMBED`] (the embedding, read by first-pass
+//!     states on a model with a value table) and `block.value.head{i}` ([`HEAD_VALUE`]: further
+//!     head `i`'s values).
 //! - **Sentence nodes** ([`NodeKind::Sentence`]). One per sentence, written before its first
-//!   token. It carries START's addressing vector as its [`KEY`] row: it is START, the query at a
-//!   sentence's first position and the optional START read candidate. A sentence's tokens are the
-//!   token nodes after its sentence node.
+//!   token. It carries START's rows: it is START, the query at a sentence's first position and
+//!   the optional START read candidate. A sentence's tokens are the token nodes after its
+//!   sentence node.
 //! - **Attention scoring and routing.** [`BlockAttention`] scores the sentence's token nodes
 //!   (and the self and START candidates) for the query node from their rows and their distances
 //!   in the token index; [`crate::Model::route_on_graph`] turns the scores into the route with the
-//!   same selection and weighting as the array path.
+//!   same selection and weighting as the array path. Further heads are addressed the same way
+//!   under their own relevance and candidates ([`crate::Model::head_route_on_graph`]).
+//! - **The reads.** The primary read, a first-pass state's embedding read and the further heads'
+//!   reads sum `weight · row` over the route's nodes, with the rows taken from those nodes
+//!   (`read.rs`).
+//! - **One graph per document.** A composed session's base story writes these nodes into the
+//!   document's working graph ([`crate::StorySession::on_graph`], the default of
+//!   [`crate::compose::Composition::session`]), beside the stages' entities, quantities and
+//!   results; the document reads its tokens from them ([`crate::compose::Document`]).
 //!
-//! ## What is not on the graph yet
+//! ## What is still array-only
 //!
-//! - **The read.** The routed slots are mapped back to sentence positions, and the read
-//!   (`Σ weight · value(token)`), the transform, the further heads of a two-pass model, the story
-//!   read and the readout still run over token arrays (`crate::model::execute`).
-//! - The composed session's document graph ([`crate::compose`]) is a separate graph.
+//! - The route's slots name sentence positions ([`crate::Route`] is shared with the full-sentence
+//!   paths); the reads map them back to the sentence's nodes.
+//! - The contextual value's read over earlier first-pass states, the story read's candidates
+//!   (earlier sentences' first-pass states), the role blocks' filters, the transform and the
+//!   readout's input row are formed in per-session arrays. The readout is a dense kernel over
+//!   that row; the row's identity is the query node's.
+//! - Full-sentence execution ([`crate::Model::run`], fitting, explanation) reads token arrays:
+//!   it is the parity reference and the corpus kernel.
 //!
 //! ## Bounds
 //!
 //! A token graph holds at most `max_tokens` token nodes (caller-supplied), one sentence node per
-//! sentence (at most `max_tokens + 1`), and their rows. A refused write changes nothing.
+//! sentence (at most `max_tokens + 1`), and their rows ([`budgets`], [`row_width`]). Tokens and
+//! sentences are never written inside an open region. A refused write changes nothing.
 //!
 //! ## Parity
 //!
 //! The scores are computed by the same arithmetic as the array path ([`crate::Addressing::query`],
-//! [`crate::Addressing::key_score`], [`crate::Addressing::pair_score`]) on the same vectors, so the
-//! routes, reads and logits of the two paths are equal bit for bit (`tests/token_graph.rs`).
+//! [`crate::Addressing::key_score`], [`crate::Addressing::pair_score`]) on the same vectors, and
+//! the reads sum the same rows in the same order (`out += w · x` from zero), so the routes,
+//! reads, readout inputs and logits of the two paths are equal bit for bit
+//! (`tests/token_graph.rs`, `tests/graph_reads.rs`, `tests/compose_sections.rs`).
 
 mod attention;
+mod read;
 
 pub use attention::BlockAttention;
+pub(crate) use read::{Reads, Table};
 
 use crate::model::Model;
 use qlm_alu::Value as Exact;
@@ -54,6 +78,15 @@ use std::rc::Rc;
 
 /// The dense type of the addressing vectors on token and sentence nodes.
 pub const KEY: &str = "block.address";
+/// The dense type of the value rows the primary read sums: the model's value table
+/// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
+pub const VALUE: &str = "block.value";
+/// The dense type of the embedding rows a first-pass state reads, on models whose value table
+/// is not the embedding and that keep first-pass states (further heads, a contextual value or a
+/// story read).
+pub const EMBED: &str = "block.embed";
+/// The prefix of the dense types of further heads' value rows: head `i`'s is `block.value.head{i}`.
+pub const HEAD_VALUE: &str = "block.value.head";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
 
@@ -65,13 +98,26 @@ pub enum ReadPath {
     Graph { max_tokens: usize },
 }
 
+/// The dense types a token graph writes on each of its nodes, with the table each row comes
+/// from (the addressing row, then the value rows).
+#[derive(Clone, Debug)]
+struct RowTypes {
+    key: TypeId,
+    value: TypeId,
+    embed: Option<TypeId>,
+    heads: Vec<TypeId>,
+}
+
 /// The working graph of one session's tokens (see the module).
 pub struct TokenGraph {
     graph: SharedGraph,
-    key: TypeId,
+    rows: RowTypes,
     position: TypeId,
+    /// Values per node over every row type ([`row_width`]).
     width: usize,
     max_tokens: usize,
+    /// Token nodes written by this token graph.
+    tokens: usize,
     /// The current sentence's node.
     sentence: NodeId,
     /// Tokens in the current sentence.
@@ -83,13 +129,27 @@ impl std::fmt::Debug for TokenGraph {
         f.debug_struct("TokenGraph")
             .field("sentence", &self.sentence)
             .field("len", &self.len)
+            .field("tokens", &self.tokens)
             .field("max_tokens", &self.max_tokens)
             .finish()
     }
 }
 
-/// The typed-state budgets of a token graph of `max_tokens` tokens with rows of `width`: one
-/// sentence node per token and one more, and a row on every node.
+/// Whether `m`'s first-pass states read the embedding apart from the value table.
+fn needs_embed(m: &Model) -> bool {
+    m.values.is_some() && (m.second_pass() || m.story_read.is_some())
+}
+
+/// Values a token graph of `m` stores per node (token or sentence): the addressing row (q1),
+/// the value row (d), and the embedding row and each further head's value row where the model
+/// reads them (d each).
+pub fn row_width(m: &Model) -> usize {
+    let tables = 1 + usize::from(needs_embed(m)) + m.heads.len();
+    m.address.q1 + tables * m.d()
+}
+
+/// The typed-state budgets of a token graph of `max_tokens` tokens whose nodes carry `width`
+/// values ([`row_width`]): one sentence node per token and one more, and the rows of every node.
 pub fn budgets(max_tokens: usize, width: usize) -> StateBudgets {
     let nodes = max_tokens.saturating_add(1);
     StateBudgets {
@@ -99,25 +159,60 @@ pub fn budgets(max_tokens: usize, width: usize) -> StateBudgets {
     }
 }
 
+/// `a` and `b` together: the budgets of a graph holding both (edges per node: the larger).
+pub fn add_budgets(a: StateBudgets, b: StateBudgets) -> StateBudgets {
+    StateBudgets {
+        max_nodes: a.max_nodes.saturating_add(b.max_nodes),
+        max_edges: a.max_edges.max(b.max_edges),
+        max_dense_values: a.max_dense_values.saturating_add(b.max_dense_values),
+    }
+}
+
+/// A new shared working graph for `m`'s tokens under `budgets`: its end token is the model's
+/// END, so the token index's sentence features agree with the model's sentences.
+pub fn model_graph(m: &Model, budgets: StateBudgets) -> SharedGraph {
+    let mut g = Graph::new(&[], vec![], vec![], m.end() as Token, true, Predict::Final);
+    g.set_state_budgets(budgets);
+    Rc::new(RefCell::new(g))
+}
+
 impl TokenGraph {
     /// An empty token graph for `m`'s tokens, holding at most `max_tokens` tokens, with its first
-    /// sentence begun.
+    /// sentence begun, on a new graph of its own ([`budgets`]).
     pub fn new(m: &Model, max_tokens: usize) -> Result<Self, StateError> {
-        let width = m.address.q1;
-        // the graph's end token is the model's END, so the token index's sentence features agree
-        let mut g = Graph::new(&[], vec![], vec![], m.end() as Token, true, Predict::Final);
-        g.set_state_budgets(budgets(max_tokens, width));
-        let graph: SharedGraph = Rc::new(RefCell::new(g));
-        let (key, position) = {
+        let graph = model_graph(m, budgets(max_tokens, row_width(m)));
+        Self::on(m, graph, max_tokens)
+    }
+
+    /// As [`TokenGraph::new`], writing into an existing working graph (a composed session's
+    /// document graph), whose budgets must cover its other contents and these tokens
+    /// ([`budgets`] of `max_tokens` and [`row_width`]). The graph should be made with the
+    /// model's END as its end token ([`model_graph`]). Refused: a graph without budgets, a
+    /// region open, row types declared with other widths, or no room for the first sentence.
+    pub fn on(m: &Model, graph: SharedGraph, max_tokens: usize) -> Result<Self, StateError> {
+        let (rows, position) = {
             let mut g = graph.borrow_mut();
-            (g.declare_dense(KEY, width)?, g.types.id(POSITION))
+            let d = m.d();
+            let rows = RowTypes {
+                key: g.declare_dense(KEY, m.address.q1)?,
+                value: g.declare_dense(VALUE, d)?,
+                embed: match needs_embed(m) {
+                    true => Some(g.declare_dense(EMBED, d)?),
+                    false => None,
+                },
+                heads: (0..m.heads.len())
+                    .map(|i| g.declare_dense(&format!("{HEAD_VALUE}{i}"), d))
+                    .collect::<Result<_, _>>()?,
+            };
+            (rows, g.types.id(POSITION))
         };
         let mut tg = TokenGraph {
             graph,
-            key,
+            rows,
             position,
-            width,
+            width: row_width(m),
             max_tokens,
+            tokens: 0,
             sentence: 0,
             len: 0,
         };
@@ -131,7 +226,11 @@ impl TokenGraph {
     }
     /// The dense type of the addressing rows ([`KEY`]).
     pub fn key(&self) -> TypeId {
-        self.key
+        self.rows.key
+    }
+    /// The dense type of the primary read's value rows ([`VALUE`]).
+    pub fn value(&self) -> TypeId {
+        self.rows.value
     }
     /// The position attribute's type ([`POSITION`]).
     pub fn position_type(&self) -> TypeId {
@@ -151,6 +250,10 @@ impl TokenGraph {
     /// The token budget.
     pub fn max_tokens(&self) -> usize {
         self.max_tokens
+    }
+    /// Token nodes written so far.
+    pub fn tokens(&self) -> usize {
+        self.tokens
     }
 
     /// The query node of the next position: the current sentence's last token node, or the
@@ -176,29 +279,86 @@ impl TokenGraph {
         o - first
     }
 
-    /// Whether one more token fits, without writing anything.
-    pub fn check_token(&self) -> Result<(), StateError> {
-        let g = self.graph.borrow();
-        if g.token_nodes().len() >= self.max_tokens {
-            return Err(StateError::Budget("max_tokens"));
-        }
-        self.check_row(&g)
+    /// [`TokenGraph::position_of`] for every node of `nodes`; nodes in token order (an
+    /// address's candidates) cost O(1) each.
+    pub fn positions_of(&self, g: &Graph, nodes: impl Iterator<Item = NodeId>) -> Vec<usize> {
+        let toks = g.token_nodes();
+        let first = toks.partition_point(|&x| x < self.sentence);
+        let mut next = first;
+        nodes
+            .map(|n| {
+                if n == self.sentence {
+                    return crate::START_NODE;
+                }
+                let o = match toks.get(next) {
+                    Some(&x) if x == n => next,
+                    _ => toks.partition_point(|&x| x < n),
+                };
+                debug_assert_eq!(toks.get(o), Some(&n), "a token node");
+                next = o + 1;
+                o - first
+            })
+            .collect()
     }
 
-    fn check_row(&self, g: &Graph) -> Result<(), StateError> {
+    /// Whether one more token fits, without writing anything.
+    pub fn check_token(&self) -> Result<(), StateError> {
+        if self.tokens >= self.max_tokens {
+            return Err(StateError::Budget("max_tokens"));
+        }
+        self.check_row(&self.graph.borrow(), 0)
+    }
+
+    /// Whether one more token and then a new sentence fit (a sentence's END), without writing
+    /// anything.
+    pub fn check_token_then_sentence(&self) -> Result<(), StateError> {
+        self.check_token()?;
+        let g = self.graph.borrow();
+        g.room_for(1, &[])?;
+        self.check_row(&g, self.width)
+    }
+
+    /// Room for one more node's rows beyond `pending` values, outside any region: tokens and
+    /// sentences are never written inside a region (a region holds typed nodes it may discard).
+    fn check_row(&self, g: &Graph, pending: usize) -> Result<(), StateError> {
+        if g.open_regions() > 0 {
+            return Err(StateError::Malformed(
+                "a token or sentence written while a region is open",
+            ));
+        }
         let b = g.scope_budgets()?;
-        if g.dense_values().saturating_add(self.width) > b.max_dense_values {
+        let used = g.dense_values().saturating_add(pending);
+        if used.saturating_add(self.width) > b.max_dense_values {
             return Err(StateError::Budget("max_dense_values"));
         }
         Ok(())
     }
 
-    /// Begins a sentence: a Sentence node carrying START's addressing vector. Refused (nothing
-    /// written) beyond the budgets.
+    /// Writes token `tok`'s rows (or START's, `tok = m.start()`) on node `n`.
+    fn write_rows(&self, g: &mut Graph, m: &Model, n: NodeId, tok: usize) {
+        let r = &self.rows;
+        let set = |g: &mut Graph, t: TypeId, v: &[f64]| g.set_dense(n, t, v).expect("room checked");
+        // START reads each table's last row, as the array read does ([`crate::read::read`])
+        let row = |e: &crate::embed::Embeddings| match tok == m.start() {
+            true => e.row(e.rows() - 1),
+            false => e.row(tok),
+        };
+        set(g, r.key, m.address.vector(tok));
+        set(g, r.value, &row(m.value_table()));
+        if let Some(t) = r.embed {
+            set(g, t, &row(&m.embed));
+        }
+        for (h, &t) in m.heads.iter().zip(&r.heads) {
+            set(g, t, &row(&h.values));
+        }
+    }
+
+    /// Begins a sentence: a Sentence node carrying START's rows. Refused (nothing written)
+    /// beyond the budgets or inside an open region.
     pub fn begin_sentence(&mut self, m: &Model) -> Result<NodeId, StateError> {
         let mut g = self.graph.borrow_mut();
         g.room_for(1, &[])?;
-        self.check_row(&g)?;
+        self.check_row(&g, 0)?;
         let n = g.add_node(
             NodeKind::Sentence,
             Provenance {
@@ -207,25 +367,25 @@ impl TokenGraph {
                 op: "block.sentence".into(),
             },
         )?;
-        g.set_dense(n, self.key, m.address.vector(m.start()))
-            .expect("room checked");
+        self.write_rows(&mut g, m, n, m.start());
         self.sentence = n;
         self.len = 0;
         Ok(n)
     }
 
     /// Writes token `tok` as the next Token node of the current sentence, with its position and
-    /// its addressing row. Refused (nothing written) beyond the token or dense budgets.
+    /// its rows. Refused (nothing written) beyond the token or dense budgets, or inside an open
+    /// region.
     pub fn push(&mut self, m: &Model, tok: usize) -> Result<NodeId, StateError> {
         self.check_token()?;
         let mut g = self.graph.borrow_mut();
         g.add(tok as Token);
         let n = *g.token_nodes().last().expect("just added");
-        g.set_dense(n, self.key, m.address.vector(tok))
-            .expect("room checked");
+        self.write_rows(&mut g, m, n, tok);
         g.set_attr(n, self.position, Exact::int(self.len as u64))
             .expect("a token node outside any region");
         self.len += 1;
+        self.tokens += 1;
         Ok(n)
     }
 }

@@ -152,7 +152,7 @@ fn refusals_change_nothing_and_reset_restarts() {
     );
     assert_eq!(s.next_log_probs(), before);
     assert_eq!(s.history().len(), 8);
-    s.reset();
+    s.reset().unwrap();
     let fresh = StorySession::new(&m, Policy::Threshold, StoryLimits { max_tokens: 8 }).unwrap();
     assert_eq!(s.next_log_probs(), fresh.next_log_probs());
     assert_eq!((s.state().tokens(), s.history().len()), (0, 0));

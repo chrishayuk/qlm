@@ -19,6 +19,10 @@ pub enum StoryError {
     Logits { len: usize, v1: usize },
     /// Caller-supplied logits holding a value that is not finite.
     NonFinite { index: usize },
+    /// The working graph the story writes its tokens into refused a write (a budget, an open
+    /// region), or the request needs a graph of the story's own ([`crate::StorySession::reset`]
+    /// on a document's graph).
+    Graph(String),
 }
 
 impl fmt::Display for StoryError {
@@ -36,6 +40,7 @@ impl fmt::Display for StoryError {
             StoryError::NonFinite { index } => {
                 write!(f, "logit {index} is not finite")
             }
+            StoryError::Graph(e) => write!(f, "the working graph refused the token: {e}"),
         }
     }
 }

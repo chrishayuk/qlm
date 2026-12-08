@@ -295,10 +295,33 @@ impl Model {
         x: &[f64],
         first: &[Vec<f64>],
     ) -> Vec<f64> {
+        self.first_pass_at_from(
+            crate::token_graph::Reads::Array,
+            seq,
+            t,
+            route,
+            rt,
+            x,
+            first,
+        )
+    }
+
+    /// [`Model::first_pass_at`] with its reads taken from `reads`.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn first_pass_at_from(
+        &self,
+        reads: crate::token_graph::Reads<'_>,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        rt: &[f64],
+        x: &[f64],
+        first: &[Vec<f64>],
+    ) -> Vec<f64> {
         if self.second_pass() {
             first[t].clone()
         } else {
-            self.first_pass_state(seq, route, &x[2 * self.d()..], rt)
+            self.first_pass_state(reads, seq, route, &x[2 * self.d()..], rt)
         }
     }
 

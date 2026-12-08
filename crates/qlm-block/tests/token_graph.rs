@@ -329,8 +329,16 @@ fn argmax(z: &[f64]) -> usize {
         .unwrap()
 }
 
-/// Greedy generation in a story session: the tokens and the bits of every log-probability.
+/// Greedy generation in a story session: the tokens and the bits of every log-probability
+/// (with every step's readout input checked against the array path by [`greedy_inputs`]).
 fn greedy(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Vec<(usize, u64)> {
+    greedy_inputs(m, path, steps, prompt).0
+}
+
+/// [`greedy`], and the bits of every generated step's readout input.
+type Greedy = (Vec<(usize, u64)>, Vec<Vec<u64>>);
+
+fn greedy_inputs(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Greedy {
     let limits = StoryLimits {
         max_tokens: steps + prompt.len(),
     };
@@ -341,9 +349,10 @@ fn greedy(m: &Model, path: ReadPath, steps: usize, prompt: &[usize]) -> Vec<(usi
     (0..steps)
         .map(|_| {
             let y = argmax(&s.next_log_probs());
-            (y, s.push(y).unwrap().to_bits())
+            let x = bits(&s.readout_input());
+            ((y, s.push(y).unwrap().to_bits()), x)
         })
-        .collect()
+        .unzip()
 }
 
 #[test]
@@ -383,8 +392,8 @@ fn story_sessions_are_equal_on_both_paths_across_sentences() {
         assert_eq!(tg.nodes_of(NodeKind::Sentence).len(), 6);
         // the story's limit bounds both; reset begins a new graph
         assert!(a.push(1).is_err() && g.push(1).is_err());
-        g.reset();
-        a.reset();
+        g.reset().unwrap();
+        a.reset().unwrap();
         assert_eq!(bits(&a.next_log_probs()), bits(&g.next_log_probs()));
     }
     let m = bench_data::model(Sizes::SMALL, false, 21);
@@ -416,11 +425,73 @@ fn published_checkpoints_are_equal_on_both_paths() {
             }
         }
         let prompt = &bench_data::sentence(4, m.v, 3)[..4];
-        let a = greedy(&m, ReadPath::Array, 200, prompt);
-        assert_eq!(a, greedy(&m, graph_path(204), 200, prompt), "{name}");
+        let (a, xa) = greedy_inputs(&m, ReadPath::Array, 200, prompt);
+        let (g, xg) = greedy_inputs(&m, graph_path(204), 200, prompt);
+        assert_eq!(a, g, "{name}");
+        assert_eq!(xa, xg, "{name}: readout inputs");
         let ends = a.iter().filter(|x| x.0 == m.end()).count();
-        eprintln!("{name}: 200 greedy tokens identical ({ends} sentence ends)");
+        eprintln!("{name}: 200 greedy tokens and readout inputs identical ({ends} sentence ends)");
+        composed_paths_agree(&m, name, &a);
         checked += 1;
     }
     eprintln!("published checkpoints checked: {checked}");
+}
+
+/// A composed session over `m` (exact-context memory and mask term over synthetic data) on
+/// both read paths, through the document `doc` (greedy tokens): every distribution and pushed
+/// log-probability bit for bit, the graph path's tokens being its document graph's Token nodes.
+fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
+    use qlm_block::compose::*;
+    let v1 = m.v1();
+    let toks: Vec<u32> = (0..5000u32)
+        .map(|i| (i * 7919 + i / 3) % v1 as u32)
+        .collect();
+    let cfg = ExactConfig {
+        order: 3,
+        discount: 0.75,
+        floor: 0.01,
+    };
+    let end = m.end() as u32;
+    let config = ComposeConfig {
+        end,
+        unk: 0,
+        stages: vec![
+            StageConfig::Exact(ExactMixConfig {
+                k_base: 0.7,
+                w: 0.3,
+                floor: 1e-30,
+                prefix: vec![end],
+            }),
+            StageConfig::Evidence(MaskEvidenceConfig {
+                g_new: -1.5,
+                g_old: 0.4,
+                after_segments: 1,
+            }),
+        ],
+        spell: None,
+        top: vec![],
+    };
+    let data = ComposeData {
+        exact: Some(std::sync::Arc::new(
+            ExactMemory::build(&toks, v1, cfg).unwrap(),
+        )),
+        evidence_mask: Some(std::sync::Arc::new((0..v1).map(|i| i % 4 == 1).collect())),
+        ..Default::default()
+    };
+    let c = Composition::new(config, data, v1).unwrap();
+    let n = doc.len();
+    let on = |p| c.session_on_path(m, Policy::Threshold, n, None, p).unwrap();
+    let (mut a, mut g) = (on(ReadPath::Array), on(graph_path(n)));
+    for &(y, _) in doc {
+        assert_eq!(
+            bits(&a.next_log_probs().unwrap()),
+            bits(&g.next_log_probs().unwrap()),
+            "{name}"
+        );
+        let y = y as u32;
+        assert_eq!(a.push(y).unwrap().to_bits(), g.push(y).unwrap().to_bits());
+    }
+    assert_eq!(g.document().graph().token_nodes().len(), n);
+    assert_eq!(a.document().tokens(), g.document().tokens());
+    eprintln!("{name}: composed session identical on both paths for {n} tokens");
 }

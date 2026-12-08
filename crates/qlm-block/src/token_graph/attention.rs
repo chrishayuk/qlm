@@ -147,9 +147,8 @@ impl Model {
         let fitted = || -> Result<Route, StateError> {
             let cand = at.scored(&g, from)?;
             let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
-            Ok(slots(self.attention.weigh(&scores), |i| {
-                tg.position_of(&g, cand[i].0)
-            }))
+            let pos = tg.positions_of(&g, cand.iter().map(|c| c.0));
+            Ok(slots(self.attention.weigh(&scores), |i| pos[i]))
         };
         match policy {
             Policy::Explicit(_) => Err(StateError::Malformed(
@@ -167,5 +166,23 @@ impl Model {
                 Ok(matched_route(&tpl, &rank))
             }
         }
+    }
+}
+
+impl Model {
+    /// Further head `h`'s route at the token graph's next position: [`Model::head_route`] with
+    /// the candidates addressed on the graph `g` (borrowed from `tg`) under the head's relevance
+    /// and candidates. Equal to it bit for bit.
+    pub fn head_route_on_graph(
+        &self,
+        h: &crate::heads::Head,
+        tg: &TokenGraph,
+        g: &Graph,
+    ) -> Result<Route, StateError> {
+        let at = self.graph_attention(tg, &h.relevance, h.attention.candidates);
+        let cand = at.scored(g, tg.query())?;
+        let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
+        let pos = tg.positions_of(g, cand.iter().map(|c| c.0));
+        Ok(slots(h.attention.weigh(&scores), |i| pos[i]))
     }
 }

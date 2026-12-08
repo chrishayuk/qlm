@@ -73,23 +73,48 @@ does the same for capabilities proposed by addressing.
 
 ## Token nodes of the block (`qlm_block::token_graph`)
 
-On the graph read path (`ReadPath::Graph { max_tokens }`; the default for story sessions, explicit for sentence
-sessions) every token a session takes is written to its working graph:
+On the graph read path (`ReadPath::Graph { max_tokens }`; the default for story sessions and composed sessions,
+explicit for sentence sessions) every token a session takes is written to its working graph:
 - a **Token node** through the token index (`Graph::add`: the token stream's order, with its statistical features),
-  carrying the exact attribute `block.position` (its position in its sentence) and the dense row `block.address`
-  (width q1: the token's addressing vector, what the attention reads as query and key);
-- before each sentence's first token, a **Sentence node** carrying START's addressing vector as its row: the query
-  at the sentence's first position and the START read candidate. A story session writes END as a token node and
-  begins the next sentence's node.
+  carrying the exact attribute `block.position` (its position in its sentence) and dense rows:
+  - `block.address` (width q1): the token's addressing vector, what the attention reads as query and key;
+  - `block.value` (width d): the token's row of the value table, what the primary read sums;
+  - where the model reads them, `block.embed` (the embedding, read by first-pass states on a model with a value
+    table) and `block.value.head{i}` (further head `i`'s values);
+- before each sentence's first token, a **Sentence node** carrying START's rows: the query at the sentence's first
+  position and the START read candidate. A story session writes END as a token node and begins the next sentence's
+  node.
 
 The block's attention is an `Address` over those nodes ([addressing.md](addressing.md), `BlockAttention`): the query
-is the current token node (or the Sentence node), distances are differences in the token index. Budgets: at most
-`max_tokens` token nodes (caller-supplied; for a story session the story's own limit), one Sentence node per token
-and one more (`max_nodes`), and a row on each (`max_dense_values`); a refused token changes nothing
-(`Session::try_push`). **Not on the graph yet:** the read itself (`Σ weight · value(token)`), the transform, the
-further heads of two-pass models, the story read and the readout still run over token arrays, from the route's
-sentence positions; the composed session's `Document` graph is a separate graph (its base story session keeps its
-own token graph).
+is the current token node (or the Sentence node), distances are differences in the token index. Further heads are
+addressed the same way under their own relevance (`Model::head_route_on_graph`). **The reads are graph-addressed:**
+the primary read, a first-pass state's embedding read and the further heads' reads are `Graph::read_dense` over the
+route's nodes and weights, summing the rows stored on those nodes (a dense kernel over rows the graph supplies by
+node id). The array path (`ReadPath::Array`: tables indexed by the token array) stays as the parity reference; the
+two give the same routes, reads, readout inputs and logits bit for bit (`tests/token_graph.rs`,
+`tests/graph_reads.rs`; published bc and fr included).
+
+Budgets: at most `max_tokens` token nodes (caller-supplied; for a story session the story's own limit), one Sentence
+node per token and one more (`max_nodes`), and every row on each (`max_dense_values`: `token_graph::budgets` of
+`row_width`). Tokens and Sentence nodes are never written while a region is open (refused cleanly, not the panic of
+`Graph::add`). A refused token changes nothing (`Session::try_push`; a story reports `StoryError::Graph`).
+
+**One graph per document.** A composed session's base story session writes its Token and Sentence nodes into the
+document's working graph (`StorySession::on_graph`; `Composition::session` does so by default,
+`Composition::session_on_path` chooses), beside the Capability nodes, the slot memory's entities and the numeric
+read's kept results: one graph, one identity space. The document's budgets are the stages' plus the token graph's,
+stated by the caller's `max_tokens`. The numeric read's regions open and close inside a stage call, and tokens are
+written only between them. The document reads its token stream from the Token nodes (`Document::tokens`,
+`last_tokens`: the exact stage's context), keeping no token array on the graph path. A story on a document's graph
+cannot `reset` (the graph holds one story).
+
+**Still array-only.** The route's slots name sentence positions (the `Route` type is shared with full-sentence
+execution) and are mapped back to the sentence's nodes; the contextual value's read over earlier first-pass states,
+the story read's candidates (earlier sentences' first-pass states), the role blocks' filters, the transform and the
+readout's input row are formed in per-session arrays. The readout is a dense kernel over that row, whose identity is
+the query node's. Full-sentence execution (`Model::run`, fitting, explanation) reads token arrays: it is the corpus
+kernel and the parity reference. The document's `seen` set is an occurrence index kept beside the graph, updated on
+each token the graph holds; the word stream is still a vector.
 
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 
@@ -143,8 +168,9 @@ unchanged (every compose and checkpoint parity suite passes).
 **The composed session's document** (`compose::Document`) is the per-document state every stage reads: the token
 stream, the tokens seen, the word stream and a working graph. The exact and evidence stages keep no copy of the token
 stream. The slot memory is Entity nodes with `slot/<class>` edges in the document's graph (one `SharedGraph`, tested
-at the composition level), overwritten on write. Still transitional: the token and word streams are vectors beside
-the graph, not token nodes, and the slot session keeps its own short `recent` and `span` buffers.
+at the composition level), overwritten on write. On the graph read path the token stream is the graph's Token nodes
+(above). Still transitional: the word stream is a vector beside the graph, the tokens-seen set an index beside it,
+and the slot session keeps its own short `recent` and `span` buffers.
 
 Implemented for quantities in `qlm_block::quantity::graph`:
 - `write_records`;

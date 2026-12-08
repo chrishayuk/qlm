@@ -74,6 +74,7 @@ use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellSession, SpellVocab};
 use crate::story::{StoryLimits, StorySession};
+use crate::token_graph::{self, ReadPath};
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -304,6 +305,10 @@ impl Composition {
     }
 
     /// As [`Composition::session`], with the derivation policy of the numeric read.
+    ///
+    /// One graph per document: the base story session writes its Token and Sentence nodes (with
+    /// their addressing and value rows) into the document's working graph, whose budgets cover
+    /// them ([`crate::token_graph::budgets`]) beside the stages' state.
     pub fn session_with<M: Deref<Target = Model> + Clone>(
         &self,
         model: M,
@@ -311,6 +316,29 @@ impl Composition {
         max_tokens: usize,
         read_policy: Option<Box<dyn ReadPolicy>>,
     ) -> Result<ComposedSession<M>, String> {
+        let path = ReadPath::Graph { max_tokens };
+        self.session_on_path(model, policy, max_tokens, read_policy, path)
+    }
+
+    /// As [`Composition::session_with`], with the base story session's read path: on
+    /// [`ReadPath::Graph`] (whose `max_tokens` must cover the session's) its tokens are the
+    /// document graph's Token nodes; on [`ReadPath::Array`] (the parity reference) the base
+    /// session reads token arrays and the document keeps its own token array.
+    pub fn session_on_path<M: Deref<Target = Model> + Clone>(
+        &self,
+        model: M,
+        policy: Policy,
+        max_tokens: usize,
+        read_policy: Option<Box<dyn ReadPolicy>>,
+        path: ReadPath,
+    ) -> Result<ComposedSession<M>, String> {
+        if let ReadPath::Graph { max_tokens: n } = path {
+            if n < max_tokens {
+                return Err(format!(
+                    "a token graph of {n} tokens for a session of up to {max_tokens}"
+                ));
+            }
+        }
         if model.v1() != self.v1 {
             return Err(format!(
                 "the composition covers {} ids, the model {}",
@@ -325,7 +353,7 @@ impl Composition {
                 model.end()
             ));
         }
-        let base = StorySession::new(model, policy, StoryLimits { max_tokens })?;
+        let limits = StoryLimits { max_tokens };
         let end = self.config.end;
         // The document's working graph, shared with the stages that write state into it.
         // Each numeric read keeps at most `retained_per_read` nodes, and there is at most one read per pushed id.
@@ -339,10 +367,26 @@ impl Composition {
         if let Some(l) = &self.capabilities {
             budgets.max_nodes = budgets.max_nodes.saturating_add(l.len());
         }
-        let graph = qlm_wgraph::shared_graph(budgets);
+        // The base story's Token and Sentence nodes and their rows.
+        let on_graph = matches!(path, ReadPath::Graph { .. });
+        if on_graph {
+            let tokens = token_graph::budgets(max_tokens, token_graph::row_width(&model));
+            budgets = token_graph::add_budgets(budgets, tokens);
+        }
+        let graph = token_graph::model_graph(&model, budgets);
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
+        let (base, doc) = match on_graph {
+            true => (
+                StorySession::on_graph(model, policy, limits, graph.clone())?,
+                Document::with_token_nodes(graph.clone()),
+            ),
+            false => (
+                StorySession::on_path(model, policy, limits, ReadPath::Array)?,
+                Document::on(graph.clone()),
+            ),
+        };
         let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
@@ -404,7 +448,10 @@ impl Composition {
             })
             .next()
             .unwrap_or("\n");
-        ComposedSession::with_document(base, stages, spell, max_tokens, Document::on(graph))?
-            .with_top(top, self.data.words.clone(), end_word)
+        ComposedSession::with_document(base, stages, spell, max_tokens, doc)?.with_top(
+            top,
+            self.data.words.clone(),
+            end_word,
+        )
     }
 }

@@ -9,7 +9,9 @@
 //!
 //! On [`ReadPath::Graph`] one token graph spans the story: every token, END included, becomes a
 //! Token node, every sentence begins with a Sentence node, and each sentence's attention is
-//! addressed over its own token nodes ([`crate::token_graph`]).
+//! addressed over its own token nodes and its reads take their value rows from them
+//! ([`crate::token_graph`]). [`StorySession::on_graph`] writes them into a caller's working graph
+//! (a composed session's document graph: one graph per document).
 
 use super::{SentenceTerms, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
@@ -29,6 +31,8 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     /// Log-probability (nats) of every scored token, `None` where appended unscored.
     history: Vec<Option<f64>>,
     path: ReadPath,
+    /// Whether the token graph is the caller's ([`StorySession::on_graph`]), not the story's own.
+    shared: bool,
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -63,9 +67,38 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 ));
             }
         }
+        let tg = Self::token_graph(&model, path)?;
+        Self::with_graph(model, policy, limits, path, tg, false)
+    }
+
+    /// As [`StorySession::new`], writing the story's Token and Sentence nodes and their rows into
+    /// the caller's working graph `graph` (a composed session's document graph), whose budgets
+    /// must cover them ([`crate::token_graph::budgets`] of `limits.max_tokens`). Refused: a graph
+    /// without room for the first sentence, or with a region open. A token the graph refuses is
+    /// refused by the story with nothing changed ([`StoryError::Graph`]).
+    pub fn on_graph(
+        model: M,
+        policy: Policy,
+        limits: StoryLimits,
+        graph: qlm_wgraph::SharedGraph,
+    ) -> Result<Self, String> {
+        let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
+        let path = ReadPath::Graph {
+            max_tokens: limits.max_tokens,
+        };
+        Self::with_graph(model, policy, limits, path, Some(tg), true)
+    }
+
+    fn with_graph(
+        model: M,
+        policy: Policy,
+        limits: StoryLimits,
+        path: ReadPath,
+        tg: Option<TokenGraph>,
+        shared: bool,
+    ) -> Result<Self, String> {
         let state = StoryState::new(model.end(), limits)
             .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
-        let tg = Self::token_graph(&model, path)?;
         let sentence = Session::new(model.clone(), policy.clone())?
             .in_story(model.story_context(state.recent()))
             .with_token_graph(tg);
@@ -78,6 +111,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             terms,
             history: Vec::new(),
             path,
+            shared,
         })
     }
 
@@ -172,9 +206,24 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     fn append(&mut self, tok: usize) -> Result<(), StoryError> {
+        // the token graph is checked first, so a token it refuses (a document graph's budgets
+        // or an open region) changes nothing; its token limit is the story's own
+        if tok > self.model.end() {
+            return Err(StoryError::Token {
+                tok,
+                end: self.model.end(),
+            });
+        }
+        if let Some(g) = self.sentence.token_graph() {
+            let room = match tok == self.model.end() {
+                true => g.check_token_then_sentence(),
+                false => g.check_token(),
+            };
+            if self.state.tokens() < self.state.limits().max_tokens {
+                room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
+            }
+        }
         let closed = self.state.push(tok)?;
-        // the token graph holds the story's tokens under the story's own limit, which the state
-        // has just checked
         if closed {
             let mut tg = self.sentence.take_token_graph();
             if let Some(g) = &mut tg {
@@ -226,13 +275,21 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         lp.len() - 1
     }
 
-    /// Begin a new story (the limits are kept).
-    pub fn reset(&mut self) {
+    /// Begin a new story (the limits are kept), on a new token graph of the story's own.
+    /// Refused (nothing changes) for a story writing into a caller's graph
+    /// ([`StorySession::on_graph`]): a document's graph holds one story.
+    pub fn reset(&mut self) -> Result<(), StoryError> {
+        if self.shared {
+            return Err(StoryError::Graph(
+                "a story on a document's graph cannot begin a new story".into(),
+            ));
+        }
         self.state.reset();
         let tg = Self::token_graph(&self.model, self.path).expect("accepted at the start");
         self.sentence = self.new_sentence(tg);
         self.terms = terms_of(&self.model, &self.state);
         self.history.clear();
+        Ok(())
     }
 }
 
