@@ -110,7 +110,7 @@ def test_reuse_expresses_square_and_double(name, x, want):
 
 def test_a_declared_constant_expresses_successor():
     g, goal = problem([9])
-    one = C.add_constant(g, 1)
+    one = C.write_constant(g, 1)
     assert C.is_constant(g, one) and g.provenance(one)["mode"] == "supplied"
     assert C.state_features(g) == ["state:quantities=1", "state:results=0"]
     ops = C.operands(g)
@@ -138,3 +138,10 @@ def test_binding_order_bound_and_switch():
         run(bindings="with_repetition", max_bindings=8)
     with pytest.raises(ValueError, match="unknown bindings"):
         run(bindings="reuse")
+
+
+def test_add_constant_is_a_deprecated_alias_of_write_constant():
+    g, _ = problem([9])
+    with pytest.warns(DeprecationWarning):
+        n = C.add_constant(g, 3)
+    assert C.is_constant(g, n)

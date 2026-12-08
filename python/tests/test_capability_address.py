@@ -31,7 +31,7 @@ def task(lib, x):
     nodes = C.write_capability_nodes(g, lib)
     n = g.add_node("quantity", mode="observed", op="record")
     g.set_attr(n, "value", x)
-    consts = [C.add_constant(g, 1), C.add_constant(g, 2)]
+    consts = [C.write_constant(g, 1), C.write_constant(g, 2)]
     goal = g.add_node("goal", mode="observed", op="record")
     cands = C.capability_candidates(g, lib, domain="non_negative_integers", work=1 << 12, store_bits=1 << 12)
     return g, nodes, [n], consts, goal, cands

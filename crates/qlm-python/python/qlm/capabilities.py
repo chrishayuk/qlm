@@ -13,7 +13,8 @@
 - ``Invocable``, ``CountedKeys``, ``BindTable``, ``operands``, ``state_features``, ``invoke_step``: the cycle over
   the working graph (address by counted keys, filter by arity/domain/definedness, bind, execute, write a Result node);
   ``invoke_step(..., bindings="with_repetition")`` lets one operand fill several slots (``multiply(x, x)``);
-  ``add_constant(graph, value)`` declares a constant operand node (``add(x, 1)``), ``is_constant(graph, node)``.
+  ``write_constant(graph, value)`` writes a constant operand node (``add(x, 1)``), ``is_constant(graph, node)``;
+  ``add_constant`` is its deprecated former name.
 - ``write_quantities(graph, state, derivations)``: records, the goal and the derivations as typed nodes of a
   ``qlm.graph.Graph`` (Result nodes carry provenance "supplied" or "acquired" with the capability's id), and
   ``answer_values(graph, goal)``: the answer distribution read back from the graph.
@@ -27,12 +28,19 @@ Every bound is the caller's; a failed or over-budget call raises ``ValueError``,
 from ._engine import acquire, merge  # noqa: F401
 from ._engine import Capability, Library, answer_values, call_operation, capability_id, write_quantities  # noqa: F401
 from ._engine import BindTable, CountedKeys, Invocable, invoke_step, operands, state_features  # noqa: F401
-from ._engine import add_constant, is_constant  # noqa: F401
+from ._engine import is_constant, write_constant  # noqa: F401
 
 __all__ = [
     "acquire", "merge", "call_operation", "capability_id", "Library", "Capability", "write_quantities", "answer_values",
-    "Invocable", "CountedKeys", "BindTable", "operands", "state_features", "invoke_step", "add_constant", "is_constant",
+    "Invocable", "CountedKeys", "BindTable", "operands", "state_features", "invoke_step", "write_constant", "is_constant",
 ]
+
+
+def add_constant(graph, value):
+    """Deprecated: the former name of ``write_constant`` (the engine's ``invoke::write_constant``)."""
+    import warnings
+    warnings.warn("qlm.capabilities.add_constant is deprecated; use write_constant", DeprecationWarning, stacklevel=2)
+    return write_constant(graph, value)
 
 # Labelled execution (qlm-program `modes`): ``EXECUTION_MODES`` (supplied, acquired, verified, unverified-native) and
 # ``ModeExecutor(capabilities, callables, order, *, proofs, contract, result_bits, work_bits, store_bits)``: every
