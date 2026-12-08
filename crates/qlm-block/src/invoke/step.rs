@@ -2,8 +2,10 @@
 
 use super::bind::BindTable;
 use super::constant::is_constant;
+use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
+use crate::cycle::is_rejected;
 use crate::quantity::graph::{write_result, QuantityTypes};
 use crate::quantity::{Domain, Transform};
 use qlm_alu::{Alu, Value};
@@ -55,13 +57,19 @@ impl Invocable {
     /// op(args) exactly, or None outside the domain, on failure, or past the work bound. The second value is
     /// true when the failure was the work bound (a resource refusal, as the ALU's).
     pub fn apply(&self, args: &[Value], alu: &Alu) -> (Option<Value>, bool) {
+        let (v, spent, _) = self.apply_counted(args, alu);
+        (v, spent)
+    }
+
+    /// [`Invocable::apply`], with the steps the execution used (0 outside the domain).
+    pub fn apply_counted(&self, args: &[Value], alu: &Alu) -> (Option<Value>, bool, u64) {
         if !args.iter().all(|a| self.domain.admits(a)) {
-            return (None, false);
+            return (None, false, 0);
         }
         let mut w = Work::new(self.work);
         match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
-            Ok(v) => (Some(v), false),
-            Err(_) => (None, w.used >= self.work),
+            Ok(v) => (Some(v), false, w.used),
+            Err(_) => (None, w.used >= self.work, w.used),
         }
     }
 
@@ -132,7 +140,8 @@ pub struct StepCandidate {
 ///    (they take no rank, so declaring a constant leaves the quantities' features unchanged);
 /// 3. Result nodes, features `kind:result`, `rank:result`;
 ///
-/// each followed by `extra(node)`.
+/// each followed by `extra(node)`. A node the cycle's goal test rejected (`crate::cycle::REJECTED`) is not an
+/// operand.
 pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
@@ -140,7 +149,7 @@ pub fn operands(
 ) -> Vec<Operand> {
     let mut out = Vec::new();
     let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some())
+        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n))
         .collect();
     for (i, &n) in quantities
         .iter()
@@ -158,7 +167,7 @@ pub fn operands(
         out.push(Operand { node: n, feats });
     }
     for n in g.nodes_of(NodeKind::Result) {
-        if g.attr(n, t.value).is_none() {
+        if g.attr(n, t.value).is_none() || is_rejected(g, n) {
             continue;
         }
         let mut feats = vec!["kind:result".to_string(), "rank:result".to_string()];
@@ -198,72 +207,6 @@ pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
         f.push("state:ratio-values".into());
     }
     f
-}
-
-/// The bindings of `k` slots over `n` operands in lexicographic order (see [`Bindings`]), at most `limit`.
-fn bindings(
-    n: usize,
-    k: usize,
-    mode: Bindings,
-    limit: usize,
-    out: &mut Vec<Vec<usize>>,
-) -> Result<(), String> {
-    fn rec(
-        n: usize,
-        k: usize,
-        reuse: bool,
-        cur: &mut Vec<usize>,
-        used: &mut [bool],
-        out: &mut Vec<Vec<usize>>,
-        limit: usize,
-    ) -> bool {
-        if cur.len() == k {
-            if out.len() >= limit {
-                return false;
-            }
-            out.push(cur.clone());
-            return true;
-        }
-        for i in 0..n {
-            if used[i] && !reuse {
-                continue;
-            }
-            let was = used[i];
-            used[i] = true;
-            cur.push(i);
-            let ok = rec(n, k, reuse, cur, used, out, limit);
-            cur.pop();
-            used[i] = was;
-            if !ok {
-                return false;
-            }
-        }
-        true
-    }
-    let reuse = mode == Bindings::WithRepetition;
-    if rec(
-        n,
-        k,
-        reuse,
-        &mut Vec::new(),
-        &mut vec![false; n],
-        out,
-        limit,
-    ) {
-        Ok(())
-    } else {
-        Err(format!(
-            "more than {limit} bindings of {k} slots over {n} operands"
-        ))
-    }
-}
-
-fn logsumexp(xs: &[f64]) -> f64 {
-    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if !m.is_finite() {
-        return m;
-    }
-    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
 }
 
 /// One step: given the address's log-scores of the capabilities (`address[i]` for `caps[i]`, from
@@ -312,65 +255,17 @@ pub fn invoke_step(
                 .ok_or(format!("operand {} has no value", o.node))
         })
         .collect::<Result<_, _>>()?;
-    let lp = address;
-    let mut order: Vec<usize> = (0..caps.len()).collect();
-    order.sort_by(|&a, &b| lp[b].total_cmp(&lp[a]).then(a.cmp(&b)));
-    // (cap, binding, value, log P(cap) + log P(binding | cap))
-    let mut cands: Vec<(usize, Vec<usize>, Value, f64)> = Vec::new();
-    let mut taken = 0;
-    for c in order {
-        if taken >= cfg.top_caps {
-            break;
-        }
-        let k = caps[c].arity();
-        let enough = match cfg.bindings {
-            Bindings::Distinct => k <= ops.len(),
-            Bindings::WithRepetition => !ops.is_empty(),
-        };
-        // -inf: the caller masks the capability (not proposed).
-        if !enough || lp[c] == f64::NEG_INFINITY {
-            continue;
-        }
-        let mut perms = Vec::new();
-        bindings(ops.len(), k, cfg.bindings, cfg.max_bindings, &mut perms)?;
-        let mut mine: Vec<(Vec<usize>, Value, f64)> = Vec::new();
-        for p in perms {
-            if let Some(r) = cfg.require {
-                if !p.iter().any(|&i| ops[i].node == r) {
-                    continue;
-                }
-            }
-            let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
-            let (Some(v), _) = caps[c].apply(&args, alu) else {
-                continue;
-            };
-            let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
-            let s = bind.score(c, &per);
-            if s == f64::NEG_INFINITY {
-                continue; // the binding table excludes it
-            }
-            mine.push((p, v, s));
-        }
-        if mine.is_empty() {
-            continue; // the state admits no binding: not proposed
-        }
-        taken += 1;
-        let z = logsumexp(&mine.iter().map(|m| m.2).collect::<Vec<_>>());
-        for (p, v, s) in mine {
-            cands.push((c, p, v, lp[c] + s - z));
-        }
-    }
-    let z = logsumexp(&cands.iter().map(|c| c.3).collect::<Vec<_>>());
-    let mut out: Vec<StepCandidate> = (cands.into_iter())
-        .map(|(cap, p, value, s)| StepCandidate {
-            cap,
-            operands: p.iter().map(|&i| ops[i].node).collect(),
-            value,
-            prob: (s - z).exp(),
-            node: None,
-        })
+    let require = cfg.require.map(|r| [r]);
+    let e = Enumerate {
+        top_caps: cfg.top_caps,
+        max_bindings: cfg.max_bindings,
+        bindings: cfg.bindings,
+        require: require.as_ref().map(|r| &r[..]),
+    };
+    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)?)
+        .into_iter()
+        .map(|(c, _)| c)
         .collect();
-    out.sort_by(|a, b| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));
     if cfg.write {
         let e = |e: qlm_wgraph::StateError| format!("{e:?}");
         // Every write is checked before the first, so a refusal leaves the graph unchanged.

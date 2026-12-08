@@ -155,9 +155,9 @@ fn alu(result_bits: u64, work_bits: u64) -> PyResult<Alu> {
 /// `mode="acquired"`. Equality and hashing are by content identity alone.
 #[pyclass(name = "Effect", module = "qlm", frozen, skip_from_py_object)]
 pub(crate) struct PyEffect {
-    effect: Effect,
+    pub(crate) effect: Effect,
     id: String,
-    acquired: bool,
+    pub(crate) acquired: bool,
 }
 
 impl PyEffect {

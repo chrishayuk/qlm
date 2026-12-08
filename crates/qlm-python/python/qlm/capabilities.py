@@ -16,8 +16,9 @@
   ``qlm.graph.Graph`` (Result nodes carry provenance "supplied" or "acquired" with the capability's id), and
   ``answer_values(graph, goal)``: the answer distribution read back from the graph.
 
-Also ``trace_call`` (per-step execution records) and effects (``Effect``, ``observe``, ``current_state``, ``versions``,
-``apply_effect``, ``acquire_effect``), described where they are imported below.
+Also ``trace_call`` (per-step execution records), effects (``Effect``, ``observe``, ``current_state``, ``versions``,
+``apply_effect``, ``acquire_effect``) and the bounded cycle over invoke, effect and dense steps (``run_cycle``,
+``DenseMap``), described where they are imported below.
 
 Every bound is the caller's; a failed or over-budget call raises ``ValueError``, never a guess.
 """
@@ -71,3 +72,17 @@ from ._engine import (Effect, EffectRefusal, EntityState, acquire_effect, apply_
 
 __all__ += ["Effect", "EffectRefusal", "EntityState", "observe", "current_state", "versions", "apply_effect",
             "acquire_effect"]
+
+# The bounded cycle (R11c; ``qlm_block::cycle``; docs/architecture/cycle.md): ONE cycle over invoke, effect and dense
+# steps. ``run_cycle(graph, inputs, constants, *, goal_test, max_steps, beam, max_branches, max_rejected_nodes,
+# max_expansions, max_work, kind_log_prior, region, goal=None, invoke=None, effect=None, dense=None)``; every bound
+# is required (per-kind lists are [invoke, effect, dense]). ``invoke`` = {caps, address, bind, top_caps,
+# max_operands, max_bindings, bindings, result_bits, work_bits}; ``effect`` = {effects, score, top_effects,
+# max_bindings, max_versions, store_bits, work, region, result_bits, work_bits}; ``dense`` = {maps, score, top_maps,
+# max_operands}. A scorer is a callable(partial) -> log-scores, or per-depth score lists. ``goal_test`` is a
+# callable(info) -> "accept" | "continue" | "reject" | (verdict, stop_log_prob), or {"kind", "carries"} (the type
+# goal: a minimal baseline). At inference a goal test never reads a gold answer; a value oracle is an evaluation
+# control only. ``DenseMap(name, from_type, to_type, matrix)``: a content-addressed dense map (``id``).
+from ._engine import DenseMap, run_cycle  # noqa: E402,F401
+
+__all__ += ["DenseMap", "run_cycle"]

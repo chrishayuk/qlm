@@ -19,6 +19,7 @@
 
 mod bind;
 mod constant;
+pub(crate) mod enumerate;
 mod keys;
 mod step;
 
