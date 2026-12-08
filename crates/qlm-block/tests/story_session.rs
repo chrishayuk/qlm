@@ -177,3 +177,44 @@ fn a_prompt_appended_unscored_conditions_like_a_scored_one() {
     assert_eq!(b.total_logp(), None);
     assert!(a.total_logp().is_some());
 }
+
+#[test]
+fn the_readout_input_gives_the_block_logits_and_changes_nothing() {
+    // engine requirement 13: readout_input() is the vector the readout multiplies to give base_logits()
+    for with in [true, false] {
+        let m = model(with, PARAMS);
+        let st = story(m.v, 11);
+        let full = score_story(&m, &st, &Policy::Threshold, LIMITS).unwrap();
+        let mut s = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+        let mut inc = Vec::new();
+        for &t in st.iter().flatten() {
+            let x = s.readout_input();
+            assert_eq!(x.len(), m.readout.din);
+            assert_eq!(
+                m.readout.logits(&x, 1),
+                s.base_logits(),
+                "story memory {with}"
+            );
+            assert_eq!(s.readout_input(), x, "repeatable before a push");
+            inc.push(s.push(t).unwrap());
+        }
+        // reading states does not change the scores
+        assert_eq!(inc, full, "story memory {with}");
+    }
+}
+
+#[test]
+fn the_readout_input_is_the_same_whether_logits_were_asked_first() {
+    let m = model(true, PARAMS);
+    let st = story(m.v, 13);
+    let (mut a, mut b) = (
+        StorySession::new(&m, Policy::Threshold, LIMITS).unwrap(),
+        StorySession::new(&m, Policy::Threshold, LIMITS).unwrap(),
+    );
+    for &t in st.iter().flatten() {
+        let _ = a.base_logits();
+        assert_eq!(a.readout_input(), b.readout_input());
+        a.push(t).unwrap();
+        b.push(t).unwrap();
+    }
+}

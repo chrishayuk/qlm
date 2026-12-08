@@ -109,18 +109,20 @@ for tag, mm, use in (("story read", m.with_story_read(read), None), ("story read
     Xs[:, d:2 * d] += ref
     if use is not None:
         Xs[:, :2 * d] += np.asarray(use.outputs(np.ascontiguousarray(Xs)))
-    worst, o = 0.0, 0
+    worst, wstate, o = 0.0, 0.0, 0
     for st in stories:
         ses = mm.story_session(1000)
         lps = []
         for s in st:
             for t, tok in enumerate(s):
                 worst = max(worst, float(np.abs(np.asarray(ses.base_logits()) - (Xs[o + t] @ W[:-1] + W[-1])).max()))
+                wstate = max(wstate, float(np.abs(np.asarray(ses.readout_input()) - Xs[o + t]).max()))
                 lps.append(ses.push(tok))
             o += len(s)
         full = np.asarray(mm.score_stories([st], 1000)[0])
         check(bool((full == np.asarray(lps)).all()), f"{tag}: score_stories equals the session's pushes ({len(lps)} tokens)")
     check(worst < 1e-10, f"{tag}: story-session logits equal the numpy readout of the state (worst {worst:.1e})")
+    check(wstate < 1e-10, f"{tag}: story-session readout_input() equals the frame's readout input (worst {wstate:.1e})")
 check(float(np.abs(np.asarray(m.with_story_read(read).states(seqs)[0]) - X).max()) == 0.0, "sentences on their own are unchanged by a story read")
 
 # the distance-aware read: r += sum_d (sum_{j at d} b_j VP[w_j]) (I + M_d), scores + s1.U[:, d] + beta[d]
@@ -171,15 +173,17 @@ md = m.with_story_read(rd).with_interaction(blk)
 Xs = X.copy()
 Xs[:, d:2 * d] += ref3
 Xs[:, :2 * d] += np.asarray(blk.outputs(np.ascontiguousarray(Xs)))
-worst, o = 0.0, 0
+worst, wstate, o = 0.0, 0.0, 0
 for st in stories:
     ses = md.story_session(1000)
     for s in st:
         for t, tok in enumerate(s):
             worst = max(worst, float(np.abs(np.asarray(ses.base_logits()) - (Xs[o + t] @ W[:-1] + W[-1])).max()))
+            wstate = max(wstate, float(np.abs(np.asarray(ses.readout_input()) - Xs[o + t]).max()))
             ses.push(tok)
         o += len(s)
 check(worst < 1e-10, f"distance-aware story read + interaction block: story-session logits equal the numpy readout (worst {worst:.1e})")
+check(wstate < 1e-10, f"distance-aware story read + interaction block: story-session readout_input() equals the frame's readout input (worst {wstate:.1e})")
 raises(lambda: qlm.StoryRead(VP, Q, K, W3, value_maps=M3[:2].copy()), "value maps of another window are refused")
 raises(lambda: qlm.StoryRead(VP, Q, K, W3, query_bias=U3[:, :2].copy()), "a query bias of another window is refused")
 raises(lambda: qlm.StoryRead(VP, Q, K, W3, bias=B3[:2].copy()), "a bias of another window is refused")
