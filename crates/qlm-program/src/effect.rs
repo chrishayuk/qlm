@@ -18,7 +18,8 @@
 //! every program reads only that snapshot: the order in which updates are listed or run cannot change
 //! the outcome. A role with no value (absent or unknown) enters as `Value::Unknown` (symbol
 //! `1 + role`); a program that reads it is refused by the ALU ([`Refusal::Unread`]), and one that
-//! does not read it is unaffected.
+//! does not read it is unaffected. An event without a number ([`Effect::evaluate_on`] with `None`)
+//! passes `n` the same way (symbol 0): a program that reads it is refused ([`Refusal::NoNumber`]).
 //!
 //! **Domain.** This contract's states are counts: whole numbers, never negative. A result that is
 //! not an integer, or is negative, is refused. Refusals are never a value: an answer never treats
@@ -215,6 +216,8 @@ pub enum Refusal {
     Malformed(EffectError),
     /// A program read role `role`'s value, and it has none (absent or unknown).
     Unread { role: usize },
+    /// A program read the event's number, and the event has none.
+    NoNumber,
     /// A result below zero (counts are never negative).
     Negative { role: Option<usize> },
     /// A result that is not an integer.
@@ -316,6 +319,19 @@ impl Effect {
         store_bits: u64,
         work: &mut Work,
     ) -> Result<Outcome, Refusal> {
+        self.evaluate_on(Some(n), roles, alu, store_bits, work)
+    }
+
+    /// [`Effect::evaluate`] for an event that may have no number (`None`: a program reading `n` is
+    /// refused with [`Refusal::NoNumber`]).
+    pub fn evaluate_on(
+        &self,
+        n: Option<&BigInt>,
+        roles: &[Option<BigInt>],
+        alu: &Alu,
+        store_bits: u64,
+        work: &mut Work,
+    ) -> Result<Outcome, Refusal> {
         self.check().map_err(Refusal::Malformed)?;
         if roles.len() != self.arity {
             return Err(Refusal::Malformed(EffectError::Updates {
@@ -323,7 +339,8 @@ impl Effect {
                 given: roles.len(),
             }));
         }
-        let args: Vec<Value> = std::iter::once(Value::Int(n.clone()))
+        let number = n.map_or(Value::Unknown(SymbolId(0)), |n| Value::Int(n.clone()));
+        let args: Vec<Value> = std::iter::once(number)
             .chain(roles.iter().enumerate().map(|(i, v)| match v {
                 Some(v) => Value::Int(v.clone()),
                 None => Value::Unknown(SymbolId(i as u64 + 1)),
@@ -354,10 +371,13 @@ impl Effect {
     }
 }
 
-/// The role a value-less input stands for.
+/// The input a value-less argument stands for: the number (symbol 0) or a role (`1 + role`).
 fn unread(s: SymbolId) -> Refusal {
-    Refusal::Unread {
-        role: (s.0 as usize).saturating_sub(1),
+    match s.0 {
+        0 => Refusal::NoNumber,
+        r => Refusal::Unread {
+            role: r as usize - 1,
+        },
     }
 }
 
