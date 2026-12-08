@@ -7,7 +7,7 @@ its date. An experiment, a port or a refactor that conflicts with them is wrong,
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
 
-*Status (2026-12-08):* graph-native is the target and is partly current. Next-token prediction runs over token arrays in the block, not over working-graph nodes. The typed working graph carries slot memory, numeric-read derivations, effects and dense node features. Making token prediction address graph nodes, and making capabilities checkpoint-resident, are target ([`status.md`](status.md)).
+*Status (2026-12-08):* graph-native is the target and is partly current. The typed working graph carries slot memory, numeric-read derivations, effects, dense node features and Capability nodes; capabilities are checkpoint-resident (`capabilities/1`). Story and composed sessions write tokens as Token nodes, and the block's attention addresses them and reads their value rows from the graph; the array path remains as the parity reference, and the readout's input row, the story read's candidates and full-sentence execution and fitting still use per-session or token arrays. The composed session's stages do not yet run on the cycle ([`status.md`](status.md)).
 
 QLM asks whether an intelligent language model can be built without neural networks or backpropagation. It does not
 imitate a transformer internally. It competes with a transformer's observable capabilities.

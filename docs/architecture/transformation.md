@@ -9,7 +9,7 @@ A transformation applies an operation to what addressing read, and **writes its 
 |---|---|---|---|
 | supplied ALU operation | arithmetic, comparison, logic on exact values; refuses rather than guesses | `qlm_alu` | yes |
 | acquired capability | a program graph learned from examples, called by content id | `qlm_program::exec`, [capabilities.md](capabilities.md) | yes |
-| statistical transform | learned value transforms (H2x), explicit interactions of named quantities | `qlm_block` (`transform`, `interact`) | no (weights) |
+| statistical transform | learned value transforms (H2x), explicit interactions of named quantities; supplied dense maps between dense types | `qlm_block` (`memory`, the block's transform stage; `heads`; `interact`; `cycle::DenseTransform`) | no (weights) |
 
 ## Derivations: the implemented path (`qlm_block::quantity`)
 

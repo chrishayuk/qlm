@@ -22,6 +22,7 @@ Scores are unnormalised and deterministic. Turning them into read weights is one
 | scorer | evidence | where | status |
 |---|---|---|---|
 | `Lift` | statistical association: `from`'s q-features meet earlier nodes' k-features through a counted lift table | `qlm_wgraph::address::Lift` (= `Graph::address`, parity with the Python reference) | implemented |
+| `LiftTyped` | the same lift scoring over statistical features written on typed nodes, through a separate typed index | `qlm_wgraph::typed_features` (= `Graph::address_typed`) | implemented |
 | `Same`, `HasValue` | exact identity: an equal attribute value | `qlm_wgraph::address` | implemented |
 | `Follow`, `Back` | relations: edges forwards and backwards | `qlm_wgraph::address` | implemented |
 | `DenseBilinear` | bilinear relevance over dense node features: `(q_from · Q) · (k_j · K) + bias[bucket_j]`; candidates are the nodes carrying type `k` other than `from` (optionally only earlier ones, `causal`); the bias is indexed by the candidate's integer attribute (none when it is missing or out of range); `Q`, `K` and the bias are supplied | `qlm_wgraph::dense_address` (Python `Graph.address_dense`) | implemented (parity with a synthetic reference to 1e-12) |

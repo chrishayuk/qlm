@@ -11,10 +11,15 @@ whose semantics have stabilised, and it must reproduce the Python reference exac
 ## Status of this document (2026-12-08 stocktake)
 
 This document mixes three things, now kept apart. Details are in `docs/stocktake/`.
-- **Current architecture** (`stocktake/02`). Three engines share no state:
-  - the working graph (`qlm-wgraph`), used by no shipped model;
+- **Architecture at the stocktake** (`stocktake/02`). Three engines shared no state:
+  - the working graph (`qlm-wgraph`), then used by no shipped model;
   - the language model (`qlm-block`), with its own private stores and a fixed pipeline;
   - the computation crates (`qlm-alu` → `qlm-synth`).
+
+  Since then the convergence has connected them: a composed session's document state is one working graph (Token,
+  Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a checkpoint section,
+  and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects and dense maps over the graph. What remains
+  transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
   - `compose`'s fixed stage list and its per-mechanism sessions (slots, span copy, spell, quantity, counted gate,
     compare);
@@ -96,18 +101,19 @@ another:
 | crate | responsibility | status |
 |---|---|---|
 | `qlm-wgraph::basics` (was `qlm-core`) | the working graph's feature values, token and node ids, budgets, smoothing constants, Python-compatible summation (`py_sum`); scoped to the working-graph subsystem | implemented |
-| `qlm-wgraph` | working graph: typed sparse features (`node`), programs (`ops`), basic types (`basics`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`); the signed log-linear decoder over structured evidence features with parallel Newton fitting (`decoder`) | implemented, parity-tested |
+| `qlm-wgraph` | working graph: typed sparse features (`node`), programs (`ops`), basic types (`basics`), lift tables and counting (`lift`), the working graph with addressing, bounded writes, read-outs and traces (`graph`); typed state (`state`), the `Address` contract (`address`), statistical features on typed nodes (`typed_features`), dense node features and their addressing (`dense`, `dense_address`, `linalg`), scoped regions (`region`); the signed log-linear decoder over structured evidence features with parallel Newton fitting (`decoder`) | implemented, parity-tested |
 | `qlm-metrics` | observability: mergeable metrics, the standard capability breakdown, role statistics, operation counters, watchable run directories | implemented (basic and detailed levels) |
 | `qlm-format` | immutable model checkpoints: hashed manifest, vocabulary, `.npy` arrays, verified on open | implemented (FBLOCK checkpoints) |
 | `qlm-block` | the embedding-native block: one module per stage (represent, address, route, read, transform, decode; the readout's forward pass with its objective and gradient in `readout::linear`), traced execution, dependency-aware counterfactual replay; the HMM of contextual roles (`hmm`: one forward filter for the role block and the forward pass, role posteriors, full distributions, parallel Baum-Welch with bounded-memory deterministic reduction; parity-tested to 1e-12); learning over a frozen model in `fit`: the attention step's forward pass and parameter gradient (`fit::attention`), value learning by graph walk (`fit::values`), Baum-Welch (`fit::hmm`) | implemented, parity-tested |
 | `qlm-python` | Python bindings (`import qlm`), one module per bound area: `Graph`, `Program`, `LiftTable`, `count_lift`, `Hmm`, `Decoder`, `Metrics`, `Run`, `file_sha256`, `BlockModel`, `linear_nll_grad`, `linear_nll`, `linear_nll_grad_input` (the readout's credit to its input columns, for the attention step), `linear_nll_grad_l2` (the L2-penalised readout objective, separate weight and bias strengths), `linear_grouped_nll_grad_l2` (the same objective over grouped interchangeable classes, e.g. all classes unseen in training, with optional sqrt(multiplicity) rescaling; exact), `checkpoint_manifest`, `AttentionStep` and `attn_queries` (the attention step's forward pass and parameter gradient, streamed) | implemented |
 | `qlm-alu`, `qlm-store`, `qlm-step` | exact values (including `Value::Ref(NodeId)`), bounded memory, bounded steps and rules | implemented, parity-tested |
-| `qlm-program` | program graphs, exact execution, promotion to operations, content-addressed capability library (`capability`), execution modes | implemented |
-| `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory | implemented |
+| `qlm-program` | program graphs, exact execution (with traced calls, `exec::call_traced`), promotion to operations, content-addressed capability library and its JSON store form (`capability`, `capability::json`), execution modes, effects (`effect`), derivation templates (`template`) | implemented |
+| `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory; effect acquisition (`effect`); promotion of cycle templates (`compose::from_template`) | implemented |
 | `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
+| `qlm-block` (graph-native) | token nodes and the block's attention as an `Address` (`token_graph`), capability invocation (`invoke`), effects on the graph (`effects`), the bounded cycle (`cycle`), the model's capability library (`model_library`), capability addressing (`capability_address`) | implemented (see `architecture/status.md`) |
 | `qlm-cli` | command line (`trace`, `lift`, `block ...`, `story`, `pull`) | implemented (no composed-checkpoint support) |
 | `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
-| `qlm-format` (further) | the working graph's programs, lift tables and capabilities as sections | next (stocktake C10) |
+| `qlm-format` (further) | the working graph's programs and lift tables as sections | next (stocktake C10); capabilities are sections (`capabilities/1`, `capability-address/1`, `docs/SECTIONS.md`) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
 ## Observability
@@ -351,8 +357,11 @@ Experiments load one checkpoint instead of refitting the base in every arm, so a
 only in their learning mechanisms (`q-lm/v6/fblock_ckpt.py` writes one).
 
 **Sections and format version 2.** The ported research mechanisms (exact memory, mixture, slots,
-span copy, spell) are optional, versioned checkpoint sections with integer arrays (format
-version 2); a checkpoint without them is version 1 and unchanged. See `docs/SECTIONS.md`.
+span copy, spell, the numeric read and its policy), the composition, the capability library and a
+fitted capability address are optional, versioned checkpoint sections; those with integer arrays
+make the checkpoint format version 2. The model sections (readout refit, story read, interaction,
+story parameters) are float64 only. A checkpoint without sections is version 1 and unchanged. See
+`docs/SECTIONS.md`.
 
 ## The linear-softmax readout (`qlm_block::readout::linear`)
 
@@ -515,8 +524,9 @@ against `top_k_full_sort` on random, heavily tied and filtered inputs.
 (F1, F2 v2 and F3 v2 at 10k, 300 select sentences): log-probabilities, routes, memory keys,
 evaluation sums and slot sweeps.
 
-**Composition, a design for later (not implemented).** The interfaces still assume one addressing
-operation and one transformation. Multiple heads and blocks need:
+**Composition, a design for later (not implemented).** *Partly superseded:* further heads exist (`heads`,
+checkpoint feature `heads/1`, with contextual values `context-value/1`); blocks of heads do not. The interfaces still
+assume one addressing operation and one transformation. Multiple heads and blocks need:
 - a `Head` as (addressing vectors, relevance, routing rule, budget);
 - a block as a list of heads, a read combiner (concatenation or a sum, its own block of the
   state) and a transformation;
@@ -533,6 +543,9 @@ incremental execution too.
 None of this is built until an experiment asks for heads or depth.
 
 ## Representations as first-class, replaceable tables (a design; not implemented)
+
+*Partly superseded:* a value table separate from the embedding exists (`Model::with_values`, checkpoint feature
+`values/1`), as do the further heads' own value tables; the general named-table binding below does not.
 
 **The motivation:**
 - the block reads the same static embedding for addressing, reading and transforming;
