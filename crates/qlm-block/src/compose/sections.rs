@@ -1,6 +1,6 @@
 //! A composition and the checkpoint's sections, both ways: [`Composition::from_sections`]
 //! builds the composition a checkpoint describes (the composition section's stage order,
-//! exact prefix and slot rules over the data sections), and [`Composition::to_sections`] gives
+//! exact prefix and slot rules over the data sections, with the capability library), and [`Composition::to_sections`] gives
 //! the sections that persist a composition. One configuration ([`ComposeConfig`]) and one
 //! mask term ([`crate::MaskTerm`]) serve both.
 
@@ -32,6 +32,7 @@ impl Composition {
             slots,
             spell,
             numeric,
+            capabilities,
             composition,
             exact_prefix,
             slot_rules,
@@ -130,7 +131,7 @@ impl Composition {
             spell: cfg_spell,
             top,
         };
-        Composition::new(config, data, v1)
+        Composition::new_with(config, data, v1, capabilities.map(Arc::new))
     }
 
     /// The sections that persist this composition (no model sections), over a checkpoint
@@ -215,6 +216,7 @@ impl Composition {
             });
             s.composition.push(CompositionStage::NumericRead);
         }
+        s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());
         s.check().map_err(|e| e.to_string())?;
         Ok(s)
     }

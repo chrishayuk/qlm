@@ -30,6 +30,7 @@
 
 mod bytes;
 mod form;
+pub mod json;
 
 use crate::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, MAX_DEPTH,

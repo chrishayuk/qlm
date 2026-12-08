@@ -8,25 +8,8 @@
 
 use qlm_alu::{AluOp, Limits};
 
-/// The register file: `data` writable registers (`r0 .. r<data-1>`), followed by read-only
-/// registers holding the given constant values.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub data: usize,
-    pub constants: Vec<i64>,
-}
-
-impl Frame {
-    pub fn registers(&self) -> usize {
-        self.data + self.constants.len()
-    }
-
-    /// The value of register `r` if it is a constant register.
-    pub fn constant(&self, r: usize) -> Option<i64> {
-        r.checked_sub(self.data)
-            .and_then(|i| self.constants.get(i).copied())
-    }
-}
+/// The register file (`data` writable registers, then constant registers): the frame of the capability JSON form.
+pub use qlm_program::capability::json::{Frame, MAX_REGISTERS};
 
 /// The instructions a program may use: these ALU operations (each `dst := op(a, b)` over any two
 /// registers, written to a data register) and, if `read`, memory reads `dst := M[a]`.
@@ -46,9 +29,6 @@ pub struct Task {
     /// The output registers after the first, in order (empty: one output).
     pub further: Vec<usize>,
 }
-
-/// The largest frame accepted (a limit of the engine, far beyond what can be searched).
-pub const MAX_REGISTERS: usize = 1024;
 
 /// The bits of a search value (a machine integer), and of a product of two.
 pub const MIN_RESULT_BITS: u64 = 64;

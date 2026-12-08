@@ -1,7 +1,7 @@
 //! Effects as JSON, beside the capability JSON of their programs.
 //!
 //! An effect refers to its programs by capability id; the programs themselves are written as
-//! capabilities (`qlm_synth::json::capabilities_json`, the library form `{"capabilities": {ID: ...}}`),
+//! capabilities (`crate::capability::json::capabilities_json`, the store form `{"capabilities": {ID: ...}}`),
 //! and read back into a [`Library`] that resolves the ids:
 //!
 //! ```text

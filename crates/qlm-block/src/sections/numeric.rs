@@ -28,6 +28,7 @@ use super::fields::{bad, dec, floats, mask, u4, u8s, Out, Sec};
 use crate::compare::{AnswerTable, Comparison, QuestionStatus};
 use crate::compose::{BooleanData, NumericData, NumericReadConfig};
 use crate::counted_gate::{CountedGate, GateParams};
+use crate::model_library::ModelLibrary;
 use crate::quantity::QuantityLexicon;
 use qlm_alu::Value as Num;
 use qlm_format::{Checkpoint, Error, IntData, Result};
@@ -297,13 +298,19 @@ fn boolean(ck: &Checkpoint, v: &Value, v1: usize) -> Result<BooleanData> {
     })
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<NumericSection> {
+/// The section, its capability ids resolved in `library` (the checkpoint's `capabilities` section).
+pub(super) fn from_section(
+    ck: &Checkpoint,
+    v: &Value,
+    v1: usize,
+    library: Option<&ModelLibrary>,
+) -> Result<NumericSection> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,
         &["version", "read", "lexicon", "value_gate", "boolean"],
     )?;
-    let config = NumericReadConfig::from_json(s.get("read")?)
+    let config = NumericReadConfig::from_json_with(s.get("read")?, library)
         .map_err(|e| Error::Format(format!("config.{NAME}.read: {e}")))?;
     let data = NumericData {
         lexicon: Arc::new(lexicon(s.get("lexicon")?)?),

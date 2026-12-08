@@ -175,6 +175,19 @@ fn spell() -> SpellSection {
     }
 }
 
+/// A capability library (the capabilities section): one acquired program, r0 = r1 + r2.
+fn library() -> ModelLibrary {
+    let op = qlm_program::capability::json::operation_from_json(&json!({
+        "frame": {"data": 4, "constants": [0, 1]},
+        "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}}))
+    .unwrap();
+    let mut l = qlm_program::capability::Library::new();
+    l.insert(&op).unwrap();
+    ModelLibrary::new(l).unwrap()
+}
+
 fn all(reverse: bool) -> Sections {
     Sections {
         exact: Some(exact()),
@@ -209,6 +222,7 @@ fn all(reverse: bool) -> Sections {
                 ),
             ],
         }),
+        capabilities: Some(library()),
         composition: vec![
             St::ExactMemory,
             St::MaskTerms,
@@ -315,6 +329,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("spell", s.spell.is_some()),
         ("numeric_read", s.numeric.is_some()),
         ("read_policy", s.read_policy.is_some()),
+        ("capabilities", s.capabilities.is_some()),
     ] {
         if present {
             names.push(n);

@@ -1,11 +1,12 @@
-"""Transformation: acquired capabilities executed exactly (``qlm-program``, ``qlm-synth``'s JSON form).
+"""Transformation: acquired capabilities executed exactly (``qlm-program`` and its canonical JSON form).
 
 - ``call_operation(entry, args, work)``: execute a library entry (JSON text) on integer arguments;
 - ``capability_id(entry)``: its content identity (SHA-256 of the canonical form; 64 hex digits);
 - ``acquire(request) -> dict``: acquire a program from examples, in-process (a ``qlm-synth`` request as a dict,
   with its own budgets; the result as the binary prints it; the GIL released while it searches);
 - ``merge(documents) -> dict``: merge libraries of acquired programs (as ``qlm-synth merge FILE...``);
-- ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``);
+- ``Library``: a content-addressed store (``add(entry) -> id``, ``call(id, args, work)``, ``ids()``); a checkpoint
+  carries one as its ``capabilities/1`` section (``qlm.load(path).capabilities``, ``write_sections(..., capabilities=)``);
 - ``Capability(entry, name=, domain=, work=, store_bits=)``: a capability offered to derivations
   (``qlm.transitional.derive(..., capabilities=[...])``), applied only inside its domain;
 - ``Invocable``, ``CountedKeys``, ``BindTable``, ``operands``, ``state_features``, ``invoke_step``: the cycle over
