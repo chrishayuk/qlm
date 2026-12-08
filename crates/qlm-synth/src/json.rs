@@ -51,7 +51,8 @@
 //! call is written with op `L<j>`: two arguments as `a` and `b`, any other number as the list `a`
 //! with `b` null.
 //!
-//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]).
+//! A request with an `effect` field is an effect acquisition instead (see [`crate::effect::json`]); one with a
+//! `promote` field promotes a cycle template into a capability (see [`crate::compose::json`]).
 
 use crate::address::{Cut, Rule, Select};
 use crate::budget::{Meter, Spent};
@@ -75,7 +76,8 @@ mod run;
 
 /// The canonical forms of programs, operations and libraries (`qlm_program::capability::json`), re-exported.
 pub use qlm_program::capability::json::{
-    capabilities, capabilities_json, merge, node_json, operation_from_json, parse_nodes,
+    capabilities, capabilities_json, merge, node_json, operation_from_json, operation_json,
+    parse_nodes,
 };
 pub use run::run_request;
 use std::time::Duration;

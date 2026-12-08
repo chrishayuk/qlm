@@ -95,3 +95,17 @@ __all__ += ["Effect", "EffectRefusal", "EntityState", "observe", "current_state"
 from ._engine import DenseMap, run_cycle  # noqa: E402,F401
 
 __all__ += ["DenseMap", "run_cycle"]
+
+# Promotion (R12; ``qlm_synth::compose``; docs/architecture/capabilities.md): acquire -> compose -> verify (functional)
+# -> promote -> reuse. ``promote_template(template, constants, library, cases, *, domain, work, store_bits,
+# result_bits, work_bits, max_steps)`` compiles an invoke-only template (exactly a ``run_cycle`` chain's
+# ``template``; ``constants`` the cycle's constant values) into ONE program calling the step capabilities by content
+# id, executes it on the caller's ``cases`` ([{"inputs": [...], "output": v}]: fresh inputs, outputs from the caller's
+# own reference; a FUNCTIONAL TEST, not a proof) and inserts it into ``library`` (a ``Library``) with provenance
+# (mode "acquired", ``composed_from`` the step ids, ``template`` the template id, ``verification``). Returns {id, new,
+# entry, provenance, steps}; an identical program is not duplicated (``new`` False). Effect or dense steps, bad
+# references, unknown ids, arity mismatches and failing cases raise ValueError, the library unchanged.
+# ``Library.entry(id)`` gives an entry for ``Invocable``; ``Library.provenance(id)`` the record.
+from ._engine import promote_template  # noqa: E402,F401
+
+__all__ += ["promote_template"]

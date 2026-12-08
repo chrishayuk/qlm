@@ -26,6 +26,7 @@ use qlm_program::capability::{self, Id};
 use qlm_program::exec::{allowance, call, caller_memory, Work};
 use qlm_program::graph::Operation;
 use qlm_store::{Store, Window};
+use std::collections::BTreeMap;
 
 /// A promoted library entry (JSON text with `frame`, `nodes`, optional `operations`, `interface`).
 pub(crate) fn operation(entry: &str) -> PyResult<Operation> {
@@ -149,6 +150,20 @@ fn capability_id(entry: &str) -> PyResult<String> {
 #[pyclass(name = "Library", module = "qlm", skip_from_py_object)]
 pub(crate) struct PyLibrary {
     pub(crate) inner: capability::Library,
+    /// Provenance of capabilities promoted into this library (`promote_template`), kept BESIDE the content-addressed
+    /// store and never part of an identity (as an import's names and sources are).
+    provenance: BTreeMap<Id, serde_json::Value>,
+}
+
+impl PyLibrary {
+    /// A library loaded from elsewhere (a checkpoint's `capabilities/1` section): no promotion provenance is recorded
+    /// with it, because the section does not carry provenance yet.
+    pub(crate) fn from_library(inner: capability::Library) -> Self {
+        PyLibrary {
+            inner,
+            provenance: BTreeMap::new(),
+        }
+    }
 }
 
 #[pymethods]
@@ -157,6 +172,7 @@ impl PyLibrary {
     fn new() -> Self {
         PyLibrary {
             inner: capability::Library::new(),
+            provenance: BTreeMap::new(),
         }
     }
 
@@ -239,6 +255,20 @@ impl PyLibrary {
         )
     }
 
+    /// The operation stored under `id` as a library entry (JSON text with its interface), as `Invocable` and
+    /// `call_operation` take it.
+    fn entry(&self, id: &str) -> PyResult<String> {
+        let v = qlm_synth::json::operation_json(&self.get(id)?).map_err(PyValueError::new_err)?;
+        Ok(v.to_string())
+    }
+
+    /// The provenance recorded when `id` was promoted into this library (`promote_template`), or None.
+    fn provenance(&self, py: Python<'_>, id: &str) -> PyResult<Option<Py<PyAny>>> {
+        (self.provenance.get(&self::id(id)?))
+            .map(|v| crate::to_py_json(py, v))
+            .transpose()
+    }
+
     fn __contains__(&self, id: &str) -> bool {
         self::id(id).is_ok_and(|i| self.inner.get(i).is_ok())
     }
@@ -252,6 +282,16 @@ impl PyLibrary {
     /// The library itself.
     pub(crate) fn library(&self) -> &capability::Library {
         &self.inner
+    }
+
+    /// The library, to change it (a promotion), and its provenance records.
+    pub(crate) fn parts_mut(
+        &mut self,
+    ) -> (
+        &mut capability::Library,
+        &mut BTreeMap<Id, serde_json::Value>,
+    ) {
+        (&mut self.inner, &mut self.provenance)
     }
 
     /// The operation stored under `id`, its dependencies resolved.
