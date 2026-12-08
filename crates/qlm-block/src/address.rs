@@ -99,25 +99,35 @@ impl Addressing {
         if t < 2 {
             return Vec::new();
         }
+        let qy = self.query(self.vec(cur), rel);
+        (0..t - 1)
+            .map(|j| self.key_score(&qy, self.vec(seq[j]), t - 1 - j, rel))
+            .collect()
+    }
+
+    /// A query's per-position terms: `q M` and `q . qb[band]` for every band. Computed once per
+    /// position and shared by every earlier key ([`Addressing::key_score`]).
+    pub fn query(&self, q: &[f64], rel: &Relevance) -> Query {
         let q1 = self.q1;
         let mut qm = vec![0.0; q1];
-        for (a, &qa) in self.vec(cur).iter().enumerate() {
+        for (a, &qa) in q.iter().enumerate() {
             for (c, o) in qm.iter_mut().enumerate() {
                 *o += qa * rel.m[a * q1 + c];
             }
         }
-        let bo = rel.band_offsets(self.vec(cur));
-        (0..t - 1)
-            .map(|j| {
-                let b = self.band(t - 1 - j);
-                qm.iter()
-                    .zip(self.vec(seq[j]))
-                    .map(|(a, b)| a * b)
-                    .sum::<f64>()
-                    + rel.bb[b]
-                    + bo[b]
-            })
-            .collect()
+        Query {
+            qm,
+            bo: rel.band_offsets(q),
+        }
+    }
+
+    /// The relevance of key vector `k` at distance `dist` for a prepared query:
+    /// `(q M) . k + bb[band] + q . qb[band]`. The earlier words' scores ([`Addressing::scores`])
+    /// and the working-graph attention (`crate::token_graph`) both compute it here, so they agree
+    /// bit for bit.
+    pub fn key_score(&self, qy: &Query, k: &[f64], dist: usize, rel: &Relevance) -> f64 {
+        let b = self.band(dist);
+        qy.qm.iter().zip(k).map(|(a, b)| a * b).sum::<f64>() + rel.bb[b] + qy.bo[b]
     }
 
     /// One candidate's relevance split into its terms, for inspection: `[content, distance,
@@ -152,16 +162,30 @@ impl Addressing {
     /// Relevance of one node token `tok` at distance `dist` for query token `cur` (the same
     /// bilinear form; used for the optional self and START candidates).
     pub fn score(&self, cur: usize, tok: usize, dist: usize, rel: &Relevance) -> f64 {
+        self.pair_score(self.vec(cur), self.vec(tok), dist, rel)
+    }
+
+    /// [`Addressing::score`] on addressing vectors: `Σ_a Σ_c q_a M[a, c] k_c + bb[band] +
+    /// q . qb[band]`, summed in that order (the order the self and START candidates have always
+    /// used; it differs in rounding from [`Addressing::key_score`]'s).
+    pub fn pair_score(&self, q: &[f64], k: &[f64], dist: usize, rel: &Relevance) -> f64 {
         let q1 = self.q1;
         let mut s = 0.0;
-        for (a, &qa) in self.vec(cur).iter().enumerate() {
-            for (c, &kc) in self.vec(tok).iter().enumerate() {
+        for (a, &qa) in q.iter().enumerate() {
+            for (c, &kc) in k.iter().enumerate() {
                 s += qa * rel.m[a * q1 + c] * kc;
             }
         }
         let b = self.band(dist);
-        s + rel.bb[b] + rel.band_offsets(self.vec(cur))[b]
+        s + rel.bb[b] + rel.band_offsets(q)[b]
     }
+}
+
+/// A query's per-position terms ([`Addressing::query`]).
+#[derive(Clone, Debug)]
+pub struct Query {
+    qm: Vec<f64>,
+    bo: [f64; 4],
 }
 
 /// The top `k` of `scores` (descending, ties by index) among the indices passing `keep`.

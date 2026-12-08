@@ -71,6 +71,26 @@ transformation consumes (tested). The composed session's numeric read derives th
 document's graph (below) and reads its value distribution back from the goal's `candidate` edges. `qlm_block::invoke`
 does the same for capabilities proposed by addressing.
 
+## Token nodes of the block (`qlm_block::token_graph`)
+
+On the graph read path (`ReadPath::Graph { max_tokens }`; the default for story sessions, explicit for sentence
+sessions) every token a session takes is written to its working graph:
+- a **Token node** through the token index (`Graph::add`: the token stream's order, with its statistical features),
+  carrying the exact attribute `block.position` (its position in its sentence) and the dense row `block.address`
+  (width q1: the token's addressing vector, what the attention reads as query and key);
+- before each sentence's first token, a **Sentence node** carrying START's addressing vector as its row: the query
+  at the sentence's first position and the START read candidate. A story session writes END as a token node and
+  begins the next sentence's node.
+
+The block's attention is an `Address` over those nodes ([addressing.md](addressing.md), `BlockAttention`): the query
+is the current token node (or the Sentence node), distances are differences in the token index. Budgets: at most
+`max_tokens` token nodes (caller-supplied; for a story session the story's own limit), one Sentence node per token
+and one more (`max_nodes`), and a row on each (`max_dense_values`); a refused token changes nothing
+(`Session::try_push`). **Not on the graph yet:** the read itself (`Σ weight · value(token)`), the transform, the
+further heads of two-pass models, the story read and the readout still run over token arrays, from the route's
+sentence positions; the composed session's `Document` graph is a separate graph (its base story session keeps its
+own token graph).
+
 ## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
 
 Fixed-width `f64` vectors on nodes, beside the sparse features (engine requirement 6). They are part of the graph's
@@ -81,8 +101,8 @@ state and follow its rules; no mechanism keeps a private representation store.
   reads it.
 - **Any producer, any node.** Any node kind may carry dense features, token nodes included. A block pass is one
   producer among others (a factorisation, a capability, a fixture); none defines what a dense feature is, and no
-  language-model width appears in `qlm-wgraph`. Token prediction never reads dense features (tested with a vector on
-  every token node).
+  language-model width appears in `qlm-wgraph`. The working graph's own lift prediction (`Graph::run`, `dist`) never
+  reads dense features (tested with a vector on every token node); the block's attention does (below).
 - **Budgets.** Writes need budgets. A new row counts its width against `max_dense_values` of the current scope (the
   innermost open region's, or the graph's); an overwrite adds nothing. A wrong length, a non-finite value or an
   undeclared type is refused, and a refused write changes nothing.

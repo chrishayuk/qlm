@@ -38,6 +38,7 @@ pub mod typed_features;
 
 pub use crate::basics::py_sum;
 pub use address::*;
+pub use dense::DenseRows;
 pub use dense_address::DenseBilinear;
 pub use graph::*;
 pub use lift::*;

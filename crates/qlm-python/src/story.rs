@@ -68,9 +68,14 @@ pub struct PyStorySession {
 }
 
 impl PyStorySession {
-    pub(crate) fn new(m: Arc<b::Model>, policy: b::Policy, max_tokens: usize) -> PyResult<Self> {
+    pub(crate) fn new(
+        m: Arc<b::Model>,
+        policy: b::Policy,
+        max_tokens: usize,
+        path: b::ReadPath,
+    ) -> PyResult<Self> {
         Ok(PyStorySession {
-            inner: b::StorySession::new(m, policy, limits(max_tokens))
+            inner: b::StorySession::on_path(m, policy, limits(max_tokens), path)
                 .map_err(PyValueError::new_err)?,
         })
     }
