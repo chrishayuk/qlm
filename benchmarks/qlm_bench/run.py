@@ -55,14 +55,15 @@ def portable(text):
 
 
 def engine_build(qlm):
-    """The engine binary's sha256, and the build label from QLM_BENCH_ENGINE_BUILD. A local build can carry the
+    """The engine binary's sha256, and the build label from QLM_BENCH_ENGINE_BUILD ("unlabelled" when unset: the
+    label is never inferred). A local build can carry the
     same version string (and an ENGINE_REVISION naming another commit) as the published wheel, so only the binary's
     hash says which engine ran."""
     import hashlib
 
     path = qlm._engine.__file__
     return {"engine_binary_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
-            "engine_build": os.environ.get("QLM_BENCH_ENGINE_BUILD", "pypi")}
+            "engine_build": os.environ.get("QLM_BENCH_ENGINE_BUILD", "unlabelled")}
 
 
 def candidate_identity(checkpoint=None, backend=None, env=None):
@@ -143,7 +144,7 @@ def make_model(a):
                 "derived_from": prov.get("provenance", {}).get("derived_from"),
                 "train_sentences": prov.get("data", {}).get("train_sentences"),
                 "created": prov.get("created"), "vocabulary": b.n_vocab - 1, "boundaries": b.boundaries,
-                "qlm_version": b.qlm.__version__, "engine_revision": b.qlm._engine.ENGINE_REVISION,
+                "qlm_version": b.qlm.__version__, "engine_revision": getattr(b.qlm, "ENGINE_REVISION", None),
                 **engine_build(b.qlm), **candidate_identity(None, None)}
         return lm, info
     if a.model == "backend":
