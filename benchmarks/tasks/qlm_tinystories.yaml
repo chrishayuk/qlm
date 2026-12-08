@@ -1,0 +1,21 @@
+# TinyStories language modelling: rolling log-likelihood of whole validation stories (the harness's
+# wikitext-style metrics). word_perplexity counts whitespace words of the original text, so it is comparable
+# across tokenisers; QLM lowercases and maps out-of-vocabulary words to <unk>, which makes its strings easier:
+# read QLM's numbers with the adapter's unk_fraction.
+task: qlm_tinystories
+dataset_path: parquet
+dataset_kwargs:
+  data_files:
+    validation: hf://datasets/roneneldan/TinyStories@f54c09fd23315a6f9c86f9dc80f725de7d8f9c64/data/validation-00000-of-00001-869c898b519ad725.parquet
+output_type: loglikelihood_rolling
+test_split: validation
+doc_to_text: ""
+doc_to_target: "{{text}}"
+should_decontaminate: true
+doc_to_decontamination_query: "{{text}}"
+metric_list:
+  - metric: word_perplexity
+  - metric: byte_perplexity
+  - metric: bits_per_byte
+metadata:
+  version: 1.0

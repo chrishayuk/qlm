@@ -1,0 +1,22 @@
+# bAbI "where" questions as forced choice among the six locations, by log-likelihood: removes the answer-format
+# confound of the generation-scored harness task. Task 1 (single supporting fact: retrieval with state updates);
+# _2 (two facts: an object carried by a person, composition); _3 (three facts, "where was X before Y").
+# Chance 1/6. Lexical controls on the same items: qlm_bench/babi_controls.py.
+task: qlm_babi_where_3
+dataset_path: json
+dataset_kwargs:
+  data_files:
+    test: hf://datasets/Muennighoff/babi@1da25875bda08552be0dbb0ec4ee1d37c6f31667/babi_test.jsonl
+output_type: multiple_choice
+test_split: test
+process_docs: !function utils.babi_task_3
+doc_to_text: "Passage: {{passage}}Question: {{question}}\nAnswer:"
+doc_to_choice: ["bathroom", "bedroom", "garden", "hallway", "kitchen", "office"]
+doc_to_target: "{{['bathroom', 'bedroom', 'garden', 'hallway', 'kitchen', 'office'].index(answer)}}"
+target_delimiter: " "
+metric_list:
+  - metric: acc
+    aggregation: mean
+    higher_is_better: true
+metadata:
+  version: 1.0
