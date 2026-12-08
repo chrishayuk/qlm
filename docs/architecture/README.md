@@ -27,6 +27,7 @@ processes that operate on one architecture:
 | addressing | [addressing.md](addressing.md) | finding relevant information or computation: one contract, many scorers (lift, bilinear attention, exact, relations, capability proposal) |
 | transformation | [transformation.md](transformation.md) | applying operations to what was read: supplied ALU, acquired capabilities, statistical transforms; writing results back |
 | capabilities | [capabilities.md](capabilities.md) | executable knowledge: acquisition, identity, verification, composition, merging, execution modes |
+| effects (target) | [effects.md](effects.md) | design: executed capabilities change working-graph state as versioned Event nodes in regions; base for collection and event state |
 | readout | [readout.md](readout.md) | expressing the resulting state as language |
 | learning | [learning.md](learning.md) | how each part is learned, and what is allowed |
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
