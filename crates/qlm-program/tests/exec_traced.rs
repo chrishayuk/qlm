@@ -94,7 +94,7 @@ fn the_traced_call_is_the_call() {
             let args = [int(a), int(b)];
             let (mut w1, mut w2) = (Work::new(1 << 20), Work::new(1 << 20));
             let plain = exec::call(&op, &args, &alu(), BITS, None, &mut w1).unwrap();
-            let t = exec::call_traced(&op, &args, &alu(), BITS, u64::MAX, &mut w2).unwrap();
+            let t = exec::call_traced(&op, &args, &alu(), BITS, u64::MAX, None, &mut w2).unwrap();
             assert_eq!(t.outcome.as_ref().unwrap(), &plain);
             assert_eq!(w1.used, w2.used, "the same work");
             assert_eq!(t.steps, t.trace.len() as u64);
@@ -114,6 +114,7 @@ fn a_nested_call_is_one_literal_write_in_the_callers_trace() {
         &alu(),
         BITS,
         u64::MAX,
+        None,
         &mut Work::new(1 << 20),
     )
     .unwrap();
@@ -141,6 +142,7 @@ fn the_nested_calls_are_marked_in_the_trace() {
         &alu(),
         BITS,
         u64::MAX,
+        None,
         &mut Work::new(1 << 20),
     )
     .unwrap();
@@ -159,6 +161,7 @@ fn the_nested_calls_are_marked_in_the_trace() {
         &alu(),
         BITS,
         u64::MAX,
+        None,
         &mut Work::new(1 << 20),
     )
     .unwrap();
@@ -170,6 +173,7 @@ fn the_nested_calls_are_marked_in_the_trace() {
         &alu(),
         BITS,
         u64::MAX,
+        None,
         &mut Work::new(3),
     )
     .unwrap();
@@ -185,12 +189,22 @@ fn the_trace_bound_ends_the_trace_at_the_refused_step() {
         &alu(),
         BITS,
         u64::MAX,
+        None,
         &mut Work::new(1 << 20),
     )
     .unwrap();
     let bits = qlm_step::record_bits(&full.trace[0].reads, &full.trace[0].writes)
         + qlm_step::record_bits(&full.trace[1].reads, &full.trace[1].writes);
-    let t = exec::call_traced(&mul(), &args, &alu(), BITS, bits, &mut Work::new(1 << 20)).unwrap();
+    let t = exec::call_traced(
+        &mul(),
+        &args,
+        &alu(),
+        BITS,
+        bits,
+        None,
+        &mut Work::new(1 << 20),
+    )
+    .unwrap();
     assert_eq!(t.trace, full.trace[..2]);
     assert!(
         matches!(t.outcome, Err(ExecError::Step(StepError::TraceFull { bits: b })) if b == bits),
@@ -210,6 +224,7 @@ fn the_traced_call_is_deterministic() {
             &alu(),
             BITS,
             u64::MAX,
+            None,
             &mut Work::new(1 << 20),
         )
         .unwrap()
@@ -223,7 +238,7 @@ fn the_traced_call_is_deterministic() {
 fn refusals_before_any_step() {
     let mut w = Work::new(1 << 20);
     assert!(matches!(
-        exec::call_traced(&mul(), &[int(1)], &alu(), BITS, u64::MAX, &mut w),
+        exec::call_traced(&mul(), &[int(1)], &alu(), BITS, u64::MAX, None, &mut w),
         Err(ExecError::Arity {
             expected: 2,
             given: 1
@@ -232,7 +247,15 @@ fn refusals_before_any_step() {
     let mut reads = mul();
     reads.memory = Memory::ReadOnly;
     assert!(matches!(
-        exec::call_traced(&reads, &[int(1), int(2)], &alu(), BITS, u64::MAX, &mut w),
+        exec::call_traced(
+            &reads,
+            &[int(1), int(2)],
+            &alu(),
+            BITS,
+            u64::MAX,
+            None,
+            &mut w
+        ),
         Err(ExecError::NoMemory)
     ));
     // a spent allowance is an outcome, with the steps before it recorded
@@ -242,7 +265,16 @@ fn refusals_before_any_step() {
         per_unit: 0,
         max: 2,
     };
-    let t = exec::call_traced(&tight, &[int(5), int(2)], &alu(), BITS, u64::MAX, &mut w).unwrap();
+    let t = exec::call_traced(
+        &tight,
+        &[int(5), int(2)],
+        &alu(),
+        BITS,
+        u64::MAX,
+        None,
+        &mut w,
+    )
+    .unwrap();
     assert_eq!(t.trace.len(), 2);
     assert!(t.outcome.is_err());
 }
@@ -251,7 +283,16 @@ fn refusals_before_any_step() {
 #[test]
 fn work_counts_the_actions_not_the_halt() {
     let mut w = Work::new(1 << 20);
-    let t = exec::call_traced(&mul(), &[int(3), int(4)], &alu(), BITS, u64::MAX, &mut w).unwrap();
+    let t = exec::call_traced(
+        &mul(),
+        &[int(3), int(4)],
+        &alu(),
+        BITS,
+        u64::MAX,
+        None,
+        &mut w,
+    )
+    .unwrap();
     assert_eq!(t.trace.last().unwrap().instr, Instr::Halt);
     assert_eq!(t.steps, w.used + 1);
     // exactly the actions' work suffices

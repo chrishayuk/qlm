@@ -2,7 +2,8 @@
 results equal the untraced call's; replaying the records' writes from ``initial`` gives ``final`` (checked here,
 independently of the engine's replay); register snapshots are opt-in and equal a step-by-step reconstruction; the
 trace-bits bound ends the trace explicitly and bounds the output; a nested call's inner steps are not recorded;
-determinism. Self-contained: the frozen
+determinism. Requirement 10: the operations that read memory, traced with a caller memory (and window), equal the
+untraced call on the same memory, record their memory reads at memory sites ("[i]", never "r<i>"), and replay. Self-contained: the frozen
 MID-CURRICULUM-001 library is a repository fixture.
 
     python -m pytest python/tests/test_trace.py
@@ -143,3 +144,94 @@ def test_deterministic(lib):
     e = entry(lib, "program.josephus")
     a, b = (C.trace_call(e, [9, 2], WORK, trace_bits=1 << 30, **B) for _ in range(2))
     assert a == b
+
+
+# Requirement 10: every library operation that reads memory, on a small valid input (memory, args, result).
+MEMORY_CASES = [
+    ("sequence.length", [3, 1, 4, 1, 5], [5], 5),
+    ("sequence.element_at", [3, 1, 4, 1, 5], [2, 5], 4),
+    ("logic.all", [1, 1, 0, 1], [4], 0),
+    ("logic.any", [0, 0, 1, 0], [4], 1),
+    ("graph.successor", [2, 0, 3, 1], [1, 4], 0),
+    ("graph.tree_root", [0, 0, 1, 1, 3], [4, 5], 0),
+    ("program.read_var", [9, 8, 7], [1, 3], 8),
+    ("program.assign_const", [5, 6, 7, 8], [1, 4, 2, 42], 7),
+    ("program.apply_twice", [2, 0, 3, 1], [1, 4], 2),
+]
+
+
+def memory_reads(recs):
+    return [(site, v) for r in recs for site, v in r["reads"] if not site.startswith("r")]
+
+
+def test_the_memory_cases_are_every_memory_reader(lib):
+    readers = {n for n, c in lib.items() if c["operation"]["interface"].get("memory", "none") != "none"}
+    assert readers == {c[0] for c in MEMORY_CASES}
+
+
+@pytest.mark.parametrize("name,memory,args,expected", MEMORY_CASES)
+def test_memory_readers_traced_equal_untraced_and_replay(lib, name, memory, args, expected):
+    e = entry(lib, name)
+    results, steps, allowance = C.call_operation(e, args, WORK, memory=memory, **B)
+    assert results == [expected]
+    t = C.trace_call(e, args, WORK, trace_bits=1 << 30, memory=memory, **B)
+    assert t["status"] == "halted" and t["error"] is None
+    assert t["results"] == results and t["work_used"] == steps and t["allowance"] == allowance
+    assert t["memory"] == memory and t["window"] is None
+    recs = t["records"]
+    assert recs[-1]["op"] == "HALT" and all(r["error"] is None for r in recs)
+    assert t["final"] == t["replayed"] == apply_writes(t["initial"], recs)
+    # memory sites are "[i]", registers "r<i>"; each memory read is the cell the memory holds, after its address
+    for r in recs:
+        for site, v in r["reads"]:
+            assert site.startswith("r") or (site.startswith("[") and site.endswith("]"))
+            if site.startswith("["):
+                assert v == memory[int(site[1:-1])]
+        if r["op"] == "READ":
+            (a_site, a), (m_site, _) = r["reads"]
+            assert a_site.startswith("r") and m_site == f"[{a}]"
+    if any(r["op"] == "READ" for r in recs):
+        assert memory_reads(recs)
+
+
+def test_memory_with_a_window_and_snapshots(lib):
+    e = entry(lib, "sequence.element_at")
+    mem, window = [3, 1, 4, 1, 5], (1, 2, 2)  # the cells 1 and 3, at window addresses 0 and 1
+    untraced = C.call_operation(e, [1, 2], WORK, memory=mem, window=window, **B)
+    t = C.trace_call(e, [1, 2], WORK, trace_bits=1 << 30, memory=mem, window=window, snapshots=1, **B)
+    assert t["results"] == untraced[0] == [1]
+    assert memory_reads(t["records"]) == [("[1]", 1)], "the window's address, not the memory's"
+    assert t["window"] == window and t["memory"] == mem
+    # memory is read-only: stated once at the top level; snapshots hold registers
+    regs, snaps = apply_writes(t["initial"], t["records"], every=1)
+    assert t["snapshots"] == snaps and regs == t["final"] == t["replayed"]
+    # a read outside the window is a recorded failure
+    f = C.trace_call(e, [2, 2], WORK, trace_bits=1 << 30, memory=mem, window=window, **B)
+    assert f["status"] == "failed" and "OutsideWindow" in f["error"] and f["final"] == f["replayed"]
+
+
+def test_library_trace_with_memory(lib):
+    L = C.Library()
+    i = L.add(entry(lib, "graph.tree_root"))
+    mem = [0, 0, 1, 1, 3]
+    a = L.trace(i, [4, 5], WORK, trace_bits=1 << 30, memory=mem, **B)
+    assert a["results"] == L.call(i, [4, 5], WORK, memory=mem, **B)[0] == [0]
+    assert a["final"] == a["replayed"] and memory_reads(a["records"]) == [("[4]", 3), ("[3]", 1), ("[1]", 0), ("[0]", 0)]
+
+
+def test_memory_refusals(lib):
+    e = entry(lib, "sequence.element_at")
+    mem = [3, 1, 4, 1, 5]
+    for kw in ({}, {"window": (0, 1, 2)}):  # no memory; a window without memory
+        with pytest.raises(ValueError):
+            C.trace_call(e, [0, 5], WORK, trace_bits=1 << 30, **kw, **B)
+    with pytest.raises(ValueError, match="NoMemory"):
+        C.call_operation(e, [0, 5], WORK, **B)
+    for window in [(1, 2, 3), (-1, 1, 2), (4, -1, 6)]:  # reaching outside the memory
+        with pytest.raises(ValueError, match="WindowOutsideMemory"):
+            C.trace_call(e, [0, 5], WORK, trace_bits=1 << 30, memory=mem, window=window, **B)
+    with pytest.raises(ValueError, match="WindowLength"):
+        C.trace_call(e, [0, 5], WORK, trace_bits=1 << 30, memory=mem, window=(0, 1, -1), **B)
+    small = dict(B, store_bits=8)  # the memory is bounded by store_bits
+    with pytest.raises(ValueError, match="SizeExceeded"):
+        C.trace_call(e, [0, 5], WORK, trace_bits=1 << 30, memory=mem, **small)
