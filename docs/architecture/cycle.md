@@ -21,6 +21,10 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
 - `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`), so its callers, tests and
   Python are unchanged.
+- **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
+  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
+  fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
+  ([capabilities.md](capabilities.md)). Python: `run_cycle(..., invoke={..., "address": CapabilityAddress})`.
 
 ## Semantics
 

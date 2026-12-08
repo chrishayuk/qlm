@@ -58,6 +58,7 @@ mod args;
 mod attention;
 mod block;
 mod call;
+mod capability_address;
 mod compare;
 mod compose;
 mod compose_numeric;
@@ -117,6 +118,7 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
+    capability_address::register(m)?;
     graph_state::register(m)?;
     graph_address::register(m)?;
     graph_dense::register(m)?;

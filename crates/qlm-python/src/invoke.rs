@@ -15,7 +15,7 @@ use qlm_block::Domain;
 use qlm_wgraph::basics::NodeId;
 use std::collections::HashMap;
 
-fn parse_domain(d: &str) -> PyResult<Domain> {
+pub(crate) fn parse_domain(d: &str) -> PyResult<Domain> {
     match d {
         "non_negative_integers" => Ok(Domain::NonNegativeIntegers),
         "any" => Ok(Domain::Any),
