@@ -533,3 +533,53 @@ fn prompt_pushes_equal_scored_pushes() {
     assert_eq!(a.next_log_probs().unwrap(), c.next_log_probs().unwrap());
     assert_eq!(a.words(), c.words());
 }
+
+/// The value read runs in a region of the document's working graph: after the read, the document holds the
+/// read's Goal linked to the selected derivation (the most probable derivation of the most probable said value)
+/// and what it was derived from; the other derivations were released, and no region is left open.
+#[test]
+fn a_read_keeps_only_its_selected_result_in_the_document_graph() {
+    let (mut a, _, m) = pair(0.0);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.next_log_probs().unwrap();
+    a.push(id("7")).unwrap();
+    let t = a.traces()[0].clone();
+    let g = a.document().graph();
+    assert_eq!(g.open_regions(), 0);
+    let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+    assert!(!goals.is_empty());
+    assert_eq!(t.read.goal, goals.last().copied());
+    let (value, candidate, from) = (
+        g.types.get("value").unwrap(),
+        g.types.get("candidate").unwrap(),
+        g.types.get("derived_from").unwrap(),
+    );
+    for &goal in &goals {
+        let e = g.edges(goal, candidate);
+        assert_eq!(e.len(), 1, "one selected derivation per read");
+        let r = e[0].dst;
+        assert_eq!(g.kind(r), Some(qlm_wgraph::NodeKind::Result));
+        assert_eq!(g.provenance(r).unwrap().mode, qlm_wgraph::Mode::Supplied);
+        // 3 + 4 is the first derivation of 7 (tied with 12 under the flat policy; the first maximum is kept)
+        assert_eq!(g.attr(r, value), Some(&qlm_alu::Value::Int(7.into())));
+        let ops: Vec<_> = g.edges(r, from).iter().map(|e| e.dst).collect();
+        assert_eq!(ops.len(), 2);
+        for o in ops {
+            assert_eq!(g.kind(o), Some(qlm_wgraph::NodeKind::Quantity));
+        }
+    }
+    // Per read: the Goal, one Result and two records; the nine alternatives were released.
+    let typed = |k| g.nodes_of(k).len();
+    assert_eq!(typed(qlm_wgraph::NodeKind::Result), goals.len());
+    assert_eq!(typed(qlm_wgraph::NodeKind::Quantity), 2 * goals.len());
+    assert_eq!(
+        t.read.retained.iter().map(|r| r.0).collect::<Vec<_>>(),
+        vec![0, 1, t.support[0]]
+    );
+}

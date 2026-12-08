@@ -10,7 +10,7 @@ from fractions import Fraction
 import pytest
 
 from qlm.capabilities import Capability, Library, answer_values, call_operation, capability_id, write_quantities
-from qlm.graph import Back, Follow, Graph, HasValue, Lift, LiftTable, NodeRef, Same, StateError, normalise
+from qlm.graph import Back, Follow, Graph, HasValue, Lift, LiftTable, LiftTyped, NodeRef, Same, StateError, normalise
 from qlm.transitional import QuantityLexicon, QuantityState, derive
 
 STEPS = {"base": 6, "per_unit": 4, "max": 1000}
@@ -135,6 +135,48 @@ def test_edges_add_set_remove_incoming():
 
 
 # --- addressing
+
+
+def test_regions_commit_the_closure_and_discard_the_rest():
+    g = typed(8, 4)
+    q = g.add_node("quantity", mode="observed", op="q")
+    g.set_attr(q, "value", 3)
+    start = g.open_region(max_nodes=8, max_edges=4)
+    assert start == 1 and g.open_regions() == 1
+    with pytest.raises(StateError, match="outside the open region"):
+        g.set_attr(q, "value", 4)
+    junk = g.add_node("result", mode="supplied", op="junk")
+    a = g.add_node("result", mode="supplied", op="add")
+    g.set_attr(a, "value", 5)
+    g.add_edge(a, "derived_from", q, 1.0)
+    goal = g.add_node("goal", mode="observed", op="question")
+    g.add_edge(goal, "candidate", a, 0.5)
+    with pytest.raises(ValueError, match="region is open"):
+        g.add(1)
+    assert g.commit_region([goal]) == {a: 1, goal: 2}
+    assert junk == 1 and g.with_attr("value", 5) == [1]  # the kept `a` is compacted into the released id
+    assert g.edges(2, "candidate") == [(1, 0.5)] and g.incoming(q, "derived_from") == [1]
+    assert len(g) == 3 and g.open_regions() == 0
+    g.open_region(max_nodes=2, max_edges=1)
+    g.add_node("result", mode="supplied", op="x")
+    g.discard_region()
+    assert len(g) == 3
+    with pytest.raises(ValueError, match="no region is open"):
+        g.discard_region()
+
+
+def test_typed_features_are_addressed_by_lift_typed_only():
+    g = Graph.typed(max_nodes=4, max_edges=2)
+    r0 = g.add_node("result", mode="supplied", op="a")
+    r1 = g.add_node("result", mode="supplied", op="b")
+    g.set_features(r0, "val", {5: 1.0})
+    g.set_features(r1, "val", {5: 0.5, 6: 1.0})
+    g.set_features(r0, "q", {3: 1.0})
+    lift = LiftTable({(3, 5): 3.0, (3, 6): 2.0})
+    assert LiftTyped("q", "val", lift).address(g, r0) == [(r1, 2.0)]
+    assert Lift("q", "val", lift).address(g, r0) == []
+    with pytest.raises(StateError):
+        g.set_features(r0, "val", {1: float("nan")})
 
 
 def test_exact_and_relational_addressing():

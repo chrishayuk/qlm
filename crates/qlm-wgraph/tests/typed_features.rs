@@ -1,0 +1,150 @@
+//! Contracts of statistical features on typed nodes (`qlm_wgraph::typed_features`): scoring, isolation from token
+//! prediction (also tested in `state.rs`), errors, and region lifetime.
+
+use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_wgraph::*;
+
+fn prov(op: &str) -> Provenance {
+    Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: op.into(),
+    }
+}
+
+/// A graph with tokens 1, 3 (current) and three typed Result nodes, and a lift table from word 3.
+fn setup() -> (Graph, NodeId, [NodeId; 3], LiftTable, TypeId, TypeId) {
+    let mut g = Graph::new(&[], vec![], vec![0; 10], 9, true, Predict::Final);
+    g.budgets.max_nodes = 100;
+    g.budgets.max_addr = 10;
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+    });
+    g.add(1);
+    let r0 = g.add_node(NodeKind::Result, prov("a")).unwrap();
+    g.add(3);
+    let qn = g.current().unwrap();
+    let r1 = g.add_node(NodeKind::Result, prov("b")).unwrap();
+    let r2 = g.add_node(NodeKind::Result, prov("c")).unwrap();
+    let (w, val) = (g.types.id("w"), g.types.id("val"));
+    g.set_features(r0, val, &[(5, 1.0)]).unwrap();
+    g.set_features(r1, val, &[(5, 0.5), (6, 1.0)]).unwrap();
+    g.set_features(r2, val, &[(7, 1.0)]).unwrap();
+    let mut lift = LiftTable::default();
+    lift.map.insert((3, 5), 3.0);
+    lift.map.insert((3, 6), 2.0);
+    lift.map.insert((3, 7), 0.5); // below 1: never addresses
+    (g, qn, [r0, r1, r2], lift, w, val)
+}
+
+#[test]
+fn typed_nodes_are_scored_as_token_nodes_are() {
+    let (mut g, qn, [r0, r1, _r2], lift, w, val) = setup();
+    // r0: 1·1·(3−1) = 2; r1: 1·0.5·(3−1) + 1·1·(2−1) = 2; tied, so by node id.
+    assert_eq!(
+        g.address_typed(qn, w, val, &lift),
+        vec![(r0, 2.0), (r1, 2.0)]
+    );
+    let via_contract = LiftTyped {
+        q: w,
+        k: val,
+        table: &lift,
+    }
+    .address(&mut g, qn);
+    assert_eq!(via_contract, vec![(r0, 2.0), (r1, 2.0)]);
+    // Token addressing does not see typed features.
+    assert!(g.address_from(qn, w, val, &lift).is_empty());
+    // The query may be a typed node too: r1 has no `w` features, so it addresses nothing.
+    assert!(g.address_typed(r1, w, val, &lift).is_empty());
+}
+
+#[test]
+fn the_addressing_window_and_max_addr_apply() {
+    let (mut g, qn, [_r0, r1, _r2], lift, w, val) = setup();
+    g.budgets.max_nodes = 0; // no earlier token in the window: it starts at the current token, so r0 is out
+    assert_eq!(g.address_typed(qn, w, val, &lift), vec![(r1, 2.0)]);
+    g.budgets.max_nodes = 100;
+    g.budgets.max_addr = 1;
+    assert_eq!(g.address_typed(qn, w, val, &lift).len(), 1);
+}
+
+#[test]
+fn rewriting_features_replaces_their_index_entries() {
+    let (mut g, qn, [r0, r1, _r2], lift, w, val) = setup();
+    g.set_features(r0, val, &[(7, 1.0)]).unwrap();
+    assert_eq!(g.address_typed(qn, w, val, &lift), vec![(r1, 2.0)]);
+    assert_eq!(g.features(r0, "val").get(&7), Some(&1.0));
+    assert_eq!(g.features(r0, "val").get(&5), None);
+}
+
+#[test]
+fn errors() {
+    let (mut g, qn, [r0, ..], _lift, _w, val) = setup();
+    let malformed = |m| Err(StateError::Malformed(m));
+    assert_eq!(
+        g.set_features(qn, val, &[(1, 1.0)]),
+        malformed("token features are written by the token passes")
+    );
+    assert_eq!(
+        g.set_features(r0, val, &[(1, f64::NAN)]),
+        Err(StateError::Weight)
+    );
+    assert_eq!(
+        g.set_features(r0, val, &[(1, 0.0)]),
+        Err(StateError::Weight)
+    );
+    assert_eq!(
+        g.set_features(r0, val, &[(1, 1.0), (1, 2.0)]),
+        malformed("a feature value given twice")
+    );
+    assert_eq!(
+        g.set_features(99, val, &[(1, 1.0)]),
+        Err(StateError::NoNode(99))
+    );
+    let r = g
+        .open_region(StateBudgets {
+            max_nodes: 2,
+            max_edges: 1,
+        })
+        .unwrap();
+    assert_eq!(
+        g.set_features(r0, val, &[(1, 1.0)]),
+        malformed("a write outside the open region")
+    );
+    g.discard_region(&r).unwrap();
+    let mut bare = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    assert_eq!(bare.set_features(0, val, &[]), Err(StateError::NoBudgets));
+}
+
+#[test]
+fn regions_release_and_reindex_typed_features() {
+    let (mut g, qn, [r0, r1, _r2], lift, w, val) = setup();
+    let budgets = StateBudgets {
+        max_nodes: 4,
+        max_edges: 2,
+    };
+    let r = g.open_region(budgets).unwrap();
+    let a = g.add_node(NodeKind::Result, prov("x")).unwrap();
+    let b = g.add_node(NodeKind::Result, prov("y")).unwrap();
+    g.set_features(a, val, &[(6, 4.0)]).unwrap();
+    g.set_features(b, val, &[(5, 4.0)]).unwrap();
+    assert_eq!(g.address_typed(qn, w, val, &lift)[0], (b, 8.0));
+    g.discard_region(&r).unwrap();
+    assert_eq!(
+        g.address_typed(qn, w, val, &lift),
+        vec![(r0, 2.0), (r1, 2.0)]
+    );
+    let r = g.open_region(budgets).unwrap();
+    let a = g.add_node(NodeKind::Result, prov("x")).unwrap();
+    let b = g.add_node(NodeKind::Result, prov("y")).unwrap();
+    g.set_features(a, val, &[(6, 4.0)]).unwrap();
+    g.set_features(b, val, &[(5, 4.0)]).unwrap();
+    let m = g.commit_region(&r, &[b]).unwrap();
+    let kept = m.get(b).unwrap();
+    assert_eq!(kept, a); // compacted to the region's start
+    assert_eq!(
+        g.address_typed(qn, w, val, &lift),
+        vec![(kept, 8.0), (r0, 2.0), (r1, 2.0)]
+    );
+}

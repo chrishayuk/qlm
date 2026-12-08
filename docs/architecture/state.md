@@ -53,17 +53,38 @@ and one set of semantics**, with different lifecycles.
    - `derived_from` edges to its operands;
    - provenance: the mode, and the capability's content id when there is one.
 5. **Use.** The result is indexed at once. It is addressable by exact value and by relation, and its attributes are
-   features for the capability scorers (`invoke::operands`, `state_features`). Typed nodes carry no statistical
-   features, so lift addressing does not reach them (target: [status.md](status.md)). Later transformations consume
+   features for the capability scorers (`invoke::operands`, `state_features`). A mechanism may also write statistical
+   features on it (`Graph::set_features`, `qlm_wgraph::typed_features`); `LiftTyped` then addresses it through a
+   lift table exactly as token nodes are addressed. Typed features are indexed apart from token features, so token
+   prediction never reads them (tested with features on the token types after every token). Later transformations consume
    it, and the readout expresses it.
 
 **The graph is the substrate, not a record.** `quantity::graph::derive_on_graph` runs the derivation enumeration
 over a `DerivationState` backed by the graph: every operand value is read from a node's `value` attribute and every
 result is written as a node before the next level reads it. A quantity changed on the graph is what every later
-transformation consumes (tested). The composed session's numeric read derives this way and reads its value
-distribution back from the goal's `candidate` edges, but on a graph of its own per question, built from the framed
-words and kept only in the trace (transitional: the target writes it into the document graph). `qlm_block::invoke` does the same for capabilities proposed by
-addressing.
+transformation consumes (tested). The composed session's numeric read derives this way in a **region** of the
+document's graph (below) and reads its value distribution back from the goal's `candidate` edges. `qlm_block::invoke`
+does the same for capabilities proposed by addressing.
+
+## Regions: bounded lifetimes for temporary computation
+
+`qlm_wgraph::region`. A question, a hypothesis or a search opens a region on the document graph. Candidate
+derivations, alternative bindings and intermediate results are made in it, under the region's own budgets. Closing it
+**commits** selected nodes into the enclosing scope or **discards** the rest, which releases their storage. No
+mechanism keeps a private graph for temporary state.
+- **Lifetime.** Regions nest and close innermost first. A region's nodes occupy the ids from its start, and token
+  nodes cannot be added while one is open.
+- **Isolation.** While a region is open only its own nodes can be written. They may point at nodes outside it, so
+  every reference to a node outside the region stays valid whatever happens to the region.
+- **Reference validity and provenance.** A commit keeps the selected nodes and everything they reach in the region
+  (edges and `Ref` attributes): a kept result keeps what it was derived from. Kept nodes are compacted in order, and a
+  `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) follow.
+- **Bounds and atomicity.** A commit must fit the enclosing scope's budgets. A refused commit changes nothing.
+
+The numeric read opens one region per read. It keeps the Goal, linked to the selected derivation (the most probable
+derivation of the most probable said value), with its operands; it releases the alternatives. A read keeps at most
+2·depth + 2 nodes, and the session's document budget includes that bound for every pushed id. The read's output is
+unchanged (every compose and checkpoint parity suite passes).
 
 **The composed session's document** (`compose::Document`) is the per-document state every stage reads: the token
 stream, the tokens seen, the word stream and a working graph. The exact and evidence stages keep no copy of the token

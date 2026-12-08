@@ -24,14 +24,14 @@ use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
 use crate::quantity::graph::{answer_values, derive_on_graph, write_records, QuantityTypes};
 use crate::quantity::{
-    frame, AnswerRead, Derivation, DerivationPolicy, DeriveConfig, Expression, NumeralTokens,
-    QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
+    frame, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
+    NumeralTokens, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
 };
 use crate::slots::SlotMemory;
 use crate::spell::SpellVocab;
 use qlm_alu::{Alu, Limits};
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -128,6 +128,8 @@ pub struct NumericStage {
     reads: usize,
     /// A placeholder distribution for pushes that do not read the one below.
     zeros: Vec<f64>,
+    /// The document's working graph: each read runs in a region of it.
+    graph: SharedGraph,
 }
 
 fn gate_key<'w>(words: &'w [String], span: &QuestionSpan, k: QuestionKey) -> Vec<Option<&'w str>> {
@@ -154,6 +156,7 @@ impl NumericStage {
         base_words: Arc<HashMap<String, u32>>,
         end: u32,
         policy: Box<dyn ReadPolicy>,
+        graph: SharedGraph,
     ) -> Result<Self, String> {
         cfg.derive.check()?;
         cfg.expression.check()?;
@@ -184,6 +187,7 @@ impl NumericStage {
             traces: Vec::new(),
             reads: 0,
             zeros: vec![0.0; n_ext],
+            graph,
         })
     }
 
@@ -218,30 +222,35 @@ impl NumericStage {
         }
         self.reads += 1;
         self.policy.begin(&text)?;
-        // The question's working graph: the derivations run on it (operands read from nodes, each
-        // result written as it is derived) and the value distribution is read back from the goal.
-        let (mut g, t, records, goal) = question_graph(&state, &self.cfg.derive)?;
-        let (d, nodes) = derive_on_graph(
-            &state,
-            &mut Adapter(self.policy.as_mut()),
-            &self.cfg.derive,
-            &self.alu,
-            &mut g,
-            &t,
-            &records,
-            goal,
-        )?;
-        let dist = self
-            .cfg
-            .expression
-            .distribution(&answer_values(&g, goal, &t));
+        // The read runs in a region of the document's working graph: the derivations run on it (operands read from
+        // nodes, each result written as it is derived) and the value distribution is read back from the goal. The
+        // selected result is kept; the alternatives are released when the region closes.
+        let mut g = self.graph.borrow_mut();
+        let region = g
+            .open_region(question_budgets(&state, &self.cfg.derive))
+            .map_err(|e| format!("{e:?}"))?;
+        let read = read_in_region(&mut g, &state, self.policy.as_mut(), &self.cfg, &self.alu);
+        let (d, dist, goal, keep) = match read {
+            Ok(r) => r,
+            Err(e) => {
+                g.discard_region(&region).map_err(|e| format!("{e:?}"))?;
+                return Err(e);
+            }
+        };
+        let kept = match keep {
+            Some(_) => g.commit_region(&region, &[goal]),
+            None => g.discard_region(&region),
+        }
+        .map_err(|e| format!("{e:?}"))?;
+        let retained = (keep.iter().flat_map(|k| &k.1).enumerate())
+            .filter_map(|(i, &n)| kept.get(n).map(|m| (i, m)))
+            .collect();
         let rec = ReadRecord {
             frame: text,
             state,
             derivations: d,
-            graph: g,
-            goal,
-            nodes,
+            goal: keep.and_then(|_| kept.get(goal)),
+            retained,
         };
         Ok((dist, Some(Arc::new(rec))))
     }
@@ -274,7 +283,7 @@ impl NumericStage {
         if *n != at || !r.values.iter().any(|(v, _)| *v == said) {
             return;
         }
-        let support = trace::support(rec, &said, &self.cfg.expression);
+        let support = trace::support(&rec.derivations, &said, &self.cfg.expression);
         self.traces.push(ValueTrace {
             position: at,
             value: said,
@@ -313,13 +322,16 @@ impl NumericStage {
     }
 }
 
-/// A working graph for one question: its budgets are the derivation bound of `cfg` over the read's
-/// records (every item a node; the goal links to every item), the records as Quantity nodes, and the
-/// Goal node.
-fn question_graph(
-    state: &QuantityState,
-    cfg: &DeriveConfig,
-) -> Result<(Graph, QuantityTypes, Vec<NodeId>, NodeId), String> {
+/// The nodes one read keeps in the document graph, at most: the Goal, and the selected derivation with what it
+/// was derived from. A level-L derivation combines a level-(L-1) item with one record, so it holds L Result nodes
+/// and at most L + 1 records.
+pub fn retained_per_read(cfg: &DeriveConfig) -> usize {
+    cfg.depth.saturating_mul(2).saturating_add(2)
+}
+
+/// The budgets of one read's region: the derivation bound of `cfg` over the read's records (every item a node; the
+/// goal links to every item), the records as Quantity nodes, and the Goal node.
+fn question_budgets(state: &QuantityState, cfg: &DeriveConfig) -> StateBudgets {
     let n = state.records.len();
     let ops = cfg.ops.len() + cfg.capabilities.len();
     // Level 1: ordered pairs × operations; each later level: beam items × records × operations × 2 orders.
@@ -332,14 +344,34 @@ fn question_graph(
                 .saturating_mul(ops)
                 .saturating_mul(2),
         );
-    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
-    g.set_state_budgets(StateBudgets {
+    StateBudgets {
         max_nodes: items.saturating_add(1),
         max_edges: items.saturating_add(2),
-    });
-    let t = QuantityTypes::intern(&mut g);
+    }
+}
+
+/// What a read found inside its region: the derivations, the said values' distribution, the Goal, and the
+/// selected item with every item's node.
+type RegionRead = (
+    Derivations,
+    Vec<(String, f64)>,
+    NodeId,
+    Option<(usize, Vec<NodeId>)>,
+);
+
+/// One read inside an open region: records and the Goal are written, the derivations run on the graph, the
+/// distribution is read from the goal, and the goal is relinked to the selected derivation alone (the most
+/// probable derivation of the most probable said value), so that committing the goal keeps exactly that result.
+fn read_in_region(
+    g: &mut Graph,
+    state: &QuantityState,
+    policy: &mut dyn ReadPolicy,
+    cfg: &NumericReadConfig,
+    alu: &Alu,
+) -> Result<RegionRead, String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
-    let records = write_records(state, &mut g, &t).map_err(e)?;
+    let t = QuantityTypes::intern(g);
+    let records = write_records(state, g, &t).map_err(e)?;
     let goal = g
         .add_node(
             NodeKind::Goal,
@@ -350,7 +382,30 @@ fn question_graph(
             },
         )
         .map_err(e)?;
-    Ok((g, t, records, goal))
+    let (d, nodes) = derive_on_graph(
+        state,
+        &mut Adapter(policy),
+        &cfg.derive,
+        alu,
+        g,
+        &t,
+        &records,
+        goal,
+    )?;
+    let dist = cfg.expression.distribution(&answer_values(g, goal, &t));
+    let top = dist
+        .iter()
+        .fold(None::<&(String, f64)>, |b, x| match b {
+            Some(b) if b.1 >= x.1 => Some(b),
+            _ => Some(x),
+        })
+        .and_then(|(said, _)| trace::support(&d, said, &cfg.expression).first().copied());
+    g.remove_edges(goal, t.candidate).map_err(e)?;
+    if let Some(i) = top {
+        g.add_edge(goal, t.candidate, nodes[i], d.probs[i])
+            .map_err(e)?;
+    }
+    Ok((d, dist, goal, top.map(|i| (i, nodes))))
 }
 
 impl TopStage for NumericStage {

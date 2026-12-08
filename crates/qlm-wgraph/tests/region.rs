@@ -1,0 +1,351 @@
+//! Contracts of scoped regions (`qlm_wgraph::region`): lifetime, isolation, reference validity, provenance and
+//! bounds.
+
+use qlm_alu::{BigInt, NodeId as AluNode, Value as Exact};
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::*;
+
+fn prov(mode: Mode, op: &str) -> Provenance {
+    Provenance {
+        mode,
+        by: None,
+        op: op.into(),
+    }
+}
+
+fn int(i: i64) -> Exact {
+    Exact::Int(BigInt::from(i))
+}
+
+fn budgets(max_nodes: usize, max_edges: usize) -> StateBudgets {
+    StateBudgets {
+        max_nodes,
+        max_edges,
+    }
+}
+
+/// A document graph with two persistent nodes: an entity and a quantity linked to it.
+fn document() -> (Graph, NodeId, NodeId) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(budgets(8, 4));
+    let e = g
+        .add_node(NodeKind::Entity, prov(Mode::Observed, "e"))
+        .unwrap();
+    let q = g
+        .add_node(NodeKind::Quantity, prov(Mode::Observed, "q"))
+        .unwrap();
+    let value = g.types.id("value");
+    let of = g.types.id("of");
+    g.set_attr(q, value, int(3)).unwrap();
+    g.add_edge(q, of, e, 1.0).unwrap();
+    (g, e, q)
+}
+
+/// Everything observable about a node: kind, provenance, model reference, attributes and edges.
+fn snapshot(g: &Graph, n: NodeId) -> String {
+    let attrs: Vec<String> = ["value", "of", "from", "ref", "level"]
+        .iter()
+        .filter_map(|t| {
+            let t = g.types.get(t)?;
+            g.attr(n, t).map(|v| format!("{t}={v:?}"))
+        })
+        .collect();
+    format!(
+        "{:?} {:?} {:?} {attrs:?} {:?}",
+        g.kind(n),
+        g.provenance(n),
+        g.model_ref(n),
+        g.out_edges(n)
+    )
+}
+
+#[test]
+fn a_discarded_region_releases_its_nodes_and_their_index_entries() {
+    let (mut g, e, q) = document();
+    let (value, from) = (g.types.id("value"), g.types.id("from"));
+    let before = (
+        g.len(),
+        snapshot(&g, e),
+        snapshot(&g, q),
+        g.with_attr(value, &int(3)),
+    );
+    let r = g.open_region(budgets(16, 4)).unwrap();
+    assert_eq!(r.start(), 2);
+    for i in 0..10 {
+        let n = g
+            .add_node(NodeKind::Result, prov(Mode::Supplied, "add"))
+            .unwrap();
+        g.set_attr(n, value, int(3 + i)).unwrap();
+        g.add_edge(n, from, q, 1.0).unwrap();
+    }
+    assert_eq!(g.with_attr(value, &int(3)).len(), 2);
+    assert_eq!(g.incoming(q, from).len(), 10);
+    let m = g.discard_region(&r).unwrap();
+    assert_eq!((m.kept(), m.released()), (0, 10));
+    assert_eq!(g.open_regions(), 0);
+    let after = (
+        g.len(),
+        snapshot(&g, e),
+        snapshot(&g, q),
+        g.with_attr(value, &int(3)),
+    );
+    assert_eq!(before, after);
+    assert!(g.incoming(q, from).is_empty());
+    assert!(g.with_attr(value, &int(7)).is_empty());
+    // The released typed nodes no longer count against the document's budget: six more fit.
+    g.room_for(6, &[]).unwrap();
+    assert_eq!(g.room_for(7, &[]), Err(StateError::Budget("max_nodes")));
+}
+
+#[test]
+fn a_commit_keeps_the_closure_and_rewrites_references() {
+    let (mut g, _e, q) = document();
+    let (value, from, rf, level) = (
+        g.types.id("value"),
+        g.types.id("from"),
+        g.types.id("ref"),
+        g.types.id("level"),
+    );
+    let cid = ModelRef([7; 32]);
+    let r = g.open_region(budgets(16, 4)).unwrap();
+    let junk = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "junk"))
+        .unwrap(); // 2, released
+    let a = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "add"))
+        .unwrap(); // 3
+    g.set_attr(a, value, int(5)).unwrap();
+    g.add_edge(a, from, q, 1.0).unwrap();
+    let junk2 = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "junk"))
+        .unwrap(); // 4, released
+    g.add_edge(junk2, from, a, 1.0).unwrap(); // points at a kept node, but nothing keeps it
+    let b = g
+        .add_node(NodeKind::Result, prov(Mode::Acquired, "cap"))
+        .unwrap(); // 5
+    g.set_model_ref(b, cid).unwrap();
+    g.set_attr(b, value, int(10)).unwrap();
+    g.set_attr(b, level, int(2)).unwrap();
+    g.add_edge(b, from, a, 0.5).unwrap();
+    let goal = g
+        .add_node(NodeKind::Goal, prov(Mode::Observed, "question"))
+        .unwrap(); // 6
+    g.set_attr(goal, rf, Exact::Ref(g.node_ref(b).unwrap()))
+        .unwrap();
+    let (sa, sb) = (snapshot(&g, a), snapshot(&g, b));
+
+    let m = g.commit_region(&r, &[goal]).unwrap();
+    assert_eq!((m.kept(), m.released()), (3, 2));
+    assert_eq!((m.get(junk), m.get(junk2)), (None, None));
+    // Kept nodes are compacted in their original order from the region's start.
+    assert_eq!(
+        (m.get(a), m.get(b), m.get(goal)),
+        (Some(2), Some(3), Some(4))
+    );
+    assert_eq!(m.get(q), Some(q));
+    assert_eq!(g.len(), 5);
+    let (a2, b2, goal2) = (2, 3, 4);
+    // The goal's Ref and b's edge now name the new ids; provenance and the model reference survive.
+    assert_eq!(
+        g.attr(goal2, rf),
+        Some(&Exact::Ref(AluNode::from_index(b2)))
+    );
+    assert_eq!(
+        g.edges(b2, from),
+        vec![Edge {
+            rel: from,
+            dst: a2,
+            weight: 0.5
+        }]
+    );
+    assert_eq!(
+        g.edges(a2, from),
+        vec![Edge {
+            rel: from,
+            dst: q,
+            weight: 1.0
+        }]
+    );
+    assert_eq!(g.model_ref(b2), Some(cid));
+    assert_eq!(g.provenance(b2).unwrap().mode, Mode::Acquired);
+    // Identical content under the new ids (the edge targets differ only by the remap).
+    assert_eq!(snapshot(&g, a2), sa);
+    assert_eq!(snapshot(&g, b2), sb.replace("dst: 3", "dst: 2"));
+    // The indexes follow the new ids, and released sources are gone from them.
+    assert_eq!(g.with_attr(value, &int(10)), vec![b2]);
+    assert_eq!(g.with_attr(value, &int(5)), vec![a2]);
+    assert_eq!(g.incoming(a2, from), vec![b2]);
+    assert_eq!(g.incoming(q, from), vec![a2]);
+    assert_eq!(g.nodes_of(NodeKind::Result), vec![a2, b2]);
+    // The kept nodes count against the document's budget (2 + 3 of 8).
+    g.room_for(3, &[]).unwrap();
+    assert!(g.room_for(4, &[]).is_err());
+}
+
+#[test]
+fn only_the_regions_own_nodes_can_be_written() {
+    let (mut g, e, q) = document();
+    let (value, from) = (g.types.id("value"), g.types.id("from"));
+    let before = snapshot(&g, q);
+    let r = g.open_region(budgets(4, 4)).unwrap();
+    let n = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "x"))
+        .unwrap();
+    let outside = Err(StateError::Malformed("a write outside the open region"));
+    assert_eq!(g.set_attr(q, value, int(9)), outside);
+    assert_eq!(g.add_edge(q, from, n, 1.0), outside);
+    assert_eq!(g.set_edge(q, from, n, 1.0), outside);
+    assert_eq!(g.remove_edges(q, from), outside.clone().map(|_: ()| 0));
+    assert_eq!(g.set_provenance(e, prov(Mode::Statistical, "y")), outside);
+    assert_eq!(g.set_model_ref(e, ModelRef([1; 32])), outside);
+    assert_eq!(g.room_for(0, &[(q, 1)]), outside);
+    // Pointing at a node outside is allowed.
+    g.add_edge(n, from, q, 1.0).unwrap();
+    assert_eq!(snapshot(&g, q), before);
+    g.discard_region(&r).unwrap();
+    g.set_attr(q, value, int(9)).unwrap();
+}
+
+#[test]
+fn a_region_is_bounded_by_its_own_budgets_and_a_commit_by_the_enclosing_ones() {
+    let (mut g, _e, q) = document();
+    let from = g.types.id("from");
+    let r = g.open_region(budgets(7, 2)).unwrap();
+    let mut made = Vec::new();
+    for _ in 0..7 {
+        made.push(
+            g.add_node(NodeKind::Result, prov(Mode::Supplied, "x"))
+                .unwrap(),
+        );
+    }
+    assert_eq!(
+        g.add_node(NodeKind::Result, prov(Mode::Supplied, "x")),
+        Err(StateError::Budget("max_nodes"))
+    );
+    g.add_edge(made[0], from, q, 1.0).unwrap();
+    g.add_edge(made[0], from, q, 1.0).unwrap();
+    assert_eq!(
+        g.add_edge(made[0], from, q, 1.0),
+        Err(StateError::Budget("max_edges"))
+    );
+    // The document holds 2 of 8: keeping 7 does not fit, and the refusal changes nothing.
+    let len = g.len();
+    assert_eq!(
+        g.commit_region(&r, &made),
+        Err(StateError::Budget("max_nodes"))
+    );
+    assert_eq!((g.len(), g.open_regions()), (len, 1));
+    let m = g.commit_region(&r, &made[..6]).unwrap();
+    assert_eq!(m.kept(), 6);
+    assert_eq!(g.room_for(0, &[]), Ok(()));
+    assert_eq!(g.room_for(1, &[]), Err(StateError::Budget("max_nodes")));
+}
+
+#[test]
+fn a_kept_node_must_fit_the_enclosing_edge_budget() {
+    let (mut g, _e, q) = document();
+    let from = g.types.id("from");
+    let r = g.open_region(budgets(4, 8)).unwrap();
+    let n = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "x"))
+        .unwrap();
+    for _ in 0..5 {
+        g.add_edge(n, from, q, 1.0).unwrap();
+    }
+    assert_eq!(
+        g.commit_region(&r, &[n]),
+        Err(StateError::Budget("max_edges"))
+    );
+    g.remove_edges(n, from).unwrap();
+    assert_eq!(g.commit_region(&r, &[n]).unwrap().kept(), 1);
+}
+
+#[test]
+fn regions_nest_and_close_innermost_first() {
+    let (mut g, _e, q) = document();
+    let from = g.types.id("from");
+    let outer = g.open_region(budgets(4, 4)).unwrap();
+    let a = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "a"))
+        .unwrap();
+    let inner = g.open_region(budgets(4, 4)).unwrap();
+    assert_eq!(inner.start(), a + 1);
+    // The outer region's nodes are outside the inner one.
+    assert!(g.add_edge(a, from, q, 1.0).is_err());
+    let b = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "b"))
+        .unwrap();
+    g.add_edge(b, from, a, 1.0).unwrap();
+    let _c = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "c"))
+        .unwrap();
+    assert_eq!(
+        g.commit_region(&outer, &[a]),
+        Err(StateError::Malformed(
+            "a region closed before the regions inside it"
+        ))
+    );
+    let m = g.commit_region(&inner, &[b]).unwrap();
+    assert_eq!(m.get(b), Some(b));
+    // A closed handle is refused; the kept node now belongs to the outer region.
+    assert_eq!(
+        g.commit_region(&inner, &[]),
+        Err(StateError::Malformed("a region that is not open"))
+    );
+    g.add_edge(b, from, q, 1.0).unwrap();
+    let m = g.discard_region(&outer).unwrap();
+    assert_eq!((m.kept(), m.released()), (0, 2));
+    assert_eq!(g.len(), 2);
+    assert!(g.incoming(q, from).is_empty());
+}
+
+#[test]
+fn a_kept_node_outside_the_region_is_refused() {
+    let (mut g, e, _q) = document();
+    let r = g.open_region(budgets(4, 4)).unwrap();
+    assert_eq!(
+        g.commit_region(&r, &[e]),
+        Err(StateError::Malformed("a kept node outside the region"))
+    );
+    assert_eq!(
+        g.commit_region(&r, &[99]),
+        Err(StateError::Malformed("a kept node outside the region"))
+    );
+    g.discard_region(&r).unwrap();
+}
+
+#[test]
+fn regions_need_budgets() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    assert_eq!(g.open_region(budgets(1, 1)), Err(StateError::NoBudgets));
+}
+
+#[test]
+#[should_panic(expected = "a token added while a working-graph region is open")]
+fn tokens_cannot_enter_an_open_region() {
+    let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+    g.set_state_budgets(budgets(4, 4));
+    g.add(1);
+    let _r = g.open_region(budgets(4, 4)).unwrap();
+    g.add(2);
+}
+
+#[test]
+fn a_released_id_is_reused_and_old_references_are_not_confused_with_it() {
+    let (mut g, _e, q) = document();
+    let value = g.types.id("value");
+    let r = g.open_region(budgets(4, 4)).unwrap();
+    let old = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "x"))
+        .unwrap();
+    g.set_attr(old, value, int(41)).unwrap();
+    let m = g.discard_region(&r).unwrap();
+    assert_eq!(m.get(old), None);
+    let new = g
+        .add_node(NodeKind::Result, prov(Mode::Supplied, "y"))
+        .unwrap();
+    assert_eq!(new, old);
+    assert_eq!(g.attr(new, value), None);
+    assert!(g.with_attr(value, &int(41)).is_empty());
+    assert_eq!(g.attr(q, value), Some(&int(3)));
+}

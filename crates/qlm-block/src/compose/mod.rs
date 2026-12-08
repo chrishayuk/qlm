@@ -297,7 +297,14 @@ impl Composition {
         let base = StorySession::new(model, policy, StoryLimits { max_tokens })?;
         let end = self.config.end;
         // The document's working graph, shared with the stages that write state into it.
-        let graph = qlm_wgraph::shared_graph(session::document_budgets(max_tokens));
+        // Each numeric read keeps at most `retained_per_read` nodes, and there is at most one read per pushed id.
+        let mut budgets = session::document_budgets(max_tokens);
+        for c in &self.top {
+            budgets.max_nodes = budgets
+                .max_nodes
+                .saturating_add(max_tokens.saturating_mul(numeric::retained_per_read(&c.derive)));
+        }
+        let graph = qlm_wgraph::shared_graph(budgets);
         let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
@@ -344,6 +351,7 @@ impl Composition {
                 base_words,
                 end,
                 p,
+                graph.clone(),
             )?));
         }
         if read_policy.is_some() {

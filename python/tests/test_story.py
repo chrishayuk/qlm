@@ -221,6 +221,11 @@ try:
     raises(lambda: m.with_story_params(cache=1.0), "with_story_params refuses an unknown coefficient")
     raises(lambda: m.with_story_params(trigger=float("nan")), "with_story_params refuses a non-finite coefficient")
     raises(lambda: base.with_story_params(trigger=1.0), "with_story_params refuses a model without story memory")
+    # the sentence-opening operator's weight: 0 removes it (this model has none, so nothing changes); a weight for an
+    # operator the checkpoint does not have is refused
+    nop = m.with_story_params(opening=0.0).score_stories(stories, 10_000)
+    check(all(np.array_equal(a, b) for a, b in zip(nop, full)), "with_story_params(opening=0) on a model without the operator keeps the scores")
+    raises(lambda: m.with_story_params(opening=1.0), "with_story_params refuses an opening weight without an opening operator")
 finally:
     for root, _, files in os.walk(tmp):
         for fn in files:
