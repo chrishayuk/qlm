@@ -20,6 +20,7 @@
 use super::{CharNgram, SpellVocab};
 use crate::mix::log_add_exp;
 use crate::readout::{logsumexp, pairwise_sum};
+use crate::select::Decay;
 use std::sync::Arc;
 
 /// The spelling read's parameters.
@@ -139,11 +140,12 @@ impl SpellSession {
     /// The copy memory's weight per remembered spelling (in first-seen order).
     fn copy_weights(&self) -> Vec<f64> {
         let p = &self.params;
+        let decay = Decay::HalfLife(p.half);
         self.memory
             .iter()
             .map(|(_, occ)| {
                 occ.iter().fold(0.0, |x, o| {
-                    let mut a = 2f64.powf(-((self.pos - o.pos) as f64) / p.half);
+                    let mut a = decay.weight(self.pos - o.pos);
                     if p.beta != 0.0 {
                         // the reference's f32 dot product, accumulated in f64 and rounded to f32
                         let bc: f64 = o

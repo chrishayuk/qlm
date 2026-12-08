@@ -36,6 +36,14 @@ pub trait TopStage {
 
 /// The latest question in a word stream: the words after the last delimiter before the last
 /// question mark, up to it. Configured by data (the delimiters and the question mark).
+///
+/// Not the same function as [`crate::quantity::frame`], the value read's question frame, and
+/// deliberately kept apart: this one anchors on the last mark (one word) and searches back for
+/// a one-word delimiter (none: the stream's start), and is None without a mark; `frame` anchors
+/// its start first, after the last two-word `label sep` pair (none: a fixed window), then ends
+/// at the last of a set of question words after it (none: the end), and always has a range.
+/// They follow different references (`boolread.py` `question_ids` and `numread.py` `qtype`;
+/// `numread.py` `frame`) and give different spans on the same words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QuestionSpan {
     pub delimiters: Vec<String>,

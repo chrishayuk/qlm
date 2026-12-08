@@ -29,6 +29,7 @@ mod session;
 pub use read::ReadTables;
 pub use session::SlotSession;
 
+use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
@@ -66,13 +67,17 @@ impl SlotConfig {
                 self.addressable.len()
             ));
         }
-        if !(self.recency >= 0.0 && self.recency.is_finite()) {
-            return Err(format!("recency {} must be finite and >= 0", self.recency));
-        }
-        if !(self.rho >= 0.0 && self.rho.is_finite()) {
-            return Err(format!("rho {} must be finite and >= 0", self.rho));
-        }
+        finite_nonneg(self.recency, "recency")?;
+        finite_nonneg(self.rho, "rho")?;
         Ok(())
+    }
+    /// The read's age decay ([`Decay::PerStep`]; recency 0 is [`Decay::Off`]).
+    pub fn decay(&self) -> Decay {
+        if self.recency > 0.0 {
+            Decay::PerStep(self.recency)
+        } else {
+            Decay::Off
+        }
     }
     fn is(&self, mask: &[bool], t: u32) -> bool {
         mask.get(t as usize).copied().unwrap_or(false)
@@ -262,13 +267,8 @@ impl SlotMemory {
     /// Read weights of the values addressed by `focus` (see the module docs), sorted by value;
     /// `exclude` values are removed. Empty when nothing is addressed.
     pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
-        let decay = |age: u64| {
-            if cfg.recency > 0.0 {
-                cfg.recency.powf(age as f64)
-            } else {
-                1.0
-            }
-        };
+        let decay = cfg.decay();
+        let rho = hop_weight(cfg.rho, 1);
         let newest = |s: &BTreeMap<u32, Fact>| s.values().map(|f| f.time).max().unwrap_or(0);
         let mut wt: BTreeMap<u32, f64> = BTreeMap::new();
         let mut put = |v: u32, w: f64| {
@@ -286,14 +286,14 @@ impl SlotMemory {
             };
             let tmax = newest(&sl);
             for f in sl.values() {
-                let a = decay(tmax - f.time);
+                let a = decay.weight(tmax - f.time);
                 put(f.value, a);
                 if cfg.rho > 0.0 && (cfg.is(&cfg.addressable, f.value) || self.contains(f.value)) {
                     if let Some(s2) = self.slots(f.value) {
                         let t2 = newest(&s2);
                         for g in s2.values() {
                             if g.value != e {
-                                put(g.value, cfg.rho * a * decay(t2 - g.time));
+                                put(g.value, rho * a * decay.weight(t2 - g.time));
                             }
                         }
                     }

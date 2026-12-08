@@ -381,3 +381,25 @@ fn comparison_primitives() {
     assert!(t.distribution(QuestionStatus::Unknown).is_none());
     assert!(AnswerTable::new(HashMap::new(), -1.0).is_err());
 }
+
+/// The value read's question frame and the latest question (gate keys, Boolean read) are two
+/// functions, not one duplicated: on the same words they give different spans.
+#[test]
+fn question_frame_and_latest_question_are_different_functions() {
+    let lex = lexicon(&fixture());
+    let span = qlm_block::compose::QuestionSpan {
+        delimiters: toks(". ? !"),
+        mark: "?".into(),
+    };
+    let w = toks("q : a has 3 . how many ? then b");
+    // the frame starts after the last label pair and runs to the question mark, included
+    assert_eq!(qlm_block::quantity::frame(&w, &lex), 2..9);
+    // the latest question starts after the last delimiter before the mark, mark excluded
+    assert_eq!(span.find(&w), Some((6, 8)));
+    assert_eq!(span.words(&w).to_vec(), toks("how many"));
+    // without a question mark: the frame is still a range (to the end); there is no question
+    let w = toks("q : a has 3 .");
+    assert_eq!(qlm_block::quantity::frame(&w, &lex), 2..6);
+    assert_eq!(span.find(&w), None);
+    assert!(span.words(&w).is_empty());
+}
