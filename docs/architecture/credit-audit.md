@@ -233,6 +233,23 @@ log-probabilities, class models, reads), but no derivative is taken with respect
 | 5 | Story read → EM over (distance, word) | A | steps 2, 4 | BND-005 frame: dv3, dv3-noint (step 2), EM-dist (counted per-distance values), EM-dist-VP (frozen VP, convex M); within 0.02 bits of dv3, reading no worse |
 | 6 | Value tables, reads, VP: decide on reclassifying B-linear as A; otherwise use counted values | A | decision | GEN-003 frame, as above |
 
+## Status (2026-12-08, evening)
+
+| step | state | evidence |
+|---|---|---|
+| 2 | **done**: dv3c (the read refit with `--no-int`, so no INT credit) is the reference; dv3 is kept as lineage | dv3c-ro100k@177 against dv3-ro100k@148 on select (dev 1000-2999, 123 stories, story-paired bootstrap): the clean lineage costs **+0.0163 bits [0.0112, 0.0214]**. Non-inferiority at 0.02 is not established; dv3c is kept for compliance, and the cost is recorded |
+| INT removal | **tested, rejected for now**: dv3c-noint-ro100k (INT zeroed, readout refit, class A) | noint@304 against dv3c@177 on select: **+0.0795 bits [0.0719, 0.0869]**, worse despite 127 more iterations. INT stays in the reference, labelled an **excluded form** (a learned bilinear GLU-style FFN, class B by credit) pending replacement. The structural, retrieval, generation and capability checks were not run: they guard a removal, and there is none |
+| 3 | **next**: replace INT by selected named conjunctions refitted by the convex readout (A) | the route above; INT's 0.08 bits is the target to recover |
+
+Where backpropagation-style credit remains (all class B; there is no class C in the reference chain):
+- **Attention step:** credit through its own softmax and the frozen readout (step 4: EM over the address).
+- **Story read:** credit through its own softmax and value maps and the frozen readout (step 5: EM over distance and word).
+- **Interaction block (INT):** P, R, O fitted jointly through the frozen readout. The form is excluded (step 3).
+- **Value tables, reads, VP:** B-linear, convex at a fixed design (step 6: decide on reclassification).
+
+So QLM's reference is free of cross-component (class C) credit. It is **not** strictly backpropagation-free: four
+mechanisms still pass the chain rule through one frozen stage.
+
 Until step 2 is done, the claim in §3 must stand as written: QLM is not yet free of cross-component credit. Its
 current references also contain one class-C fit (the dv3 story read).
 
