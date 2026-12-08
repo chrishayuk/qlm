@@ -1,17 +1,8 @@
-//! Reproducible, watchable runs: run information, corpus hashes, JSONL records and the run
+//! Reproducible, watchable runs: corpus hashes and the run
 //! directory (events, status, heartbeat, single writer, cancellation).
 
 use serde_json::{json, Map, Value};
 use std::io::Write;
-
-/// What a run must record to be reproducible and comparable.
-pub fn run_info(fields: &[(&str, String)]) -> Value {
-    let mut m = Map::new();
-    for (k, v) in fields {
-        m.insert((*k).to_string(), json!(v));
-    }
-    Value::Object(m)
-}
 
 /// SHA-256 of a file, hex (corpus and split identities).
 pub fn file_sha256(path: &str) -> std::io::Result<String> {
@@ -20,19 +11,6 @@ pub fn file_sha256(path: &str) -> std::io::Result<String> {
     let mut h = Sha256::new();
     std::io::copy(&mut f, &mut h)?;
     Ok(format!("{:x}", h.finalize()))
-}
-
-/// Append one JSON record (a line) to a JSONL file.
-pub fn append_jsonl(path: &str, record: &Value) -> std::io::Result<()> {
-    let mut f = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
-    writeln!(
-        f,
-        "{}",
-        serde_json::to_string(record).expect("serialisable")
-    )
 }
 
 /// A run directory that can be watched from outside while the run is going (the format the

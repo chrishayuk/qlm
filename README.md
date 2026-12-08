@@ -14,6 +14,11 @@ explicit, inspectable operations, not "no matrices".
 follows: graph-native, neural-network-free, no backpropagation beyond one frozen stage, and acquired capabilities as
 first-class objects.
 
+**Graph-native: current and target.** Next-token prediction runs over token arrays in the block (`qlm-block`), not
+over working-graph nodes. The typed working graph (`qlm-wgraph`) carries slot memory, numeric-read derivations,
+effects and dense node features today. Making token prediction address graph nodes, and making capabilities
+checkpoint-resident, are target ([`docs/architecture/status.md`](docs/architecture/status.md)).
+
 It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
 model is still short of a small transformer trained on the same data, and its stories are not
 yet coherent.
@@ -44,9 +49,11 @@ Works* is in
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
 What it runs today:
-- **The working graph:** a node per token occurrence, typed sparse features, an inverted
-  index, learned addressing (query and key types with lift tables), bounded writes, and
-  read-outs.
+- **WG-001's token-occurrence graph (`qlm trace`; a closed experiment):** a node per token occurrence, typed sparse
+  features, an inverted index, learned addressing (query and key types with lift tables), bounded writes, and
+  read-outs. This is **not** the typed working graph of
+  [`docs/architecture/state.md`](docs/architecture/state.md) (entities, quantities, results, regions, effects),
+  which the composed session and the computation reads use.
 - **Statistical learning:** lift counting, and an HMM of contextual roles (forward pass,
   parallel Baum-Welch).
 - **The embedding-native block (FBLOCK):** embeddings, bilinear addressing with distance
@@ -73,7 +80,7 @@ selections ([`docs/PARITY.md`](docs/PARITY.md)).
 - The reference revisions cited in the parity contract and the traces are published in
   `chrishayuk/q-lm`, so the parity tests and the trace reproduction run from public code.
 
-Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Inventory: [`docs/INVENTORY.md`](docs/INVENTORY.md) (what is native, what is still Python-only, the consolidation plan).
+Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, phases). Status: [`docs/architecture/status.md`](docs/architecture/status.md) (what is current, transitional and target).
 
 ## Architecture
 
@@ -143,7 +150,7 @@ module with its own type, and the model is their composition:
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
 | provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |
-| composition | `model.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
+| composition | `model/mod.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
@@ -157,9 +164,9 @@ optimiser (SciPy's L-BFGS) with the engine's objective and gradient
 
 ## Run it: `qlm`
 
-The `qlm` command runs the working graph on your own sentence, with one learned operation and
-its counted lift table built in (WG-001's (w, w) model: 300 TinyStories stories, 40,182 pairs;
-`crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
+The `qlm` command runs WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
+sentence, with one learned operation and its counted lift table built in (WG-001's (w, w) model: 300 TinyStories
+stories, 40,182 pairs; `crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
 
 Prebuilt binaries (from v0.2.0; macOS arm64, Linux x86_64, Windows x86_64), or build from source:
 
@@ -270,8 +277,7 @@ crates/qlm-block    the embedding-native block: one module per stage (readout/ w
                     frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
-crates/qlm-grammar  grammar-induction experiments on the Q-systems language (QLM-001..005; binary qlm-grammar)
-crates/qlm-cli      the qlm command: the working graph (WG-001 built in) and qlm block (a checkpoint)
+crates/qlm-cli      the qlm command: WG-001's token-occurrence graph (closed experiment, built in) and qlm block (a checkpoint)
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
 crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms

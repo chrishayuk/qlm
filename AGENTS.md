@@ -93,8 +93,9 @@ how parameters are learned.
 The element-by-element specification is `docs/architecture/`; the current/transitional/target status is
 `docs/architecture/status.md`. Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
 - **Language model:** `qlm-block` (the block: inference stages, and learning in `fit`),
-  `qlm-wgraph` (the working graph and its signed decoder); `qlm-grammar` holds the earlier
-  grammar-induction experiments on the Q-systems language (QLM-001 to QLM-005).
+  `qlm-wgraph` (the working graph and its signed decoder). `qlm-grammar` (the closed grammar-induction
+  experiments QLM-001 to QLM-005 on the Q-systems language) was removed on 2026-12-08; it is preserved at the tag
+  `archive/qlm-grammar-2026-12-08`.
 - **Computation:** `qlm-alu` → `qlm-store` → `qlm-step` → `qlm-program` → `qlm-synth`, strictly
   layered. Each crate's docs say what it deliberately does not do.
   - `qlm-program` is what an acquired program IS: program graphs (the single representation),

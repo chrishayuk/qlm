@@ -7,6 +7,8 @@ its date. An experiment, a port or a refactor that conflicts with them is wrong,
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
 
+*Status (2026-12-08):* graph-native is the target and is partly current. Next-token prediction runs over token arrays in the block, not over working-graph nodes. The typed working graph carries slot memory, numeric-read derivations, effects and dense node features. Making token prediction address graph nodes, and making capabilities checkpoint-resident, are target ([`status.md`](status.md)).
+
 QLM asks whether an intelligent language model can be built without neural networks or backpropagation. It does not
 imitate a transformer internally. It competes with a transformer's observable capabilities.
 
@@ -25,6 +27,8 @@ part of the core architecture, not an extension.
 | verification | behavioural evaluation | behavioural and structural verification (exact execution, proofs) |
 
 ## 2. Graph-native requirements (2026-12-08)
+
+These are requirements; which of them the engine meets today is in [`status.md`](status.md) (see the status note in §1).
 
 1. **Everything meaningful is addressable.** That includes tokens, entities, facts, relations, events, quantities,
    capabilities, goals and intermediate results.

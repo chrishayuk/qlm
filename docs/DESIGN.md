@@ -106,7 +106,7 @@ another:
 | `qlm-synth` | acquisition: exact graph search, term stage, staged search on one budget, static selection, behaviour rows, call memory | implemented |
 | `qlm-block` (further) | story layer, exact memory and mixtures, slots, span copy, spell, quantity, counted gate, compare, compose, sections, interaction, correction | implemented; **transitional** (private state, see status) |
 | `qlm-cli` | command line (`trace`, `lift`, `block ...`, `story`, `pull`) | implemented (no composed-checkpoint support) |
-| `qlm-grammar` | QLM-001..005 grammar experiments | experimental; to move out of the workspace |
+| `qlm-grammar` | QLM-001..005 grammar experiments | removed 2026-12-08 (closed experiments); preserved at the tag `archive/qlm-grammar-2026-12-08` |
 | `qlm-format` (further) | the working graph's programs, lift tables and capabilities as sections | next (stocktake C10) |
 | `qlm-ir`, `qlm-distributed`, `qlm-server` | declarative operations, sharded counting, inference API | later |
 
