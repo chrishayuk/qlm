@@ -38,7 +38,7 @@ fn mode_error(e: ModeError) -> PyErr {
     })
 }
 
-fn mode(s: &str) -> PyResult<Mode> {
+pub(crate) fn mode(s: &str) -> PyResult<Mode> {
     Mode::from_name(s).ok_or_else(|| {
         let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
         PyValueError::new_err(format!("unknown mode {s:?} ({})", names.join(", ")))

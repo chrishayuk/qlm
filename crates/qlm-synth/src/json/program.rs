@@ -6,7 +6,9 @@
 //!   `"output": r` (two or more; one output is always written `"output"`);
 //! - a call with several destinations has the list of them in place of `dst`;
 //! - a call with a window has an eighth field `[base, stride, len]` (registers);
-//! - `"memory": "window"` declares an operation that reads only relative to a window.
+//! - `"memory": "window"` declares an operation that reads only relative to a window;
+//! - a register copy (`WRITE dst src`, both registers; an effect's bare-input term compiles to one) is op
+//!   `COPY` with `b` = `a` = `src`, like `LOAD`.
 
 use super::{field, ints, limit, only, uint};
 use crate::library::Entry;
@@ -16,7 +18,7 @@ use qlm_program::capability::{Capability, Id, Library};
 use qlm_program::graph::{
     Action, Call, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs,
 };
-use qlm_step::{Instr, Operand};
+use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 use serde_json::{json, Value};
 
@@ -168,6 +170,11 @@ pub fn parse_nodes(v: &Value) -> Result<Vec<GraphNode>, String> {
                     addr: Operand::Reg(r(&f[2])?),
                 }),
                 "LOAD" => return Err("LOAD has one address: a and b must be equal".to_string()),
+                "COPY" if f[2] == f[3] => Action::Instr(Instr::Write {
+                    target: Target::Reg(dst),
+                    src: Operand::Reg(r(&f[2])?),
+                }),
+                "COPY" => return Err("COPY has one source: a and b must be equal".to_string()),
                 _ if call.is_some() => Action::Call(Call {
                     operation: call.and_then(|j| j.parse().ok()).ok_or("bad call")?,
                     window,
@@ -222,7 +229,8 @@ fn reg(o: &Operand) -> Result<Value, String> {
 /// A node as `[op, dst, a, b, p, q, [lt, eq, gt]]`: targets are node indices, the number of
 /// nodes for HALT, or null for an empty cell. `Always(t)` is written as a comparison of the first
 /// constant register with itself whose three cells are `t` (the same behaviour); `READ` is written
-/// as op `LOAD` with `b` = `a`.
+/// as op `LOAD` with `b` = `a`, and a register copy (`WRITE` of a register to a register) as op `COPY`
+/// with `b` = `a`.
 pub fn node_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
     let k = graph.nodes.len();
     let target = |t: Option<Next>| match t {
@@ -249,6 +257,10 @@ pub fn node_json(graph: &ProgramGraph, frame: &Frame) -> Result<Value, String> {
                 Action::Instr(Instr::Read { dst, addr }) => {
                     ("LOAD".to_string(), json!(dst.0), reg(addr)?, reg(addr)?)
                 }
+                Action::Instr(Instr::Write {
+                    target: Target::Reg(dst),
+                    src: src @ Operand::Reg(_),
+                }) => ("COPY".to_string(), json!(dst.0), reg(src)?, reg(src)?),
                 Action::Call(c) => {
                     let args: Vec<usize> = c.args.iter().map(|r| r.0).collect();
                     let (a, b) = match args[..] {

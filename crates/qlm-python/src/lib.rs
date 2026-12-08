@@ -32,6 +32,9 @@
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
+//! - [`trace`]: per-step execution records of a call (`trace_call`, `Library.trace`);
+//! - [`effects`]: effects (`Effect`, `EntityState`, `EffectRefusal`, `observe`, `current_state`, `versions`,
+//!   `apply_effect`, `acquire_effect`);
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
@@ -59,6 +62,7 @@ mod compare;
 mod compose;
 mod compose_numeric;
 mod decoder;
+mod effects;
 mod exact;
 mod graph;
 mod graph_address;
@@ -83,6 +87,7 @@ mod steps;
 mod story;
 mod story_read;
 mod text;
+mod trace;
 mod values;
 
 fn to_py_json(py: Python<'_>, v: &serde_json::Value) -> PyResult<Py<PyAny>> {
@@ -140,6 +145,8 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     quantity_graph::register(m)?;
     invoke::register(m)?;
     modes::register(m)?;
+    trace::register(m)?;
+    effects::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

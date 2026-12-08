@@ -564,6 +564,8 @@ dependencies = [
  "qlm-format",
  "qlm-metrics",
  "qlm-program",
+ "qlm-step",
+ "qlm-store",
  "qlm-synth",
  "qlm-wgraph",
  "rayon",
