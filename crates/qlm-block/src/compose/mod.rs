@@ -69,6 +69,7 @@ pub use trace::{Node, ReadRecord, ValueTrace};
 use crate::exact::ExactMemory;
 use crate::mix::MaskTerm;
 use crate::model::Model;
+use crate::model_library::ModelLibrary;
 use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellSession, SpellVocab};
@@ -114,6 +115,9 @@ pub struct Composition {
     top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskTerm>>,
+    /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
+    /// capabilities resolve in it, and every session writes its Capability nodes.
+    capabilities: Option<Arc<ModelLibrary>>,
 }
 
 impl Composition {
@@ -121,7 +125,29 @@ impl Composition {
     /// table covers the same base vocabulary of V1 ids, and the special tokens are inside it.
     /// Data for a stage that is not configured is refused (it would be silently unused).
     pub fn new(config: ComposeConfig, data: ComposeData, v1: usize) -> Result<Self, String> {
+        Self::new_with(config, data, v1, None)
+    }
+
+    /// As [`Composition::new`], over the model's capability library: every capability the numeric read
+    /// offers must be in it (a composition without a library offers none), and each session writes one
+    /// Capability node per library entry into its document graph ([`ModelLibrary::write_nodes`]).
+    pub fn new_with(
+        config: ComposeConfig,
+        data: ComposeData,
+        v1: usize,
+        capabilities: Option<Arc<ModelLibrary>>,
+    ) -> Result<Self, String> {
         config.check()?;
+        for TopStageConfig::Numeric(c) in &config.top {
+            for cap in &c.derive.capabilities {
+                if capabilities.as_ref().and_then(|l| l.get(cap.id)).is_none() {
+                    return Err(format!(
+                        "numeric_read offers capability {} ({}), which is not in the model's library",
+                        cap.id, cap.name
+                    ));
+                }
+            }
+        }
         if config.end as usize >= v1 || config.unk as usize >= v1 {
             return Err(format!(
                 "end {} and unknown {} tokens must be inside the {v1} base ids",
@@ -243,6 +269,7 @@ impl Composition {
             word_index,
             top,
             evidence,
+            capabilities,
         })
     }
 
@@ -259,6 +286,10 @@ impl Composition {
     /// Size of the base vocabulary.
     pub fn v1(&self) -> usize {
         self.v1
+    }
+    /// The model's capability library, if the composition has one.
+    pub fn capabilities(&self) -> Option<&Arc<ModelLibrary>> {
+        self.capabilities.as_ref()
     }
 
     /// A document over `model` (its story session under `policy`), at most `max_tokens` ids.
@@ -304,7 +335,14 @@ impl Composition {
                 .max_nodes
                 .saturating_add(max_tokens.saturating_mul(numeric::retained_per_read(&c.derive)));
         }
+        // One Capability node per library capability: the budget grows by exactly the library's size.
+        if let Some(l) = &self.capabilities {
+            budgets.max_nodes = budgets.max_nodes.saturating_add(l.len());
+        }
         let graph = qlm_wgraph::shared_graph(budgets);
+        if let Some(l) = &self.capabilities {
+            l.write_nodes(&mut graph.borrow_mut())?;
+        }
         let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {

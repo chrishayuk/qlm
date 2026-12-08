@@ -38,7 +38,7 @@
 //! ([`crate::space::Offer`]). `windows` may instead be an object that offers windows and restricts them
 //! ([`crate::space::Windows`]): `{"declared_only": bool, "base": "any" | "constants", "stride": "any" |
 //! "constants", "len": "any" | "data" | "inputs"}` (each absent: unrestricted, so `{}` is `true`;
-//! `"inputs"`: the registers that the examples of `initial` and `pool` set). Programs that use them are written as `json/program.rs` describes; all
+//! `"inputs"`: the registers that the examples of `initial` and `pool` set). Programs that use them are written as `qlm_program::capability::json` describes; all
 //! these fields are absent where unused. Operation names are the ALU's (`AluOp`'s text names). Every field is required,
 //! and an unknown field is refused; limits are positive. Exceptions: `time_limit_secs` (finite, non-negative: a wall-clock cancellation; the expansion and step budgets are the
 //! deterministic limits) and `plan.call_slots`
@@ -62,8 +62,10 @@ use crate::search::{Order, Status};
 use crate::space::{Offer, Space, Windows};
 use crate::stages::{Report, Stages};
 use crate::task::{check_limits, Example, Task, Vocabulary};
-use program::{entry, frame, id_of, operation, program_json};
+use program::entry;
 use qlm_alu::{AluOp, Limits};
+pub(crate) use qlm_program::capability::json::fields::{field, ints, limit, only, uint};
+use qlm_program::capability::json::{frame, id_of, operation, program_json};
 use qlm_program::graph::{GraphError, Operation};
 use serde_json::{json, Value};
 
@@ -71,17 +73,11 @@ mod calls;
 mod program;
 mod run;
 
-pub use program::{capabilities, capabilities_json, merge, node_json, parse_nodes};
+/// The canonical forms of programs, operations and libraries (`qlm_program::capability::json`), re-exported.
+pub use qlm_program::capability::json::{
+    capabilities, capabilities_json, merge, node_json, operation_from_json, parse_nodes,
+};
 pub use run::run_request;
-
-/// A promoted library operation (an entry with its `interface`, the form a request's `operations` use).
-pub fn operation_from_json(v: &Value) -> Result<Operation, String> {
-    operation(
-        v,
-        v.get("interface")
-            .ok_or("an operation needs an `interface`")?,
-    )
-}
 use std::time::Duration;
 
 /// The most calls a request may ask to remember (a limit of the engine).
@@ -110,48 +106,6 @@ pub struct Request {
     pub offer: Offer,
     /// Which windows are offered, where they are (`"calls"."windows"` as an object; all if not).
     pub windows: Windows,
-}
-
-pub(crate) fn field<'a>(v: &'a Value, key: &str) -> Result<&'a Value, String> {
-    v.get(key).ok_or_else(|| format!("missing field `{key}`"))
-}
-
-/// Refuses any field of the object `v` that is not in `known`.
-pub(crate) fn only(v: &Value, what: &str, known: &[&str]) -> Result<(), String> {
-    let o = v
-        .as_object()
-        .ok_or_else(|| format!("{what} must be an object"))?;
-    match o.keys().find(|k| !known.contains(&k.as_str())) {
-        Some(k) => Err(format!("{what}: unknown field `{k}`")),
-        None => Ok(()),
-    }
-}
-
-/// A limit: a positive integer.
-pub(crate) fn limit(v: &Value, key: &str) -> Result<u64, String> {
-    match uint(v, key)? {
-        0 => Err(format!("`{key}` must be positive")),
-        n => Ok(n),
-    }
-}
-
-pub(crate) fn uint(v: &Value, key: &str) -> Result<u64, String> {
-    field(v, key)?
-        .as_u64()
-        .ok_or_else(|| format!("`{key}` must be a non-negative integer"))
-}
-
-fn ints(v: &Value, what: &str) -> Result<Vec<i64>, String> {
-    let items = v
-        .as_array()
-        .ok_or_else(|| format!("`{what}` must be an array"))?;
-    items
-        .iter()
-        .map(|x| {
-            x.as_i64()
-                .ok_or_else(|| format!("`{what}` holds a non-integer"))
-        })
-        .collect()
 }
 
 fn example(v: &Value) -> Result<Example, String> {

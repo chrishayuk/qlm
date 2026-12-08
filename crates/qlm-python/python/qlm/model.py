@@ -154,6 +154,14 @@ class Model:
         self.END = self.engine.v
         self._roles = self.engine.roles()
 
+    # --- the model's capabilities
+    @property
+    def capabilities(self):
+        """The checkpoint's capability library (section ``capabilities/1``), a ``qlm.capabilities.Library`` whose
+        every content id was verified on load; None when the checkpoint has none. The numeric read names its
+        capabilities by these ids, and a composed session writes one Capability node per capability."""
+        return None if self.sections is None else self.sections.capabilities
+
     # --- the whole composition
     @property
     def composition(self):

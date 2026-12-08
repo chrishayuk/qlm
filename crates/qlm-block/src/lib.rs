@@ -112,6 +112,7 @@ pub mod labelled;
 pub mod memory;
 pub mod mix;
 pub mod model;
+pub mod model_library;
 pub mod provenance;
 pub mod quantity;
 pub mod read;
@@ -147,6 +148,7 @@ pub use interact::{Interaction, InteractionParts};
 pub use memory::{Activation, Memory};
 pub use mix::{ExactMix, Gate, GateFeature, MaskTerm};
 pub use model::{Arm, Model};
+pub use model_library::ModelLibrary;
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
     derive, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Domain,
