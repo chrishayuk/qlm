@@ -1,5 +1,6 @@
 //! Records the engine's source revision (`QLM_ENGINE_REVISION`) for checkpoint provenance.
 
+use std::path::Path;
 use std::process::Command;
 
 fn git(args: &[&str]) -> Option<String> {
@@ -23,10 +24,28 @@ fn main() {
         None => "unknown".to_string(),
     };
     println!("cargo:rustc-env=QLM_ENGINE_REVISION={rev}");
-    for p in ["HEAD", "index"] {
-        if let Some(f) = git(&["rev-parse", "--git-path", p]) {
-            println!("cargo:rerun-if-changed={f}");
+    // Rerun when the revision or the dirty state can change: HEAD, the ref it points to (a commit moves the ref,
+    // not HEAD), packed refs, the index, and the engine's Rust sources (an edit makes the tree dirty without
+    // touching git's files). Cargo compares mtimes under a watched directory; nothing is hashed. Only `src` and the
+    // manifests are watched, not crates/ whole: Python's __pycache__ under crates/qlm-python would rerun it.
+    let mut watch: Vec<String> = ["HEAD", "index", "packed-refs"]
+        .iter()
+        .filter_map(|p| git(&["rev-parse", "--git-path", p]))
+        .collect();
+    if let Some(r) = git(&["symbolic-ref", "-q", "HEAD"]) {
+        watch.extend(git(&["rev-parse", "--git-path", &r]));
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    watch.extend(["Cargo.toml", "Cargo.lock"].map(|p| root.join(p).display().to_string()));
+    if let Ok(crates) = std::fs::read_dir(root.join("crates")) {
+        for c in crates.flatten() {
+            for p in ["src", "Cargo.toml", "build.rs"] {
+                watch.push(c.path().join(p).display().to_string());
+            }
         }
     }
-    println!("cargo:rerun-if-changed=build.rs");
+    // a path that does not exist would rerun the script on every build
+    for f in watch.into_iter().filter(|f| Path::new(f).exists()) {
+        println!("cargo:rerun-if-changed={f}");
+    }
 }
