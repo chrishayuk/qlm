@@ -45,5 +45,9 @@ Do not add a crate to solve fragmentation; connect the existing ones.
 - **The research layer** (`chrishayuk/q-lm`) prototypes new mechanisms. It may prototype in Python, but:
   - a prototype must follow [principles.md](principles.md) §5;
   - once a mechanism is in the engine, experiments call the engine and not a Python copy.
+- **Debt: `python/research/` in this repository.** Research-layer adapters (`arch_candidate`, `arch_gates`,
+  `arch_backend`, `numop_policy`) still live in the engine repository and read a q-lm-arch checkout. They take it
+  from `QLM_ARCH`, which is required (no default path to another agent's worktree). Moving them out of the engine
+  repository is open.
 
 The package layout is documented in the package itself (`crates/qlm-python/python/qlm/__init__.py`).

@@ -15,7 +15,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-ROOT = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(HERE, "..", "..", "..", "esoteric", "q-lm-arch"))
+if not os.environ.get("QLM_ARCH"):  # engine code does not default to a research worktree
+    raise RuntimeError("QLM_ARCH is not set: set it to the q-lm-arch checkout (candidate specs, v6/)")
+ROOT = os.path.abspath(os.path.expanduser(os.environ["QLM_ARCH"]))
 sys.path.insert(0, os.path.join(ROOT, "v6"))
 import arch_candidate as AC  # noqa: E402
 import engine_candidate as EC  # noqa: E402

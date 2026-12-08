@@ -1,7 +1,7 @@
 """The qualification harness: every check of the engine, one record each, a machine-readable summary.
 
     scripts/qualify.sh                       (or: make qualify; this file is run by it)
-    python scripts/qualify/run.py [--only GROUP,...] [--skip GROUP,...] [--out DIR]
+    python scripts/qualify/run.py [--only GROUP,...] [--skip GROUP,...] [--out DIR] [--waive ID=REASON ...]
 
 Groups, in order: rust (fmt, clippy, workspace tests), python (extension build, every python/tests suite: those named
 by the Makefile's test-py, test-py-unit and parity targets run as those targets' commands, the rest directly), parity
@@ -9,19 +9,32 @@ by the Makefile's test-py, test-py-unit and parity targets run as those targets'
 checkpoint (load, hashes, round trip, composed refusal), perf (this revision against the base ref: criterion, greedy
 throughput, peak RSS) and determinism (same outputs twice in a process and across processes).
 
-Each record: name, group, command, status (pass | fail | skip), seconds, numbers, reason, log. Written to
-OUT/summary.json (default qualify/) with every log under OUT/logs; a markdown table to stdout. Exit 1 if any check
-fails. A check is skipped only with a stated reason (its data is missing, or a check it needs failed); nothing is
-dropped silently.
+Each record: name, group, command, status (pass | fail | skip | flag), seconds, numbers, reason, log. Written to
+OUT/summary.json (default qualify/) with every log under OUT/logs; a markdown table to stdout. A check is skipped only
+with a stated reason (its data is missing, or a check it needs failed); nothing is dropped silently.
+
+`qualified` in the summary is:
+- true only if no check fails, every flag is waived, and every REQUIRED stage (cargo fmt, clippy and tests; the
+  Makefile's test-py commands; parity-checkpoint; the checkpoint sub-checks other than published:*; determinism) ran
+  and passed: a required stage that was skipped (missing data, a failed build) or did not run gives false;
+- "partial" when that holds for everything that ran but the user excluded a required stage's group (--only/--skip);
+- false otherwise. Exit 1 when it is false.
+A perf regression beyond 5% (a metric, or a criterion benchmark) has status "flag", which blocks `qualified` unless
+waived explicitly: --waive perf:ID="reason" (IDs: story_greedy, composed_greedy, score, load, composed_load,
+peak_rss, criterion), recorded in the summary's `waivers` and on the record. `coverage` lists the required stages'
+states, every skipped check with its reason, the groups excluded, and the suites that exited 0 without printing a
+verdict (no ok/FAIL count, no "PASS n failures", no pytest summary): those passed on their exit code alone.
 
 Environment: QLM_RESEARCH (default ../esoteric/q-lm), QLM_ARCH (../esoteric/q-lm-arch), QLM_BENCH (../qlm-bench),
 QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QUALIFY_BASE_REF (default origin/main),
-QUALIFY_BASE_DIR (the base worktree, default ../qlm-qual-main, removed afterwards unless QUALIFY_KEEP_BASE=1),
+QUALIFY_BASE_DIR (the base worktree; default a fresh directory TMPDIR/qlm-qualify-base-PID, created by the harness
+and removed afterwards unless QUALIFY_KEEP_BASE=1; an existing QUALIFY_BASE_DIR is refused unless QUALIFY_REUSE_BASE=1,
+and a reused one must already be a clean checkout of the base ref: it is never checked out, changed or removed),
 QUALIFY_TOKENS (greedy tokens per perf run, default 200), QUALIFY_ROUNDS (perf rounds per build, alternating, the median
 reported; default 3), QUALIFY_MAX_LOAD and QUALIFY_LOAD_WAIT (perf first waits up to LOAD_WAIT s, default 900, for a
 1-minute load average below MAX_LOAD, default 6; the load is recorded per run).
 """
-import argparse, datetime, glob, hashlib, json, os, re, shlex, shutil, signal, statistics, subprocess, sys, time
+import argparse, datetime, glob, hashlib, json, os, re, shlex, shutil, signal, statistics, subprocess, sys, tempfile, time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 HOME = os.path.expanduser("~")
@@ -39,22 +52,34 @@ SAFE = os.path.join(A, "safekeep", "2026-12-08")
 REF_CKPT = env_path("QUALIFY_REF_CKPT", os.path.join(SAFE, "q-lm-ckpt", "ctx100k-ro30000-H1@3+K4@3-coopFR-story-open-g3H2xLR"))
 NR7_CKPT = env_path("QUALIFY_NR7_CKPT", os.path.join(SAFE, "native-nr7", "nr7-em"))
 BASE_REF = os.environ.get("QUALIFY_BASE_REF", "origin/main")
-BASE_DIR = env_path("QUALIFY_BASE_DIR", os.path.join(PARENT, os.path.basename(ROOT) + "-main"))
+# the base worktree: by default a fresh directory of this run's own (never an existing worktree; see base_worktree)
+BASE_DIR = env_path("QUALIFY_BASE_DIR", os.path.join(tempfile.gettempdir(), f"qlm-qualify-base-{os.getpid()}"))
+REUSE_BASE = os.environ.get("QUALIFY_REUSE_BASE") == "1"
 TOKENS = int(os.environ.get("QUALIFY_TOKENS", "200"))
 ROUNDS = int(os.environ.get("QUALIFY_ROUNDS", "3"))
 PY = os.path.join(ROOT, ".venv", "bin", "python")
 SLOWDOWN = 1.05  # flag a ratio (this revision / base) above this
+# The stages `qualified: true` requires (each: the group that runs it, and which records belong to it).
+REQUIRED = {
+    "rust": ("rust", lambda r: r["group"] == "rust"),
+    "test-py": ("python", lambda r: r["name"].startswith("test-py: ")),
+    "parity-checkpoint": ("parity", lambda r: r["name"].startswith("parity-checkpoint")),
+    "checkpoint": ("checkpoint", lambda r: r["group"] == "checkpoint" and not r["name"].startswith("checkpoint: published:")),
+    "determinism": ("perf", lambda r: r["group"] == "determinism"),
+}
+WAIVERS = {}  # flag id -> reason (--waive)
 
 # What each python/tests suite reads (beyond the engine): (root, relative path). A suite whose data is missing is
-# skipped with the missing paths as its reason.
+# skipped with the missing paths as its reason. (test_compose_nr7 and test_compose_checkpoint find the fresh arithmetic
+# set themselves, pinned by sha256, and skip that set with a "skip" line when it is absent: python/tests/frozen_refs.py.)
 CK_FR = (R, "ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR")
 NEEDS = {
     "test_api.py": [(R, "ckpt/fblock-F1-100k-att-learnBC"), CK_FR],
     "test_block_parity.py": [(R, "v6/fblock.py"), (R, "v6/t2r1.py"), (R, "data/ts/embed-10000-svd-32.npz")],
     "test_compose_checkpoint.py": [(A, "data/ts/dev.txt"), (A, "data/ts/dev.txt.story"), (A, "runs/explore/arch044-yn.txt"),
-                                   (A, "runs/explore/arch045-numC-dev.jsonl"), (A, "docs/tables/explore/candidates/nr7-em.json"), (B, "")],
+                                   (A, "runs/explore/arch045-numC-dev.jsonl"), (A, "docs/tables/explore/candidates/nr7-em.json")],
     "test_compose_nr7.py": [(A, "data/ts/dev.txt"), (A, "runs/explore/arch044-yn.txt"), (A, "runs/explore/arch045-numC-dev.jsonl"),
-                            (A, "docs/tables/explore/candidates/nr7-em.json"), (B, "")],
+                            (A, "docs/tables/explore/candidates/nr7-em.json")],
     "test_compose.py": [(A, "data/ts/dev.txt.story"), (A, "runs/explore/arch033-qa-full.txt"),
                         (A, "docs/tables/explore/candidates/ov-st-mix4em.json")],
     "test_compute.py": [(A, "runs/explore/arch045-numC-train.jsonl"), (A, "runs/explore/arch045-numC-dev.jsonl"),
@@ -100,9 +125,13 @@ def missing(needs):
     return [os.path.join(r, p) for r, p in needs if not os.path.exists(os.path.join(r, p))]
 
 
-def add(name, group, command, status, seconds=0.0, numbers=None, reason=None, log=None):
+def add(name, group, command, status, seconds=0.0, numbers=None, reason=None, log=None, flag_id=None):
     rec = {"name": name, "group": group, "command": command, "status": status, "seconds": round(seconds, 2),
            "numbers": numbers or {}, "reason": reason, "log": os.path.relpath(log, ROOT) if log else None}
+    if flag_id:
+        rec["flag_id"] = flag_id
+        if status == "flag" and flag_id in WAIVERS:
+            rec["waiver"] = WAIVERS[flag_id]
     RECORDS.append(rec)
     nums = " ".join(f"{k}={v}" for k, v in (numbers or {}).items())
     print(f"[{datetime.datetime.now():%H:%M:%S}] {status.upper():4} {name} ({rec['seconds']}s) {nums}"
@@ -213,6 +242,8 @@ def parse_suite(out):
     if skips:
         n["internal_skips"] = len(skips)
         n["internal_skip_lines"] = skips[:6]
+    if not (ok or fail_lines or "verdict" in n or "failures" in n or "pytest_passed" in n):
+        n["no_verdict"] = True  # exit 0 is the only evidence (listed in the summary's coverage)
     override = ("fail", "FAIL lines: " + " | ".join(fail_lines[:5])) if fail_lines else None
     if override is None and n.get("verdict") == "FAIL":
         override = ("fail", "the suite's verdict is FAIL")
@@ -452,12 +483,7 @@ def g_perf_and_determinism(built):
         return
     created = False
     try:
-        if not os.path.isdir(BASE_DIR):
-            subprocess.run(["git", "worktree", "add", "--detach", BASE_DIR, base_rev], cwd=ROOT, check=True,
-                           capture_output=True)
-            created = True
-        else:
-            subprocess.run(["git", "checkout", "--detach", base_rev], cwd=BASE_DIR, check=True, capture_output=True)
+        created = base_worktree(base_rev)
         pkgs = {"base": build_pkg(BASE_DIR, "base"), "head": build_pkg(ROOT, "head")}
         trees = {"base": BASE_DIR, "head": ROOT}
         if None in pkgs.values():
@@ -477,39 +503,64 @@ def g_perf_and_determinism(built):
         ratios = {b: e_head[b] / e_base[b] for b in common}
         slow = {b: round(r, 3) for b, r in ratios.items() if r > SLOWDOWN}
         add("perf: criterion head/base", "perf", "cargo bench -p qlm-wgraph -p qlm-block (both trees)",
-            "pass" if common else "fail", 0.0,
+            ("flag" if slow else "pass") if common else "fail", 0.0,
             {"benchmarks": len(common), "geomean_ratio": round(statistics.geometric_mean(ratios.values()), 3) if ratios else None,
              "max_ratio": round(max(ratios.values()), 3) if ratios else None, "slower_than_5pct": slow,
              "ratios": {b: round(r, 3) for b, r in ratios.items()}},
             (f"FLAG: {len(slow)} benchmark(s) more than 5% slower than {BASE_REF}" if slow else None) if common
-            else "no criterion results to compare")
+            else "no criterion results to compare", flag_id="perf:criterion")
     except Exception as e:  # noqa: BLE001
         add("perf", "perf", "", "fail", reason=f"{type(e).__name__}: {e}")
     finally:
-        if os.environ.get("QUALIFY_KEEP_BASE") != "1" and os.path.isdir(BASE_DIR):
+        # only a worktree this run created is ever removed
+        if created and os.environ.get("QUALIFY_KEEP_BASE") != "1" and os.path.isdir(BASE_DIR):
             subprocess.run(["git", "worktree", "remove", "--force", BASE_DIR], cwd=ROOT, capture_output=True)
+
+
+def base_worktree(base_rev):
+    """Provide BASE_DIR at `base_rev`; returns True iff this run created it (and so may remove it). An existing
+    BASE_DIR is refused unless QUALIFY_REUSE_BASE=1, and a reused one is only checked, never changed: it must be a
+    clean checkout of `base_rev`."""
+    if not os.path.exists(BASE_DIR):
+        subprocess.run(["git", "worktree", "add", "--detach", BASE_DIR, base_rev], cwd=ROOT, check=True,
+                       capture_output=True)
+        return True
+    if not REUSE_BASE:
+        raise RuntimeError(f"QUALIFY_BASE_DIR {BASE_DIR} exists and was not created by this run; refusing to use it "
+                           "(set QUALIFY_REUSE_BASE=1 to reuse a clean checkout of the base ref; it is never removed)")
+    git = lambda *a: subprocess.run(["git", *a], cwd=BASE_DIR, capture_output=True, text=True).stdout.strip()  # noqa: E731
+    top = git("rev-parse", "--show-toplevel")
+    if not top or os.path.realpath(top) != os.path.realpath(BASE_DIR):
+        raise RuntimeError(f"reused QUALIFY_BASE_DIR {BASE_DIR} is not the top of a git checkout")
+    head, state = git("rev-parse", "HEAD"), git("status", "--porcelain", "--untracked-files=no")
+    if head != base_rev or state:
+        raise RuntimeError(f"reused QUALIFY_BASE_DIR {BASE_DIR} is at {head[:12] or '?'}"
+                           f"{' (modified)' if state else ''}, not a clean checkout of {BASE_REF} ({base_rev[:12]}); "
+                           "the harness does not check out or change a directory it did not create")
+    return False
 
 
 def perf_records(runs, cmds, base_rev, load):
     def med(k, f):
         return statistics.median(f(j) for j in runs[k])
 
-    metrics = {  # name: (getter, higher is better)
-        "story_greedy tokens/s": (lambda j: j["story_greedy"]["tokens_per_second"], True),
-        "composed_greedy tokens/s": (lambda j: j["composed_greedy"]["tokens_per_second"], True),
-        "score tokens/s": (lambda j: j["score"]["tokens_per_second"], True),
-        "load s": (lambda j: j["load_seconds"], False),
-        "composed load s": (lambda j: j["composed_load_seconds"], False),
-        "peak RSS MiB": (lambda j: j["max_rss_bytes"] / 2 ** 20, False),
+    metrics = {  # name: (waiver id, getter, higher is better)
+        "story_greedy tokens/s": ("story_greedy", lambda j: j["story_greedy"]["tokens_per_second"], True),
+        "composed_greedy tokens/s": ("composed_greedy", lambda j: j["composed_greedy"]["tokens_per_second"], True),
+        "score tokens/s": ("score", lambda j: j["score"]["tokens_per_second"], True),
+        "load s": ("load", lambda j: j["load_seconds"], False),
+        "composed load s": ("composed_load", lambda j: j["composed_load_seconds"], False),
+        "peak RSS MiB": ("peak_rss", lambda j: j["max_rss_bytes"] / 2 ** 20, False),
     }
-    for name, (f, higher) in metrics.items():
+    for name, (fid, f, higher) in metrics.items():
         b, h = med("base", f), med("head", f)
         slowdown = (b / h) if higher else (h / b)  # > 1: head is worse
         flag = slowdown > SLOWDOWN
-        add(f"perf: {name}", "perf", cmds["head"], "pass", 0.0,
+        add(f"perf: {name}", "perf", cmds["head"], "flag" if flag else "pass", 0.0,
             {"base": round(b, 2), "head": round(h, 2), "head_over_base": round(h / b, 3), "worse_factor": round(slowdown, 3),
              "flag_over_5pct": flag},
-            (f"FLAG: head is {100 * (slowdown - 1):.1f}% worse than {BASE_REF} ({base_rev[:10]})" if flag else None))
+            (f"FLAG: head is {100 * (slowdown - 1):.1f}% worse than {BASE_REF} ({base_rev[:10]})" if flag else None),
+            flag_id=f"perf:{fid}")
     loads = [j["loadavg_1m_before"] for k in runs for j in runs[k]]
     add("perf: machine load during timing", "perf", "os.getloadavg()", "pass" if load[0] < MAX_LOAD else "fail", 0.0,
         {"loadavg_at_start": [round(x, 2) for x in load], "loadavg_1m_per_run_median": round(statistics.median(loads), 2),
@@ -536,25 +587,66 @@ def determinism_records(runs, cmds):
 
 
 # --- report
-def report(started, rev, dirty):
-    counts = {s: sum(r["status"] == s for r in RECORDS) for s in ("pass", "fail", "skip")}
+def coverage(excluded_groups):
+    """The required stages' states, every skipped check, the excluded groups and the suites without a verdict."""
+    req = {}
+    for stage, (group, member) in REQUIRED.items():
+        recs = [r for r in RECORDS if member(r)]
+        if not recs:
+            req[stage] = "excluded" if group in excluded_groups else "not run"
+        elif any(r["status"] == "fail" for r in recs):
+            req[stage] = "fail"
+        elif any(r["status"] == "skip" for r in recs):
+            req[stage] = "skip"
+        else:
+            req[stage] = "pass"
+    return {"required": req,
+            "skipped": [{"name": r["name"], "reason": r["reason"]} for r in RECORDS if r["status"] == "skip"],
+            "excluded_groups": sorted(excluded_groups),
+            "no_verdict": [r["name"] for r in RECORDS if r["status"] == "pass" and r["numbers"].get("no_verdict")]}
+
+
+def qualification(cov):
+    """true | "partial" | false (see the module documentation)."""
+    unwaived = [r for r in RECORDS if r["status"] == "flag" and "waiver" not in r]
+    if any(r["status"] == "fail" for r in RECORDS) or unwaived:
+        return False
+    states = set(cov["required"].values())
+    if states <= {"pass"}:
+        return True
+    if states <= {"pass", "excluded"}:
+        return "partial"
+    return False
+
+
+def report(started, rev, dirty, excluded_groups=()):
+    counts = {s: sum(r["status"] == s for r in RECORDS) for s in ("pass", "fail", "skip", "flag")}
+    cov = coverage(set(excluded_groups))
+    qualified = qualification(cov)
+    used = {r["flag_id"] for r in RECORDS if "waiver" in r}
     summary = {"revision": rev, "dirty": dirty, "branch": subprocess.run(["git", "branch", "--show-current"], cwd=ROOT,
                capture_output=True, text=True).stdout.strip(), "started": started,
                "finished": datetime.datetime.now().isoformat(timespec="seconds"), "base_ref": BASE_REF,
-               "counts": counts, "qualified": counts["fail"] == 0, "checks": RECORDS,
+               "counts": counts, "qualified": qualified, "coverage": cov,
+               "waivers": {k: {"reason": v, "used": k in used} for k, v in WAIVERS.items()}, "checks": RECORDS,
                "paths": {"research": R, "arch": A, "bench": B, "ref_ckpt": REF_CKPT, "nr7_ckpt": NR7_CKPT}}
     with open(os.path.join(OUT, "summary.json"), "w") as f:
         json.dump(summary, f, indent=1)
     print(f"\n## Qualification of {rev[:12]}{' (dirty)' if dirty else ''}: "
-          f"{counts['pass']} pass, {counts['fail']} fail, {counts['skip']} skip\n")
+          f"{counts['pass']} pass, {counts['fail']} fail, {counts['skip']} skip, {counts['flag']} flag; "
+          f"qualified: {json.dumps(qualified)}\n")
+    print("required: " + ", ".join(f"{k} {v}" for k, v in cov["required"].items())
+          + (f"; no verdict (exit 0 only): {', '.join(cov['no_verdict'])}" if cov["no_verdict"] else "") + "\n")
     print("| check | status | seconds | key numbers |\n|---|---|---|---|")
     for r in RECORDS:
         nums = ", ".join(f"{k}={v}" for k, v in r["numbers"].items() if k not in ("ratios", "internal_skip_lines"))
         note = (r["reason"] or "").splitlines()[0][:160] if r["status"] != "pass" or (r["reason"] or "").startswith("FLAG") else ""
+        if "waiver" in r:
+            note += f" (waived: {r['waiver']})"
         cell = (nums + (" -- " if nums and note else "") + note).replace("|", "/")
         print(f"| {r['name']} | {r['status'].upper()} | {r['seconds']} | {cell} |")
     print(f"\nsummary: {os.path.relpath(os.path.join(OUT, 'summary.json'), ROOT)}; logs: {os.path.relpath(LOGS, ROOT)}/")
-    return counts
+    return qualified
 
 
 def main():
@@ -563,7 +655,16 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "qualify"))
     ap.add_argument("--only", default="")
     ap.add_argument("--skip", default="")
+    ap.add_argument("--waive", action="append", default=[], metavar="ID=REASON",
+                    help="accept a flagged perf regression, e.g. perf:composed_greedy='known: ...' (recorded)")
     a = ap.parse_args()
+    ids = {f"perf:{k}" for k in ("story_greedy", "composed_greedy", "score", "load", "composed_load", "peak_rss",
+                                 "criterion")}
+    for w in a.waive:
+        k, _, reason = w.partition("=")
+        if k not in ids or not reason.strip():
+            ap.error(f"--waive {w!r}: expected ID=REASON with a non-empty reason, ID one of {sorted(ids)}")
+        WAIVERS[k] = reason.strip()
     for sig in (signal.SIGALRM, signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, on_signal)
     OUT = os.path.abspath(a.out)
@@ -595,8 +696,9 @@ def main():
             subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True).stdout != state:
         add("checkout unchanged during the run", "meta", "git status", "fail",
             reason="HEAD or the working tree changed during the run; the results qualify a mixture")
-    counts = report(started, rev, dirty)
-    sys.exit(1 if counts["fail"] else 0)
+    excluded = {g for g in ("rust", "python", "parity", "checkpoint", "perf") if not want(g)}
+    qualified = report(started, rev, dirty, excluded)
+    sys.exit(1 if qualified is False else 0)
 
 
 if __name__ == "__main__":

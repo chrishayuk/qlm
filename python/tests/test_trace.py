@@ -1,6 +1,8 @@
 """Per-step execution records of a capability call (qlm.capabilities.trace_call, Library.trace): the traced call's
-results equal the untraced call's; replaying the records reproduces the final store; the trace-bits bound ends the
-trace explicitly; a nested call's inner steps are not recorded; determinism. Self-contained: the frozen
+results equal the untraced call's; replaying the records' writes from ``initial`` gives ``final`` (checked here,
+independently of the engine's replay); register snapshots are opt-in and equal a step-by-step reconstruction; the
+trace-bits bound ends the trace explicitly and bounds the output; a nested call's inner steps are not recorded;
+determinism. Self-contained: the frozen
 MID-CURRICULUM-001 library is a repository fixture.
 
     python -m pytest python/tests/test_trace.py
@@ -15,6 +17,7 @@ from qlm import capabilities as C
 FIX = os.path.join(os.path.dirname(__file__), "../../crates/qlm-synth/tests/fixtures/curriculum001-library.json")
 B = dict(result_bits=4096, work_bits=8192, store_bits=1 << 16)
 WORK = 1 << 20
+RECORD_FIELDS = {"index", "instr", "op", "reads", "writes", "error"}
 CASES = [("arithmetic.multiply", [6, 7]), ("arithmetic.triangular", [9]), ("arithmetic.abs_diff", [3, 11]),
          ("arithmetic.quotient", [17, 5]), ("program.josephus", [7, 3]), ("logic.if_then_else", [1, 4, 9])]
 
@@ -43,16 +46,49 @@ def test_traced_equals_untraced_and_replays(lib, name, args):
     recs = t["records"]
     assert [r["index"] for r in recs] == list(range(len(recs))) and len(recs) == t["steps_used"]
     assert recs[-1]["op"] == "HALT" and all(r["error"] is None for r in recs)
-    # the registers after the last record are the final store, and the engine's replay reproduces them
-    assert recs[-1]["registers"] == t["final"] == t["replayed"]
+    assert t["final"] == t["replayed"]
     assert t["final"][output(lib, name)] == results[0]
-    # each record's registers are the previous ones with its writes applied
-    regs = list(t["initial"])
+    # by default no register file per step: the records, plus initial and final only
+    assert t["snapshots"] == [] and all(set(r) == RECORD_FIELDS for r in recs)
+    # replaying the recorded writes from the initial registers gives the final ones
+    assert apply_writes(t["initial"], recs) == t["final"]
+
+
+def apply_writes(initial, recs, every=0):
+    """The registers after the records' writes, committed in order to a copy of `initial` (this test's own
+    reconstruction); with `every` = k > 0, also the registers after every k-th step as snapshots are laid out."""
+    regs, snaps = list(initial), []
     for r in recs:
         for site, v in r["writes"]:
+            assert site.startswith("r"), "no memory writes in these operations"
             regs[int(site[1:])] = v
-        assert r["registers"] == regs
-        assert r["memory"] == []
+        if every and (r["index"] + 1) % every == 0:
+            snaps.append({"after": r["index"], "registers": list(regs)})
+    return (regs, snaps) if every else regs
+
+
+@pytest.mark.parametrize("k", [1, 3])
+@pytest.mark.parametrize("name,args", CASES)
+def test_snapshots_are_a_step_by_step_reconstruction(lib, name, args, k):
+    e = entry(lib, name)
+    plain = C.trace_call(e, args, WORK, trace_bits=1 << 30, **B)
+    t = C.trace_call(e, args, WORK, trace_bits=1 << 30, snapshots=k, **B)
+    assert t["records"] == plain["records"] and t["final"] == plain["final"]
+    regs, snaps = apply_writes(t["initial"], t["records"], every=k)
+    assert t["snapshots"] == snaps and len(snaps) == len(t["records"]) // k
+    if k == 1:
+        assert snaps[-1]["registers"] == regs == t["final"]
+
+
+def test_output_is_bounded_by_the_trace_bits(lib):
+    """Without snapshots the result grows with the records, not with registers x steps."""
+    e = entry(lib, "program.josephus")
+    t = C.trace_call(e, [40, 3], WORK, trace_bits=1 << 30, **B)
+    s = C.trace_call(e, [40, 3], WORK, trace_bits=1 << 30, snapshots=1, **B)
+    n_regs, n_steps = len(t["initial"]), len(t["records"])
+    assert len(s["snapshots"]) == n_steps
+    assert sum(len(r["reads"]) + len(r["writes"]) for r in t["records"]) <= 3 * n_steps
+    assert len(repr(t)) < len(repr(s)) and len(repr(s)) - len(repr(t)) >= n_steps * n_regs
 
 
 def test_library_trace_is_trace_call(lib):
@@ -64,7 +100,7 @@ def test_library_trace_is_trace_call(lib):
     assert a["results"] == b["results"] == L.call(i, [4, 5], WORK, **B)[0]
     assert a["status"] == "halted" and a["steps_used"] == b["steps_used"] and a["work_used"] == b["work_used"]
     assert [r["op"] for r in a["records"]] == [r["op"] for r in b["records"]]
-    assert a["records"][-1]["registers"] == a["final"] == a["replayed"]
+    assert a["final"] == a["replayed"] == apply_writes(a["initial"], a["records"])
 
 
 def test_a_nested_call_is_one_literal_write(lib):
@@ -88,7 +124,7 @@ def test_the_trace_bound_ends_the_trace_explicitly(lib):
         assert "TraceFull" in t["error"] and str(bits) in t["error"]
         n = len(t["records"])
         assert n < len(full["records"]) and t["records"] == full["records"][:n]
-        assert t["final"] == t["replayed"] == (t["records"][-1]["registers"] if n else t["initial"])
+        assert t["final"] == t["replayed"] == apply_writes(t["initial"], t["records"])
 
 
 def test_failures_are_recorded_or_refused(lib):

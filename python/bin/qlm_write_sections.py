@@ -22,14 +22,16 @@ provenance.dependencies is the frozen manifest of every file used (spec chain, d
 manifest, the research code that read them, the candidates' FROZEN.sha256 manifests and every file they list, and this
 writer), so the checkpoint id changes when any of them does.
 
-    QLM_ARCH=../esoteric/q-lm-arch python python/bin/qlm_write_sections.py OUT_DIR [--spec SPEC]
+    QLM_ARCH=<q-lm-arch checkout> python python/bin/qlm_write_sections.py OUT_DIR [--spec SPEC]   (QLM_ARCH required)
 """
 import argparse, datetime, json, os, subprocess, sys
 
 import numpy as np
 import qlm
 
-A = os.path.abspath(os.environ.get("QLM_ARCH") or os.path.join(os.path.dirname(__file__), "..", "..", "..", "esoteric", "q-lm-arch"))
+if not os.environ.get("QLM_ARCH"):  # engine code does not default to a research worktree
+    sys.exit("QLM_ARCH is not set: set it to the q-lm-arch checkout (make sections passes ARCH=...)")
+A = os.path.abspath(os.path.expanduser(os.environ["QLM_ARCH"]))
 sys.path.insert(0, os.path.join(A, "v6"))
 
 ap = argparse.ArgumentParser()

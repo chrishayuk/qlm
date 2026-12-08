@@ -5,7 +5,8 @@
 Sub-checks (each printed, and all in one ``QUALIFY_JSON {"checks": [...]}`` line; exit 1 if any fails):
 - ``hashes:<name>``: every file the manifest lists (arrays, vocab) re-hashed here with hashlib equals the manifest's
   sha256, and ``qlm.load`` (which verifies the files and the id itself) gives the manifest's checkpoint_id;
-- ``tamper``: a copy of the base with one byte of one array changed is refused by ``qlm.load``;
+- ``tamper``: a copy of the base with one byte of one array changed is refused by ``qlm.load``, with an error that
+  names the sha256 (or checkpoint id) mismatch;
 - ``roundtrip:composed``: the composed checkpoint's sections, read back through the API, written again onto its base
   with the same created time, provenance and dependencies (``qlm.write_sections``): the same checkpoint id and every
   file byte-identical;
@@ -62,17 +63,18 @@ def all_files(path):
 
 
 def check_hashes(name, path, want_id=None):
+    label = f"hashes:{name}" if want_id is None else f"published:{name}"
     try:
         man, files = listed_files(path)
         bad = [f for f, h in files.items() if sha(os.path.join(path, f)) != h]
         m = qlm.load(path)
         ok = not bad and m.id == man["checkpoint_id"] and (want_id is None or m.id == want_id)
-        record(f"hashes:{name}" if want_id is None else f"published:{name}", "pass" if ok else "fail",
+        record(label, "pass" if ok else "fail",
                {"files": len(files), "mismatched": len(bad), "checkpoint_id": m.id[:16]},
                None if ok else f"mismatched files {bad[:5]}; id {m.id} manifest {man['checkpoint_id']} registry {want_id}")
         return m
     except Exception as e:  # noqa: BLE001
-        record(f"hashes:{name}", "fail", reason=f"{type(e).__name__}: {e}")
+        record(label, "fail", reason=f"{type(e).__name__}: {e}")
 
 
 def check_tamper(path):
@@ -93,7 +95,14 @@ def check_tamper(path):
             qlm.load(dst)
             record("tamper", "fail", reason=f"a copy with one byte of {victim} changed was opened")
         except Exception as e:  # noqa: BLE001
-            record("tamper", "pass", {"file": victim}, f"refused: {type(e).__name__}: {str(e)[:160]}")
+            # refused for the right reason: the engine names the hash mismatch (qlm-format: "<file> (...) does not
+            # match its sha256", or the manifest's "does not match its checkpoint id"); any other error (a missing
+            # file, a parse error, a bug) is not evidence that tampering is detected
+            msg = str(e)
+            ok = "does not match its sha256" in msg or "does not match its checkpoint id" in msg
+            record("tamper", "pass" if ok else "fail", {"file": victim, "names_mismatch": ok},
+                   f"refused: {type(e).__name__}: {msg[:160]}" if ok
+                   else f"refused, but not for a hash or id mismatch: {type(e).__name__}: {msg[:200]}")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

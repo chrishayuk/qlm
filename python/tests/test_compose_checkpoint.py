@@ -13,6 +13,11 @@ composition and its computation reads from the checkpoint alone, the derivation 
    code it runs (v6/numop.py); an audit hook lists every file Python opened: no other research file; results equal;
 4. the model-level API (``push_text``, ``generate``, ``trace``) on a few prompts, in that isolated run.
 
+First, the frozen reference is pinned by sha256 (frozen_refs.py): every file the FROZEN manifests and the checkpoint's
+dependency manifest list must have its recorded hash now, unless its drift is allowlisted with a reason
+(frozen-drift-allowlist.json); otherwise the suite fails before comparing anything. The fresh arithmetic set is a
+parity input (pinned by sha256; skipped, and said so, when absent): see frozen_refs.fresh_arithmetic.
+
     QLM_ARCH=../esoteric/q-lm-arch QEXP_LOG=- python python/tests/test_compose_checkpoint.py CKPT [--num 50 ...]
 """
 import argparse, importlib.util, json, os, subprocess, sys, tempfile, time
@@ -25,6 +30,8 @@ RUNNER = os.path.abspath(os.path.join(HERE, "..", "bin", "qlm_run_checkpoint.py"
 POLICY = os.path.join(RESEARCH, "numop_policy.py")
 sys.path.insert(0, os.path.join(A, "v6"))
 sys.path.insert(0, RESEARCH)
+sys.path.insert(0, HERE)
+import frozen_refs  # noqa: E402
 ap = argparse.ArgumentParser()
 ap.add_argument("ckpt")
 ap.add_argument("--num", type=int, default=50)
@@ -35,6 +42,16 @@ ap.add_argument("--greedy", type=int, default=12)
 ap.add_argument("--out", default=None)
 args = ap.parse_args()
 CK = os.path.abspath(args.ckpt)
+# 0. the frozen reference, pinned by sha256 (before anything is imported from it)
+problems, drift, n_files = frozen_refs.verify(A, CK)
+for p, why in drift:
+    print(f"  allowlisted drift: {p}: {why}", flush=True)
+if problems:
+    for p in problems:
+        print(f"  FAIL frozen reference: {p}", flush=True)
+    print("FAIL", len(problems), "failures")
+    sys.exit(1)
+print(f"  ok   frozen reference: {n_files} files at their recorded sha256 ({len(drift)} allowlisted drifts)", flush=True)
 os.chdir(A)
 import arch_candidate as AC  # noqa: E402
 import numop_policy as NP  # noqa: E402
@@ -98,12 +115,15 @@ def held_out(n):
 
 num = [json.loads(x) for x in open("runs/explore/arch045-numC-dev.jsonl")][: args.num]
 num = [[f"{d['q_label']} : {d['text']}", f"{d['a_label']} : {d['answer']}"] for d in num]
-arith = [json.loads(x) for x in open(os.path.join(B, "benchmarks/data/fresh/arithmetic-s20261207.jsonl"))][: args.arith]
+arith_path, arith_absent = frozen_refs.fresh_arithmetic(B)
+if arith_absent:
+    print(f"  skip arithmetic: {arith_absent}", flush=True)
+arith = [json.loads(x) for x in open(arith_path)][: args.arith] if arith_path else []
 yn = [json.loads(x) for x in open("runs/explore/arch044-yn.txt")][: args.yn]
 qa = lambda d: (lines_ids(d), lines_ids(d[:-1]) + model.encode(d[-1].split(":", 1)[0].strip() + " :"))  # noqa: E731
 sets = {
     "numC-dev": [qa(d) for d in num],
-    "arithmetic": [(model.encode(d["context"]), model.encode(d["context"])) for d in arith],
+    **({"arithmetic": [(model.encode(d["context"]), model.encode(d["context"])) for d in arith]} if arith else {}),
     "yes-no": [qa(d) for d in yn],
     "ts-dev": [(model.encode(t), None) for t in held_out(args.stories)],
 }
