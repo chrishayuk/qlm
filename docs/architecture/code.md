@@ -25,6 +25,13 @@ Responsibilities:
 
 Do not add a crate to solve fragmentation; connect the existing ones.
 
+**Serialisation placement.** A form lives in the lowest crate whose objects it describes:
+- the capability library's store form and the program, operation and node forms it uses:
+  `qlm_program::capability::json` (one implementation; `qlm-synth` re-exports it as `qlm_synth::json::*`, and
+  `qlm-block` reads the checkpoint section `capabilities/1` with it);
+- `qlm-synth`: only the acquisition request and result forms, and curriculum export import, built on it;
+- `qlm-block::sections`: the checkpoint sections; `qlm-format`: the checkpoint container and its hashing.
+
 ## Where code goes
 
 1. Machinery in Rust, knowledge as data ([principles.md](principles.md) §4).

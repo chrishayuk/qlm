@@ -8,7 +8,7 @@ and one set of semantics**, with different lifecycles.
 | holds | what was learned: representations, statistical transitions, address scorers, the readout, capabilities, semantic effects | what the current document is about: tokens, sentences, entities, quantities, collections, events, goals, results, capability occurrences, and their relations |
 | lifecycle | immutable at inference; built by pre-training, extended by mid-training, merged by content identity | created per document, mutable, bounded by budgets |
 | identity | content hashes: a capability's `qlm_program::capability::Id` (SHA-256 of its canonical form), a checkpoint's id, its sections | `NodeId`: the node's index in its graph |
-| persistence | FBLOCK checkpoints with sections ([`../SECTIONS.md`](../SECTIONS.md)) and capability libraries | the session |
+| persistence | FBLOCK checkpoints with sections ([`../SECTIONS.md`](../SECTIONS.md)); the capability library is the section `capabilities/1` | the session |
 
 ## Identity
 
@@ -18,6 +18,11 @@ and one set of semantics**, with different lifecycles.
   - `Graph::resolve` converts back and refuses a reference to a node that is not in the graph.
 - **A working node may stand for a model-graph object.** `Graph::set_model_ref(n, ModelRef(hash))` records it; for
   example, a capability occurrence refers to the capability's content id.
+  - **Capability nodes.** A composed session over a model with a capability library writes one `Capability` node
+    per capability into its document graph when it opens (`qlm_block::ModelLibrary::write_nodes`; provenance
+    Acquired, op `capabilities/1`). Bounded: the document's `max_nodes` grows by exactly the library's size.
+  - **Resolution.** `ModelLibrary::resolve(ModelRef)` gives the operation the hash names (`None` for a hash the
+    loaded library does not hold); `resolve_node(&graph, n)` does it for a Capability node.
 
 ## The working graph's data model (`qlm-wgraph`: `graph.rs`, `node.rs`, `state.rs`)
 

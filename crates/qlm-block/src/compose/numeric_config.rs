@@ -1,8 +1,17 @@
 //! The JSON form of [`NumericReadConfig`] (values as exact text, floats as decimal strings).
+//!
+//! The derivations may offer acquired capabilities after the ALU operations: an optional
+//! `"capabilities": [{"id": ID, "name": str, "domain": "non_negative_integers" | "any", "work": n,
+//! "store_bits": n}, ...]` names them by content id, in enumeration order. The ids resolve against the
+//! checkpoint's capability library (section `capabilities/1`, [`crate::ModelLibrary`]); an id the library
+//! does not hold, and any id when there is no library, is refused. Without the field (every checkpoint
+//! written before it) the derivations use the ALU only, as before; an empty list is written as no field.
 
 use super::numeric::{NumericReadConfig, QuestionKey};
 use super::top::QuestionSpan;
-use crate::quantity::{DeriveConfig, Expression, NumeralTokens};
+use crate::invoke::Invocable;
+use crate::model_library::ModelLibrary;
+use crate::quantity::{DeriveConfig, Domain, Expression, NumeralTokens};
 use qlm_alu::{AluOp, Value};
 use serde_json::{json, Map, Value as Json};
 
@@ -65,11 +74,55 @@ fn key(o: &Map<String, Json>, k: &str) -> Result<QuestionKey, String> {
     })
 }
 
+fn capability_json(c: &Invocable) -> Json {
+    json!({"id": c.id.to_string(), "name": c.name, "domain": c.domain.name(), "work": c.work,
+           "store_bits": c.store_bits})
+}
+
+/// The capabilities `o` names (none without the field), resolved in `library`.
+fn capabilities(
+    o: &Map<String, Json>,
+    library: Option<&ModelLibrary>,
+) -> Result<Vec<Invocable>, String> {
+    let Some(list) = o.get("capabilities") else {
+        return Ok(Vec::new());
+    };
+    let list = list
+        .as_array()
+        .filter(|l| !l.is_empty())
+        .ok_or("\"capabilities\" must be a non-empty list (no capabilities: no field)")?;
+    let library = library
+        .ok_or("numeric_read names capabilities, but the checkpoint has no capabilities section")?;
+    list.iter()
+        .map(|c| {
+            let c = c.as_object().ok_or("a capability is an object")?;
+            if let Some(k) = (c.keys())
+                .find(|k| !["id", "name", "domain", "work", "store_bits"].contains(&k.as_str()))
+            {
+                return Err(format!("a capability: unknown field {k:?}"));
+            }
+            let id = s(c, "id")?
+                .parse()
+                .map_err(|e| format!("a capability id: {e:?}"))?;
+            let domain = s(c, "domain")?;
+            let domain = Domain::from_name(&domain)
+                .ok_or_else(|| format!("unknown domain {domain:?} (non_negative_integers, any)"))?;
+            library.invocable(
+                id,
+                &s(c, "name")?,
+                domain,
+                u(c, "work")?,
+                u(c, "store_bits")?,
+            )
+        })
+        .collect()
+}
+
 impl NumericReadConfig {
     pub fn to_json(&self) -> Json {
         let d = &self.derive;
         let k = |q: &QuestionKey| json!({"question_words": q.question_words, "empty_as_none": q.empty_as_none});
-        json!({
+        let mut v = json!({
             "kind": "numeric_read",
             "ops": d.ops.iter().map(|o| o.name()).collect::<Vec<_>>(),
             "depth": d.depth, "beam": d.beam,
@@ -85,10 +138,20 @@ impl NumericReadConfig {
             "question_delimiters": self.question.delimiters, "question_mark": self.question.mark,
             "value_key": k(&self.value_key), "bool_key": k(&self.bool_key),
             "end_word": self.end_word,
-        })
+        });
+        if !d.capabilities.is_empty() {
+            v["capabilities"] = d.capabilities.iter().map(capability_json).collect();
+        }
+        v
     }
 
+    /// The configuration of `v`, which names no capability (see [`NumericReadConfig::from_json_with`]).
     pub fn from_json(v: &Json) -> Result<Self, String> {
+        Self::from_json_with(v, None)
+    }
+
+    /// The configuration of `v`, its capabilities resolved in `library` (the checkpoint's).
+    pub fn from_json_with(v: &Json, library: Option<&ModelLibrary>) -> Result<Self, String> {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
         let ops = strs(o, "ops")?
             .iter()
@@ -106,7 +169,7 @@ impl NumericReadConfig {
                 beam: u(o, "beam")? as usize,
                 max_abs,
                 bound_from: u(o, "bound_from")? as usize,
-                capabilities: Vec::new(),
+                capabilities: capabilities(o, library)?,
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,

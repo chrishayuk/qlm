@@ -1,17 +1,21 @@
 """Loading a checkpoint with composition sections: the base model loader refuses it (it would run the base alone and
 ignore the composition), an explicit base-only load runs the base, and ``qlm.load(path).session()`` runs the
 composition. The composed checkpoint is written here: the published checkpoint ``bc`` (downloaded and verified into
-$QLM_HOME) with an open vocabulary (spell section) composed onto it. Self-contained: no research data.
+$QLM_HOME) with an open vocabulary (spell section) composed onto it; and a checkpoint carrying a capability library
+(section capabilities/1), exposed by ``qlm.load(path).capabilities``. Self-contained: no research data.
 
     QLM_HOME=$(mktemp -d) python python/tests/test_composed_load.py
 """
-import os, shutil, sys, tempfile
+import json, os, shutil, sys, tempfile
 
 import numpy as np
 import qlm
 
 FAILS = []
 TEXT = "the dog ran to the"
+# MID-CURRICULUM-001's acquired arithmetic.add, as promoted (r0 = r1 + r2)
+ADD = {"frame": {"data": 4, "constants": [0, 1]}, "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+       "interface": {"inputs": [1, 2], "output": 0, "memory": "none", "steps": {"base": 6, "per_unit": 4, "max": 16384}}}
 
 
 def check(ok, what):
@@ -65,6 +69,23 @@ def main():
         lp = np.asarray(s.next_log_probs())
         check(lp.shape == (voc.n_vocab,) and abs(float(np.logaddexp.reduce(lp))) < 1e-9,
               f"the session's next distribution covers the extended vocabulary ({voc.n_vocab} ids) and sums to 1")
+        check(bc.capabilities is None and m.capabilities is None, "a checkpoint without a library has none")
+
+        # the capability library as a checkpoint section: written by content id, every id verified on load
+        lib = qlm.capabilities.Library()
+        add = lib.add(json.dumps(ADD))
+        lout = os.path.join(tmp, "with-library")
+        lid = qlm.write_sections(bc.path, lout, "test", capabilities=lib,
+                                 provenance={"capabilities": {"writer": "python/tests/test_composed_load.py",
+                                                              "sources": []}})
+        lm = qlm.load(lout)
+        check(lm.id == lid and lm.capabilities is not None and lm.capabilities.ids() == [add],
+              "qlm.load exposes the checkpoint's capability library (model.capabilities)")
+        check(lm.capabilities.call(add, [7, 12], 1000, result_bits=64, work_bits=128, store_bits=1 << 16)[0] == [19],
+              "a capability loaded from the checkpoint executes")
+        check(lm.sections.config("capabilities")["version"] == 1, "the section is config.capabilities, version 1")
+        check(lm.predict(TEXT, top=5) == bc.predict(TEXT, top=5), "the library leaves the base predictions unchanged")
+        refused(lambda: qlm.BlockModel(lout), ["capabilities/1"], "the base model loader refuses it (not run there)")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

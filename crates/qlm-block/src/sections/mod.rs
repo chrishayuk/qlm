@@ -19,6 +19,7 @@
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
 //! | `numeric_read` | `numeric-read/1` | the computation reads above the open vocabulary ([`numeric`]) |
 //! | `read_policy` | `read-policy/1` | a named derivation policy's parameters ([`policy`]) |
+//! | `capabilities` | `capabilities/1` | the model's capability library, by content id ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -37,11 +38,18 @@
 //! frozen manifest of every file the checkpoint was made from (a list of `{"path", "sha256"}`,
 //! hashed into the checkpoint id like the rest of the manifest).
 //!
+//! The capability library is model-graph data, not a stage: the numeric read names its capabilities by id,
+//! and a composed session writes one Capability node per capability into its document graph. Like the
+//! composition sections, the base model does not read it, so [`crate::Model::from_checkpoint`] refuses a
+//! checkpoint that has it (Python's `qlm.load` opens the base model alone and exposes the library).
+//!
 //! The composition sections are data for a composed session; the base model ([`crate::Model`])
 //! does not read them, and [`crate::Model::from_checkpoint`] refuses a checkpoint that has them
 //! (a composed session loads its base with [`crate::Model::from_checkpoint_base_only`]).
 
+mod capabilities;
 mod composition;
+mod dependency;
 pub mod exact;
 mod fields;
 pub mod interaction;
@@ -56,6 +64,7 @@ pub mod spell;
 pub mod story_params;
 pub mod story_read;
 
+pub use dependency::Dependency;
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
 pub use numeric::NumericSection;
@@ -65,6 +74,7 @@ pub use spell::SpellSection;
 
 use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
+use crate::model_library::ModelLibrary;
 use crate::span_copy::SpanCopyConfig;
 use fields::{bad, Out};
 use qlm_format::{Array, Checkpoint, Error, IntArray, Result};
@@ -82,6 +92,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (spell::NAME, "spell/1"),
     (numeric::NAME, "numeric-read/1"),
     (policy::NAME, "read-policy/1"),
+    (capabilities::NAME, "capabilities/1"),
     (COMPOSITION, "composition/1"),
 ];
 
@@ -142,6 +153,8 @@ pub struct Sections {
     pub spell: Option<SpellSection>,
     pub numeric: Option<NumericSection>,
     pub read_policy: Option<ReadPolicySection>,
+    /// The model's capability library (section `capabilities`), checked and resolved.
+    pub capabilities: Option<ModelLibrary>,
     /// The stages in composition order, innermost (next to the base model) first; empty
     /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
@@ -231,6 +244,28 @@ impl Sections {
         if let Some(p) = &self.read_policy {
             p.check()?;
         }
+        if self
+            .capabilities
+            .as_ref()
+            .is_some_and(ModelLibrary::is_empty)
+        {
+            return bad("an empty capabilities section");
+        }
+        if let Some(n) = &self.numeric {
+            for c in &n.config.derive.capabilities {
+                if self
+                    .capabilities
+                    .as_ref()
+                    .and_then(|l| l.get(c.id))
+                    .is_none()
+                {
+                    return bad(format!(
+                        "numeric_read names capability {} ({}), which is not in the capabilities section",
+                        c.id, c.name
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -240,6 +275,9 @@ impl Sections {
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
+        let capabilities = get(capabilities::NAME)
+            .map(capabilities::from_section)
+            .transpose()?;
         let s = Sections {
             exact: get(exact::NAME)
                 .map(|v| exact::from_section(ck, v, v1))
@@ -257,11 +295,12 @@ impl Sections {
                 .map(|v| spell::from_section(ck, v, v1))
                 .transpose()?,
             numeric: get(numeric::NAME)
-                .map(|v| numeric::from_section(ck, v, v1))
+                .map(|v| numeric::from_section(ck, v, v1, capabilities.as_ref()))
                 .transpose()?,
             read_policy: get(policy::NAME)
                 .map(|v| policy::from_section(ck, v))
                 .transpose()?,
+            capabilities,
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
@@ -281,7 +320,7 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    fn to_parts(&self, vocab: &[String]) -> (Vec<(&'static str, Value)>, Out) {
+    fn to_parts(&self, vocab: &[String]) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
         let ms = &self.model;
@@ -318,50 +357,13 @@ impl Sections {
         if let Some(p) = &self.read_policy {
             secs.push((policy::NAME, policy::to_section(p, &mut out)));
         }
+        if let Some(l) = &self.capabilities {
+            secs.push((capabilities::NAME, capabilities::to_section(l)?));
+        }
         if !self.composition.is_empty() {
             secs.push((COMPOSITION, composition::write(self)));
         }
-        (secs, out)
-    }
-}
-
-/// A file a checkpoint was made from, by its path (as the writer names it) and content.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Dependency {
-    pub path: String,
-    /// sha256 of the file, 64 lowercase hex digits.
-    pub sha256: String,
-}
-
-impl Dependency {
-    /// The manifest of `deps`, sorted by path (`None` for none). Refuses an empty or repeated
-    /// path and a malformed sha256.
-    fn manifest(deps: &[Dependency]) -> Result<Option<Value>> {
-        if deps.is_empty() {
-            return Ok(None);
-        }
-        let mut d = deps.to_vec();
-        d.sort();
-        for (i, x) in d.iter().enumerate() {
-            if x.path.is_empty() || (i > 0 && d[i - 1].path == x.path) {
-                return bad(format!("dependency path {:?} is empty or repeated", x.path));
-            }
-            let hex = x
-                .sha256
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
-            if x.sha256.len() != 64 || !hex {
-                return bad(format!(
-                    "dependency {:?}: sha256 {:?} is not 64 lowercase hex digits",
-                    x.path, x.sha256
-                ));
-            }
-        }
-        Ok(Some(
-            d.iter()
-                .map(|x| json!({"path": x.path, "sha256": x.sha256}))
-                .collect(),
-        ))
+        Ok((secs, out))
     }
 }
 
@@ -401,7 +403,7 @@ pub fn write(
     }
     let deps = Dependency::manifest(dependencies)?;
     let v1 = base.vocab.len() + 1;
-    let (secs, arrays) = sections.to_parts(&base.vocab);
+    let (secs, arrays) = sections.to_parts(&base.vocab)?;
     let mut config = base.manifest.get("config").cloned().unwrap_or(json!({}));
     let cfg = config
         .as_object_mut()

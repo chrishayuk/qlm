@@ -15,13 +15,21 @@ language and executed over the working graph's state. They are not an attached s
 | merging | libraries merge losslessly by identity; merged libraries solve tasks neither solves alone | `qlm_program::capability::Library` | M3: scale 5/5, far 4/5 against 0/5 alone |
 | verification | exact replay; formal proofs | `qlm-step` replay; Lean (research layer) | 9 programs proved |
 | execution modes | every call labelled supplied / acquired / verified / unverified-native, or refused and counted; one vocabulary with the working graph's provenance (`qlm_block::labelled::provenance`) | `qlm_program::modes`; Python `qlm.capabilities.ModeExecutor`, `EXECUTION_MODES` | MID exec-limits fixture: 495 calls under five orders, every mode, value and report identical (Rust and through the binding) |
+| in the model | the library is part of the checkpoint: section `capabilities/1`, the canonical store form, every content id verified on load (a tampered capability is refused). The numeric read names capabilities by id; they resolve against it. A composed session writes one Capability node per capability into its document graph, `ModelRef` = the content id, and `ModelLibrary::resolve` turns a `ModelRef` back into the operation. Python: `qlm.load(path).capabilities`, `qlm.write_sections(..., capabilities=)` | `qlm_block::sections` (`capabilities`), `qlm_block::ModelLibrary` | `crates/qlm-block/tests/checkpoint_capabilities.rs`: a checkpoint-loaded session derives 7 = arithmetic.add(3, 4) with only SUB in the ALU, its Result node Acquired with the capability's id |
 | import | an exported library inserted unchanged into the content-addressed store; names, types and provenance kept beside it | `qlm_synth::import` | MID-CURRICULUM-001: 42 capabilities; 1,320 calls identical from store and export, 1,279 of them values (the 41 refusals are out-of-domain inputs, refused identically) |
 | use over the working graph | addressed, filtered, bound, executed and written as Result nodes | `qlm_block::invoke` | engine tests; G3 |
-| use in inference | `invoke::Invocable` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired | `qlm_block::quantity` | the acquired add derives what the ALU add derives, item for item |
+| use in inference | `invoke::Invocable` in derivations; Result nodes carry `ModelRef(id)` and mode Acquired; a checkpoint's `numeric_read` names them by id | `qlm_block::quantity`, `qlm_block::compose` | the acquired add derives what the ALU add derives, item for item |
 
 **Rules**
 - A capability's identity is its content hash. Names are for people.
-- The canonical library format is `qlm_program::capability::Library`. The other formats (synth JSON for requests,
-  research pickles) are interchange formats, not stores.
+- The canonical library format is `qlm_program::capability::Library`; its JSON store form
+  (`{"capabilities": {ID: ...}, "ids": [...]}`), and the program and operation forms it is built on, are
+  `qlm_program::capability::json` (one implementation). The checkpoint section `capabilities/1` is that store form.
+  The other formats (synth JSON for requests and results, curriculum exports, research pickles) are interchange
+  formats, not stores; the synth and export forms read and write programs through it.
+- **Next step: addressing over Capability nodes.** The nodes exist and resolve, but nothing scores them yet:
+  `invoke::invoke_step` takes the caller's score vector over a caller-supplied list, and the numeric read offers
+  its configured list. An `Address` over the Capability nodes (by features written on them, the operands the state
+  offers, or a learned scorer) would make capability selection a read of the working graph.
 - A capability is applied only inside its declared domain and within caller-stated bounds.
 - Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).

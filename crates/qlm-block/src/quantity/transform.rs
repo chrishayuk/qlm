@@ -47,6 +47,22 @@ pub enum Domain {
 }
 
 impl Domain {
+    /// Every domain, in a fixed order.
+    pub const ALL: [Domain; 2] = [Domain::NonNegativeIntegers, Domain::Any];
+
+    /// The domain's name (its text in configurations): `non_negative_integers`, `any`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Domain::NonNegativeIntegers => "non_negative_integers",
+            Domain::Any => "any",
+        }
+    }
+
+    /// The domain named `s` (`None`: no such domain).
+    pub fn from_name(s: &str) -> Option<Domain> {
+        Domain::ALL.into_iter().find(|d| d.name() == s)
+    }
+
     /// Whether `v` is in the domain.
     pub fn admits(self, v: &Value) -> bool {
         match self {

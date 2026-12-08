@@ -5,6 +5,7 @@
 
 use crate::args::err;
 use crate::block::PyBlockModel;
+use crate::call::PyLibrary;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
@@ -113,6 +114,15 @@ impl PyCheckpointSections {
         d.set_item("signed", p.signed)?;
         d.set_item("in_sentence", p.in_sentence)?;
         Ok(Some(d))
+    }
+
+    /// The model's capability library (section `capabilities`; every content id verified on load), as a
+    /// qlm.capabilities.Library, or None without the section.
+    #[getter]
+    fn capabilities(&self) -> Option<PyLibrary> {
+        (self.s.capabilities.as_ref()).map(|l| PyLibrary {
+            inner: l.library().clone(),
+        })
     }
 
     #[getter]

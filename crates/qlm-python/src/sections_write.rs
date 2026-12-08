@@ -2,6 +2,7 @@
 //! qlm_block::sections::write), with its arguments' parsing.
 
 use crate::args::err;
+use crate::call::PyLibrary;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
@@ -175,9 +176,11 @@ fn read_policy(d: &Bound<'_, PyDict>) -> PyResult<b::ReadPolicySection> {
 /// composition sections: its data sections, the numeric read and the composition section
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
 /// "sentences/1"); `read_policy` ({"name", "description", "params": {name: array}}) records a
-/// named derivation policy's parameters.
+/// named derivation policy's parameters. `capabilities` (a qlm.capabilities.Library) is written as the
+/// `capabilities` section, the model's capability library by content id; a composition that has a library
+/// writes it itself, and `capabilities` must then be that library.
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, capabilities=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -200,6 +203,7 @@ pub(crate) fn write_sections(
     dependencies: Option<Vec<Bound<'_, PyDict>>>,
     compose: Option<PyRef<'_, PyComposition>>,
     read_policy: Option<&Bound<'_, PyDict>>,
+    capabilities: Option<PyRef<'_, PyLibrary>>,
 ) -> PyResult<String> {
     let model = b::ModelSections {
         readout: readout_refit
@@ -264,7 +268,7 @@ pub(crate) fn write_sections(
     };
     let read_policy = read_policy.map(self::read_policy).transpose()?;
     let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
-    let s = match compose {
+    let mut s = match compose {
         Some(c) => {
             let separate = exact.is_some()
                 || mixture.is_some()
@@ -291,6 +295,7 @@ pub(crate) fn write_sections(
             spell,
             numeric: None,
             read_policy,
+            capabilities: None,
             composition: composition
                 .iter()
                 .map(|x| stage(x))
@@ -300,6 +305,17 @@ pub(crate) fn write_sections(
             model,
         },
     };
+    if let Some(l) = capabilities {
+        let l = b::ModelLibrary::new(l.inner.clone()).map_err(PyValueError::new_err)?;
+        match &s.capabilities {
+            Some(had) if *had != l => {
+                return Err(PyValueError::new_err(
+                    "capabilities: the composition has another library",
+                ))
+            }
+            _ => s.capabilities = Some(l),
+        }
+    }
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);

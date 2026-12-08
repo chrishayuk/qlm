@@ -148,7 +148,7 @@ fn capability_id(entry: &str) -> PyResult<String> {
 /// program added twice is stored once), `call(id, args, work)` executes it as `call_operation`.
 #[pyclass(name = "Library", module = "qlm", skip_from_py_object)]
 pub(crate) struct PyLibrary {
-    inner: capability::Library,
+    pub(crate) inner: capability::Library,
 }
 
 #[pymethods]
