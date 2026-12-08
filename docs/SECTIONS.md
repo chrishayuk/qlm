@@ -11,11 +11,21 @@ note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format
 - **Refused, not ignored.** Every section is `config.<name>` with `"version": 1` and a feature in
   `config.requires`. A section and its feature come together; either without the other is an
   error. An engine without the feature refuses the checkpoint (`Checkpoint::check_requires`).
+  A caller that cannot run what the checkpoint carries refuses it too: `Model::from_checkpoint`
+  (the base model, its model sections applied) refuses a checkpoint with composition sections
+  rather than run the base alone, and so do `qlm block` / `qlm story` and `qlm.BlockModel`. The
+  composed session loads its base explicitly (`Model::from_checkpoint_base_only`, which
+  `qlm.load(path)` uses, exposing the sections beside it); `qlm block --base-only` and
+  `qlm.BlockModel(path, base_only=True)` run the base model alone and say so.
 - **Exact data.** Integer data (context keys, token ids, counts of the exact memory, masks,
   classes) are integer arrays. Reals in the manifest are decimal strings (Rust's shortest
   round-trip form), because hashed manifests hold no floats.
-- **Deterministic.** Tables that live in hash maps are written sorted. The id depends on the
-  content only (tested: creation time and insertion order do not change it).
+- **Deterministic.** Tables that live in hash maps are written sorted. The id is the hash of the
+  manifest without its creation time (tested: creation time and insertion order do not change
+  it). The manifest includes the provenance, and with it `provenance.engine_revision` (the build
+  that wrote the checkpoint), so the same content written by two engine builds gets two
+  different ids. Equal ids imply equal checkpoints; equal checkpoint content does not imply
+  equal ids.
 - **Provenance per section.** `provenance.sections.<name>` records the writer, the sources
   (path and sha256) and the engine revision. `provenance.sections_base` is the id of the
   checkpoint the sections were added to. The base's own provenance is kept.
@@ -87,12 +97,18 @@ the topic flag) are the composition section's `slot_rules`.
 
 ### A complete composition
 
+**Transitional.** The composition as implemented (`qlm_block::compose`: a fixed list of stage
+kinds, each with its own per-mechanism session, run in the configured order) is a transitional
+implementation. The graph-native convergence will replace it with the stages as steps of the
+engine's own cycle, qualified with parity against it (see DESIGN.md's status of the
+architecture).
+
 With `exact_prefix`, `slot_rules` and the stages it lists, the sections describe a whole
 composition: `Composition::from_sections(sections, &vocab)` builds it, and
 `Composition::to_sections(&vocab, text)` gives the sections that persist one (one configuration,
 `ComposeConfig`, and one mask term, `MaskTerm`, serve both; the mask evidence stage runs the
 mixture section's `MaskTerm`). The base model is the checkpoint's model, its model sections
-applied. Supported: the exact memory mixed log-linearly, one mask term, the slots with the learned
+applied (loaded with `Model::from_checkpoint_base_only`). Supported: the exact memory mixed log-linearly, one mask term, the slots with the learned
 read, the open vocabulary, the numeric read; refused otherwise (span copy, a linear mixture, the
 slot boost, a slot stage without rules, no open vocabulary).
 
