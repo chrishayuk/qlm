@@ -512,8 +512,8 @@ impl PyBlockModel {
     }
 
     /// The same model with other story-memory coefficients (keyword arguments among
-    /// cache_content, cache_stop, trigger, signed, in_sentence; the others are kept), for
-    /// calibration. The tables, the sentence model and the checkpoint identity (`id`) are
+    /// cache_content, cache_stop, trigger, signed, in_sentence, and opening: the sentence-opening
+    /// operator's weight, where 0 removes the operator; the others are kept), for calibration. The tables, the sentence model and the checkpoint identity (`id`) are
     /// unchanged: a caller recording results must record the replaced coefficients.
     #[pyo3(signature = (**kw))]
     fn with_story_params(&self, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
@@ -521,6 +521,7 @@ impl PyBlockModel {
             return Err(PyValueError::new_err("this checkpoint has no story memory"));
         };
         let mut p = story.params;
+        let mut opening = story.opening.clone();
         if let Some(kw) = kw {
             for (k, v) in kw.iter() {
                 let k: String = k.extract()?;
@@ -531,6 +532,15 @@ impl PyBlockModel {
                     "trigger" => p.trigger = v,
                     "signed" => p.signed = v,
                     "in_sentence" => p.in_sentence = v,
+                    "opening" if v == 0.0 => opening = None,
+                    "opening" => match opening.as_mut() {
+                        Some(o) => o.weight = v,
+                        None => {
+                            return Err(PyValueError::new_err(
+                                "this checkpoint has no sentence-opening operator to weight",
+                            ))
+                        }
+                    },
                     _ => {
                         return Err(PyValueError::new_err(format!(
                             "unknown story coefficient {k:?}"
@@ -540,7 +550,10 @@ impl PyBlockModel {
             }
         }
         let mut inner = (*self.inner).clone();
-        inner.story = Some(story.with_params(p).map_err(PyValueError::new_err)?);
+        let story = (story.with_params(p))
+            .and_then(|s| s.with_opening(opening))
+            .map_err(PyValueError::new_err)?;
+        inner.story = Some(story);
         Ok(PyBlockModel {
             inner: Arc::new(inner),
             manifest: self.manifest.clone(),
