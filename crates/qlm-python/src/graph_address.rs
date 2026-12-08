@@ -46,6 +46,37 @@ impl PyLift {
     }
 }
 
+/// Statistical addressing of typed nodes: the query node's `q`-features meet the `k`-features written on typed
+/// nodes (`Graph.set_features`) through a lift table, scored as `Lift` scores token nodes. Token prediction never
+/// reads typed features.
+#[pyclass(name = "LiftTyped", module = "qlm", frozen, skip_from_py_object)]
+struct PyLiftTyped {
+    q: String,
+    k: String,
+    table: g::LiftTable,
+}
+
+#[pymethods]
+impl PyLiftTyped {
+    #[new]
+    fn new(q: String, k: String, table: &PyLiftTable) -> Self {
+        PyLiftTyped {
+            q,
+            k,
+            table: table.inner.clone(),
+        }
+    }
+    fn address(&self, graph: &mut PyGraph, from_node: NodeId) -> Scored {
+        let (q, k) = (graph.tid(&self.q), graph.tid(&self.k));
+        let a = g::LiftTyped {
+            q,
+            k,
+            table: &self.table,
+        };
+        a.address(&mut graph.inner, from_node)
+    }
+}
+
 /// Exact identity: every other node whose attribute `k` equals the query node's attribute `q`
 /// (score 1).
 #[pyclass(name = "Same", module = "qlm", frozen, skip_from_py_object)]
@@ -175,6 +206,7 @@ fn normalise(
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyLift>()?;
+    m.add_class::<PyLiftTyped>()?;
     m.add_class::<PySame>()?;
     m.add_class::<PyHasValue>()?;
     m.add_class::<PyFollow>()?;

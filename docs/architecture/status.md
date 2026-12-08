@@ -26,7 +26,9 @@ The full inventory is [`../stocktake/`](../stocktake/README.md).
 | W3.3 | weighted selection: `qlm_block::select` (Weight fixed/counted; one counted estimator for every gate) | done for the estimators; the mixtures were already one (`mix::linear`, `mix::log_linear`) |
 | W3.4 | text layer `sentences/1` in Rust (`spell::TextLayer`); Python and CLI delegate to it | done (188,401 comparisons, 0 mismatches against package and research references) |
 | W3.5 | Python wraps the engine: `qlm` stable API; `qlm.graph`, `qlm.capabilities`, `qlm.learn`, `qlm.block`, `qlm.observe`, `qlm.transitional` | done (layout test: every engine name in exactly one module) |
-| — | collections, events, sentence nodes; token nodes for the document's token and word streams; the numeric read's per-question graph written into the document graph; statistical features on typed nodes; step-local (span) addressing | target |
+| W3.6 | scoped regions in the working graph (`qlm_wgraph::region`: lifetime, isolation, closure commit with remap, discard, budgets; Python `open_region` / `commit_region` / `discard_region`); the numeric read runs in a region of the document graph and keeps only its selected result | done (10 region contract tests; compose and nr7-em parity unchanged) |
+| W3.7 | statistical features on typed nodes (`Graph::set_features`, `address_typed`, `LiftTyped`; Python `set_features`, `LiftTyped`): one lift scoring routine for tokens and typed nodes, a separate typed index, regions release and re-index them | done (mechanism; token prediction unchanged, tested). Which features results carry is a research decision (G3 follow-up) |
+| — | collections, events, sentence nodes; token nodes for the document's token and word streams; which statistical features results carry (writing them in the derivations); step-local (span) addressing | target |
 
 A negative G3 result stops only the semantic-addressing hypothesis it tests. Consolidation that preserves parity
 continues ([principles.md](principles.md) §2).
@@ -35,7 +37,7 @@ continues ([principles.md](principles.md) §2).
 
 | element | F / O | T (to migrate) | drift (to retire) |
 |---|---|---|---|
-| state | wgraph typed state; the composed session's `Document`; quantity graph writes; slots as Entity nodes and edges | the numeric read's per-question graph; the document's token and word vectors; collection state (research layer); span copy and spell memory | remaining private per-document state: span copy, spell, value-read session caches |
+| state | wgraph typed state and regions; the composed session's `Document`; quantity graph writes; slots as Entity nodes and edges; the numeric read in a document-graph region | the document's token and word vectors; collection state (research layer); span copy and spell memory | remaining private per-document state: span copy, spell, value-read session caches |
 | addressing | Lift, exact, relations; bilinear attention (O); story read (O); capability address scores (`invoke`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | duplicate recency decays (3), ρ-weighted reads (2), question-frame finders (2) |
 | transformation | ALU; capability transforms (`Transform::Capability`, `invoke::Invocable`); derivations on the graph; H2x | Boolean read | – |
 | capabilities | exec, canonical library, import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |

@@ -15,13 +15,13 @@ pub struct ReadRecord {
     pub frame: String,
     pub state: QuantityState,
     pub derivations: Derivations,
-    /// The read's working graph: Quantity nodes, the Goal, and a Result node per derivation (the
-    /// derivations were computed on it, each operand read from a node), with `candidate` edges
-    /// from the goal carrying each derivation's probability.
-    pub graph: qlm_wgraph::Graph,
-    pub goal: qlm_wgraph::basics::NodeId,
-    /// Each derivation's node, in item order.
-    pub nodes: Vec<qlm_wgraph::basics::NodeId>,
+    /// The read's Goal in the document's working graph, if the read selected a result. The derivations were
+    /// computed in a region of that graph (each operand read from a node, each result written as a node); the
+    /// region kept the Goal, linked by a `candidate` edge to the selected derivation, and what that derivation
+    /// was derived from, and released the alternatives.
+    pub goal: Option<qlm_wgraph::basics::NodeId>,
+    /// The retained derivation items, (item index, node in the document graph), in item order.
+    pub retained: Vec<(usize, qlm_wgraph::basics::NodeId)>,
 }
 
 /// The account of one emitted value.
@@ -128,8 +128,7 @@ impl Node {
 }
 
 /// The derivations of the said value `said`, most probable first.
-pub(super) fn support(read: &ReadRecord, said: &str, expr: &Expression) -> Vec<usize> {
-    let d = &read.derivations;
+pub(super) fn support(d: &Derivations, said: &str, expr: &Expression) -> Vec<usize> {
     let mut s: Vec<usize> = (0..d.items.len())
         .filter(|&i| expr.text(&d.items[i].value).as_deref() == Some(said))
         .collect();

@@ -29,7 +29,9 @@ pub mod graph;
 pub mod lift;
 pub mod node;
 pub mod ops;
+pub mod region;
 pub mod state;
+pub mod typed_features;
 
 pub use crate::basics::py_sum;
 pub use address::*;
@@ -37,4 +39,6 @@ pub use graph::*;
 pub use lift::*;
 pub use node::*;
 pub use ops::*;
+pub use region::{Region, Remap};
 pub use state::*;
+pub use typed_features::LiftTyped;
