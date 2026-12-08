@@ -11,14 +11,21 @@
 //! `Library` is the content-addressed store of such operations ([`qlm_program::capability::Library`]):
 //! an entry added is stored under its identity (`capability_id`: the SHA-256 of its canonical form)
 //! and called by that id.
+//!
+//! An operation that reads memory (`"memory": "read_only"` or `"window"` in its interface) is given
+//! a caller memory: `memory = [ints]`, the cells at addresses `0..`, and for a window reader
+//! `window = (base, stride, len)`, the cells `base + stride * i` it reads at address `i`
+//! ([`qlm_program::exec::caller_memory`], bounded by `store_bits`). It is read, never written.
+//! Without one such an operation is refused (`NoMemory`), as it always was.
 
 use num_traits::ToPrimitive;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_alu::{Alu, BigInt, Limits, Value};
 use qlm_program::capability::{self, Id};
-use qlm_program::exec::{allowance, call, Work};
+use qlm_program::exec::{allowance, call, caller_memory, Work};
 use qlm_program::graph::Operation;
+use qlm_store::{Store, Window};
 
 /// A promoted library entry (JSON text with `frame`, `nodes`, optional `operations`, `interface`).
 pub(crate) fn operation(entry: &str) -> PyResult<Operation> {
@@ -37,7 +44,35 @@ pub(crate) fn id_of(op: &Operation) -> PyResult<Id> {
     capability::id(op).map_err(|e| PyValueError::new_err(format!("{e:?}")))
 }
 
-/// Executes `op` on integer `args` under the bounds given: (results, steps used, allowance).
+/// A caller memory: `memory`'s cells at addresses `0..`, through `window` (base, stride, len) if
+/// given, within `store_bits` (None without memory; a window without memory is refused).
+pub(crate) fn memory_of(
+    memory: Option<Vec<i64>>,
+    window: Option<(i64, i64, i64)>,
+    store_bits: u64,
+) -> PyResult<Option<Store>> {
+    let Some(cells) = memory else {
+        return match window {
+            None => Ok(None),
+            Some(_) => Err(PyValueError::new_err("a window needs a memory")),
+        };
+    };
+    let cells: Vec<Value> = (cells.into_iter())
+        .map(|c| Value::Int(BigInt::from(c)))
+        .collect();
+    let window = window.map(|(base, stride, len)| Window {
+        base: base.into(),
+        stride: stride.into(),
+        len: len.into(),
+    });
+    caller_memory(&cells, window, store_bits)
+        .map(Some)
+        .map_err(|e| PyValueError::new_err(format!("{e:?}")))
+}
+
+/// Executes `op` on integer `args` under the bounds given, with the caller memory given:
+/// (results, steps used, allowance).
+#[allow(clippy::too_many_arguments)]
 fn execute(
     op: &Operation,
     args: Vec<i64>,
@@ -45,14 +80,17 @@ fn execute(
     result_bits: u64,
     work_bits: u64,
     store_bits: u64,
+    memory: Option<Vec<i64>>,
+    window: Option<(i64, i64, i64)>,
 ) -> PyResult<(Vec<i64>, u64, u64)> {
+    let memory = memory_of(memory, window, store_bits)?;
     let args: Vec<Value> = args
         .into_iter()
         .map(|a| Value::Int(BigInt::from(a)))
         .collect();
     let alu = Alu::new(Limits::bounded(result_bits, work_bits));
     let mut w = Work::new(work);
-    let out = call(op, &args, &alu, store_bits, None, &mut w)
+    let out = call(op, &args, &alu, store_bits, memory.as_ref(), &mut w)
         .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
     let out = out
         .into_iter()
@@ -71,11 +109,13 @@ fn execute(
 /// Executes a library operation (`entry`: JSON with `frame`, `nodes`, optional `operations`, and
 /// `interface`) on `args`. `work` bounds every step, those of nested calls included; the call's own
 /// allowance from its interface also applies. `result_bits` / `work_bits` bound the ALU and
-/// `store_bits` the callee's store (all required: no hidden limits).
+/// `store_bits` the callee's store, and separately the caller memory (all required: no hidden limits).
+/// `memory` / `window`: the caller memory of an operation that reads memory (module documentation).
 /// Returns `(results, steps, allowance)`; raises ValueError for a malformed operation, a wrong
-/// number of arguments, a spent budget or an execution error (named).
+/// number of arguments, a missing or malformed memory, a spent budget or an execution error (named).
 #[pyfunction]
-#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits))]
+#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits, memory = None, window = None))]
+#[allow(clippy::too_many_arguments)]
 fn call_operation(
     entry: &str,
     args: Vec<i64>,
@@ -83,6 +123,8 @@ fn call_operation(
     result_bits: u64,
     work_bits: u64,
     store_bits: u64,
+    memory: Option<Vec<i64>>,
+    window: Option<(i64, i64, i64)>,
 ) -> PyResult<(Vec<i64>, u64, u64)> {
     execute(
         &operation(entry)?,
@@ -91,6 +133,8 @@ fn call_operation(
         result_bits,
         work_bits,
         store_bits,
+        memory,
+        window,
     )
 }
 
@@ -131,8 +175,10 @@ impl PyLibrary {
         self.inner.entries().map(|(i, _)| i.to_string()).collect()
     }
 
-    /// Executes the operation stored under `id` (ValueError for an id not stored).
-    #[pyo3(signature = (id, args, work, *, result_bits, work_bits, store_bits))]
+    /// Executes the operation stored under `id` (ValueError for an id not stored), with the caller
+    /// memory `memory` / `window` for an operation that reads memory.
+    #[pyo3(signature = (id, args, work, *, result_bits, work_bits, store_bits, memory = None, window = None))]
+    #[allow(clippy::too_many_arguments)]
     fn call(
         &self,
         id: &str,
@@ -141,6 +187,8 @@ impl PyLibrary {
         result_bits: u64,
         work_bits: u64,
         store_bits: u64,
+        memory: Option<Vec<i64>>,
+        window: Option<(i64, i64, i64)>,
     ) -> PyResult<(Vec<i64>, u64, u64)> {
         execute(
             &self.get(id)?,
@@ -149,13 +197,16 @@ impl PyLibrary {
             result_bits,
             work_bits,
             store_bits,
+            memory,
+            window,
         )
     }
 
     /// Executes the operation stored under `id` as `trace_call` does: per-step records within `trace_bits`.
     /// The records are those of the stored (canonical) form, whose registers may be numbered differently
     /// from the entry added: the same results and steps, not necessarily the same register names.
-    #[pyo3(signature = (id, args, work, *, result_bits, work_bits, store_bits, trace_bits, snapshots = 0))]
+    /// `memory` / `window` as for `call`.
+    #[pyo3(signature = (id, args, work, *, result_bits, work_bits, store_bits, trace_bits, snapshots = 0, memory = None, window = None))]
     #[allow(clippy::too_many_arguments)]
     fn trace(
         &self,
@@ -168,17 +219,23 @@ impl PyLibrary {
         store_bits: u64,
         trace_bits: u64,
         snapshots: u64,
+        memory: Option<Vec<i64>>,
+        window: Option<(i64, i64, i64)>,
     ) -> PyResult<Py<PyAny>> {
         crate::trace::traced(
             py,
             &self.get(id)?,
             args,
             work,
-            result_bits,
-            work_bits,
-            store_bits,
-            trace_bits,
+            crate::trace::Bounds {
+                result_bits,
+                work_bits,
+                store_bits,
+                trace_bits,
+            },
             snapshots,
+            memory,
+            window,
         )
     }
 

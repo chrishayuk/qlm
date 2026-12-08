@@ -9,6 +9,13 @@
 //! call's inner steps are **not** recorded: the caller's trace holds one `WRITE` of a literal per result (see
 //! `call_traced`). Nothing is invented for them.
 //!
+//! Memory (engine requirement 10): an operation that reads memory is traced with a caller memory, `memory = [ints]`
+//! (the cells at addresses `0..`) and, for a window reader, `window = (base, stride, len)`, built and read exactly as
+//! for `call_operation` (`qlm_program::exec::caller_memory`, bounded by `store_bits`). A `READ` records two reads:
+//! its address register (`"r<i>"`) and the memory cell (`"[<a>]"`, at the address the operation names: through a
+//! window, the window's index), so a memory site is never confused with a register. Memory is read-only, so it is
+//! returned once, at the top level (`memory`, `window`), not in each snapshot: it is the same at every step.
+//!
 //! Memory bound: the returned object is proportional to the records (at most `trace_bits /
 //! qlm_step::record_bits` of them, each its reads and writes) plus two register files, plus one register file per
 //! snapshot (`steps / k` of them) when asked. Without snapshots it is bounded by `trace_bits`; a register file per
@@ -32,14 +39,14 @@ fn value(py: Python<'_>, v: &Value) -> PyResult<Py<PyAny>> {
 fn site(s: &Site) -> String {
     match s {
         Site::Reg(r) => format!("r{}", r.0),
-        Site::Mem(a) => format!("[{a}]"),
+        Site::Mem(a) => a.to_string(),
     }
 }
 
 fn location(l: &Location) -> String {
     match l {
         Location::Reg(r) => format!("r{}", r.0),
-        Location::Mem(a) => format!("[{a}]"),
+        Location::Mem(a) => a.to_string(),
     }
 }
 
@@ -56,6 +63,14 @@ fn registers(py: Python<'_>, s: &Store) -> PyResult<Vec<Py<PyAny>>> {
     s.register_values().iter().map(|v| value(py, v)).collect()
 }
 
+/// The caller's bounds of a traced call.
+pub(crate) struct Bounds {
+    pub result_bits: u64,
+    pub work_bits: u64,
+    pub store_bits: u64,
+    pub trace_bits: u64,
+}
+
 /// Runs `op` traced and returns the record (see the module documentation and `trace_call`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn traced(
@@ -63,21 +78,31 @@ pub(crate) fn traced(
     op: &Operation,
     args: Vec<i64>,
     work: u64,
-    result_bits: u64,
-    work_bits: u64,
-    store_bits: u64,
-    trace_bits: u64,
+    b: Bounds,
     snapshots: u64,
+    memory: Option<Vec<i64>>,
+    window: Option<(i64, i64, i64)>,
 ) -> PyResult<Py<PyAny>> {
     let args: Vec<Value> = args
         .into_iter()
         .map(|a| Value::Int(BigInt::from(a)))
         .collect();
-    let alu = Alu::new(Limits::bounded(result_bits, work_bits));
+    let alu = Alu::new(Limits::bounded(b.result_bits, b.work_bits));
     let mut w = Work::new(work);
-    let t = call_traced(op, &args, &alu, store_bits, trace_bits, &mut w)
-        .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
+    let caller = crate::call::memory_of(memory.clone(), window, b.store_bits)?;
+    let t = call_traced(
+        op,
+        &args,
+        &alu,
+        b.store_bits,
+        b.trace_bits,
+        caller.as_ref(),
+        &mut w,
+    )
+    .map_err(|e| PyValueError::new_err(format!("{e:?}")))?;
     let d = PyDict::new(py);
+    d.set_item("memory", memory)?;
+    d.set_item("window", window)?;
     let (status, error) = match &t.outcome {
         Ok(_) => ("halted", None),
         Err(ExecError::Step(StepError::TraceFull { .. })) => (
@@ -151,14 +176,23 @@ pub(crate) fn traced(
 /// - `records`: per machine step `index`, `instr` (canonical text), `op` (tag), `reads` [(site, value)],
 ///   `writes` [(site, value)], `error`;
 /// - `snapshots`: `[]` unless `snapshots = k > 0` (opt-in): then `{after, registers}` after every k-th step
-///   (`after` = the record's index, for indices k-1, 2k-1, ...).
+///   (`after` = the record's index, for indices k-1, 2k-1, ...);
+/// - `memory`, `window`: the caller memory given (None without): read-only, so the same at every step and
+///   stated once here rather than in each snapshot.
+///
+/// `memory` (a list of ints, the cells at addresses 0..) and `window` (`(base, stride, len)`, for an operation
+/// that reads only through a window) are the caller memory of an operation that reads memory, as for
+/// `call_operation`; a memory read appears in a record's `reads` as `("[a]", value)` after its address register
+/// `("r<i>", a)`.
 ///
 /// The result's size is bounded by `trace_bits` (the records) plus two register files, plus one per snapshot.
 ///
 /// A nested call's inner steps are not recorded (one literal WRITE per result stands for the call). Raises
-/// ValueError before any step for a malformed entry, a wrong argument count, or an operation that reads memory.
+/// ValueError before any step for a malformed entry, a wrong argument count, an operation that reads memory
+/// called without one (`NoMemory`), a window reader without a window (`NoWindow`), a window outside the memory
+/// (`WindowOutsideMemory`), or a memory over `store_bits` (`Memory(SizeExceeded ...)`).
 #[pyfunction]
-#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits, trace_bits, snapshots = 0))]
+#[pyo3(signature = (entry, args, work, *, result_bits, work_bits, store_bits, trace_bits, snapshots = 0, memory = None, window = None))]
 #[allow(clippy::too_many_arguments)]
 fn trace_call(
     py: Python<'_>,
@@ -170,17 +204,23 @@ fn trace_call(
     store_bits: u64,
     trace_bits: u64,
     snapshots: u64,
+    memory: Option<Vec<i64>>,
+    window: Option<(i64, i64, i64)>,
 ) -> PyResult<Py<PyAny>> {
     traced(
         py,
         &crate::call::operation(entry)?,
         args,
         work,
-        result_bits,
-        work_bits,
-        store_bits,
-        trace_bits,
+        Bounds {
+            result_bits,
+            work_bits,
+            store_bits,
+            trace_bits,
+        },
         snapshots,
+        memory,
+        window,
     )
 }
 

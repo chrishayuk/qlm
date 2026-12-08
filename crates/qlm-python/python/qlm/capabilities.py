@@ -1,6 +1,7 @@
 """Transformation: acquired capabilities executed exactly (``qlm-program``, ``qlm-synth``'s JSON form).
 
-- ``call_operation(entry, args, work)``: execute a library entry (JSON text) on integer arguments;
+- ``call_operation(entry, args, work, ..., memory=None, window=None)``: execute a library entry (JSON text) on integer
+  arguments (with a caller memory for an operation that reads memory);
 - ``capability_id(entry)``: its content identity (SHA-256 of the canonical form; 64 hex digits);
 - ``acquire(request) -> dict``: acquire a program from examples, in-process (a ``qlm-synth`` request as a dict,
   with its own budgets; the result as the binary prints it; the GIL released while it searches);
@@ -45,6 +46,13 @@ __all__ += ["EXECUTION_MODES", "ModeExecutor", "step_allowance"]
 # ``initial`` to rebuild any step). Memory bound: without snapshots the result is proportional to the records, so
 # bounded by ``trace_bits``, plus two register files; each snapshot adds one register file. A nested call's inner
 # steps are not recorded: one literal WRITE per result stands for the call.
+# Memory (requirement 10): an operation that reads memory takes ``memory=[ints]`` (the cells at addresses 0..) and,
+# to read through a window, ``window=(base, stride, len)`` (the cells base + stride*i, at address i), on
+# ``trace_call``, ``Library.trace``, ``call_operation`` and ``Library.call`` alike; bounded by ``store_bits``; read,
+# never written. Without one it raises ValueError (NoMemory). In a record's ``reads`` a memory site is ``"[i]"`` (the
+# address the operation names: through a window, the window's index) and a register ``"r<i>"``; a READ lists its
+# address register then the cell. Memory is read-only, so the result states it once (``memory``, ``window``), not in
+# each snapshot.
 from ._engine import trace_call  # noqa: E402,F401
 
 __all__ += ["trace_call"]

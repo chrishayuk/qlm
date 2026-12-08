@@ -20,7 +20,9 @@
 //!
 //! [`call_traced`] is the same call with its machine's step records kept, within a caller-supplied
 //! trace bound (requirement 9: per-step execution records); what it does and does not record is
-//! documented there.
+//! documented there. It takes the same caller memory as [`call`] (requirement 10: tracing an
+//! operation that reads memory); [`caller_memory`] builds one for a top-level call from a list of
+//! cells and an optional window.
 //!
 //! # Memory
 //! The callee never writes the caller's memory and never sees the caller's registers. What it may
@@ -37,12 +39,16 @@
 //!
 //! The step allowance is computed from the arguments alone; the window's registers are not
 //! arguments.
+//!
+//! A top-level call has no calling program: its caller memory, if the operation reads memory, is
+//! supplied ([`caller_memory`]: a list of cells and, for a window reader, a window onto them) and
+//! is read exactly as a calling program's store is, never written.
 
 use crate::capability::{id, Id};
 use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
-use qlm_store::{Capacity, Location, Reg, Store, StoreError, Window, Write};
+use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -100,6 +106,11 @@ pub enum ExecError {
     WindowNotInteger { node: usize },
     /// The window of the call at this node has a negative length.
     WindowLength { node: usize },
+    /// A caller memory ([`caller_memory`]) could not be built: its cells exceed the bit bound, or
+    /// its window has a negative length.
+    Memory(StoreError),
+    /// The window given with a caller memory ([`caller_memory`]) reaches a cell outside it.
+    WindowOutsideMemory,
     /// One result was asked of an operation that declares another number ([`call_one`]).
     Outputs { declared: usize },
     /// The operation is malformed (see [`Operation::is_valid`]).
@@ -184,13 +195,64 @@ pub fn call(
             given: args.len(),
         });
     }
-    let seen = match (op.memory, caller) {
-        (Memory::None, _) => Seen::Nothing,
-        (_, None) => return Err(ExecError::NoMemory),
-        (Memory::Window, Some(s)) if s.windows().is_empty() => return Err(ExecError::NoWindow),
-        (_, Some(s)) => Seen::All(s),
+    call_valid(op, args, alu, bits, seen(op, caller)?, work)
+}
+
+/// The memory a top-level call gives `op`: what `caller` sees, under the operation's declaration
+/// (nothing for [`Memory::None`]; [`ExecError::NoMemory`] without a caller;
+/// [`ExecError::NoWindow`] for a window reader whose caller is not a windowed view).
+fn seen<'a>(op: &Operation, caller: Option<&'a Store>) -> Result<Seen<'a>, ExecError> {
+    match (op.memory, caller) {
+        (Memory::None, _) => Ok(Seen::Nothing),
+        (_, None) => Err(ExecError::NoMemory),
+        (Memory::Window, Some(s)) if s.windows().is_empty() => Err(ExecError::NoWindow),
+        (_, Some(s)) => Ok(Seen::All(s)),
+    }
+}
+
+/// A caller's memory for a top-level [`call`] or [`call_traced`]: a store with no registers whose
+/// cells `0..` hold `cells`, bounded by `bits` (cells and addresses counted as a store counts them;
+/// [`ExecError::Memory`] beyond it). With a `window`, a read-only view through it
+/// ([`Store::viewing_window`], held within the same `bits`), as an operation that reads only
+/// relative to a window needs: its cells `base + stride * i`, `0 <= i < len`, must all lie in
+/// `0..cells.len()` ([`ExecError::WindowOutsideMemory`] otherwise; a negative length is
+/// [`ExecError::Memory`]). The callee reads it as it reads a calling program's memory, and never
+/// writes it.
+pub fn caller_memory(
+    cells: &[Value],
+    window: Option<Window>,
+    bits: u64,
+) -> Result<Store, ExecError> {
+    let capacity = Capacity {
+        cells: cells.len(),
+        bits,
     };
-    call_valid(op, args, alu, bits, seen, work)
+    let mut owner = Store::new(Vec::new(), capacity).map_err(ExecError::Memory)?;
+    let writes: Vec<Write> = (cells.iter().enumerate())
+        .map(|(i, v)| Write {
+            to: Location::Mem(Address::Index(i.into())),
+            value: v.clone(),
+        })
+        .collect();
+    owner.commit(&writes).map_err(ExecError::Memory)?;
+    let Some(window) = window else {
+        return Ok(owner);
+    };
+    if window.len < BigInt::from(0) {
+        return Err(ExecError::Memory(StoreError::WindowLength {
+            len: window.len,
+        }));
+    }
+    if window.len > BigInt::from(0) {
+        // an arithmetic progression: its first and last cells bound it
+        let n = BigInt::from(cells.len());
+        let last = &window.len - BigInt::from(1);
+        let inside = |i: &BigInt| (window.image(i)).is_some_and(|a| a >= BigInt::from(0) && a < n);
+        if !inside(&BigInt::from(0)) || !inside(&last) {
+            return Err(ExecError::WindowOutsideMemory);
+        }
+    }
+    Store::viewing_window(&owner, window, Vec::new(), bits).map_err(ExecError::Memory)
 }
 
 /// [`call`], for an operation with exactly one result ([`ExecError::Outputs`] otherwise).
@@ -297,9 +359,16 @@ pub struct NestedCall {
     pub args: Vec<Reg>,
 }
 
-/// [`call`] on an operation that reads no memory, keeping the machine's step records within
-/// `trace_bits` (accounted by `qlm_step::record_bits`). It is the same execution as [`call`] (the same
-/// machine, allowance, ALU, store and aggregate `work`); only the trace bound differs.
+/// [`call`], keeping the machine's step records within `trace_bits` (accounted by
+/// `qlm_step::record_bits`). It is the same execution as [`call`] (the same machine, allowance, ALU,
+/// store, caller memory and aggregate `work`); only the trace bound differs.
+///
+/// Memory (requirement 10): `caller` is the memory the call reads, exactly as for [`call`] (and as a
+/// calling program's store is for a nested call): read-only, under the operation's declaration, never
+/// written. [`caller_memory`] builds one from a list of cells and an optional window. A `READ`
+/// records its memory site (`Site::Mem`, at the address the callee names: through a window, the
+/// window's index) and the value read, as `qlm_step` records every read. `initial` shares the
+/// caller's memory (a view: registers plus memory), so `qlm_step::replay` from it reproduces `last`.
 ///
 /// What is recorded is the call's **own** machine: every instruction, its reads, its writes and its
 /// error, as `qlm_step` records them, and the final `HALT`. A nested call ([`crate::graph::Call`])
@@ -309,14 +378,15 @@ pub struct NestedCall {
 /// re-executing the callee. [`Traced::calls`] says which records those are.
 ///
 /// `Err` before any step: a malformed operation, a wrong number of arguments, an operation that reads
-/// memory ([`ExecError::NoMemory`]: there is no caller store at the top level), or a store that cannot
-/// be built.
+/// memory called without one ([`ExecError::NoMemory`]) or a window reader called on memory that is not
+/// a windowed view ([`ExecError::NoWindow`]), or a store that cannot be built.
 pub fn call_traced(
     op: &Operation,
     args: &[Value],
     alu: &Alu,
     bits: u64,
     trace_bits: u64,
+    caller: Option<&Store>,
     work: &mut Work,
 ) -> Result<Traced, ExecError> {
     if !op.is_valid() {
@@ -328,10 +398,8 @@ pub fn call_traced(
             given: args.len(),
         });
     }
-    if op.memory != Memory::None {
-        return Err(ExecError::NoMemory);
-    }
-    let mut m = machine(op, args, alu, bits, Seen::Nothing, trace_bits)?;
+    let seen = seen(op, caller)?;
+    let mut m = machine(op, args, alu, bits, seen, trace_bits)?;
     let initial = m.store().clone();
     let mut marks = Vec::new();
     let outcome =
