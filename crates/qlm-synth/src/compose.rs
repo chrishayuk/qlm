@@ -16,7 +16,10 @@
 //! **Refused, with the reason named** ([`Refusal`]): an Effect or Dense step (not executable as a program yet); a
 //! reference to a missing or later step, to an output other than 0 (a capability has one result), to a missing
 //! constant, or to an entity's state; a step whose result nothing reads (a dead branch); an unknown capability id;
-//! a capability with several results or memory access; a step whose operand count is not its capability's arity.
+//! a capability with several results or memory access; a step whose operand count is not its capability's arity;
+//! a **wrapper**: one step that reads no constant and passes the inputs unchanged, in order, to its callee
+//! ([`Refusal::Wrapper`]): it would be a new id with the callee's behaviour. A one-step template that reads a
+//! constant (`add(x, 1)`), or reorders or repeats its inputs (`multiply(x, x)`), is a new function and is promoted.
 //!
 //! **Verify.** The compiled program (its canonical form: what is stored) is executed by [`qlm_program::exec::call`]
 //! on every case of the caller's [`VerifyPlan`], each call within `work` steps and `store_bits`, all of them drawing
@@ -29,8 +32,10 @@
 //! **Admit.** The program is inserted into the library (its dependencies are the step capabilities, so the library
 //! stays closed; it is validated before the insertion is kept). An identical program already there is not
 //! duplicated: its id is returned with `new: false`. On any refusal or failed case the library is unchanged.
-//! Provenance ([`Provenance`]: mode Acquired, composed from the step ids and the template id, the
-//! [`VerificationRecord`]) is returned with the id. Like an import's names and sources ([`crate::import`]), it is
+//! Provenance ([`Provenance`]: mode Acquired, composed from the step ids, the template id, the hash of the
+//! constant values ([`constants_id`]) and the [`VerificationRecord`]) is returned with the id. A template id is
+//! RELATIVE to its constants (`qlm_program::template` hashes `Ref::Constant(c)` by index), so `add(x, c0)` over
+//! constants `[1]` and `[2]` share a template id: the pair (template, constants) names a promoted capability. Like an import's names and sources ([`crate::import`]), it is
 //! kept BESIDE the library and is never part of an identity.
 //!
 //! Nothing here knows any capability or task: which template, constants and cases are the caller's data.
@@ -51,6 +56,9 @@ use std::fmt;
 
 /// The version of what a case-set hash means.
 pub const CASE_SET_SEMANTICS: &str = "qlm-synth/verify-cases/1";
+
+/// The version of what a constants hash means ([`constants_id`]).
+pub const CONSTANTS_SEMANTICS: &str = "qlm-synth/template-constants/1";
 
 /// One case: arguments (the template's inputs, in order) and the output the caller's reference gives for them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -110,8 +118,11 @@ pub struct Provenance {
     pub mode: Mode,
     /// The step capabilities' ids, in the program's (canonical) step order.
     pub composed_from: Vec<Id>,
-    /// The template's id (as the cycle driver reports it).
+    /// The template's id (as the cycle driver reports it). Relative to the constants: see `constants`.
     pub template: Id,
+    /// The hash of the constant VALUES the template's `Ref::Constant(c)` read ([`constants_id`]): with `template`,
+    /// it names what was promoted.
+    pub constants: Id,
     pub verification: VerificationRecord,
 }
 
@@ -140,6 +151,8 @@ pub struct Compiled {
 pub enum Refusal {
     /// The template has no step.
     Empty,
+    /// One step reading no constant, passing the inputs unchanged to `callee`: a wrapper with its behaviour.
+    Wrapper { callee: Id },
     /// The template reads no input (an operation takes at least one argument).
     NoInput,
     /// An Effect or Dense step: not executable as a program yet.
@@ -190,6 +203,11 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::Empty => write!(f, "an empty template"),
+            Refusal::Wrapper { callee } => write!(
+                f,
+                "a one-step template with no constant passes its inputs unchanged to {callee}: a wrapper with that \
+                 capability's behaviour, not a new capability"
+            ),
             Refusal::NoInput => write!(f, "a template that reads no input"),
             Refusal::NotExecutable { step, kind } => write!(
                 f,
@@ -332,6 +350,12 @@ pub fn compile(
     library: &Library,
 ) -> Result<Compiled, Refusal> {
     let ops = check(template, constants.len(), library)?;
+    if let [only] = template.steps.as_slice() {
+        let unchanged = (only.operands.iter().enumerate()).all(|(k, r)| *r == Ref::Input(k));
+        if unchanged {
+            return Err(Refusal::Wrapper { callee: only.op });
+        }
+    }
     let step_ids = (template.step_ids()).map_err(|e| Refusal::Graph(e.to_string()))?;
     let template_id = qlm_program::template::template_id(&step_ids);
     let inputs = (template.steps.iter())
@@ -411,6 +435,15 @@ pub fn compile(
         composed_from: order.iter().map(|&i| template.steps[i].op).collect(),
         template: template_id,
     })
+}
+
+/// The hash of a template's constant values, in order (index `c` is `Ref::Constant(c)`): what the template id is
+/// relative to.
+pub fn constants_id(constants: &[Value]) -> Id {
+    let mut h = ContentHasher::new(CONSTANTS_SEMANTICS);
+    h.n(constants.len() as u64);
+    constants.iter().for_each(|v| h.text(&v.to_string()));
+    h.finish()
 }
 
 /// The order-free hash of a case set.
@@ -512,6 +545,7 @@ pub fn from_template(
             mode: Mode::Acquired,
             composed_from: c.composed_from,
             template: c.template,
+            constants: constants_id(constants),
             verification,
         },
     })

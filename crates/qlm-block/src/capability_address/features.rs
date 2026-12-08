@@ -9,11 +9,16 @@
 //! | `inputs.relations` | per input, `in:zero` / `in:positive` / `in:negative` / `in:bool` / `in:ratio` / `in:other`; per input pair (in input order), `pair:eq` / `pair:lt` / `pair:gt` (or `pair:none` when not comparable) |
 //! | `constants.count` | `c:<k>`: the declared constants, capped at 8 |
 //! | `state` | [`crate::invoke::state_features_of`] over the derivation's inputs and its own Results |
-//! | `goal` | the goal node's kind, `goal:kind=<kind>`, and the NAME of every attribute it carries, `goal:attr=<name>` (its declared type; never a value); `goal:none` without a goal |
+//! | `goal` | the goal node's kind, `goal:kind=<kind>`, and its declared type: `goal:attr=<name>` for each attribute of the allow-list [`GOAL_ATTRIBUTES`] it carries (the NAME, never a value); `goal:none` without a goal |
 //! | `derivation.depth` | `depth:<k>`: steps applied so far, capped at 8 |
 //! | `derivation.prev_op` | `prev:none`, or the previous step's kind and content id, `prev:<kind>:<id>` |
 //! | `derivation.prev_reads` | what the previous step read, by reference kind: `prev_reads:input` / `constant` / `step` / `state` |
 //! | `derivation.last_relations` | the previous step's (first) Result: its sign or kind (`last:zero`, ...), and its relation to the inputs, `last:above_inputs` / `last:below_inputs` / `last:equals_input` / `last:within_inputs` |
+//!
+//! **The goal is read through an allow-list.** Only the goal's kind and the attributes named in [`GOAL_ATTRIBUTES`]
+//! (its declared type) are features. Any other attribute on the goal (`value`, `candidate`, a caller's own) is never
+//! read, not even its presence: a training caller who writes the answer's `value` on the goal would otherwise leak
+//! that an answer is present into the features.
 //!
 //! The transition `prev_op > op` and repetition (the same op as the previous step) need no separate feature: the
 //! table is a conditional count per capability, so P(`prev:<a>` | capability b) IS the transition count a → b.
@@ -25,6 +30,10 @@ use qlm_program::template::{Kind, Ref, TemplateStep};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::cmp::Ordering;
+
+/// The goal attributes the `goal` family reads (by name, never by value): the goal's declared type. Every other
+/// attribute of the goal is ignored.
+pub const GOAL_ATTRIBUTES: &[&str] = &["type"];
 
 /// Every family, in the order features are emitted.
 pub const FAMILIES: &[&str] = &[
@@ -175,9 +184,9 @@ pub fn capability_features(
             None => out.push("goal:none".into()),
             Some((n, k)) => {
                 out.push(format!("goal:kind={}", format!("{k:?}").to_lowercase()));
-                for ty in 0..g.types.len() as u16 {
-                    if g.attr(n, ty).is_some() {
-                        out.push(format!("goal:attr={}", g.types.name(ty)));
+                for name in GOAL_ATTRIBUTES {
+                    if (g.types.get(name)).is_some_and(|ty| g.attr(n, ty).is_some()) {
+                        out.push(format!("goal:attr={name}"));
                     }
                 }
             }

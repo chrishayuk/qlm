@@ -361,3 +361,104 @@ fn the_json_request_promotes_the_same_capability() {
         .unwrap_err()
         .contains("unknown field `extra`"));
 }
+
+#[test]
+fn a_template_id_is_relative_to_its_constants() {
+    // add(x, c0) over constants [1] and over [2]: one template id, two capabilities, told apart by the constants hash
+    let (mut lib, names) = library();
+    let add = cap(&names, "arithmetic.add");
+    let t = Template {
+        steps: vec![invoke(add, vec![Ref::Input(0), Ref::Constant(0)])],
+    };
+    let plan = |k: i64| VerifyPlan {
+        cases: (0..10)
+            .map(|n: i64| Case {
+                inputs: vec![Value::int(n)],
+                output: Value::int(n + k),
+            })
+            .collect(),
+        domain: "integers 0..=9".into(),
+    };
+    let mut run = |k: i64| {
+        let mut meter = Meter::new(u64::MAX, 1 << 30);
+        let constants = [Value::int(k)];
+        from_template(
+            &t,
+            &constants,
+            &mut lib,
+            &plan(k),
+            &alu(),
+            BOUNDS,
+            &mut meter,
+        )
+        .unwrap()
+    };
+    let (one, two) = (run(1), run(2));
+    assert_ne!(one.id, two.id);
+    assert!(one.new && two.new);
+    assert_eq!(one.provenance.template, two.provenance.template);
+    assert_ne!(one.provenance.constants, two.provenance.constants);
+    assert_eq!(one.provenance.constants, constants_id(&[Value::int(1)]));
+    assert_ne!(
+        constants_id(&[Value::int(1), Value::int(2)]),
+        constants_id(&[Value::int(2), Value::int(1)])
+    );
+    assert_eq!(
+        json::provenance_json(&one.provenance)["constants"],
+        json!(one.provenance.constants.to_string())
+    );
+}
+
+#[test]
+fn a_one_step_wrapper_is_refused_and_a_new_function_is_not() {
+    let (mut lib, names) = library();
+    let (add, mul) = (
+        cap(&names, "arithmetic.add"),
+        cap(&names, "arithmetic.multiply"),
+    );
+    // add(x0, x1): its callee's behaviour under a new id
+    let wrapper = Template {
+        steps: vec![invoke(add, vec![Ref::Input(0), Ref::Input(1)])],
+    };
+    let sums = VerifyPlan {
+        cases: (0..5)
+            .map(|n: i64| Case {
+                inputs: vec![Value::int(n), Value::int(3)],
+                output: Value::int(n + 3),
+            })
+            .collect(),
+        domain: "pairs".into(),
+    };
+    let r = refused(&wrapper, &sums, &mut lib);
+    assert_eq!(r, Refusal::Wrapper { callee: add });
+    assert!(r.to_string().contains(&add.to_string()), "{r}");
+    assert!(r.to_string().contains("wrapper"), "{r}");
+    // multiply(x0, x0) repeats its input: a new function (squaring), promoted
+    let square = Template {
+        steps: vec![invoke(mul, vec![Ref::Input(0), Ref::Input(0)])],
+    };
+    let squares = VerifyPlan {
+        cases: (0..8)
+            .map(|n: i64| Case {
+                inputs: vec![Value::int(n)],
+                output: Value::int(n * n),
+            })
+            .collect(),
+        domain: "integers 0..=7".into(),
+    };
+    assert!(promote(&square, &mut lib, &squares).unwrap().new);
+    // add(x, 1): one step with a constant, a new function, promoted (constants() is [1, 2])
+    let succ = Template {
+        steps: vec![invoke(add, vec![Ref::Input(0), Ref::Constant(0)])],
+    };
+    let plus_one = VerifyPlan {
+        cases: (0..8)
+            .map(|n: i64| Case {
+                inputs: vec![Value::int(n)],
+                output: Value::int(n + 1),
+            })
+            .collect(),
+        domain: "integers 0..=7".into(),
+    };
+    assert!(promote(&succ, &mut lib, &plus_one).unwrap().new);
+}

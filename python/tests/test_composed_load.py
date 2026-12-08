@@ -2,7 +2,8 @@
 ignore the composition), an explicit base-only load runs the base, and ``qlm.load(path).session()`` runs the
 composition. The composed checkpoint is written here: the published checkpoint ``bc`` (downloaded and verified into
 $QLM_HOME) with an open vocabulary (spell section) composed onto it; and a checkpoint carrying a capability library
-(section capabilities/1), exposed by ``qlm.load(path).capabilities``. Self-contained: no research data.
+(section capabilities/1, with promotion provenance) and a capability address (section capability-address/1), exposed
+by ``qlm.load(path).capabilities`` and ``qlm.load(path).capability_address``. Self-contained: no research data.
 
     QLM_HOME=$(mktemp -d) python python/tests/test_composed_load.py
 """
@@ -86,6 +87,40 @@ def main():
         check(lm.sections.config("capabilities")["version"] == 1, "the section is config.capabilities, version 1")
         check(lm.predict(TEXT, top=5) == bc.predict(TEXT, top=5), "the library leaves the base predictions unchanged")
         refused(lambda: qlm.BlockModel(lout), ["capabilities/1"], "the base model loader refuses it (not run there)")
+        check(lm.capabilities.provenance(add) is None and lm.capability_address is None,
+              "a library written without provenance has none; no capability address without the section")
+
+        # promotion provenance and a fitted capability address survive save and load
+        succ = qlm.capabilities.promote_template(
+            [{"kind": "invoke", "op": add, "operands": [{"input": 0}, {"constant": 0}]}], [1], lib,
+            [{"inputs": [n], "output": n + 1} for n in range(8)], domain="integers 0..=7", work=1000,
+            store_bits=1 << 12, result_bits=64, work_bits=128, max_steps=1 << 20)
+        prov = lib.provenance(succ["id"])
+        check(prov is not None and prov["constants"] and prov["composed_from"] == [add],
+              "promotion records its provenance (with the constants hash)")
+        table = qlm.capabilities.fit_capability_address([(["n:1"], succ["id"]), (["n:2"], add)], 0.5,
+                                                        families=["inputs.count"])
+        pout = os.path.join(tmp, "with-provenance")
+        w = {"writer": "python/tests/test_composed_load.py", "sources": []}
+        pid = qlm.write_sections(bc.path, pout, "test", capabilities=lib, capability_address=table,
+                                 provenance={"capabilities": w, "capability_address": w})
+        pm = qlm.load(pout)
+        check(pm.id == pid and sorted(pm.capabilities.ids()) == sorted(lib.ids()),
+              "the library with a promoted capability round-trips")
+        check(pm.capabilities.provenance(succ["id"]) == prov and pm.capabilities.provenance(add) is None,
+              "qlm.load's library exposes the promotion provenance (Library.provenance)")
+        check(pm.sections.config("capabilities")["capabilities"] == lm.sections.config("capabilities")["capabilities"]
+              | {succ["id"]: pm.sections.config("capabilities")["capabilities"][succ["id"]]},
+              "provenance sits outside the capabilities map (content ids unchanged)")
+        check(pm.capability_address is not None and pm.capability_address.content_id == table.content_id,
+              "qlm.load exposes the capability address (model.capability_address), its content id verified")
+        refused(lambda: qlm.BlockModel(pout), ["capability-address/1"], "the base model loader refuses it")
+        lone = qlm.capabilities.Library()
+        lone.add(json.dumps(ADD))
+        refused(lambda: qlm.write_sections(bc.path, os.path.join(tmp, "x"), "test", capabilities=lone,
+                                           capability_address=table,
+                                           provenance={"capabilities": w, "capability_address": w}),
+                ["not in the capabilities section"], "an address naming a capability outside the library is refused")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

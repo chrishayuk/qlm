@@ -19,6 +19,9 @@ pub struct Document {
     tokens: Vec<u32>,
     /// Whether the base tokens are the graph's Token nodes ([`Document::with_token_nodes`]).
     token_nodes: bool,
+    /// With the tokens on the graph: the Token nodes the document has accepted (each push must
+    /// find exactly one more).
+    accepted: usize,
     seen: Vec<bool>,
     words: Vec<String>,
     graph: SharedGraph,
@@ -43,6 +46,7 @@ impl Document {
         Document {
             tokens: Vec::new(),
             token_nodes: false,
+            accepted: 0,
             seen: Vec::new(),
             words: Vec::new(),
             graph,
@@ -51,9 +55,14 @@ impl Document {
     /// An empty document over the working graph `graph`, whose Token nodes are the document's
     /// base tokens: the base story session writes them there ([`crate::StorySession::on_graph`])
     /// and nothing else adds tokens to it.
+    ///
+    /// The graph's Token nodes already there are the document's tokens so far; every later
+    /// [`Document::push`] must find exactly one new Token node.
     pub fn with_token_nodes(graph: SharedGraph) -> Self {
+        let accepted = graph.borrow().token_nodes().len();
         Document {
             token_nodes: true,
+            accepted,
             ..Self::on(graph)
         }
     }
@@ -109,16 +118,27 @@ impl Document {
     }
     /// Append a base token (and its word, when the session reads a word stream). With the tokens
     /// on the graph, `tok` must be the token of the graph's last Token node (written by the base
-    /// story session just before); refused otherwise, with nothing changed.
+    /// story session just before): exactly one Token node more than the document has accepted,
+    /// holding `tok`. Refused otherwise, with nothing changed.
     pub fn push(&mut self, tok: u32, word: Option<String>) -> Result<(), String> {
         if self.token_nodes {
             let g = self.graph.borrow();
-            let last = g.token_nodes().last().and_then(|&n| g.token(n));
+            let nodes = g.token_nodes();
+            if nodes.len() != self.accepted + 1 {
+                return Err(format!(
+                    "the document has accepted {} Token nodes and the graph holds {}: one new Token node is expected",
+                    self.accepted,
+                    nodes.len()
+                ));
+            }
+            let last = nodes.last().and_then(|&n| g.token(n));
             if last != Some(tok as i64) {
                 return Err(format!(
                     "the document's last Token node holds {last:?}, not the pushed token {tok}"
                 ));
             }
+            drop(g);
+            self.accepted += 1;
         } else {
             self.tokens.push(tok);
         }

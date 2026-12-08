@@ -495,6 +495,14 @@ fn fitting_and_scoring_are_deterministic_and_round_trip() {
     let mut bad = j.clone();
     bad["version"] = serde_json::json!(2);
     assert!(CapabilityAddress::from_json(&bad).is_err());
+    // the id is required: without it, the tamper check could not run
+    let mut bare = j.clone();
+    bare.as_object_mut().unwrap().remove("id");
+    assert!(CapabilityAddress::from_json(&bare)
+        .unwrap_err()
+        .contains("\"id\""));
+    bare["smoothing"] = serde_json::json!("0.25");
+    assert!(CapabilityAddress::from_json(&bare).is_err());
     // scores are a probability distribution over the candidates, the same every time
     let t = task(&lib, &[5]);
     let s1 = a.score_graph(&t.g, &t.t.quantity, Some(t.goal), &t.cands.caps);
@@ -584,4 +592,39 @@ fn the_caller_vector_path_is_unchanged_and_the_graph_scores_feed_invoke_step() {
     assert_eq!(a, b);
     assert_eq!(ga, gb);
     assert!(!a.is_empty());
+}
+
+#[test]
+fn the_goal_is_read_through_an_allow_list() {
+    // a training caller who writes the answer's value (or any other attribute) on the goal leaks nothing: only the
+    // goal's kind and its declared type are features
+    let (mut g, t) = graph();
+    let x = quantity(&mut g, &t, 4);
+    let goal = g.add_node(NodeKind::Goal, observed()).unwrap();
+    let fam = families(&["goal"]);
+    let xs = [x];
+    let view = |goal| StateView {
+        inputs: &xs,
+        constants: &[],
+        steps: &[],
+        results: &[],
+        goal: Some(goal),
+    };
+    let bare = capability_features(&g, &t.quantity, &view(goal), &fam);
+    assert_eq!(bare, ["goal:kind=goal"]);
+    g.set_attr(goal, t.quantity.value, qlm_alu::Value::int(10))
+        .unwrap();
+    let other = g.types.id("answer_hint");
+    g.set_attr(goal, other, qlm_alu::Value::int(1)).unwrap();
+    assert_eq!(
+        capability_features(&g, &t.quantity, &view(goal), &fam),
+        bare
+    );
+    assert_eq!(GOAL_ATTRIBUTES, ["type"]);
+    let ty = g.types.id("type");
+    g.set_attr(goal, ty, qlm_alu::Value::int(0)).unwrap();
+    assert_eq!(
+        capability_features(&g, &t.quantity, &view(goal), &fam),
+        ["goal:kind=goal", "goal:attr=type"]
+    );
 }

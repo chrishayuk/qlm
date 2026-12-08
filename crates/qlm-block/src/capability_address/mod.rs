@@ -6,7 +6,7 @@
 //!   hold is refused, a node whose program the invoke step cannot call is named in `not_callable`.
 //! - **Features** are read from the graph and the derivation, in named families ([`FAMILIES`], data): the inputs'
 //!   count and relations, the constants' count, the typed state ([`crate::invoke::state_features_of`]), the goal's
-//!   declared type, and the partial derivation (depth, previous op, what it read, its Result's relations). Index-free
+//!   declared type (an allow-list, [`GOAL_ATTRIBUTES`]), and the partial derivation (depth, previous op, what it read, its Result's relations). Index-free
 //!   and value-free.
 //! - **The scorer** ([`CapabilityAddress`]) is a counted table P(capability | features), class A: fitted by
 //!   [`fit_capability_address`] from execution records ([`CapabilityRecord`]: the features at a step and the
@@ -29,7 +29,8 @@ mod table;
 use crate::model_library::ModelLibrary;
 
 pub use features::{
-    capability_features, check_families, feature_in_families, StateView, FAMILIES, INPUT_FAMILIES,
+    capability_features, check_families, feature_in_families, StateView, FAMILIES, GOAL_ATTRIBUTES,
+    INPUT_FAMILIES,
 };
 pub use nodes::{
     capability_candidates, records_from_chain, records_from_steps, CapabilityCandidates,

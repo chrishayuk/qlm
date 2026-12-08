@@ -7,7 +7,9 @@
 //! the promoted capability is inserted into; `cases` the caller's verification cases `[{"inputs": [...], "output":
 //! v}, ...]`: fresh, domain-correct inputs and the outputs of the caller's own reference (a functional test, not a
 //! proof; the engine never makes cases). Every bound is required. Returns `{id, new, entry, provenance}` (`entry`:
-//! JSON text, as `Invocable` takes it); raises ValueError naming the refusal, the library then unchanged.
+//! JSON text, as `Invocable` takes it); raises ValueError naming the refusal, the library then unchanged. The provenance is
+//! recorded in the library (`Library.provenance(id)`) when the capability is new, and also when it was already there
+//! (`new` False) without a record; an existing record is kept.
 
 use crate::call::PyLibrary;
 use crate::{from_py_json, to_py_json};
@@ -54,9 +56,9 @@ fn promote_template<'py>(
     let p = from_template(&template, &constants, lib, &plan, &alu, bounds, &mut meter)
         .map_err(|r| err(r.to_string()))?;
     let provenance = provenance_json(&p.provenance);
-    if p.new {
-        records.insert(p.id, provenance.clone());
-    }
+    // recorded for a new capability, and for an existing one that has no record yet (an identical program added
+    // directly, or loaded without provenance); an existing record is kept
+    records.entry(p.id).or_insert_with(|| provenance.clone());
     let entry = qlm_synth::json::operation_json(&p.operation).map_err(err)?;
     let d = PyDict::new(py);
     d.set_item("id", p.id.to_string())?;
