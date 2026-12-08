@@ -1,6 +1,9 @@
-# Effects: how executed capabilities change working-graph state (design, target)
+# Effects: how executed capabilities change working-graph state (design; step 1 implemented)
 
-Status: **target, direction approved (2026-12-08)**. Nothing here is implemented yet. It answers the open item "semantic
+Status: **step 1 (apply) ported with parity (2026-12-08)**; direction approved 2026-12-08. Implemented:
+`qlm_program::effect` (the contract, content identity, JSON) and `qlm_block::effects` (application on the working
+graph), qualified against MID-SEM-001's `apply_effect` (440/440 cases, `crates/qlm-block/tests/effects_parity.rs`).
+Acquisition (step 2), role binding, collections and the trigger span are still target. It answers the open item "semantic
 effects over the working graph" in [status.md](status.md), and gives collection and event state a common base. The
 decisions below settle the earlier open questions.
 
@@ -80,9 +83,28 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
 
 ## Migration and qualification
 
-1. **Port `apply_effect`** onto the contract.
-   - Parity: SEM-001's recorded transitions give identical after-states and answers.
-   - Undefined cases refuse identically.
+1. **Port `apply_effect`** onto the contract. **Done (step 1).**
+   - Parity: the 11 effects SEM-001 acquires from its training packs (learners A, B, C, seed 0, n = 50), 440 seeded
+     cases: 194 updates, 55 answers and 191 undefined cases all match. The compiled programs equal the term stage's
+     lowering (`qlm_synth::term::lower`).
+   - Undefined cases refuse identically, and a refusal leaves the graph unchanged.
+   - As built:
+     - `Effect { arity, updates: Keep | Unknown | Set(Operation), query }`. A `Set` or query program takes
+       `(n, role 0, role 1, ...)` and has one result. `Term::compile` lowers an ADD/SUB tree in the term stage's
+       layout, and `qlm_program::exec` runs it under the caller's ALU, store and aggregate-work bounds.
+       `Effect::evaluate` reads one snapshot. A value-less role enters as an ALU unknown, so a program that reads it
+       is refused and one that does not read it is unaffected. Domain: whole-number counts, never negative.
+     - Identity is the SHA-256 of `qlm-program/effect/1 counts`, the arity, the update tags and the programs'
+       capability ids. The programs are stored as capabilities, and the effect's JSON refers to them by id.
+     - State representation: an entity's state is a chain of Quantity **state nodes**, each with a `state_of` edge
+       to the entity, a `value` (or an `unknown` mark), and `version_of` to the node it supersedes. The current
+       state is the one nothing supersedes. Two current states are refused. `current_state` returns
+       Absent / Unknown / Value. A negated state would be a further mark beside `unknown` (hook only).
+     - `qlm_block::effects::apply` works in a region. For an update, it writes an Event node with provenance
+       (effect id and mode), a `number` attribute and `role:<i>` edges, plus one state node per non-Keep role (an
+       `after` edge from the Event, and `version_of`). For a query, it writes a Result node with `derived_from`
+       edges to the read states. Then it commits, or it discards and refuses. Caller bounds: region budgets,
+       `max_versions` per entity, ALU, store bits and work.
 2. **Port `acquire_effect`** as a synth stage.
    - Parity: the same hypotheses, in the same Occam order, on the SEM-001 packs.
 3. **Write the states.** Then move sem009 and sem011 to read their states from the graph.

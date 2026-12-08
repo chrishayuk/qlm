@@ -219,10 +219,12 @@ fn budgets_are_the_callers_and_refuse_atomically() {
         StateBudgets {
             max_nodes: 2,
             max_edges: 8,
+            max_dense_values: 0,
         },
         StateBudgets {
             max_nodes: 8,
             max_edges: 3,
+            max_dense_values: 0,
         },
     ] {
         let mut b = bounds(&alu);
@@ -237,6 +239,7 @@ fn budgets_are_the_callers_and_refuse_atomically() {
     b.region = StateBudgets {
         max_nodes: 3,
         max_edges: 4,
+        max_dense_values: 0,
     };
     assert!(apply(&mut g, &t, &cap, &es, 1, b).is_ok());
 }

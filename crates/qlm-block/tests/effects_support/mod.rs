@@ -18,6 +18,7 @@ pub const STEPS: StepBound = StepBound {
 pub const REGION: StateBudgets = StateBudgets {
     max_nodes: 8,
     max_edges: 8,
+    max_dense_values: 0,
 };
 
 pub fn alu() -> Alu {
@@ -39,6 +40,7 @@ pub fn graph() -> (Graph, EffectTypes) {
     g.set_state_budgets(StateBudgets {
         max_nodes: 1024,
         max_edges: 16,
+        max_dense_values: 0,
     });
     let t = EffectTypes::intern(&mut g, 2);
     (g, t)
