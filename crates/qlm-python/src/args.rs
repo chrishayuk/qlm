@@ -184,3 +184,21 @@ pub(crate) fn sweep_columns<'py>(
     )?;
     Ok(o)
 }
+
+/// A session's read path from its Python arguments: `"array"` (the parity reference) or `"graph"`
+/// (attention addressed over Token nodes of a working graph, holding at most `max_tokens`).
+pub(crate) fn parse_read_path(path: &str, max_tokens: Option<usize>) -> PyResult<b::ReadPath> {
+    match (path, max_tokens) {
+        ("array", None) => Ok(b::ReadPath::Array),
+        ("array", Some(_)) => Err(pyo3::exceptions::PyValueError::new_err(
+            "max_tokens bounds the token graph: give it only with read_path=\"graph\"",
+        )),
+        ("graph", Some(n)) => Ok(b::ReadPath::Graph { max_tokens: n }),
+        ("graph", None) => Err(pyo3::exceptions::PyValueError::new_err(
+            "read_path=\"graph\" needs max_tokens (the token graph's budget)",
+        )),
+        (other, _) => Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "read_path must be \"array\" or \"graph\", got {other:?}"
+        ))),
+    }
+}

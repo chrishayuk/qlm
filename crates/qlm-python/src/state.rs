@@ -95,15 +95,23 @@ pub(crate) fn role_features<'py>(
 /// Incremental execution of one sentence: a growing prefix whose next position alone is
 /// computed when a token is appended (`qlm_block::Session`), with predictions equal to
 /// full-sentence execution. Created by `BlockModel.session(policy)`.
+fn refused(e: qlm_wgraph::StateError) -> PyErr {
+    PyValueError::new_err(format!("the token graph refused the token: {e:?}"))
+}
+
 #[pyclass(name = "Session", module = "qlm", unsendable)]
 pub struct PySession {
     inner: b::Session<Arc<b::Model>>,
 }
 
 impl PySession {
-    pub(crate) fn new(model: Arc<b::Model>, policy: b::Policy) -> PyResult<Self> {
+    pub(crate) fn new(
+        model: Arc<b::Model>,
+        policy: b::Policy,
+        path: b::ReadPath,
+    ) -> PyResult<Self> {
         Ok(PySession {
-            inner: b::Session::new(model, policy).map_err(PyValueError::new_err)?,
+            inner: b::Session::on_path(model, policy, path).map_err(PyValueError::new_err)?,
         })
     }
 
@@ -162,14 +170,28 @@ impl PySession {
     /// Append a token; returns its log-probability given the prefix.
     fn push(&mut self, tok: usize) -> PyResult<f64> {
         self.check(tok)?;
-        Ok(self.inner.push(tok))
+        self.inner.try_push(tok).map_err(refused)
     }
 
     /// Append a token without scoring it.
     fn push_unscored(&mut self, tok: usize) -> PyResult<()> {
         self.check(tok)?;
-        self.inner.push_unscored(tok);
-        Ok(())
+        self.inner.try_push_unscored(tok).map_err(refused)
+    }
+
+    /// The read path: "array" or "graph".
+    #[getter]
+    fn read_path(&self) -> &'static str {
+        match self.inner.read_path() {
+            b::ReadPath::Array => "array",
+            b::ReadPath::Graph { .. } => "graph",
+        }
+    }
+
+    /// Token nodes in the session's working graph (None on the array path).
+    #[getter]
+    fn graph_tokens(&self) -> Option<usize> {
+        (self.inner.token_graph()).map(|g| g.graph().borrow().token_nodes().len())
     }
 
     /// The next token drawn from the model's distribution by a uniform draw u in [0, 1).
