@@ -24,7 +24,7 @@ pub fn main(args: &[String]) {
     let Some(path) = args.get(1) else {
         fail("give a checkpoint directory: qlm story score CKPT FILE --max-tokens N")
     };
-    let l = load(path);
+    let l = load(path, args);
     let num = |f: &str, d: Option<usize>| -> usize {
         match value(args, f) {
             Some(v) => v

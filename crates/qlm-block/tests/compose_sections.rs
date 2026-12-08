@@ -3,6 +3,9 @@
 //! - round trip: the reopened composition has the same configuration and gives identical
 //!   distributions at every position of a document (every stage: exact memory, mask term,
 //!   slots with their rules, open vocabulary, numeric read);
+//! - loading: the base model loader refuses the composed checkpoint (it would ignore the
+//!   composition); the composed session loads it (its base model explicitly, and the sections)
+//!   with identical distributions;
 //! - refusals: a word stream that is not the checkpoint vocabulary, sections the composed
 //!   session cannot run (span copy, a linear exact mixture, two mask terms, the slot boost, the
 //!   slot stage without its rules, no open vocabulary).
@@ -218,17 +221,7 @@ fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
     let t = Tmp(std::env::temp_dir().join(format!("qlm-compose-sec-{tag}-{}", std::process::id())));
     let _ = std::fs::remove_dir_all(&t.0);
     let base = t.0.join("base");
-    let arrays = BTreeMap::from([("w".to_string(), Array::new(vec![1], vec![0.5]))]);
-    qlm_format::write(
-        &base,
-        &arrays,
-        &vocab(m),
-        json!({"requires": []}),
-        json!({}),
-        json!({}),
-        "then",
-    )
-    .unwrap();
+    write_model(m, &base);
     let s = c.to_sections(&vocab(m), "sentences/1").unwrap();
     let names = [
         "exact_memory",
@@ -246,6 +239,73 @@ fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
     let b = Checkpoint::open(&base).unwrap();
     sections::write(&b, &out, &s, &prov, &[], "now").unwrap();
     (t, out)
+}
+
+/// `m` as a base model checkpoint (the arrays and options `Model::from_checkpoint` reads).
+fn write_model(m: &Model, out: &std::path::Path) {
+    let Embeddings::Dense { data, .. } = &m.embed else {
+        unreachable!()
+    };
+    let (v, d, q1) = (m.v, m.d(), m.address.q1);
+    let arrays = BTreeMap::from([
+        ("ein".to_string(), Array::new(vec![v + 2, d], data.clone())),
+        (
+            "eq1".to_string(),
+            Array::new(vec![v + 2, q1], m.address.eq1.clone()),
+        ),
+        (
+            "m".to_string(),
+            Array::new(vec![q1, q1], m.relevance.m.clone()),
+        ),
+        (
+            "bb".to_string(),
+            Array::new(vec![4], m.relevance.bb.to_vec()),
+        ),
+        (
+            "w".to_string(),
+            Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
+        ),
+    ]);
+    let b = m.address.bands;
+    let cfg = json!({"arm": m.arm.name(), "d": d, "dq": q1 - 1, "top": m.top,
+        "bands": [b[0], b[1], b[2]], "use_att": true, "use_memory": false, "requires": []});
+    qlm_format::write(out, &arrays, &vocab(m), cfg, json!({}), json!({}), "then").unwrap();
+}
+
+#[test]
+fn the_base_loader_refuses_a_composed_checkpoint_and_a_composed_session_loads_it() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (t, p) = write(&c, &m, "load");
+    // the base checkpoint loads as before, with the model's arrays
+    let base = Checkpoint::open(t.0.join("base")).unwrap();
+    assert!(model::composition_features(&base).unwrap().is_empty());
+    let bm = Model::from_checkpoint(&base).unwrap();
+    assert_eq!(bm.readout.w, m.readout.w);
+    // the composed checkpoint: the base loader refuses it, naming the composition features
+    let ck = Checkpoint::open(&p).unwrap();
+    let e = Model::from_checkpoint(&ck).unwrap_err().to_string();
+    assert!(
+        e.contains(model::COMPOSED_REFUSED) && e.contains("composition/1"),
+        "{e}"
+    );
+    assert!(model::composition_features(&ck)
+        .unwrap()
+        .contains(&"composition/1".to_string()));
+    // the composed session loads it: its base model, explicitly, and the composition
+    let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+    let r = Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let mut a = c
+        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    let mut b = r
+        .session_with(cm, Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    let end = m.end() as u32;
+    for t in [20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 11] {
+        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+        assert_eq!(a.push(t).unwrap(), b.push(t).unwrap());
+    }
 }
 
 #[test]

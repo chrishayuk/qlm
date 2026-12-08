@@ -14,7 +14,7 @@ mod load;
 mod load_heads;
 mod routing;
 
-pub use load::SUPPORTED;
+pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::AttentionConfig;

@@ -24,10 +24,14 @@ fn bad<T>(s: String) -> Result<T> {
 }
 
 /// The features (`config.requires`) this engine implements; a checkpoint requiring any other is
-/// refused ([`qlm_format::Checkpoint::check_requires`]). The composition section features
-/// ([`crate::sections::FEATURES`]) are read by [`crate::Sections::from_checkpoint`], not by the
-/// model; the model sections ([`crate::sections::MODEL_FEATURES`]) are applied by the model. A
-/// test keeps the lists in step.
+/// refused ([`qlm_format::Checkpoint::check_requires`]). The model sections
+/// ([`crate::sections::MODEL_FEATURES`]) are applied by the model. The composition section
+/// features ([`crate::sections::FEATURES`]) are run only by a composed session
+/// ([`crate::Sections::from_checkpoint`], [`crate::compose::Composition::from_sections`]):
+/// [`Model::from_checkpoint`] refuses a checkpoint that requires them (it would otherwise run
+/// the base model alone and silently ignore the composition), and a caller that runs the
+/// composition itself, or deliberately wants the base model, says so with
+/// [`Model::from_checkpoint_base_only`]. A test keeps the lists in step.
 pub const SUPPORTED: &[&str] = &[
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
@@ -47,6 +51,19 @@ pub const SUPPORTED: &[&str] = &[
     "interaction/1",
     "story-params/1",
 ];
+
+/// The start of [`Model::from_checkpoint`]'s refusal of a checkpoint with composition sections.
+pub const COMPOSED_REFUSED: &str = "composed checkpoint refused by the base model loader";
+
+/// The composition section features ([`crate::sections::FEATURES`]) a checkpoint requires, in
+/// its `config.requires` order: empty for a checkpoint the base model runs whole.
+pub fn composition_features(ck: &Checkpoint) -> Result<Vec<String>> {
+    Ok(ck
+        .requires()?
+        .into_iter()
+        .filter(|r| crate::sections::FEATURES.iter().any(|(_, f)| f == r))
+        .collect())
+}
 
 /// A checkpoint whose reads return a learned value table (array `values`, the embedding's shape)
 /// instead of the embedding itself requires this feature; the array and the requirement come
@@ -80,7 +97,30 @@ impl Model {
         Self::from_checkpoint(&Checkpoint::open(path)?)
     }
 
+    /// The checkpoint's model: the base model with its model sections applied. Refuses a
+    /// checkpoint with composition sections ([`composition_features`]): this model does not run
+    /// them, and a checkpoint's parts are refused, not ignored. A composed session loads its
+    /// base model with [`Model::from_checkpoint_base_only`].
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Self> {
+        ck.check_requires(SUPPORTED)?;
+        let comp = composition_features(ck)?;
+        if !comp.is_empty() {
+            return bad(format!(
+                "{}: {COMPOSED_REFUSED}: it requires {comp:?}, which run only in a composed session; \
+                 load the base model alone explicitly (Model::from_checkpoint_base_only) or open \
+                 the composition (Sections::from_checkpoint, Composition::from_sections)",
+                ck.path.display()
+            ));
+        }
+        Self::from_checkpoint_base_only(ck)
+    }
+
+    /// The base model of a checkpoint (its model sections applied) whether or not it carries
+    /// composition sections, which this does not read: for a caller that runs the composition
+    /// itself (a composed session over [`crate::Sections::from_checkpoint`]) or that explicitly
+    /// wants the base model alone. Every other requirement is checked as by
+    /// [`Model::from_checkpoint`].
+    pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;

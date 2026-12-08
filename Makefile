@@ -3,13 +3,31 @@ RESEARCH ?= ../esoteric/q-lm
 ARCH ?= ../esoteric/q-lm-arch
 export QLM_RESEARCH := $(abspath $(RESEARCH))
 
-.PHONY: build test parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch
+.PHONY: build test test-py parity parity-block parity-arch sections sections-nr7 parity-checkpoint parity-sections bench bench-py bench-block check watch
 
 build:            ## build and install the Python extension into .venv
 	cd crates/qlm-python && VIRTUAL_ENV=$(abspath .venv) PATH=$(abspath .venv)/bin:$$PATH maturin develop --release
 
 test:             ## Rust unit tests
 	cargo test --release
+
+# Self-contained Python tests: the ones CI runs (.github/workflows/python.yml). They need no research
+# data, only the published checkpoints bc and fr (public release assets, about 49 MB, downloaded and
+# verified into QLM_HOME). Every other test in python/tests is excluded from CI, because it needs data
+# that is not in any public repository or release:
+#   test_parity, test_hmm_parity             q-lm research code and its TinyStories data (data/ts, not in git)
+#   test_block_parity                        q-lm research code, data/ts and its embeddings (fits a block)
+#   test_native_state, test_story,           q-lm research code, data/ts and the research checkpoint
+#   test_story_read, test_interaction          ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
+#   test_exact_memory, test_slot_state,      the q-lm-arch research repository (candidate specs, fixtures, data;
+#   test_span_copy, test_spell, test_compose,  not public)
+#   test_compute, test_compose_nr7
+#   test_sections, test_compose_checkpoint   a checkpoint written from q-lm-arch (make sections / sections-nr7)
+QLM_HOME_TEST ?= $(abspath target/qlm-home)
+
+test-py: build    ## the self-contained Python tests (as CI runs them)
+	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
+	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
 
 parity: build     ## engine against the Python reference (graph bit-identical; HMM to 1e-12)
 	$(PY) python/tests/test_parity.py
