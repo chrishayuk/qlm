@@ -61,8 +61,10 @@ def engine_build(qlm):
     hash says which engine ran."""
     import hashlib
 
-    path = qlm._engine.__file__
-    return {"engine_binary_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+    # qlm.ENGINE_BINARY is the public path (engine main after the 2026-12-08 review); the released 0.2.2 wheel
+    # predates it, so fall back to the extension module's file until a release carries it.
+    path = getattr(qlm, "ENGINE_BINARY", None) or qlm._engine.__file__
+    return {"engine_binary": os.path.basename(path), "engine_binary_sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
             "engine_build": os.environ.get("QLM_BENCH_ENGINE_BUILD", "unlabelled")}
 
 

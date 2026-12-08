@@ -43,6 +43,19 @@ including zeros, unsupported evaluations and regressions. Plan and first results
 | `scripts/run_registry.py` | run a split on every registry model, bounded and niced |
 | `tests/` | adapter contract tests; parity of the adapter with the harness's `HFLM` |
 
+## Sealed and fresh item sets
+
+Item files are never in git. The fresh arithmetic confirmation set (seed 20261207) lives in the artifact store,
+`$QLM_BENCH_ARTIFACTS/sealed/fresh-arithmetic-s20261207/`. Its task definitions and its sha256 manifest are research
+records in `chrishayuk/q-lm`. To run the set, link it in, and check it against the manifest first:
+
+```
+ln -s "$QLM_BENCH_ARTIFACTS/sealed/fresh-arithmetic-s20261207" data/fresh     # data/fresh/ is git-ignored
+```
+
+`scripts/make_fresh_arithmetic.py 20261207 200` regenerates the set byte for byte, needing only the public set in the HF
+cache (verified 2026-12-08: all 11 files match the manifest).
+
 ## Use
 
 ```
