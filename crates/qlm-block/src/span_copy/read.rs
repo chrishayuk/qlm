@@ -22,6 +22,7 @@
 //! Reference: `q-lm-arch/v6/eptr_backend.py` (`_Session._copy`, the read loop).
 
 pub use crate::readout::pairwise_sum;
+use crate::select::{finite_nonneg, hop_weight, Decay};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The sharpness gate of the first read.
@@ -67,18 +68,24 @@ impl SpanReadConfig {
         if self.hops == 0 {
             return Err("at least one read".into());
         }
-        if !(self.rho >= 0.0 && self.rho.is_finite()) {
-            return Err(format!("rho {} must be finite and >= 0", self.rho));
-        }
-        if !(self.recency >= 0.0 && self.recency.is_finite()) {
-            return Err(format!("recency {} must be finite and >= 0", self.recency));
-        }
+        finite_nonneg(self.rho, "rho")?;
+        finite_nonneg(self.recency, "recency")?;
         if let FirstGate::Sharpness { single, .. } = self.gate {
             if !(0.0..=1.0).contains(&single) {
                 return Err(format!("single-span gate {single} outside [0, 1]"));
             }
         }
         Ok(())
+    }
+
+    /// The match penalty as a decay over the spans after the addressed one ([`Decay::LogRate`];
+    /// recency 0 is [`Decay::Off`]).
+    pub fn decay(&self) -> Decay {
+        if self.recency > 0.0 {
+            Decay::LogRate(self.recency)
+        } else {
+            Decay::Off
+        }
     }
 }
 
@@ -113,9 +120,10 @@ pub fn successive_read(
             }
         }
         let ok: Vec<bool> = m.iter().map(|&x| x.is_finite() && x > 0.0).collect();
-        if cfg.recency > 0.0 {
+        let decay = cfg.decay();
+        if decay != Decay::Off {
             for (i, x) in m.iter_mut().enumerate() {
-                *x -= cfg.recency * (n - 1 - i) as f64;
+                *x += decay.log_weight((n - 1 - i) as u64);
             }
         }
         if !ok.iter().any(|&o| o) {
@@ -157,7 +165,7 @@ pub fn successive_read(
                 }
             }
         }
-        let weight = cfg.rho.powf(hop as f64);
+        let weight = hop_weight(cfg.rho, hop);
         for (t, &w) in total.iter_mut().zip(&wt) {
             *t += weight * w;
         }

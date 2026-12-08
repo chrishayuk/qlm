@@ -15,6 +15,7 @@
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._mix`, `_StS._post`; tables from `build_stats`,
 //! `lam_em` from `v6/state_em.py`, which stays in the research layer).
 
+use crate::select::finite_nonneg;
 use std::collections::{BTreeMap, HashMap};
 
 /// Context key: the last `context` tokens, -1 for positions before the start.
@@ -44,14 +45,6 @@ pub struct ReadTables {
     pub post_k: f64,
     /// Weight of the model's own log-probability in p_state; 0 turns it off.
     pub beta: f64,
-}
-
-fn finite_nonneg(x: f64, what: &str) -> Result<(), String> {
-    if x >= 0.0 && x.is_finite() {
-        Ok(())
-    } else {
-        Err(format!("{what} {x} must be finite and >= 0"))
-    }
 }
 
 impl ReadTables {

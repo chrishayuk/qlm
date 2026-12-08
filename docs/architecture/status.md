@@ -38,11 +38,29 @@ continues ([principles.md](principles.md) §2).
 | element | F / O | T (to migrate) | drift (to retire) |
 |---|---|---|---|
 | state | wgraph typed state and regions; the composed session's `Document`; quantity graph writes; slots as Entity nodes and edges; the numeric read in a document-graph region | the document's token and word vectors; collection state (research layer); span copy and spell memory | remaining private per-document state: span copy, spell, value-read session caches |
-| addressing | Lift, exact, relations; bilinear attention (O); story read (O); capability address scores (`invoke`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | duplicate recency decays (3), ρ-weighted reads (2), question-frame finders (2) |
+| addressing | Lift, exact, relations; bilinear attention (O); story read (O); capability address scores (`invoke`); recency decay and successive-read weight, once each (`select::Decay`, `select::hop_weight`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | – |
 | transformation | ALU; capability transforms (`Transform::Capability`, `invoke::Invocable`); derivations on the graph; H2x | Boolean read | – |
 | capabilities | exec, canonical library, import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |
 | readout | linear readout; KN5 and exact memory (O); spell (O); `select` estimators | the gate mechanisms' remaining private state; `compose`'s fixed stage list | – |
 | learning | counting, EM, convex fits, program search | one-frozen-component credit (attention, values, reads, story read, INT's own fit): transitional | **class C in the reference lineage**: the dv3 story read was fitted with credit through INT and the readout ([credit-audit.md](credit-audit.md)); INT's upstream option |
+
+Retired from the addressing drift (2026-12-08, exact parity, every fixture unchanged):
+- **Recency decays (3 → 1).** The slot read (`recency^age`), the span copy's match penalty (`-recency · age`
+  before its softmax) and the spelling copy memory (`2^(-age / half)`) now all call `qlm_block::select::Decay`.
+  They are one exponential decay in three parametrisations; each variant computes its stage's own expression, so
+  results are bit-identical. Converting them to one parametrisation would move results by rounding: that is a
+  re-fit decision, not a refactor.
+- **ρ-weighted reads (2 → 1 weight).** The weight of successive read h, ρ^h, is `select::hop_weight` for both the
+  span copy and the slot read. The two read loops stay separate: they differ in semantics (the span copy
+  re-addresses spans by softmax from a salience-weighted query and sums the reads; the slot read follows a value's
+  own slots once and combines by maximum, under the age decay).
+- **Question-frame finders (2): not duplicates, kept.** `quantity::frame` (the value read's frame: after the last
+  `label sep` pair, else a window; to the last question word, else the end) and `compose::QuestionSpan` (the gate
+  keys' and Boolean read's latest question: the last mark, back to the last delimiter, else the start; none without
+  a mark) are different functions of different references; a test shows they disagree on the same words. Both
+  remain in the T column, to be wrapped as `Address`.
+- The shared parameter check `select::finite_nonneg` replaces four copies (slot and span-copy `recency`, `rho`) and
+  the slot read tables' private one.
 
 ## Reference models (frozen; must still reproduce)
 

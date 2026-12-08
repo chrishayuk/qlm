@@ -174,7 +174,9 @@ fn strip<'a>(t: &'a str, prefixes: &[String]) -> &'a str {
 
 /// The current question frame of a word sequence, as a range of `words`: from just after the
 /// last `label sep` pair (else the last `frame_window` words) up to and including the last
-/// question token in it (else to the end).
+/// question token in it (else to the end). Not [`crate::compose::QuestionSpan`] (the gate
+/// keys' and the Boolean read's latest question), which anchors on the question mark first;
+/// the difference is stated there.
 pub fn frame<S: AsRef<str>>(words: &[S], lex: &QuantityLexicon) -> Range<usize> {
     let w = |i: usize| words[i].as_ref();
     let n = words.len();
