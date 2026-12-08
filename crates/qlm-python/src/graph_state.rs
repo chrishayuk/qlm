@@ -31,7 +31,7 @@ pub(crate) fn state_err(e: g::StateError) -> PyErr {
         }
         g::StateError::Budget(b) => format!("budget: {b}"),
         g::StateError::NoNode(n) => format!("no node {n}"),
-        g::StateError::Weight => "an edge weight must be finite".to_string(),
+        g::StateError::Weight => "a weight or value that is not finite".to_string(),
         g::StateError::Malformed(m) => format!("malformed: {m}"),
     })
 }

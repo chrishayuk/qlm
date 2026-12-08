@@ -39,6 +39,7 @@ fn graph() -> Graph {
     g.set_state_budgets(StateBudgets {
         max_nodes: 100_000,
         max_edges: 100_000,
+        max_dense_values: 0,
     });
     g
 }
@@ -240,6 +241,7 @@ fn typed_writes_respect_the_budgets() {
     g.set_state_budgets(StateBudgets {
         max_nodes: 2,
         max_edges: 4,
+        max_dense_values: 0,
     });
     assert!(write_records(&st, &mut g, &t).is_err()); // three records, two nodes allowed
 }

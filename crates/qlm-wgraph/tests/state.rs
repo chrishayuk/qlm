@@ -39,6 +39,7 @@ fn graph() -> Graph {
     g.set_state_budgets(StateBudgets {
         max_nodes: 4,
         max_edges: 2,
+        max_dense_values: 0,
     });
     g
 }
@@ -155,6 +156,7 @@ fn typed_nodes_leave_token_prediction_unchanged() {
     mixed.set_state_budgets(StateBudgets {
         max_nodes: 1_000,
         max_edges: 4,
+        max_dense_values: 0,
     });
     let v = mixed.types.id("value");
     for (i, &tok) in s.iter().enumerate() {
@@ -263,6 +265,7 @@ fn typed_nodes_do_not_shorten_the_addressing_window() {
         mixed.set_state_budgets(StateBudgets {
             max_nodes: 1_000,
             max_edges: 4,
+            max_dense_values: 0,
         });
         let mut map = Vec::new(); // plain node id -> mixed node id
         for &tok in &s {
@@ -295,6 +298,7 @@ fn a_refused_overwrite_keeps_the_old_value() {
     g.set_state_budgets(StateBudgets {
         max_nodes: 4,
         max_edges: 1,
+        max_dense_values: 0,
     });
     let (a, b, c) = (
         g.add_node(NodeKind::Entity, prov("e")).unwrap(),

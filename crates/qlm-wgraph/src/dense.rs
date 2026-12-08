@@ -1,0 +1,222 @@
+//! Dense node features: fixed-width `f64` vectors on working-graph nodes, beside the sparse features.
+//!
+//! A dense type is declared once per graph with its width ([`Graph::declare_dense`]). Any node, of any kind, token
+//! nodes included, may then carry one vector of that type ([`Graph::set_dense`]). What produces the vectors is not
+//! this module's concern: a block pass, a factorisation, a capability or a fixture are all producers, and none of them
+//! defines what a dense feature is.
+//!
+//! Concerns are separate:
+//! - **storage** (here): per type, one contiguous row-major `Vec<f64>` and a node → row map;
+//! - **addressing**: [`crate::dense_address::DenseBilinear`], under the common [`crate::Address`] contract;
+//! - **reading**: [`Graph::read_dense`], a weighted sum of vectors (weights from [`crate::normalise`]);
+//! - **transformation**: [`crate::linalg::Matrix::apply`], with the write-back [`Graph::set_dense_transformed`].
+//!
+//! Nothing here learns.
+//!
+//! Rules (the typed-state rules, `crate::state` and `crate::region`):
+//! - writes need budgets; the values stored count against [`StateBudgets::max_dense_values`] of the current scope
+//!   (the innermost open region's, or the graph's);
+//! - inside an open region only the region's nodes can be written;
+//! - a region's discard releases its nodes' rows; a commit keeps the rows of kept nodes under their new ids and
+//!   releases the others;
+//! - a refused write changes nothing.
+//!
+//! Dense features are never read by token prediction ([`Graph::run`], [`Graph::address`]): writing them on token
+//! nodes leaves every prediction unchanged.
+//!
+//! [`StateBudgets::max_dense_values`]: crate::StateBudgets::max_dense_values
+
+use crate::basics::{NodeId, TypeId};
+use crate::linalg::Matrix;
+use crate::region::Remap;
+use crate::state::StateError;
+use crate::Graph;
+use std::collections::HashMap;
+
+/// The dense rows of one type: contiguous, row-major, `width` values per row.
+#[derive(Clone, Debug)]
+pub(crate) struct DenseStore {
+    width: usize,
+    data: Vec<f64>,
+    /// Row → the node that holds it.
+    owners: Vec<NodeId>,
+    /// Node → its row.
+    rows: HashMap<NodeId, usize>,
+}
+
+impl DenseStore {
+    fn get(&self, n: NodeId) -> Option<&[f64]> {
+        let r = *self.rows.get(&n)?;
+        Some(&self.data[r * self.width..(r + 1) * self.width])
+    }
+
+    /// Releases the rows of nodes from `start` on that `remap` drops, and renames the kept ones. Rows of nodes from
+    /// `start` on were all made after the region opened (nothing before it can be written while it is open), so only
+    /// the rows from the first such row on are visited.
+    fn close_region(&mut self, start: NodeId, remap: &Remap) {
+        let Some(cut) = self.owners.iter().position(|&o| o >= start) else {
+            return;
+        };
+        let w = self.width;
+        let owners: Vec<NodeId> = self.owners.drain(cut..).collect();
+        let data: Vec<f64> = self.data.drain(cut * w..).collect();
+        for o in &owners {
+            self.rows.remove(o);
+        }
+        for (i, &o) in owners.iter().enumerate() {
+            let Some(new) = remap.get(o) else { continue };
+            self.rows.insert(new, self.owners.len());
+            self.owners.push(new);
+            self.data.extend_from_slice(&data[i * w..(i + 1) * w]);
+        }
+    }
+}
+
+/// Every dense type of one graph and the number of values stored.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DenseState {
+    stores: HashMap<TypeId, DenseStore>,
+    /// Values stored over every type and node (rows × width).
+    pub(crate) values: usize,
+}
+
+impl DenseState {
+    /// Values stored on nodes `n` with `keep(n)`.
+    pub(crate) fn values_of(&self, keep: impl Fn(NodeId) -> bool) -> usize {
+        (self.stores.values())
+            .map(|s| s.owners.iter().filter(|&&o| keep(o)).count() * s.width)
+            .sum()
+    }
+
+    /// Closes a region on the dense rows (see [`DenseStore::close_region`]).
+    pub(crate) fn close_region(&mut self, start: NodeId, remap: &Remap) {
+        for s in self.stores.values_mut() {
+            s.close_region(start, remap);
+        }
+        self.values = self.stores.values().map(|s| s.data.len()).sum();
+    }
+}
+
+impl Graph {
+    /// Declares dense type `name` with `width` values per vector, and returns its id. Re-declaring it with the same
+    /// width returns the same id; with another width, or a width of 0, it is refused.
+    pub fn declare_dense(&mut self, name: &str, width: usize) -> Result<TypeId, StateError> {
+        if width == 0 {
+            return Err(StateError::Malformed("a dense type of width 0"));
+        }
+        if let Some(t) = self.types.get(name) {
+            if let Some(s) = self.state.dense.stores.get(&t) {
+                return if s.width == width {
+                    Ok(t)
+                } else {
+                    Err(StateError::Malformed(
+                        "a dense type re-declared with another width",
+                    ))
+                };
+            }
+        }
+        let t = self.types.id(name);
+        self.state.dense.stores.insert(
+            t,
+            DenseStore {
+                width,
+                data: Vec::new(),
+                owners: Vec::new(),
+                rows: HashMap::new(),
+            },
+        );
+        Ok(t)
+    }
+
+    /// The width of dense type `t`, if it was declared.
+    pub fn dense_width(&self, t: TypeId) -> Option<usize> {
+        self.state.dense.stores.get(&t).map(|s| s.width)
+    }
+
+    /// Sets node `n`'s vector of dense type `t` (replacing an earlier one). Any node kind, token nodes included.
+    /// Refused, with nothing changed: no budgets, a node outside the graph or outside the open region, an undeclared
+    /// type, a vector of the wrong length, a value that is not finite, or a new row beyond the scope's
+    /// `max_dense_values`.
+    pub fn set_dense(&mut self, n: NodeId, t: TypeId, v: &[f64]) -> Result<(), StateError> {
+        let scope = self.scope()?;
+        self.writable(n)?;
+        let s = (self.state.dense.stores.get(&t))
+            .ok_or(StateError::Malformed("an undeclared dense type"))?;
+        if v.len() != s.width {
+            return Err(StateError::Malformed(
+                "a dense vector whose length is not its type's width",
+            ));
+        }
+        if v.iter().any(|x| !x.is_finite()) {
+            return Err(StateError::Weight);
+        }
+        let new_row = !s.rows.contains_key(&n);
+        if new_row && scope.dense_used.saturating_add(s.width) > scope.budgets.max_dense_values {
+            return Err(StateError::Budget("max_dense_values"));
+        }
+        let s = self.state.dense.stores.get_mut(&t).expect("checked");
+        match s.rows.get(&n) {
+            Some(&r) => s.data[r * s.width..(r + 1) * s.width].copy_from_slice(v),
+            None => {
+                s.rows.insert(n, s.owners.len());
+                s.owners.push(n);
+                s.data.extend_from_slice(v);
+                self.state.dense.values += v.len();
+            }
+        }
+        Ok(())
+    }
+
+    /// Node `n`'s vector of dense type `t`, if it has one.
+    pub fn dense(&self, n: NodeId, t: TypeId) -> Option<&[f64]> {
+        self.state.dense.stores.get(&t)?.get(n)
+    }
+
+    /// The nodes carrying dense type `t`, in id order.
+    pub fn dense_nodes(&self, t: TypeId) -> Vec<NodeId> {
+        let mut v = (self.state.dense.stores.get(&t))
+            .map(|s| s.owners.clone())
+            .unwrap_or_default();
+        v.sort_unstable();
+        v
+    }
+
+    /// Dense values stored in the graph (every type and node).
+    pub fn dense_values(&self) -> usize {
+        self.state.dense.values
+    }
+
+    /// `Σ w_j x_j`: the weighted sum of the nodes' type-`t` vectors, summed in the order given (no weights: the zero
+    /// vector). The weights are used as given; normalising them is a separate step ([`crate::normalise`]). Refused: an
+    /// undeclared type, a node without a vector of that type, a weight that is not finite.
+    pub fn read_dense(&self, weights: &[(NodeId, f64)], t: TypeId) -> Result<Vec<f64>, StateError> {
+        let s = (self.state.dense.stores.get(&t))
+            .ok_or(StateError::Malformed("an undeclared dense type"))?;
+        let mut out = vec![0.0; s.width];
+        for &(n, w) in weights {
+            if !w.is_finite() {
+                return Err(StateError::Weight);
+            }
+            let x = s
+                .get(n)
+                .ok_or(StateError::Malformed("a read node without the dense type"))?;
+            for (o, &xi) in out.iter_mut().zip(x) {
+                *o += w * xi;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Transforms `x` by `m` (`x · M`) and writes the result as node `n`'s vector of type `out`, where later
+    /// addressing and reads find it. Refused as [`Matrix::apply`] and [`Graph::set_dense`] refuse.
+    pub fn set_dense_transformed(
+        &mut self,
+        n: NodeId,
+        out: TypeId,
+        m: &Matrix,
+        x: &[f64],
+    ) -> Result<(), StateError> {
+        let y = m.apply(x)?;
+        self.set_dense(n, out, &y)
+    }
+}

@@ -347,6 +347,7 @@ fn question_budgets(state: &QuantityState, cfg: &DeriveConfig) -> StateBudgets {
     StateBudgets {
         max_nodes: items.saturating_add(1),
         max_edges: items.saturating_add(2),
+        max_dense_values: 0,
     }
 }
 

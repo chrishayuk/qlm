@@ -188,6 +188,7 @@ fn commit_overwrites_and_links_back() {
     let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
         max_nodes: 64,
         max_edges: 16,
+        max_dense_values: 0,
     });
     // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
     m.commit(0, &[0, 4, 1, 5], &c).unwrap();
@@ -215,6 +216,7 @@ fn recency_and_successive_reads() {
     let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
         max_nodes: 64,
         max_edges: 16,
+        max_dense_values: 0,
     });
     m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
     m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
@@ -363,7 +365,8 @@ fn errors_and_limits() {
     assert!(s.commit(None, true, &[]).is_err(), "no end token");
     assert!(SlotMemory::new(qlm_wgraph::StateBudgets {
         max_nodes: 64,
-        max_edges: 16
+        max_edges: 16,
+        max_dense_values: 0,
     })
     .commit(9, &[1], &cfg(5))
     .is_err());
@@ -378,6 +381,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
     let mut m = SlotMemory::new(StateBudgets {
         max_nodes: 64,
         max_edges: 16,
+        max_dense_values: 0,
     });
     m.commit(0, &[1, 2], &c).unwrap();
     let g = m.graph();
@@ -394,6 +398,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
     let mut small = SlotMemory::new(StateBudgets {
         max_nodes: 1,
         max_edges: 16,
+        max_dense_values: 0,
     });
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
@@ -407,6 +412,7 @@ fn the_memory_shares_the_documents_graph() {
     let doc = Document::new(StateBudgets {
         max_nodes: 64,
         max_edges: 16,
+        max_dense_values: 0,
     });
     // another mechanism's state, written first
     let other = {

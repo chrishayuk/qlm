@@ -603,6 +603,7 @@ dependencies = [
  "indexmap",
  "qlm-alu",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]

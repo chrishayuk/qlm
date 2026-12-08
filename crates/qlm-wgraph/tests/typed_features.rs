@@ -20,6 +20,7 @@ fn setup() -> (Graph, NodeId, [NodeId; 3], LiftTable, TypeId, TypeId) {
     g.set_state_budgets(StateBudgets {
         max_nodes: 8,
         max_edges: 4,
+        max_dense_values: 0,
     });
     g.add(1);
     let r0 = g.add_node(NodeKind::Result, prov("a")).unwrap();
@@ -106,6 +107,7 @@ fn errors() {
         .open_region(StateBudgets {
             max_nodes: 2,
             max_edges: 1,
+            max_dense_values: 0,
         })
         .unwrap();
     assert_eq!(
@@ -123,6 +125,7 @@ fn regions_release_and_reindex_typed_features() {
     let budgets = StateBudgets {
         max_nodes: 4,
         max_edges: 2,
+        max_dense_values: 0,
     };
     let r = g.open_region(budgets).unwrap();
     let a = g.add_node(NodeKind::Result, prov("x")).unwrap();

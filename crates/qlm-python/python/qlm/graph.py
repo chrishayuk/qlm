@@ -14,7 +14,12 @@
 - statistical features on typed nodes: ``set_features(n, t, {value: weight})``, addressed by ``LiftTyped``
   (never read by token prediction);
 - the common addressing contract: ``Lift``, ``LiftTyped``, ``Same``, ``HasValue``, ``Follow``, ``Back`` (each
-  ``address(graph, from_node) -> [(node, score)]``, highest first, ties by node id) and ``normalise``.
+  ``address(graph, from_node) -> [(node, score)]``, highest first, ties by node id) and ``normalise``;
+- dense node features (fixed-width float vectors on any node, tokens included; any producer may write them):
+  ``declare_dense(name, width)``, ``set_dense(n, t, v)`` (needs ``max_dense_values`` in the budgets), ``dense``,
+  bilinear addressing ``address_dense(from_node, q, k, Q, K, bias_attr=None, beta=None, causal=False)``, the weighted
+  read ``read_dense([(node, weight)], t)``, and transformation ``apply_matrix(M, v)`` (``v · M``) with the write-back
+  ``set_dense_transformed(n, out, M, x)``. Nothing here learns the matrices.
 
 Counting a lift table from stories is estimation: ``qlm.learn.count_lift``.
 
@@ -23,7 +28,7 @@ Counting a lift table from stories is estimation: ``qlm.learn.count_lift``.
     a = g.add_node("entity", mode="observed", op="name")
 """
 from ._engine import (Back, Decoder, Follow, Graph, HasValue, Lift, LiftTable, LiftTyped, NodeRef, Program,  # noqa: F401
-                      Same, StateError, normalise)
+                      Same, StateError, apply_matrix, normalise)
 
 __all__ = ["Graph", "Program", "LiftTable", "Decoder", "NodeRef", "StateError",
-           "Lift", "LiftTyped", "Same", "HasValue", "Follow", "Back", "normalise"]
+           "Lift", "LiftTyped", "Same", "HasValue", "Follow", "Back", "normalise", "apply_matrix"]

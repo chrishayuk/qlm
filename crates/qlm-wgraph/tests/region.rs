@@ -21,6 +21,7 @@ fn budgets(max_nodes: usize, max_edges: usize) -> StateBudgets {
     StateBudgets {
         max_nodes,
         max_edges,
+        max_dense_values: 0,
     }
 }
 

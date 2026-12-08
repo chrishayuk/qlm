@@ -30,7 +30,7 @@ and one set of semantics**, with different lifecycles.
 | provenance | `Provenance { mode, by, op }` | what produced the node: Observed (stated in the text), Statistical, Supplied (ALU), Acquired (capability), Verified (a primitive standing in for a capability, with a recorded proof), UnverifiedNative (a primitive standing in with no proof); the last four are the execution labels of `qlm_program::modes`, by the same names |
 
 **Budgets.**
-- `StateBudgets { max_nodes, max_edges }` are supplied by the caller.
+- `StateBudgets { max_nodes, max_edges, max_dense_values }` are supplied by the caller.
 - A graph whose budgets were never set refuses typed writes (`StateError::NoBudgets`).
 - A write that would exceed a budget is refused by name.
 - Statistical writes keep their own `Budgets` (`max_feat`, `prune`, `max_addr`, `max_nodes`).
@@ -66,6 +66,32 @@ transformation consumes (tested). The composed session's numeric read derives th
 document's graph (below) and reads its value distribution back from the goal's `candidate` edges. `qlm_block::invoke`
 does the same for capabilities proposed by addressing.
 
+## Dense node features (`qlm-wgraph`: `dense.rs`, `dense_address.rs`, `linalg.rs`)
+
+Fixed-width `f64` vectors on nodes, beside the sparse features (engine requirement 6). They are part of the graph's
+state and follow its rules; no mechanism keeps a private representation store.
+- **Storage.** `Graph::declare_dense(name, width)` declares a dense type once per graph (the same width again returns
+  its id; another width, or 0, is refused). Per type, the rows are one contiguous row-major `Vec<f64>` with a node →
+  row map: never one edge or attribute per component. `set_dense(n, t, v)` writes or overwrites a vector; `dense(n, t)`
+  reads it.
+- **Any producer, any node.** Any node kind may carry dense features, token nodes included. A block pass is one
+  producer among others (a factorisation, a capability, a fixture); none defines what a dense feature is, and no
+  language-model width appears in `qlm-wgraph`. Token prediction never reads dense features (tested with a vector on
+  every token node).
+- **Budgets.** Writes need budgets. A new row counts its width against `max_dense_values` of the current scope (the
+  innermost open region's, or the graph's); an overwrite adds nothing. A wrong length, a non-finite value or an
+  undeclared type is refused, and a refused write changes nothing.
+- **Regions.** Inside a region only the region's nodes can be written. A discard releases the region's rows; a commit
+  keeps the rows of kept nodes under their new ids, releases the others, and must fit the enclosing scope's
+  `max_dense_values`.
+- **Read and transform.** `DenseBilinear` addresses by dense features ([addressing.md](addressing.md)). `normalise`
+  turns the scores into weights; `read_dense(weights, t)` returns `Σ w_j x_j`. `Matrix::apply` (`x · M`) transforms,
+  and `set_dense_transformed` writes the result back on a node, where later addressing and reads find it (tested over
+  two successive rounds). The matrices are supplied: learning them is out of scope here.
+
+Parity: `crates/qlm-wgraph/tests/dense.rs` and `python/tests/test_dense.py` reproduce a seeded synthetic reference
+(`tests/fixtures/dense_read_synth.json`: scores, softmax weights, read and transformed output) to 1e-12.
+
 ## Regions: bounded lifetimes for temporary computation
 
 `qlm_wgraph::region`. A question, a hypothesis or a search opens a region on the document graph. Candidate
@@ -78,7 +104,8 @@ mechanism keeps a private graph for temporary state.
   every reference to a node outside the region stays valid whatever happens to the region.
 - **Reference validity and provenance.** A commit keeps the selected nodes and everything they reach in the region
   (edges and `Ref` attributes): a kept result keeps what it was derived from. Kept nodes are compacted in order, and a
-  `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) follow.
+  `Remap` translates ids; edges and `Ref` attributes are rewritten. Indexes (attributes, reverse edges) and dense
+  rows follow.
 - **Bounds and atomicity.** A commit must fit the enclosing scope's budgets. A refused commit changes nothing.
 
 The numeric read opens one region per read. It keeps the Goal, linked to the selected derivation (the most probable

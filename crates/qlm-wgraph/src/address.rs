@@ -1,8 +1,9 @@
 //! The common addressing contract (graph-native convergence, `docs/stocktake/03` §3).
 //!
 //! Every way of choosing nodes is an [`Address`] implementation: given the graph and a querying node,
-//! it returns scored nodes. The scoring differs (statistical lift, exact identity, relations, and,
-//! outside this crate, bilinear attention and capability proposals); the contract and the shared
+//! it returns scored nodes. The scoring differs (statistical lift, exact identity, relations, bilinear
+//! relevance over dense node features (`crate::dense_address`), and, outside this crate, the block's
+//! attention and capability proposals); the contract and the shared
 //! normalisation ([`normalise`]) do not.
 //!
 //! Scores are unnormalised and sorted by score (highest first), equal scores by node id, so every
