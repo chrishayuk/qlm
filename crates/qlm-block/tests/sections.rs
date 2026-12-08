@@ -175,8 +175,11 @@ fn spell() -> SpellSection {
     }
 }
 
-/// A capability library (the capabilities section): one acquired program, r0 = r1 + r2.
-fn library() -> ModelLibrary {
+/// A capability library store: one acquired program, r0 = r1 + r2 (its id returned).
+fn store() -> (
+    qlm_program::capability::Library,
+    qlm_program::capability::Id,
+) {
     let op = qlm_program::capability::json::operation_from_json(&json!({
         "frame": {"data": 4, "constants": [0, 1]},
         "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
@@ -184,8 +187,60 @@ fn library() -> ModelLibrary {
                       "steps": {"base": 6, "per_unit": 4, "max": 16384}}}))
     .unwrap();
     let mut l = qlm_program::capability::Library::new();
-    l.insert(&op).unwrap();
-    ModelLibrary::new(l).unwrap()
+    let id = l.insert(&op).unwrap();
+    (l, id)
+}
+
+/// The capabilities section: the add program, and add(x, 1) promoted from it with its provenance
+/// (`qlm_synth::compose`), returned with the promoted id.
+fn promoted() -> (ModelLibrary, qlm_program::capability::Id) {
+    use qlm_program::template::{Kind, Ref, Template, TemplateStep};
+    use qlm_synth::compose::{from_template, json::provenance_json, CallBounds, Case, VerifyPlan};
+    let (mut l, add) = store();
+    let t = Template {
+        steps: vec![TemplateStep {
+            kind: Kind::Invoke,
+            op: add,
+            operands: vec![Ref::Input(0), Ref::Constant(0)],
+        }],
+    };
+    let plan = VerifyPlan {
+        cases: (0..6)
+            .map(|n: i64| Case {
+                inputs: vec![qlm_alu::Value::int(n)],
+                output: qlm_alu::Value::int(n + 1),
+            })
+            .collect(),
+        domain: "integers 0..=5".into(),
+    };
+    let alu = qlm_alu::Alu::new(qlm_alu::Limits::bounded(64, 128));
+    let bounds = CallBounds {
+        work: 1000,
+        store_bits: 1 << 12,
+    };
+    let mut meter = qlm_synth::budget::Meter::new(u64::MAX, 1 << 20);
+    let constants = [qlm_alu::Value::int(1)];
+    let p = from_template(&t, &constants, &mut l, &plan, &alu, bounds, &mut meter).unwrap();
+    let records = BTreeMap::from([(p.id, provenance_json(&p.provenance))]);
+    let lib = ModelLibrary::new(l)
+        .unwrap()
+        .with_provenance(records)
+        .unwrap();
+    (lib, p.id)
+}
+
+fn library() -> ModelLibrary {
+    promoted().0
+}
+
+/// A fitted capability address over the promoted capability (the capability_address section).
+fn address() -> capability_address::CapabilityAddress {
+    let records = vec![capability_address::CapabilityRecord {
+        features: vec!["n:1".into()],
+        capability: promoted().1,
+    }];
+    capability_address::fit_capability_address(&records, 0.5, &["inputs.count".to_string()])
+        .unwrap()
 }
 
 fn all(reverse: bool) -> Sections {
@@ -223,6 +278,7 @@ fn all(reverse: bool) -> Sections {
             ],
         }),
         capabilities: Some(library()),
+        capability_address: Some(address()),
         composition: vec![
             St::ExactMemory,
             St::MaskTerms,
@@ -330,6 +386,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("numeric_read", s.numeric.is_some()),
         ("read_policy", s.read_policy.is_some()),
         ("capabilities", s.capabilities.is_some()),
+        ("capability_address", s.capability_address.is_some()),
     ] {
         if present {
             names.push(n);
@@ -349,7 +406,11 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
 fn write_all(t: &Tmp, name: &str, s: &Sections, created: &str) -> (PathBuf, String) {
     let b = base(t);
     let out = t.0.join(name);
-    let id = sections::write(&b, &out, s, &provenance(s), &[], created).unwrap();
+    let mut prov = provenance(s);
+    if s.composition.is_empty() {
+        prov.remove("composition");
+    }
+    let id = sections::write(&b, &out, s, &prov, &[], created).unwrap();
     (out, id)
 }
 
@@ -661,8 +722,76 @@ fn malformed_sections_are_refused() {
             "log_total:L or log_types:L",
         ),
     ];
+    // the capabilities section's provenance and the capability address
+    let first_record = |m: &mut serde_json::Map<String, Value>| -> String {
+        let p = m["config"]["capabilities"]["provenance"]
+            .as_object()
+            .unwrap();
+        p.keys().next().unwrap().clone()
+    };
+    let more: Vec<(&str, Edit, &str)> = vec![
+        (
+            "provfrom",
+            Box::new(move |m| {
+                let id = first_record(m);
+                m["config"]["capabilities"]["provenance"][&id]["composed_from"] =
+                    json!(["ab".repeat(32)]);
+            }),
+            "not one of its dependencies",
+        ),
+        (
+            "provid",
+            Box::new(move |m| {
+                let id = first_record(m);
+                let r = m["config"]["capabilities"]["provenance"][&id].clone();
+                m["config"]["capabilities"]["provenance"]["cd".repeat(32)] = r;
+            }),
+            "not in the library",
+        ),
+        (
+            "provfield",
+            Box::new(move |m| {
+                let id = first_record(m);
+                m["config"]["capabilities"]["provenance"][&id]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("constants");
+            }),
+            "missing field \"constants\"",
+        ),
+        (
+            "provempty",
+            Box::new(|m| m["config"]["capabilities"]["provenance"] = json!({})),
+            "a non-empty object",
+        ),
+        (
+            "addrid",
+            Box::new(|m| {
+                m["config"]["capability_address"]["address"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("id");
+            }),
+            "the content id is required",
+        ),
+        (
+            "addrtamper",
+            Box::new(|m| m["config"]["capability_address"]["address"]["smoothing"] = "0.25".into()),
+            "not the table's content id",
+        ),
+        (
+            "addrversion",
+            Box::new(|m| m["config"]["capability_address"]["version"] = 2.into()),
+            "config.capability_address.version must be 1",
+        ),
+        (
+            "addrfeature",
+            drop_req("capability-address/1"),
+            "without capability-address/1",
+        ),
+    ];
     let t = tmp("bad");
-    for (tag, f, want) in cases {
+    for (tag, f, want) in cases.into_iter().chain(more) {
         let (p, _) = write_all(&t, tag, &all(false), "now");
         edit(&p, f);
         refused(&p, want);
@@ -719,6 +848,67 @@ fn writes_need_provenance_and_a_fresh_base() {
     };
     let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), &[], "now").unwrap_err();
     assert!(e.to_string().contains("outcomes"), "{e}");
+    // a capability address without the library, or naming a capability the library does not hold
+    let s4 = Sections {
+        capability_address: Some(address()),
+        ..Default::default()
+    };
+    let e = sections::write(&b, t.0.join("h"), &s4, &provenance(&s4), &[], "now").unwrap_err();
+    assert!(
+        e.to_string().contains("without the capabilities section"),
+        "{e}"
+    );
+    let s5 = Sections {
+        capabilities: Some(ModelLibrary::new(store().0).unwrap()),
+        ..s4
+    };
+    let e = sections::write(&b, t.0.join("i"), &s5, &provenance(&s5), &[], "now").unwrap_err();
+    assert!(
+        e.to_string().contains("not in the capabilities section"),
+        "{e}"
+    );
+}
+
+#[test]
+fn promotion_provenance_and_the_capability_address_survive_save_and_load() {
+    let t = tmp("capprov");
+    let (lib, id) = promoted();
+    let s = Sections {
+        capabilities: Some(lib.clone()),
+        capability_address: Some(address()),
+        ..Default::default()
+    };
+    let (p, _) = write_all(&t, "ck", &s, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    let l = got.capabilities.as_ref().unwrap();
+    assert_eq!(l.provenance(id), lib.provenance(id));
+    let rec = l.provenance(id).unwrap();
+    assert_eq!(rec["mode"], "acquired");
+    assert_eq!(rec["composed_from"], json!([store().1.to_string()]));
+    assert!(rec["template"].is_string() && rec["constants"].is_string());
+    assert_eq!(rec["verification"]["cases"], 6);
+    // provenance sits outside the capabilities map: the capabilities' content ids are unchanged
+    let plain = ModelLibrary::new(lib.library().clone()).unwrap();
+    assert_eq!(
+        ck.config("capabilities").unwrap()["capabilities"],
+        qlm_program::capability::json::capabilities_json(plain.library()).unwrap()
+    );
+    let a = got.capability_address.as_ref().unwrap();
+    assert_eq!(a, &address());
+    assert_eq!(a.content_id(), address().content_id());
+    // a library without provenance writes the section exactly as before (no "provenance" field)
+    let s = Sections {
+        capabilities: Some(plain),
+        ..Default::default()
+    };
+    let (p, _) = write_all(&t, "plain", &s, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    let c = ck.config("capabilities").unwrap().as_object().unwrap();
+    assert_eq!(c.keys().collect::<Vec<_>>(), ["capabilities", "version"]);
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    assert!(got.capabilities.unwrap().provenances().is_empty());
+    assert!(got.capability_address.is_none());
 }
 
 #[test]

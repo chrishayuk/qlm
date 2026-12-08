@@ -50,18 +50,37 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A session over `base` with `stages` applied in order and the open vocabulary (if any)
     /// on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
+    ///
+    /// The document's graph is the base story session's token graph when it has one (one graph
+    /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
     pub fn new(
         base: StorySession<M>,
         stages: Vec<Box<dyn ComposeStage>>,
         spell: Option<SpellSession>,
         max_tokens: usize,
     ) -> Result<Self, String> {
-        let doc = Document::new(document_budgets(max_tokens));
+        let doc = match base.token_graph_ref() {
+            Some(tg) => {
+                let g = tg.graph();
+                {
+                    let mut gm = g.borrow_mut();
+                    let b = gm.state_budgets().ok_or("a token graph without budgets")?;
+                    gm.set_state_budgets(crate::token_graph::add_budgets(
+                        b,
+                        document_budgets(max_tokens),
+                    ));
+                }
+                Document::with_token_nodes(g)
+            }
+            None => Document::new(document_budgets(max_tokens)),
+        };
         Self::with_document(base, stages, spell, max_tokens, doc)
     }
 
     /// As [`ComposedSession::new`], over a document whose working graph the stages may already
-    /// share (the slot stage writes its entities into it).
+    /// share (the slot stage writes its entities into it). A document whose tokens are its
+    /// graph's Token nodes ([`Document::with_token_nodes`]) must share that graph with the base
+    /// story session, and be empty.
     pub fn with_document(
         base: StorySession<M>,
         stages: Vec<Box<dyn ComposeStage>>,
@@ -69,6 +88,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
+        if doc.tokens_on_graph() {
+            let same = (base.token_graph_ref())
+                .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
+            if !same {
+                return Err(
+                    "a document whose tokens are graph nodes needs the base story session on its graph"
+                        .into(),
+                );
+            }
+            if base.state().tokens() != doc.len() {
+                return Err(
+                    "the document and its base story session disagree on the tokens".into(),
+                );
+            }
+        }
         if let Some(s) = &spell {
             if s.vocab().base != base.model().v1() {
                 return Err(format!(
@@ -217,7 +251,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Push an id and return its log-probability (nats).
+    /// A refused id changes nothing (as [`ComposedSession::push_unscored`]): it is checked before
+    /// the distribution is computed.
     pub fn push(&mut self, tok: u32) -> Result<f64, String> {
+        self.admissible(tok)?;
         let lp = self.next_log_probs()?;
         let x = *lp
             .get(tok as usize)
@@ -226,7 +263,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(x)
     }
 
-    /// Whether `tok` may be pushed now (in range, and valid in the open vocabulary's mode).
+    /// Whether `tok` may be pushed now (in range, valid in the open vocabulary's mode, and, when
+    /// it reaches the base story session, accepted there: within its limit and with room in its
+    /// token graph, so an open region or a spent shared budget refuses it before anything
+    /// changes).
     fn admissible(&self, tok: u32) -> Result<(), String> {
         if self.pushed >= self.max_tokens {
             return Err(format!("the session is limited to {} ids", self.max_tokens));
@@ -237,25 +277,38 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.n_vocab()
             ));
         }
-        let Some(s) = &self.spell else { return Ok(()) };
-        let v = s.vocab();
-        if s.spelling() {
-            if v.char_symbol(tok).is_some() || (tok == v.eow_id() && !self.word.is_empty()) {
-                return Ok(());
+        let base_tok = match &self.spell {
+            None => Some(tok),
+            Some(s) => {
+                let v = s.vocab();
+                if s.spelling() {
+                    if tok == v.eow_id() && !self.word.is_empty() {
+                        Some(v.unk)
+                    } else if v.char_symbol(tok).is_some() {
+                        None
+                    } else {
+                        return Err(format!(
+                            "token {tok} is not a character or EOW inside a spelled word"
+                        ));
+                    }
+                } else if (tok as usize) < v.base {
+                    Some(tok)
+                } else if tok == v.spell_id() {
+                    None
+                } else {
+                    return Err(format!("token {tok} outside a spelled word"));
+                }
             }
-            return Err(format!(
-                "token {tok} is not a character or EOW inside a spelled word"
-            ));
-        }
-        if (tok as usize) < v.base || tok == v.spell_id() {
-            Ok(())
-        } else {
-            Err(format!("token {tok} outside a spelled word"))
+        };
+        match base_tok {
+            Some(b) => (self.base.check_push(b as usize)).map_err(|e| e.to_string()),
+            None => Ok(()),
         }
     }
 
     /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
-    /// limit, or not valid in the current mode) changes nothing.
+    /// limit, not valid in the current mode, or refused by the base story session: its limit, an
+    /// open region on the document graph, a spent budget) changes nothing.
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
         self.admissible(tok)?;
         if !self.top.is_empty() {
@@ -286,7 +339,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     w[b as usize].clone()
                 }
             });
-            self.doc.push(b, read);
+            self.doc.push(b, read)?;
             for s in &mut self.stages {
                 s.push(&self.doc, &p)?;
             }

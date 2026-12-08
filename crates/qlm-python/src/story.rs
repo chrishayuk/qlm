@@ -68,9 +68,14 @@ pub struct PyStorySession {
 }
 
 impl PyStorySession {
-    pub(crate) fn new(m: Arc<b::Model>, policy: b::Policy, max_tokens: usize) -> PyResult<Self> {
+    pub(crate) fn new(
+        m: Arc<b::Model>,
+        policy: b::Policy,
+        max_tokens: usize,
+        path: b::ReadPath,
+    ) -> PyResult<Self> {
         Ok(PyStorySession {
-            inner: b::StorySession::new(m, policy, limits(max_tokens))
+            inner: b::StorySession::on_path(m, policy, limits(max_tokens), path)
                 .map_err(PyValueError::new_err)?,
         })
     }
@@ -110,6 +115,13 @@ impl PyStorySession {
         self.inner.base_logits().into_pyarray(py)
     }
 
+    /// The readout input at the next position: the vector the readout multiplies to give
+    /// ``base_logits()`` (block state, story read added, interaction block applied). Call it before
+    /// each ``push`` to collect a sentence's states.
+    fn readout_input<'py>(&self, py: Python<'py>) -> Bound<'py, PyArray1<f64>> {
+        self.inner.readout_input().into_pyarray(py)
+    }
+
     /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1).
     fn sample(&self, u: f64) -> PyResult<usize> {
         if !(0.0..1.0).contains(&u) {
@@ -119,8 +131,8 @@ impl PyStorySession {
     }
 
     /// Begin a new story.
-    fn reset(&mut self) {
-        self.inner.reset()
+    fn reset(&mut self) -> PyResult<()> {
+        self.inner.reset().map_err(story_err)
     }
 
     /// Summed log-probability of the appended tokens; None if any was unscored.

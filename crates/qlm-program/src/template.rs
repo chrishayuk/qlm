@@ -14,6 +14,11 @@
 //! - A **template id** is SHA-256 over [`TEMPLATE_SEMANTICS`] and the SORTED list of its steps' content ids. Two
 //!   derivations that apply the same steps in different orders (independent steps swapped) have one template id;
 //!   different templates never collapse, whatever values they compute.
+//! - Both are **relative to the constants**: `Ref::Constant(c)` is hashed by its index `c`, not by the value the
+//!   cycle's `c`-th constant holds. So `add(x, c0)` over constants `[1]` and over `[2]` is one template id; the
+//!   pair (template id, constant values) names what a derivation computes. A promotion records both
+//!   (`qlm_synth::compose::Provenance::constants`). Template ids are deliberately left index-based: the cycle
+//!   driver's deduplication of derivations within one cycle (one set of constants) relies on them.
 //!
 //! **JSON form** ([`Template::to_json`], [`Template::from_json`]): a list of steps `{"kind": "invoke" | "effect" |
 //! "dense", "op": ID, "operands": [REF, ...]}`, a REF being `{"input": k}`, `{"constant": c}`, `{"step": j,

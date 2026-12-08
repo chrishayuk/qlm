@@ -178,7 +178,7 @@ fn each_stage_is_its_mechanism_in_order() {
         }
         s.push_unscored(t).unwrap();
         r.push_unscored(t as usize).unwrap();
-        d.push(t, None);
+        d.push(t, None).unwrap();
         hist.push(t);
     }
 }
@@ -277,11 +277,11 @@ fn mask_evidence_waits_for_the_first_segment() {
     let mut e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
     let mut d = doc_state();
     let lp = vec![(0.25f64).ln(); 4];
-    d.push(1, None);
+    d.push(1, None).unwrap();
     e.push(&d, &pushed(1)).unwrap();
     assert!(!e.active(&d));
     assert_eq!(e.apply_to(&d, lp.clone()).unwrap(), lp);
-    d.push(3, None);
+    d.push(3, None).unwrap();
     assert!(e.active(&d));
     let out = e.apply_to(&d, lp.clone()).unwrap();
     // token 1 seen (-2), token 2 unseen (+1), others unchanged; then normalised
@@ -328,10 +328,10 @@ fn exact_stage_keeps_the_context_it_reads() {
     let mut s = ExactStage::new(mem.clone(), exact_cfg(end)).unwrap();
     let mut d = doc_state();
     assert_eq!(s.context(&d), &[end]);
-    d.push(1, None);
+    d.push(1, None).unwrap();
     assert_eq!(s.context(&d), &[end, 1]); // the prefix, then the document
     for t in [2, 3, 4] {
-        d.push(t, None);
+        d.push(t, None).unwrap();
         s.push(&d, &pushed(t)).unwrap();
     }
     assert_eq!(s.context(&d), &[3, 4]); // order 3 reads two tokens

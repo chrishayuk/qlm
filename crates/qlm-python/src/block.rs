@@ -499,10 +499,20 @@ impl PyBlockModel {
 
     /// An incremental session over one sentence (`qlm.Session`), under the threshold rule or a
     /// matched policy (explicit routes cover a whole sentence and cannot be used).
-    #[pyo3(signature = (policy=None))]
-    fn session(&self, policy: Option<&Bound<'_, PyAny>>) -> PyResult<crate::state::PySession> {
+    /// `read_path`: `"array"` addresses the attention over the token array (the parity
+    /// reference); `"graph"` writes every token as a Token node of a working graph holding at most
+    /// `max_tokens` tokens (required) and addresses the attention over those nodes. Both give the
+    /// same routes and logits.
+    #[pyo3(signature = (policy=None, read_path="array", max_tokens=None))]
+    fn session(
+        &self,
+        policy: Option<&Bound<'_, PyAny>>,
+        read_path: &str,
+        max_tokens: Option<usize>,
+    ) -> PyResult<crate::state::PySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        crate::state::PySession::new(self.inner.clone(), pol)
+        let path = crate::args::parse_read_path(read_path, max_tokens)?;
+        crate::state::PySession::new(self.inner.clone(), pol, path)
     }
 
     /// The story memory (dict: params, status, classes, table sizes), or None for a
@@ -562,15 +572,22 @@ impl PyBlockModel {
 
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END
     /// included), under the threshold rule or a matched policy. Without story memory each
-    /// sentence has the block's own distribution.
-    #[pyo3(signature = (max_tokens, policy=None))]
+    /// sentence has the block's own distribution. `read_path`: `"graph"` (the default) addresses
+    /// the attention over Token nodes of the story's working graph (bounded by `max_tokens`);
+    /// `"array"` over the token array (the parity reference). Both give the same predictions.
+    #[pyo3(signature = (max_tokens, policy=None, read_path="graph"))]
     fn story_session(
         &self,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
+        read_path: &str,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
-        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens)
+        let path = match read_path {
+            "graph" => b::ReadPath::Graph { max_tokens },
+            other => crate::args::parse_read_path(other, None)?,
+        };
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
     }
 
     /// Per story (a list of sentences, each token ids ending in END), every token's

@@ -55,6 +55,13 @@ fn run(
     run_cycle(g, t, None, inputs, consts, &[&inv], &test, cfg, cancel)
 }
 
+/// The steps `cap(v, v)` takes.
+fn exec_work(cap: &Invocable, v: i64) -> u64 {
+    let (r, _, used) = cap.apply_counted(&[qlm_alu::Value::int(v), qlm_alu::Value::int(v)], &alu());
+    assert!(r.is_some());
+    used
+}
+
 fn step(op: &Invocable, operands: Vec<Ref>) -> TemplateStep {
     TemplateStep {
         kind: Kind::Invoke,
@@ -226,20 +233,29 @@ fn a_dead_branch_is_never_accepted() {
     )
     .unwrap();
     assert_eq!(out.status, Status::Reached);
-    let two: Vec<&Chain> = out
-        .chains
-        .iter()
+    let connected = |t: &Template| t.steps[1].operands.iter().any(|r| r.step() == Some(0));
+    // every two-step chain is accepted and connected
+    let two: Vec<&Chain> = (out.chains.iter())
         .filter(|ch| ch.template.steps.len() == 2)
         .collect();
-    let connected = |ch: &Chain| {
-        ch.template.steps[1]
-            .operands
-            .iter()
-            .any(|r| r.step() == Some(0))
-    };
-    assert!(two.iter().any(|ch| connected(ch)) && two.iter().any(|ch| !connected(ch)));
+    assert!(!two.is_empty());
     for ch in two {
-        assert_eq!(ch.verdict == Verdict::Accept, connected(ch), "{ch:?}");
+        assert!(
+            ch.verdict == Verdict::Accept && connected(&ch.template),
+            "{ch:?}"
+        );
+    }
+    // a dead-branch Accept is taken as Continue; at the last depth that is stored as a rejection record
+    // (verdict Continue), not a chain
+    let dead: Vec<&Rejection> = (out.rejected.iter())
+        .filter(|r| r.template.steps.len() == 2)
+        .collect();
+    assert!(!dead.is_empty());
+    for r in dead {
+        assert!(
+            r.verdict == Verdict::Continue && !connected(&r.template),
+            "{r:?}"
+        );
     }
 }
 #[test]
@@ -310,8 +326,17 @@ fn templates_collapse_by_content_not_by_value() {
         None,
     )
     .unwrap();
-    // no two chains share a template id
-    let mut ids: Vec<_> = out.chains.iter().map(|ch| ch.template_id).collect();
+    // the last depth's Continues are rejection records (verdict Continue): templates of both
+    let templates: Vec<(&Template, qlm_program::capability::Id)> = (out.chains.iter())
+        .map(|ch| (&ch.template, ch.template_id))
+        .chain(out.rejected.iter().map(|r| (&r.template, r.template_id)))
+        .collect();
+    assert!(out
+        .rejected
+        .iter()
+        .all(|r| r.verdict == Verdict::Continue && r.step == 2));
+    // no two derivations share a template id
+    let mut ids: Vec<_> = templates.iter().map(|(_, id)| *id).collect();
     ids.sort();
     let all = ids.len();
     ids.dedup();
@@ -325,8 +350,8 @@ fn templates_collapse_by_content_not_by_value() {
     // two orders of independent steps, one template: [s0, add(r0, x), multiply(r0, x)] in either order
     let r0 = Ref::Step { step: 0, output: 0 };
     let s0 = step(&c[0], vec![Ref::Input(0), Ref::Input(0)]);
-    let is = |ch: &&Chain, a: usize, m: usize| {
-        let s = &ch.template.steps;
+    let is = |t: &Template, a: usize, m: usize| {
+        let s = &t.steps;
         s.len() == 3
             && s[0] == s0
             && s[a].op == c[1].id
@@ -334,8 +359,9 @@ fn templates_collapse_by_content_not_by_value() {
             && s[m].op == c[0].id
             && s[m].operands == [r0, Ref::Input(0)]
     };
-    let either: Vec<&Chain> = (out.chains.iter())
-        .filter(|ch| is(ch, 1, 2) || is(ch, 2, 1))
+    let either: Vec<&Template> = (templates.iter())
+        .map(|(t, _)| *t)
+        .filter(|t| is(t, 1, 2) || is(t, 2, 1))
         .collect();
     assert_eq!(either.len(), 1);
     // and the ids agree with the order-free definition
@@ -369,6 +395,8 @@ fn a_rejected_result_is_never_an_operand() {
     });
     let mut cfg = config(3, 10_000, Bindings::WithRepetition);
     cfg.max_branches = 2;
+    // the last depth's Continues are stored as evidence too (verdict Continue), within the same bound
+    cfg.max_rejected_nodes = 100_000;
     let out = run(
         &mut g,
         &t,
@@ -383,6 +411,7 @@ fn a_rejected_result_is_never_an_operand() {
     )
     .unwrap();
     let rejected: Vec<NodeId> = (out.rejected.iter())
+        .filter(|r| r.verdict == Verdict::Reject)
         .flat_map(|r| r.results.clone().expect("stored within the budget"))
         .collect();
     assert!(!rejected.is_empty());
@@ -482,9 +511,11 @@ fn a_scored_goal_changes_the_beam_order() {
     let (stopping, _) = go(true);
     // depth 0: multiply(x, x) = 9 scores above add(x, x) = 6. P(stop | 9) = σ(16) ≈ 1 is accepted, and the
     // add branch continues; without the stopping weight, both continue and multiply's extension comes first
+    // (the last depth's Continue is a rejection record with verdict Continue)
     let first = |o: &CycleOutcome| -> Vec<Vec<TemplateStep>> {
         (o.chains.iter())
             .map(|ch| ch.template.steps.clone())
+            .chain(o.rejected.iter().map(|r| r.template.steps.clone()))
             .collect()
     };
     assert_ne!(first(&plain), first(&stopping));
@@ -508,6 +539,10 @@ fn a_scored_goal_changes_the_beam_order() {
         .chains
         .iter()
         .all(|ch| ch.verdict == Verdict::Continue));
+    assert!(plain
+        .rejected
+        .iter()
+        .all(|r| r.verdict == Verdict::Continue && r.step == 1));
 }
 
 #[test]
@@ -586,18 +621,32 @@ fn work_is_bounded_per_kind_exactly() {
         .unwrap();
         (out, g.nodes_of(NodeKind::Result).len())
     };
+    // the work charged: depth 0's proposing (multiply(3, 3) and add(3, 3) executed to test definedness), then
+    // each application
+    let (mul, add) = (exec_work(&c[0], 3), exec_work(&c[1], 3));
+    let propose = mul + add;
+    // ties break by op id: add(x, x) is applied first
     let w1 = go(1, u64::MAX).0.work_by_kind[0];
-    let w2 = go(2, u64::MAX).0.work_by_kind[0];
-    assert!(w1 > 0 && w2 > w1);
-    // exactly at the bound: the third step would pass it, so it is discarded and the cycle is spent
+    assert_eq!(w1, propose + add);
+    let w2 = propose + add + mul;
+    // exactly at the bound: depth 0's two steps fit; depth 1's proposing finds nothing left and the cycle is
+    // spent there, before a third application
     let (out, results) = go(u64::MAX, w2);
     assert_eq!(out.status, Status::Spent);
     assert_eq!(out.work_by_kind, [w2, 0, 0]);
     assert_eq!((out.chains.len(), results), (2, 2));
-    assert_eq!(out.expansions_by_kind, [3, 0, 0]);
+    assert_eq!(out.expansions_by_kind, [2, 0, 0]);
+    // one short: the second application is capped at what is left, runs out, and is discarded. The work done
+    // is exactly the bound, never past it
     let (out, results) = go(u64::MAX, w2 - 1);
-    assert_eq!(out.work_by_kind, [w1, 0, 0]);
+    assert_eq!(out.status, Status::Spent);
+    assert_eq!(out.work_by_kind, [w2 - 1, 0, 0]);
     assert_eq!((out.chains.len(), results), (1, 1));
+    // a bound proposing cannot finish: spent while proposing, nothing applied, work exactly the bound
+    let (out, results) = go(u64::MAX, mul - 1);
+    assert_eq!(out.status, Status::Spent);
+    assert_eq!(out.work_by_kind, [mul - 1, 0, 0]);
+    assert_eq!((out.expansions_by_kind, results), ([0, 0, 0], 0));
 }
 
 #[test]
@@ -721,7 +770,9 @@ fn a_refused_step_leaves_the_graph_unchanged() {
     assert_eq!(out.status, Status::Exhausted);
     assert!(out.chains.is_empty());
     assert_eq!(out.refused_by_kind, [2, 0, 0]);
-    assert_eq!(out.work_by_kind, [0; 3]);
+    // the work was done (proposing, then both applications before their writes were refused) and is charged
+    let w = exec_work(&c[0], 3) + exec_work(&c[1], 3);
+    assert_eq!(out.work_by_kind, [2 * w, 0, 0]);
     assert_eq!(fingerprint(&g), before);
 }
 

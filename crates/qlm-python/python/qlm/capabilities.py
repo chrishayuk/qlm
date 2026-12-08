@@ -84,8 +84,11 @@ __all__ += ["Effect", "EffectRefusal", "EntityState", "observe", "current_state"
 
 # The bounded cycle (R11c; ``qlm_block::cycle``; docs/architecture/cycle.md): ONE cycle over invoke, effect and dense
 # steps. ``run_cycle(graph, inputs, constants, *, goal_test, max_steps, beam, max_branches, max_rejected_nodes,
-# max_expansions, max_work, kind_log_prior, region, goal=None, invoke=None, effect=None, dense=None)``; every bound
-# is required (per-kind lists are [invoke, effect, dense]). ``invoke`` = {caps, address, bind, top_caps,
+# max_expansions, max_work, kind_log_prior, region, goal=None, invoke=None, effect=None, dense=None, scope=None)``;
+# every bound is required (per-kind lists are [invoke, effect, dense]). ``max_work`` charges proposing and applying.
+# Status "reached" stops after the FIRST depth where any derivation was accepted (an oracle control must accept only
+# at its target depth); "full": the graph refused to commit an accepted or continued step. A goal test that raises
+# stops the cycle and re-raises. ``scope={"keep": n, "region": budgets}`` commits only the best n accepted chains. ``invoke`` = {caps, address, bind, top_caps,
 # max_operands, max_bindings, bindings, result_bits, work_bits}; ``effect`` = {effects, score, top_effects,
 # max_bindings, max_versions, store_bits, work, region, result_bits, work_bits}; ``dense`` = {maps, score, top_maps,
 # max_operands}. A scorer is a callable(partial) -> log-scores, or per-depth score lists. ``goal_test`` is a
@@ -109,3 +112,22 @@ __all__ += ["DenseMap", "run_cycle"]
 from ._engine import promote_template  # noqa: E402,F401
 
 __all__ += ["promote_template"]
+
+# Capability addressing over the working graph (C1; ``qlm_block::capability_address``; docs/architecture/capabilities.md):
+# which Capability node the next step calls is a read of the graph, scored by a counted table P(capability | state
+# features) (class A), fitted from execution records.
+# - ``write_capability_nodes(graph, library)``: one Capability node per library entry (as a composed session writes
+#   them from ``capabilities/1``); ``capability_candidates(graph, library, *, domain, work, store_bits)``:
+#   ``{"nodes", "caps" (Invocables), "not_callable" [(node, reason)]}``, a node the library does not hold refused;
+# - ``capability_records(graph, chain, inputs, constants, *, families, goal=None)``: an Accepted ``run_cycle`` chain's
+#   records ``[(features, capability_id)]``; ``capability_features(graph, inputs, constants, *, families, goal=None)``;
+# - ``fit_capability_address(records, smoothing, *, families) -> CapabilityAddress`` (``to_json``, ``from_json``,
+#   ``content_id``, ``log_scores(features, candidate_ids)``); ``run_cycle(..., invoke={..., "address": table})``
+#   takes it as the invoke scorer. ``CAPABILITY_FEATURE_FAMILIES`` names every feature family (index-free and
+#   value-free), ``CAPABILITY_INPUT_FAMILIES`` those that read no partial derivation.
+from ._engine import (CAPABILITY_FEATURE_FAMILIES, CAPABILITY_INPUT_FAMILIES, CapabilityAddress,  # noqa: E402,F401
+                      capability_candidates, capability_features, capability_records, fit_capability_address,
+                      write_capability_nodes)
+
+__all__ += ["CAPABILITY_FEATURE_FAMILIES", "CAPABILITY_INPUT_FAMILIES", "CapabilityAddress", "capability_candidates",
+            "capability_features", "capability_records", "fit_capability_address", "write_capability_nodes"]

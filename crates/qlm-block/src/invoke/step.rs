@@ -6,6 +6,7 @@ use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
 use crate::cycle::is_rejected;
+use crate::effects::is_state_node;
 use crate::quantity::graph::{write_result, QuantityTypes};
 use crate::quantity::{Domain, Transform};
 use qlm_alu::{Alu, Value};
@@ -63,13 +64,26 @@ impl Invocable {
 
     /// [`Invocable::apply`], with the steps the execution used (0 outside the domain).
     pub fn apply_counted(&self, args: &[Value], alu: &Alu) -> (Option<Value>, bool, u64) {
+        self.apply_within(args, alu, u64::MAX)
+    }
+
+    /// [`Invocable::apply_counted`] with at most `allowance` steps (the execution's bound is
+    /// `min(work, allowance)`). The second value is true when the bound stopped it; when `allowance < work`,
+    /// that was the allowance.
+    pub fn apply_within(
+        &self,
+        args: &[Value],
+        alu: &Alu,
+        allowance: u64,
+    ) -> (Option<Value>, bool, u64) {
         if !args.iter().all(|a| self.domain.admits(a)) {
             return (None, false, 0);
         }
-        let mut w = Work::new(self.work);
+        let limit = self.work.min(allowance);
+        let mut w = Work::new(limit);
         match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
             Ok(v) => (Some(v), false, w.used),
-            Err(_) => (None, w.used >= self.work, w.used),
+            Err(_) => (None, w.used >= limit, w.used),
         }
     }
 
@@ -141,7 +155,8 @@ pub struct StepCandidate {
 /// 3. Result nodes, features `kind:result`, `rank:result`;
 ///
 /// each followed by `extra(node)`. A node the cycle's goal test rejected (`crate::cycle::REJECTED`) is not an
-/// operand.
+/// operand, nor is an entity's state version (a Quantity node with a `state_of` edge,
+/// [`crate::effects::is_state_node`]): entity state is read through effects, not as a problem quantity.
 pub fn operands(
     g: &Graph,
     t: &QuantityTypes,
@@ -149,7 +164,7 @@ pub fn operands(
 ) -> Vec<Operand> {
     let mut out = Vec::new();
     let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n))
+        .filter(|&n| g.attr(n, t.value).is_some() && !is_rejected(g, n) && !is_state_node(g, n))
         .collect();
     for (i, &n) in quantities
         .iter()
@@ -178,20 +193,28 @@ pub fn operands(
 }
 
 /// Features of the typed state: how many quantities and results it holds (capped), and which
-/// kinds of value. Caller-declared constants are not part of the problem's state and are not counted.
+/// kinds of value. Caller-declared constants and entity state versions are not part of the problem's quantities
+/// and are not counted.
 pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
     let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| !is_constant(g, n))
+        .filter(|&n| !is_constant(g, n) && !is_state_node(g, n))
         .collect();
-    let q = quantities.len();
-    let r = g.nodes_of(NodeKind::Result).len();
+    state_features_of(g, t, &quantities, &g.nodes_of(NodeKind::Result))
+}
+
+/// [`state_features`] over given nodes: `quantities` (the problem's quantities, constants excluded) and `results`.
+/// The capability address ([`crate::capability_address`]) reads it over one derivation's operands.
+pub fn state_features_of(
+    g: &Graph,
+    t: &QuantityTypes,
+    quantities: &[NodeId],
+    results: &[NodeId],
+) -> Vec<String> {
     let mut f = vec![
-        format!("state:quantities={}", q.min(4)),
-        format!("state:results={}", r.min(2)),
+        format!("state:quantities={}", quantities.len().min(4)),
+        format!("state:results={}", results.len().min(2)),
     ];
-    let vals = (quantities.into_iter())
-        .chain(g.nodes_of(NodeKind::Result))
-        .filter_map(|n| g.attr(n, t.value).cloned());
+    let vals = (quantities.iter().chain(results)).filter_map(|&n| g.attr(n, t.value));
     let (mut b, mut ratio) = (false, false);
     for v in vals {
         match v {
@@ -261,8 +284,10 @@ pub fn invoke_step(
         max_bindings: cfg.max_bindings,
         bindings: cfg.bindings,
         require: require.as_ref().map(|r| &r[..]),
+        allowance: u64::MAX,
     };
     let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)?)
+        .found
         .into_iter()
         .map(|(c, _)| c)
         .collect();

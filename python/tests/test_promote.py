@@ -122,3 +122,34 @@ def test_refusals_leave_the_library_unchanged():
     refused(t, wrong, "case 3: expected -1")
     with pytest.raises(TypeError):
         C.promote_template(t, [1, 2], lib, cases(range(10, 20)), domain="d")
+    # a one-step template that passes its inputs unchanged is a wrapper of its callee, refused naming it
+    mul_id = C.capability_id(entries()[0])
+    refused([{"kind": "invoke", "op": mul_id, "operands": [{"input": 0}, {"input": 1}]}],
+            [{"inputs": [3, 4], "output": 12}], f"wrapper.*{mul_id}|{mul_id}.*wrapper")
+
+
+def test_provenance_is_recorded_for_an_existing_program_and_names_the_constants():
+    _, lib, chain = acquired()
+    # the identical program added directly (no provenance), then promoted: new False, provenance recorded
+    first = C.Library()
+    for e in entries():
+        first.add(e)
+    done = C.promote_template(chain["template"], [1, 2], first, cases(range(10, 40)), domain="integers 10..=39",
+                              **BOUNDS)
+    lib.add(done["entry"])
+    assert lib.provenance(done["id"]) is None
+    again = C.promote_template(chain["template"], [1, 2], lib, cases(range(10, 40)), domain="integers 10..=39",
+                               **BOUNDS)
+    assert again["new"] is False and again["id"] == done["id"]
+    assert lib.provenance(again["id"]) == again["provenance"] == done["provenance"]
+    # an existing record is kept
+    other = C.promote_template(chain["template"], [1, 2], lib, cases(range(50, 60)), domain="integers 50..=59",
+                               **BOUNDS)
+    assert lib.provenance(other["id"])["verification"]["domain"] == "integers 10..=39"
+    # the template id is relative to the constants: the constants hash tells them apart
+    add_id = C.capability_id(entries()[1])
+    one = [{"kind": "invoke", "op": add_id, "operands": [{"input": 0}, {"constant": 0}]}]
+    a = C.promote_template(one, [1], lib, [{"inputs": [n], "output": n + 1} for n in range(5)], domain="d", **BOUNDS)
+    b = C.promote_template(one, [2], lib, [{"inputs": [n], "output": n + 2} for n in range(5)], domain="d", **BOUNDS)
+    assert a["id"] != b["id"] and a["provenance"]["template"] == b["provenance"]["template"]
+    assert a["provenance"]["constants"] != b["provenance"]["constants"]

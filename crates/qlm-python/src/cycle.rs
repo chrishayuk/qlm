@@ -1,6 +1,7 @@
 //! Bindings for `qlm_block::cycle`: the bounded cycle driver over invoke, effect and dense steps. `DenseMap`,
 //! `run_cycle`.
 
+use crate::capability_address::PyCapabilityAddress;
 use crate::effects::PyEffect;
 use crate::graph::PyGraph;
 use crate::graph_dense::matrix;
@@ -10,8 +11,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use qlm_alu::{Alu, Limits};
+use qlm_block::capability_address::CapabilityAddress;
 use qlm_block::cycle as cy;
 use qlm_block::effects::EffectCapability;
+use qlm_block::invoke::Invocable;
 use qlm_program::effect::MAX_ROLES;
 use qlm_program::modes::Mode as Execution;
 use qlm_wgraph::basics::NodeId;
@@ -147,14 +150,19 @@ fn partial_json<'py>(
     Ok(d)
 }
 
-/// A scorer: a callable(partial) -> list of log-scores, or per-depth score lists (the last reused beyond).
+/// A scorer: a callable(partial) -> list of log-scores, per-depth score lists (the last reused beyond), or (for
+/// the invoke kind only) a fitted `CapabilityAddress`, which reads the graph and the derivation itself.
 enum PyScorer {
     Table(Vec<Vec<f64>>),
     Call(Py<PyAny>),
+    Address(CapabilityAddress),
 }
 
 impl PyScorer {
     fn new(v: &Bound<'_, PyAny>) -> PyResult<PyScorer> {
+        if let Ok(a) = v.cast::<PyCapabilityAddress>() {
+            return Ok(PyScorer::Address(a.get().inner.clone()));
+        }
         if v.is_callable() {
             return Ok(PyScorer::Call(v.clone().unbind()));
         }
@@ -166,8 +174,24 @@ impl PyScorer {
         }
         Ok(PyScorer::Table(t))
     }
+    /// The invoke kind's scores: a `CapabilityAddress` scores `caps` for the derivation and `goal`.
+    fn score_invoke(
+        &self,
+        g: &Graph,
+        t: &cy::CycleTypes,
+        at: &cy::Partial,
+        caps: &[Invocable],
+        goal: Option<NodeId>,
+    ) -> Result<Vec<f64>, String> {
+        match self {
+            PyScorer::Address(a) => Ok(a.score_partial(g, &t.quantity, goal, at, caps)),
+            _ => self.score(g, t, at),
+        }
+    }
+
     fn score(&self, g: &Graph, t: &cy::CycleTypes, at: &cy::Partial) -> Result<Vec<f64>, String> {
         match self {
+            PyScorer::Address(_) => Err("a CapabilityAddress scores the invoke kind only".into()),
             PyScorer::Table(rows) => Ok(rows[at.depth().min(rows.len() - 1)].clone()),
             PyScorer::Call(f) => Python::attach(|py| {
                 let p = partial_json(py, g, t, at).map_err(|e| e.to_string())?;
@@ -207,7 +231,7 @@ impl PyGoal {
         at: &cy::Partial,
     ) -> PyResult<cy::Decision> {
         if let Some(tg) = &self.typed {
-            return Ok(cy::GoalTest::test(tg, g, t, goal, results, at));
+            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(err);
         }
         let f = self.call.as_ref().expect("a callable or a type goal");
         Python::attach(|py| {
@@ -246,13 +270,12 @@ impl cy::GoalTest for PyGoal {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &cy::Partial,
-    ) -> cy::Decision {
-        if self.error.borrow().is_some() {
-            return cy::Verdict::Reject.into();
-        }
-        self.decide(g, t, goal, results, at).unwrap_or_else(|e| {
+    ) -> Result<cy::Decision, String> {
+        // an exception stops the cycle (an error), and is re-raised as itself after it returns
+        self.decide(g, t, goal, results, at).map_err(|e| {
+            let msg = e.to_string();
             *self.error.borrow_mut() = Some(e);
-            cy::Verdict::Reject.into()
+            msg
         })
     }
 }
@@ -277,16 +300,30 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 ///   result_bits, work_bits;
 /// - `dense`: maps (DenseMaps), score, top_maps, max_operands.
 ///
-/// A scorer is a callable(partial) -> one log-score per op, or a list of per-depth score lists. `goal_test` is a
+/// A scorer is a callable(partial) -> one log-score per op, or a list of per-depth score lists; the invoke kind's
+/// `address` may instead be a fitted `CapabilityAddress` (it scores `caps` from the graph and the derivation, toward
+/// `goal`). `goal_test` is a
 /// callable(info) -> "accept" | "continue" | "reject" | (verdict, stop_log_prob), or {"kind", "carries"} (the type
 /// goal, a minimal baseline). At inference a goal test never reads a gold answer; a value oracle is an evaluation
 /// control only. `max_expansions`, `max_work`, `kind_log_prior` are [invoke, effect, dense].
 ///
+/// `max_work` charges every execution of a kind: proposing (definedness tests) and applying, refusals included,
+/// each capped at what is left. A goal test that raises stops the cycle and the exception is re-raised (steps
+/// already applied stay committed). Status "reached" stops after the FIRST depth where any derivation was accepted:
+/// later depths are not explored, so an oracle used as a control must accept only at its target depth. A Continue
+/// at the last depth is stored like a rejection (a `rejected` record with verdict "continue"). "full": the graph
+/// refused to commit an accepted or continued step, and the cycle stopped.
+///
+/// `scope` = {"keep": n, "region": {max_nodes, max_edges, max_dense_values}} runs the whole cycle inside one outer
+/// region and commits only the best n accepted chains (their Results, Event nodes and state versions); everything
+/// else is released, and only the kept chains are reported. Without it every step stays in the graph (sibling state
+/// versions of an entity then make its current state refused as branched).
+///
 /// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind}; each chain {template
-/// (steps of kind, op id hex, operand refs), template_id, results, step_log_scores ([raw, combined]),
-/// stop_log_probs, log_score, verdict}.
+/// (steps of kind, op id hex, operand refs), template_id, results, events (per step, the Event node of an effect
+/// update or None), step_log_scores ([raw, combined]), stop_log_probs, log_score, verdict}.
 #[pyfunction]
-#[pyo3(signature = (graph, inputs, constants, *, goal_test, max_steps, beam, max_branches, max_rejected_nodes, max_expansions, max_work, kind_log_prior, region, goal = None, invoke = None, effect = None, dense = None))]
+#[pyo3(signature = (graph, inputs, constants, *, goal_test, max_steps, beam, max_branches, max_rejected_nodes, max_expansions, max_work, kind_log_prior, region, goal = None, invoke = None, effect = None, dense = None, scope = None))]
 #[allow(clippy::too_many_arguments)]
 fn run_cycle<'py>(
     py: Python<'py>,
@@ -306,7 +343,18 @@ fn run_cycle<'py>(
     invoke: Option<&Bound<'py, PyDict>>,
     effect: Option<&Bound<'py, PyDict>>,
     dense: Option<&Bound<'py, PyDict>>,
+    scope: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyDict>> {
+    let scope = match scope {
+        Some(d) => {
+            let reg: Bound<'py, PyDict> = get(d, "region", "scope")?;
+            Some(cy::Scope {
+                keep: get(d, "keep", "scope")?,
+                region: budgets(&reg, "scope region")?,
+            })
+        }
+        None => None,
+    };
     let t = cy::CycleTypes::intern(&mut graph.inner, MAX_ROLES);
     let mut step = cy::StepBounds {
         region: budgets(region, "region")?,
@@ -432,7 +480,7 @@ fn run_cycle<'py>(
     };
     let tt = &t;
     let inv_score = |g: &Graph, at: &cy::Partial| match &inv_parts {
-        Some((_, s, _)) => s.score(g, tt, at),
+        Some((_, s, _)) => s.score_invoke(g, tt, at, &caps, goal),
         None => Ok(vec![]),
     };
     let eff_score = |g: &Graph, at: &cy::Partial| match &eff_parts {
@@ -471,17 +519,32 @@ fn run_cycle<'py>(
     if let Some(x) = &den {
         transforms.push(x);
     }
-    let out = cy::run_cycle(
-        &mut graph.inner,
-        &t,
-        goal,
-        &inputs,
-        &constants,
-        &transforms,
-        &test,
-        &cfg,
-        None,
-    );
+    let g = &mut graph.inner;
+    let out = match scope {
+        None => cy::run_cycle(
+            g,
+            &t,
+            goal,
+            &inputs,
+            &constants,
+            &transforms,
+            &test,
+            &cfg,
+            None,
+        ),
+        Some(sc) => cy::run_cycle_scoped(
+            g,
+            &t,
+            goal,
+            &inputs,
+            &constants,
+            &transforms,
+            &test,
+            &cfg,
+            None,
+            sc,
+        ),
+    };
     if let Some(e) = test.error.borrow_mut().take() {
         return Err(e);
     }
@@ -494,6 +557,7 @@ fn run_cycle<'py>(
             cy::Status::Exhausted => "exhausted",
             cy::Status::Spent => "spent",
             cy::Status::Cancelled => "cancelled",
+            cy::Status::Full => "full",
         },
     )?;
     let verdict_name = |v: cy::Verdict| match v {
@@ -507,6 +571,7 @@ fn run_cycle<'py>(
         e.set_item("template", template_json(py, &c.template.steps)?)?;
         e.set_item("template_id", c.template_id.to_string())?;
         e.set_item("results", c.results.clone())?;
+        e.set_item("events", c.events.clone())?;
         let scores: Vec<[f64; 2]> = c.step_log_scores.iter().map(|&(a, b)| [a, b]).collect();
         e.set_item("step_log_scores", scores)?;
         e.set_item("stop_log_probs", c.stop_log_probs.clone())?;
@@ -518,11 +583,13 @@ fn run_cycle<'py>(
     let rejected = PyList::empty(py);
     for r in &out.rejected {
         let e = PyDict::new(py);
+        e.set_item("template", template_json(py, &r.template.steps)?)?;
         e.set_item("template_id", r.template_id.to_string())?;
         e.set_item("step", r.step)?;
         e.set_item("kind", r.kind.name())?;
         e.set_item("op", r.op.to_string())?;
         e.set_item("verdict", verdict_name(r.verdict))?;
+        e.set_item("step_log_score", [r.step_log_score.0, r.step_log_score.1])?;
         e.set_item("log_score", r.log_score)?;
         e.set_item("results", r.results.clone())?;
         rejected.append(e)?;

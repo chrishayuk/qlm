@@ -20,7 +20,9 @@
 
 pub mod state;
 
-pub use state::{current_node, current_state, observe, versions, EffectTypes, State};
+pub use state::{
+    current_node, current_state, is_state_node, observe, versions, EffectTypes, State,
+};
 
 use crate::labelled::provenance;
 use crate::quantity::graph::write_result;
@@ -163,6 +165,24 @@ pub fn apply_versions(
     n: Option<i64>,
     bounds: Bounds<'_>,
 ) -> Result<(Applied, u64), Refusal> {
+    let mut used = 0;
+    apply_versions_counted(g, t, cap, bindings, previous, n, bounds, &mut used).map(|a| (a, used))
+}
+
+/// [`apply_versions`], setting `used` to the steps the programs used whether or not the application is refused
+/// (a caller charging work counts a refused evaluation too).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_versions_counted(
+    g: &mut Graph,
+    t: &EffectTypes,
+    cap: &EffectCapability,
+    bindings: &[NodeId],
+    previous: &[Option<NodeId>],
+    n: Option<i64>,
+    bounds: Bounds<'_>,
+    used: &mut u64,
+) -> Result<Applied, Refusal> {
+    *used = 0;
     cap.check()?;
     let e = &cap.effect;
     check_bindings(g, t, e, bindings)?;
@@ -198,16 +218,15 @@ pub fn apply_versions(
         .collect();
     let mut work = Work::new(bounds.work);
     let number = n.map(BigInt::from);
-    let outcome = e
-        .evaluate_on(
-            number.as_ref(),
-            &values,
-            bounds.alu,
-            bounds.store_bits,
-            &mut work,
-        )
-        .map_err(|r| refusal(r, &snapshot))?;
-    let used = work.used;
+    let outcome = e.evaluate_on(
+        number.as_ref(),
+        &values,
+        bounds.alu,
+        bounds.store_bits,
+        &mut work,
+    );
+    *used = work.used;
+    let outcome = outcome.map_err(|r| refusal(r, &snapshot))?;
     let prov = Provenance {
         mode: provenance(cap.mode),
         by: Some(ModelRef(cap.id.bytes())),
@@ -222,7 +241,7 @@ pub fn apply_versions(
                 let r = write_result(g, (t.value, t.derived_from), v, &read, prov)?;
                 Ok((r, vec![]))
             })
-            .map(|(result, _)| (Applied::Answer { result, value }, used))
+            .map(|(result, _)| Applied::Answer { result, value })
         }
         Outcome::Update(written) => {
             // checked before writing: values in range, every entity's history within its bound
@@ -261,7 +280,7 @@ pub fn apply_versions(
                 }
                 Ok((ev, states))
             })
-            .map(|(event, states)| (Applied::Event { event, states }, used))
+            .map(|(event, states)| Applied::Event { event, states })
         }
     }
 }

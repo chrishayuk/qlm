@@ -54,11 +54,11 @@ impl ExactStage {
     /// The context the memory reads in `doc`: the last `order - 1` tokens of prefix + document.
     pub fn context(&self, doc: &Document) -> Vec<u32> {
         let keep = self.mem.config().order.saturating_sub(1);
-        let d = doc.tokens();
-        let from_doc = d.len().min(keep);
-        let from_prefix = (keep - from_doc).min(self.cfg.prefix.len());
+        // the document's last tokens: its Token nodes' tokens when they are on the graph
+        let d = doc.last_tokens(keep);
+        let from_prefix = (keep - d.len()).min(self.cfg.prefix.len());
         let mut c = self.cfg.prefix[self.cfg.prefix.len() - from_prefix..].to_vec();
-        c.extend_from_slice(&d[d.len() - from_doc..]);
+        c.extend_from_slice(&d);
         c
     }
 }

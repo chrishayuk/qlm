@@ -128,11 +128,14 @@ def test_stopping_rejection_and_errors():
     x = g.add_node("quantity", mode="observed", op="record")
     g.set_attr(x, "value", 3)
     inv = invoke(caps, [[0.0, 0.0]], C.BindTable(0.5), bindings="with_repetition")
-    # a stopping log-probability enters the score
+    # a stopping log-probability enters the score (a Continue at the last depth is a rejection record, verdict
+    # "continue": it can never be extended)
     out = C.run_cycle(g, [x], [], goal_test=lambda i: ("continue", math.log(0.25)), invoke=inv,
                       **bounds(max_steps=1))
-    c = out["chains"][0]
-    assert abs(c["log_score"] - (c["step_log_scores"][0][1] + math.log(0.75))) < 1e-12
+    assert out["chains"] == []
+    c = out["rejected"][0]
+    assert c["verdict"] == "continue"
+    assert abs(c["log_score"] - (c["step_log_score"][1] + math.log(0.75))) < 1e-12
     # rejections are recorded; storage bounded
     out = C.run_cycle(g, [x], [], goal_test=lambda i: "reject", invoke=inv,
                       **bounds(max_steps=1, max_rejected_nodes=1))
@@ -151,3 +154,45 @@ def test_stopping_rejection_and_errors():
     out = C.run_cycle(g, [x], [], goal_test=lambda i: "continue", invoke=inv,
                       **bounds(max_expansions=[1, 0, 0]))
     assert out["status"] == "spent" and out["expansions_by_kind"] == {"invoke": 1, "effect": 0, "dense": 0}
+
+
+def test_a_raising_goal_test_stops_the_cycle_and_re_raises():
+    caps = [cap("arithmetic.multiply"), cap("arithmetic.add")]
+    g = G.Graph.typed(max_nodes=1000, max_edges=16)
+    x = g.add_node("quantity", mode="observed", op="record")
+    g.set_attr(x, "value", 3)
+    inv = invoke(caps, [[0.0, 0.0]], C.BindTable(0.5), bindings="with_repetition")
+    calls = []
+
+    class Boom(Exception):
+        pass
+
+    def test(info):
+        calls.append(info["depth"])
+        raise Boom("goal test failed")
+
+    with pytest.raises(Boom, match="goal test failed"):
+        C.run_cycle(g, [x], [], goal_test=test, invoke=inv, **bounds(max_steps=3))
+    assert calls == [1]  # before: every later step was tested (and rejected) after the first exception
+
+
+def test_the_scoped_route_keeps_one_derivation():
+    g = G.Graph.typed(max_nodes=1000, max_edges=16)
+    a, b = (g.add_node("entity", mode="observed", op="name") for _ in range(2))
+    C.observe(g, a, 10, mode="observed", op="stated", max_versions=16)
+    C.observe(g, b, 20, mode="observed", op="stated", max_versions=16)
+    n1, n2 = (g.add_node("quantity", mode="observed", op="record") for _ in range(2))
+    g.set_attr(n1, "value", 3)
+    g.set_attr(n2, "value", 4)
+    give = C.Effect.from_terms(2, [["SUB", "r0", "n"], ["ADD", "r1", "n"]], steps=STEPS)
+    effect = dict(effects=[give], score=[[0.0]], top_effects=4, max_bindings=16, max_versions=16,
+                  store_bits=1 << 16, work=64, region=REGION, result_bits=256, work_bits=512)
+    scope = {"keep": 1, "region": dict(max_nodes=1000, max_edges=64, max_dense_values=0)}
+    out = C.run_cycle(g, [a, b, n1, n2], [], goal_test=lambda i: "accept", effect=effect, scope=scope,
+                      **bounds(max_steps=1, beam=2))
+    assert out["status"] == "reached" and len(out["chains"]) == 1
+    ch = out["chains"][0]
+    assert ch["events"][0] is not None and ch["events"][0] in g.nodes_of("event")
+    # one current state per entity: the kept derivation's
+    assert C.current_state(g, a).kind == "value"
+    assert C.versions(g, a)[-1] in ch["results"][0]

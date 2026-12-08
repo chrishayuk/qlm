@@ -105,7 +105,7 @@ fn mask_evidence_matches_the_reference() {
                 let out = s.apply(&d, base_lp(pos, v)).unwrap();
                 assert!(max_diff(&out, &f64s(&st["out"])) < 1e-12, "position {pos}");
                 let t = st["tok"].as_u64().unwrap() as u32;
-                d.push(t, None);
+                d.push(t, None).unwrap();
                 s.push(&d, &pushed(t)).unwrap();
                 n += 1;
             }
@@ -254,7 +254,7 @@ fn slot_stage_matches_the_reference() {
                     &f64s(&st["out"]),
                 ));
                 let t = st["tok"].as_u64().unwrap() as u32;
-                d.push(t, None);
+                d.push(t, None).unwrap();
                 s.push(&d, &pushed(t)).unwrap();
             }
             let want: Vec<Value> = run["state"].as_array().unwrap().clone();

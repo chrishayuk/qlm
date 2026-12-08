@@ -95,6 +95,7 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+pub mod capability_address;
 pub mod compare;
 pub mod compose;
 pub mod correct;
@@ -127,6 +128,7 @@ pub mod slots;
 pub mod span_copy;
 pub mod spell;
 pub mod story;
+pub mod token_graph;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
@@ -173,3 +175,4 @@ pub use story::{
     score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
     StoryRead, StoryReadParts, StorySession, StoryState,
 };
+pub use token_graph::{BlockAttention, ReadPath, TokenGraph};

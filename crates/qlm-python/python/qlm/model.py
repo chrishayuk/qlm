@@ -162,6 +162,13 @@ class Model:
         capabilities by these ids, and a composed session writes one Capability node per capability."""
         return None if self.sections is None else self.sections.capabilities
 
+    @property
+    def capability_address(self):
+        """The checkpoint's fitted capability address (section ``capability-address/1``), a
+        ``qlm.capabilities.CapabilityAddress`` whose content id was verified on load; None when the checkpoint has
+        none. It scores the library's Capability nodes (every capability it names is in ``capabilities``)."""
+        return None if self.sections is None else self.sections.capability_address
+
     # --- the whole composition
     @property
     def composition(self):

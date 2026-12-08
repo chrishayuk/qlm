@@ -23,22 +23,70 @@ pub struct Proposal {
     pub log_prob: f64,
 }
 
+/// A transform's proposals for one derivation, with the work proposing used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Proposed {
+    pub proposals: Vec<Proposal>,
+    /// The work proposing did (candidate programs executed to test definedness: program steps). The driver
+    /// charges it to the kind's work account.
+    pub work: u64,
+    /// The allowance the driver gave ran out before proposing finished: the proposals are incomplete and the
+    /// driver stops the cycle, `Spent`.
+    pub spent: bool,
+}
+
+impl Proposed {
+    /// Proposals made without executing anything (no work).
+    pub fn free(proposals: Vec<Proposal>) -> Proposed {
+        Proposed {
+            proposals,
+            work: 0,
+            spent: false,
+        }
+    }
+}
+
 /// What an applied proposal wrote.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
     /// The step's Results, in the kind's order (an effect update: the new state nodes in role order).
     pub results: Vec<NodeId>,
-    /// The work the step used (program steps; for a dense map, multiply-adds).
+    /// The Event node an effect update wrote (not an output; `None` for every other step).
+    pub event: Option<NodeId>,
+    /// The work the step used (program steps; for a dense map, multiply-adds). At most the allowance the
+    /// driver gave.
     pub work: u64,
 }
 
-/// Why a proposal was not applied. The driver discards the step's region, so a refusal writes nothing.
+/// Why a proposal was not applied, with the work done before the refusal (the driver charges it). The driver
+/// discards the step's region, so a refusal writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum StepRefusal {
+pub struct StepRefusal {
+    pub reason: RefusalReason,
+    pub work: u64,
+}
+
+impl StepRefusal {
+    /// A refusal before any work was done.
+    pub fn new(reason: RefusalReason) -> StepRefusal {
+        StepRefusal { reason, work: 0 }
+    }
+
+    /// [`RefusalReason::Invalid`], before any work was done.
+    pub fn invalid(s: &str) -> StepRefusal {
+        StepRefusal::new(RefusalReason::Invalid(s.to_string()))
+    }
+}
+
+/// What a [`StepRefusal`] refuses for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RefusalReason {
     Effect(effects::Refusal),
     State(StateError),
     /// Anything else the transform refuses (an unknown op id, an operand without a value, an execution refusal).
     Invalid(String),
+    /// The allowance the driver gave (the rest of the kind's work account) ran out: the driver stops, `Spent`.
+    Spent,
 }
 
 /// The goal test's decision on a step's Results.
@@ -107,12 +155,14 @@ pub struct CycleConfig {
     pub beam: usize,
     /// Independent branches (steps reading only inputs and constants) per derivation; at least 1.
     pub max_branches: usize,
-    /// Result nodes of rejected steps kept in the graph (as evidence); beyond it a rejected step's region is
-    /// discarded and only its [`Rejection`] record is kept.
+    /// Nodes of rejected steps kept in the graph (as evidence): every node of the step's region (Results, an
+    /// Event, state versions), all marked rejected. Beyond it a rejected step's region is discarded and only its
+    /// [`Rejection`] record is kept. A Continue at the last depth (`max_steps`) is stored the same way.
     pub max_rejected_nodes: usize,
     /// Applications attempted per kind (refused ones included).
     pub max_expansions: [u64; 3],
-    /// Work per kind.
+    /// Work per kind: every execution the kind does, proposing (definedness tests) and applying, refused
+    /// applications included. Each execution is capped at what is left, so the bound limits the work done.
     pub max_work: [u64; 3],
     /// Added to a kind's log-probabilities before renormalising over the union (−∞ disables the kind). Data: a
     /// fitted class-A prior (counts), or 0 for none.
@@ -151,6 +201,8 @@ pub struct StepRecord {
     pub combined: f64,
     /// The step's content id ([`super::template`]).
     pub content: Id,
+    /// The Event node an effect update wrote (`None` for every other step).
+    pub event: Option<NodeId>,
     /// The goal test's log P(stop) after this step, if it gave one.
     pub stop_log_prob: Option<f64>,
 }
@@ -257,6 +309,8 @@ pub struct Chain {
     pub template_id: Id,
     /// Per step, its Result nodes.
     pub results: Vec<Vec<NodeId>>,
+    /// Per step, the Event node an effect update wrote (`None` for every other step).
+    pub events: Vec<Option<NodeId>>,
     /// Per step: (raw within-kind log-probability, combined log-probability).
     pub step_log_scores: Vec<(f64, f64)>,
     /// Per step: the goal test's log P(stop), if it gave one.
@@ -267,18 +321,34 @@ pub struct Chain {
     pub verdict: Verdict,
 }
 
+/// The scoped route ([`super::run_cycle_scoped`]): the whole cycle runs inside one outer region, and only the
+/// best `keep` accepted chains are committed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope {
+    /// The outer region's budgets (every step's region commits into it).
+    pub region: StateBudgets,
+    /// How many accepted chains to keep, best first (0 keeps nothing).
+    pub keep: usize,
+}
+
 /// The compact record every rejection keeps, whether or not its Results are still stored.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rejection {
+    /// The derivation's template, the rejected step included.
+    pub template: Template,
     pub template_id: Id,
     /// The rejected step's index in its derivation.
     pub step: usize,
     pub kind: Kind,
     pub op: Id,
+    /// Reject, or Continue for a step at the last depth (it can never be extended, so it is not kept as a chain).
     pub verdict: Verdict,
+    /// The rejected step's (raw within-kind, combined) log-probability.
+    pub step_log_score: (f64, f64),
     /// The derivation's score with the rejected step.
     pub log_score: f64,
-    /// Its Result nodes, marked rejected, when stored within `max_rejected_nodes`; `None` when not stored.
+    /// Its Result nodes, marked rejected, when stored within `max_rejected_nodes`; `None` when not stored (or
+    /// released by the scoped route).
     pub results: Option<Vec<NodeId>>,
 }
 
@@ -293,6 +363,9 @@ pub enum Status {
     Spent,
     /// The caller cancelled; the cycle stopped before the next application.
     Cancelled,
+    /// The graph's state budget (or the scoped route's outer region) refused to commit an accepted or continued
+    /// step: the step was discarded and the cycle stopped there, so no accept is ever dropped silently.
+    Full,
 }
 
 /// What a cycle did.
@@ -300,11 +373,12 @@ pub enum Status {
 pub struct CycleOutcome {
     pub status: Status,
     /// Every derivation applied and not rejected: accepted first, then continued; within each, by log-score
-    /// (highest first), then template id.
+    /// (highest first), then template id. The scoped route reports only the chains it kept.
     pub chains: Vec<Chain>,
     /// Every rejection, in the order it happened.
     pub rejected: Vec<Rejection>,
     pub expansions_by_kind: [u64; 3],
+    /// Work charged per kind: proposing and applying, refusals included (see [`CycleConfig::max_work`]).
     pub work_by_kind: [u64; 3],
     /// Applications refused (their regions discarded), per kind.
     pub refused_by_kind: [u64; 3],
@@ -314,17 +388,20 @@ pub struct CycleOutcome {
 /// deduplication and determinism; a transform proposes and applies.
 pub trait Transform {
     fn kind(&self) -> Kind;
-    /// The proposals for the next step of `at`, log-probabilities normalised among them. Re-addresses the current
-    /// graph: inputs, constants and `at`'s own Results. An error stops the cycle (a bound exceeded, a malformed
-    /// scorer).
+    /// The proposals for the next step of `at`, log-probabilities normalised among them, and the work proposing
+    /// used, at most `allowance` (the rest of the kind's work account): when it runs out, stop and report it
+    /// spent. Re-addresses the current graph: inputs, constants and `at`'s own Results. An error stops the cycle
+    /// (a bound exceeded, a malformed scorer).
     fn propose(
         &self,
         g: &Graph,
         t: &CycleTypes,
         at: &Partial,
         b: &StepBounds,
-    ) -> Result<Vec<Proposal>, String>;
-    /// Applies `p` to `at`, writing its Results into the graph (inside the region the driver opened).
+        allowance: u64,
+    ) -> Result<Proposed, String>;
+    /// Applies `p` to `at`, writing its Results into the graph (inside the region the driver opened), using at
+    /// most `allowance` work (refused [`RefusalReason::Spent`] when it runs out).
     fn apply(
         &self,
         g: &mut Graph,
@@ -332,6 +409,7 @@ pub trait Transform {
         at: &Partial,
         p: &Proposal,
         b: &StepBounds,
+        allowance: u64,
     ) -> Result<Applied, StepRefusal>;
 }
 
@@ -359,6 +437,9 @@ impl From<Verdict> for Decision {
 /// [`super::TypeGoal`] (declared type only) is the minimal baseline; [`super::ScoredGoal`] (P(stop) from features
 /// and weights, class A) is the intended route. A test comparing values with a known answer is an ORACLE: an
 /// evaluation control only. An Accept on a derivation with a dead branch is taken as Continue.
+///
+/// An error (a malformed test: a feature vector of the wrong length, a bad threshold, a caller's exception) stops
+/// the cycle with `Err`.
 pub trait GoalTest {
     fn test(
         &self,
@@ -367,7 +448,7 @@ pub trait GoalTest {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Decision;
+    ) -> Result<Decision, String>;
 }
 
 impl<F> GoalTest for F
@@ -381,8 +462,8 @@ where
         _goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Decision {
-        self(g, t, results, at).into()
+    ) -> Result<Decision, String> {
+        Ok(self(g, t, results, at).into())
     }
 }
 

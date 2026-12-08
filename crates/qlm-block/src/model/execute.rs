@@ -4,11 +4,11 @@
 use super::Model;
 use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
-use crate::read;
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::story::StoryContext;
+use crate::token_graph::{Reads, Table};
 use rayon::prelude::*;
 
 /// Rows decoded per readout product (results do not depend on it).
@@ -34,9 +34,26 @@ impl Model {
         first: &mut Vec<Vec<f64>>,
         x: &mut Vec<f64>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
+        self.position_from(Reads::Array, seq, t, route, roles, first, x)
+    }
+
+    /// [`Model::position`] with its reads (and further heads' routes) taken from `reads`: the
+    /// token array, or the rows and nodes of a session's token graph ([`crate::token_graph`]),
+    /// which must hold `seq`'s current sentence. Both give the same state bit for bit.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn position_from(
+        &self,
+        reads: Reads<'_>,
+        seq: &[usize],
+        t: usize,
+        route: &Route,
+        roles: &[RoleFilter],
+        first: &mut Vec<Vec<f64>>,
+        x: &mut Vec<f64>,
+    ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
-        let mut rt = read::read(self.value_table(), seq, route);
+        let mut rt = self.read_from(reads, Table::Values, seq, route);
         let g = self.role_columns(roles, seq, t, route);
         if self.second_pass() {
             debug_assert_eq!(
@@ -44,13 +61,13 @@ impl Model {
                 t,
                 "first-pass states of every earlier position"
             );
-            first.push(self.first_pass_state(seq, route, &g, &rt));
+            first.push(self.first_pass_state(reads, seq, route, &g, &rt));
             if let Some(c) = &self.context {
                 c.add_read(route, first, &mut rt);
             }
-            for h in &self.heads {
-                let hr = self.head_route(h, seq, t);
-                let r2 = read::read(&h.values, seq, &hr);
+            for (i, h) in self.heads.iter().enumerate() {
+                let hr = self.head_route_from(reads, h, seq, t);
+                let r2 = self.read_from(reads, Table::Head(i), seq, &hr);
                 rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
                 if let Some(c) = &h.context {
                     c.add_read(&hr, first, &mut rt);
@@ -64,15 +81,17 @@ impl Model {
 
     /// A position's first-pass state `[Σ a e(tok) | g]`: the embedding read through the primary
     /// route (equal to `primary` when there is no learned value table), then the role columns.
+    /// The embedding read is taken from `reads` (the token array or a token graph's rows).
     pub(crate) fn first_pass_state(
         &self,
+        reads: Reads<'_>,
         seq: &[usize],
         route: &Route,
         g: &[f64],
         primary: &[f64],
     ) -> Vec<f64> {
         let mut s = if self.values.is_some() {
-            read::read(&self.embed, seq, route)
+            self.read_from(reads, Table::Embed, seq, route)
         } else {
             primary.to_vec()
         };

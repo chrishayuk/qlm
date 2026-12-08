@@ -27,6 +27,6 @@ pub use bind::BindTable;
 pub use constant::{is_constant, write_constant, CONSTANT};
 pub use keys::CountedKeys;
 pub use step::{
-    invoke_step, operands, state_features, Bindings, Invocable, InvokeConfig, Operand,
-    StepCandidate,
+    invoke_step, operands, state_features, state_features_of, Bindings, Invocable, InvokeConfig,
+    Operand, StepCandidate,
 };

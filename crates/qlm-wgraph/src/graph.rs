@@ -322,6 +322,12 @@ impl Graph {
         }
     }
 
+    /// The token nodes in the order they were added (the graph's token index): a token's ordinal here is its
+    /// position in the token stream, whatever typed nodes lie between tokens.
+    pub fn token_nodes(&self) -> &[NodeId] {
+        &self.token_nodes
+    }
+
     /// The current position (the last token node), if any token was added.
     pub fn current(&self) -> Option<NodeId> {
         self.current

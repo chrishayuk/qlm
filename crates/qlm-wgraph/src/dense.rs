@@ -72,6 +72,40 @@ impl DenseStore {
     }
 }
 
+/// The rows of one dense type, read-only ([`Graph::dense_rows`]): row `i` is the `i`-th row written (a discarded
+/// region's rows are released, so rows stay contiguous).
+#[derive(Clone, Copy, Debug)]
+pub struct DenseRows<'a> {
+    store: &'a DenseStore,
+}
+
+impl<'a> DenseRows<'a> {
+    /// Values per row.
+    pub fn width(&self) -> usize {
+        self.store.width
+    }
+    /// Number of rows.
+    pub fn len(&self) -> usize {
+        self.store.owners.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.store.owners.is_empty()
+    }
+    /// Row `i`'s vector (panics when `i >= len()`).
+    pub fn row(&self, i: usize) -> &'a [f64] {
+        let w = self.store.width;
+        &self.store.data[i * w..(i + 1) * w]
+    }
+    /// The node holding row `i`, if `i < len()`.
+    pub fn owner(&self, i: usize) -> Option<NodeId> {
+        self.store.owners.get(i).copied()
+    }
+    /// The row of node `n`, if it carries the type.
+    pub fn row_of(&self, n: NodeId) -> Option<usize> {
+        self.store.rows.get(&n).copied()
+    }
+}
+
 /// Every dense type of one graph and the number of values stored.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct DenseState {
@@ -172,6 +206,17 @@ impl Graph {
         self.state.dense.stores.get(&t)?.get(n)
     }
 
+    /// Read-only access to the rows of dense type `t` in the order they were first written (`None`: an undeclared
+    /// type). A reader that visits many rows in a known order (attention over token nodes) indexes them by row
+    /// instead of looking each node up.
+    pub fn dense_rows(&self, t: TypeId) -> Option<DenseRows<'_>> {
+        self.state
+            .dense
+            .stores
+            .get(&t)
+            .map(|store| DenseRows { store })
+    }
+
     /// The nodes carrying dense type `t`, in id order.
     pub fn dense_nodes(&self, t: TypeId) -> Vec<NodeId> {
         let mut v = (self.state.dense.stores.get(&t))
@@ -192,15 +237,22 @@ impl Graph {
     pub fn read_dense(&self, weights: &[(NodeId, f64)], t: TypeId) -> Result<Vec<f64>, StateError> {
         let s = (self.state.dense.stores.get(&t))
             .ok_or(StateError::Malformed("an undeclared dense type"))?;
-        let mut out = vec![0.0; s.width];
+        let width = s.width;
+        let mut out = vec![0.0; width];
+        // nodes are often read in the order their rows were written (a sentence's tokens): the
+        // row after the previous one is tried first, by its owner, before the node -> row map
+        let mut next = 0;
         for &(n, w) in weights {
             if !w.is_finite() {
                 return Err(StateError::Weight);
             }
-            let x = s
-                .get(n)
-                .ok_or(StateError::Malformed("a read node without the dense type"))?;
-            for (o, &xi) in out.iter_mut().zip(x) {
+            let r = match s.owners.get(next) {
+                Some(&o) if o == n => next,
+                _ => *(s.rows.get(&n))
+                    .ok_or(StateError::Malformed("a read node without the dense type"))?,
+            };
+            next = r + 1;
+            for (o, &xi) in out.iter_mut().zip(&s.data[r * width..(r + 1) * width]) {
                 *o += w * xi;
             }
         }
