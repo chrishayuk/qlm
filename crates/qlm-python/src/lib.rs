@@ -6,6 +6,8 @@
 //!   provenance, budgets, `NodeRef`, `StateError`);
 //! - [`graph_address`]: the common addressing contract (`Lift`, `Same`, `HasValue`, `Follow`,
 //!   `Back`, `normalise`);
+//! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `address_dense` /
+//!   `read_dense` / `set_dense_transformed`, `apply_matrix`);
 //! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
 //! - [`hmm`]: the HMM of contextual roles (`Hmm`);
 //! - [`metrics`]: metrics and watchable run directories;
@@ -60,6 +62,7 @@ mod decoder;
 mod exact;
 mod graph;
 mod graph_address;
+mod graph_dense;
 mod graph_state;
 mod heads;
 mod hmm;
@@ -109,6 +112,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
     graph_state::register(m)?;
     graph_address::register(m)?;
+    graph_dense::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;

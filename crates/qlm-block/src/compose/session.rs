@@ -43,6 +43,7 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
     StateBudgets {
         max_nodes: max_tokens.saturating_mul(4).saturating_add(16),
         max_edges: max_tokens.saturating_add(16),
+        max_dense_values: 0,
     }
 }
 

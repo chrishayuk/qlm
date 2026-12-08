@@ -443,5 +443,6 @@ fn doc_state() -> Document {
     Document::new(qlm_wgraph::StateBudgets {
         max_nodes: 64,
         max_edges: 64,
+        max_dense_values: 0,
     })
 }

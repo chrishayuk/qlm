@@ -40,6 +40,7 @@ fn setup(vals: &[i64]) -> (Graph, QuantityTypes, usize) {
     g.set_state_budgets(StateBudgets {
         max_nodes: 1000,
         max_edges: 1000,
+        max_dense_values: 0,
     });
     let t = QuantityTypes::intern(&mut g);
     let obs = |op: &str| Provenance {
@@ -323,6 +324,7 @@ fn bounds_and_errors_are_named() {
     g.set_state_budgets(StateBudgets {
         max_nodes: 3,
         max_edges: 1000,
+        max_dense_values: 0,
     });
     let ops = operands(&g, &t, &|_| vec![]);
     let e = invoke_step(

@@ -71,6 +71,7 @@ impl SlotSession {
         let budgets = StateBudgets {
             max_nodes: max_tokens.saturating_mul(2).saturating_add(1),
             max_edges: cfg.slot_of.iter().max().map_or(1, |&c| c as usize + 1),
+            max_dense_values: 0,
         };
         Self::on_graph(
             cfg,

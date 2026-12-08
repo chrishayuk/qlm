@@ -99,6 +99,7 @@ fn mask_evidence_matches_the_reference() {
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
+                max_dense_values: 0,
             });
             for (pos, st) in run.as_array().unwrap().iter().enumerate() {
                 let out = s.apply(&d, base_lp(pos, v)).unwrap();
@@ -244,6 +245,7 @@ fn slot_stage_matches_the_reference() {
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
+                max_dense_values: 0,
             });
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 assert_eq!(s.focus(), u32s(&st["focus"]));

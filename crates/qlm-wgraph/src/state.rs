@@ -14,7 +14,7 @@
 //! [`qlm_alu::NodeId`] (`Value::Ref`, `qlm_store::Address::Node`). Objects of the immutable model
 //! graph (capabilities, learned tables) are referred to by their content hash, [`ModelRef`].
 //!
-//! Bounds: non-token nodes and edges are bounded by caller-supplied [`StateBudgets`]; a graph whose
+//! Bounds: non-token nodes, edges and dense values are bounded by caller-supplied [`StateBudgets`]; a graph whose
 //! budgets were never set refuses typed writes rather than assume a limit. Attribute writes
 //! *set* (an exact value replaces the previous one); edge writes either add or set (replace every
 //! edge of that relation from the source), as slot state needs.
@@ -127,6 +127,9 @@ pub struct StateBudgets {
     pub max_nodes: usize,
     /// Edges out of one node.
     pub max_edges: usize,
+    /// Dense feature values (`f64`s, rows × width) stored on the scope's nodes (`crate::dense`). 0 refuses every
+    /// dense write.
+    pub max_dense_values: usize,
 }
 
 /// Why a typed-state operation was refused.
@@ -171,6 +174,8 @@ pub(crate) struct State {
     /// Open regions, innermost last (`crate::region`).
     pub(crate) regions: Vec<crate::region::OpenRegion>,
     pub(crate) next_region: u64,
+    /// Dense node features (`crate::dense`).
+    pub(crate) dense: crate::dense::DenseState,
 }
 
 impl Graph {

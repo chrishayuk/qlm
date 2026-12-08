@@ -224,15 +224,17 @@ impl PyGraph {
     }
 
     // --- typed state (`qlm_wgraph::state`; conversions in `graph_state`). Typed writes need budgets
-    // first (`set_state_budgets`); there are no defaults.
+    // first (`set_state_budgets`); there are no defaults, except `max_dense_values=0`, which refuses every dense
+    // write until a budget is stated.
     /// An empty graph (no token passes) for typed state alone, with its budgets set.
     #[staticmethod]
-    #[pyo3(signature = (*, max_nodes, max_edges))]
-    fn typed(max_nodes: usize, max_edges: usize) -> PyGraph {
+    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
+    fn typed(max_nodes: usize, max_edges: usize, max_dense_values: usize) -> PyGraph {
         let mut inner = g::Graph::new(&[], vec![], vec![], 0, true, g::Predict::Final);
         inner.set_state_budgets(g::StateBudgets {
             max_nodes,
             max_edges,
+            max_dense_values,
         });
         PyGraph {
             inner,
@@ -241,14 +243,21 @@ impl PyGraph {
         }
     }
 
-    /// Opens a region (`qlm_wgraph::region`) bounded by its own `max_nodes` (nodes made in it) and `max_edges`
-    /// (edges out of one of its nodes). While it is open only its nodes can be written. Returns its start id.
-    #[pyo3(signature = (*, max_nodes, max_edges))]
-    fn open_region(&mut self, max_nodes: usize, max_edges: usize) -> PyResult<NodeId> {
+    /// Opens a region (`qlm_wgraph::region`) bounded by its own `max_nodes` (nodes made in it), `max_edges`
+    /// (edges out of one of its nodes) and `max_dense_values` (dense values on its nodes; 0, the default, refuses
+    /// dense writes in it). While it is open only its nodes can be written. Returns its start id.
+    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
+    fn open_region(
+        &mut self,
+        max_nodes: usize,
+        max_edges: usize,
+        max_dense_values: usize,
+    ) -> PyResult<NodeId> {
         let r = (self.inner)
             .open_region(g::StateBudgets {
                 max_nodes,
                 max_edges,
+                max_dense_values,
             })
             .map_err(state_err)?;
         let start = r.start();
@@ -289,13 +298,68 @@ impl PyGraph {
         self.inner.open_regions()
     }
 
+    // --- dense node features (`qlm_wgraph::dense`; conversions in `graph_dense`).
+    /// Declares dense type `name` with `width` values per vector (the same width again is accepted; another is
+    /// refused).
+    fn declare_dense(&mut self, name: &str, width: usize) -> PyResult<()> {
+        self.declare_dense_(name, width)
+    }
+
+    /// Sets node `n`'s vector of dense type `t` (a list of floats or a 1-D array; any node kind, token nodes
+    /// included). Needs `max_dense_values` room in the current scope.
+    fn set_dense(&mut self, n: NodeId, t: &str, v: &Bound<'_, PyAny>) -> PyResult<()> {
+        self.set_dense_(n, t, v)
+    }
+
+    /// Node `n`'s vector of dense type `t`, or None.
+    fn dense(&self, n: NodeId, t: &str) -> Option<Vec<f64>> {
+        self.dense_(n, t)
+    }
+
+    /// Bilinear addressing by dense features: `(q_from · Q) · (k_j · K) + beta[bucket_j]` for every node carrying
+    /// type `k` other than `from_node` (with `causal`, only those before it), highest first, ties by node id. The
+    /// bucket is the candidate's integer attribute `bias_attr`; a candidate without one in range gets no bias.
+    #[pyo3(signature = (from_node, q, k, Q, K, bias_attr=None, beta=None, causal=false))]
+    #[allow(non_snake_case, clippy::too_many_arguments)]
+    fn address_dense(
+        &mut self,
+        from_node: NodeId,
+        q: &str,
+        k: &str,
+        Q: &Bound<'_, PyAny>,
+        K: &Bound<'_, PyAny>,
+        bias_attr: Option<&str>,
+        beta: Option<&Bound<'_, PyAny>>,
+        causal: bool,
+    ) -> PyResult<Vec<(NodeId, f64)>> {
+        self.address_dense_(from_node, q, k, Q, K, bias_attr, beta, causal)
+    }
+
+    /// `Σ w_j x_j` over `[(node, weight)]` (weights as given: normalise first) of the nodes' type-`t` vectors.
+    fn read_dense(&self, weights: Vec<(NodeId, f64)>, t: &str) -> PyResult<Vec<f64>> {
+        self.read_dense_(weights, t)
+    }
+
+    /// Writes `x · M` as node `n`'s vector of dense type `out`.
+    #[allow(non_snake_case)]
+    fn set_dense_transformed(
+        &mut self,
+        n: NodeId,
+        out: &str,
+        M: &Bound<'_, PyAny>,
+        x: &Bound<'_, PyAny>,
+    ) -> PyResult<()> {
+        self.set_dense_transformed_(n, out, M, x)
+    }
+
     /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
-    /// one node.
-    #[pyo3(signature = (*, max_nodes, max_edges))]
-    fn set_state_budgets(&mut self, max_nodes: usize, max_edges: usize) {
+    /// one node, `max_dense_values` dense values stored (0, the default, refuses every dense write).
+    #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]
+    fn set_state_budgets(&mut self, max_nodes: usize, max_edges: usize, max_dense_values: usize) {
         self.inner.set_state_budgets(g::StateBudgets {
             max_nodes,
             max_edges,
+            max_dense_values,
         });
     }
 
