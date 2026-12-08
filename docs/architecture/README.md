@@ -33,6 +33,7 @@ processes that operate on one architecture:
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
 | code | [code.md](code.md) | crates and their layering, where code goes, how Python wraps the engine |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
+| review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 
 Every mechanism in the engine or in an experiment must have a place in one of these elements. If it does not, it is
 architectural drift: see [principles.md](principles.md) §5.
