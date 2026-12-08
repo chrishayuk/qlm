@@ -4,13 +4,17 @@
 
 ```
 qlm-alu      shared identity (NodeId, Value::Ref), exact typed values, elementary operations
-  ├── qlm-store    memory: registers, addressable memory, atomic writes
+  ├── qlm-store    memory: registers, addressable memory, read-only windows, atomic writes
   │     └── qlm-step     bounded execution: atomic budgeted instructions, traces, replay
-  │           └── qlm-program  executable capabilities: program graphs, exec, content-addressed library, modes
-  │                 └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection
-  └── qlm-wgraph   the working graph: typed state, statistical features, the Address contract, lift tables, the decoder
-qlm-block    language: representation, addressing kernels, reads, transforms, readout, learning (fit/), orchestration;
-             depends on qlm-wgraph and qlm-program
+  │           └── qlm-program  executable capabilities: program graphs, exec (traced calls), content-addressed
+  │                 │          library and its JSON form, modes, effects, derivation templates
+  │                 └── qlm-synth    capability acquisition: search, refinement, terms, staged search, selection,
+  │                                  effect acquisition, promotion of cycle templates
+  └── qlm-wgraph   the working graph: typed state, regions, statistical and dense features, the Address contract,
+                   lift tables, the decoder
+qlm-block    language: representation, addressing kernels, token graph, reads, transforms, readout, learning (fit/),
+             the bounded cycle, effects on the graph, capability addressing, orchestration;
+             depends on qlm-wgraph, qlm-program and qlm-format
 qlm-format   checkpoints · qlm-metrics observability · qlm-python (import qlm) · qlm-cli (the qlm command)
 ```
 

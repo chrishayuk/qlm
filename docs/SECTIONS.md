@@ -2,7 +2,9 @@
 
 The exact memory, its mixture, the slot memory, the span copy channel and the open vocabulary
 (`qlm-block` modules `exact`, `mix`, `slots`, `span_copy`, `spell`) are data plus parameters. This
-note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format` version 2).
+note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format` version 2), and
+with them the numeric read and its policy, the composition, the capability library, a fitted
+capability address and the model sections.
 
 ## Principles
 

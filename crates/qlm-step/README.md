@@ -19,7 +19,8 @@ budget, and with a replayable trace.
 - **Parsing:** takes caller-supplied `ParseLimits` (maximum literal length, checked before any
   arithmetic).
 - **Trace:** each step records its instruction, every value read, its writes and its outcome.
-  `replay` re-executes a trace from its initial state and reports the first step that differs.
+  `replay` re-executes a trace from its initial state and reports the first step that differs. A
+  segment drained by `take_trace` replays from the store as it was when its first step began.
 - **Text:** canonical forms for instructions (`APPLY MUL r0 r0 r1`, `WRITE [r1] #-7/3`), trace lines
   and state snapshots, versioned by `TEXT_FORMAT`. Non-canonical instruction text is rejected.
 

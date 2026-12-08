@@ -92,17 +92,18 @@ how parameters are learned.
 
 The element-by-element specification is `docs/architecture/`; the current/transitional/target status is
 `docs/architecture/status.md`. Two tracks over shared formats, observability and interfaces (diagram in `README.md`):
-- **Language model:** `qlm-block` (the block: inference stages, and learning in `fit`),
-  `qlm-wgraph` (the working graph and its signed decoder). `qlm-grammar` (the closed grammar-induction
-  experiments QLM-001 to QLM-005 on the Q-systems language) was removed on 2026-12-08; it is preserved at the tag
-  `archive/qlm-grammar-2026-12-08`.
+- **Language model:** `qlm-block` (the block's inference stages and sessions; the bounded cycle, effects, and capability
+  invocation and addressing over the working graph; checkpoint sections; learning in `fit`),
+  `qlm-wgraph` (the working graph: typed state, regions, sparse and dense features, and its signed decoder).
+  `qlm-grammar` (the closed grammar-induction experiments QLM-001 to QLM-005 on the Q-systems language) was
+  removed on 2026-12-08; it is preserved at the tag `archive/qlm-grammar-2026-12-08`.
 - **Computation:** `qlm-alu` → `qlm-store` → `qlm-step` → `qlm-program` → `qlm-synth`, strictly
   layered. Each crate's docs say what it deliberately does not do.
   - `qlm-program` is what an acquired program IS: program graphs (the single representation),
     their rule form and executor; binding, composition and the library of acquired programs
     belong here.
-  - `qlm-synth` is how programs are ACQUIRED: search, refinement, and later rule induction and
-    mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
+  - `qlm-synth` is how programs are ACQUIRED: search, refinement, promotion of cycle templates (a
+    functional test, not formal verification), and later rule induction and mining of recurring structure. A separate `qlm-schema` is deferred until a second kind of
     knowledge (semantic, grammatical) shares those mechanisms.
 - **Shared:** `qlm-format`, `qlm-metrics` (the working graph's own ids, budgets and constants are `qlm-wgraph::basics`, scoped to that subsystem; extract a shared crate only when real shared use appears). **Interfaces:** `qlm-python`, `qlm-cli`.
 

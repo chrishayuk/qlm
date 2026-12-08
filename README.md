@@ -14,10 +14,18 @@ explicit, inspectable operations, not "no matrices".
 follows: graph-native, neural-network-free, no backpropagation beyond one frozen stage, and acquired capabilities as
 first-class objects.
 
-**Graph-native: current and target.** Next-token prediction runs over token arrays in the block (`qlm-block`), not
-over working-graph nodes. The typed working graph (`qlm-wgraph`) carries slot memory, numeric-read derivations,
-effects and dense node features today. Making token prediction address graph nodes, and making capabilities
-checkpoint-resident, are target ([`docs/architecture/status.md`](docs/architecture/status.md)).
+**Graph-native: current and transitional.**
+- **Token prediction.** A story or composed session writes each token as a Token node on its working graph
+  (`qlm-wgraph`). The block's attention addresses those nodes, and its value reads come from their rows. The token
+  array path remains as the parity reference: both paths give the same predictions, bit for bit.
+- **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
+  nodes, and are addressed by a counted table (`capability-address/1`).
+- **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
+  capability, semantic-effect and dense transforms, under caller budgets.
+- **Still transitional.** The composed session's stages do not run on the cycle yet, and some per-session state is
+  still in arrays beside the graph.
+
+Details: [`docs/architecture/status.md`](docs/architecture/status.md).
 
 It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
 model is still short of a small transformer trained on the same data, and its stories are not
@@ -112,12 +120,16 @@ share the formats, observability and interfaces: the **language model** and **co
  ──────────────────────────────────────── import qlm (qlm-python) · qlm CLI ─────────────────────────────────────────────
  language model                                                │ computation
  qlm-block    represent → address → route → read → transform   │ qlm-synth    acquire programs from examples: exact-execution
-              → decode, trace + replay; HMM of contextual roles │              search, counterexample refinement
-              fit/: attention credit, value tables, Baum-Welch │ qlm-program  acquired programs as data: program graphs, their
- qlm-wgraph   working graph: sparse features, addressing,      │              rule form and exact executor, replay verification
-              writes, lifts; signed log-linear decoder         │ qlm-step     atomic, budgeted, traced instructions; replay
-                                                               │ qlm-store    registers and addressable memory, atomic writes
-                                                               │ qlm-alu      exact values and operations, explicit errors
+              → decode; trace + replay; contextual-role HMM    │              search, counterexample refinement, effect
+              token_graph/: Token nodes; attention as Address  │              acquisition; promotion of cycle templates
+              cycle/: bounded cycle over invoke, effect,       │ qlm-program  acquired programs as data: program graphs, their
+              dense transforms; effects/: entity state         │              rule form and exact executor, traced calls,
+              model_library, capability_address/: checkpoint   │              templates, the capability JSON store form
+              capabilities and their counted addressing        │ qlm-step     atomic, budgeted, traced instructions; replay
+              fit/: attention credit, value tables, Baum-Welch │ qlm-store    registers and addressable memory, atomic writes
+ qlm-wgraph   working graph: typed nodes, regions, sparse and  │ qlm-alu      exact values and operations, explicit errors
+              dense features, addressing, writes, lifts;       │
+              signed log-linear decoder                        │
  ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
  shared       qlm-format (immutable checkpoints) · qlm-metrics (metrics, run directories)
  interfaces   qlm-python (import qlm) · qlm-cli (the qlm command)
@@ -146,12 +158,16 @@ module with its own type, and the model is their composition:
 | represent | `embed.rs` | `Embeddings` (dense or sparse) | e(token) |
 | address | `address.rs` | `Addressing`, `Relevance` | s(t, j) = (q M) . k_j + bb[band] + q . qb[band] |
 | route | `route.rs` | `Slot`, `Route`, `Policy` | which earlier nodes are read, with what weight |
-| read | `read.rs` | | r = Σ weight · e(node) |
+| read | `read.rs`, `token_graph/read.rs` | `ReadPath` | r = Σ weight · e(node), from the token array or from the Token nodes' rows (`Graph::read_dense`) |
 | transform | `memory.rs` | `Memory`, `Activation` | f = Σ w v over the nearest keys of [e; r] |
 | decode | `readout/` | `Readout` (+ its objective in `readout/linear.rs`) | softmax(x W) |
 | provenance | `provenance.rs` | `Provenance`, `Intervention`, `Counterfactual`, `Stage` | what ran, and what an intervention invalidates (`Model::intervene`; Python's `BlockModel.replay`) |
 | composition | `model/mod.rs` | `Model`, `Arm` | runs the stages; loads a checkpoint |
 | inspection | `explain.rs` | `Explanation`, `Candidate` | one prediction, stage by stage, from the engine's own functions |
+| graph tokens | `token_graph/` | `TokenGraph`, `BlockAttention` | Token and Sentence nodes with their rows; the block's attention as an `Address` over them |
+| cycle | `cycle/` | `run_cycle`, `Transform`, `GoalTest` | address → transform → write → re-address over invoke, effect and dense transforms, with beams, budgets and regions |
+| effects | `effects/` | `current_state`, `apply_versions` | versioned entity state and Event nodes |
+| capabilities | `model_library.rs`, `invoke/`, `capability_address/` | `ModelLibrary`, `Invocable`, `CapabilityAddress` | capabilities from the checkpoint, invoked on graph operands, addressed by a counted table |
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
@@ -269,21 +285,27 @@ QLM_BC_CKPT=../esoteric/q-lm/ckpt/fblock-F1-100k-att-learnBC cargo test -p qlm-c
 ## Layout
 
 ```
-crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, decoder.rs (signed log-linear
-                    decoder) (+ synthetic data, benches)
+crates/qlm-wgraph   working graph: basics.rs (ids, values, budgets, py_sum), node.rs, ops.rs, lift.rs, graph.rs, state.rs (typed state),
+                    region.rs (scoped regions), dense.rs and dense_address.rs (dense node features), typed_features.rs,
+                    decoder.rs (signed log-linear decoder) (+ synthetic data, benches)
 crates/qlm-format   immutable checkpoints (manifest, vocabulary, .npy), verified on open
 crates/qlm-block    the embedding-native block: one module per stage (readout/ with its objective),
-                    trace, replay, explain, the HMM of contextual roles; fit/ (learning over a
-                    frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
+                    trace, replay, explain, the HMM of contextual roles; story/ and compose/ (sessions
+                    over one working graph per document); token_graph/; cycle/, invoke/, effects/;
+                    model_library.rs, capability_address/, sections/ (checkpoint sections); fit/
+                    (learning over a frozen model: attention, value tables, Baum-Welch) (+ bench_data, benches)
 crates/qlm-metrics  metrics.rs, roles.rs, run.rs (watchable run directories)
 crates/qlm-python   Python bindings, one module per bound area: import qlm
 crates/qlm-cli      the qlm command: WG-001's token-occurrence graph (closed experiment, built in) and qlm block (a checkpoint)
 crates/qlm-alu      exact values (integers, rationals, booleans, references, unknowns) and operations
 crates/qlm-store    register file and addressable memory, read-only registers, atomic batched writes
 crates/qlm-step     atomic budgeted instructions (READ WRITE APPLY HALT), traces, replay, text forms
-crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs); parity fixtures
-crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms, bottom up
-python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace)
+crates/qlm-program  program graphs (graph.rs), their rule form and executor (rules.rs, exec.rs with traced calls), templates
+                    (template.rs), capabilities and their JSON form (capability/), effects (effect/); parity fixtures
+crates/qlm-synth    task.rs space.rs eval.rs search.rs exact.rs refine.rs: acquisition from examples; term.rs observe.rs enumerate.rs: terms,
+                    bottom up; effect/: effect acquisition; compose/: promotion of cycle templates; import.rs: library import
+python/bin          qlm_watch.py (watch a run from outside), qlm_trace.py (a verified native trace), qlm_run_checkpoint.py,
+                    qlm_trace_vocab.py, qlm_write_sections.py
 traces/             verified golden traces (see traces/README.md)
 python/tests        parity with the Python reference (graph, HMM, block)
 python/bench        engine against reference on real data (JSON results in bench/results/)
@@ -368,8 +390,9 @@ qlm.ENGINE_REVISION                                # recorded in checkpoint prov
 
 # stories: the block per sentence, story memory across sentences (qlm-block::story)
 blk.story()                                        # the story memory (params, status), or None
-ss = blk.story_session(max_tokens=2000)            # a story token by token; END closes a sentence
+ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence
 lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
+x = ss.readout_input()                             # the vector the readout multiplies (state + story read)
 lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
 sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
 
@@ -378,6 +401,10 @@ m.add_tokens(bits, positions, ranks, is_end, seen_before, ref_bits=ref)
 print(m.report("model vs reference"))
 run = qlm.Run("runs/x", {"model": "block-s1"})   # watchable from outside
 run.event("iteration", {"dev_bits": 5.94}); run.status({"stage": "training"}, metrics=m)
+
+# capabilities, effects and the cycle: qlm.capabilities (examples in python/tests/test_cycle.py,
+# test_effects.py, test_promote.py, test_capability_address.py)
+from qlm.capabilities import run_cycle, apply_effect, promote_template, fit_capability_address
 ```
 
 ## Watching a run

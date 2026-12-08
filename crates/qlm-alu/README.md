@@ -3,10 +3,11 @@
 The exact arithmetic-logic unit of the Q-LM compute engine: the *mill*. It applies one primitive
 operation to typed exact values and returns a typed exact value or a typed error.
 
-It is deliberately a separate, dependency-light crate. Nothing else in the workspace depends on
-it yet, and it depends on no other Q-LM crate. Registers, memory, rule execution and traces are
-separate components built on top of it. The programs that run on this machinery are meant to be
-acquired by learning, never written into it.
+It is deliberately a separate, dependency-light crate at the bottom of the workspace: it depends on
+no other Q-LM crate, and the store, step, program, synthesis, working-graph and block crates build
+on its values. Registers, memory, rule execution and traces are separate components built on top
+of it. The programs that run on this machinery are meant to be acquired by learning, never written
+into it.
 
 ## Contents
 
