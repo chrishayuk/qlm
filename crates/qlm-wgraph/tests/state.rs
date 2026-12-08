@@ -321,3 +321,40 @@ fn a_refused_overwrite_keeps_the_old_value() {
     assert!(g.room_for(0, &[(a, 1)]).is_err());
     assert!(g.room_for(0, &[(99, 0)]).is_err());
 }
+
+#[test]
+fn every_mode_has_one_name_and_names_round_trip() {
+    let names: Vec<&str> = Mode::ALL.iter().map(|m| m.name()).collect();
+    assert_eq!(
+        names,
+        [
+            "statistical",
+            "supplied",
+            "acquired",
+            "verified",
+            "unverified-native",
+            "observed"
+        ]
+    );
+    for m in Mode::ALL {
+        assert_eq!(Mode::from_name(m.name()), Some(m));
+    }
+    assert_eq!(Mode::from_name("native"), None);
+    assert_eq!(Mode::from_name("Supplied"), None);
+}
+
+#[test]
+fn a_substituted_value_is_recorded_as_unverified_native() {
+    let mut g = graph();
+    let n = g
+        .add_node(
+            NodeKind::Result,
+            Provenance {
+                mode: Mode::UnverifiedNative,
+                by: None,
+                op: "MUL".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(g.provenance(n).unwrap().mode, Mode::UnverifiedNative);
+}

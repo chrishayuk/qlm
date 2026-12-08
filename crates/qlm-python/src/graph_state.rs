@@ -48,14 +48,6 @@ const KINDS: [(&str, g::NodeKind); 9] = [
     ("capability", g::NodeKind::Capability),
 ];
 
-const MODES: [(&str, g::Mode); 5] = [
-    ("statistical", g::Mode::Statistical),
-    ("supplied", g::Mode::Supplied),
-    ("acquired", g::Mode::Acquired),
-    ("verified", g::Mode::Verified),
-    ("observed", g::Mode::Observed),
-];
-
 pub(crate) fn kind(s: &str) -> PyResult<g::NodeKind> {
     (KINDS.iter().find(|k| k.0 == s).map(|k| k.1)).ok_or_else(|| {
         let names: Vec<&str> = KINDS.iter().map(|k| k.0).collect();
@@ -72,18 +64,14 @@ pub(crate) fn kind_name(k: g::NodeKind) -> &'static str {
 }
 
 fn mode(s: &str) -> PyResult<g::Mode> {
-    (MODES.iter().find(|m| m.0 == s).map(|m| m.1)).ok_or_else(|| {
-        let names: Vec<&str> = MODES.iter().map(|m| m.0).collect();
+    g::Mode::from_name(s).ok_or_else(|| {
+        let names: Vec<&str> = g::Mode::ALL.iter().map(|m| m.name()).collect();
         PyValueError::new_err(format!("unknown mode {s:?} ({})", names.join(", ")))
     })
 }
 
 pub(crate) fn mode_name(m: g::Mode) -> &'static str {
-    MODES
-        .iter()
-        .find(|x| x.1 == m)
-        .map(|x| x.0)
-        .expect("every mode is named")
+    m.name()
 }
 
 /// A model-graph object's identity from its 64 hex digits (a capability id's text).

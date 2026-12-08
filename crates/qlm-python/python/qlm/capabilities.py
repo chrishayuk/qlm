@@ -24,3 +24,11 @@ __all__ = [
     "acquire", "merge", "call_operation", "capability_id", "Library", "Capability", "write_quantities", "answer_values",
     "Invocable", "CountedKeys", "BindTable", "operands", "state_features", "invoke_step",
 ]
+
+# Labelled execution (qlm-program `modes`): ``EXECUTION_MODES`` (supplied, acquired, verified, unverified-native) and
+# ``ModeExecutor(capabilities, callables, order, *, proofs, contract, result_bits, work_bits, store_bits)``: every
+# call served by the allowed modes in order or refused, never silently native; ``report()`` counts calls by mode;
+# ``step_allowance(contract, args)``: the steps a contract allows a call.
+from ._engine import EXECUTION_MODES, ModeExecutor, step_allowance  # noqa: E402,F401
+
+__all__ += ["EXECUTION_MODES", "ModeExecutor", "step_allowance"]

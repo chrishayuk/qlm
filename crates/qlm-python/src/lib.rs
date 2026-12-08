@@ -31,6 +31,8 @@
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
 //! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
+//! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
+//!   acquired, verified or unverified-native, or refused, and the account by mode);
 //! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
 //!   the working graph (`write_quantities`, `answer_values`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
@@ -64,6 +66,7 @@ mod hmm;
 mod interact;
 mod invoke;
 mod metrics;
+mod modes;
 mod quantity;
 mod quantity_graph;
 mod readout;
@@ -132,6 +135,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     acquire::register(m)?;
     quantity_graph::register(m)?;
     invoke::register(m)?;
+    modes::register(m)?;
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
     // The engine source revision this module was built from (checkpoint provenance).
     m.add("ENGINE_REVISION", qlm_format::ENGINE_REVISION)?;

@@ -27,7 +27,7 @@ and one set of semantics**, with different lifecycles.
 | statistical features | `Features` (`TypeId → value → weight`) | uncertain evidence; accumulated by `Graph::write` with bounded mass and pruning; indexed; read by lift addressing |
 | exact attributes | `TypeId → qlm_alu::Value` (integers, rationals, booleans, references) | exact state; set semantics (a write replaces); indexed by value (`with_attr`) |
 | edges | `Edge { rel, dst, weight }` with a reverse index | relations: slots, `holds`, `derived_from`, `candidate`, …; `add_edge`, `set_edge` (a slot overwrite), `remove_edges`, `edges`, `incoming` |
-| provenance | `Provenance { mode, by, op }` | what produced the node: Observed (stated in the text), Statistical, Supplied (ALU), Acquired (capability), Verified (proved capability) |
+| provenance | `Provenance { mode, by, op }` | what produced the node: Observed (stated in the text), Statistical, Supplied (ALU), Acquired (capability), Verified (a primitive standing in for a capability, with a recorded proof), UnverifiedNative (a primitive standing in with no proof); the last four are the execution labels of `qlm_program::modes`, by the same names |
 
 **Budgets.**
 - `StateBudgets { max_nodes, max_edges }` are supplied by the caller.

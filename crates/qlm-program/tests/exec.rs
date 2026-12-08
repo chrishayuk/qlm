@@ -344,3 +344,26 @@ fn aggregate_work_is_bounded_across_nested_calls() {
     assert_eq!(run(used).0, Ok(()));
     assert_eq!(run(used - 1).0, Err(ExecError::Work));
 }
+
+#[test]
+fn a_contract_allows_base_plus_per_unit_times_magnitudes_up_to_its_max() {
+    use qlm_program::exec::contract_allowance;
+    use qlm_program::graph::StepBound;
+    let c = StepBound {
+        base: 6,
+        per_unit: 4,
+        max: 100,
+    };
+    let int = |i: i64| qlm_alu::Value::Int(qlm_alu::BigInt::from(i));
+    assert_eq!(contract_allowance(c, &[]), 6);
+    assert_eq!(contract_allowance(c, &[int(3), int(-4)]), 6 + 4 * 7);
+    assert_eq!(contract_allowance(c, &[int(1000)]), 100, "capped at max");
+    assert_eq!(contract_allowance(c, &[qlm_alu::Value::Bool(true)]), 6);
+    let huge = qlm_alu::Value::Int(qlm_alu::BigInt::from(u64::MAX) * 4);
+    let open = StepBound { max: u64::MAX, ..c };
+    assert_eq!(
+        contract_allowance(open, &[huge, int(1)]),
+        u64::MAX,
+        "saturating"
+    );
+}

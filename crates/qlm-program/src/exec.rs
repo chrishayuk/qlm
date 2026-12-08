@@ -34,7 +34,7 @@
 //! The step allowance is computed from the arguments alone; the window's registers are not
 //! arguments.
 
-use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, WindowRegs};
+use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, Target};
 use qlm_store::{Capacity, Location, Reg, Store, StoreError, Window, Write};
@@ -127,6 +127,12 @@ fn cell(m: &Machine, control: &Control, node: usize) -> Result<usize, ExecError>
 
 /// The step allowance of a call on `args`.
 pub fn allowance(op: &Operation, args: &[Value]) -> u64 {
+    contract_allowance(op.steps, args)
+}
+
+/// The allowance a step contract gives a call on `args`: the contract at the sum of the integer
+/// arguments' magnitudes (saturating; other values count nothing).
+pub fn contract_allowance(steps: StepBound, args: &[Value]) -> u64 {
     let units = args.iter().fold(0u64, |acc, v| {
         let m = match v {
             Value::Int(i) => u64::try_from(i.magnitude()).unwrap_or(u64::MAX),
@@ -134,7 +140,7 @@ pub fn allowance(op: &Operation, args: &[Value]) -> u64 {
         };
         acc.saturating_add(m)
     });
-    op.steps.allowance(units)
+    steps.allowance(units)
 }
 
 /// The memory a call gives its callee.
