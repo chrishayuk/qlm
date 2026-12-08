@@ -51,6 +51,11 @@ impl Id {
     pub fn bytes(self) -> [u8; 32] {
         self.0
     }
+
+    /// An identity from a digest computed elsewhere in this crate (an effect's, `crate::effect`).
+    pub(crate) fn from_digest(bytes: [u8; 32]) -> Id {
+        Id(bytes)
+    }
 }
 
 impl fmt::Display for Id {

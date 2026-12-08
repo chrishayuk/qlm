@@ -1,0 +1,178 @@
+//! Versioned entity state on the working graph: how a state is written and how the current one is read.
+//!
+//! **Representation.** An entity's state is a chain of **state nodes** (`NodeKind::Quantity`), never an
+//! attribute of the entity (the entity is not rewritten, so a region can add versions of state that lies
+//! outside it). A state node has:
+//! - a `state_of` edge to its entity;
+//! - either an exact `value` attribute (an integer count), or an `unknown` attribute `Bool(true)` and no value;
+//! - a `version_of` edge to the state node it supersedes (none for the entity's first state).
+//!
+//! The **current** state is the entity's state node that no other state node supersedes (no incoming
+//! `version_of`). Absent: the entity has no state node. Two current state nodes are a malformed chain and
+//! are refused, never resolved by a guess. Every earlier version stays addressable: follow `version_of`.
+//!
+//! **Three states, never conflated:** [`State::Absent`] (nothing was ever said), [`State::Unknown`] (the
+//! value was destroyed or never given), [`State::Value`]. A false or negated state is out of scope for
+//! counts; the natural hook is another mark on the state node beside `unknown` (for example `negated`),
+//! read here as a further variant.
+
+use qlm_alu::{BigInt, Value};
+use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
+
+/// One entity's state as read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum State {
+    Absent,
+    Unknown,
+    Value(i64),
+}
+
+/// The relation and attribute types of effects, interned once per graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EffectTypes {
+    /// A state node's count (the same `value` type as Quantity and Result nodes).
+    pub value: TypeId,
+    /// A state node marked unknown.
+    pub unknown: TypeId,
+    /// State node → its entity.
+    pub state_of: TypeId,
+    /// State node → the state node it supersedes.
+    pub version_of: TypeId,
+    /// Event → each state node it wrote.
+    pub after: TypeId,
+    /// Result → each state node a query read (the same `derived_from` as computed results).
+    pub derived_from: TypeId,
+    /// The event's number `n`, on the Event node.
+    pub number: TypeId,
+    /// `role:<i>`: Event → the entity bound to role `i`, for `i < roles.len()`.
+    pub roles: Vec<TypeId>,
+}
+
+impl EffectTypes {
+    /// The types, with role relations for effects of up to `max_roles` roles.
+    pub fn intern(g: &mut Graph, max_roles: usize) -> EffectTypes {
+        EffectTypes {
+            value: g.types.id("value"),
+            unknown: g.types.id("unknown"),
+            state_of: g.types.id("state_of"),
+            version_of: g.types.id("version_of"),
+            after: g.types.id("after"),
+            derived_from: g.types.id("derived_from"),
+            number: g.types.id("number"),
+            roles: (0..max_roles)
+                .map(|i| g.types.id(&format!("role:{i}")))
+                .collect(),
+        }
+    }
+}
+
+/// The entity's current state node, if it has one.
+pub fn current_node(
+    g: &Graph,
+    t: &EffectTypes,
+    entity: NodeId,
+) -> Result<Option<NodeId>, StateError> {
+    if g.kind(entity).is_none() {
+        return Err(StateError::NoNode(entity));
+    }
+    let heads: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
+        .filter(|&s| g.incoming(s, t.version_of).is_empty())
+        .collect();
+    match heads[..] {
+        [] => Ok(None),
+        [one] => Ok(Some(one)),
+        _ => Err(StateError::Malformed("an entity with two current states")),
+    }
+}
+
+/// What state node `s` holds.
+pub fn state_of_node(g: &Graph, t: &EffectTypes, s: NodeId) -> Result<State, StateError> {
+    match (g.attr(s, t.value), g.attr(s, t.unknown)) {
+        (None, Some(Value::Bool(true))) => Ok(State::Unknown),
+        (Some(Value::Int(v)), None) => (i64::try_from(v.clone()))
+            .map(State::Value)
+            .map_err(|_| StateError::Malformed("a state value beyond 64 bits")),
+        _ => Err(StateError::Malformed("not a state node")),
+    }
+}
+
+/// The entity's current state.
+pub fn current_state(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<State, StateError> {
+    match current_node(g, t, entity)? {
+        None => Ok(State::Absent),
+        Some(s) => state_of_node(g, t, s),
+    }
+}
+
+/// Every state node of the entity, oldest first (following `version_of` back from the current one).
+pub fn versions(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<Vec<NodeId>, StateError> {
+    let mut out = Vec::new();
+    let mut at = current_node(g, t, entity)?;
+    while let Some(s) = at {
+        out.push(s);
+        let prev = g.edges(s, t.version_of);
+        if prev.len() > 1 || out.len() > g.len() {
+            return Err(StateError::Malformed(
+                "a state chain that branches or cycles",
+            ));
+        }
+        at = prev.first().map(|e| e.dst);
+    }
+    out.reverse();
+    Ok(out)
+}
+
+/// Writes a new state node for `entity` holding `state` (Unknown or a Value), superseding `previous`.
+/// The caller checks room first; used by [`observe`] and by effect application.
+pub(super) fn write_state(
+    g: &mut Graph,
+    t: &EffectTypes,
+    entity: NodeId,
+    state: State,
+    previous: Option<NodeId>,
+    prov: Provenance,
+) -> Result<NodeId, StateError> {
+    let s = g.add_node(NodeKind::Quantity, prov)?;
+    match state {
+        State::Value(v) => g.set_attr(s, t.value, Value::Int(BigInt::from(v)))?,
+        State::Unknown => g.set_attr(s, t.unknown, Value::Bool(true))?,
+        State::Absent => return Err(StateError::Malformed("absent is not written")),
+    }
+    g.add_edge(s, t.state_of, entity, 1.0)?;
+    if let Some(p) = previous {
+        g.add_edge(s, t.version_of, p, 1.0)?;
+    }
+    Ok(s)
+}
+
+/// Records a state stated or given for `entity` (for example `Observed` from the text): a new version, never
+/// an overwrite. `max_versions` bounds the entity's history; exceeding it is refused.
+pub fn observe(
+    g: &mut Graph,
+    t: &EffectTypes,
+    entity: NodeId,
+    state: State,
+    prov: Provenance,
+    max_versions: usize,
+) -> Result<NodeId, StateError> {
+    if g.kind(entity) != Some(NodeKind::Entity) {
+        return Err(StateError::Malformed(
+            "state of a node that is not an entity",
+        ));
+    }
+    if state == State::Absent {
+        return Err(StateError::Malformed("absent is not written"));
+    }
+    if g.incoming(entity, t.state_of).len() >= max_versions {
+        return Err(StateError::Budget("max_versions"));
+    }
+    let previous = current_node(g, t, entity)?;
+    g.room_for(1, &[])?;
+    // a state node takes two edges; checked before writing (inside an open region, the region's own
+    // budgets apply and a refusal there is released with the region)
+    if (g.open_regions() == 0) && g.state_budgets().is_some_and(|b| b.max_edges < 2) {
+        return Err(StateError::Budget("max_edges"));
+    }
+    write_state(g, t, entity, state, previous, prov)
+}

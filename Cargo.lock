@@ -547,6 +547,7 @@ dependencies = [
  "qlm-alu",
  "qlm-step",
  "qlm-store",
+ "serde_json",
  "sha2",
 ]
 
