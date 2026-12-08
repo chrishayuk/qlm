@@ -164,6 +164,13 @@ pub(crate) struct State {
     pub(crate) attr_index: HashMap<TypeId, HashMap<Exact, BTreeSet<NodeId>>>,
     /// Reverse edges: target → (relation, source).
     pub(crate) incoming: HashMap<NodeId, Vec<(TypeId, NodeId)>>,
+    /// Statistical features written on typed nodes (`crate::typed_features`): type → value → nodes. Kept apart
+    /// from the token index, so token prediction never reads them.
+    pub(crate) typed_index:
+        HashMap<TypeId, indexmap::IndexMap<crate::basics::Value, BTreeSet<NodeId>>>,
+    /// Open regions, innermost last (`crate::region`).
+    pub(crate) regions: Vec<crate::region::OpenRegion>,
+    pub(crate) next_region: u64,
 }
 
 impl Graph {
@@ -180,22 +187,19 @@ impl Graph {
     /// Checks, without writing, that `new_nodes` typed nodes fit and that each `(node, k)` exists
     /// and can take `k` more edges: a caller that writes several items checks first, so a refusal
     /// leaves the graph unchanged.
+    /// Inside an open region the region's budgets apply, and only its nodes can take edges.
     pub fn room_for(&self, new_nodes: usize, edges: &[(NodeId, usize)]) -> Result<(), StateError> {
-        let b = self.budgets_set()?;
-        if self.state.typed_nodes.saturating_add(new_nodes) > b.max_nodes {
+        let s = self.scope()?;
+        if s.used.saturating_add(new_nodes) > s.budgets.max_nodes {
             return Err(StateError::Budget("max_nodes"));
         }
         for &(n, k) in edges {
-            self.check(n)?;
-            if self.nodes[n].edges.len().saturating_add(k) > b.max_edges {
+            self.writable(n)?;
+            if self.nodes[n].edges.len().saturating_add(k) > s.budgets.max_edges {
                 return Err(StateError::Budget("max_edges"));
             }
         }
         Ok(())
-    }
-
-    fn budgets_set(&self) -> Result<StateBudgets, StateError> {
-        self.state.budgets.ok_or(StateError::NoBudgets)
     }
 
     fn check(&self, n: NodeId) -> Result<(), StateError> {
@@ -208,12 +212,13 @@ impl Graph {
 
     /// Adds a node of a kind other than Token (tokens enter through [`Graph::add`]). It carries no
     /// statistical features and is never the current position.
+    /// Inside an open region the node belongs to the region.
     pub fn add_node(&mut self, kind: NodeKind, prov: Provenance) -> Result<NodeId, StateError> {
-        let b = self.budgets_set()?;
+        let s = self.scope()?;
         if kind == NodeKind::Token {
             return Err(StateError::Budget("tokens are added with Graph::add"));
         }
-        if self.state.typed_nodes >= b.max_nodes {
+        if s.used >= s.budgets.max_nodes {
             return Err(StateError::Budget("max_nodes"));
         }
         let n = self.nodes.len();
@@ -236,7 +241,7 @@ impl Graph {
 
     /// Records provenance on an existing node (e.g. a token node that a read wrote state onto).
     pub fn set_provenance(&mut self, n: NodeId, prov: Provenance) -> Result<(), StateError> {
-        self.check(n)?;
+        self.writable(n)?;
         self.nodes[n].prov = Some(prov);
         Ok(())
     }
@@ -250,8 +255,8 @@ impl Graph {
 
     /// Sets attribute `t` of node `n` to `v` (replacing a previous value) and indexes it.
     pub fn set_attr(&mut self, n: NodeId, t: TypeId, v: Exact) -> Result<(), StateError> {
-        self.budgets_set()?;
-        self.check(n)?;
+        self.scope()?;
+        self.writable(n)?;
         if let Some(old) = self.nodes[n].attrs.insert(t, v.clone()) {
             if let Some(set) = self
                 .state
@@ -294,13 +299,13 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
-        let b = self.budgets_set()?;
-        self.check(src)?;
+        let s = self.scope()?;
+        self.writable(src)?;
         self.check(dst)?;
         if !weight.is_finite() {
             return Err(StateError::Weight);
         }
-        if self.nodes[src].edges.len() >= b.max_edges {
+        if self.nodes[src].edges.len() >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
         self.nodes[src].edges.push(Edge { rel, dst, weight });
@@ -316,8 +321,8 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
-        let b = self.budgets_set()?;
-        self.check(src)?;
+        let s = self.scope()?;
+        self.writable(src)?;
         self.check(dst)?;
         if !weight.is_finite() {
             return Err(StateError::Weight);
@@ -328,18 +333,21 @@ impl Graph {
             .iter()
             .filter(|e| e.rel != rel)
             .count();
-        if others >= b.max_edges {
+        if others >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.remove_edges(src, rel);
+        self.remove_edges(src, rel)?;
         self.add_edge(src, rel, dst, weight)
     }
 
-    /// Removes every `rel` edge out of `src`; returns how many were removed.
-    pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> usize {
-        let Some(node) = self.nodes.get_mut(src) else {
-            return 0;
-        };
+    /// Removes every `rel` edge out of `src`; returns how many were removed (0 for a node not in the
+    /// graph). Refused for a node outside the open region.
+    pub fn remove_edges(&mut self, src: NodeId, rel: TypeId) -> Result<usize, StateError> {
+        if src >= self.nodes.len() {
+            return Ok(0);
+        }
+        self.writable(src)?;
+        let node = &mut self.nodes[src];
         let (gone, kept): (Vec<Edge>, Vec<Edge>) = node.edges.drain(..).partition(|e| e.rel == rel);
         node.edges = kept;
         for e in &gone {
@@ -349,7 +357,7 @@ impl Graph {
                 }
             }
         }
-        gone.len()
+        Ok(gone.len())
     }
 
     /// Edges out of `n` with relation `rel`, in insertion order.
@@ -391,7 +399,7 @@ impl Graph {
 
     /// Sets the model-graph object a node stands for (a capability occurrence).
     pub fn set_model_ref(&mut self, n: NodeId, m: ModelRef) -> Result<(), StateError> {
-        self.check(n)?;
+        self.writable(n)?;
         self.nodes[n].model = Some(m);
         Ok(())
     }

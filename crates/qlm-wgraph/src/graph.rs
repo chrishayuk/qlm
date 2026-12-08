@@ -163,7 +163,12 @@ impl Graph {
     }
 
     /// Append the next token as a new node (and record it as the previous node's successor).
+    /// Panics while a region is open (`crate::region`): a region holds typed nodes only.
     pub fn add(&mut self, tok: Token) {
+        assert!(
+            self.state.regions.is_empty(),
+            "a token added while a working-graph region is open"
+        );
         if let Some(last) = self.current {
             self.nodes[last].succ = Some(tok);
         }
@@ -247,7 +252,7 @@ impl Graph {
     /// equal scores in node order.
     pub fn address(&mut self, q: TypeId, k: TypeId, lift: &LiftTable) -> Vec<(NodeId, f64)> {
         match self.current {
-            Some(qn) => self.address_rows(qn, q, k, &LiftRows::new(lift)),
+            Some(qn) => self.address_rows(qn, q, k, &LiftRows::new(lift), false),
             None => Vec::new(),
         }
     }
@@ -263,7 +268,24 @@ impl Graph {
         if qn >= self.nodes.len() {
             return Vec::new();
         }
-        self.address_rows(qn, q, k, &LiftRows::new(lift))
+        self.address_rows(qn, q, k, &LiftRows::new(lift), false)
+    }
+
+    /// Statistical addressing of **typed** nodes: `qn`'s q-features meet the k-features written on typed nodes
+    /// ([`Graph::set_features`]) through `lift`, scored exactly as [`Graph::address_from`] scores token nodes. The
+    /// candidates are the typed nodes from the addressing window's start on, other than `qn`. Token prediction
+    /// never reads typed features: only this call does.
+    pub fn address_typed(
+        &mut self,
+        qn: NodeId,
+        q: TypeId,
+        k: TypeId,
+        lift: &LiftTable,
+    ) -> Vec<(NodeId, f64)> {
+        if qn >= self.nodes.len() {
+            return Vec::new();
+        }
+        self.address_rows(qn, q, k, &LiftRows::new(lift), true)
     }
 
     /// The first node of the addressing window ending at `qn`: the token node `max_nodes`
@@ -291,6 +313,7 @@ impl Graph {
         q: TypeId,
         k: TypeId,
         lift: &LiftRows,
+        typed: bool,
     ) -> Vec<(NodeId, f64)> {
         let lo = self.window_start(qn) as i64;
         let mut score: IndexMap<NodeId, f64> = IndexMap::new();
@@ -299,7 +322,11 @@ impl Graph {
             None => return Vec::new(),
         };
         let empty = IndexMap::new();
-        let idx = self.index.get(k as usize).unwrap_or(&empty);
+        let idx = if typed {
+            self.state.typed_index.get(&k).unwrap_or(&empty)
+        } else {
+            self.index.get(k as usize).unwrap_or(&empty)
+        };
         let mut hits: Vec<(usize, f64)> = Vec::new();
         for (&qv, &qw) in &qf {
             let row = match lift.rows.get(&qv) {
@@ -316,7 +343,8 @@ impl Graph {
             for &(pos, l) in &hits {
                 let (&kv, nodes) = idx.get_index(pos).expect("indexed");
                 for &n in nodes {
-                    if (n as i64) >= lo && n < qn {
+                    let admit = if typed { n != qn } else { n < qn };
+                    if (n as i64) >= lo && admit {
                         self.lookups += 1;
                         let kw = self.nodes[n]
                             .get(k)
@@ -356,7 +384,7 @@ impl Graph {
                 out: out_t,
                 back: back_t,
             } = prog.resolved[p];
-            addr = self.address_rows(qn, q, k, &prog.rows[p]);
+            addr = self.address_rows(qn, q, k, &prog.rows[p], false);
             let tot = py_sum(addr.iter().map(|x| x.1));
             let mut pt = self.tracing.then(|| PassTrace {
                 node: qn,

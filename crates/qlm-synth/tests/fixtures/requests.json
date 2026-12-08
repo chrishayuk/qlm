@@ -1,0 +1,2283 @@
+{
+ "source": "requests run through the qlm-synth binary before json::run_request existed (engine revision 8f47f7a); `expected` is its stdout with the wall-clock field `secs` removed",
+ "requests": [
+  {
+   "name": "graph",
+   "request": {
+    "frame": {
+     "data": 3,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [
+     "ADD",
+     "SUB"
+    ],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        1
+       ],
+       [
+        2,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 4,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        5
+       ],
+       [
+        2,
+        0
+       ]
+      ],
+      "memory": [],
+      "output": 6,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 8,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 7,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        9
+       ],
+       [
+        2,
+        4
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 3,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    }
+   },
+   "expected": {
+    "examples_used": 3,
+    "found": true,
+    "program": {
+     "frame": {
+      "constants": [
+       0,
+       1
+      ],
+      "data": 3
+     },
+     "nodes": [
+      [
+       "ADD",
+       0,
+       0,
+       1,
+       0,
+       1,
+       [
+        null,
+        1,
+        2
+       ]
+      ],
+      [
+       "ADD",
+       0,
+       2,
+       4,
+       1,
+       3,
+       [
+        null,
+        2,
+        0
+       ]
+      ]
+     ],
+     "operations": [],
+     "rules": [
+      "IF start THEN APPLY ADD r0 r0 r1 GOTO n0",
+      "IF n0 [r0 = r1] THEN APPLY ADD r0 r2 r4 GOTO n1",
+      "IF n0 [r0 > r1] THEN HALT GOTO halt",
+      "IF n1 [r1 = r3] THEN HALT GOTO halt",
+      "IF n1 [r1 > r3] THEN APPLY ADD r0 r0 r1 GOTO n0"
+     ]
+    },
+    "queries": [
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 207,
+      "nodes": 1,
+      "status": "exhausted",
+      "steps": 926,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 75,
+      "nodes": 2,
+      "status": "found",
+      "steps": 259,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 3,
+      "expansions": 1556,
+      "nodes": 2,
+      "status": "found",
+      "steps": 5229,
+      "steps_saved": 0
+     }
+    ],
+    "space": {
+     "actions": 91,
+     "blocks": 0,
+     "calls": 0,
+     "controls": 10,
+     "windowed_calls": 0
+    }
+   }
+  },
+  {
+   "name": "graph_reuse_first_timed",
+   "request": {
+    "frame": {
+     "data": 3,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [
+     "ADD",
+     "SUB"
+    ],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        1
+       ],
+       [
+        2,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 4,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        5
+       ],
+       [
+        2,
+        0
+       ]
+      ],
+      "memory": [],
+      "output": 6,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 8,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 7,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        9
+       ],
+       [
+        2,
+        4
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 3,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "reuse_first"
+    },
+    "time_limit_secs": 600
+   },
+   "expected": {
+    "examples_used": 3,
+    "found": true,
+    "program": {
+     "frame": {
+      "constants": [
+       0,
+       1
+      ],
+      "data": 3
+     },
+     "nodes": [
+      [
+       "ADD",
+       0,
+       0,
+       1,
+       0,
+       1,
+       [
+        null,
+        1,
+        2
+       ]
+      ],
+      [
+       "ADD",
+       0,
+       2,
+       4,
+       3,
+       3,
+       [
+        0,
+        0,
+        0
+       ]
+      ]
+     ],
+     "operations": [],
+     "rules": [
+      "IF start THEN APPLY ADD r0 r0 r1 GOTO n0",
+      "IF n0 [r0 = r1] THEN APPLY ADD r0 r2 r4 GOTO n1",
+      "IF n0 [r0 > r1] THEN HALT GOTO halt",
+      "IF n1 THEN APPLY ADD r0 r0 r1 GOTO n0"
+     ]
+    },
+    "queries": [
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 207,
+      "nodes": 1,
+      "status": "exhausted",
+      "steps": 926,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 88,
+      "nodes": 2,
+      "status": "found",
+      "steps": 286,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 3,
+      "expansions": 1557,
+      "nodes": 2,
+      "status": "found",
+      "steps": 5236,
+      "steps_saved": 0
+     }
+    ],
+    "space": {
+     "actions": 91,
+     "blocks": 0,
+     "calls": 0,
+     "controls": 10,
+     "windowed_calls": 0
+    }
+   }
+  },
+  {
+   "name": "graph_calling_an_operation",
+   "request": {
+    "frame": {
+     "data": 4,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        5
+       ],
+       [
+        3,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 9,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        11
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        3,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        4
+       ],
+       [
+        2,
+        9
+       ],
+       [
+        3,
+        1
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        8
+       ],
+       [
+        2,
+        1
+       ],
+       [
+        3,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 10,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        3,
+        20
+       ]
+      ],
+      "memory": [],
+      "output": 13,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        13
+       ],
+       [
+        3,
+        5
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 1,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    },
+    "library": [
+     {
+      "frame": {
+       "data": 3,
+       "constants": [
+        0,
+        1
+       ]
+      },
+      "nodes": [
+       [
+        "ADD",
+        0,
+        1,
+        2,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        0,
+        0,
+        4,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ],
+      "interface": {
+       "inputs": [
+        1,
+        2
+       ],
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "per_unit": 4,
+        "max": 1000
+       }
+      }
+     }
+    ]
+   },
+   "expected": {
+    "examples_used": 3,
+    "found": true,
+    "program": {
+     "frame": {
+      "constants": [
+       0,
+       1
+      ],
+      "data": 4
+     },
+     "nodes": [
+      [
+       "L0",
+       0,
+       1,
+       2,
+       4,
+       4,
+       [
+        1,
+        1,
+        1
+       ]
+      ]
+     ],
+     "operations": [
+      {
+       "frame": {
+        "constants": [
+         0,
+         1
+        ],
+        "data": 3
+       },
+       "interface": {
+        "inputs": [
+         1,
+         2
+        ],
+        "memory": "none",
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "max": 1000,
+         "per_unit": 4
+        }
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         2,
+         3,
+         3,
+         [
+          1,
+          1,
+          1
+         ]
+        ],
+        [
+         "ADD",
+         0,
+         0,
+         4,
+         3,
+         3,
+         [
+          2,
+          2,
+          2
+         ]
+        ]
+       ],
+       "operations": []
+      }
+     ],
+     "rules": null
+    },
+    "queries": [
+     {
+      "call_hits": 0,
+      "calls": 91,
+      "examples": 3,
+      "expansions": 32,
+      "nodes": 1,
+      "status": "found",
+      "steps": 273,
+      "steps_saved": 0
+     }
+    ],
+    "space": {
+     "actions": 144,
+     "blocks": 0,
+     "calls": 144,
+     "controls": 15,
+     "windowed_calls": 0
+    }
+   }
+  },
+  {
+   "name": "graph_from_the_store",
+   "request": {
+    "frame": {
+     "data": 4,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        5
+       ],
+       [
+        3,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 6,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        11
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        3,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 22,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        4
+       ],
+       [
+        2,
+        9
+       ],
+       [
+        3,
+        1
+       ]
+      ],
+      "memory": [],
+      "output": 8,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        8
+       ],
+       [
+        2,
+        1
+       ],
+       [
+        3,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 16,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        3,
+        20
+       ]
+      ],
+      "memory": [],
+      "output": 12,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        13
+       ],
+       [
+        3,
+        5
+       ]
+      ],
+      "memory": [],
+      "output": 0,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 1,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    },
+    "library": [
+     {
+      "capability": "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46"
+     }
+    ],
+    "capabilities": {
+     "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619": {
+      "dependencies": [],
+      "frame": {
+       "constants": [
+        1
+       ],
+       "data": 3
+      },
+      "interface": {
+       "inputs": [
+        0,
+        1
+       ],
+       "memory": "none",
+       "output": 2,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        2,
+        0,
+        1,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        2,
+        2,
+        3,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ]
+     },
+     "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46": {
+      "dependencies": [],
+      "frame": {
+       "constants": [],
+       "data": 2
+      },
+      "interface": {
+       "inputs": [
+        0
+       ],
+       "memory": "none",
+       "output": 1,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        1,
+        0,
+        0,
+        0,
+        0,
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ]
+     }
+    }
+   },
+   "expected": {
+    "examples_used": 3,
+    "found": true,
+    "program": {
+     "frame": {
+      "constants": [
+       0,
+       1
+      ],
+      "data": 4
+     },
+     "nodes": [
+      [
+       "L0",
+       0,
+       [
+        1
+       ],
+       null,
+       4,
+       4,
+       [
+        1,
+        1,
+        1
+       ]
+      ]
+     ],
+     "operations": [
+      {
+       "frame": {
+        "constants": [],
+        "data": 2
+       },
+       "interface": {
+        "inputs": [
+         0
+        ],
+        "memory": "none",
+        "output": 1,
+        "steps": {
+         "base": 6,
+         "max": 1000,
+         "per_unit": 4
+        }
+       },
+       "nodes": [
+        [
+         "ADD",
+         1,
+         0,
+         0,
+         0,
+         0,
+         [
+          1,
+          1,
+          1
+         ]
+        ]
+       ],
+       "operations": []
+      }
+     ],
+     "rules": null
+    },
+    "queries": [
+     {
+      "call_hits": 0,
+      "calls": 14,
+      "examples": 3,
+      "expansions": 6,
+      "nodes": 1,
+      "status": "found",
+      "steps": 28,
+      "steps_saved": 0
+     }
+    ],
+    "space": {
+     "actions": 24,
+     "blocks": 0,
+     "calls": 24,
+     "controls": 15,
+     "windowed_calls": 0
+    }
+   }
+  },
+  {
+   "name": "graph_out_of_budget",
+   "request": {
+    "frame": {
+     "data": 3,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [
+     "ADD",
+     "SUB"
+    ],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        1
+       ],
+       [
+        2,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 4,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        5
+       ],
+       [
+        2,
+        0
+       ]
+      ],
+      "memory": [],
+      "output": 6,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 8,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 7,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        9
+       ],
+       [
+        2,
+        4
+       ]
+      ],
+      "memory": [],
+      "output": 14,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 3,
+     "max_expansions_per_query": 1,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    }
+   },
+   "expected": {
+    "examples_used": 2,
+    "found": false,
+    "program": null,
+    "queries": [
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 2,
+      "nodes": 1,
+      "status": "out_of_budget",
+      "steps": 2,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 2,
+      "nodes": 2,
+      "status": "out_of_budget",
+      "steps": 2,
+      "steps_saved": 0
+     },
+     {
+      "call_hits": 0,
+      "calls": 0,
+      "examples": 2,
+      "expansions": 2,
+      "nodes": 3,
+      "status": "out_of_budget",
+      "steps": 2,
+      "steps_saved": 0
+     }
+    ],
+    "space": {
+     "actions": 91,
+     "blocks": 0,
+     "calls": 0,
+     "controls": 10,
+     "windowed_calls": 0
+    }
+   }
+  },
+  {
+   "name": "terms",
+   "request": {
+    "frame": {
+     "data": 4,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [
+     "ADD"
+    ],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        5
+       ],
+       [
+        3,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 11,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        11
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        3,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 21,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        4
+       ],
+       [
+        2,
+        9
+       ],
+       [
+        3,
+        1
+       ]
+      ],
+      "memory": [],
+      "output": 15,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        8
+       ],
+       [
+        2,
+        1
+       ],
+       [
+        3,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 13,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        3,
+        20
+       ]
+      ],
+      "memory": [],
+      "output": 33,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        13
+       ],
+       [
+        3,
+        5
+       ]
+      ],
+      "memory": [],
+      "output": 19,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 2,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 10000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    },
+    "library": [
+     {
+      "frame": {
+       "data": 3,
+       "constants": [
+        0,
+        1
+       ]
+      },
+      "nodes": [
+       [
+        "ADD",
+        0,
+        1,
+        2,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        0,
+        0,
+        4,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ],
+      "interface": {
+       "inputs": [
+        1,
+        2
+       ],
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "per_unit": 4,
+        "max": 1000
+       }
+      }
+     }
+    ],
+    "terms": {
+     "max_applications": 2,
+     "keep": "distinct",
+     "max_terms": 100000,
+     "max_bytes": 16777216
+    }
+   },
+   "expected": {
+    "examples_used": 3,
+    "expansions": 66,
+    "found": true,
+    "program": {
+     "frame": {
+      "constants": [
+       0,
+       1
+      ],
+      "data": 5
+     },
+     "nodes": [
+      [
+       "L0",
+       4,
+       2,
+       3,
+       5,
+       5,
+       [
+        1,
+        1,
+        1
+       ]
+      ],
+      [
+       "ADD",
+       0,
+       1,
+       4,
+       5,
+       5,
+       [
+        2,
+        2,
+        2
+       ]
+      ]
+     ],
+     "operations": [
+      {
+       "frame": {
+        "constants": [
+         0,
+         1
+        ],
+        "data": 3
+       },
+       "interface": {
+        "inputs": [
+         1,
+         2
+        ],
+        "memory": "none",
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "max": 1000,
+         "per_unit": 4
+        }
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         2,
+         3,
+         3,
+         [
+          1,
+          1,
+          1
+         ]
+        ],
+        [
+         "ADD",
+         0,
+         0,
+         4,
+         3,
+         3,
+         [
+          2,
+          2,
+          2
+         ]
+        ]
+       ],
+       "operations": []
+      }
+     ]
+    },
+    "queries": [
+     {
+      "applications": 2,
+      "bytes": 2224,
+      "call_hits": 0,
+      "calls": 75,
+      "examples": 3,
+      "expansions": 66,
+      "kept": 26,
+      "status": "found",
+      "steps": 319,
+      "steps_saved": 0
+     }
+    ],
+    "status": "found",
+    "steps": 343
+   }
+  },
+  {
+   "name": "stages_select_terms_graph",
+   "request": {
+    "frame": {
+     "data": 4,
+     "constants": [
+      0,
+      1
+     ]
+    },
+    "ops": [
+     "ADD"
+    ],
+    "read": false,
+    "output": 0,
+    "initial": [
+     {
+      "inputs": [
+       [
+        1,
+        3
+       ],
+       [
+        2,
+        5
+       ],
+       [
+        3,
+        2
+       ]
+      ],
+      "memory": [],
+      "output": 11,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        11
+       ],
+       [
+        2,
+        2
+       ],
+       [
+        3,
+        7
+       ]
+      ],
+      "memory": [],
+      "output": 21,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        4
+       ],
+       [
+        2,
+        9
+       ],
+       [
+        3,
+        1
+       ]
+      ],
+      "memory": [],
+      "output": 15,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "pool": [
+     {
+      "inputs": [
+       [
+        1,
+        8
+       ],
+       [
+        2,
+        1
+       ],
+       [
+        3,
+        3
+       ]
+      ],
+      "memory": [],
+      "output": 13,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        6
+       ],
+       [
+        2,
+        6
+       ],
+       [
+        3,
+        20
+       ]
+      ],
+      "memory": [],
+      "output": 33,
+      "budget": 8,
+      "size": 1
+     },
+     {
+      "inputs": [
+       [
+        1,
+        0
+       ],
+       [
+        2,
+        13
+       ],
+       [
+        3,
+        5
+       ]
+      ],
+      "memory": [],
+      "output": 19,
+      "budget": 8,
+      "size": 1
+     }
+    ],
+    "plan": {
+     "max_nodes": 2,
+     "max_expansions_per_query": 1000000,
+     "max_steps_per_query": 100000000,
+     "max_rounds": 10,
+     "result_bits": 1024,
+     "work_bits": 2048,
+     "order": "halt_first"
+    },
+    "library": [
+     {
+      "frame": {
+       "data": 2,
+       "constants": [
+        0,
+        1
+       ]
+      },
+      "nodes": [
+       [
+        "ADD",
+        0,
+        1,
+        1,
+        2,
+        2,
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ],
+      "interface": {
+       "inputs": [
+        1
+       ],
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "per_unit": 4,
+        "max": 1000
+       }
+      }
+     },
+     {
+      "frame": {
+       "data": 3,
+       "constants": [
+        0,
+        1
+       ]
+      },
+      "nodes": [
+       [
+        "ADD",
+        0,
+        1,
+        2,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        0,
+        0,
+        4,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ],
+      "interface": {
+       "inputs": [
+        1,
+        2
+       ],
+       "output": 0,
+       "steps": {
+        "base": 6,
+        "per_unit": 4,
+        "max": 1000
+       }
+      }
+     }
+    ],
+    "terms": {
+     "max_applications": 2,
+     "keep": "distinct",
+     "max_terms": 100000,
+     "max_bytes": 16777216
+    },
+    "budget": {
+     "max_expansions": 1000000,
+     "max_steps": 100000000,
+     "terms_expansions": 500000,
+     "terms_steps": 50000000
+    },
+    "select": {
+     "rule": "pair",
+     "keep": 1,
+     "probes": 3,
+     "max_steps": 10000
+    },
+    "graph": true
+   },
+   "expected": {
+    "expansions": 72989,
+    "found": false,
+    "graph": {
+     "examples_used": 3,
+     "queries": [
+      {
+       "call_hits": 0,
+       "calls": 264,
+       "examples": 3,
+       "expansions": 228,
+       "nodes": 1,
+       "status": "exhausted",
+       "steps": 1419,
+       "steps_saved": 0
+      },
+      {
+       "call_hits": 0,
+       "calls": 59996,
+       "examples": 3,
+       "expansions": 72513,
+       "nodes": 2,
+       "status": "exhausted",
+       "steps": 338570,
+       "steps_saved": 0
+      }
+     ],
+     "status": "exhausted"
+    },
+    "offered": [
+     0
+    ],
+    "program": null,
+    "selection": {
+     "cut": null,
+     "expansions": 108,
+     "probes": 3,
+     "scores": [
+      1,
+      1
+     ],
+     "steps": 378
+    },
+    "steps": 340600,
+    "terms": {
+     "examples_used": 3,
+     "expansions": 140,
+     "queries": [
+      {
+       "applications": 2,
+       "bytes": 1280,
+       "call_hits": 0,
+       "calls": 25,
+       "examples": 3,
+       "expansions": 140,
+       "kept": 15,
+       "status": "exhausted",
+       "steps": 233,
+       "steps_saved": 0
+      }
+     ],
+     "status": "exhausted",
+     "steps": 233
+    }
+   }
+  }
+ ],
+ "merges": [
+  {
+   "documents": [
+    {
+     "library": [
+      {
+       "frame": {
+        "data": 2,
+        "constants": [
+         0,
+         1
+        ]
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         1,
+         2,
+         2,
+         [
+          1,
+          1,
+          1
+         ]
+        ]
+       ],
+       "interface": {
+        "inputs": [
+         1
+        ],
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "per_unit": 4,
+         "max": 1000
+        }
+       }
+      }
+     ]
+    },
+    {
+     "library": [
+      {
+       "frame": {
+        "data": 3,
+        "constants": [
+         0,
+         1
+        ]
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         2,
+         3,
+         3,
+         [
+          1,
+          1,
+          1
+         ]
+        ],
+        [
+         "ADD",
+         0,
+         0,
+         4,
+         3,
+         3,
+         [
+          2,
+          2,
+          2
+         ]
+        ]
+       ],
+       "interface": {
+        "inputs": [
+         1,
+         2
+        ],
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "per_unit": 4,
+         "max": 1000
+        }
+       }
+      },
+      {
+       "frame": {
+        "data": 2,
+        "constants": [
+         0,
+         1
+        ]
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         1,
+         2,
+         2,
+         [
+          1,
+          1,
+          1
+         ]
+        ]
+       ],
+       "interface": {
+        "inputs": [
+         1
+        ],
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "per_unit": 4,
+         "max": 1000
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "capabilities": {
+     "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619": {
+      "dependencies": [],
+      "frame": {
+       "constants": [
+        1
+       ],
+       "data": 3
+      },
+      "interface": {
+       "inputs": [
+        0,
+        1
+       ],
+       "memory": "none",
+       "output": 2,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        2,
+        0,
+        1,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        2,
+        2,
+        3,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ]
+     },
+     "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46": {
+      "dependencies": [],
+      "frame": {
+       "constants": [],
+       "data": 2
+      },
+      "interface": {
+       "inputs": [
+        0
+       ],
+       "memory": "none",
+       "output": 1,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        1,
+        0,
+        0,
+        0,
+        0,
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ]
+     }
+    },
+    "ids": [
+     "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46",
+     "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619",
+     "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46"
+    ]
+   }
+  },
+  {
+   "documents": [
+    {
+     "capabilities": {
+      "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619": {
+       "dependencies": [],
+       "frame": {
+        "constants": [
+         1
+        ],
+        "data": 3
+       },
+       "interface": {
+        "inputs": [
+         0,
+         1
+        ],
+        "memory": "none",
+        "output": 2,
+        "steps": {
+         "base": 6,
+         "max": 1000,
+         "per_unit": 4
+        }
+       },
+       "nodes": [
+        [
+         "ADD",
+         2,
+         0,
+         1,
+         3,
+         3,
+         [
+          1,
+          1,
+          1
+         ]
+        ],
+        [
+         "ADD",
+         2,
+         2,
+         3,
+         3,
+         3,
+         [
+          2,
+          2,
+          2
+         ]
+        ]
+       ]
+      },
+      "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46": {
+       "dependencies": [],
+       "frame": {
+        "constants": [],
+        "data": 2
+       },
+       "interface": {
+        "inputs": [
+         0
+        ],
+        "memory": "none",
+        "output": 1,
+        "steps": {
+         "base": 6,
+         "max": 1000,
+         "per_unit": 4
+        }
+       },
+       "nodes": [
+        [
+         "ADD",
+         1,
+         0,
+         0,
+         0,
+         0,
+         [
+          1,
+          1,
+          1
+         ]
+        ]
+       ]
+      }
+     }
+    },
+    {
+     "library": [
+      {
+       "frame": {
+        "data": 3,
+        "constants": [
+         0,
+         1
+        ]
+       },
+       "nodes": [
+        [
+         "ADD",
+         0,
+         1,
+         2,
+         3,
+         3,
+         [
+          1,
+          1,
+          1
+         ]
+        ],
+        [
+         "ADD",
+         0,
+         0,
+         4,
+         3,
+         3,
+         [
+          2,
+          2,
+          2
+         ]
+        ]
+       ],
+       "interface": {
+        "inputs": [
+         1,
+         2
+        ],
+        "output": 0,
+        "steps": {
+         "base": 6,
+         "per_unit": 4,
+         "max": 1000
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "expected": {
+    "capabilities": {
+     "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619": {
+      "dependencies": [],
+      "frame": {
+       "constants": [
+        1
+       ],
+       "data": 3
+      },
+      "interface": {
+       "inputs": [
+        0,
+        1
+       ],
+       "memory": "none",
+       "output": 2,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        2,
+        0,
+        1,
+        3,
+        3,
+        [
+         1,
+         1,
+         1
+        ]
+       ],
+       [
+        "ADD",
+        2,
+        2,
+        3,
+        3,
+        3,
+        [
+         2,
+         2,
+         2
+        ]
+       ]
+      ]
+     },
+     "fe40475bb6baddad21989c25661d97ebdc59dd7a1afa9da250322f7599fcdc46": {
+      "dependencies": [],
+      "frame": {
+       "constants": [],
+       "data": 2
+      },
+      "interface": {
+       "inputs": [
+        0
+       ],
+       "memory": "none",
+       "output": 1,
+       "steps": {
+        "base": 6,
+        "max": 1000,
+        "per_unit": 4
+       }
+      },
+      "nodes": [
+       [
+        "ADD",
+        1,
+        0,
+        0,
+        0,
+        0,
+        [
+         1,
+         1,
+         1
+        ]
+       ]
+      ]
+     }
+    },
+    "ids": [
+     "17a9c2e594c104a5e36ff10b2b88f3345cd3c874d85a2c61b0c650906f00e619"
+    ]
+   }
+  }
+ ]
+}

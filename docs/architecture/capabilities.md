@@ -9,7 +9,7 @@ language and executed over the working graph's state. They are not an attached s
 | substrate | exact values, registers and memory, bounded steps | `qlm-alu`, `qlm-store`, `qlm-step` | Rust/Python parity: 1,640/1,640 outcomes |
 | representation | program graphs: control flow, registers, calls | `qlm-program::graph` | |
 | execution | the exact executor; call memory as a qualified fast path | `qlm_program::exec`, `qlm-synth::cache` | call memory 5–9× faster, outcomes identical |
-| acquisition | exact-execution graph search, counterexample refinement, Occam order; the term stage (bottom-up, observational dedup); staged search on one budget | `qlm-synth` | 10/10 tasks found 5/5; sealed acquisition 8/10 |
+| acquisition | exact-execution graph search, counterexample refinement, Occam order; the term stage (bottom-up, observational dedup); staged search on one budget. One request path (`qlm_synth::json::run_request`) behind the `qlm-synth` binary and, in-process, `qlm.capabilities.acquire` / `merge` | `qlm-synth`, `qlm-python` | 10/10 tasks found 5/5; sealed acquisition 8/10; in-process results equal the binary's (`tests/run_request.rs`, `python/tests/test_acquire.py`) |
 | promotion and composition | an acquired graph becomes one instruction (`dst := L(a, b)`), and later acquisitions call it | `qlm-program`, `qlm-synth` | factorial through promotion 5/5 against controls 0/5 |
 | identity | SHA-256 of the canonical form (`qlm-program/1` semantics) | `qlm_program::capability` | 2,000 disguised programs given one id |
 | merging | libraries merge losslessly by identity; merged libraries solve tasks neither solves alone | `qlm_program::capability::Library` | M3: scale 5/5, far 4/5 against 0/5 alone |

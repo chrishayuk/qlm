@@ -119,8 +119,8 @@ fn edges_add_set_remove_and_reverse() {
         Err(StateError::Budget("max_edges"))
     );
     assert_eq!(g.add_edge(e, holds, h, f64::NAN), Err(StateError::Weight));
-    assert_eq!(g.remove_edges(e, holds), 1);
-    assert_eq!(g.remove_edges(99, holds), 0);
+    assert_eq!(g.remove_edges(e, holds), Ok(1));
+    assert_eq!(g.remove_edges(99, holds), Ok(0));
 }
 
 #[test]
@@ -247,7 +247,8 @@ fn normalisation() {
 }
 
 /// The addressing window counts tokens: with a short window (`budgets.max_nodes`) and a typed
-/// node after every token, prediction and addressing equal the token-only graph's.
+/// node after every token, carrying statistical features of the token types, prediction and addressing equal the
+/// token-only graph's.
 #[test]
 fn typed_nodes_do_not_shorten_the_addressing_window() {
     let c = bench_data::corpus(3, 30, 6, 400);
@@ -275,7 +276,13 @@ fn typed_nodes_do_not_shorten_the_addressing_window() {
             plain.add(tok);
             mixed.add(tok);
             map.push(mixed.current().unwrap());
-            mixed.add_node(NodeKind::Quantity, prov("q")).unwrap();
+            let q = mixed.add_node(NodeKind::Quantity, prov("q")).unwrap();
+            // Typed statistical features (even on the token types) are invisible to token prediction.
+            let (w, p1) = (mixed.types.id("w"), mixed.types.id("p1"));
+            mixed.set_features(q, w, &[(tok, 1.0)]).unwrap();
+            mixed
+                .set_features(q, p1, &[(tok, 0.5), (tok + 1, 0.5)])
+                .unwrap();
         }
     }
 }
@@ -299,7 +306,7 @@ fn a_refused_overwrite_keeps_the_old_value() {
     g.set_edge(a, slot, c, 2.0).unwrap(); // an overwrite within the budget
     assert_eq!(g.edges(a, slot).len(), 1);
     assert_eq!(g.edges(a, slot)[0].dst, c);
-    g.remove_edges(a, slot);
+    g.remove_edges(a, slot).unwrap();
     g.add_edge(a, other, b, 1.0).unwrap(); // the budget is now used by another relation
     assert!(g.set_edge(a, slot, c, 3.0).is_err());
     assert_eq!(g.edges(a, other).len(), 1);

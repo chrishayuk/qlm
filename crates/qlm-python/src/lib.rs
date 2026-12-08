@@ -30,6 +30,7 @@
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
 //! - [`call`]: capability execution (`call_operation`, `capability_id`, `Library`);
+//! - [`acquire`]: capability acquisition and library merging in-process (`acquire`, `merge`);
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
 //! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
@@ -47,6 +48,7 @@
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
+mod acquire;
 mod args;
 mod attention;
 mod block;
@@ -130,6 +132,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     sections::register(m)?;
     compose::register(m)?;
     call::register(m)?;
+    acquire::register(m)?;
     quantity_graph::register(m)?;
     invoke::register(m)?;
     modes::register(m)?;

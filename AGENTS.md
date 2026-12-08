@@ -128,7 +128,36 @@ The element-by-element specification is `docs/architecture/`; the current/transi
   --all-targets -- -D warnings` and `cargo fmt --check` pass before a commit.
 - **Determinism and bounds:** searches and executions take caller-supplied budgets (no defaults
   that hide limits), are deterministic, and support cancellation where they can run long.
-- **Coordination:** several agents work in this workspace. Use separate worktrees and branches,
+- **Coordination:** several agents work in this workspace (rules below). Use separate worktrees and branches,
   keep stacked branches stacked, do not change another track's crates or shared interfaces
   without agreement, and bound every job (`perl -e 'alarm N; exec @ARGV' ...`).
 - **Git:** commits and PRs carry no attribution trailers. Respect merge permissions.
+
+## Coordination between agents
+
+- **One architecture.** Every track (pre-training, mid-training, acquisition, benchmarks) builds on the
+  specification in `docs/architecture/` and on the current engine `main`. Research code calls the engine through
+  the `qlm` Python API. It does not keep a second implementation of a mechanism the engine has, and it does not add
+  private state stores, execution engines, library formats or prediction wrappers.
+- **Ownership.** One agent owns architectural convergence: engine changes and shared interfaces. Research agents own
+  their experiments. Before starting an engine change, check who owns it. Two agents never implement the same
+  mechanism independently.
+- **Requirements, not workarounds.** When an experiment needs something the engine lacks, add it to the shared list
+  of engine requirements (q-lm-arch `docs/architecture/engine-requirements.md`) and tell the owner. Do not build a
+  competing mechanism in the research layer.
+- **Announce and protect.** Tell the other active agents what you are about to change in a shared repository. Never
+  modify, clean or rebase another agent's worktree, uncommitted files, running jobs or listed artifacts.
+
+## Branches and worktrees
+
+Clean up after every merge, not in periodic sweeps:
+1. Fetch, and confirm the merge is on the remote `main`.
+2. Confirm the branch has no unique commits left (`git log main..BRANCH`, or an identical tree for a squash).
+3. Confirm the worktree has no uncommitted changes and no untracked research artifacts. Move anything worth keeping
+   first.
+4. Remove the worktree, delete the local branch, and delete the merged remote feature branch.
+5. Remove the build output that belonged to it, and rebase or retarget the branches that depended on it.
+6. Keep local `main` fast-forwarded to `origin/main`.
+
+Never force-delete in place of these checks. Every remaining branch and worktree has a stated purpose: an open PR, an
+active experiment, a frozen reference or preserved unique work.

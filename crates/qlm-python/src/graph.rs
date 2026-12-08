@@ -94,6 +94,8 @@ impl PyLiftTable {
 pub(crate) struct PyGraph {
     pub(crate) inner: g::Graph,
     pub(crate) p_uni: std::sync::Arc<Vec<f64>>,
+    /// Open regions, innermost last (closed in that order).
+    pub(crate) regions: Vec<g::Region>,
 }
 
 #[pymethods]
@@ -117,11 +119,19 @@ impl PyGraph {
         Ok(PyGraph {
             inner: g::Graph::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?),
             p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
+            regions: Vec::new(),
         })
     }
 
-    fn add(&mut self, tok: i64) {
+    /// Adds a token node (refused while a region is open: a region holds typed nodes only).
+    fn add(&mut self, tok: i64) -> PyResult<()> {
+        if !self.regions.is_empty() {
+            return Err(PyValueError::new_err(
+                "a token added while a region is open",
+            ));
+        }
         self.inner.add(tok);
+        Ok(())
     }
 
     /// Apply every pass at the current position; the last pass's addressed nodes [(node, score)].
@@ -227,7 +237,56 @@ impl PyGraph {
         PyGraph {
             inner,
             p_uni: std::sync::Arc::new(Vec::new()),
+            regions: Vec::new(),
         }
+    }
+
+    /// Opens a region (`qlm_wgraph::region`) bounded by its own `max_nodes` (nodes made in it) and `max_edges`
+    /// (edges out of one of its nodes). While it is open only its nodes can be written. Returns its start id.
+    #[pyo3(signature = (*, max_nodes, max_edges))]
+    fn open_region(&mut self, max_nodes: usize, max_edges: usize) -> PyResult<NodeId> {
+        let r = (self.inner)
+            .open_region(g::StateBudgets {
+                max_nodes,
+                max_edges,
+            })
+            .map_err(state_err)?;
+        let start = r.start();
+        self.regions.push(r);
+        Ok(start)
+    }
+
+    /// Closes the innermost region, keeping `keep` and what they reach inside it; the rest is released.
+    /// Returns {old id: new id} for the kept nodes. A refusal leaves the graph and the region unchanged.
+    fn commit_region(&mut self, keep: Vec<NodeId>) -> PyResult<IndexMap<NodeId, NodeId>> {
+        let r = self
+            .regions
+            .last()
+            .ok_or_else(|| PyValueError::new_err("no region is open"))?;
+        let (start, end) = (r.start(), self.inner.len());
+        let m = self.inner.commit_region(r, &keep).map_err(state_err)?;
+        self.regions.pop();
+        Ok((start..end)
+            .filter_map(|n| m.get(n).map(|k| (n, k)))
+            .collect())
+    }
+
+    /// Releases every node of the innermost region.
+    fn discard_region(&mut self) -> PyResult<()> {
+        self.commit_region(Vec::new()).map(|_| ())
+    }
+
+    /// Sets typed node `n`'s statistical features of type `t` ({value: weight}, replacing earlier ones of that type),
+    /// so `LiftTyped` can address it. Token prediction never reads them.
+    fn set_features(&mut self, n: NodeId, t: &str, feats: IndexMap<i64, f64>) -> PyResult<()> {
+        let t = self.tid(t);
+        let f: Vec<(i64, f64)> = feats.into_iter().collect();
+        self.inner.set_features(n, t, &f).map_err(state_err)
+    }
+
+    /// How many regions are open.
+    fn open_regions(&self) -> usize {
+        self.inner.open_regions()
     }
 
     /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
@@ -339,10 +398,10 @@ impl PyGraph {
     }
 
     /// Removes every `rel` edge out of `src`; returns how many were removed.
-    fn remove_edges(&mut self, src: NodeId, rel: &str) -> usize {
+    fn remove_edges(&mut self, src: NodeId, rel: &str) -> PyResult<usize> {
         match self.known(rel) {
-            Some(rel) => self.inner.remove_edges(src, rel),
-            None => 0,
+            Some(rel) => self.inner.remove_edges(src, rel).map_err(state_err),
+            None => Ok(0),
         }
     }
 
@@ -428,6 +487,7 @@ impl PyProgram {
         PyGraph {
             inner: g::Graph::from_program(std::sync::Arc::clone(&self.inner)),
             p_uni: std::sync::Arc::clone(&self.p_uni),
+            regions: Vec::new(),
         }
     }
 
