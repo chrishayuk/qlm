@@ -1,0 +1,16 @@
+# PrOntoQA (Saparov & He, 2023), the 500-question set used by Logic-LM (renma/ProntoQA): true/false deduction over
+# fictional ontologies (5 hops). Zero-shot multiple choice by log-likelihood; chance 50%.
+task: qlm_prontoqa
+dataset_path: json
+dataset_kwargs:
+  data_files:
+    validation: hf://datasets/renma/ProntoQA@6f3e03863ce763efd1f9cd11aacf4caff1b7af02/ProntoQA_dev_gpt-4.json
+output_type: multiple_choice
+test_split: validation
+doc_to_text: "{{context}}\nQuestion: {{question}}\nAnswer:"
+doc_to_choice: ["True", "False"]
+doc_to_target: "{{ 0 if answer == 'A' else 1 }}"
+metric_list:
+  - metric: acc
+metadata:
+  version: 1.0

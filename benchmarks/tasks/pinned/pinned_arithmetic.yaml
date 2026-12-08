@@ -1,0 +1,15 @@
+# The arithmetic group over the pinned subtasks (scripts/pin_tasks.py).
+group: pinned_arithmetic
+task:
+  - pinned_arithmetic_1dc
+  - pinned_arithmetic_2da
+  - pinned_arithmetic_2dm
+  - pinned_arithmetic_2ds
+  - pinned_arithmetic_3da
+  - pinned_arithmetic_3ds
+  - pinned_arithmetic_4da
+  - pinned_arithmetic_4ds
+  - pinned_arithmetic_5da
+  - pinned_arithmetic_5ds
+metadata:
+  version: 2.0
