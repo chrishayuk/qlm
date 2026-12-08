@@ -12,7 +12,8 @@
 //! positive.
 //!
 //! Result: `{"id", "new", "operation": ENTRY (with its interface), "capabilities": the library after admission,
-//! "provenance": {"mode": "acquired", "composed_from": [ID, ...], "template": ID, "verification": {"kind":
+//! "provenance": {"mode": "acquired", "composed_from": [ID, ...], "template": ID, "constants": ID (the hash of the
+//! constant values; the template id is relative to them), "verification": {"kind":
 //! "functional test (caller cases)", "cases", "domain", "case_set", "work"}}, "steps": the meter's steps used}`. A
 //! refusal is an error naming its reason.
 
@@ -58,6 +59,7 @@ pub fn provenance_json(p: &Provenance) -> Value {
         "mode": p.mode.name(),
         "composed_from": p.composed_from.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "template": p.template.to_string(),
+        "constants": p.constants.to_string(),
         "verification": {
             "kind": v.kind.label(),
             "cases": v.cases,

@@ -146,9 +146,11 @@ The lifecycle is **acquire → compose → verify (functional) → promote → r
    from evaluation items.
 4. **Promote.** The program is inserted into the `Library` under its content id, its dependencies the step
    capabilities (the library is validated: closed). Provenance: mode Acquired, composed from the step ids, the
-   template id, the verification record. An identical program is not duplicated. Any refusal (an Effect or Dense
-   step, "not executable as a program yet"; a bad reference; an unknown id; an arity mismatch; a failing case) leaves
-   the library unchanged.
+   template id, the constants hash (a template id is relative to its constants: it hashes a constant by index), the
+   verification record. An identical program is not duplicated. Any refusal (an Effect or Dense step, "not
+   executable as a program yet"; a bad reference; an unknown id; an arity mismatch; a one-step wrapper that passes
+   its inputs unchanged to its callee; a failing case) leaves the library unchanged. The provenance is persisted
+   with the library (the `capabilities/1` section's optional `provenance`, [SECTIONS.md](../SECTIONS.md)).
 5. **Reuse.** As an `Invocable`, the promoted capability is one invoke step of a later cycle: triangular, three steps
    when composed, is reached in one.
 

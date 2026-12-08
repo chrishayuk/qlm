@@ -1,0 +1,143 @@
+//! A composed session's push is atomic: an id the base story session would refuse (an open region on the
+//! document graph, a spent budget) is refused before any stage, the open vocabulary, the word or the count
+//! changes. And a document on the graph's Token nodes accepts exactly one new Token node per push.
+
+use qlm_block::bench_data;
+use qlm_block::compose::*;
+use qlm_block::spell::SpellParams;
+use qlm_block::*;
+use qlm_wgraph::StateBudgets;
+use std::sync::Arc;
+
+fn model() -> Arc<Model> {
+    Arc::new(bench_data::model(bench_data::Sizes::SMALL, false, 21))
+}
+
+fn ngram() -> CharNgram {
+    let words: Vec<(Vec<u16>, f64)> = ["ab", "abc", "ba", "cab", "bb"]
+        .iter()
+        .map(|w| (w.bytes().map(|b| (b - b'a') as u16).collect(), 1.0))
+        .collect();
+    CharNgram::count(&words, 3, 5).unwrap()
+}
+
+fn spelled(m: &Model) -> Composition {
+    let cfg = ComposeConfig {
+        end: m.end() as u32,
+        unk: 3,
+        stages: vec![],
+        spell: Some(SpellStageConfig {
+            symbols: vec!['a', 'b', 'c', '?'],
+            fallback: 3,
+            params: SpellParams {
+                lam: 0.9,
+                half: 1e9,
+                beta: 5.0,
+                max_len: 6,
+            },
+        }),
+        top: vec![],
+    };
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        ..Default::default()
+    };
+    Composition::new(cfg, data, m.v1()).unwrap()
+}
+
+const REGION: StateBudgets = StateBudgets {
+    max_nodes: 4,
+    max_edges: 4,
+    max_dense_values: 0,
+};
+
+/// (ids pushed, document tokens, base tokens, words, spelling)
+fn state<M: std::ops::Deref<Target = Model> + Clone>(
+    s: &ComposedSession<M>,
+) -> (usize, usize, usize, usize, bool) {
+    (
+        s.pushed(),
+        s.document().len(),
+        s.base().state().tokens(),
+        s.words().len(),
+        s.spelling(),
+    )
+}
+
+#[test]
+fn a_push_the_base_refuses_changes_nothing() {
+    let m = model();
+    let cfg = ComposeConfig {
+        stages: vec![],
+        spell: None,
+        top: vec![],
+        end: m.end() as u32,
+        unk: 3,
+    };
+    let c = Composition::new(cfg, ComposeData::default(), m.v1()).unwrap();
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    s.push_unscored(1).unwrap();
+    let before = state(&s);
+    let lp = s.next_log_probs().unwrap();
+    let region = s.document().graph_mut().open_region(REGION).unwrap();
+    let e = s.push_unscored(2).unwrap_err();
+    assert!(e.contains("region"), "{e}");
+    assert_eq!(state(&s), before);
+    // the scored push is refused the same way
+    assert!(s.push(2).is_err());
+    assert_eq!(state(&s), before);
+    s.document().graph_mut().discard_region(&region).unwrap();
+    assert_eq!(s.next_log_probs().unwrap(), lp);
+    s.push_unscored(2).unwrap();
+    assert_eq!(s.pushed(), 2);
+    assert_eq!(s.pushed(), s.document().len());
+}
+
+#[test]
+fn a_spelled_word_the_base_refuses_keeps_its_spelling() {
+    let m = model();
+    let c = spelled(&m);
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    s.push_unscored(5).unwrap();
+    s.push_unscored(v.spell_id()).unwrap();
+    s.push_unscored(v.first_char_id()).unwrap();
+    let before = state(&s);
+    let lp = s.next_log_probs().unwrap();
+    let region = s.document().graph_mut().open_region(REGION).unwrap();
+    // characters do not reach the base; the end of the word does, and is refused whole
+    assert!(s.push_unscored(v.eow_id()).is_err());
+    assert_eq!(state(&s), before);
+    assert!(s.spelling());
+    s.document().graph_mut().discard_region(&region).unwrap();
+    assert_eq!(s.next_log_probs().unwrap(), lp);
+    s.push_unscored(v.eow_id()).unwrap();
+    assert!(!s.spelling());
+    assert_eq!(s.base().state().tokens(), 2);
+    assert_eq!(s.pushed(), 4);
+}
+
+#[test]
+fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
+    let sg = qlm_wgraph::shared_graph(StateBudgets {
+        max_nodes: 10,
+        max_edges: 4,
+        max_dense_values: 0,
+    });
+    sg.borrow_mut().add(5);
+    // the node already there is the document's: a push finds no new one
+    let mut d = Document::with_token_nodes(sg.clone());
+    assert_eq!(d.len(), 1);
+    let e = d.push(5, Some("w".into())).unwrap_err();
+    assert!(e.contains("one new Token node"), "{e}");
+    sg.borrow_mut().add(5);
+    d.push(5, Some("w".into())).unwrap();
+    // the same node twice is refused, nothing changed
+    assert!(d.push(5, Some("w".into())).is_err());
+    assert_eq!((d.len(), d.words().len()), (2, 1));
+    // two new nodes at once are refused too
+    sg.borrow_mut().add(6);
+    sg.borrow_mut().add(7);
+    assert!(d.push(7, None).is_err());
+    assert_eq!(d.words().len(), 1);
+}

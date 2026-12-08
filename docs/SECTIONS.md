@@ -51,7 +51,8 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 | `spell` | `spell/1` | base (V + 1), unk, alphabet, fallback, order, lam, half, beta, max_len, text | `spell_context` (`<u2` [C, order-1], begin-of-word 65535, zero-padded), `spell_context_len` (`\|u1`), `spell_counts` (`<f8` [C, n_sym]) |
 | `numeric_read` | `numeric-read/1` | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
 | `read_policy` | `read-policy/1` | `name` (the policy it is registered under), `description` (what the parameters mean: no reals), `params` [{name, shape}] | `read_policy_{name}` (`<f8`) |
-| `capabilities` | `capabilities/1` | the model's capability library, the canonical store form of `qlm_program::capability::json`: `capabilities` {ID: {frame, nodes, dependencies, interface}} (no reals; part of the manifest, so of the checkpoint id) | none |
+| `capabilities` | `capabilities/1` | the model's capability library, the canonical store form of `qlm_program::capability::json`: `capabilities` {ID: {frame, nodes, dependencies, interface}} (no reals; part of the manifest, so of the checkpoint id); optionally `provenance` {ID: {mode, composed_from, template, constants, verification}}, the promotion provenance of promoted capabilities | none |
+| `capability_address` | `capability-address/1` | `address`: a fitted `CapabilityAddress` in its JSON form (version, semantics, families, smoothing as a decimal string, capabilities, counts, and its content `id`, required) | none |
 | `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `span_copy`, `spell`, `numeric_read`); optionally `exact_prefix` (ids the exact memory's history starts with) and `slot_rules` (topic, pronouns, label, question: the slot stage's decision rules) | none |
 
 Rules checked on load and on write:
@@ -66,9 +67,23 @@ Rules checked on load and on write:
   `read.capabilities` list (`[{"id", "name", "domain", "work", "store_bits"}]`, in enumeration order after
   the ALU operations) names capabilities of this library; an unknown id, or any id without the section, is
   refused. Without the list the numeric read is the ALU's only, as before.
+- `capabilities.provenance` (optional) holds, by content id, the provenance of promoted capabilities
+  (`qlm_synth::compose::json::provenance_json`: `{"mode", "composed_from": [ID], "template": ID, "constants":
+  ID, "verification": {"kind", "cases", "domain", "case_set", "work"}}`). It sits OUTSIDE the `capabilities`
+  map, so no content id changes (the checkpoint id covers it, as all of the manifest). Each record is checked:
+  exactly those fields, its capability in the library, the ids of `composed_from` among that capability's
+  dependencies; an empty map is refused. `template` is relative to the constants (a template id hashes a
+  constant by its index), so `constants`, the hash of the constant values, is part of the record. A
+  checkpoint without the field loads exactly as before; an engine that predates it refuses the field
+  (unknown field) instead of dropping it. Python: `qlm.load(path).capabilities.provenance(id)`;
+  `qlm.write_sections(..., capabilities=library)` writes the records the library holds.
+- `capability_address` holds one fitted capability address; its content id is required and verified on
+  load (a tampered or id-less table is refused). It needs the `capabilities` section, and every capability
+  it names is in that library. Rust: `Sections::capability_address`; Python:
+  `qlm.load(path).capability_address`, written by `qlm.write_sections(..., capability_address=table)`.
 - `capabilities` is not a stage: a composed session writes one Capability node per capability into its
   document graph (`qlm_block::ModelLibrary`). The base model does not read it, so `Model::from_checkpoint`
-  refuses a checkpoint with it, as for the composition sections.
+  refuses a checkpoint with it, as for the composition sections; likewise `capability_address`.
 
 `spell.text` names the text layer the ids were made with. The engine implements `sentences/1`
 (`qlm_block::spell::TextLayer`, bound as `qlm.block.TextLayer`) and refuses any other.
@@ -140,7 +155,10 @@ parameters and a description; the policy itself is registered by name from Pytho
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
     has the model sections applied, and `model.sections` is set when the checkpoint has any.
     `model.capabilities` is the checkpoint's capability library (a `qlm.capabilities.Library`, every id
-    verified), or None; `qlm.write_sections(..., capabilities=library)` writes it.
+    verified, with the promotion provenance the section records), or None;
+    `qlm.write_sections(..., capabilities=library)` writes it. `model.capability_address` is the
+    checkpoint's fitted capability address, or None; `qlm.write_sections(..., capability_address=table)`
+    writes it.
   - `qlm.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
     a whole `qlm.Composition` (and a named policy's parameters); `CheckpointSections.composed()`
     builds it back, `CheckpointSections.read_policy()` returns the policy's parameters.

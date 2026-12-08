@@ -205,24 +205,35 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             .with_token_graph(tg)
     }
 
-    fn append(&mut self, tok: usize) -> Result<(), StoryError> {
-        // the token graph is checked first, so a token it refuses (a document graph's budgets
-        // or an open region) changes nothing; its token limit is the story's own
+    /// Whether `tok` would be accepted now, without changing anything: in range, within the
+    /// story's limit, and with room in the token graph (a document graph's budgets, no open
+    /// region). [`StorySession::push`] and [`StorySession::push_unscored`] refuse exactly when
+    /// this does, so a caller can check before changing state of its own.
+    pub fn check_push(&self, tok: usize) -> Result<(), StoryError> {
         if tok > self.model.end() {
             return Err(StoryError::Token {
                 tok,
                 end: self.model.end(),
             });
         }
+        let max_tokens = self.state.limits().max_tokens;
+        if self.state.tokens() >= max_tokens {
+            return Err(StoryError::Full { max_tokens });
+        }
         if let Some(g) = self.sentence.token_graph() {
             let room = match tok == self.model.end() {
                 true => g.check_token_then_sentence(),
                 false => g.check_token(),
             };
-            if self.state.tokens() < self.state.limits().max_tokens {
-                room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
-            }
+            room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
         }
+        Ok(())
+    }
+
+    fn append(&mut self, tok: usize) -> Result<(), StoryError> {
+        // checked first, so a token refused (out of range, past the limit, or by the token
+        // graph: a document graph's budgets or an open region) changes nothing
+        self.check_push(tok)?;
         let closed = self.state.push(tok)?;
         if closed {
             let mut tg = self.sentence.take_token_graph();

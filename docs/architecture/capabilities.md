@@ -33,7 +33,11 @@ is a separate kind of evidence and is never recorded under that label; the engin
 the caller's, from its own reference; the engine never derives them from evaluation items.
 
 **Provenance of promoted capabilities** is kept beside the content-addressed store (as an import's names and sources
-are): never part of an identity, so an identical program reached by two routes is one capability.
+are): never part of an identity, so an identical program reached by two routes is one capability. It records the
+template id AND the hash of the constant values (`constants`): a template id is relative to its constants, so
+`add(x, c0)` over `[1]` and over `[2]` share it. A checkpoint persists it in the `capabilities/1` section's optional
+`provenance` map, outside the content ids ([SECTIONS.md](../SECTIONS.md)); a fitted capability address persists as
+the `capability-address/1` section.
 
 **Rules**
 - A capability's identity is its content hash. Names are for people.
@@ -48,7 +52,8 @@ are): never part of an identity, so an identical program reached by two routes i
     (`capability_candidates`; a node the library does not hold is refused; a program the invoke step cannot call,
     such as one reading memory, is named in `not_callable`);
   - *features*: named families read from the graph and the partial derivation (inputs' count and relations,
-    constants' count, the typed state, the goal's declared type, depth, previous op, what it read, its Result's
+    constants' count, the typed state, the goal's kind and declared type (an allow-list of goal attributes,
+    `GOAL_ATTRIBUTES`; any other goal attribute, such as `value`, is never read), depth, previous op, what it read, its Result's
     relations), index-free and value-free; the family list is data, recorded in the table;
   - *scorer*: `CapabilityAddress`, counted P(capability | features) (naive Bayes, add-α smoothing given explicitly;
     class A), fitted by `fit_capability_address(records, smoothing, families)` from records of successful

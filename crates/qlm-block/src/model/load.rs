@@ -46,6 +46,7 @@ pub const SUPPORTED: &[&str] = &[
     "numeric-read/1",
     "read-policy/1",
     "capabilities/1",
+    "capability-address/1",
     "composition/1",
     "readout-refit/1",
     "story-read/1",

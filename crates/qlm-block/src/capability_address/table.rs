@@ -173,7 +173,8 @@ impl CapabilityAddress {
 
     /// The table from its JSON form, checked whole: version, semantics, families, smoothing, ids, counts (every
     /// feature from the families, every counted capability among `capabilities`, every capability's record count
-    /// positive). With `"id"` present, it must be the content id of the rest.
+    /// positive). `"id"` is required and must be the content id of the rest (a table without it is refused, so no
+    /// form skips the tamper check).
     pub fn from_json(v: &Value) -> Result<CapabilityAddress, String> {
         let o = v.as_object().ok_or("a capability address is an object")?;
         const KEYS: [&str; 7] = [
@@ -248,10 +249,12 @@ impl CapabilityAddress {
             counts,
             totals,
         };
-        if let Some(id) = o.get("id") {
-            if id.as_str() != Some(t.content_hex().as_str()) {
+        match o.get("id") {
+            None => return Err("no \"id\": the content id is required (it is checked)".into()),
+            Some(id) if id.as_str() != Some(t.content_hex().as_str()) => {
                 return Err("the id is not the table's content id".into());
             }
+            Some(_) => {}
         }
         Ok(t)
     }

@@ -241,7 +241,9 @@ impl PyComposedSession {
     fn pushed(&self) -> usize {
         self.inner.pushed()
     }
-    /// The document's token stream: every id pushed, in order (the engine's own record).
+    /// The document's BASE token stream, in order (the engine's own record): the base-vocabulary ids that reached
+    /// the base story session. Not every id pushed: with the open vocabulary, a spelled word's SPELL, character and
+    /// EOW ids are one base token (the unknown token), so `len(tokens())` can be less than `pushed`.
     fn tokens(&self) -> Vec<u32> {
         self.inner.document().tokens().to_vec()
     }

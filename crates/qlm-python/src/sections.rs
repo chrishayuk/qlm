@@ -6,6 +6,7 @@
 use crate::args::err;
 use crate::block::PyBlockModel;
 use crate::call::PyLibrary;
+use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
@@ -120,7 +121,14 @@ impl PyCheckpointSections {
     /// qlm.capabilities.Library, or None without the section.
     #[getter]
     fn capabilities(&self) -> Option<PyLibrary> {
-        (self.s.capabilities.as_ref()).map(|l| PyLibrary::from_library(l.library().clone()))
+        (self.s.capabilities.as_ref()).map(PyLibrary::from_model_library)
+    }
+
+    /// The checkpoint's fitted capability address (section `capability_address`; its content id verified on load),
+    /// as a qlm.capabilities.CapabilityAddress, or None without the section.
+    #[getter]
+    fn capability_address(&self) -> Option<PyCapabilityAddress> {
+        (self.s.capability_address.clone()).map(|inner| PyCapabilityAddress { inner })
     }
 
     #[getter]

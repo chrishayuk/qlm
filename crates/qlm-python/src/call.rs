@@ -156,13 +156,17 @@ pub(crate) struct PyLibrary {
 }
 
 impl PyLibrary {
-    /// A library loaded from elsewhere (a checkpoint's `capabilities/1` section): no promotion provenance is recorded
-    /// with it, because the section does not carry provenance yet.
-    pub(crate) fn from_library(inner: capability::Library) -> Self {
+    /// A checkpoint's library (its `capabilities/1` section), with the promotion provenance the section records.
+    pub(crate) fn from_model_library(l: &qlm_block::ModelLibrary) -> Self {
         PyLibrary {
-            inner,
-            provenance: BTreeMap::new(),
+            inner: l.library().clone(),
+            provenance: l.provenances().clone(),
         }
+    }
+
+    /// The promotion provenance recorded, by content id (to persist it with the library).
+    pub(crate) fn provenance_records(&self) -> &BTreeMap<Id, serde_json::Value> {
+        &self.provenance
     }
 }
 
@@ -262,7 +266,9 @@ impl PyLibrary {
         Ok(v.to_string())
     }
 
-    /// The provenance recorded when `id` was promoted into this library (`promote_template`), or None.
+    /// The provenance recorded when `id` was promoted into this library (`promote_template`), or None. A library
+    /// loaded from a checkpoint (`qlm.load(path).capabilities`) carries the provenance its `capabilities` section
+    /// records, and `qlm.write_sections(..., capabilities=library)` writes it.
     fn provenance(&self, py: Python<'_>, id: &str) -> PyResult<Option<Py<PyAny>>> {
         (self.provenance.get(&self::id(id)?))
             .map(|v| crate::to_py_json(py, v))

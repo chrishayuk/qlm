@@ -251,7 +251,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Push an id and return its log-probability (nats).
+    /// A refused id changes nothing (as [`ComposedSession::push_unscored`]): it is checked before
+    /// the distribution is computed.
     pub fn push(&mut self, tok: u32) -> Result<f64, String> {
+        self.admissible(tok)?;
         let lp = self.next_log_probs()?;
         let x = *lp
             .get(tok as usize)
@@ -260,7 +263,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(x)
     }
 
-    /// Whether `tok` may be pushed now (in range, and valid in the open vocabulary's mode).
+    /// Whether `tok` may be pushed now (in range, valid in the open vocabulary's mode, and, when
+    /// it reaches the base story session, accepted there: within its limit and with room in its
+    /// token graph, so an open region or a spent shared budget refuses it before anything
+    /// changes).
     fn admissible(&self, tok: u32) -> Result<(), String> {
         if self.pushed >= self.max_tokens {
             return Err(format!("the session is limited to {} ids", self.max_tokens));
@@ -271,25 +277,38 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.n_vocab()
             ));
         }
-        let Some(s) = &self.spell else { return Ok(()) };
-        let v = s.vocab();
-        if s.spelling() {
-            if v.char_symbol(tok).is_some() || (tok == v.eow_id() && !self.word.is_empty()) {
-                return Ok(());
+        let base_tok = match &self.spell {
+            None => Some(tok),
+            Some(s) => {
+                let v = s.vocab();
+                if s.spelling() {
+                    if tok == v.eow_id() && !self.word.is_empty() {
+                        Some(v.unk)
+                    } else if v.char_symbol(tok).is_some() {
+                        None
+                    } else {
+                        return Err(format!(
+                            "token {tok} is not a character or EOW inside a spelled word"
+                        ));
+                    }
+                } else if (tok as usize) < v.base {
+                    Some(tok)
+                } else if tok == v.spell_id() {
+                    None
+                } else {
+                    return Err(format!("token {tok} outside a spelled word"));
+                }
             }
-            return Err(format!(
-                "token {tok} is not a character or EOW inside a spelled word"
-            ));
-        }
-        if (tok as usize) < v.base || tok == v.spell_id() {
-            Ok(())
-        } else {
-            Err(format!("token {tok} outside a spelled word"))
+        };
+        match base_tok {
+            Some(b) => (self.base.check_push(b as usize)).map_err(|e| e.to_string()),
+            None => Ok(()),
         }
     }
 
     /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
-    /// limit, or not valid in the current mode) changes nothing.
+    /// limit, not valid in the current mode, or refused by the base story session: its limit, an
+    /// open region on the document graph, a spent budget) changes nothing.
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
         self.admissible(tok)?;
         if !self.top.is_empty() {

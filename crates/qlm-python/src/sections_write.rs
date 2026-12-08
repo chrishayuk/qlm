@@ -3,6 +3,7 @@
 
 use crate::args::err;
 use crate::call::PyLibrary;
+use crate::capability_address::PyCapabilityAddress;
 use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
@@ -177,10 +178,12 @@ fn read_policy(d: &Bound<'_, PyDict>) -> PyResult<b::ReadPolicySection> {
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
 /// "sentences/1"); `read_policy` ({"name", "description", "params": {name: array}}) records a
 /// named derivation policy's parameters. `capabilities` (a qlm.capabilities.Library) is written as the
-/// `capabilities` section, the model's capability library by content id; a composition that has a library
-/// writes it itself, and `capabilities` must then be that library.
+/// `capabilities` section, the model's capability library by content id, with the promotion provenance it records
+/// (`Library.provenance`); a composition that has a library writes it itself, and `capabilities` must then be that
+/// library (its provenance is added). `capability_address` (a qlm.capabilities.CapabilityAddress) is written as the
+/// `capability_address` section; every capability it names must be in the library written.
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, capabilities=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, capabilities=None, capability_address=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -204,6 +207,7 @@ pub(crate) fn write_sections(
     compose: Option<PyRef<'_, PyComposition>>,
     read_policy: Option<&Bound<'_, PyDict>>,
     capabilities: Option<PyRef<'_, PyLibrary>>,
+    capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
 ) -> PyResult<String> {
     let model = b::ModelSections {
         readout: readout_refit
@@ -296,6 +300,7 @@ pub(crate) fn write_sections(
             numeric: None,
             read_policy,
             capabilities: None,
+            capability_address: None,
             composition: composition
                 .iter()
                 .map(|x| stage(x))
@@ -306,16 +311,21 @@ pub(crate) fn write_sections(
         },
     };
     if let Some(l) = capabilities {
-        let l = b::ModelLibrary::new(l.inner.clone()).map_err(PyValueError::new_err)?;
-        match &s.capabilities {
-            Some(had) if *had != l => {
+        let records = l.provenance_records().clone();
+        let l = match s.capabilities.take() {
+            Some(had) if had.library() != l.library() => {
                 return Err(PyValueError::new_err(
                     "capabilities: the composition has another library",
                 ))
             }
-            _ => s.capabilities = Some(l),
-        }
+            Some(had) => had,
+            None => b::ModelLibrary::new(l.library().clone()).map_err(PyValueError::new_err)?,
+        };
+        let mut all = l.provenances().clone();
+        all.extend(records);
+        s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
+    s.capability_address = capability_address.map(|a| a.inner.clone());
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);

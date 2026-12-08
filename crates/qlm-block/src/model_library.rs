@@ -7,6 +7,11 @@
 //!   `qlm_program::exec` runs. A working-graph node refers to a model-graph object by its content hash,
 //!   [`ModelRef`]; [`ModelLibrary::resolve`] turns a `ModelRef` back into that operation (`None` for a hash the
 //!   library does not hold), and [`ModelLibrary::resolve_node`] does it for a Capability node.
+//! - **Promotion provenance.** A promoted capability's record (`qlm_synth::compose::Provenance` in its JSON form:
+//!   mode, the step ids it was composed from, the template id, the constants hash, the verification record) is kept
+//!   BESIDE the store, by content id ([`ModelLibrary::with_provenance`], [`ModelLibrary::provenance`]), and is never
+//!   part of a capability's identity. Each record is checked: its shape, its capability in the library, and the
+//!   capabilities it was composed from among that capability's dependencies.
 //! - **Occurrences.** [`ModelLibrary::write_nodes`] writes one [`NodeKind::Capability`] node per library entry
 //!   (dependencies included), in id order, with `ModelRef` = its content id. Bounded: exactly
 //!   [`ModelLibrary::len`] nodes, counted against the graph's `max_nodes` (a composed session adds the library's
@@ -21,6 +26,7 @@ use qlm_program::capability::{Id, Library};
 use qlm_program::graph::Operation;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 /// The name a Capability node's provenance gives its source (the checkpoint section).
@@ -32,6 +38,8 @@ pub struct ModelLibrary {
     library: Library,
     /// Every entry's operation (dependencies resolved), by its content id's bytes.
     ops: BTreeMap<[u8; 32], Operation>,
+    /// Promotion provenance, by content id (beside the store; never part of an identity).
+    provenance: BTreeMap<Id, Value>,
 }
 
 /// The `ModelRef` of a capability: its content id.
@@ -52,7 +60,31 @@ impl ModelLibrary {
                     .map_err(|e| format!("capabilities: {e:?}"))
             })
             .collect::<Result<_, _>>()?;
-        Ok(ModelLibrary { library, ops })
+        Ok(ModelLibrary {
+            library,
+            ops,
+            provenance: BTreeMap::new(),
+        })
+    }
+
+    /// With the promotion provenance `records` (by content id), each checked ([`check_provenance`]); replaces any
+    /// recorded before.
+    pub fn with_provenance(mut self, records: BTreeMap<Id, Value>) -> Result<ModelLibrary, String> {
+        for (&id, v) in &records {
+            check_provenance(&self.library, id, v)?;
+        }
+        self.provenance = records;
+        Ok(self)
+    }
+
+    /// The promotion provenance recorded for `id`, if any.
+    pub fn provenance(&self, id: Id) -> Option<&Value> {
+        self.provenance.get(&id)
+    }
+
+    /// Every promotion provenance record, by content id.
+    pub fn provenances(&self) -> &BTreeMap<Id, Value> {
+        &self.provenance
     }
 
     /// The store.
@@ -139,4 +171,76 @@ impl ModelLibrary {
         c.check()?;
         Ok(c)
     }
+}
+
+fn id_text(v: Option<&Value>, what: &str) -> Result<Id, String> {
+    (v.and_then(Value::as_str))
+        .ok_or_else(|| format!("{what} must be a capability id (text)"))?
+        .parse()
+        .map_err(|e| format!("{what}: {e:?}"))
+}
+
+fn exact_keys(v: &Value, what: &str, keys: &[&str]) -> Result<(), String> {
+    let o = v
+        .as_object()
+        .ok_or_else(|| format!("{what} must be an object"))?;
+    if let Some(k) = o.keys().find(|k| !keys.contains(&k.as_str())) {
+        return Err(format!("{what}: unknown field {k:?}"));
+    }
+    if let Some(k) = keys.iter().find(|k| !o.contains_key(**k)) {
+        return Err(format!("{what}: missing field {k:?}"));
+    }
+    Ok(())
+}
+
+/// Checks a promotion provenance record for capability `id` of `library`: exactly `{"mode": text, "composed_from":
+/// [ID, ...], "template": ID, "constants": ID, "verification": {"kind": text, "cases": n, "domain": text, "case_set":
+/// ID, "work": n}}` (the JSON form `qlm_synth::compose::json::provenance_json` writes), `id` in the library, and every
+/// id of `composed_from` one of its dependencies.
+pub fn check_provenance(library: &Library, id: Id, v: &Value) -> Result<(), String> {
+    let what = format!("provenance of {id}");
+    exact_keys(
+        v,
+        &what,
+        &[
+            "mode",
+            "composed_from",
+            "template",
+            "constants",
+            "verification",
+        ],
+    )?;
+    let entry = (library.entries())
+        .find(|(i, _)| *i == id)
+        .map(|(_, e)| e)
+        .ok_or_else(|| format!("{what}: the capability is not in the library"))?;
+    if !v["mode"].is_string() {
+        return Err(format!("{what}: mode must be text"));
+    }
+    let from = (v["composed_from"].as_array())
+        .filter(|a| !a.is_empty())
+        .ok_or_else(|| format!("{what}: composed_from must be a non-empty list"))?;
+    for x in from {
+        let dep = id_text(Some(x), &format!("{what}: composed_from"))?;
+        if !entry.dependencies.contains(&dep) {
+            return Err(format!(
+                "{what}: composed from {dep}, which is not one of its dependencies"
+            ));
+        }
+    }
+    id_text(v.get("template"), &format!("{what}: template"))?;
+    id_text(v.get("constants"), &format!("{what}: constants"))?;
+    let ver = &v["verification"];
+    let vw = format!("{what}: verification");
+    exact_keys(ver, &vw, &["kind", "cases", "domain", "case_set", "work"])?;
+    if !ver["kind"].is_string() || !ver["domain"].is_string() {
+        return Err(format!("{vw}: kind and domain must be text"));
+    }
+    if !ver["cases"].is_u64() || !ver["work"].is_u64() {
+        return Err(format!(
+            "{vw}: cases and work must be non-negative integers"
+        ));
+    }
+    id_text(ver.get("case_set"), &format!("{vw}: case_set"))?;
+    Ok(())
 }

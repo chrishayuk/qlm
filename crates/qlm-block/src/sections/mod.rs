@@ -19,7 +19,8 @@
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
 //! | `numeric_read` | `numeric-read/1` | the computation reads above the open vocabulary ([`numeric`]) |
 //! | `read_policy` | `read-policy/1` | a named derivation policy's parameters ([`policy`]) |
-//! | `capabilities` | `capabilities/1` | the model's capability library, by content id ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
+//! | `capabilities` | `capabilities/1` | the model's capability library, by content id, and optionally the promotion provenance of its promoted capabilities ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
+//! | `capability_address` | `capability-address/1` | a fitted [`crate::capability_address::CapabilityAddress`] (its JSON form, content id verified; `sections/capability_address.rs`) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -38,7 +39,7 @@
 //! frozen manifest of every file the checkpoint was made from (a list of `{"path", "sha256"}`,
 //! hashed into the checkpoint id like the rest of the manifest).
 //!
-//! The capability library is model-graph data, not a stage: the numeric read names its capabilities by id,
+//! The capability library and the capability address are model-graph data, not stages: the numeric read names its capabilities by id,
 //! and a composed session writes one Capability node per capability into its document graph. Like the
 //! composition sections, the base model does not read it, so [`crate::Model::from_checkpoint`] refuses a
 //! checkpoint that has it (Python's `qlm.load` opens the base model alone and exposes the library).
@@ -48,6 +49,7 @@
 //! (a composed session loads its base with [`crate::Model::from_checkpoint_base_only`]).
 
 mod capabilities;
+mod capability_address;
 mod composition;
 mod dependency;
 pub mod exact;
@@ -72,6 +74,7 @@ pub use policy::ReadPolicySection;
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
 
+use crate::capability_address::CapabilityAddress;
 use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
 use crate::model_library::ModelLibrary;
@@ -93,6 +96,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (numeric::NAME, "numeric-read/1"),
     (policy::NAME, "read-policy/1"),
     (capabilities::NAME, "capabilities/1"),
+    (capability_address::NAME, "capability-address/1"),
     (COMPOSITION, "composition/1"),
 ];
 
@@ -155,6 +159,9 @@ pub struct Sections {
     pub read_policy: Option<ReadPolicySection>,
     /// The model's capability library (section `capabilities`), checked and resolved.
     pub capabilities: Option<ModelLibrary>,
+    /// A fitted capability address over the library's capabilities (section `capability_address`), its content id
+    /// verified.
+    pub capability_address: Option<CapabilityAddress>,
     /// The stages in composition order, innermost (next to the base model) first; empty
     /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
@@ -251,6 +258,16 @@ impl Sections {
         {
             return bad("an empty capabilities section");
         }
+        if let Some(a) = &self.capability_address {
+            let Some(l) = &self.capabilities else {
+                return bad("a capability address without the capabilities section");
+            };
+            if let Some((id, _)) = a.capabilities().find(|(id, _)| l.get(*id).is_none()) {
+                return bad(format!(
+                    "the capability address names capability {id}, which is not in the capabilities section"
+                ));
+            }
+        }
         if let Some(n) = &self.numeric {
             for c in &n.config.derive.capabilities {
                 if self
@@ -301,6 +318,9 @@ impl Sections {
                 .map(|v| policy::from_section(ck, v))
                 .transpose()?,
             capabilities,
+            capability_address: get(capability_address::NAME)
+                .map(capability_address::from_section)
+                .transpose()?,
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
@@ -359,6 +379,9 @@ impl Sections {
         }
         if let Some(l) = &self.capabilities {
             secs.push((capabilities::NAME, capabilities::to_section(l)?));
+        }
+        if let Some(a) = &self.capability_address {
+            secs.push((capability_address::NAME, capability_address::to_section(a)));
         }
         if !self.composition.is_empty() {
             secs.push((COMPOSITION, composition::write(self)));
