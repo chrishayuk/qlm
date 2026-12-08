@@ -31,23 +31,29 @@ fn err(e: qlm_wgraph::StateError) -> String {
 /// `constants`, toward `goal` (a node the goal test may read), with one transform per kind, the goal `test` and every
 /// bound in `cfg`.
 ///
-/// Per depth, for each derivation of the frontier (initially the empty one): every transform proposes; the
-/// driver drops proposals that repeat one of the derivation's steps, or that start a new independent branch (read
-/// no earlier step) beyond `max_branches`; adds `kind_log_prior` and renormalises over the union. A candidate's
-/// score is its derivation's plus the step's combined log-probability. Candidates are deduplicated by template id
-/// (the first in order is kept) and ordered by score, ties by kind (Invoke, Effect, Dense), op id, operand refs, then
-/// frontier position and template id. They are applied in that order, each in its own region, until `beam` are
-/// applied:
-/// - a refusal (or a step past its kind's work bound) discards the region and writes nothing;
+/// Per depth, for each derivation of the frontier (initially the empty one): every transform proposes (its work
+/// charged to its kind's account); the driver drops proposals that repeat one of the derivation's steps, or that
+/// start a new independent branch (read no earlier step) beyond `max_branches`; adds `kind_log_prior` and
+/// renormalises over the union. A candidate's score is its derivation's plus the step's combined log-probability.
+/// Candidates are deduplicated by template id (the first in order is kept) and ordered by score, ties by kind
+/// (Invoke, Effect, Dense), op id, operand refs, then frontier position and template id. They are applied in that
+/// order, each in its own region with at most the rest of its kind's work account, until `beam` are applied:
+/// - a refusal discards the region and writes nothing (its work is charged);
 /// - otherwise the goal test decides. Accept (only for a connected derivation: an Accept with a dead branch is
-///   taken as Continue) and Continue commit; the stopping term enters the score. Reject commits the Results marked
-///   [`super::REJECTED`] while `max_rejected_nodes` allows, else discards them; either way a [`Rejection`] record is
-///   kept. Continue derivations form the next frontier.
+///   taken as Continue) and Continue commit; the stopping term enters the score. Reject, and Continue at the last
+///   depth (it can never be extended), commit every node of the step's region marked [`super::REJECTED`] while
+///   `max_rejected_nodes` allows, else discard them; either way a [`Rejection`] record is kept. Continue
+///   derivations before the last depth form the next frontier.
 ///
-/// The cycle stops: Reached after the depth where a derivation was accepted; Spent when the next application would
-/// pass an expansion account or a step would pass a work account; Cancelled when `cancel` is set (checked before
-/// every application); otherwise Exhausted. An error (a malformed argument, a transform's refused enumeration, a
-/// malformed stopping probability) returns `Err`; steps already applied stay committed.
+/// The cycle stops: Reached after the FIRST depth where any derivation was accepted (later depths are not
+/// explored: an accept is final for the cycle); Spent when the next application would pass an expansion account,
+/// or proposing or applying ran out of a work account; Cancelled when `cancel` is set (checked before every
+/// application); Full when the graph refused to commit an accepted or continued step; otherwise Exhausted. An
+/// error (a malformed argument, a transform's refused enumeration, a malformed stopping probability, a goal test's
+/// error) returns `Err`; steps already applied stay committed.
+///
+/// Derivations that change one entity write sibling state versions, which stay in the graph (that entity's
+/// `current_node` is then refused as branched). [`run_cycle_scoped`] keeps only the chosen derivations.
 #[allow(clippy::too_many_arguments)]
 pub fn run_cycle(
     g: &mut Graph,
@@ -121,7 +127,10 @@ pub fn run_cycle(
         }
         let mut cands = Vec::new();
         for (pi, at) in frontier.iter().enumerate() {
-            propose_for(g, t, transforms, &order, cfg, pi, at, &mut cands)?;
+            if propose_for(g, t, transforms, &order, cfg, pi, at, &mut work, &mut cands)? {
+                status = Some(Status::Spent);
+                break 'depths;
+            }
         }
         cands.sort_by(|a, b| {
             (b.total.total_cmp(&a.total))
@@ -133,6 +142,7 @@ pub fn run_cycle(
         });
         let mut seen = HashSet::new();
         cands.retain(|c| seen.insert(c.template));
+        let last_depth = depth + 1 == cfg.max_steps;
 
         let (mut next, mut applied, mut reached) = (Vec::new(), 0, false);
         for c in cands {
@@ -150,21 +160,36 @@ pub fn run_cycle(
             }
             expansions[k] += 1;
             let at = &frontier[c.parent];
+            let allowance = cfg.max_work[k].saturating_sub(work[k]);
             let region = g.open_region(cfg.step.region).map_err(err)?;
             let start = region.start();
-            let a = match transforms[c.transform].apply(g, t, at, &c.p, &cfg.step) {
-                Ok(a) if !a.results.is_empty() && a.results.iter().all(|&r| r >= start) => a,
+            let applied_step = transforms[c.transform].apply(g, t, at, &c.p, &cfg.step, allowance);
+            let used = match &applied_step {
+                Ok(a) => a.work,
+                Err(r) => r.work,
+            };
+            work[k] = work[k].saturating_add(used);
+            let spent = used > allowance
+                || matches!(&applied_step, Err(r) if r.reason == RefusalReason::Spent);
+            let a = match applied_step {
+                _ if spent => {
+                    g.discard_region(&region).map_err(err)?;
+                    status = Some(Status::Spent);
+                    break 'depths;
+                }
+                Ok(a)
+                    if !a.results.is_empty()
+                        && a.results.iter().all(|&r| r >= start)
+                        && a.event.is_none_or(|e| e >= start) =>
+                {
+                    a
+                }
                 _ => {
                     g.discard_region(&region).map_err(err)?;
                     refused[k] += 1;
                     continue;
                 }
             };
-            if work[k].saturating_add(a.work) > cfg.max_work[k] {
-                g.discard_region(&region).map_err(err)?;
-                status = Some(Status::Spent);
-                break 'depths;
-            }
             let mut child = at.clone();
             child.steps.push(StepRecord {
                 step: TemplateStep {
@@ -176,14 +201,23 @@ pub fn run_cycle(
                 raw: c.raw,
                 combined: c.combined,
                 content: c.content,
+                event: a.event,
                 stop_log_prob: None,
             });
             child.log_score = c.total;
-            let d = test.test(g, t, goal, &a.results, &child);
-            if d.stop_log_prob.is_some_and(|x| x.is_nan() || x > 0.0) {
-                g.discard_region(&region).map_err(err)?;
-                return Err("a stopping log-probability that is NaN or above 0".into());
-            }
+            let d = match test.test(g, t, goal, &a.results, &child) {
+                Ok(d) if d.stop_log_prob.is_some_and(|x| x.is_nan() || x > 0.0) => {
+                    Err("a stopping log-probability that is NaN or above 0".to_string())
+                }
+                d => d,
+            };
+            let d = match d {
+                Ok(d) => d,
+                Err(e) => {
+                    g.discard_region(&region).map_err(err)?;
+                    return Err(format!("the goal test: {e}"));
+                }
+            };
             // dead branches are never accepted
             let verdict = match d.verdict {
                 Verdict::Accept if !child.is_connected() => Verdict::Continue,
@@ -195,26 +229,31 @@ pub fn run_cycle(
                 _ => 0.0,
             };
             child.steps.last_mut().expect("pushed").stop_log_prob = d.stop_log_prob;
-            work[k] += a.work;
             applied += 1;
-            if verdict == Verdict::Reject {
+            // a Reject, or a Continue that can never be extended: stored as marked evidence within the bound
+            if verdict == Verdict::Reject || (verdict == Verdict::Continue && last_depth) {
                 let mut record = Rejection {
+                    template: Template {
+                        steps: child.steps.iter().map(|s| s.step.clone()).collect(),
+                    },
                     template_id: c.template,
                     step: depth,
                     kind: c.p.kind,
                     op: c.p.op,
                     verdict,
+                    step_log_score: (c.raw, c.combined),
                     log_score: child.log_score,
                     results: None,
                 };
-                let fits = rejected_nodes + a.results.len() <= cfg.max_rejected_nodes;
+                let kept = g.len() - start;
+                let fits = rejected_nodes + kept <= cfg.max_rejected_nodes;
                 let marked = fits
-                    && (a.results.iter())
-                        .all(|&r| g.set_attr(r, t.rejected, Value::Bool(true)).is_ok());
+                    && (start..g.len())
+                        .all(|n| g.set_attr(n, t.rejected, Value::Bool(true)).is_ok());
                 let keep: Vec<NodeId> = (start..g.len()).collect();
                 match marked.then(|| g.commit_region(&region, &keep)) {
                     Some(Ok(remap)) => {
-                        rejected_nodes += a.results.len();
+                        rejected_nodes += kept;
                         record.results = Some(
                             (a.results.iter())
                                 .map(|&r| remap.get(r).expect("every region node is kept"))
@@ -232,17 +271,18 @@ pub fn run_cycle(
             let remap = match g.commit_region(&region, &keep) {
                 Ok(remap) => remap,
                 Err(_) => {
+                    // never dropped silently: the cycle stops, Full
                     g.discard_region(&region).map_err(err)?;
-                    work[k] -= a.work;
-                    applied -= 1;
-                    refused[k] += 1;
-                    continue;
+                    status = Some(Status::Full);
+                    break 'depths;
                 }
             };
             let last = child.steps.last_mut().expect("pushed");
+            let kept = |n: NodeId| remap.get(n).expect("every region node is kept");
             for r in &mut last.results {
-                *r = remap.get(*r).expect("every region node is kept");
+                *r = kept(*r);
             }
+            last.event = last.event.map(kept);
             if verdict == Verdict::Continue {
                 next.push(child.clone());
             } else {
@@ -272,7 +312,72 @@ pub fn run_cycle(
     })
 }
 
-/// Every transform's proposals for derivation `at` (frontier position `pi`), checked, filtered and scored.
+/// [`run_cycle`] inside one outer region (`scope.region`): when the cycle ends, only the best `scope.keep`
+/// ACCEPTED chains are committed (every step's Results, Event nodes and state versions, and what they were derived
+/// from inside the region); everything else the cycle wrote is released: continued derivations, sibling state
+/// versions, rejected evidence. So an entity two derivations changed has one current state afterwards, and a
+/// cycle that ends without an accept leaves the graph as it was.
+///
+/// The outcome reports only the kept chains, under their committed ids; rejections keep their records with
+/// `results: None`. If the enclosing scope refuses the commit, nothing is kept and the status is `Full`. On an
+/// error the outer region is discarded (the graph is as before the call).
+#[allow(clippy::too_many_arguments)]
+pub fn run_cycle_scoped(
+    g: &mut Graph,
+    t: &CycleTypes,
+    goal: Option<NodeId>,
+    inputs: &[NodeId],
+    constants: &[NodeId],
+    transforms: &[&dyn Transform],
+    test: &dyn GoalTest,
+    cfg: &CycleConfig,
+    cancel: Option<&AtomicBool>,
+    scope: Scope,
+) -> Result<CycleOutcome, String> {
+    let outer = g.open_region(scope.region).map_err(err)?;
+    let mut out = match run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel) {
+        Ok(out) => out,
+        Err(e) => {
+            g.discard_region(&outer).map_err(err)?;
+            return Err(e);
+        }
+    };
+    let kept: Vec<Chain> = (out.chains.drain(..))
+        .filter(|c| c.verdict == Verdict::Accept)
+        .take(scope.keep)
+        .collect();
+    let roots: Vec<NodeId> = (kept.iter())
+        .flat_map(|c| c.results.iter().flatten().chain(c.events.iter().flatten()))
+        .copied()
+        .collect();
+    for r in &mut out.rejected {
+        r.results = None;
+    }
+    match g.commit_region(&outer, &roots) {
+        Ok(remap) => {
+            let id = |n: NodeId| remap.get(n).expect("a kept chain's node is kept");
+            out.chains = (kept.into_iter())
+                .map(|mut c| {
+                    for r in c.results.iter_mut().flatten() {
+                        *r = id(*r);
+                    }
+                    for e in c.events.iter_mut().flatten() {
+                        *e = id(*e);
+                    }
+                    c
+                })
+                .collect();
+        }
+        Err(_) => {
+            g.discard_region(&outer).map_err(err)?;
+            out.status = Status::Full;
+        }
+    }
+    Ok(out)
+}
+
+/// Every transform's proposals for derivation `at` (frontier position `pi`), checked, filtered and scored; their
+/// work charged to `work`. True when a work account ran out (the cycle stops, Spent).
 #[allow(clippy::too_many_arguments)]
 fn propose_for(
     g: &Graph,
@@ -282,12 +387,20 @@ fn propose_for(
     cfg: &CycleConfig,
     pi: usize,
     at: &Partial,
+    work: &mut [u64; 3],
     out: &mut Vec<Candidate>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     let mut mine: Vec<(usize, Proposal, Id)> = Vec::new();
     for &ti in order {
         let tr = transforms[ti];
-        for p in tr.propose(g, t, at, &cfg.step)? {
+        let k = tr.kind().index();
+        let allowance = cfg.max_work[k].saturating_sub(work[k]);
+        let proposed = tr.propose(g, t, at, &cfg.step, allowance)?;
+        work[k] = work[k].saturating_add(proposed.work);
+        if proposed.spent || proposed.work > allowance {
+            return Ok(true); // the kind's work account ran out while proposing
+        }
+        for p in proposed.proposals {
             if p.kind != tr.kind() {
                 return Err(format!(
                     "a {} transform proposed a {} step",
@@ -327,7 +440,7 @@ fn propose_for(
         .collect();
     let z = logsumexp(&shifted);
     if !z.is_finite() {
-        return Ok(());
+        return Ok(false);
     }
     let mut contents: Vec<Id> = at.steps.iter().map(|s| s.content).collect();
     for ((ti, p, content), s) in mine.into_iter().zip(shifted) {
@@ -348,7 +461,7 @@ fn propose_for(
             p,
         });
     }
-    Ok(())
+    Ok(false)
 }
 
 fn chain(p: Partial, verdict: Verdict) -> Chain {
@@ -356,6 +469,7 @@ fn chain(p: Partial, verdict: Verdict) -> Chain {
     Chain {
         template_id: template_id(&contents),
         results: p.steps.iter().map(|s| s.results.clone()).collect(),
+        events: p.steps.iter().map(|s| s.event).collect(),
         step_log_scores: p.steps.iter().map(|s| (s.raw, s.combined)).collect(),
         stop_log_probs: p.steps.iter().map(|s| s.stop_log_prob).collect(),
         log_score: p.log_score,

@@ -84,8 +84,11 @@ __all__ += ["Effect", "EffectRefusal", "EntityState", "observe", "current_state"
 
 # The bounded cycle (R11c; ``qlm_block::cycle``; docs/architecture/cycle.md): ONE cycle over invoke, effect and dense
 # steps. ``run_cycle(graph, inputs, constants, *, goal_test, max_steps, beam, max_branches, max_rejected_nodes,
-# max_expansions, max_work, kind_log_prior, region, goal=None, invoke=None, effect=None, dense=None)``; every bound
-# is required (per-kind lists are [invoke, effect, dense]). ``invoke`` = {caps, address, bind, top_caps,
+# max_expansions, max_work, kind_log_prior, region, goal=None, invoke=None, effect=None, dense=None, scope=None)``;
+# every bound is required (per-kind lists are [invoke, effect, dense]). ``max_work`` charges proposing and applying.
+# Status "reached" stops after the FIRST depth where any derivation was accepted (an oracle control must accept only
+# at its target depth); "full": the graph refused to commit an accepted or continued step. A goal test that raises
+# stops the cycle and re-raises. ``scope={"keep": n, "region": budgets}`` commits only the best n accepted chains. ``invoke`` = {caps, address, bind, top_caps,
 # max_operands, max_bindings, bindings, result_bits, work_bits}; ``effect`` = {effects, score, top_effects,
 # max_bindings, max_versions, store_bits, work, region, result_bits, work_bits}; ``dense`` = {maps, score, top_maps,
 # max_operands}. A scorer is a callable(partial) -> log-scores, or per-depth score lists. ``goal_test`` is a

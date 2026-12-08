@@ -29,15 +29,16 @@ mod template;
 mod types;
 
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
-pub use driver::run_cycle;
+pub use driver::{run_cycle, run_cycle_scoped};
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::InvokeTransform;
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
-    GoalTest, InvokeBounds, Kind, Partial, Proposal, Ref, Rejection, Scorer, Status, StepBounds,
-    StepRecord, StepRefusal, Template, TemplateStep, Transform, Verdict, Version,
+    GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
+    Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
+    Verdict, Version,
 };
 
 use qlm_alu::Value;

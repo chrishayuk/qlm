@@ -13,6 +13,8 @@ pub(crate) struct Enumerate<'a> {
     pub bindings: Bindings,
     /// Every binding must use at least one of these nodes (`None`: no requirement).
     pub require: Option<&'a [NodeId]>,
+    /// Steps all the definedness executions may use together (`u64::MAX`: only each capability's own bound).
+    pub allowance: u64,
 }
 
 /// The bindings of `k` slots over `n` operands in lexicographic order (see [`Bindings`]), at most `limit`.
@@ -81,9 +83,19 @@ pub(crate) fn logsumexp(xs: &[f64]) -> f64 {
     m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
 }
 
+/// What [`candidates`] found, and the work it did.
+pub(crate) struct Found {
+    pub found: Vec<(StepCandidate, f64)>,
+    /// Steps the definedness executions used.
+    pub work: u64,
+    /// `allowance` ran out: enumeration stopped early, `found` is incomplete.
+    pub spent: bool,
+}
+
 /// The executed candidates with their log-probabilities, most probable first (ties: capability index, then binding order), with `prob`
 /// normalised over them and `node` unset. `values[i]` is `ops[i]`'s value; `address[i]` scores `caps[i]`
-/// (−∞ masks it). The caller has checked the address, the operands and the capabilities.
+/// (−∞ masks it). The caller has checked the address, the operands and the capabilities. Every execution is
+/// charged against `e.allowance`; when it runs out, enumeration stops and the result says so.
 pub(crate) fn candidates(
     caps: &[Invocable],
     address: &[f64],
@@ -92,7 +104,8 @@ pub(crate) fn candidates(
     values: &[Value],
     e: &Enumerate<'_>,
     alu: &Alu,
-) -> Result<Vec<(StepCandidate, f64)>, String> {
+) -> Result<Found, String> {
+    let (mut work, mut spent) = (0u64, false);
     let lp = address;
     let mut order: Vec<usize> = (0..caps.len()).collect();
     order.sort_by(|&a, &b| lp[b].total_cmp(&lp[a]).then(a.cmp(&b)));
@@ -122,7 +135,14 @@ pub(crate) fn candidates(
                 }
             }
             let args: Vec<Value> = p.iter().map(|&i| values[i].clone()).collect();
-            let (Some(v), _) = caps[c].apply(&args, alu) else {
+            let left = e.allowance - work;
+            let (v, bound, used) = caps[c].apply_within(&args, alu, left);
+            work += used.min(left);
+            if bound && left < caps[c].work {
+                spent = true;
+                break;
+            }
+            let Some(v) = v else {
                 continue;
             };
             let per: Vec<&[String]> = p.iter().map(|&i| ops[i].feats.as_slice()).collect();
@@ -131,6 +151,9 @@ pub(crate) fn candidates(
                 continue; // the binding table excludes it
             }
             mine.push((p, v, s));
+        }
+        if spent {
+            break;
         }
         if mine.is_empty() {
             continue; // the state admits no binding: not proposed
@@ -155,5 +178,9 @@ pub(crate) fn candidates(
         })
         .collect();
     out.sort_by(|(a, _), (b, _)| b.prob.total_cmp(&a.prob).then(a.cap.cmp(&b.cap)));
-    Ok(out)
+    Ok(Found {
+        found: out,
+        work,
+        spent,
+    })
 }

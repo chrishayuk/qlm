@@ -101,8 +101,9 @@ hypothesis per role) becomes a stage of `qlm_synth`. It reuses term search, beca
        capability ids. The programs are stored as capabilities, and the effect's JSON refers to them by id.
      - State representation: an entity's state is a chain of Quantity **state nodes**, each with a `state_of` edge
        to the entity, a `value` (or an `unknown` mark), and `version_of` to the node it supersedes. The current
-       state is the one no other state node of the entity supersedes. Two current states, or state nodes with
-       none current, are refused as malformed. `current_state` returns Absent / Unknown / Value. Only `Acquired`
+       state is the one no other state node of the entity supersedes. A state node marked `rejected` (the cycle's
+       goal test rejected the step that wrote it) is not part of the chain: never current, superseding nothing.
+       Two current states, or state nodes with none current, are refused as malformed. `current_state` returns Absent / Unknown / Value. Only `Acquired`
        and `Supplied` label an effect, and `apply` checks that the id is the effect's content id. A negated state would be a further mark beside `unknown` (hook only).
      - `qlm_block::effects::apply` works in a region. For an update, it writes an Event node with provenance
        (effect id and mode), a `number` attribute and `role:<i>` edges, plus one state node per non-Keep role (an
@@ -188,3 +189,6 @@ The earlier open questions (versioning budgets, role binding, crate placement) a
 the event's number optional. The cycle's effect transform ([cycle.md](cycle.md)) uses it so each derivation reads and
 extends its own version of an entity's state, and records which version it read in its template. `apply` is
 `apply_versions` at the current versions; its behaviour is unchanged.
+`apply_versions_counted` also reports the steps the programs used when the application is refused, so the cycle
+charges refused work. A state version is not a problem quantity: `effects::is_state_node` (a `state_of` edge) is
+excluded from `invoke::operands`, `invoke::state_features` and `CapabilityAddress::score_graph`.

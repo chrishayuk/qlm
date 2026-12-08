@@ -19,6 +19,12 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
 
 - **`run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel)`**: the driver owns the beam, budgets,
   regions, templates, goal tests, deduplication and determinism. At most one transform per kind.
+- **`run_cycle_scoped(..., scope)`** (Python: `run_cycle(..., scope={"keep": n, "region": budgets})`): the same cycle
+  inside ONE outer region (`scope.region`). When it ends, only the best `scope.keep` ACCEPTED chains are committed:
+  every step's Results, Event nodes and state versions (and what they were derived from inside the region).
+  Everything else is released: continued derivations, sibling state versions, rejected evidence. The outcome reports
+  only the kept chains (under their committed ids); rejection records keep `results: None`. A refused outer commit
+  keeps nothing, status `Full`; an error discards the outer region.
 - `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`), so its callers, tests and
   Python are unchanged.
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
@@ -40,18 +46,32 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   `Step { step, output }`. An effect step records the version it read, so replay is defined.
 - **Effect state per derivation.** An effect reads the version its own derivation holds
   (`effects::apply_versions`) and writes a new version superseding it. Two derivations that change one entity write
-  sibling versions; until the caller keeps one derivation, that entity's global `current_node` is refused as branched
-  (never resolved by a guess).
+  sibling versions. **Unscoped** (`run_cycle`), they all stay in the graph, so that entity's global `current_node` is
+  refused as branched (never resolved by a guess). **Scoped** (`run_cycle_scoped`), only the kept chains' versions
+  are committed, so the entity has one current state again; a scoped cycle without an accept leaves the graph as it
+  was. Each chain reports its steps' Event nodes (`Chain.events`).
+- **State versions are not problem quantities.** A state version is a Quantity node with a `state_of` edge
+  (`effects::is_state_node`). The whole-graph scans (`invoke::operands`, `invoke::state_features`,
+  `CapabilityAddress::score_graph`) skip it: entity state is read through effects.
 - **Scores.** Each kind's proposals are log-probabilities within the kind. The driver adds the caller's per-kind
   `kind_log_prior` (data: a class-A prior fitted from counts, or 0), drops proposals that repeat a step or exceed
   `max_branches`, and renormalises over the union. A derivation's score is the sum of its steps' combined scores plus
   its stopping terms. Both raw and combined scores are reported per step.
-- **Atomicity.** Each application runs in its own region (`cfg.step.region`). A refusal (any `StepRefusal`, or a step
-  past its kind's work bound) discards the region: the graph is unchanged. Accept and Continue commit.
-- **Rejection.** Reject commits the Results marked `rejected` (attribute `REJECTED`) while `max_rejected_nodes` allows;
-  beyond it the region is discarded. Every rejection keeps a compact `Rejection` record (template id, step, kind, op,
-  verdict, score, Results if stored) in `CycleOutcome.rejected`. A rejected Result is never an operand: its derivation
-  is not extended, and `invoke::operands` skips it.
+- **Atomicity.** Each application runs in its own region (`cfg.step.region`). A refusal (any `StepRefusal`, including
+  one that ran out of its work allowance) discards the region: the graph is unchanged. Accept and Continue commit. If
+  the graph's budget refuses that commit, the step is discarded and the cycle stops with status `Full`: an accept is
+  never dropped silently.
+- **Rejection.** Reject commits every node of the step's region (Results, an update's Event and state versions) marked
+  `rejected` (attribute `REJECTED`) while `max_rejected_nodes` (counted in those nodes) allows; beyond it the region
+  is discarded. Every rejection keeps a compact `Rejection` record (template, template id, step, kind, op, verdict,
+  the step's raw and combined scores, the derivation's score, Results if stored) in `CycleOutcome.rejected`. A
+  rejected node is never an operand: its derivation is not extended, and `invoke::operands` skips it. A rejected state
+  version is never an entity's current state: `effects::current_node` ignores it (it is not part of the chain), so
+  the entity's state is as before the step.
+- **Continue at the last depth.** A step continued at depth `max_steps` can never be extended, so it is not accepted
+  and not kept as a chain: it is stored exactly as a rejection (marked, within `max_rejected_nodes`), its record's
+  verdict Continue. So the last depth cannot fill the graph with unextendable Results, nor leave its state versions
+  current.
   - *Deviation from "oldest-pruned".* Working-graph nodes outside an open region cannot be released (regions are the
     only release mechanism, and a commit is final), so the bound keeps the OLDEST rejected Results and does not store
     later ones; their records are kept.
@@ -65,12 +85,25 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
 - **Budgets.** All explicit: `max_steps`, `beam` (applications per depth; refusals do not count), `max_branches`,
   `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
   `EffectBounds`, `DenseBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
-  account is spent when the next application of that kind would pass it; a work account when a step would pass it (the
-  step is discarded). Either stops the cycle with status `Spent`. Cancellation (`AtomicBool`) is checked before every
-  application: status `Cancelled`.
-- **Status.** `Reached` (the depth where a derivation was accepted is completed), `Exhausted`, `Spent`, `Cancelled`.
-  An error (a malformed argument or proposal, a bound refusal in enumeration) returns `Err`; steps already applied stay
-  committed.
+  account is spent when the next application of that kind would pass it.
+  - **What `max_work` charges** (`work_by_kind`): EVERY execution of the kind. (1) Proposing: the invoke kind executes
+    each candidate binding (`Invocable::apply_within`) and the effect kind evaluates each role binding and number
+    (`Effect::evaluate_on`) to test definedness; their program steps are charged. (2) Applying: the step's own
+    execution (program steps; a dense map's multiply-adds), whether it is applied or refused (`StepRefusal.work`),
+    and whether or not a later commit succeeds. A candidate applied after it was proposed is executed, and charged,
+    twice.
+  - **The bound limits the work done.** Each execution (proposing or applying) runs with
+    `min(own bound, max_work[kind] − used)`: the capability's `work`, the effect's `EffectBounds.work`. When the
+    account would pass, the execution stops at the bound, its work so far is charged, the step (or the depth's
+    proposals) is discarded and the cycle stops with status `Spent`. So `work_by_kind[k] ≤ max_work[k]` always.
+  - Cancellation (`AtomicBool`) is checked before every application: status `Cancelled`.
+- **Status.** `Reached`: a derivation was accepted, and the depth it was found at was completed. The cycle stops after
+  the FIRST depth with any Accept; later depths are not explored, so an accept is final for the cycle (an oracle used
+  as an evaluation control must accept only at its target depth, or it stops shallower derivations from being
+  extended). `Exhausted`, `Spent`, `Cancelled`, and `Full` (the graph refused to commit an accepted or continued
+  step; chains already committed are reported). An error (a malformed argument or proposal, a bound refusal in
+  enumeration, a goal test's error) returns `Err`; steps already applied stay committed (the scoped route discards
+  its outer region).
 
 ## Goal tests and stopping
 
@@ -85,6 +118,10 @@ the caller's goal node, `at` the derivation including the step.
   type match alone does not say a task is complete.
 - **`ScoredGoal`** (P(stop) = σ(bias + w · f(state)) from caller-supplied features and weights) is the **intended
   route**. Its weights are class A (fitted from counts or by a convex fit, [learning.md](learning.md)).
+  `ScoredGoal::new` refuses `accept_at` outside (0, 1] and a non-finite weight or bias, and the test checks them
+  again; a feature vector of the wrong length, or a non-finite score, is an error (it stops the cycle).
+- `GoalTest::test` returns `Result<Decision, String>`: an error stops the cycle with `Err`. In Python a goal test
+  that raises stops the cycle, and the exception is re-raised as itself.
 
 ## Learning rules
 
@@ -124,3 +161,5 @@ result_bits, work_bits, max_steps)` takes exactly the template `run_cycle` retur
 - The composed session's stages (`compose::ComposedSession`) do not yet run under the cycle; qualifying the driver by
   parity against `ComposedSession` is next ([status.md](status.md)).
 - Python: no cancellation handle; no per-operand binding features (`extra`).
+- Rejected and last-depth evidence is released only by the scoped route; unscoped, it stays (bounded by
+  `max_rejected_nodes`).

@@ -16,6 +16,7 @@
 //! counts; the natural hook is another mark on the state node beside `unknown` (for example `negated`),
 //! read here as a further variant.
 
+use crate::cycle::is_rejected;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
@@ -67,7 +68,9 @@ impl EffectTypes {
     }
 }
 
-/// The entity's current state node, if it has one.
+/// The entity's current state node, if it has one. A state node the cycle's goal test rejected
+/// (`crate::cycle::REJECTED`) is not part of the chain: it is never current and supersedes nothing (it stays
+/// stored as evidence).
 pub fn current_node(
     g: &Graph,
     t: &EffectTypes,
@@ -76,12 +79,15 @@ pub fn current_node(
     if g.kind(entity).is_none() {
         return Err(StateError::NoNode(entity));
     }
-    let states = g.incoming(entity, t.state_of);
-    // only a state node of the same entity supersedes one: a `version_of` edge from any other node is not
-    // part of this entity's chain
+    let states: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
+        .filter(|&s| !is_rejected(g, s))
+        .collect();
+    // only a (kept) state node of the same entity supersedes one: a `version_of` edge from any other node is
+    // not part of this entity's chain
     let heads: Vec<NodeId> = (states.iter().copied())
         .filter(|&s| {
-            !(g.incoming(s, t.version_of).into_iter()).any(|v| is_state_of(g, t, v, entity))
+            !(g.incoming(s, t.version_of).into_iter())
+                .any(|v| is_state_of(g, t, v, entity) && !is_rejected(g, v))
         })
         .collect();
     match heads[..] {
@@ -90,6 +96,13 @@ pub fn current_node(
         [one] => Ok(Some(one)),
         _ => Err(StateError::Malformed("an entity with two current states")),
     }
+}
+
+/// Whether `n` is an entity's state version: a node with a `state_of` edge (reads only: a graph that never
+/// interned `state_of` has none). Such a node is not a problem quantity ([`crate::invoke::operands`] and the
+/// state features skip it).
+pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
+    (g.types.get("state_of")).is_some_and(|ty| !g.edges(n, ty).is_empty())
 }
 
 /// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).

@@ -321,34 +321,33 @@ fn a_mixed_derivation_of_effects_and_an_invocation() {
     let r = last(mixed);
     assert_eq!(value(&g, &t, r), Some(14));
     assert!(derived_from(&g, &t, r).contains(&mixed.results[1][0]));
-    // at the last step both kinds propose from the same derivation: one normaliser over the union, after the priors
+    // at the last step both kinds propose from the same derivation: one normaliser over the union, after the priors.
+    // The last depth's Continues (here the effect siblings) are rejection records with verdict Continue.
     let prefix = &mixed.template.steps[..2];
-    let siblings: Vec<&Chain> = (out.chains.iter())
+    let siblings: Vec<(Kind, f64, f64)> = (out.chains.iter())
         .filter(|c| c.template.steps.len() == 3 && c.template.steps[..2] == *prefix)
+        .map(|c| {
+            (
+                c.template.steps[2].kind,
+                c.step_log_scores[2].0,
+                c.step_log_scores[2].1,
+            )
+        })
+        .chain(
+            (out.rejected.iter())
+                .filter(|r| r.template.steps.len() == 3 && r.template.steps[..2] == *prefix)
+                .map(|r| (r.kind, r.step_log_score.0, r.step_log_score.1)),
+        )
         .collect();
-    let z = |c: &Chain| {
-        let (raw, combined) = c.step_log_scores[2];
-        raw + cfg.kind_log_prior[c.template.steps[2].kind.index()] - combined
+    let z = |&(kind, raw, combined): &(Kind, f64, f64)| {
+        raw + cfg.kind_log_prior[kind.index()] - combined
     };
-    let kinds: Vec<Kind> = siblings.iter().map(|c| c.template.steps[2].kind).collect();
-    for c in &out.chains {
-        if c.template.steps.len() >= 2 {
-            eprintln!(
-                "{:?} {:?}",
-                c.template
-                    .steps
-                    .iter()
-                    .map(|s| (s.kind, s.operands.clone()))
-                    .collect::<Vec<_>>(),
-                c.verdict
-            );
-        }
-    }
+    let kinds: Vec<Kind> = siblings.iter().map(|c| c.0).collect();
     assert!(kinds.contains(&Kind::Effect) && kinds.contains(&Kind::Invoke));
     for c in &siblings {
-        assert!((z(c) - z(siblings[0])).abs() < 1e-12);
+        assert!((z(c) - z(&siblings[0])).abs() < 1e-12);
     }
-    let total: f64 = siblings.iter().map(|c| c.step_log_scores[2].1.exp()).sum();
+    let total: f64 = siblings.iter().map(|c| c.2.exp()).sum();
     assert!(total <= 1.0 + 1e-12);
     assert!(out.expansions_by_kind[0] > 0 && out.expansions_by_kind[1] > 0);
 }

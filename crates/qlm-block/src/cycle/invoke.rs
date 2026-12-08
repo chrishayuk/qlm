@@ -73,7 +73,8 @@ impl Transform for InvokeTransform<'_> {
         t: &CycleTypes,
         at: &Partial,
         b: &StepBounds,
-    ) -> Result<Vec<Proposal>, String> {
+        allowance: u64,
+    ) -> Result<Proposed, String> {
         let address = (self.address)(g, at)?;
         check_scores(&address, self.caps.len(), "capabilities")?;
         for c in self.caps {
@@ -92,6 +93,7 @@ impl Transform for InvokeTransform<'_> {
             max_bindings: b.invoke.max_bindings,
             bindings: b.invoke.bindings,
             require: None,
+            allowance,
         };
         let operands: Vec<Operand> = ops.iter().map(|(_, o, _)| o.clone()).collect();
         let values: Vec<Value> = ops.iter().map(|(_, _, v)| v.clone()).collect();
@@ -104,15 +106,19 @@ impl Transform for InvokeTransform<'_> {
                 .map(|(r, _, _)| *r)
                 .expect("an operand node")
         };
-        Ok(found
-            .into_iter()
+        let proposals = (found.found.into_iter())
             .map(|(c, log_prob)| Proposal {
                 kind: Kind::Invoke,
                 op: self.caps[c.cap].id,
                 operands: c.operands.iter().map(|&n| refs(n)).collect(),
                 log_prob,
             })
-            .collect())
+            .collect();
+        Ok(Proposed {
+            proposals,
+            work: found.work,
+            spent: found.spent,
+        })
     }
 
     fn apply(
@@ -122,8 +128,9 @@ impl Transform for InvokeTransform<'_> {
         at: &Partial,
         p: &Proposal,
         _b: &StepBounds,
+        allowance: u64,
     ) -> Result<Applied, StepRefusal> {
-        let invalid = |s: &str| StepRefusal::Invalid(s.to_string());
+        let invalid = StepRefusal::invalid;
         let cap = (self.caps.iter())
             .find(|c| c.id == p.op)
             .ok_or_else(|| invalid("no capability with the proposal's id"))?;
@@ -139,8 +146,14 @@ impl Transform for InvokeTransform<'_> {
                     .ok_or_else(|| invalid("an operand without a value"))
             })
             .collect::<Result<_, _>>()?;
-        let (Some(value), _, used) = cap.apply_counted(&args, self.alu) else {
-            return Err(invalid("the capability refused its arguments"));
+        let (value, bound, used) = cap.apply_within(&args, self.alu, allowance);
+        let Some(value) = value else {
+            let reason = if bound && allowance < cap.work {
+                RefusalReason::Spent
+            } else {
+                RefusalReason::Invalid("the capability refused its arguments".into())
+            };
+            return Err(StepRefusal { reason, work: used });
         };
         let prov = Provenance {
             mode: Mode::Acquired,
@@ -148,9 +161,13 @@ impl Transform for InvokeTransform<'_> {
             op: cap.name.clone(),
         };
         let types = (t.quantity.value, t.quantity.derived_from);
-        let n = write_result(g, types, value, &nodes, prov).map_err(StepRefusal::State)?;
+        let n = write_result(g, types, value, &nodes, prov).map_err(|e| StepRefusal {
+            reason: RefusalReason::State(e),
+            work: used,
+        })?;
         Ok(Applied {
             results: vec![n],
+            event: None,
             work: used,
         })
     }

@@ -6,7 +6,9 @@
 
 use super::types::*;
 use super::{by_score, check_scores, is_rejected, normalise};
-use crate::effects::{apply_versions, state, Applied as Written, Bounds, EffectCapability};
+use crate::effects::{
+    apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
+};
 use qlm_alu::{Alu, BigInt, Value};
 use qlm_program::effect::Refusal as Undefined;
 use qlm_program::exec::Work;
@@ -100,7 +102,10 @@ impl Transform for EffectTransform<'_> {
         t: &CycleTypes,
         at: &Partial,
         b: &StepBounds,
-    ) -> Result<Vec<Proposal>, String> {
+        allowance: u64,
+    ) -> Result<Proposed, String> {
+        let limit_of = |work: u64| b.effect.work.min(allowance.saturating_sub(work));
+        let mut work = 0u64;
         let scores = (self.score)(g, at)?;
         check_scores(&scores, self.effects.len(), "effects")?;
         for e in self.effects {
@@ -136,23 +141,40 @@ impl Transform for EffectTransform<'_> {
                     });
                     refs.push(Ref::State { entity, version });
                 }
-                let defined = |n: Option<i64>| {
-                    let mut w = Work::new(b.effect.work);
+                // each definedness test is charged; one stopped by the allowance (not the effect's own bound)
+                // ends proposing, spent
+                let defined = |n: Option<i64>, work: &mut u64| {
+                    let limit = limit_of(*work);
+                    let mut w = Work::new(limit);
                     let n = n.map(BigInt::from);
-                    e.evaluate_on(n.as_ref(), &values, self.alu, b.effect.store_bits, &mut w)
+                    let r =
+                        e.evaluate_on(n.as_ref(), &values, self.alu, b.effect.store_bits, &mut w);
+                    *work += w.used.min(limit);
+                    let spent = r.is_err() && w.used >= limit && limit < b.effect.work;
+                    (r, spent)
                 };
-                match defined(None) {
-                    Ok(_) => mine.push(refs),
-                    Err(Undefined::NoNumber) => {
+                let spent = |work: u64| Proposed {
+                    proposals: vec![],
+                    work,
+                    spent: true,
+                };
+                match defined(None, &mut work) {
+                    (_, true) => return Ok(spent(work)),
+                    (Ok(_), _) => mine.push(refs),
+                    (Err(Undefined::NoNumber), _) => {
                         for &(r, n) in &numbers {
-                            if defined(Some(n)).is_ok() {
-                                let mut with = refs.clone();
-                                with.push(r);
-                                mine.push(with);
+                            match defined(Some(n), &mut work) {
+                                (_, true) => return Ok(spent(work)),
+                                (Ok(_), _) => {
+                                    let mut with = refs.clone();
+                                    with.push(r);
+                                    mine.push(with);
+                                }
+                                _ => {}
                             }
                         }
                     }
-                    Err(_) => {}
+                    (Err(_), _) => {}
                 }
             }
             if mine.len() > b.effect.max_bindings {
@@ -178,7 +200,11 @@ impl Transform for EffectTransform<'_> {
         for (p, l) in out.iter_mut().zip(lp) {
             p.log_prob = l;
         }
-        Ok(out)
+        Ok(Proposed {
+            proposals: out,
+            work,
+            spent: false,
+        })
     }
 
     fn apply(
@@ -188,8 +214,9 @@ impl Transform for EffectTransform<'_> {
         at: &Partial,
         p: &Proposal,
         b: &StepBounds,
+        allowance: u64,
     ) -> Result<Applied, StepRefusal> {
-        let invalid = |s: &str| StepRefusal::Invalid(s.to_string());
+        let invalid = StepRefusal::invalid;
         let cap = (self.effects.iter())
             .find(|c| c.id == p.op)
             .ok_or_else(|| invalid("no effect with the proposal's id"))?;
@@ -224,16 +251,30 @@ impl Transform for EffectTransform<'_> {
             max_versions: b.effect.max_versions,
             alu: self.alu,
             store_bits: b.effect.store_bits,
-            work: b.effect.work,
+            work: b.effect.work.min(allowance),
         };
-        let (written, used) = apply_versions(g, &t.effect, cap, &bindings, &previous, n, bounds)
-            .map_err(StepRefusal::Effect)?;
-        let results = match written {
-            Written::Event { states, .. } => states.into_iter().flatten().collect(),
-            Written::Answer { result, .. } => vec![result],
+        let mut used = 0;
+        let written = apply_versions_counted(
+            g, &t.effect, cap, &bindings, &previous, n, bounds, &mut used,
+        )
+        .map_err(|r| StepRefusal {
+            reason: match r {
+                Refusal::Budget(_) if allowance < b.effect.work && used >= allowance => {
+                    RefusalReason::Spent
+                }
+                r => RefusalReason::Effect(r),
+            },
+            work: used,
+        })?;
+        let (results, event) = match written {
+            Written::Event { event, states } => {
+                (states.into_iter().flatten().collect(), Some(event))
+            }
+            Written::Answer { result, .. } => (vec![result], None),
         };
         Ok(Applied {
             results,
+            event,
             work: used,
         })
     }

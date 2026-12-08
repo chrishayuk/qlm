@@ -87,7 +87,8 @@ impl Transform for DenseTransform<'_> {
         _t: &CycleTypes,
         at: &Partial,
         b: &StepBounds,
-    ) -> Result<Vec<Proposal>, String> {
+        _allowance: u64,
+    ) -> Result<Proposed, String> {
         let scores = (self.score)(g, at)?;
         check_scores(&scores, self.maps.len(), "dense maps")?;
         for m in self.maps {
@@ -145,7 +146,7 @@ impl Transform for DenseTransform<'_> {
         for (p, l) in out.iter_mut().zip(lp) {
             p.log_prob = l;
         }
-        Ok(out)
+        Ok(Proposed::free(out))
     }
 
     fn apply(
@@ -155,8 +156,9 @@ impl Transform for DenseTransform<'_> {
         at: &Partial,
         p: &Proposal,
         _b: &StepBounds,
+        allowance: u64,
     ) -> Result<Applied, StepRefusal> {
-        let invalid = |s: &str| StepRefusal::Invalid(s.to_string());
+        let invalid = StepRefusal::invalid;
         let map = (self.maps.iter())
             .find(|m| m.id == p.op)
             .ok_or_else(|| invalid("no dense map with the proposal's id"))?;
@@ -172,21 +174,25 @@ impl Transform for DenseTransform<'_> {
         let x = (g.dense(src, from))
             .ok_or_else(|| invalid("an operand without the map's input type"))?
             .to_vec();
+        let work = (map.matrix.rows() * map.matrix.cols()) as u64;
+        if work > allowance {
+            return Err(StepRefusal::new(RefusalReason::Spent));
+        }
+        let state = |e| StepRefusal::new(RefusalReason::State(e));
         let prov = Provenance {
             mode: Mode::Statistical,
             by: Some(ModelRef(map.id.bytes())),
             op: map.name.clone(),
         };
-        let n = g
-            .add_node(NodeKind::Result, prov)
-            .map_err(StepRefusal::State)?;
+        let n = g.add_node(NodeKind::Result, prov).map_err(state)?;
         g.add_edge(n, t.quantity.derived_from, src, 1.0)
-            .map_err(StepRefusal::State)?;
+            .map_err(state)?;
         g.set_dense_transformed(n, to, &map.matrix, &x)
-            .map_err(StepRefusal::State)?;
+            .map_err(state)?;
         Ok(Applied {
             results: vec![n],
-            work: (map.matrix.rows() * map.matrix.cols()) as u64,
+            event: None,
+            work,
         })
     }
 }

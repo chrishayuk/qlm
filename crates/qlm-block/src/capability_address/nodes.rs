@@ -77,11 +77,15 @@ pub fn capability_candidates(
     Ok(out)
 }
 
-/// The whole-graph state with no derivation: inputs are the Quantity nodes carrying a value (constants apart),
-/// results the Result nodes carrying one. `goal` is the goal node.
+/// The whole-graph state with no derivation: inputs are the Quantity nodes carrying a value (constants apart;
+/// entity state versions excluded), results the Result nodes carrying one. `goal` is the goal node.
 fn graph_view(g: &Graph, t: &QuantityTypes) -> (Vec<NodeId>, Vec<NodeId>, Vec<Vec<NodeId>>) {
     let q: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
-        .filter(|&n| g.attr(n, t.value).is_some() && !crate::cycle::is_rejected(g, n))
+        .filter(|&n| {
+            g.attr(n, t.value).is_some()
+                && !crate::cycle::is_rejected(g, n)
+                && !crate::effects::is_state_node(g, n)
+        })
         .collect();
     let (constants, inputs): (Vec<NodeId>, Vec<NodeId>) =
         q.into_iter().partition(|&n| is_constant(g, n));
