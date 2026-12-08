@@ -123,15 +123,21 @@ impl PyGraph {
         })
     }
 
-    /// Adds a token node (refused while a region is open: a region holds typed nodes only).
-    fn add(&mut self, tok: i64) -> PyResult<()> {
+    /// Adds a token node and returns its node id (refused while a region is open: a region holds typed nodes
+    /// only). Token and typed nodes share one id space, so the id is the only reliable handle on the token node.
+    fn add(&mut self, tok: i64) -> PyResult<usize> {
         if !self.regions.is_empty() {
             return Err(PyValueError::new_err(
                 "a token added while a region is open",
             ));
         }
         self.inner.add(tok);
-        Ok(())
+        Ok(self.inner.current().expect("a token was just added"))
+    }
+
+    /// The current (latest) token node's id, or None before the first token.
+    fn current(&self) -> Option<usize> {
+        self.inner.current()
     }
 
     /// Apply every pass at the current position; the last pass's addressed nodes [(node, score)].
