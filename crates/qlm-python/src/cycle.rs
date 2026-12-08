@@ -1,6 +1,7 @@
 //! Bindings for `qlm_block::cycle`: the bounded cycle driver over invoke, effect and dense steps. `DenseMap`,
 //! `run_cycle`.
 
+use crate::capability_address::PyCapabilityAddress;
 use crate::effects::PyEffect;
 use crate::graph::PyGraph;
 use crate::graph_dense::matrix;
@@ -10,8 +11,10 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use qlm_alu::{Alu, Limits};
+use qlm_block::capability_address::CapabilityAddress;
 use qlm_block::cycle as cy;
 use qlm_block::effects::EffectCapability;
+use qlm_block::invoke::Invocable;
 use qlm_program::effect::MAX_ROLES;
 use qlm_program::modes::Mode as Execution;
 use qlm_wgraph::basics::NodeId;
@@ -147,14 +150,19 @@ fn partial_json<'py>(
     Ok(d)
 }
 
-/// A scorer: a callable(partial) -> list of log-scores, or per-depth score lists (the last reused beyond).
+/// A scorer: a callable(partial) -> list of log-scores, per-depth score lists (the last reused beyond), or (for
+/// the invoke kind only) a fitted `CapabilityAddress`, which reads the graph and the derivation itself.
 enum PyScorer {
     Table(Vec<Vec<f64>>),
     Call(Py<PyAny>),
+    Address(CapabilityAddress),
 }
 
 impl PyScorer {
     fn new(v: &Bound<'_, PyAny>) -> PyResult<PyScorer> {
+        if let Ok(a) = v.cast::<PyCapabilityAddress>() {
+            return Ok(PyScorer::Address(a.get().inner.clone()));
+        }
         if v.is_callable() {
             return Ok(PyScorer::Call(v.clone().unbind()));
         }
@@ -166,8 +174,24 @@ impl PyScorer {
         }
         Ok(PyScorer::Table(t))
     }
+    /// The invoke kind's scores: a `CapabilityAddress` scores `caps` for the derivation and `goal`.
+    fn score_invoke(
+        &self,
+        g: &Graph,
+        t: &cy::CycleTypes,
+        at: &cy::Partial,
+        caps: &[Invocable],
+        goal: Option<NodeId>,
+    ) -> Result<Vec<f64>, String> {
+        match self {
+            PyScorer::Address(a) => Ok(a.score_partial(g, &t.quantity, goal, at, caps)),
+            _ => self.score(g, t, at),
+        }
+    }
+
     fn score(&self, g: &Graph, t: &cy::CycleTypes, at: &cy::Partial) -> Result<Vec<f64>, String> {
         match self {
+            PyScorer::Address(_) => Err("a CapabilityAddress scores the invoke kind only".into()),
             PyScorer::Table(rows) => Ok(rows[at.depth().min(rows.len() - 1)].clone()),
             PyScorer::Call(f) => Python::attach(|py| {
                 let p = partial_json(py, g, t, at).map_err(|e| e.to_string())?;
@@ -277,7 +301,9 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 ///   result_bits, work_bits;
 /// - `dense`: maps (DenseMaps), score, top_maps, max_operands.
 ///
-/// A scorer is a callable(partial) -> one log-score per op, or a list of per-depth score lists. `goal_test` is a
+/// A scorer is a callable(partial) -> one log-score per op, or a list of per-depth score lists; the invoke kind's
+/// `address` may instead be a fitted `CapabilityAddress` (it scores `caps` from the graph and the derivation, toward
+/// `goal`). `goal_test` is a
 /// callable(info) -> "accept" | "continue" | "reject" | (verdict, stop_log_prob), or {"kind", "carries"} (the type
 /// goal, a minimal baseline). At inference a goal test never reads a gold answer; a value oracle is an evaluation
 /// control only. `max_expansions`, `max_work`, `kind_log_prior` are [invoke, effect, dense].
@@ -432,7 +458,7 @@ fn run_cycle<'py>(
     };
     let tt = &t;
     let inv_score = |g: &Graph, at: &cy::Partial| match &inv_parts {
-        Some((_, s, _)) => s.score(g, tt, at),
+        Some((_, s, _)) => s.score_invoke(g, tt, at, &caps, goal),
         None => Ok(vec![]),
     };
     let eff_score = |g: &Graph, at: &cy::Partial| match &eff_parts {

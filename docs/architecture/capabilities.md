@@ -42,9 +42,29 @@ are): never part of an identity, so an identical program reached by two routes i
   `qlm_program::capability::json` (one implementation). The checkpoint section `capabilities/1` is that store form.
   The other formats (synth JSON for requests and results, curriculum exports, research pickles) are interchange
   formats, not stores; the synth and export forms read and write programs through it.
-- **Next step: addressing over Capability nodes.** The nodes exist and resolve, but nothing scores them yet:
-  `invoke::invoke_step` takes the caller's score vector over a caller-supplied list, and the numeric read offers
-  its configured list. An `Address` over the Capability nodes (by features written on them, the operands the state
-  offers, or a learned scorer) would make capability selection a read of the working graph.
+- **Addressing over Capability nodes** (`qlm_block::capability_address`). Which capability the next step calls is a
+  read of the working graph:
+  - *candidates*: the Capability nodes, each resolved to its operation through the checkpoint's library
+    (`capability_candidates`; a node the library does not hold is refused; a program the invoke step cannot call,
+    such as one reading memory, is named in `not_callable`);
+  - *features*: named families read from the graph and the partial derivation (inputs' count and relations,
+    constants' count, the typed state, the goal's declared type, depth, previous op, what it read, its Result's
+    relations), index-free and value-free; the family list is data, recorded in the table;
+  - *scorer*: `CapabilityAddress`, counted P(capability | features) (naive Bayes, add-α smoothing given explicitly;
+    class A), fitted by `fit_capability_address(records, smoothing, families)` from records of successful
+    derivations (`records_from_chain` over the cycle's Accepted chains, or `records_from_steps` over supplied
+    traces). Deterministic and content-addressed (`content_id`, a checked JSON form with its id);
+  - *selection*: the scores enter `InvokeTransform` (`cycle_scorer`) or `invoke_step` (`score_graph`), which keep the
+    `top_caps` best and weight the candidates; `CapabilityNodes` is the same scorer as an `Address`. The caller-vector
+    path is unchanged.
+  - *evidence* (engine tests on MID-CURRICULUM-001's library, 32 callable candidates, `tests/capability_address.rs`):
+    fitted from 471 steps of the Accepted chains of 8 two-step training programs, the capability each held-out
+    derivation used ranks 4.8 on held-out inputs of the same programs (uniform 16.5; top-3 0.61 against 0.47 with
+    the input families alone) and 7.2 on 4 held-out programs (top-3 0.49 against 0.25). Under `top_caps` 3 and beam
+    16, the fitted scorer reaches 4 of 16 held-out items, a uniform address none. These are engine tests, not research
+    claims. Naive Bayes counts correlated families (depth, `state:results`, `prev:none`) as independent evidence; by
+    mean rank the full family set is no better than the input families (4.8 against 4.6).
+  - *not yet*: the table is not a checkpoint section (its JSON form is the persisted form; a `capability-address/1`
+    section beside `capabilities/1` is follow-up), and the numeric read still offers its configured list.
 - A capability is applied only inside its declared domain and within caller-stated bounds.
 - Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).

@@ -183,15 +183,22 @@ pub fn state_features(g: &Graph, t: &QuantityTypes) -> Vec<String> {
     let quantities: Vec<NodeId> = (g.nodes_of(NodeKind::Quantity).into_iter())
         .filter(|&n| !is_constant(g, n))
         .collect();
-    let q = quantities.len();
-    let r = g.nodes_of(NodeKind::Result).len();
+    state_features_of(g, t, &quantities, &g.nodes_of(NodeKind::Result))
+}
+
+/// [`state_features`] over given nodes: `quantities` (the problem's quantities, constants excluded) and `results`.
+/// The capability address ([`crate::capability_address`]) reads it over one derivation's operands.
+pub fn state_features_of(
+    g: &Graph,
+    t: &QuantityTypes,
+    quantities: &[NodeId],
+    results: &[NodeId],
+) -> Vec<String> {
     let mut f = vec![
-        format!("state:quantities={}", q.min(4)),
-        format!("state:results={}", r.min(2)),
+        format!("state:quantities={}", quantities.len().min(4)),
+        format!("state:results={}", results.len().min(2)),
     ];
-    let vals = (quantities.into_iter())
-        .chain(g.nodes_of(NodeKind::Result))
-        .filter_map(|n| g.attr(n, t.value).cloned());
+    let vals = (quantities.iter().chain(results)).filter_map(|&n| g.attr(n, t.value));
     let (mut b, mut ratio) = (false, false);
     for v in vals {
         match v {

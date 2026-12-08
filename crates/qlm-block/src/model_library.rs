@@ -12,10 +12,8 @@
 //!   [`ModelLibrary::len`] nodes, counted against the graph's `max_nodes` (a composed session adds the library's
 //!   size to its document budget, [`crate::compose::Composition::session_with`]).
 //!
-//! Next step (target, not done here): **addressing over Capability nodes**. `invoke::invoke_step` still takes the
-//! caller's address scores for a caller-supplied list of capabilities; an `Address` over these nodes (by their
-//! features, the operands the state offers, or a learned scorer) would make capability selection itself a read
-//! of the working graph.
+//! **Addressing over Capability nodes**: [`crate::capability_address`] resolves the nodes into candidates and scores
+//! them with a fitted counted table (an `Address`, and the cycle's and `invoke_step`'s scorer).
 
 use crate::invoke::Invocable;
 use crate::quantity::Domain;

@@ -95,6 +95,7 @@
 pub mod address;
 pub mod attention;
 pub mod bench_data;
+pub mod capability_address;
 pub mod compare;
 pub mod compose;
 pub mod correct;
