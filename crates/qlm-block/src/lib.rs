@@ -99,6 +99,7 @@ pub mod compare;
 pub mod compose;
 pub mod correct;
 pub mod counted_gate;
+pub mod effects;
 pub mod embed;
 pub mod exact;
 pub mod explain;
