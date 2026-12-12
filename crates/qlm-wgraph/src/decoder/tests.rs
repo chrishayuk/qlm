@@ -83,3 +83,16 @@ fn gradient_matches_finite_differences_and_fit_improves() {
     let p = Dataset::distribution(&d.reg, 5, &d.positions[0].feats, &w1);
     assert!((p.iter().sum::<f64>() - 1.0).abs() < 1e-12);
 }
+
+#[test]
+fn positions_without_one_feature_per_weight_are_refused() {
+    let mut d = toy();
+    d.positions[3].feats.pop();
+    assert_eq!(d.positions[3].bucket, 1);
+    assert!(d.check_width(2, None).unwrap_err().contains("1 features"));
+    assert!(d.check_width(2, Some(1)).is_err() && d.check_width(2, Some(0)).is_ok());
+    assert!(d.check_width(1, Some(0)).is_err());
+    // it used to score the position with the previous one's second feature
+    let r = std::panic::catch_unwind(|| d.stats(&[0.5, 0.5], None, 64).ll);
+    assert!(r.is_err());
+}

@@ -792,3 +792,12 @@ fn a_session_owning_its_model_matches_a_borrowing_one() {
     assert_eq!(a.total_logp(), b.total_logp());
     assert!(std::ptr::eq(b.model(), &*shared));
 }
+
+#[test]
+fn the_value_objective_refuses_a_model_with_role_blocks() {
+    // it would take the role columns' weights for the bias
+    let m = with_role(false, RoleKind::Static, 3);
+    let seqs = vec![bench_data::sentence(6, m.v, 1)];
+    let e = ReadGraph::build(&m, &seqs, &Policy::Threshold).err();
+    assert!(e.unwrap().contains("role blocks"));
+}

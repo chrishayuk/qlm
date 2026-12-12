@@ -117,6 +117,10 @@ impl ReadGraph {
         if !m.arm.attention {
             return Err("an arm without attention has no reads".into());
         }
+        // the objective covers the state [current; read] and nothing else
+        if !m.single_read() || !m.roles.is_empty() {
+            return Err("ReadGraph covers one head over one value table: no role blocks, further heads, contextual values, story read or interaction block".into());
+        }
         let (d, v1) = (m.d(), m.v1());
         let erows = m.embed.rows();
         let (map, rows): (Vec<usize>, usize) = match row_of {
