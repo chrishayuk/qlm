@@ -212,3 +212,78 @@ fn admission_and_origins_reach_the_base_session() {
     );
     assert_eq!(s.base().memory_state().sentences(), 2);
 }
+
+/// A stage whose push fails, or panics, at one token of the document, and whose read fails at another.
+struct Faulty {
+    push_at: usize,
+    read_at: usize,
+    panics: bool,
+}
+
+impl ComposeStage for Faulty {
+    fn kind(&self) -> &'static str {
+        "faulty"
+    }
+    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+        match doc.len() == self.read_at {
+            true => Err("the read failed".into()),
+            false => Ok(lp),
+        }
+    }
+    fn push(&mut self, doc: &Document, _: &Pushed<'_>) -> Result<(), String> {
+        if doc.len() != self.push_at {
+            return Ok(());
+        }
+        assert!(!self.panics, "the stage panicked");
+        Err("the stage failed".into())
+    }
+}
+
+fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<Model>> {
+    let m = model();
+    let base = StorySession::new(m, Policy::Threshold, StoryLimits { max_tokens: 16 }).unwrap();
+    let stage = Faulty {
+        push_at,
+        read_at,
+        panics,
+    };
+    ComposedSession::new(base, vec![Box::new(stage)], None, 16).unwrap()
+}
+
+/// A push that fails after its checks leaves the parts of the session disagreeing: the session says so and
+/// refuses everything after, where it would otherwise predict from a document only some parts have read.
+#[test]
+fn a_push_that_fails_part_way_ends_the_session() {
+    let never = usize::MAX;
+    let mut s = faulty(3, never, false);
+    s.push(4).unwrap();
+    s.push_unscored(5).unwrap();
+    // refused by the checks: nothing changed, the session goes on
+    assert!(s.push(u32::MAX).is_err() && !s.broken());
+    s.next_log_probs().unwrap();
+    assert_eq!(s.push(4).unwrap_err(), "the stage failed");
+    assert!(s.broken());
+    let says = |e: String| assert!(e.contains("start a new session"), "{e}");
+    says(s.next_log_probs().unwrap_err());
+    says(s.base_log_probs().unwrap_err());
+    says(s.push(4).unwrap_err());
+    says(s.push_unscored(4).unwrap_err());
+
+    // a panic the caller catches (as the Python binding does) is the same
+    let mut s = faulty(1, never, true);
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.push_unscored(4)));
+    assert!(caught.is_err() && s.broken());
+    says(s.next_log_probs().unwrap_err());
+}
+
+/// A failed read changes nothing: the document can go on without it.
+#[test]
+fn a_failed_read_does_not_end_the_session() {
+    let mut s = faulty(usize::MAX, 1, false);
+    s.push(4).unwrap();
+    assert_eq!(s.next_log_probs().unwrap_err(), "the read failed");
+    assert_eq!(s.push(5).unwrap_err(), "the read failed");
+    assert!(!s.broken() && s.pushed() == 1);
+    s.push_unscored(5).unwrap();
+    s.next_log_probs().unwrap();
+}

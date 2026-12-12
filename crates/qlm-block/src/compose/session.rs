@@ -33,6 +33,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// The document's shared state: tokens, words, working graph.
     doc: Document,
     end_word: String,
+    /// Set from a push's first change until it completes. Still set afterwards: that push failed
+    /// (or panicked) part way, and the parts of the session may disagree.
+    incomplete: bool,
 }
 
 fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
@@ -128,6 +131,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             base_words: None,
             doc,
             end_word: "\n".into(),
+            incomplete: false,
         })
     }
 
@@ -215,9 +219,28 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.pushed
     }
 
+    /// Whether a push failed after it began to change the session. The session then refuses
+    /// every further push and prediction: its parts may no longer describe the same document.
+    /// (An id refused by the checks before that changes nothing, and the session goes on.)
+    pub fn broken(&self) -> bool {
+        self.incomplete
+    }
+
+    fn usable(&self) -> Result<(), String> {
+        match self.incomplete {
+            false => Ok(()),
+            true => Err("an earlier push failed part way: start a new session".into()),
+        }
+    }
+
     /// The stack's distribution over the base vocabulary at the current position: the base
     /// model's, then every stage in order.
     pub fn base_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        self.usable()?;
+        self.stack_log_probs()
+    }
+
+    fn stack_log_probs(&mut self) -> Result<Vec<f64>, String> {
         if let Some(c) = &self.cache {
             return Ok(c.clone());
         }
@@ -234,7 +257,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if self.spelling() {
             return self.spell.as_mut().expect("spelling").next_log_probs(None);
         }
-        let lp = self.base_log_probs()?;
+        let lp = self.stack_log_probs()?;
         match &mut self.spell {
             Some(s) => s.next_log_probs(Some(&lp)),
             None => Ok(lp),
@@ -243,6 +266,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The next id's log-probabilities over the session's vocabulary.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        self.usable()?;
         let mut lp = self.below_top()?;
         if self.top.is_empty() {
             return Ok(lp);
@@ -288,6 +312,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// token graph, so an open region or a spent shared budget refuses it before anything
     /// changes).
     fn admissible(&self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+        self.usable()?;
         if origin.is_none() && self.base.needs_origin() {
             return Err("an id without its origin under an admission policy".into());
         }
@@ -331,7 +356,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// Push an id without scoring it (a prompt). A refused id (outside the vocabulary, past the
     /// limit, not valid in the current mode, or refused by the base story session: its limit, an
-    /// open region on the document graph, a spent budget) changes nothing.
+    /// open region on the document graph, a spent budget) changes nothing. A failure after those
+    /// checks ends the session ([`ComposedSession::broken`]).
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
         self.append(tok, None)
     }
@@ -353,6 +379,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             false => Some(tok),
             true => self.push_spell(tok)?,
         };
+        self.incomplete = true;
         self.pushed += 1;
         self.top_inputs = None;
         self.word_origin = match (self.word_origin, origin) {
@@ -386,6 +413,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
             self.cache = None;
         }
+        self.incomplete = false;
         Ok(())
     }
 
@@ -418,6 +446,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             words: self.doc.words(),
             memory: memory_of(&self.stages),
         };
+        self.incomplete = true;
         for (t, below) in self.top.iter_mut().zip(&inputs) {
             t.push(tok, below, &ctx)?;
         }
@@ -429,7 +458,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let spelling = self.spelling();
         let need_query = !spelling && tok == self.spell.as_ref().expect("spell").vocab().spell_id();
         let query = if need_query {
-            Some(self.base_log_probs()?)
+            Some(self.stack_log_probs()?)
         } else {
             None
         };
@@ -439,6 +468,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         } else {
             None
         };
+        self.incomplete = true;
         let r = s.push(tok, query.as_deref())?;
         if let Some(c) = ch {
             self.word.push(c);
