@@ -590,6 +590,33 @@ impl PyBlockModel {
         crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
     }
 
+    /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.
+    /// `stories`: any iterable of flat token-id lists (END closes each sentence), taken lazily.
+    /// Each batch holds whole stories, in order, in at most `max_rows` rows; a longer story is an
+    /// error. `threads` run the stories of a batch; the result does not depend on it.
+    ///
+    /// A row is the position before one token. `x` (n x D) is the readout input, equal to
+    /// `StorySession.readout_input()`; `base` (n x D) the state with empty read columns;
+    /// `reads[name]` (n x d) what each read adds to columns d .. 2d; `interaction` (n x D; only with
+    /// a block) what the block adds last. base + reads + interaction = x up to rounding. Names:
+    /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
+    /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
+    /// `sentence`, `position`. Computed in float64, stored as `dtype`. Story memory acts on the
+    /// distribution, not on these states.
+    #[pyo3(signature = (stories, max_rows, threads, dtype="float32", policy=None))]
+    fn story_features(
+        &self,
+        stories: &Bound<'_, PyAny>,
+        max_rows: usize,
+        threads: usize,
+        dtype: &str,
+        policy: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<crate::features::PyStoryFeatures> {
+        let pol = parse_policy(policy, self.inner.address.q1)?;
+        let m = self.inner.clone();
+        crate::features::PyStoryFeatures::new(m, stories, max_rows, threads, dtype, pol)
+    }
+
     /// Per story (a list of sentences, each token ids ending in END), every token's
     /// log-probability (nats) with story memory, by the full path; stories in parallel.
     #[pyo3(signature = (stories, max_tokens, policy=None))]

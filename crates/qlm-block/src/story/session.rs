@@ -15,9 +15,10 @@
 
 use super::{SentenceTerms, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
+use crate::read_parts::ReadSource;
 use crate::readout::logsumexp;
 use crate::route::Policy;
-use crate::session::Session;
+use crate::session::{Inspection, Session};
 use crate::token_graph::{ReadPath, TokenGraph};
 use std::ops::Deref;
 
@@ -194,6 +195,34 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// after the readout and are not in it.
     pub fn readout_input(&self) -> Vec<f64> {
         self.sentence.next_state()
+    }
+
+    /// The next position inspected ([`Session::inspect`]): every read's candidates, scores, route,
+    /// retrieved values and contribution. On the graph path the story read's candidates name
+    /// their Token nodes too.
+    pub fn inspect(&self) -> Inspection {
+        let mut out = self.sentence.inspect();
+        let Some(tg) = self.sentence.token_graph() else {
+            return out;
+        };
+        let g = tg.graph();
+        let g = g.borrow();
+        let toks = g.token_nodes();
+        // the kept sentences' tokens (each followed by its END) stand just before the current
+        // sentence's
+        let kept: usize = self.state.recent().map(|s| s.len() + 1).sum();
+        let mut at = toks.partition_point(|&n| n < tg.sentence()) - kept;
+        let mut nodes = Vec::new();
+        for s in self.state.recent() {
+            nodes.extend_from_slice(&toks[at..at + s.len()]);
+            at += s.len() + 1;
+        }
+        for a in &mut out.addressed {
+            if a.source == ReadSource::Story {
+                (a.candidates.iter_mut().zip(&nodes)).for_each(|(c, &n)| c.node = Some(n));
+            }
+        }
+        out
     }
 
     /// A session for the next sentence, reading the story's recent sentences (if the model has a

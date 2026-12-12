@@ -393,6 +393,9 @@ blk.story()                                        # the story memory (params, s
 ss = blk.story_session(max_tokens=2000)            # a story token by token over Token nodes; END closes a sentence
 lp = ss.push(tok); ss.next_log_probs(); ss.sample(u01); ss.reset()
 x = ss.readout_input()                             # the vector the readout multiplies (state + story read)
+i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
+for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
+    b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
 lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
 sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
 

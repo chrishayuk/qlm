@@ -19,7 +19,12 @@
 //! value rows from them; on [`ReadPath::Array`] (the parity reference) it uses the token array
 //! and the tables. Both give the same routes, readout inputs and logits, bit for bit.
 
+mod inspect;
+
+pub use inspect::{Addressed, InspectedCandidate, Inspection};
+
 use crate::model::Model;
+use crate::read_parts::ReadParts;
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
@@ -176,8 +181,21 @@ impl<M: Deref<Target = Model>> Session<M> {
         if let Some((z, r, _)) = self.pending.borrow().as_ref() {
             return (z.clone(), r.clone());
         }
-        let t = self.tokens.len();
         let route = self.route();
+        let (x, _) = self.position_state(&route, None);
+        let out = (self.model.readout.logits(&x, 1), route);
+        *self.pending.borrow_mut() = Some((out.0.clone(), out.1.clone(), x));
+        out
+    }
+
+    /// The next position's finished state through `route`, and its first-pass state (empty where
+    /// no story read needs it); its reads recorded in `parts` if given.
+    fn position_state(
+        &self,
+        route: &Route,
+        mut parts: Option<&mut ReadParts>,
+    ) -> (Vec<f64>, Vec<f64>) {
+        let t = self.tokens.len();
         let mut x = Vec::with_capacity(self.model.width());
         let mut first = self.first.borrow_mut();
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
@@ -191,23 +209,22 @@ impl<M: Deref<Target = Model>> Session<M> {
             reads,
             &self.tokens,
             t,
-            &route,
+            route,
             &self.roles,
             &mut first,
             &mut x,
+            parts.as_deref_mut(),
         );
         let s1 = if story.is_some() && m.story_read.is_some() {
-            m.first_pass_at_from(reads, &self.tokens, t, &route, &rt, &x, &first)
+            m.first_pass_at_from(reads, &self.tokens, t, route, &rt, &x, &first)
         } else {
             Vec::new()
         };
         drop(borrowed);
-        m.finish_state(&mut x, &s1, story);
+        m.finish_recorded(&mut x, &s1, story, parts);
         // the position's own first-pass state is kept only once its token is appended
         first.truncate(t);
-        let out = (self.model.readout.logits(&x, 1), route);
-        *self.pending.borrow_mut() = Some((out.0.clone(), out.1.clone(), x));
-        out
+        (x, s1)
     }
 
     /// The readout input at the next position: the state the readout multiplies (the position's state row

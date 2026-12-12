@@ -32,6 +32,7 @@ test-py: build    ## the self-contained Python tests (as CI runs them)
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_token_graph.py
+	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_story_features.py
 
 test-py-unit: build  ## the Python package's self-contained tests (layout, typed state, addressing, capabilities) and test_api.py
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_dense.py
