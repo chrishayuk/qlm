@@ -396,6 +396,9 @@ x = ss.readout_input()                             # the vector the readout mult
 i = ss.inspect()                                   # that position's reads: candidates, scores, routes, contributions
 for b in blk.story_features(stories, max_rows=20_000, threads=4):  # the same for a corpus, in bounded batches
     b["x"], b["base"], b["reads"]["primary"]       # states and each read apart, for fitting on a frozen model
+gen = blk.story_session(2000, admission={"story_read": {"observed": "all", "statistical": 1},  # what each reader sees
+                                         "memory": {"observed": "all"}})     # of earlier sentences, by origin
+gen.push_unscored(tok, "observed"); gen.push(tok, "statistical")             # given text; sampled text
 lps = blk.score_stories(stories, max_tokens=2000)  # full path, parallel; equals the session
 sec, arrays = qlm.story_section(params, stop, classes, 64, trigger_csr, signed_csr, "exploratory")
 

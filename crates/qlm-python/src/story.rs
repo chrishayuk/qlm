@@ -16,6 +16,42 @@ fn story_err(e: b::story::StoryError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
+/// A story's admission policy from Python: `{"story_read": RULES, "memory": RULES}`, a missing or
+/// None reader admitting everything; RULES maps provenance modes to "all" or a count (the most
+/// recent sentences of that mode), and a mode not named is not admitted.
+pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::StoryAdmission>> {
+    use qlm_wgraph::{Admission, Admit};
+    let Some(o) = o else { return Ok(None) };
+    let mut out = b::StoryAdmission::default();
+    for (reader, rules) in o.iter() {
+        let reader: String = reader.extract()?;
+        let slot = match reader.as_str() {
+            "story_read" => &mut out.story_read,
+            "memory" => &mut out.memory,
+            r => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown reader {r:?} (story_read, memory)"
+                )))
+            }
+        };
+        if rules.is_none() {
+            continue;
+        }
+        let mut list = Vec::new();
+        for (mode, admit) in rules.cast::<PyDict>()?.iter() {
+            let mode = crate::graph_state::mode(&mode.extract::<String>()?)?;
+            let admit = match (admit.extract::<usize>(), admit.extract::<String>()) {
+                (Ok(n), _) => Admit::Last(n),
+                (_, Ok(s)) if s == "all" => Admit::All,
+                _ => return Err(PyValueError::new_err("a rule is \"all\" or a count")),
+            };
+            list.push((mode, admit));
+        }
+        *slot = Some(Admission::new(list).map_err(PyValueError::new_err)?);
+    }
+    Ok(Some(out))
+}
+
 pub(crate) fn limits(max_tokens: usize) -> b::StoryLimits {
     b::StoryLimits { max_tokens }
 }
@@ -73,24 +109,41 @@ impl PyStorySession {
         policy: b::Policy,
         max_tokens: usize,
         path: b::ReadPath,
+        admission: Option<b::StoryAdmission>,
     ) -> PyResult<Self> {
+        let inner = b::StorySession::on_path(m, policy, limits(max_tokens), path)
+            .map_err(PyValueError::new_err)?;
         Ok(PyStorySession {
-            inner: b::StorySession::on_path(m, policy, limits(max_tokens), path)
-                .map_err(PyValueError::new_err)?,
+            inner: match admission {
+                None => inner,
+                Some(a) => inner.with_admission(a),
+            },
         })
     }
 }
 
 #[pymethods]
 impl PyStorySession {
-    /// Append a token (END closes the sentence); returns its log-probability (nats).
-    fn push(&mut self, tok: usize) -> PyResult<f64> {
-        self.inner.push(tok).map_err(story_err)
+    /// Append a token (END closes the sentence); returns its log-probability (nats). `origin`:
+    /// what produced it, a provenance mode ("observed" for given text, "statistical" for sampled
+    /// text, ...), recorded on its Token node; required under an admission policy.
+    #[pyo3(signature = (tok, origin=None))]
+    fn push(&mut self, tok: usize, origin: Option<&str>) -> PyResult<f64> {
+        match origin.map(crate::graph_state::mode).transpose()? {
+            None => self.inner.push(tok),
+            Some(m) => self.inner.push_from(tok, m),
+        }
+        .map_err(story_err)
     }
 
-    /// Append a token without scoring it (a prompt).
-    fn push_unscored(&mut self, tok: usize) -> PyResult<()> {
-        self.inner.push_unscored(tok).map_err(story_err)
+    /// Append a token without scoring it (a prompt); `origin` as for `push`.
+    #[pyo3(signature = (tok, origin=None))]
+    fn push_unscored(&mut self, tok: usize, origin: Option<&str>) -> PyResult<()> {
+        match origin.map(crate::graph_state::mode).transpose()? {
+            None => self.inner.push_unscored(tok),
+            Some(m) => self.inner.push_unscored_from(tok, m),
+        }
+        .map_err(story_err)
     }
 
     /// The next token's log-probabilities over words and END, story corrections applied.
