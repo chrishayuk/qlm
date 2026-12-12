@@ -264,7 +264,7 @@ pub(crate) fn inspected<'py>(
         o.set_item("node", c.iter().map(|c| c.node).collect::<Vec<_>>())?;
         let mode = |c: &b::InspectedCandidate| {
             let p = graph.as_ref()?.provenance(c.node?)?;
-            Some(format!("{:?}", p.mode).to_lowercase())
+            Some(crate::graph_state::mode_name(p.mode))
         };
         o.set_item("provenance", c.iter().map(mode).collect::<Vec<_>>())?;
         addressing.set_item(a.source.to_string(), o)?;
