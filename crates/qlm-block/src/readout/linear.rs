@@ -13,6 +13,8 @@
 //! not bit-identical to numpy (whose BLAS and pairwise sums group differently); parity is
 //! checked to a stated tolerance.
 
+mod row;
+
 use rayon::prelude::*;
 
 /// Rows per matrix product inside a group.
@@ -32,6 +34,15 @@ pub fn logits_into(x: &[f64], m: usize, dd: usize, w: &[f64], v: usize, out: &mu
     if m == 0 || dd == 0 {
         return;
     }
+    if m == 1 && cfg!(target_arch = "aarch64") {
+        return row::add_product(x, &w[..dd * v], out);
+    }
+    add_product(x, m, dd, &w[..dd * v], v, out);
+}
+
+/// out (m x v) += x (m x dd) . w (dd x v) with the matrix library, the reference for [`row`].
+fn add_product(x: &[f64], m: usize, dd: usize, w: &[f64], v: usize, out: &mut [f64]) {
+    assert_eq!((x.len(), w.len(), out.len()), (m * dd, dd * v, m * v));
     unsafe {
         matrixmultiply::dgemm(
             m,
