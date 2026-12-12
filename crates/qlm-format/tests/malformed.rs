@@ -422,9 +422,15 @@ fn a_vocabulary_holds_one_word_per_line_and_no_more() {
         replace_vocab(&ck, text);
         refused(&ck, "longer than its stated size");
     }
-    let (_t, ck) = valid("vocab-short");
-    replace_vocab(&ck, "a");
-    refused(&ck, "shorter than its stated size");
+    for text in ["a", "a\n", ""] {
+        let (_t, ck) = valid("vocab-short");
+        replace_vocab(&ck, text);
+        refused(&ck, "shorter than its stated size");
+    }
+    // a last word that is empty is a line of its own
+    let (_t, ck) = valid("vocab-empty-word");
+    replace_vocab(&ck, "a\n\n");
+    assert_eq!(Checkpoint::open(&ck).unwrap().vocab, ["a", ""]);
 }
 
 fn write_to(out: &Path, array: &str, word: &str, config: Value) -> Result<String, String> {
@@ -458,6 +464,7 @@ fn a_refused_or_failed_write_leaves_nothing_behind() {
         ("sub/w", "b", json!({}), "not a file name"),
         ("", "b", json!({}), "not a file name"),
         ("w", "b\nc", json!({}), "line end"),
+        ("w", "b\r", json!({}), "line end"),
         // refused only once the arrays are written
         ("w", "b", json!({"d": 0.5}), "floats are not allowed"),
     ] {
@@ -486,4 +493,40 @@ fn concurrent_writes_do_not_share_a_directory() {
         }
     });
     assert_eq!(names(&t.0).len(), 9, "no partial directory is left");
+}
+
+#[test]
+fn array_names_that_one_file_could_hold_are_refused() {
+    let (t, _) = valid("case");
+    let a = |x| Array::new(vec![1], vec![x]);
+    let two = BTreeMap::from([("W".to_string(), a(1.0)), ("w".to_string(), a(2.0))]);
+    let e = write(
+        t.0.join("two"),
+        &two,
+        &["a".to_string()],
+        json!({}),
+        json!({}),
+        json!({}),
+        "now",
+    );
+    assert!(e.unwrap_err().to_string().contains("only in case"));
+}
+
+/// A partial directory left by a killed process whose id this one now has is neither used nor
+/// removed, and does not stop the write.
+#[test]
+fn a_leftover_partial_directory_does_not_block_a_write() {
+    let (t, _) = valid("leftover");
+    let pid = std::process::id();
+    let left: Vec<PathBuf> = (0..64)
+        .map(|n| t.0.join(format!("new.partial-{pid}-{n}")))
+        .collect();
+    for d in &left {
+        fs::create_dir(d).unwrap();
+        fs::write(d.join("theirs"), "x").unwrap();
+    }
+    write_to(&t.0.join("new"), "w", "b", json!({})).unwrap();
+    Checkpoint::open(t.0.join("new")).unwrap();
+    assert!(left.iter().all(|d| d.join("theirs").exists()));
+    assert_eq!(names(&t.0).len(), 64 + 2, "its own directory is gone");
 }

@@ -329,3 +329,52 @@ fn the_loader_enforces_the_version_and_the_v2_contract() {
     .contains("tau must hold one value"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A v1 memory that no activation could use is refused: it would panic or give no distribution.
+#[test]
+fn a_broken_v1_memory_is_refused() {
+    let dir = std::env::temp_dir().join(format!("qlm-memv1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let v1 = Ck {
+        semantics: None,
+        dup_key: false,
+        counts: None,
+        positions: None,
+        tau: vec![0.5],
+    };
+    let good = Checkpoint::open(checkpoint(&dir, v1)).unwrap();
+    assert!(Model::from_checkpoint(&good).is_ok());
+    let err = |edit: &dyn Fn(&mut Checkpoint)| {
+        let mut ck = good.clone();
+        edit(&mut ck);
+        Model::from_checkpoint(&ck).unwrap_err().to_string()
+    };
+    for tau in [0.0, -1.0] {
+        let e = err(&|c| c.arrays.get_mut("tau").unwrap().data[0] = tau);
+        assert!(e.contains("not positive"), "{e}");
+    }
+    for name in ["tau", "keys", "vals"] {
+        let e = err(&|c| c.arrays.get_mut(name).unwrap().data[0] = f64::NAN);
+        assert!(e.contains("non-finite") && e.contains(name), "{e}");
+    }
+    assert!(err(&|c| c.manifest["config"]["soft"] = 0.into()).contains("budget"));
+    let none = err(&|c| {
+        for name in ["keys", "vals"] {
+            let cols = c.arrays[name].cols();
+            c.arrays
+                .insert(name.into(), Array::new(vec![0, cols], vec![]));
+        }
+    });
+    assert!(none.contains("no keys"), "{none}");
+    // a band that is not a whole number is refused, not dropped
+    for bands in [
+        serde_json::json!([1, null, 2, 3]),
+        serde_json::json!([1, -5, 2, 3]),
+        serde_json::json!([1, 2, 3.5]),
+    ] {
+        let e = err(&|c| c.manifest["config"]["bands"] = bands.clone());
+        assert!(e.contains("bands"), "{e}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

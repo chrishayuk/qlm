@@ -152,15 +152,10 @@ impl Model {
         let b: Vec<usize> = ck
             .config("bands")
             .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_u64())
-                    .map(|x| x as usize)
-                    .collect()
-            })
+            .and_then(|a| a.iter().map(|x| x.as_u64().map(|x| x as usize)).collect())
             .unwrap_or_default();
         if b.len() != 3 {
-            return bad("config.bands must have 3 entries".into());
+            return bad("config.bands must have 3 entries, whole numbers".into());
         }
         for name in BASE_ARRAYS {
             if let Some(a) = ck.arrays.get(name) {
@@ -205,6 +200,8 @@ impl Model {
                 tau.data[0],
                 cfg_usize(ck, "soft")?,
             );
+            mem.validate()
+                .map_err(|e| Error::Format(format!("memory: {e}")))?;
             let version = match ck.config("memory_semantics") {
                 None => 1, // absent: every checkpoint written before v2
                 Some(v) => v.as_u64().ok_or_else(|| {

@@ -6,7 +6,7 @@ use crate::{
     bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
 };
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -111,6 +111,10 @@ impl Checkpoint {
         // one word per line, the last line ended or not: more lines mean shifted ids
         let rest: Vec<String> = words.take(3).collect();
         let ended = match &rest[..] {
+            // the last line not ended: it must hold a word, else the file is a word short
+            [] if vocab.last().is_some_and(String::is_empty) => {
+                return bad("vocab is shorter than its stated size");
+            }
             [] => true,
             [last] => last.is_empty(),
             // no words at all is written as one empty line
@@ -310,7 +314,15 @@ pub fn write_typed(
     {
         return bad(format!("array name {k:?} is not a file name"));
     }
-    if let Some(w) = vocab.iter().find(|w| w.contains('\n')) {
+    // a file system may hold two names that differ only in case as one file
+    let mut seen = BTreeSet::new();
+    if let Some(k) = (arrays.keys().chain(ints.keys())).find(|k| !seen.insert(k.to_lowercase())) {
+        return bad(format!(
+            "array name {k:?} differs from another only in case"
+        ));
+    }
+    // a carriage return too: readers in text mode take it as a line end
+    if let Some(w) = vocab.iter().find(|w| w.contains(['\n', '\r'])) {
         return bad(format!("vocabulary word {w:?} holds a line end"));
     }
     let mut provenance = provenance;
@@ -339,12 +351,18 @@ fn partial(out: &Path) -> Result<PathBuf> {
     if let Some(p) = out.parent() {
         io(p, fs::create_dir_all(p))?;
     }
-    let n = NEXT.fetch_add(1, Ordering::Relaxed);
-    let mut name = name.to_os_string();
-    name.push(format!(".partial-{}-{n}", std::process::id()));
-    let tmp = out.with_file_name(name);
-    io(&tmp, fs::create_dir(&tmp))?;
-    Ok(tmp)
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut name = name.to_os_string();
+        name.push(format!(".partial-{}-{n}", std::process::id()));
+        let tmp = out.with_file_name(name);
+        match fs::create_dir(&tmp) {
+            // left by a killed process that had this one's id: not ours to use or remove
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => io(&tmp, r)?,
+        }
+        return Ok(tmp);
+    }
 }
 
 /// Writes the whole checkpoint in `tmp`, then renames it to `out`.
