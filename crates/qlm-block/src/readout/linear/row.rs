@@ -6,6 +6,10 @@
 //! output accumulates from zero by fused multiply-adds in row order, over blocks of [`BLOCK`]
 //! weight rows, and each block's sum is then added to the output. Elsewhere the library picks its
 //! kernel (fused or not) at run time, so the caller uses the library there.
+//!
+//! This holds for the library as locked and built by default. Its build variables
+//! `MATMUL_SGEMM_KC` (the block size it also uses for f64 on aarch64) and `MMTEST_FEATURE` can
+//! change its sums; the test below fails in a build where they, or an upgrade, do.
 
 /// The library's inner block (its `KC` for f64).
 const BLOCK: usize = 256;
