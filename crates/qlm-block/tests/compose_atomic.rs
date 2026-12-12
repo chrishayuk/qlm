@@ -2,6 +2,8 @@
 //! document graph, a spent budget) is refused before any stage, the open vocabulary, the word or the count
 //! changes; so is an id without its origin under an admission policy. And a document on the graph's Token nodes accepts exactly one new Token node per push.
 
+mod common;
+
 use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
@@ -142,6 +144,10 @@ fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
     assert_eq!(d.words().len(), 1);
 }
 
+fn c_free(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
+    (spelled(m).session(m.clone(), Policy::Threshold, 50)).unwrap()
+}
+
 /// A composed session under an admission policy is its base story session under it: the origins
 /// reach the base, a spelled word is observed only if all its ids were, and an id without an
 /// origin changes nothing, inside a word too.
@@ -149,7 +155,13 @@ fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
 fn admission_and_origins_reach_the_base_session() {
     use qlm_wgraph::{Admission, Admit, Mode};
     use Mode::{Observed, Statistical};
-    let (m, end) = (model(), model().end() as u32);
+    // with a story memory, so that what is admitted changes what is predicted
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    m.story = Some(common::memory(m.v1(), common::PARAMS, 7));
+    let m = Arc::new(m);
+    let end = m.end() as u32;
+    let mut free = c_free(&m);
+    let mut differs = false;
     let c = spelled(&m);
     let v = c.vocab().unwrap().clone();
     let (a, eow) = (v.first_char_id(), v.eow_id());
@@ -179,6 +191,7 @@ fn admission_and_origins_reach_the_base_session() {
         (2, Statistical, Some((2, Statistical))),
     ];
     for (id, origin, to_base) in ids {
+        free.push_unscored(id).unwrap();
         let before = (state(&s), s.next_log_probs().unwrap());
         assert!(s.push(id).is_err() && s.push_unscored(id).is_err());
         assert_eq!((state(&s), s.next_log_probs().unwrap()), before);
@@ -187,8 +200,10 @@ fn admission_and_origins_reach_the_base_session() {
             base.push_unscored_from(t as usize, o).unwrap();
             assert_eq!(s.base().memory_state(), base.memory_state());
             assert_eq!(s.base_log_probs().unwrap(), base.next_log_probs());
+            differs |= s.base_log_probs().unwrap() != free.base_log_probs().unwrap();
         }
     }
+    assert!(differs, "the policy changes a prediction (not vacuous)");
     let seen = s.base().memory_state().story_words().to_vec();
     assert_eq!(
         seen,
