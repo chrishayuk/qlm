@@ -65,16 +65,25 @@ impl Memory {
         self
     }
 
-    /// The v2 contract: a positive retrieval budget; finite keys and values; unique keys; every
-    /// key supported by a whole, finite number of training positions (>= 1), the counts summing
-    /// to `positions` (every assigned training position); tau positive and finite.
-    pub fn validate_v2(&self, counts: &[f64], positions: f64) -> Result<(), String> {
+    /// What any activation needs: a key, a positive retrieval budget, and tau positive and finite.
+    pub fn validate(&self) -> Result<(), String> {
         if self.is_empty() {
             return Err("the memory has no keys".into());
         }
         if self.soft == 0 {
             return Err("the retrieval budget (soft) is 0".into());
         }
+        if !(self.tau > 0.0 && self.tau.is_finite()) {
+            return Err(format!("tau {} is not positive and finite", self.tau));
+        }
+        Ok(())
+    }
+
+    /// The v2 contract: a positive retrieval budget; finite keys and values; unique keys; every
+    /// key supported by a whole, finite number of training positions (>= 1), the counts summing
+    /// to `positions` (every assigned training position); tau positive and finite.
+    pub fn validate_v2(&self, counts: &[f64], positions: f64) -> Result<(), String> {
+        self.validate()?;
         if let Some(i) = self.keys.iter().position(|x| !x.is_finite()) {
             return Err(format!("key {} has a non-finite coordinate", i / self.din));
         }
@@ -105,9 +114,6 @@ impl Memory {
             return Err(format!(
                 "key counts sum to {total}, but {positions} training positions were assigned"
             ));
-        }
-        if !(self.tau > 0.0 && self.tau.is_finite()) {
-            return Err(format!("tau {} is not positive and finite", self.tau));
         }
         let row = |c: usize| &self.keys[c * self.din..(c + 1) * self.din];
         let mut idx: Vec<usize> = (0..self.len()).collect();

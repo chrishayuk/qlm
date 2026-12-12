@@ -6,10 +6,11 @@ use crate::{
     bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
 };
 use serde_json::{Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// An opened, verified checkpoint.
 #[derive(Debug, Clone)]
@@ -102,9 +103,26 @@ impl Checkpoint {
             .ok_or(Error::Format("vocab: no size".into()))? as usize;
         let vt = String::from_utf8(read_checked(vm, "vocab")?)
             .map_err(|_| Error::Format("vocab is not UTF-8".into()))?;
-        let vocab: Vec<String> = vt.split('\n').take(size).map(str::to_string).collect();
+        let mut words = vt.split('\n').map(str::to_string);
+        let vocab: Vec<String> = words.by_ref().take(size).collect();
         if vocab.len() != size {
             return bad("vocab is shorter than its stated size");
+        }
+        // one word per line, the last line ended or not: more lines mean shifted ids
+        let rest: Vec<String> = words.take(3).collect();
+        let ended = match &rest[..] {
+            // the last line not ended: it must hold a word, else the file is a word short
+            [] if vocab.last().is_some_and(String::is_empty) => {
+                return bad("vocab is shorter than its stated size");
+            }
+            [] => true,
+            [last] => last.is_empty(),
+            // no words at all is written as one empty line
+            [a, b] => size == 0 && a.is_empty() && b.is_empty(),
+            _ => false,
+        };
+        if !ended {
+            return bad("vocab is longer than its stated size");
         }
         let mut arrays = BTreeMap::new();
         let mut ints = BTreeMap::new();
@@ -291,13 +309,76 @@ pub fn write_typed(
             out.display()
         ));
     }
+    if let Some(k) = (arrays.keys().chain(ints.keys()))
+        .find(|k| !matches!(Path::new(k).components().collect::<Vec<_>>()[..], [Component::Normal(c)] if c == k.as_str()))
+    {
+        return bad(format!("array name {k:?} is not a file name"));
+    }
+    // a file system may hold two names that differ only in case as one file
+    let mut seen = BTreeSet::new();
+    if let Some(k) = (arrays.keys().chain(ints.keys())).find(|k| !seen.insert(k.to_lowercase())) {
+        return bad(format!(
+            "array name {k:?} differs from another only in case"
+        ));
+    }
+    // a carriage return too: readers in text mode take it as a line end
+    if let Some(w) = vocab.iter().find(|w| w.contains(['\n', '\r'])) {
+        return bad(format!("vocabulary word {w:?} holds a line end"));
+    }
     let mut provenance = provenance;
     if let Value::Object(p) = &mut provenance {
         p.entry("engine_revision")
             .or_insert_with(|| ENGINE_REVISION.into());
     }
-    let tmp = out.with_extension(format!("partial-{}", std::process::id()));
-    io(&tmp, fs::create_dir_all(tmp.join("arrays")))?;
+    let tmp = partial(out)?;
+    let r = write_into(
+        &tmp, out, arrays, ints, vocab, config, data, provenance, created,
+    );
+    if r.is_err() {
+        // only this call's own directory, made above
+        let _ = fs::remove_dir_all(&tmp);
+    }
+    r
+}
+
+/// A new directory beside `out`, this call's own: named after the whole of `out` (two outputs may
+/// differ only after a dot) and never one that exists.
+fn partial(out: &Path) -> Result<PathBuf> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let Some(name) = out.file_name() else {
+        return bad(format!("{} names no directory", out.display()));
+    };
+    if let Some(p) = out.parent() {
+        io(p, fs::create_dir_all(p))?;
+    }
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let mut name = name.to_os_string();
+        name.push(format!(".partial-{}-{n}", std::process::id()));
+        let tmp = out.with_file_name(name);
+        match fs::create_dir(&tmp) {
+            // left by a killed process that had this one's id: not ours to use or remove
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            r => io(&tmp, r)?,
+        }
+        return Ok(tmp);
+    }
+}
+
+/// Writes the whole checkpoint in `tmp`, then renames it to `out`.
+#[allow(clippy::too_many_arguments)]
+fn write_into(
+    tmp: &Path,
+    out: &Path,
+    arrays: &BTreeMap<String, Array>,
+    ints: &BTreeMap<String, IntArray>,
+    vocab: &[String],
+    config: Value,
+    data: Value,
+    provenance: Value,
+    created: &str,
+) -> Result<String> {
+    io(tmp, fs::create_dir(tmp.join("arrays")))?;
     let mut meta = Map::new();
     for (name, a) in arrays {
         let b = npy_bytes(a);
@@ -337,7 +418,7 @@ pub fn write_typed(
         &mp,
         fs::File::create(&mp).and_then(|mut f| f.write_all(text.as_bytes())),
     )?;
-    for e in io(&tmp, fs::read_dir(tmp.join("arrays")))?.flatten() {
+    for e in io(tmp, fs::read_dir(tmp.join("arrays")))?.flatten() {
         let mut p = io(&e.path(), fs::metadata(e.path()))?.permissions();
         p.set_readonly(true);
         let _ = fs::set_permissions(e.path(), p);
@@ -347,6 +428,6 @@ pub fn write_typed(
         p.set_readonly(true);
         let _ = fs::set_permissions(f, p);
     }
-    io(out, fs::rename(&tmp, out))?;
+    io(out, fs::rename(tmp, out))?;
     Ok(id)
 }

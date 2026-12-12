@@ -26,7 +26,7 @@ fn bad<T>(s: String) -> Result<T> {
     Err(Error::Format(s))
 }
 
-fn finite(a: &Array, name: &str) -> Result<()> {
+pub(super) fn finite(a: &Array, name: &str) -> Result<()> {
     match a.data.iter().position(|x| !x.is_finite()) {
         Some(i) => bad(format!("{name} has a non-finite entry at {i}")),
         None => Ok(()),
