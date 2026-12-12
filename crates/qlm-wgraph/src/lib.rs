@@ -24,6 +24,7 @@
 pub mod address;
 pub mod basics;
 pub mod bench_data;
+pub mod combine;
 pub mod decoder;
 pub mod dense;
 pub mod dense_address;
@@ -38,6 +39,7 @@ pub mod typed_features;
 
 pub use crate::basics::py_sum;
 pub use address::*;
+pub use combine::{Combination, CombinationParts, Input, Projection, Term};
 pub use dense::DenseRows;
 pub use dense_address::DenseBilinear;
 pub use graph::*;

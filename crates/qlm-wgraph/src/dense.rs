@@ -9,7 +9,8 @@
 //! - **storage** (here): per type, one contiguous row-major `Vec<f64>` and a node → row map;
 //! - **addressing**: [`crate::dense_address::DenseBilinear`], under the common [`crate::Address`] contract;
 //! - **reading**: [`Graph::read_dense`], a weighted sum of vectors (weights from [`crate::normalise`]);
-//! - **transformation**: [`crate::linalg::Matrix::apply`], with the write-back [`Graph::set_dense_transformed`].
+//! - **transformation**: [`crate::linalg::Matrix::apply`], with the write-back [`Graph::set_dense_transformed`];
+//!   several inputs, products and recurrent steps in [`crate::combine`], with [`Graph::write_combined`].
 //!
 //! Nothing here learns.
 //!
@@ -199,6 +200,15 @@ impl Graph {
             }
         }
         Ok(())
+    }
+
+    /// Checks, without writing, that `values` more dense values fit the current scope.
+    pub fn room_for_dense(&self, values: usize) -> Result<(), StateError> {
+        let s = self.scope()?;
+        match s.dense_used.saturating_add(values) > s.budgets.max_dense_values {
+            true => Err(StateError::Budget("max_dense_values")),
+            false => Ok(()),
+        }
     }
 
     /// Node `n`'s vector of dense type `t`, if it has one.

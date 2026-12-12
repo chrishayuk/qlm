@@ -376,6 +376,25 @@ impl PyGraph {
         self.set_dense_transformed_(n, out, M, x)
     }
 
+    /// Applies combination `c` to the `sources` `[(node, dense type)]`, in order, and writes the result
+    /// as a new node of `kind` with its provenance (`mode`, `op`, `by` as `add_node`), its vector of
+    /// type `out` and a `rel` edge to each source. Returns the node.
+    #[pyo3(signature = (kind, c, sources, out, *, mode, op, by=None, rel="derived_from"))]
+    #[allow(clippy::too_many_arguments)]
+    fn write_combined(
+        &mut self,
+        kind: &str,
+        c: &crate::graph_combine::PyCombination,
+        sources: Vec<(NodeId, String)>,
+        out: &str,
+        mode: &str,
+        op: &str,
+        by: Option<&str>,
+        rel: &str,
+    ) -> PyResult<NodeId> {
+        self.write_combined_(kind, c, sources, out, mode, op, by, rel)
+    }
+
     /// Sets the typed-state budgets: `max_nodes` nodes other than tokens, `max_edges` edges out of
     /// one node, `max_dense_values` dense values stored (0, the default, refuses every dense write).
     #[pyo3(signature = (*, max_nodes, max_edges, max_dense_values=0))]

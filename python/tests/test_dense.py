@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from qlm.graph import Graph, StateError, apply_matrix, normalise
+from qlm.graph import Combination, Graph, StateError, apply_matrix, normalise
 
 FIXTURE = Path(__file__).resolve().parents[2] / "crates/qlm-wgraph/tests/fixtures/dense_read_synth.json"
 TOL = 1e-12
@@ -103,3 +103,26 @@ def test_a_score_that_overflows_is_refused():
     g.set_dense(b, "d", [0.0])  # (1e300 * 1e10) * (0 * 1e10) is NaN
     with pytest.raises(StateError):
         g.address_dense(q, "d", "d", [[1e10]], [[1e10]])
+
+
+def test_a_combination_is_its_definition_and_is_written_with_its_sources():
+    r = np.random.default_rng(0)
+    A, B, C, L = r.normal(size=(4, 3)), r.normal(size=(5, 3)), r.normal(size=(3, 4)), r.normal(size=(6, 4))
+    c = Combination([4, 5, 6], 4, linear=[(0, None), (2, L)], products=[((0, A), (1, B), C)], constant=[1.0] * 4)
+    s, x = r.normal(size=4), r.normal(size=5)
+    want = 1 + s + L[2] + ((s @ A) * (x @ B)) @ C
+    assert np.allclose(c.apply([s, x, {2: 1.0}]), want, atol=1e-13)
+    with pytest.raises(StateError):
+        c.apply([s, x, {6: 1.0}])
+    with pytest.raises(StateError):
+        Combination([4, 5], 4, linear=[(0, None)])  # an input nothing reads
+    g = Graph.typed(max_nodes=8, max_edges=4, max_dense_values=32)
+    for name, w in (("state", 4), ("read", 5), ("token", 6)):
+        g.declare_dense(name, w)
+    nodes = []
+    for name, v in (("state", s), ("read", x), ("token", np.eye(6)[2])):
+        nodes.append(g.add_node("result", mode="supplied", op="fixture"))
+        g.set_dense(nodes[-1], name, v)
+    n = g.write_combined("result", c, list(zip(nodes, ("state", "read", "token"))), "state", mode="statistical", op="step")
+    assert np.allclose(g.dense(n, "state"), want, atol=1e-13)
+    assert [e[0] for e in g.edges(n, "derived_from")] == nodes and g.provenance(n)["op"] == "step"

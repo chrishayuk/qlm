@@ -19,7 +19,11 @@
   ``declare_dense(name, width)``, ``set_dense(n, t, v)`` (needs ``max_dense_values`` in the budgets), ``dense``,
   bilinear addressing ``address_dense(from_node, q, k, Q, K, bias_attr=None, beta=None, causal=False)``, the weighted
   read ``read_dense([(node, weight)], t)``, and transformation ``apply_matrix(M, v)`` (``v · M``) with the write-back
-  ``set_dense_transformed(n, out, M, x)``. Nothing here learns the matrices.
+  ``set_dense_transformed(n, out, M, x)``. Nothing here learns the matrices;
+- the general transformation over several inputs ``Combination(inputs, width, linear=[(i, A)], products=[((i, A),
+  (j, B), C)], constant=, to_distribution=)`` with ``apply(vectors)`` (a sparse vector is ``{index: value}``), and
+  ``Graph.write_combined(kind, c, [(node, type)], out, mode=, op=)``, which writes the result with edges to its
+  sources. A recurrent step takes its previous output as an input.
 
 Counting a lift table from stories is estimation: ``qlm.learn.count_lift``.
 
@@ -27,8 +31,8 @@ Counting a lift table from stories is estimation: ``qlm.learn.count_lift``.
     g = Graph.typed(max_nodes=100, max_edges=8)
     a = g.add_node("entity", mode="observed", op="name")
 """
-from ._engine import (Back, Decoder, Follow, Graph, HasValue, Lift, LiftTable, LiftTyped, NodeRef, Program,  # noqa: F401
+from ._engine import (Back, Combination, Decoder, Follow, Graph, HasValue, Lift, LiftTable, LiftTyped, NodeRef, Program,  # noqa: F401
                       Same, StateError, apply_matrix, normalise)
 
 __all__ = ["Graph", "Program", "LiftTable", "Decoder", "NodeRef", "StateError",
-           "Lift", "LiftTyped", "Same", "HasValue", "Follow", "Back", "normalise", "apply_matrix"]
+           "Lift", "LiftTyped", "Same", "HasValue", "Follow", "Back", "normalise", "apply_matrix", "Combination"]

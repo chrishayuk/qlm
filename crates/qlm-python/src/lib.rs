@@ -6,6 +6,7 @@
 //!   provenance, budgets, `NodeRef`, `StateError`);
 //! - [`graph_address`]: the common addressing contract (`Lift`, `Same`, `HasValue`, `Follow`,
 //!   `Back`, `normalise`);
+//! - [`graph_combine`]: the general dense combination (`Combination`, `Graph.write_combined`);
 //! - [`graph_dense`]: dense node features (`Graph.declare_dense` / `set_dense` / `address_dense` /
 //!   `read_dense` / `set_dense_transformed`, `apply_matrix`);
 //! - [`decoder`]: the working graph line's signed log-linear decoder (`Decoder`);
@@ -68,6 +69,7 @@ mod effects;
 mod exact;
 mod graph;
 mod graph_address;
+mod graph_combine;
 mod graph_dense;
 mod graph_state;
 mod heads;
@@ -122,6 +124,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_state::register(m)?;
     graph_address::register(m)?;
     graph_dense::register(m)?;
+    graph_combine::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
