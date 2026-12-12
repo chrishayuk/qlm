@@ -282,7 +282,9 @@ fn a_composed_session_is_its_accepted_ids() {
                     None => {
                         region = Some(s.document().graph_mut().open_region(REGION).unwrap());
                     }
-                    Some(g) => s.document().graph_mut().discard_region(&g).unwrap(),
+                    Some(g) => {
+                        s.document().graph_mut().discard_region(&g).unwrap();
+                    }
                 },
                 k => {
                     let tok = match (k, word) {
