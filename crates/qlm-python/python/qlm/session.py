@@ -103,6 +103,12 @@ class Session:
         ``qlm.transitional.ComposedSession.trace``)."""
         return self._s.trace()
 
+    def record(self):
+        """What produced this session's results, for a run's record: the model's id and changes, the engine revision and
+        the admission policy (or "off"), and what the model's id does not cover: the composition's checkpoint and the
+        numeric read's policy, "untracked" where that is Python code (a registered or given ``read_policy``)."""
+        return self._s.record()
+
     @property
     def text(self):
         return self.model.decode(self.ids)

@@ -74,6 +74,7 @@ WAIVERS = {}  # flag id -> reason (--waive)
 # set themselves, pinned by sha256, and skip that set with a "skip" line when it is absent: python/tests/frozen_refs.py.)
 CK_FR = (R, "ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR")
 NEEDS = {
+    "test_identity.py": [],  # self-contained, as the last group
     "test_api.py": [(R, "ckpt/fblock-F1-100k-att-learnBC"), CK_FR],
     "test_block_parity.py": [(R, "v6/fblock.py"), (R, "v6/t2r1.py"), (R, "data/ts/embed-10000-svd-32.npz")],
     "test_compose_checkpoint.py": [(A, "data/ts/dev.txt"), (A, "data/ts/dev.txt.story"), (A, "runs/explore/arch044-yn.txt"),

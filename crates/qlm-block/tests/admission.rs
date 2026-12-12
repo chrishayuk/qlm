@@ -297,3 +297,70 @@ fn a_token_without_its_origin_is_refused_and_changes_nothing() {
     }
     assert_eq!(a.next_log_probs(), b.next_log_probs());
 }
+
+#[test]
+fn a_session_records_what_produced_its_results() {
+    let m = model();
+    let policy = StoryAdmission {
+        story_read: Some(
+            Admission::new(vec![(Observed, Admit::All), (Statistical, Admit::Last(1))]).unwrap(),
+        ),
+        memory: None,
+    };
+    let r = plain(&m).record();
+    assert_eq!(
+        (&r["admission"], &r["model_id"]),
+        (&"off".into(), &m.id.clone().into())
+    );
+    assert!(r["derivation"].is_null() && r["engine_revision"].is_string());
+    assert_eq!(r["routes"], "model");
+    let matched = Policy::Matched(m.relevance.clone());
+    let given = StorySession::new(&m, matched, StoryLimits { max_tokens: 8 }).unwrap();
+    assert_eq!(given.record()["routes"], "untracked");
+    let r = plain(&m).with_admission(policy).record();
+    let want =
+        serde_json::json!({"story_read": {"observed": "all", "statistical": 1}, "memory": null});
+    assert_eq!(r["admission"], want);
+}
+
+#[test]
+fn every_part_of_the_story_readers_counts_towards_a_changed_models_id() {
+    let m = model();
+    let changed = |f: &dyn Fn(&mut Model)| {
+        let mut c = m.clone();
+        f(&mut c);
+        c.derived_from(&m)
+    };
+    let parts = |m: &Model| m.story_read.as_ref().unwrap().parts().clone();
+    let read = |f: &dyn Fn(&mut StoryReadParts)| {
+        changed(&|c| {
+            let mut p = parts(c);
+            f(&mut p);
+            c.story_read = Some(StoryRead::new(p).unwrap());
+        })
+    };
+    let made = [
+        changed(&|c| c.story_read = None),
+        read(&|p| p.values[0] += 1.0),
+        read(&|p| p.q[0] += 1.0),
+        read(&|p| p.k[0] += 1.0),
+        read(&|p| p.distance.as_mut().unwrap().value_maps[0] += 1.0),
+        read(&|p| p.distance.as_mut().unwrap().query_bias[0] += 1.0),
+        read(&|p| p.distance.as_mut().unwrap().bias[0] += 1.0),
+        read(&|p| p.distance = None),
+        changed(&|c| c.story = c.story.as_ref().map(|s| s.with_opening(None).unwrap())),
+        changed(&|c| {
+            let s = c.story.as_ref().unwrap();
+            let p = StoryParams {
+                trigger: s.params.trigger + 1.0,
+                ..s.params
+            };
+            c.story = Some(s.with_params(p).unwrap());
+        }),
+    ];
+    let mut ids: Vec<&String> = made.iter().map(|c| &c.id).chain([&m.id]).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), made.len() + 1);
+    assert_eq!(read(&|_| ()).id, m.id);
+}

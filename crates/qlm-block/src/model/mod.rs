@@ -9,12 +9,15 @@
 //! contextual values, [`crate::heads`]).
 
 mod execute;
+mod identity;
 mod intervene;
 mod load;
 mod load_heads;
 mod routing;
 
 pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
+
+pub use identity::Derivation;
 
 use crate::address::{Addressing, Relevance};
 use crate::attention::AttentionConfig;
@@ -47,7 +50,10 @@ impl Arm {
 
 #[derive(Clone, Debug)]
 pub struct Model {
+    /// The checkpoint's id, or a changed model's own ([`Model::derived_from`]).
     pub id: String,
+    /// What was changed since the checkpoint; `None` for a model as its checkpoint gives it.
+    pub derivation: Option<Derivation>,
     pub arm: Arm,
     /// Words; END = v (output only), START = v + 1 (input only).
     pub v: usize,

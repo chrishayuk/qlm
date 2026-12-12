@@ -21,13 +21,35 @@
 use super::{StoryLimits, StoryState};
 use crate::token_graph::TokenGraph;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Admission, Graph, Mode};
+use qlm_wgraph::{Admission, Admit, Graph, Mode};
+use serde_json::{json, Map, Value};
 
 /// Per reader, what it admits (`None`: every sentence).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoryAdmission {
     pub story_read: Option<Admission>,
     pub memory: Option<Admission>,
+}
+
+impl StoryAdmission {
+    /// `{"story_read": RULES, "memory": RULES}`: per mode `"all"` or a count, `null` for a reader
+    /// that admits every sentence.
+    pub fn to_json(&self) -> Value {
+        let rules = |a: &Option<Admission>| {
+            let a = a.as_ref()?;
+            let rule = |m: Mode| match a.rule(m)? {
+                Admit::All => Some((m.name().to_string(), json!("all"))),
+                Admit::Last(n) => Some((m.name().to_string(), json!(n))),
+            };
+            Some(
+                Mode::ALL
+                    .into_iter()
+                    .filter_map(rule)
+                    .collect::<Map<_, _>>(),
+            )
+        };
+        json!({"story_read": rules(&self.story_read), "memory": rules(&self.memory)})
+    }
 }
 
 /// A completed sentence.
@@ -96,6 +118,10 @@ impl AdmittedStory {
             memory: StoryState::new(end, limits),
             folded: Vec::new(),
         }
+    }
+
+    pub(super) fn policy(&self) -> &StoryAdmission {
+        &self.policy
     }
 
     pub(super) fn memory(&self) -> &StoryState {

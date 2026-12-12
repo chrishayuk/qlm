@@ -24,6 +24,9 @@ use crate::token_graph::{ReadPath, TokenGraph};
 use qlm_wgraph::{Mode, Provenance};
 use std::ops::Deref;
 
+/// In a session's record: something the caller gave that has no identity here.
+pub const UNTRACKED: &str = "untracked";
+
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
     model: M,
     policy: Policy,
@@ -143,6 +146,28 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let (end, limits) = (self.model.end(), self.state.limits());
         self.admitted = Some(AdmittedStory::new(admission, end, limits, window));
         self
+    }
+
+    /// The admission policy, if any.
+    pub fn admission(&self) -> Option<&StoryAdmission> {
+        self.admitted.as_ref().map(AdmittedStory::policy)
+    }
+
+    /// What produced this session's results, for a run's record: the model's id and what was
+    /// changed since its checkpoint (`null`: nothing), this build of the engine, the admission
+    /// policy or `"off"`, and where the attention's routes come from: `"model"`, or `"untracked"`
+    /// for a policy the caller gave, which nothing here identifies.
+    pub fn record(&self) -> serde_json::Value {
+        serde_json::json!({
+            "model_id": self.model.id,
+            "derivation": self.model.derivation.as_ref().map(|d| d.to_json()),
+            "engine_revision": qlm_format::ENGINE_REVISION,
+            "admission": self.admission().map_or("off".into(), |a| a.to_json()),
+            "routes": match self.policy {
+                Policy::Threshold => "model",
+                Policy::Matched(_) | Policy::Explicit(_) => UNTRACKED,
+            },
+        })
     }
 
     /// Whether every token must come with its origin (the session has an admission policy).
@@ -324,7 +349,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         };
         if !closed {
             self.sentence.push_unscored(tok);
-            self.record(self.sentence.token_graph(), origin);
+            self.record_origin(self.sentence.token_graph(), origin);
             if let Some(a) = &mut self.admitted {
                 a.word(tok);
             }
@@ -334,7 +359,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if let Some(g) = &mut tg {
             g.push(&self.model, tok).expect("within the story's limit");
         }
-        self.record(tg.as_ref(), origin);
+        self.record_origin(tg.as_ref(), origin);
         let mode = self.mode.replace(Mode::Observed);
         let refold = match (&mut self.admitted, mode) {
             (Some(a), Some(mode)) => a.close(mode, tg.as_ref()),
@@ -353,7 +378,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// Records the last token's origin, if given, on its node, and the sentence's mode so far on
     /// the sentence's, where it is known.
-    fn record(&self, tg: Option<&TokenGraph>, origin: Option<Mode>) {
+    fn record_origin(&self, tg: Option<&TokenGraph>, origin: Option<Mode>) {
         let (Some(tg), Some(origin)) = (tg, origin) else {
             return;
         };

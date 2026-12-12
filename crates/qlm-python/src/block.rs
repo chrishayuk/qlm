@@ -27,9 +27,10 @@ impl PyBlockModel {
         }
     }
 
+    /// This model with parts replaced, under its own id.
     fn derived(&self, m: b::Model) -> PyResult<Self> {
         Ok(PyBlockModel {
-            inner: Arc::new(m),
+            inner: Arc::new(m.derived_from(&self.inner)),
             manifest: self.manifest.clone(),
         })
     }
@@ -67,9 +68,18 @@ impl PyBlockModel {
         })
     }
 
+    /// The checkpoint's id, or a changed model's own (`derivation`).
     #[getter]
     fn id(&self) -> String {
         self.inner.id.clone()
+    }
+    /// For a model with replaced parts, {"parent": the checkpoint's id, "change": {part: hash}},
+    /// whose canonical JSON's sha256 is `id`; None for a model as its checkpoint gives it.
+    #[getter]
+    fn derivation(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        (self.inner.derivation.as_ref())
+            .map(|d| crate::to_py_json(py, &d.to_json()))
+            .transpose()
     }
     #[getter]
     fn arm(&self) -> String {
@@ -126,14 +136,8 @@ impl PyBlockModel {
         if data.iter().any(|x| !x.is_finite()) {
             return Err(PyValueError::new_err("values must be finite"));
         }
-        Ok(PyBlockModel {
-            inner: Arc::new(
-                (*self.inner)
-                    .clone()
-                    .with_values(b::Embeddings::dense(d, data)),
-            ),
-            manifest: self.manifest.clone(),
-        })
+        let values = b::Embeddings::dense(d, data);
+        self.derived((*self.inner).clone().with_values(values))
     }
 
     /// The same model with another attention configuration (the checkpoint form, as a dict:
@@ -151,10 +155,7 @@ impl PyBlockModel {
         let cfg = b::AttentionConfig::from_json(&v).map_err(err)?;
         let mut inner = (*self.inner).clone();
         inner.attention = cfg;
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: self.manifest.clone(),
-        })
+        self.derived(inner)
     }
 
     /// The fitted relevance as (M (q1 x q1), bb (4,)): the original interface.
@@ -213,10 +214,7 @@ impl PyBlockModel {
             bb: [bb[0], bb[1], bb[2], bb[3]],
             qb: qv,
         };
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: self.manifest.clone(),
-        })
+        self.derived(inner)
     }
 
     /// The attention configuration (the checkpoint form).
@@ -318,10 +316,7 @@ impl PyBlockModel {
         a.validate().map_err(err)?;
         let mut inner = (*self.inner).clone();
         inner.attention = a;
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: self.manifest.clone(),
-        })
+        self.derived(inner)
     }
 
     /// The read budget and window as (top, window), -1 for unlimited.
@@ -423,10 +418,7 @@ impl PyBlockModel {
         }
         let mut inner = (*self.inner).clone();
         inner.readout.w = data;
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: self.manifest.clone(),
-        })
+        self.derived(inner)
     }
 
     /// States (N x D, the readout's input) and targets for sentences under a policy (default the
@@ -523,8 +515,8 @@ impl PyBlockModel {
 
     /// The same model with other story-memory coefficients (keyword arguments among
     /// cache_content, cache_stop, trigger, signed, in_sentence, and opening: the sentence-opening
-    /// operator's weight, where 0 removes the operator; the others are kept), for calibration. The tables, the sentence model and the checkpoint identity (`id`) are
-    /// unchanged: a caller recording results must record the replaced coefficients.
+    /// operator's weight, where 0 removes the operator; the others are kept), for calibration. The tables and the sentence model are
+    /// unchanged; the model has its own `id`.
     #[pyo3(signature = (**kw))]
     fn with_story_params(&self, kw: Option<&Bound<'_, PyDict>>) -> PyResult<Self> {
         let Some(story) = self.inner.story.as_ref() else {
@@ -564,10 +556,7 @@ impl PyBlockModel {
             .and_then(|s| s.with_opening(opening))
             .map_err(PyValueError::new_err)?;
         inner.story = Some(story);
-        Ok(PyBlockModel {
-            inner: Arc::new(inner),
-            manifest: self.manifest.clone(),
-        })
+        self.derived(inner)
     }
 
     /// A story run one token at a time (`qlm.StorySession`), at most `max_tokens` tokens (END

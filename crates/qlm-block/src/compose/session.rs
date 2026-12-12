@@ -7,7 +7,7 @@ use super::top::{TopContext, TopStage};
 use crate::model::Model;
 use crate::slots::SlotMemory;
 use crate::spell::SpellSession;
-use crate::story::{StoryAdmission, StorySession};
+use crate::story::{StoryAdmission, StorySession, UNTRACKED};
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 use std::sync::Arc;
@@ -36,6 +36,17 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
     incomplete: bool,
+    /// For the record: where the composition and the numeric read's policy come from.
+    sources: Sources,
+}
+
+/// What a composed session's record says of the parts the model's id does not cover.
+pub(super) struct Sources {
+    /// The checkpoint whose composition it is.
+    pub composition: Option<String>,
+    /// The numeric read's derivation policy: the composition's own (`true`), or the caller's;
+    /// `None`: no numeric read.
+    pub own_policy: Option<bool>,
 }
 
 fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
@@ -132,6 +143,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             doc,
             end_word: "\n".into(),
             incomplete: false,
+            sources: Sources {
+                composition: None,
+                own_policy: None,
+            },
         })
     }
 
@@ -141,6 +156,30 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
         self.base = self.base.with_admission(admission);
         self
+    }
+
+    pub(super) fn with_sources(mut self, sources: Sources) -> Self {
+        self.sources = sources;
+        self
+    }
+
+    /// What produced this session's results: [`StorySession::record`], and the parts a model's id
+    /// does not cover: `composition`, the id of the checkpoint it was read from, and `read_policy`,
+    /// what scores the numeric read's derivations (`"composition"`: its own scorer; `"none"`: there
+    /// is no such read). Either is `"untracked"` if the caller gave it: the record then does not
+    /// identify the run.
+    pub fn record(&self) -> serde_json::Value {
+        let mut r = self.base.record();
+        let s = &self.sources;
+        r["composition"] = s.composition.as_deref().unwrap_or(UNTRACKED).into();
+        r["read_policy"] = match s.own_policy {
+            Some(true) => "composition",
+            Some(false) => UNTRACKED,
+            None if self.top.is_empty() => "none",
+            None => UNTRACKED,
+        }
+        .into();
+        r
     }
 
     /// With stages above the open vocabulary, reading the word stream of `base_words` (the
