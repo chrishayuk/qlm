@@ -609,7 +609,7 @@ impl PyBlockModel {
     /// a block) what the block adds last. base + reads + interaction = x up to rounding. Names:
     /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
     /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
-    /// `sentence`, `position`. Computed in float64, stored as `dtype`. Story memory acts on the
+    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`. Story memory acts on the
     /// distribution, not on these states.
     #[pyo3(signature = (stories, max_rows, threads, dtype="float32", policy=None))]
     fn story_features(

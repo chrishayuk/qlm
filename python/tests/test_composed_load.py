@@ -70,6 +70,22 @@ def main():
         lp = np.asarray(s.next_log_probs())
         check(lp.shape == (voc.n_vocab,) and abs(float(np.logaddexp.reduce(lp))) < 1e-9,
               f"the session's next distribution covers the extended vocabulary ({voc.n_vocab} ids) and sums to 1")
+        # an admission policy reaches the base model, through prompt, scored and generated text alike
+        text, more = "the dog ran to the park . she had a ball .", "the cat sat on the mat ."
+        every = {"observed": "all", "statistical": "all"}
+        free, full, given = m.session(200), m.session(200, admission={"story_read": every, "memory": every}), \
+            m.session(200, admission={"story_read": {"observed": "all"}, "memory": {"observed": "all"}})
+        for x in (free, full, given):
+            x.push_text(text)
+            x.push(m.END, "observed")
+        same = np.array_equal(free.next_log_probs(), given.next_log_probs())
+        check(free.generate(8, stop_at_end=False) == full.generate(8, stop_at_end=False), "admitting everything generates the same")
+        for x in (free, full, given):
+            x.push_text(more, "statistical")
+            x.push(m.END, "statistical")
+        check(same and np.array_equal(free.next_log_probs(), full.next_log_probs()), "no restriction, no change")
+        check(not np.array_equal(free.next_log_probs(), given.next_log_probs()), "generated sentences are not admitted")
+        refused(lambda: given.push(0), ["origin"], "a policy needs every id's origin")
         check(bc.capabilities is None and m.capabilities is None, "a checkpoint without a library has none")
 
         # the capability library as a checkpoint section: written by content id, every id verified on load

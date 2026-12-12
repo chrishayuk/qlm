@@ -141,6 +141,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self
     }
 
+    /// Whether every token must come with its origin (the session has an admission policy).
+    pub fn needs_origin(&self) -> bool {
+        self.admitted.is_some()
+    }
+
     /// The story as its memory sees it: [`StorySession::state`], or the sentences admitted to the
     /// memory.
     pub fn memory_state(&self) -> &StoryState {

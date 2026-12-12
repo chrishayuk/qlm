@@ -1,6 +1,6 @@
 //! A composed session's push is atomic: an id the base story session would refuse (an open region on the
 //! document graph, a spent budget) is refused before any stage, the open vocabulary, the word or the count
-//! changes. And a document on the graph's Token nodes accepts exactly one new Token node per push.
+//! changes; so is an id without its origin under an admission policy. And a document on the graph's Token nodes accepts exactly one new Token node per push.
 
 use qlm_block::bench_data;
 use qlm_block::compose::*;
@@ -140,4 +140,60 @@ fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
     sg.borrow_mut().add(7);
     assert!(d.push(7, None).is_err());
     assert_eq!(d.words().len(), 1);
+}
+
+/// A composed session under an admission policy is its base story session under it: the origins
+/// reach the base, a spelled word is observed only if all its ids were, and an id without an
+/// origin changes nothing, inside a word too.
+#[test]
+fn admission_and_origins_reach_the_base_session() {
+    use qlm_wgraph::{Admission, Admit, Mode};
+    use Mode::{Observed, Statistical};
+    let (m, end) = (model(), model().end() as u32);
+    let c = spelled(&m);
+    let v = c.vocab().unwrap().clone();
+    let (a, eow) = (v.first_char_id(), v.eow_id());
+    let prompt = Admission::new(vec![(Observed, Admit::All)]).unwrap();
+    let policy = StoryAdmission {
+        story_read: Some(prompt.clone()),
+        memory: Some(prompt),
+    };
+    let mut s =
+        (c.session(m.clone(), Policy::Threshold, 50).unwrap()).with_admission(policy.clone());
+    let mut base = StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 })
+        .unwrap()
+        .with_admission(policy);
+    let ids = [
+        (1, Observed, Some((1, Observed))),
+        (end, Observed, Some((end, Observed))),
+        // a word given but for one sampled character
+        (v.spell_id(), Observed, None),
+        (a, Statistical, None),
+        (a, Observed, None),
+        (eow, Observed, Some((v.unk, Statistical))),
+        (end, Observed, Some((end, Observed))),
+        (v.spell_id(), Observed, None),
+        (a, Observed, None),
+        (eow, Observed, Some((v.unk, Observed))),
+        (end, Observed, Some((end, Observed))),
+        (2, Statistical, Some((2, Statistical))),
+    ];
+    for (id, origin, to_base) in ids {
+        let before = (state(&s), s.next_log_probs().unwrap());
+        assert!(s.push(id).is_err() && s.push_unscored(id).is_err());
+        assert_eq!((state(&s), s.next_log_probs().unwrap()), before);
+        assert_eq!(s.push_from(id, origin).unwrap(), before.1[id as usize]);
+        if let Some((t, o)) = to_base {
+            base.push_unscored_from(t as usize, o).unwrap();
+            assert_eq!(s.base().memory_state(), base.memory_state());
+            assert_eq!(s.base_log_probs().unwrap(), base.next_log_probs());
+        }
+    }
+    let seen = s.base().memory_state().story_words().to_vec();
+    assert_eq!(
+        seen,
+        vec![1, v.unk as usize],
+        "the sentence with a sampled word is not admitted"
+    );
+    assert_eq!(s.base().memory_state().sentences(), 2);
 }

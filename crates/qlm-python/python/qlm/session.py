@@ -54,31 +54,32 @@ class Session:
     """One document: ``push_text`` (a prompt, pushed unscored), ``generate`` (greedy), ``score_text`` (log-probability
     of a continuation), ``next_log_probs``, ``trace``. Ids are those of ``model.encode``."""
 
-    def __init__(self, model, composition, max_tokens, read_policy):
+    def __init__(self, model, composition, max_tokens, read_policy, admission=None):
         self.model = model
-        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy)
+        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy, admission=admission)
         self.ids = []
 
-    def push(self, tok):
-        """Push one id (scored); returns its log-probability (nats)."""
-        lp = self._s.push(int(tok))
+    def push(self, tok, origin=None):
+        """Push one id (scored); returns its log-probability (nats). ``origin`` says what produced it ("observed":
+        given text, "statistical": sampled from the model, ...); an admission policy needs it."""
+        lp = self._s.push(int(tok), origin)
         self.ids.append(int(tok))
         return lp
 
-    def push_text(self, text):
-        """Push a text's ids unscored (a prompt); returns the ids."""
+    def push_text(self, text, origin="observed"):
+        """Push a text's ids unscored (a prompt, unless ``origin`` says otherwise); returns the ids."""
         ids = self.model.encode(text)
         for t in ids:
-            self._s.push_unscored(int(t))
+            self._s.push_unscored(int(t), origin)
         self.ids.extend(ids)
         return ids
 
     def score_text(self, text):
-        """Log-probability (nats) of a continuation's ids, each pushed after its distribution."""
+        """Log-probability (nats) of a given continuation's ids, each pushed (as observed) after its distribution."""
         total = 0.0
         for t in self.model.encode(text):
             self._s.next_log_probs()
-            total += self.push(t)
+            total += self.push(t, "observed")
         return total
 
     def next_log_probs(self):
