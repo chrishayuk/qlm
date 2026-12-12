@@ -1,6 +1,10 @@
 //! Random sequences of pushes, refusals, reads, open regions and resets against a clean run: after any
 //! of them a session is the one that took only the accepted ids. Which ids are accepted is decided by a
 //! small independent model of the rules, and every situation the sequences are meant to reach is counted.
+//!
+//! The clean run takes every id unscored and is read only when compared: a fault in what a session keeps
+//! between reads would otherwise be the same on both sides. The values of scored pushes are checked by a
+//! second run that reads at every position.
 
 mod common;
 
@@ -12,8 +16,10 @@ use qlm_wgraph::{Admission, Admit, Mode, StateBudgets};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// One accepted id, its origin, and whether it was scored.
-type Taken = (u32, Option<Mode>, bool);
+/// An id, its origin, and whether it is scored.
+type Id = (u32, Option<Mode>, bool);
+/// An accepted id, its origin, and the value its push returned, if scored.
+type Taken = (u32, Option<Mode>, Option<f64>);
 type Reached = BTreeMap<&'static str, usize>;
 
 const LIMIT: usize = 40;
@@ -85,13 +91,13 @@ fn story(m: &Arc<Model>, path: ReadPath, admit: bool) -> Story {
     }
 }
 
-fn push_story(s: &mut Story, (tok, origin, scored): Taken) -> Result<(), String> {
+fn push_story(s: &mut Story, (tok, origin, scored): Id) -> Result<Option<f64>, String> {
     let t = tok as usize;
     match (origin, scored) {
-        (None, true) => s.push(t).map(|_| ()),
-        (None, false) => s.push_unscored(t),
-        (Some(o), true) => s.push_from(t, o).map(|_| ()),
-        (Some(o), false) => s.push_unscored_from(t, o),
+        (None, true) => s.push(t).map(Some),
+        (None, false) => s.push_unscored(t).map(|()| None),
+        (Some(o), true) => s.push_from(t, o).map(Some),
+        (Some(o), false) => s.push_unscored_from(t, o).map(|()| None),
     }
     .map_err(|e| e.to_string())
 }
@@ -99,7 +105,6 @@ fn push_story(s: &mut Story, (tok, origin, scored): Taken) -> Result<(), String>
 fn same_story(s: &Story, clean: &Story, at: &str) {
     assert_eq!(s.state(), clean.state(), "{at}");
     assert_eq!(s.memory_state(), clean.memory_state(), "{at}");
-    assert_eq!(s.history(), clean.history(), "{at}");
     assert_eq!(
         bits(&s.readout_input()),
         bits(&clean.readout_input()),
@@ -163,18 +168,26 @@ fn a_story_session_is_its_accepted_tokens() {
                     assert_eq!(got.is_ok(), why.is_none(), "{at}: {t:?} {got:?}");
                     count(why.unwrap_or("accepted"));
                     match why {
-                        None => taken.push(t),
+                        None => taken.push((t.0, t.1, got.unwrap())),
                         Some(_) => check = true,
                     }
                 }
             }
             if check {
                 let mut clean = story(&m, path, admit);
-                taken
-                    .iter()
-                    .for_each(|&t| push_story(&mut clean, t).unwrap());
+                for &(tok, origin, _) in &taken {
+                    push_story(&mut clean, (tok, origin, false)).unwrap();
+                }
                 same_story(&s, &clean, &at);
+                let values: Vec<_> = taken.iter().map(|t| t.2).collect();
+                assert_eq!(s.history(), values, "{at}");
             }
+        }
+        let mut each = story(&m, path, admit);
+        for &(tok, origin, value) in &taken {
+            let lp = each.next_log_probs()[tok as usize];
+            assert!(value.is_none_or(|x| x.to_bits() == lp.to_bits()));
+            push_story(&mut each, (tok, origin, false)).unwrap();
         }
     }
     reached(
@@ -227,12 +240,12 @@ fn composed(m: &Arc<Model>, c: &Composition, admit: bool) -> Composed {
     }
 }
 
-fn push_composed(s: &mut Composed, (tok, origin, scored): Taken) -> Result<(), String> {
+fn push_composed(s: &mut Composed, (tok, origin, scored): Id) -> Result<Option<f64>, String> {
     match (origin, scored) {
-        (None, true) => s.push(tok).map(|_| ()),
-        (None, false) => s.push_unscored(tok),
-        (Some(o), true) => s.push_from(tok, o).map(|_| ()),
-        (Some(o), false) => s.push_unscored_from(tok, o),
+        (None, true) => s.push(tok).map(Some),
+        (None, false) => s.push_unscored(tok).map(|()| None),
+        (Some(o), true) => s.push_from(tok, o).map(Some),
+        (Some(o), false) => s.push_unscored_from(tok, o).map(|()| None),
     }
 }
 
@@ -249,7 +262,8 @@ fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
     same_story(s.base(), clean.base(), at);
     let (a, b) = (s.next_log_probs().unwrap(), clean.next_log_probs().unwrap());
     assert_eq!(bits(&a), bits(&b), "{at}");
-    let (a, b) = (s.base_log_probs().unwrap(), clean.base_log_probs().unwrap());
+    // no stage stands between the base and the open vocabulary here
+    let (a, b) = (s.base_log_probs().unwrap(), clean.base().next_log_probs());
     assert_eq!(bits(&a), bits(&b), "{at}");
 }
 
@@ -293,7 +307,7 @@ fn a_composed_session_is_its_accepted_ids() {
                         (_, None) if k < 16 => spell,
                         (_, None) if k < 20 => m.end() as u32,
                         (_, None) => r.below(base as usize) as u32,
-                        (_, Some(n)) if n > 0 && k < 22 => eow,
+                        (_, Some(n)) if k < if n > 0 { 22 } else { 16 } => eow,
                         (_, Some(_)) => char0 + r.below(4) as u32,
                     };
                     let t = (tok, origin(&mut r), r.one_in(2));
@@ -317,7 +331,7 @@ fn a_composed_session_is_its_accepted_ids() {
                     if why.is_some() {
                         check = true;
                     } else {
-                        taken.push(t);
+                        taken.push((t.0, t.1, got.unwrap()));
                         word = match word {
                             None => (tok == spell).then_some(0),
                             Some(_) if tok == eow => {
@@ -339,9 +353,17 @@ fn a_composed_session_is_its_accepted_ids() {
                     count("compared with a region open");
                 }
                 let mut clean = composed(&m, &c, admit);
-                (taken.iter()).for_each(|&t| push_composed(&mut clean, t).unwrap());
+                for &(tok, origin, _) in &taken {
+                    push_composed(&mut clean, (tok, origin, false)).unwrap();
+                }
                 same_composed(&mut s, &mut clean, &at);
             }
+        }
+        let mut each = composed(&m, &c, admit);
+        for &(tok, origin, value) in &taken {
+            let lp = each.next_log_probs().unwrap()[tok as usize];
+            assert!(value.is_none_or(|x| x.to_bits() == lp.to_bits()));
+            push_composed(&mut each, (tok, origin, false)).unwrap();
         }
     }
     reached(
