@@ -22,10 +22,18 @@ first-class objects.
   nodes, and are addressed by a counted table (`capability-address/1`).
 - **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
   capability, semantic-effect and dense transforms, under caller budgets.
-- **Still transitional.** The composed session's stages do not run on the cycle yet, and some per-session state is
-  still in arrays beside the graph.
+- **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
+  model's own output.
+- **Still transitional.**
+  - The composed session's stages do not run on the cycle yet, and some per-session state is still in arrays beside
+    the graph.
+  - The numeric read's scoring policy is Python, registered by name, so a checkpoint with a numeric read cannot
+    answer by itself.
+- **Not yet safe to deliver.** An acquired program's validated inputs are not checked on every call, so no delivered
+  model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md)).
 
-Details: [`docs/architecture/status.md`](docs/architecture/status.md).
+Details and what comes next: [`docs/architecture/status.md`](docs/architecture/status.md). Measured speed:
+[`docs/benchmarks/ENGINE-BASELINE.md`](docs/benchmarks/ENGINE-BASELINE.md).
 
 It is a research engine. It is **not** a competitive language model: Q-LM's best TinyStories
 model is still short of a small transformer trained on the same data, and its stories are not
@@ -352,7 +360,11 @@ make parity       # graph: bit-identity with q-lm/v4/wgraph.py; HMM: to 1e-12 wi
 make watch RUN=d  # watch a run directory from outside
 make bench        # criterion microbenchmarks on synthetic stories
 make bench-py     # engine against the reference on TinyStories (graph and block)
+make qualify      # every check before a release: Rust, Python, parity, checkpoints, timing against main, determinism
 ```
+
+`make qualify` needs the research checkouts and reference checkpoints named at the top of `scripts/qualify/run.py`. Its timing is
+meaningful only on a quiet machine; `scripts/qualify.sh --skip perf` runs the rest.
 
 ## Python
 

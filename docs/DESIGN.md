@@ -279,6 +279,7 @@ fitting needs only their reduction.
 
 ## Not yet in the engine
 
+See [`architecture/status.md`](architecture/status.md) for the current list. From the original design:
 - The contextual conjunction decoder (WG-003). It is still a research result, so it
   stays configurable in Python until it is confirmed.
 - Factorised addressing: a Python prototype first.
@@ -372,6 +373,8 @@ layer (SciPy's L-BFGS calls it).
   group is summed in row order, and groups merge in group order, so results are
   deterministic.
 - Matrix products use `matrixmultiply` (pure Rust), one call per 256-row chunk inside a group.
+- One row on aarch64 (a generation step) walks the weights in place (`row.rs`), because the library first copies the whole weight
+  matrix. Same bits as the library, checked by a test over 156 sizes; the library version is locked.
 
 ## Learning attention (`qlm_block::fit::attention`)
 

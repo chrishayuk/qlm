@@ -72,5 +72,31 @@ the `capability-address/1` section.
   - *persisted* as the checkpoint section `capability-address/1` beside `capabilities/1` (its JSON form, content id
     verified on load; [SECTIONS.md](../SECTIONS.md)). *Not yet*: the composed session does not use it; the numeric
     read still offers its configured list.
-- A capability is applied only inside its declared domain and within caller-stated bounds.
+- A capability is applied only inside its validated domain and within caller-stated bounds. **The domain half is not
+  enforced everywhere yet** (below).
 - Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).
+
+## Validated domains: required, not built
+
+An acquired program is known to be right only on the inputs it was tested on. The acquired multiplication is right on every pair from 0 to 200
+and returns 0 for -3 x 4, with no error (measured by mid-training, 12 December 2026).
+
+**What is checked today**
+
+| call | check |
+|---|---|
+| the numeric read, `invoke` and the cycle, on the call they make | a coarse domain the caller declares, `qlm_block::Domain`: `non_negative_integers` or `any`. It cannot say "divisor not zero" or a tested range |
+| `Library.call`, `ModeExecutor` | none, except the bounds stated with a proof (`modes::Proof`, mode `verified`) |
+| a program called from inside another program | none |
+
+A promotion's `VerificationRecord.domain` is text for people; nothing reads it.
+
+**The requirement** (owner, 12 December 2026). It is mandatory before a delivered model contains acquired programs:
+- one versioned domain form, as small as the evidence needs, with the same meaning in QLM and LARQL/VINDEX and shared conformance fixtures;
+- checked where a program executes, so composition, nested calls and remembered results cannot go round it;
+- an unknown domain never means "any input";
+- a wider domain needs new evidence, and a functional test is never recorded as a proof;
+- a refusal says why: outside the domain, resources exhausted, undefined operation, or failed execution;
+- an acquired-only run never falls back to a supplied or native operation.
+
+The domain is kept beside the content id and is not part of it. The contract is reviewed by the owner before it is implemented.

@@ -5,6 +5,7 @@ The readout expresses the state as language: a next-token distribution and, from
 | part | what | where |
 |---|---|---|
 | linear-softmax readout | softmax over a penalised, soft-tied log-linear map of the state's reads | `qlm_block::readout` |
+| one state (a generation step) | the same product without repacking the weights, bit for bit on aarch64; the matrix library is kept for batches, for other processors and as the test's reference | `readout/linear/row.rs` |
 | statistical components | exact-context memory (KN5), story evidence, read distributions, combined log-linearly | `qlm_block::exact`, `mix`, `story` |
 | expression of computed values | a result node's value rendered as tokens | `qlm_block::quantity::express` |
 | open vocabulary | spelling of words outside the vocabulary (character n-gram, copy) | `qlm_block::spell` |

@@ -126,5 +126,11 @@ Mechanisms ported later carry their own parity tests; their results are stated w
   `python/tests/test_dense.py`): `architecture/state.md`;
 - the graph read path against the array path, bit for bit (`crates/qlm-block/tests/token_graph.rs`,
   `crates/qlm-block/tests/graph_reads.rs`, `python/tests/test_token_graph.py`): `architecture/state.md`;
+- one state times the readout against the matrix library, bit for bit on aarch64 (`crates/qlm-block/src/readout/linear/row.rs`);
+- a story session under an admission policy against the separate sessions it replaces, bit for bit
+  (`crates/qlm-block/tests/admission.rs`);
+- recorded reads against ablated sessions to 1e-12 (`architecture/status.md`, R16);
+- sessions after random pushes, refusals, reads, regions and resets against a clean run
+  (`crates/qlm-block/tests/session_sequences.rs`);
 - checkpoint sections and composed checkpoints against the research-built compositions (`make parity-sections`,
   `make parity-checkpoint`): `SECTIONS.md`.
