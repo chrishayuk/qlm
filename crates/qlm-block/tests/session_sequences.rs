@@ -118,10 +118,12 @@ fn every_part_of_the_test_model_acts() {
                 push_story(&mut s, (t, Some(o), false)).unwrap();
             }
         }
-        // the opening term acts before a sentence's first word, the others also after it
+        // the opening term acts before a sentence's first word; the reads need earlier words
         let mut x = bits(&s.next_log_probs());
-        push_story(&mut s, (3, Some(Mode::Observed), false)).unwrap();
-        x.extend(bits(&s.readout_input()));
+        for t in [3, 1, 5, 2, 4, 6] {
+            push_story(&mut s, (t, Some(Mode::Observed), false)).unwrap();
+            x.extend(bits(&s.readout_input()));
+        }
         x
     };
     let want = at_end(&full, false);
@@ -130,13 +132,21 @@ fn every_part_of_the_test_model_acts() {
         edit(&mut m);
         at_end(&m, false)
     };
-    assert_ne!(want, without(&|m| m.context = None), "contextual value");
-    assert_ne!(want, without(&|m| m.heads.clear()), "further head");
-    assert_ne!(want, without(&|m| m.story_read = None), "story read");
-    assert_ne!(want, without(&|m| m.interaction = None), "interaction");
     let plain = common::memory(full.v1(), common::PARAMS, 7);
-    assert_ne!(want, without(&|m| m.story = Some(plain.clone())), "opening");
-    assert_ne!(want, at_end(&full, true), "admission");
+    let cases = [
+        ("contextual value", without(&|m| m.context = None)),
+        ("further head", without(&|m| m.heads.clear())),
+        ("its context", without(&|m| m.heads[0].context = None)),
+        ("story read", without(&|m| m.story_read = None)),
+        ("interaction", without(&|m| m.interaction = None)),
+        ("opening", without(&|m| m.story = Some(plain.clone()))),
+        ("admission", at_end(&full, true)),
+    ];
+    let idle: Vec<&str> = (cases.iter())
+        .filter(|(_, x)| *x == want)
+        .map(|(what, _)| *what)
+        .collect();
+    assert!(idle.is_empty(), "no effect: {idle:?}");
 }
 
 /// Observed sentences all admitted, sampled ones only the last.
