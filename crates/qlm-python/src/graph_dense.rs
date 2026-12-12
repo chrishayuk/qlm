@@ -42,7 +42,7 @@ const UNDECLARED: g::StateError = g::StateError::Malformed("an undeclared dense 
 
 impl PyGraph {
     /// A declared dense type's id.
-    fn dense_type(&self, name: &str) -> PyResult<TypeId> {
+    pub(crate) fn dense_type(&self, name: &str) -> PyResult<TypeId> {
         self.known(name)
             .filter(|&t| self.inner.dense_width(t).is_some())
             .ok_or_else(|| state_err(UNDECLARED))
