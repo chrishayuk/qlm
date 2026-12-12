@@ -236,6 +236,49 @@ fn origins_are_recorded_and_decide_a_mixed_sentence() {
     assert_eq!((sentence(0), sentence(3)), (Observed, Statistical));
 }
 
+/// A Sentence node never says observed once one of its tokens was not, policy or none, from the
+/// moment that token is taken; nor is it called observed on the word of some of its tokens.
+#[test]
+fn a_sentence_node_records_the_mode_of_the_sentence_so_far() {
+    let m = model();
+    let end = m.end();
+    let now = |s: &StorySession<&Model>| {
+        let tg = s.token_graph_ref().unwrap();
+        let g = tg.graph();
+        let p = g.borrow().provenance(tg.sentence()).unwrap().clone();
+        (p.mode, p.op)
+    };
+    let pushed = "story.push".to_string();
+    for policy in [None, Some(policies().remove(0))] {
+        let mut s = plain(&m);
+        if let Some(p) = policy {
+            s = s.with_admission(p);
+        }
+        for _ in 0..2 {
+            s.push_from(1, Observed).unwrap();
+            assert_eq!(now(&s), (Observed, pushed.clone()));
+            s.push_from(2, Statistical).unwrap();
+            assert_eq!(now(&s), (Statistical, pushed.clone()));
+            let done = s.token_graph_ref().unwrap().sentence();
+            s.push_unscored_from(end, Observed).unwrap();
+            let g = s.token_graph_ref().unwrap().graph();
+            assert_eq!(g.borrow().provenance(done).unwrap().mode, Statistical);
+            // the next sentence starts afresh, and so does the next story
+            assert_eq!(now(&s).0, Observed);
+            s.push_from(3, Observed).unwrap();
+            assert_eq!(now(&s), (Observed, pushed.clone()));
+            s.reset().unwrap();
+        }
+    }
+    let mut s = plain(&m);
+    s.push(1).unwrap();
+    s.push_from(2, Observed).unwrap();
+    assert_eq!(now(&s), (Observed, "block.sentence".into()), "no claim");
+    s.push_from(3, Statistical).unwrap();
+    s.push(4).unwrap();
+    assert_eq!(now(&s), (Statistical, pushed), "still not observed");
+}
+
 #[test]
 fn a_token_without_its_origin_is_refused_and_changes_nothing() {
     let m = model();

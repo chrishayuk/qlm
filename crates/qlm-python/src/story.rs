@@ -6,7 +6,7 @@ use crate::args::err;
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyBool, PyDict};
 use qlm_block as b;
 use qlm_block::story::SparseRows;
 use rayon::prelude::*;
@@ -41,7 +41,8 @@ pub(crate) fn admission(o: Option<&Bound<'_, PyDict>>) -> PyResult<Option<b::Sto
         for (mode, admit) in rules.cast::<PyDict>()?.iter() {
             let mode = crate::graph_state::mode(&mode.extract::<String>()?)?;
             let admit = match (admit.extract::<usize>(), admit.extract::<String>()) {
-                (Ok(n), _) => Admit::Last(n),
+                // a Python bool is also an int: True would read as "the last one"
+                (Ok(n), _) if !admit.is_instance_of::<PyBool>() => Admit::Last(n),
                 (_, Ok(s)) if s == "all" => Admit::All,
                 _ => return Err(PyValueError::new_err("a rule is \"all\" or a count")),
             };
@@ -178,7 +179,7 @@ impl PyStorySession {
     /// The next position's reads and the addressing behind them; the session is unchanged.
     /// `addressing[name]`: the eligible candidates' `index` (position in the sentence, -1 for
     /// START; for `story` the candidate's rank), `token`, unnormalised `score`, working-graph
-    /// `node` and its `provenance` (None where the graph records none, as for token nodes).
+    /// `node` and its `provenance` (None where the graph records none: a token given no `origin`).
     /// `reads[name]`: the route (`index`, `weight`) through `addressing[addressed_by]`, the
     /// `retrieved` values before projection and the `contribution` to columns d .. 2d. `base`,
     /// `combined` (every read added) and `x` (`readout_input()`) are the states.
@@ -228,8 +229,8 @@ impl PyStorySession {
         self.inner.state().current().to_vec()
     }
 
-    /// The story's counts: (word, count over completed sentences, last sentence), in
-    /// first-occurrence order.
+    /// The whole story's counts: (word, count over completed sentences, last sentence), in
+    /// first-occurrence order. Under an admission policy the story memory may see fewer.
     fn story_counts(&self) -> Vec<(usize, u32, usize)> {
         let st = self.inner.state();
         st.story_words()
