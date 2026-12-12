@@ -1,12 +1,34 @@
 # Status: implemented, transitional, target
 
-**Last updated:** 2026-12-08, night (after the convergence merge, #93, and its integration review). Classes:
+**Last updated:** 2026-12-12, night (main 9b21fdd, after #97 to #101 and #103). Classes:
 - **F**: implemented, fundamental.
 - **O**: an efficient implementation of a fundamental operation, kept.
 - **T**: transitional, kept until it is migrated, with parity.
 - **Target**: not yet built.
 
 The full inventory is [`../stocktake/`](../stocktake/README.md).
+
+## Next milestones (owner's decisions, 12 December 2026)
+
+1. **Engine consolidation: done.** Read introspection, admission, checkpoint hardening, random-sequence session tests and one-state
+   decoding are merged. Qualified together: 39 of 39 correctness checks, 17 of 17 timing and determinism checks
+   ([baseline](../benchmarks/ENGINE-BASELINE.md)).
+2. **A self-contained checkpoint: next.** The engine loads and runs a language and computation model with no research Python and no
+   fitted files outside the checkpoint:
+   - the numeric read's scorer in Rust, with its word lists, token pattern and feature templates as checkpoint data;
+   - replacing chosen sections of a checkpoint with every other array unchanged (`write_sections` only adds);
+   - a session reports its admission policy, and a derived model has its own identity;
+   - native sampling (temperature, top-k) from given random draws.
+
+   The first such checkpoint is a reference for the execution contract, not a clean model.
+3. **Trustworthy acquired computation.** Validated domains checked at every call, refusal causes told apart, and acquired-only execution
+   with no fallback to supplied operations ([capabilities.md](capabilities.md#validated-domains-required-not-built)). The owner reviews the shared contract before any code.
+4. **One computational cycle.** The composed stages move onto the common cycle one at a time, with parity; then collection state as ordinary
+   graph state, with general insert and remove effects (contract reviewed first) and acquired role binding. There will be no permanent
+   inference path for collections alone. Supplied role rules are allowed only as marked checkpoint data, to test parity.
+
+Limits and cancellation for long sessions, scoring and extraction continue through all of them. `Combination` (#102, a general dense
+transformation) is held until research that needs it is qualified. Every requirement and its state: q-lm `docs/architecture/engine-requirements.md`.
 
 ## Convergence progress
 
@@ -43,6 +65,9 @@ The full inventory is [`../stocktake/`](../stocktake/README.md).
 | R16 | engine requirement 16, per-read introspection (`qlm_block::read_parts`): the one per-position code path records, when asked, each read's route, retrieved values and contribution (primary, its contextual value, each further head and its contextual value, the story read), the state with empty read columns and the state before the interaction block. `story_features` streams them for whole stories with nothing decoded (Python `BlockModel.story_features`: bounded batches, stories taken lazily, caller threads); `Session::inspect` / `StorySession::inspect` (Python `StorySession.inspect`) add every eligible candidate with its score and working-graph node | done: recording changes no state bit (both read paths); each contribution equals its session ablation to 1e-12; on dv3c, `x` and the four reads equal MR-003's 25,919 checked rows in every float32 bit, at about 1/300 of the CPU time of its six sessions (one 123-token story). A candidate's provenance is `None` unless its token was pushed with an origin (R14) |
 | R14 | engine requirement 14, admission: `qlm_wgraph::Admission` is a reader's candidate policy over provenance modes (all, or the most recent n, per mode; a mode without a rule is not admitted), applied before scoring. A story session under a `StoryAdmission` (Python `story_session(admission=...)`, `push(tok, origin)`) gives its story read and its story memory their own policies over completed sentences: window, distances, counts, triggers, the previous-sentence term and the opening test are all over the admitted ones. Origins are recorded as the provenance of Token and Sentence nodes | done for story sessions: equals the two rebuilt sessions it replaces bit for bit (six policies, both read paths; on dv3c, all four arms of the delivery fixture exact); no policy, no change. The composed session passes the policy and the origins to its base model (`ComposedStack.session(admission=...)`). **Open:** its own stages (exact memory, entity mask, slots, spelling, numeric read) read the whole document and take no policy; reliability weights |
 | REV | the final integration review of the convergence tree (two independent reviewers; every confirmed defect fixed with a regression test): the cycle's `max_work` charges proposing and refused work and caps each run at the work left (`work_by_kind ≤ max_work` always); a rejected effect version is never current state; `run_cycle_scoped` keeps only the chosen derivations, and `Chain` reports Event ids; entity state versions are not operands or address features; a commit the graph refuses gives `Status::Full` (never a silently dropped Accept); a Continue at `max_steps` is stored like a Reject; the evidence bound counts every kept node; a goal-test error stops the cycle; `ScoredGoal` validated; composed pushes atomic when the base refuses; `Document::push` checks node counts; one-step wrapper templates refused; goal features through an allow-list; `CapabilityAddress` requires its `"id"` | done (#93): correctness 38/38, 786 Rust tests; performance within 3% of the previous main except one bimodal microbenchmark, waived with evidence |
+| H1 | checkpoint hardening (#100): a broken checkpoint is a named error instead of a panic or a different model; safe writes ([SECTIONS.md](../SECTIONS.md#what-the-container-refuses)) | done: none of the 84 checkpoints on the development machine breaks the rules |
+| H2 | a composed push that fails after it has changed something ends the session (#101); random sequences of pushes, refusals, reads, regions and resets equal a clean run (#103, `tests/session_sequences.rs`) | done. No rollback: the caller starts a new session |
+| O1 | one state times the readout without repacking the weights (#99, `readout/linear/row.rs`), bit-identical to the matrix library on aarch64, which stays in use for batches and other processors | done: permanent bit test; generation 2.5 to 2.75 times faster |
 | — | collection state; the document's word stream and `seen` index on the graph (its token stream is read from Token nodes); the composed session's stages on the cycle; retiring the array read path to a test-only reference; which statistical features results carry (writing them in the derivations); step-local (span) addressing | target |
 
 A negative G3 result stops only the semantic-addressing hypothesis it tests. Consolidation that preserves parity
@@ -132,6 +157,20 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 - **Harness.**
   - `qualify.sh --out` must be a git-ignored directory.
   - Two criterion benchmarks are bimodal by build (route_at at 102,400 nodes; "F3 intervene one slot"). Both were waived with evidence. Building the bench profile with one codegen unit would remove the cause.
+
+## Known gaps after the merge of 12 December 2026
+
+Small, recorded at the merge; none changes a prediction.
+- **Introspection.** `inspect()` is inconsistent on a model without attention.
+- **Admission.** A policy for a reader the model does not have is accepted without warning. The policy in use is not reported by the
+  session. The composed session's own stages take no policy.
+- **Failed pushes.**
+  - A prediction that panics does not end the session, and could leave a temporary graph region open.
+  - Some errors that changed nothing still end it.
+  - `broken()` is available in Rust only.
+- **Model identity.** A model changed in memory (`BlockModel.with_*`) still reports its parent's id.
+- **Readout input.** `readout_input()` also computes the logits, which a caller with its own table throws away.
+- **Domains.** See [capabilities.md](capabilities.md#validated-domains-required-not-built).
 
 ## Reference models (frozen; must still reproduce)
 

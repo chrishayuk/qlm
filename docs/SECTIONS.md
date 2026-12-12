@@ -40,6 +40,18 @@ manifest entry gives its dtype. `write` (float64 only) still writes version 1. `
 writes version 2 only when integer arrays are present. The reader opens both versions, and an
 engine that knows only version 1 refuses version 2 by its version number.
 
+## What the container refuses
+
+Each is a named error, on opening or writing (`qlm-format`, `qlm_block::model::load`):
+- a vocabulary whose number of lines is not its stated size, or a word containing a line end or a carriage return;
+- an array name that is not a plain file name, or two that differ only in case (some disks keep them as one file);
+- base model arrays that are not finite, or an embedding table without its two special rows;
+- a version 1 key-value memory without a key, a positive budget and a positive temperature;
+- `config.bands` with an entry that is not a whole number.
+
+A write goes to its own partial directory, removed if the write fails. One left by a killed process is neither used nor removed, and does
+not block a later write.
+
 ## Sections
 
 All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the loader checks this.
