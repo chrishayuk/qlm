@@ -13,9 +13,15 @@
 //! **Origin.** Every token comes with the [`Mode`] that produced it. A sentence is of the mode of
 //! its last token that was not [`Mode::Observed`], and observed only if all of it was: a prompt
 //! the model continued is not an observation.
+//!
+//! **Where it is kept.** On the graph path, only on the graph: a completed sentence is its Sentence
+//! node, its mode that node's provenance and its words the Token nodes after it, read when a reader
+//! needs them. The array path has no graph and keeps its own record.
 
 use super::{StoryLimits, StoryState};
-use qlm_wgraph::{Admission, Mode};
+use crate::token_graph::TokenGraph;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Admission, Graph, Mode};
 
 /// Per reader, what it admits (`None`: every sentence).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -24,22 +30,52 @@ pub struct StoryAdmission {
     pub memory: Option<Admission>,
 }
 
-struct Completed {
-    mode: Mode,
-    /// Its first token's index in the story.
-    first: usize,
-    /// Its words (END excluded).
-    words: Vec<usize>,
+/// A completed sentence.
+enum Completed {
+    /// Its Sentence node.
+    Node(NodeId),
+    /// Array path: its mode and its words (END excluded).
+    Array(Mode, Vec<usize>),
 }
 
-/// The story as its readers see it under an admission policy.
+/// The Token nodes of the words of the sentence at node `s` (END excluded).
+fn word_nodes(g: &Graph, s: NodeId, end: usize) -> &[NodeId] {
+    let toks = g.token_nodes();
+    let toks = &toks[toks.partition_point(|&n| n < s)..];
+    let word = |&n: &NodeId| g.token(n) != Some(end as _);
+    &toks[..toks.iter().take_while(|n| word(n)).count()]
+}
+
+impl Completed {
+    fn mode(&self, g: Option<&Graph>) -> Mode {
+        match self {
+            Completed::Array(mode, _) => *mode,
+            Completed::Node(s) => {
+                let p = g.and_then(|g| g.provenance(*s));
+                p.expect("a completed sentence's node").mode
+            }
+        }
+    }
+
+    fn words(&self, g: Option<&Graph>, end: usize) -> Vec<usize> {
+        match self {
+            Completed::Array(_, words) => words.clone(),
+            Completed::Node(s) => {
+                let g = g.expect("the sentence's graph");
+                let word = |&n: &NodeId| g.token(n).expect("a token node") as usize;
+                word_nodes(g, *s, end).iter().map(word).collect()
+            }
+        }
+    }
+}
+
+/// The story as its readers see it under an admission policy. The methods that read completed
+/// sentences take the story's token graph (`None` on the array path).
 pub(super) struct AdmittedStory {
     policy: StoryAdmission,
     window: usize,
-    log: Vec<Completed>,
-    /// The mode of the sentence in progress.
-    current: Mode,
-    tokens: usize,
+    /// The completed sentences, oldest first.
+    done: Vec<Completed>,
     /// The story memory's state, and the sentences folded into it.
     memory: StoryState,
     folded: Vec<usize>,
@@ -56,9 +92,7 @@ impl AdmittedStory {
         AdmittedStory {
             policy,
             window,
-            log: Vec::new(),
-            current: Mode::Observed,
-            tokens: 0,
+            done: Vec::new(),
             memory: StoryState::new(end, limits),
             folded: Vec::new(),
         }
@@ -68,68 +102,69 @@ impl AdmittedStory {
         &self.memory
     }
 
-    /// The mode of the sentence in progress if `mode` produced its next token.
-    pub(super) fn sentence_mode(&self, mode: Mode) -> Mode {
-        match mode {
-            Mode::Observed => self.current,
-            m => m,
-        }
-    }
-
-    fn eligible(&self, policy: &Option<Admission>) -> Vec<usize> {
+    fn eligible(&self, policy: &Option<Admission>, g: Option<&Graph>) -> Vec<usize> {
         match policy {
-            None => (0..self.log.len()).collect(),
-            Some(p) => p.eligible(&self.log.iter().map(|s| s.mode).collect::<Vec<_>>()),
+            None => (0..self.done.len()).collect(),
+            Some(p) => p.eligible(&self.done.iter().map(|s| s.mode(g)).collect::<Vec<_>>()),
         }
     }
 
-    fn read(&self) -> Vec<usize> {
-        let mut e = self.eligible(&self.policy.story_read);
+    /// The sentences the story read may read, oldest first.
+    fn read(&self, g: Option<&Graph>) -> impl Iterator<Item = &Completed> {
+        let mut e = self.eligible(&self.policy.story_read, g);
         e.drain(..e.len().saturating_sub(self.window));
-        e
+        e.into_iter().map(|i| &self.done[i])
     }
 
-    /// The sentences the story read may read, oldest first (END excluded).
-    pub(super) fn recent(&self) -> Vec<&[usize]> {
-        (self.read().iter()).map(|&i| &*self.log[i].words).collect()
+    /// Those sentences' words (END excluded).
+    pub(super) fn recent(&self, tg: Option<&TokenGraph>) -> Vec<Vec<usize>> {
+        let g = tg.map(TokenGraph::graph);
+        let g = g.as_ref().map(|g| g.borrow());
+        let (g, end) = (g.as_deref(), self.memory.end());
+        self.read(g).map(|s| s.words(g, end)).collect()
     }
 
-    /// Those sentences' words, as ranges of the story's token indices.
-    pub(super) fn spans(&self) -> Vec<std::ops::Range<usize>> {
-        (self.read().iter().map(|&i| &self.log[i]))
-            .map(|s| s.first..s.first + s.words.len())
-            .collect()
-    }
-
-    /// Takes a token the story has accepted. Returns whether the memory's completed sentences
-    /// changed (its sentence terms are unchanged otherwise).
-    pub(super) fn push(&mut self, tok: usize, mode: Mode) -> bool {
-        self.current = self.sentence_mode(mode);
-        self.tokens += 1;
-        if tok != self.memory.end() {
-            self.memory.push(tok).expect("within the story's limits");
-            return false;
+    /// Those sentences' words as their Token nodes (none on the array path).
+    pub(super) fn nodes(&self, g: &Graph) -> Vec<NodeId> {
+        let mut out = Vec::new();
+        for s in self.read(Some(g)) {
+            if let Completed::Node(s) = s {
+                out.extend_from_slice(word_nodes(g, *s, self.memory.end()));
+            }
         }
-        let words = self.memory.current().to_vec();
-        self.log.push(Completed {
-            mode: std::mem::replace(&mut self.current, Mode::Observed),
-            first: self.tokens - 1 - words.len(),
-            words,
+        out
+    }
+
+    /// Takes a word of the sentence in progress, which the story has accepted.
+    pub(super) fn word(&mut self, tok: usize) {
+        self.memory.push(tok).expect("within the story's limits");
+    }
+
+    /// Closes the sentence in progress, of mode `mode`, whose END the story has accepted and (on
+    /// the graph path) whose nodes and their provenance are written. Returns whether the memory's
+    /// completed sentences changed (its sentence terms are unchanged otherwise).
+    pub(super) fn close(&mut self, mode: Mode, tg: Option<&TokenGraph>) -> bool {
+        let new = self.done.len();
+        self.done.push(match tg {
+            Some(tg) => Completed::Node(tg.sentence()),
+            None => Completed::Array(mode, self.memory.current().to_vec()),
         });
-        let now = self.eligible(&self.policy.memory);
-        let new = self.log.len() - 1;
+        let g = tg.map(TokenGraph::graph);
+        let g = g.as_ref().map(|g| g.borrow());
+        let g = g.as_deref();
+        let now = self.eligible(&self.policy.memory, g);
         if now == self.folded {
             self.memory.discard_sentence();
             return false;
         }
+        let (end, limits) = (self.memory.end(), self.memory.limits());
         if now.split_last() == Some((&new, &self.folded)) {
-            self.memory.push(tok).expect("within the story's limits");
+            self.memory.push(end).expect("within the story's limits");
         } else {
             // a sentence folded earlier is no longer admitted: fold the admitted ones afresh
-            let (end, limits) = (self.memory.end(), self.memory.limits());
             self.memory = StoryState::new(end, limits);
             for &i in &now {
-                for &w in self.log[i].words.iter().chain([&end]) {
+                for w in self.done[i].words(g, end).into_iter().chain([end]) {
                     self.memory.push(w).expect("within the story's limits");
                 }
             }
