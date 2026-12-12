@@ -23,6 +23,7 @@ use super::trace::{self, ReadRecord, ValueTrace};
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
 use crate::quantity::graph::{answer_values, derive_on_graph, write_records, QuantityTypes};
+use crate::quantity::scorer::TemplateScorer;
 use crate::quantity::{
     frame, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
     NumeralTokens, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
@@ -46,6 +47,21 @@ pub trait ReadPolicy {
         items: &[Derivation],
         new: Range<usize>,
     ) -> Result<Vec<f64>, String>;
+}
+
+/// The engine's own scorer reads the frame's records, not its text.
+impl ReadPolicy for TemplateScorer {
+    fn begin(&mut self, _text: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn score(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        DerivationPolicy::score(self, state, items, new)
+    }
 }
 
 struct Adapter<'a>(&'a mut dyn ReadPolicy);

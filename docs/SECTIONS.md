@@ -65,17 +65,21 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 | `spell` | `spell/1` | base (V + 1), unk, alphabet, fallback, order, lam, half, beta, max_len, text | `spell_context` (`<u2` [C, order-1], begin-of-word 65535, zero-padded), `spell_context_len` (`\|u1`), `spell_counts` (`<f8` [C, n_sym]) |
 | `numeric_read` | `numeric-read/1` | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
 | `read_policy` | `read-policy/1` | `name` (the policy it is registered under), `description` (what the parameters mean: no reals), `params` [{name, shape}] | `read_policy_{name}` (`<f8`) |
+| `read_templates` | `read-templates/1` | `params` (which `read_policy` parameters hold the scorer's `theta`, `dense`, `word_classes`, `word_vectors`), `templates` (the feature templates, word lists and windows: `quantity::scorer::Templates`' JSON form) | none |
 | `capabilities` | `capabilities/1` | the model's capability library, the canonical store form of `qlm_program::capability::json`: `capabilities` {ID: {frame, nodes, dependencies, interface}} (no reals; part of the manifest, so of the checkpoint id); optionally `provenance` {ID: {mode, composed_from, template, constants, verification}}, the promotion provenance of promoted capabilities | none |
 | `capability_address` | `capability-address/1` | `address`: a fitted `CapabilityAddress` in its JSON form (version, semantics, families, smoothing as a decimal string, capabilities, counts, and its content `id`, required) | none |
 | `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `span_copy`, `spell`, `numeric_read`); optionally `exact_prefix` (ids the exact memory's history starts with) and `slot_rules` (topic, pronouns, label, question: the slot stage's decision rules) | none |
 
 Rules checked on load and on write:
 - An exact memory section and `mixture.exact` come together.
+- `sections::replace` (Python: `write_sections(parent, ..., replace=True, label=None)`) writes a copy of a checkpoint
+  with the given sections in place of its own, or added. Every other array, config value and provenance entry is the
+  parent's, unchanged; `provenance.parents` gains the parent's id and which sections were replaced or added.
 - `composition` lists each present stage exactly once and no absent one.
 - `spell` is the outermost stage over the base vocabulary, because it extends the vocabulary; only
   `numeric_read` (a stage above the open vocabulary) follows it, and it needs `spell`.
 - `exact_prefix` needs the exact memory, `slot_rules` the slots section, `read_policy` the
-  numeric read; token ids are inside the vocabulary.
+  numeric read, `read_templates` the `read_policy`; token ids are inside the vocabulary.
 - `capabilities` is checked whole: every entry has the content id it is stored under and finds its
   dependencies (a tampered capability is refused); it is not empty. The numeric read's optional
   `read.capabilities` list (`[{"id", "name", "domain", "work", "store_bits"}]`, in enumeration order after
@@ -150,9 +154,12 @@ applied (loaded with `Model::from_checkpoint_base_only`). Supported: the exact m
 read, the open vocabulary, the numeric read; refused otherwise (span copy, a linear mixture, the
 slot boost, a slot stage without rules, no open vocabulary).
 
-The numeric read's derivation policy is not the engine's. The `read_policy` section stores its
-parameters and a description; the policy itself is registered by name from Python
-(`qlm.register_read_policy(name, factory)`), and `Model.session()` refuses to start without it.
+The numeric read's derivations are scored by the checkpoint's policy. The `read_policy` section
+stores its parameters and a description. With a `read_templates` section the engine computes the
+policy itself (`quantity::scorer`): the templates say which facts of a derivation make a feature,
+and the checkpoint needs no code. Without one the policy is registered by name from Python
+(`qlm.transitional.register_read_policy(name, factory)`), and `Model.session()` refuses to start
+without it.
 
 ## Using them
 
@@ -174,7 +181,7 @@ parameters and a description; the policy itself is registered by name from Pytho
     checkpoint's fitted capability address, or None; `qlm.write_sections(..., capability_address=table)`
     writes it.
   - `qlm.write_sections(base, out, created, compose=composition, read_policy={...}, ...)` persists
-    a whole `qlm.Composition` (and a named policy's parameters); `CheckpointSections.composed()`
+    a whole `qlm.Composition` (and a named policy's parameters, with `read_templates={...}` its templates); `CheckpointSections.composed()`
     builds it back, `CheckpointSections.read_policy()` returns the policy's parameters.
   - `model.session()` runs the checkpoint's whole composition: `push_text`, `generate`,
     `score_text`, `next_log_probs`, and `trace()`, the account of each value the numeric read

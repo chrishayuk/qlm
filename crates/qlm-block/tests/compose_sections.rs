@@ -192,6 +192,7 @@ fn data(m: &Model) -> ComposeData {
             value_gate: Arc::new(gate),
             boolean: None,
         }),
+        scorer: None,
     }
 }
 

@@ -1,0 +1,497 @@
+{
+ "function_words": [
+  "a",
+  "an",
+  "and",
+  "are",
+  "as",
+  "at",
+  "be",
+  "but",
+  "by",
+  "did",
+  "do",
+  "does",
+  "each",
+  "every",
+  "for",
+  "from",
+  "had",
+  "has",
+  "have",
+  "he",
+  "her",
+  "his",
+  "in",
+  "is",
+  "it",
+  "its",
+  "of",
+  "on",
+  "she",
+  "so",
+  "that",
+  "the",
+  "their",
+  "them",
+  "then",
+  "there",
+  "they",
+  "this",
+  "to",
+  "was",
+  "were",
+  "with"
+ ],
+ "unit_window": 3,
+ "shared_units": 2,
+ "question_unit": {
+  "cue": [
+   [
+    "how"
+   ],
+   [
+    "many",
+    "much"
+   ]
+  ],
+  "window": 3,
+  "retry": false
+ },
+ "question_entity": {
+  "cue": [
+   [
+    "does",
+    "do",
+    "did",
+    "will",
+    "is",
+    "was",
+    "can"
+   ]
+  ],
+  "window": 1,
+  "retry": true
+ },
+ "max_unused": 4,
+ "op_symbols": {
+  "ADD": "+",
+  "SUB": "-",
+  "MUL": "*",
+  "DIV": "/"
+ },
+ "roles": [
+  "a",
+  "b",
+  "q"
+ ],
+ "record": [
+  {
+   "key": [
+    {
+     "text": "d0"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "d0inq"
+    },
+    {
+     "flag": "in_question"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "d0ent"
+    },
+    {
+     "flag": "subject_is_entity"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "d0unit"
+    },
+    {
+     "flag": "unit_is_question_unit"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "d0word"
+    },
+    {
+     "flag": "as_word"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "d0q"
+    },
+    {
+     "text": "{word}"
+    }
+   ],
+   "words": {
+    "of": "question",
+    "skip_shared_units": false
+   }
+  },
+  {
+   "key": [
+    {
+     "text": "d0qc"
+    },
+    {
+     "count": "word_class"
+    }
+   ],
+   "words": {
+    "of": "question",
+    "skip_shared_units": false
+   }
+  }
+ ],
+ "pair": [
+  {
+   "key": [
+    {
+     "text": "d1"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "ord"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "flag": "in_order"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "same"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "flag": "same_sentence"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "sament"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "flag": "same_subject"
+    }
+   ]
+  }
+ ],
+ "chain": [
+  {
+   "key": [
+    {
+     "text": "d{level}"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "ord2"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "flag": "result_first"
+    },
+    {
+     "flag": "after_used"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "chain"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "flag": "sentence_in_order"
+    }
+   ]
+  }
+ ],
+ "operand": [
+  {
+   "key": [
+    {
+     "text": "o{op}{role}"
+    },
+    {
+     "text": "{word}"
+    }
+   ],
+   "words": {
+    "of": "sentence",
+    "skip_shared_units": true
+   }
+  },
+  {
+   "key": [
+    {
+     "text": "o{op}{role}c"
+    },
+    {
+     "count": "word_class"
+    }
+   ],
+   "words": {
+    "of": "sentence",
+    "skip_shared_units": true
+   }
+  },
+  {
+   "key": [
+    {
+     "text": "q{op}"
+    },
+    {
+     "text": "{word}"
+    }
+   ],
+   "words": {
+    "of": "question",
+    "skip_shared_units": true
+   },
+   "role": "a"
+  },
+  {
+   "key": [
+    {
+     "text": "q{op}c"
+    },
+    {
+     "count": "word_class"
+    }
+   ],
+   "words": {
+    "of": "question",
+    "skip_shared_units": true
+   },
+   "role": "a"
+  },
+  {
+   "key": [
+    {
+     "text": "op"
+    },
+    {
+     "text": "{op}"
+    }
+   ],
+   "role": "a"
+  },
+  {
+   "key": [
+    {
+     "text": "ent"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "text": "{role}"
+    },
+    {
+     "flag": "subject_is_named_entity"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "inq"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "text": "{role}"
+    },
+    {
+     "flag": "in_question"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "unit"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "text": "{role}"
+    },
+    {
+     "flag": "unit_is_question_unit"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "word"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "text": "{role}"
+    },
+    {
+     "flag": "as_word"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "last"
+    },
+    {
+     "text": "{op}"
+    },
+    {
+     "text": "{role}"
+    },
+    {
+     "flag": "in_last_but_one"
+    }
+   ]
+  }
+ ],
+ "value": [
+  {
+   "key": [
+    {
+     "text": "int"
+    },
+    {
+     "count": "level"
+    },
+    {
+     "flag": "whole"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "neg"
+    },
+    {
+     "count": "level"
+    },
+    {
+     "flag": "negative"
+    },
+    {
+     "flag": "several_sentences"
+    }
+   ]
+  },
+  {
+   "key": [
+    {
+     "text": "unused"
+    },
+    {
+     "count": "level"
+    },
+    {
+     "count": "unused"
+    }
+   ]
+  }
+ ],
+ "dense": [
+  {
+   "op": "+",
+   "role": "a"
+  },
+  {
+   "op": "+",
+   "role": "b"
+  },
+  {
+   "op": "+",
+   "role": "q"
+  },
+  {
+   "op": "-",
+   "role": "a"
+  },
+  {
+   "op": "-",
+   "role": "b"
+  },
+  {
+   "op": "-",
+   "role": "q"
+  },
+  {
+   "op": "*",
+   "role": "a"
+  },
+  {
+   "op": "*",
+   "role": "b"
+  },
+  {
+   "op": "*",
+   "role": "q"
+  },
+  {
+   "op": "/",
+   "role": "a"
+  },
+  {
+   "op": "/",
+   "role": "b"
+  },
+  {
+   "op": "/",
+   "role": "q"
+  }
+ ],
+ "buckets": 1048576
+}

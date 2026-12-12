@@ -1,0 +1,61 @@
+{
+ "number_words": {
+  "double": "2",
+  "doubled": "2",
+  "doubles": "2",
+  "dozen": "12",
+  "eight": "8",
+  "eighteen": "18",
+  "eighty": "80",
+  "eleven": "11",
+  "fifteen": "15",
+  "fifty": "50",
+  "five": "5",
+  "forty": "40",
+  "four": "4",
+  "fourteen": "14",
+  "half": "1/2",
+  "hundred": "100",
+  "nine": "9",
+  "nineteen": "19",
+  "ninety": "90",
+  "one": "1",
+  "seven": "7",
+  "seventeen": "17",
+  "seventy": "70",
+  "six": "6",
+  "sixteen": "16",
+  "sixty": "60",
+  "ten": "10",
+  "thirteen": "13",
+  "thirty": "30",
+  "three": "3",
+  "triple": "3",
+  "twelve": "12",
+  "twenty": "20",
+  "twice": "2",
+  "two": "2",
+  "zero": "0"
+ },
+ "prefixes": [
+  "$"
+ ],
+ "scale_after": {
+  "%": "1/100",
+  "percent": "1/100"
+ },
+ "sentence_end": [
+  "!",
+  ".",
+  "?"
+ ],
+ "question_end": [
+  "?"
+ ],
+ "not_in_question": [
+  "double",
+  "half",
+  "triple",
+  "twice"
+ ]
+}

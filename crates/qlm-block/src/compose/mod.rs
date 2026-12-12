@@ -70,6 +70,7 @@ use crate::exact::ExactMemory;
 use crate::mix::MaskTerm;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
+use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellSession, SpellVocab};
@@ -100,6 +101,8 @@ pub struct ComposeData {
     pub words: Option<Arc<Vec<String>>>,
     /// The computation reads' data (stage numeric_read).
     pub numeric: Option<NumericData>,
+    /// Scores the numeric read's derivations where a session is given no policy.
+    pub scorer: Option<Arc<ScorerData>>,
 }
 
 /// Configuration and data of a composition; [`Composition::session`] runs documents over it.
@@ -304,7 +307,8 @@ impl Composition {
         self.session_with(model, policy, max_tokens, None)
     }
 
-    /// As [`Composition::session`], with the derivation policy of the numeric read.
+    /// As [`Composition::session`], with the derivation policy of the numeric read; `None` uses the
+    /// composition's own scorer ([`ComposeData::scorer`]).
     ///
     /// One graph per document: the base story session writes its Token and Sentence nodes (with
     /// their addressing and value rows) into the document's working graph, whose budgets cover
@@ -423,8 +427,8 @@ impl Composition {
         for c in &self.top {
             let v = self.vocab.clone().expect("checked: top stages need spell");
             let base_words = self.word_index.clone().expect("checked");
-            let p = read_policy
-                .take()
+            let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
+            let p = (read_policy.take().or_else(own))
                 .ok_or("the numeric read needs a derivation policy")?;
             top.push(Box::new(NumericStage::new(
                 c.clone(),

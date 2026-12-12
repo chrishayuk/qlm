@@ -17,10 +17,9 @@ it (e.g. a research layer); ``factory(params, description, vocab)`` returns ``be
 """
 import numpy as np
 
-# WRAPPING (not yet ported): the named read-policy registry. A checkpoint's derivation policy is executed by Python
-# code registered under its name, so an nr7-style checkpoint is not self-contained. Engine home: qlm-block quantity
-# (a DerivationPolicy built from the read_policy section's parameters and declared feature templates), bound in
-# qlm.transitional until the numeric read moves onto the working graph.
+# TRANSITIONAL: the named read-policy registry, for a checkpoint whose read_policy section has no read_templates
+# section: its derivation policy is Python code registered under its name. With read_templates the engine scores the
+# derivations itself (qlm-block quantity::scorer) and nothing is registered.
 _POLICIES = {}
 
 
@@ -39,9 +38,10 @@ def read_policies():
 
 
 def policy_for(sections, vocab):
-    """The registered policy for a checkpoint's read_policy section, built from its parameters (None without one)."""
+    """The registered policy for a checkpoint's read_policy section, built from its parameters (None without one,
+    and where the checkpoint has read templates: the engine then scores the derivations itself)."""
     rp = sections.read_policy()
-    if rp is None:
+    if rp is None or sections.read_templates() is not None:
         return None
     f = _POLICIES.get(rp["name"])
     if f is None:

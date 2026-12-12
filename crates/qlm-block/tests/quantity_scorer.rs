@@ -1,0 +1,385 @@
+//! The template scorer against the frozen Python scorer it replaces: the same features and dense
+//! terms for every derivation, in order (`fixtures/read_scorer/README.md`).
+
+use qlm_alu::{Alu, AluOp, Limits, Value};
+use qlm_block::quantity::scorer::*;
+use qlm_block::quantity::{derive, Derivation, DerivationPolicy, DeriveConfig, Operand};
+use qlm_block::quantity::{QuantityLexicon, QuantityState};
+use serde_json::Value as Json;
+use std::ops::Range;
+use std::sync::Arc;
+
+const DIM: usize = 2;
+
+fn json(text: &str) -> Json {
+    serde_json::from_str(text).unwrap()
+}
+
+fn templates() -> Templates {
+    serde_json::from_str(include_str!("fixtures/read_scorer/templates.json")).unwrap()
+}
+
+fn strings<T: FromIterator<String>>(v: &Json) -> T {
+    (v.as_array().unwrap().iter())
+        .map(|x| x.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn lexicon() -> QuantityLexicon {
+    let l = json(include_str!("fixtures/read_scorer/lexicon.json"));
+    let values = |k: &str| {
+        (l[k].as_object().unwrap().iter())
+            .map(|(k, v)| {
+                let v = Value::parse_bounded(v.as_str().unwrap(), 64).unwrap();
+                (k.clone(), v)
+            })
+            .collect()
+    };
+    QuantityLexicon {
+        number_words: values("number_words"),
+        max_chars: 400,
+        prefixes: strings(&l["prefixes"]),
+        scale_after: values("scale_after"),
+        sentence_end: strings(&l["sentence_end"]),
+        question_end: strings(&l["question_end"]),
+        not_in_question: strings(&l["not_in_question"]),
+        ..Default::default()
+    }
+}
+
+fn params(t: &Templates, words: usize) -> ScorerParams {
+    let some = |n: usize| {
+        (0..n)
+            .map(|i| ((i * 37 + 11) % 101) as f64 / 101.0 - 0.5)
+            .collect()
+    };
+    ScorerParams {
+        theta: some(t.buckets as usize),
+        dense: some(t.dense.len() * DIM),
+        dim: DIM,
+        word_classes: vec![3; words],
+        word_vectors: some(words * DIM),
+    }
+}
+
+fn scorer(t: Templates, vocab: &[&str]) -> Result<TemplateScorer, String> {
+    let vocab: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
+    let p = params(&t, vocab.len());
+    let data = ScorerData::new(t, p, &vocab, lexicon().number_words.keys())?;
+    Ok(TemplateScorer::new(Arc::new(data)))
+}
+
+fn alu() -> Alu {
+    Alu::new(Limits::bounded(4096, 65536))
+}
+
+fn config() -> DeriveConfig {
+    DeriveConfig {
+        ops: vec![AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Div],
+        depth: 2,
+        beam: 20,
+        max_abs: Some(Value::parse_bounded("1000000000", 64).unwrap()),
+        bound_from: 2,
+        capabilities: Vec::new(),
+    }
+}
+
+/// Every term of an item, the earlier result's first.
+fn all_terms(s: &mut TemplateScorer, q: &QuantityState, items: &[Derivation], i: usize) -> Terms {
+    let mut t = match (items[i].operands.iter()).find_map(|o| match o {
+        Operand::Derived(j) => Some(*j),
+        _ => None,
+    }) {
+        Some(j) => all_terms(s, q, items, j),
+        None => Terms::default(),
+    };
+    let own = s.terms(q, items, i).unwrap();
+    t.features.extend(own.features);
+    t.dense.extend(own.dense);
+    t
+}
+
+/// Compares each item's terms with the expected ones, and returns the expected scores.
+struct Expected<'a> {
+    scorer: TemplateScorer,
+    items: &'a [Json],
+}
+
+impl DerivationPolicy for Expected<'_> {
+    fn score(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        if new.start == 0 {
+            self.scorer.begin(state);
+        }
+        for i in new.clone() {
+            let (t, e) = (all_terms(&mut self.scorer, state, items, i), &self.items[i]);
+            let (ids, what) = (&t.features, format!("{:?} {:?}", state.tokens, items[i]));
+            let square = |f: &u32| *f as u128 * *f as u128;
+            assert_eq!(ids.len() as u64, e[1].as_u64().unwrap(), "{what}");
+            assert_eq!(
+                ids.iter().map(|f| *f as u64).sum::<u64>(),
+                e[0].as_u64().unwrap(),
+                "{what}"
+            );
+            assert_eq!(
+                ids.iter().map(square).sum::<u128>().to_string(),
+                e[2],
+                "{what}"
+            );
+            assert_eq!(serde_json::to_value(&t.dense).unwrap(), e[3], "{what}");
+        }
+        Ok(new.map(|i| self.items[i][4].as_f64().unwrap()).collect())
+    }
+}
+
+#[test]
+fn features_equal_the_frozen_scorers() {
+    let cases = json(include_str!("fixtures/read_scorer/expected.json"));
+    // the classes of the words are data of the checkpoint; here every word has the class the
+    // expected ids were made with
+    let words = json(include_str!("fixtures/read_scorer/classes.json"));
+    let words = words.as_object().unwrap();
+    let vocab: Vec<String> = words.keys().cloned().collect();
+    let t = templates();
+    let mut p = params(&t, vocab.len());
+    p.word_classes = words.values().map(|c| c.as_i64().unwrap()).collect();
+    let lex = lexicon();
+    let data = Arc::new(ScorerData::new(t, p, &vocab, lex.number_words.keys()).unwrap());
+    let mut chains = 0;
+    for c in cases.as_array().unwrap() {
+        let state = QuantityState::read(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu()).unwrap();
+        let mut e = Expected {
+            scorer: TemplateScorer::new(data.clone()),
+            items: c["items"].as_array().unwrap(),
+        };
+        let d = derive(&state, &mut e, &config(), &alu()).unwrap();
+        assert_eq!(d.items.len(), e.items.len(), "{:?}", state.tokens);
+        chains += d.items.iter().filter(|i| i.level == 2).count();
+    }
+    assert!(chains > 1000, "{chains} derivations of two steps");
+}
+
+#[test]
+fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
+    let vocab = ["pens", "books", "bought", "lost", "tom"];
+    let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = QuantityState::read(&tokens, &lexicon(), &alu()).unwrap();
+    let d = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    let mut s = scorer(templates(), &vocab).unwrap();
+    s.begin(&state);
+    let p = params(&templates(), vocab.len());
+    let unit = |v: [f64; 2]| {
+        let n = (v[0] * v[0] + v[1] * v[1]).sqrt().max(1e-9);
+        [v[0] / n, v[1] / n]
+    };
+    let shared = ["pens"]; // the question's unit
+    let vector = |words: &[String]| {
+        let ids: Vec<usize> = (words.iter().filter(|w| !shared.contains(&w.as_str())))
+            .filter_map(|w| vocab.iter().position(|v| v == w))
+            .collect();
+        let mut m = [0.0; 2];
+        for i in &ids {
+            let v = unit([p.word_vectors[i * 2], p.word_vectors[i * 2 + 1]]);
+            m = [
+                m[0] + v[0] / ids.len() as f64,
+                m[1] + v[1] / ids.len() as f64,
+            ];
+        }
+        unit(m)
+    };
+    assert!(d.items.iter().any(|i| i.level == 2));
+    for i in 0..d.items.len() {
+        let t = all_terms(&mut s, &state, &d.items, i);
+        let mut want: f64 = t.features.iter().map(|f| p.theta[*f as usize]).sum();
+        for (b, words) in t.dense {
+            let v = vector(state.sentence(words.or(state.question).unwrap()));
+            want += v[0] * p.dense[b * 2] + v[1] * p.dense[b * 2 + 1];
+        }
+        assert!((d.scores[i] - want).abs() < 1e-12, "{:?}", d.items[i]);
+    }
+}
+
+#[test]
+fn a_scorer_starts_again_with_each_state() {
+    let mut s = scorer(templates(), &["pens"]).unwrap();
+    let read = |t: &str| {
+        let w: Vec<&str> = t.split(' ').collect();
+        QuantityState::read(&w, &lexicon(), &alu()).unwrap()
+    };
+    let (a, b) = (read("6 pens . 3 more . how many ?"), read("2 or 8 ?"));
+    let first = derive(&a, &mut s, &config(), &alu()).unwrap().scores;
+    derive(&b, &mut s, &config(), &alu()).unwrap();
+    assert_eq!(derive(&a, &mut s, &config(), &alu()).unwrap().scores, first);
+}
+
+#[test]
+fn bad_data_is_refused() {
+    let refused = |f: &dyn Fn(&mut Templates)| {
+        let mut t = templates();
+        f(&mut t);
+        scorer(t, &["pens"]).err().expect("refused")
+    };
+    let key = |p: Part| Template {
+        key: vec![p],
+        words: None,
+        role: None,
+    };
+    for (what, e) in [
+        ("buckets", refused(&|t| t.buckets = 0)),
+        ("dense block", refused(&|t| drop(t.dense.pop()))),
+        ("roles", refused(&|t| t.roles[1] = "a".into())),
+        ("cue", refused(&|t| t.question_unit.cue.clear())),
+        // a fact the group does not have would silently read as false
+        (
+            "pair",
+            refused(&|t| t.pair.push(key(Part::Flag(Flag::AsWord)))),
+        ),
+        (
+            "value",
+            refused(&|t| t.value.push(key(Part::Text("{op}".into())))),
+        ),
+        (
+            "record",
+            refused(&|t| t.record.push(key(Part::Count(Count::WordClass)))),
+        ),
+    ] {
+        assert!(e.contains(what), "{what}: {e}");
+    }
+    let t = templates();
+    let mut p = params(&t, 1);
+    p.theta.pop();
+    assert!(ScorerData::new(t, p, &["pens".into()], []).is_err());
+    let mut j = serde_json::to_value(templates()).unwrap();
+    j["pair"][1]["key"][2]["flag"] = "in_ordr".into();
+    assert!(serde_json::from_value::<Templates>(j).is_err());
+}
+
+#[test]
+fn an_operation_without_a_symbol_is_an_error() {
+    let mut t = templates();
+    t.op_symbols.remove("DIV");
+    t.dense.retain(|d| d.op != "/");
+    let state = QuantityState::read(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
+    let e = derive(
+        &state,
+        &mut scorer(t, &["pens"]).unwrap(),
+        &config(),
+        &alu(),
+    );
+    assert!(e.err().unwrap().contains("no symbol for DIV"));
+}
+
+/// The whole frozen fixture with a checkpoint's own weights: QLM_SCORER_CKPT is the checkpoint,
+/// QLM_SCORER_FIXTURE the fixture's `expected.jsonl`, unpacked.
+#[test]
+#[ignore = "needs a delivered checkpoint and the research archive's fixture"]
+fn the_full_fixture_is_reproduced() {
+    use qlm_block::sections::{ReadTemplates, Sections};
+    let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("set {k}"));
+    let ck = qlm_format::Checkpoint::open(env("QLM_SCORER_CKPT")).unwrap();
+    let s = Sections::from_checkpoint(&ck).unwrap();
+    let (n, policy) = (s.numeric.unwrap(), s.read_policy.unwrap());
+    let names = serde_json::json!({"theta": "theta", "dense": "w",
+        "word_classes": "word_classes", "word_vectors": "word_embedding"});
+    let t =
+        ReadTemplates::from_json(&serde_json::json!({"params": names, "templates": templates()}));
+    let lex = &n.data.lexicon;
+    let data = t
+        .unwrap()
+        .scorer(&policy, &ck.vocab, lex.number_words.keys());
+    let data = Arc::new(data.unwrap());
+    let (c, alu) = (
+        &n.config,
+        Alu::new(Limits::bounded(n.config.result_bits, n.config.work_bits)),
+    );
+    let (mut texts, mut items, mut ds, mut dp) = (0, 0, 0f64, 0f64);
+    let (mut near, mut differ) = (0, Vec::new());
+    for line in std::fs::read_to_string(env("QLM_SCORER_FIXTURE"))
+        .unwrap()
+        .lines()
+    {
+        let e = json(line);
+        texts += 1;
+        let toks: Vec<String> = strings(&e["tokens"]);
+        let state = QuantityState::read(&toks, lex, &alu).unwrap();
+        let want: Vec<&Json> = (e["levels"].as_array().unwrap().iter())
+            .flat_map(|l| l.as_array().unwrap())
+            .collect();
+        if state.records.is_empty() {
+            assert!(want.is_empty(), "{toks:?}");
+            continue;
+        }
+        let got = derive(
+            &state,
+            &mut TemplateScorer::new(data.clone()),
+            &c.derive,
+            &alu,
+        )
+        .unwrap();
+        let mut s = TemplateScorer::new(data.clone());
+        s.begin(&state);
+        // beam order, operands, values, features and dense terms: exact
+        let ok = got.items.len() == want.len()
+            && want.iter().enumerate().all(|(i, w)| {
+                let d = &got.items[i];
+                let mut t = all_terms(&mut s, &state, &got.items, i);
+                t.features.sort_unstable();
+                let mut dense: Vec<Json> = (t.dense.iter())
+                    .map(|(b, o)| serde_json::json!([b, o.map_or("q".into(), Json::from)]))
+                    .collect();
+                let mut wd = w["dense"].as_array().unwrap().clone();
+                dense.sort_by_key(Json::to_string);
+                wd.sort_by_key(Json::to_string);
+                let mut wf: Vec<u32> = serde_json::from_value(w["features"].clone()).unwrap();
+                wf.sort_unstable();
+                let ops: Vec<Json> = (d.operands.iter())
+                    .map(|o| match o {
+                        Operand::Record(r) => serde_json::json!(["r", r]),
+                        Operand::Derived(j) => serde_json::json!(["d", j]),
+                    })
+                    .collect();
+                d.value.to_string() == w["value"].as_str().unwrap()
+                    && d.op.as_ref().map(|o| o.name().to_string())
+                        == w["op"].as_str().map(str::to_string)
+                    && Json::from(ops) == w["operands"]
+                    && t.features == wf
+                    && dense == wd
+            });
+        if !ok {
+            differ.push(toks.join(" "));
+            continue;
+        }
+        items += want.len();
+        let probs: Vec<f64> = serde_json::from_value(e["probs"].clone()).unwrap();
+        let best = |p: &[f64]| (0..p.len()).rev().max_by(|&a, &b| p[a].total_cmp(&p[b]));
+        let mut top: Vec<f64> = probs.clone();
+        top.sort_by(f64::total_cmp);
+        if best(&got.probs) != best(&probs) {
+            // only where the reference's own order is a tie to rounding
+            assert!(top[top.len() - 1] - top[top.len() - 2] < 1e-9, "{toks:?}");
+            near += 1;
+            println!("flipped tie: {}", toks.join(" "));
+        }
+        for (i, w) in want.iter().enumerate() {
+            ds = ds.max((got.scores[i] - w["score"].as_f64().unwrap()).abs());
+            dp = dp.max((got.probs[i] - probs[i]).abs());
+        }
+    }
+    println!("{texts} texts, {items} derivations, {near} flipped ties; largest difference: score {ds:e}, probability {dp:e}");
+    for d in differ.iter().take(20) {
+        println!("DIFFERS {d}");
+    }
+    assert!(differ.is_empty(), "{} texts differ", differ.len());
+    assert!(ds < 1e-9 && dp < 1e-9 && texts == 862, "{ds} {dp} {texts}");
+}

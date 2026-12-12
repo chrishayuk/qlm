@@ -109,6 +109,7 @@ impl PyComposition {
                 comparison,
                 answer_table,
             )?,
+            scorer: None,
         };
         Ok(PyComposition {
             inner: Arc::new(Composition::new(cfg, data, v1).map_err(err)?),
