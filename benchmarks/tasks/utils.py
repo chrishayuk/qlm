@@ -6,6 +6,7 @@ CLUTRR_RELATIONS = sorted([
     "grandmother", "grandson", "mother", "mother-in-law", "nephew", "niece", "sister", "son", "son-in-law", "uncle",
 ])
 NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
+SPACED_MINUS = re.compile(r"\s*-\s+(?=\d)")
 
 
 def _query(doc):
@@ -32,9 +33,17 @@ def first_number(text):
     return None if m is None else float(m.group(0).replace(",", ""))
 
 
+def svamp_number(text):
+    """SVAMP contract 1.1: the first number, where an answer that STARTS with a minus sign is negative even when
+    the model writes a space after the sign ("- 23" is -23). A minus anywhere else is read as before."""
+    return first_number(SPACED_MINUS.sub("-", text or "", count=1) if SPACED_MINUS.match(text or "") else text)
+
+
 def svamp_process(doc, results):
-    got = first_number(results[0])
-    return {"exact_match": float(got is not None and abs(got - float(doc["Answer"])) < 1e-6),
+    """exact_match follows contract 1.1; exact_match_v1_0 is the original mark, kept so that old scores stay comparable."""
+    answer, got, old = float(doc["Answer"]), svamp_number(results[0]), first_number(results[0])
+    return {"exact_match": float(got is not None and abs(got - answer) < 1e-6),
+            "exact_match_v1_0": float(old is not None and abs(old - answer) < 1e-6),
             "answer_found": float(got is not None)}
 
 

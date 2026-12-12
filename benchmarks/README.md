@@ -17,6 +17,9 @@ including zeros, unsupported evaluations and regressions. Plan and first results
 - **Checkpoint independence:** any frozen checkpoint directory can be evaluated without changing code (`--checkpoint DIR`).
 - **Reproducibility:** results record the checkpoint id, engine revision, library versions, dataset revisions, the
   task configuration, the selection (smoke subset), the samples' sha256, throughput and peak memory.
+- **SVAMP contract 1.1 (2026-12-12):** an answer that starts with "- 23" is read as -23. Version 1.0 dropped that sign and
+  could mark it right for 23. New records carry both marks (`exact_match`, `exact_match_v1_0`); stored 1.0 results are
+  unchanged. Compare scores of one version only; `scripts/remark_svamp.py` re-marks saved outputs into a separate file.
 - **Research-code identity:** a research-code candidate (`--model backend`) is its spec and every file of its q-lm-arch
   `FROZEN.sha256` manifest. From 2026-12-08 records carry `candidate_manifest_sha256`, `candidate_git` and the
   manifest's re-verification (`candidate_manifest_verified`, `candidate_manifest_mismatches`). Earlier records hash only

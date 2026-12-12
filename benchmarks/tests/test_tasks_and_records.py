@@ -20,11 +20,19 @@ def test_clutrr_prompt_and_target():
     assert len(utils.CLUTRR_RELATIONS) == 18
 
 
+def test_svamp_leading_minus_is_a_sign():
+    mark = lambda answer, text: utils.svamp_process({"Answer": answer}, [text])
+    assert mark("23", "- 23") == {"exact_match": 0.0, "exact_match_v1_0": 1.0, "answer_found": 1.0}
+    assert mark("-23", " -  23 left")["exact_match"] == 1.0 and mark("-23", "-23")["exact_match"] == 1.0
+    assert mark("10", "10 - 3")["exact_match"] == 1.0 and mark("3", "Tom - 3 cups")["exact_match"] == 1.0
+    assert mark("3", "- none")["answer_found"] == 0.0
+
+
 def test_svamp_numeric_match():
     doc = {"Answer": "27.0"}
-    assert utils.svamp_process(doc, ["27 birds"]) == {"exact_match": 1.0, "answer_found": 1.0}
-    assert utils.svamp_process(doc, ["about 1,027"]) == {"exact_match": 0.0, "answer_found": 1.0}
-    assert utils.svamp_process(doc, ["many"]) == {"exact_match": 0.0, "answer_found": 0.0}
+    assert utils.svamp_process(doc, ["27 birds"]) == {"exact_match": 1.0, "exact_match_v1_0": 1.0, "answer_found": 1.0}
+    assert utils.svamp_process(doc, ["about 1,027"]) == {"exact_match": 0.0, "exact_match_v1_0": 0.0, "answer_found": 1.0}
+    assert utils.svamp_process(doc, ["many"]) == {"exact_match": 0.0, "exact_match_v1_0": 0.0, "answer_found": 0.0}
     assert utils.svamp_target({"Answer": "27.0"}) == "27" and utils.svamp_target({"Answer": "2.5"}) == "2.5"
 
 
