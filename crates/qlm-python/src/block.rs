@@ -593,7 +593,8 @@ impl PyBlockModel {
     /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.
     /// `stories`: any iterable of flat token-id lists (END closes each sentence), taken lazily.
     /// Each batch holds whole stories, in order, in at most `max_rows` rows; a longer story is an
-    /// error. `threads` run the stories of a batch; the result does not depend on it.
+    /// error. An error ends the stream, after the good stories before it have been returned.
+    /// `threads` run the stories of a batch; the result does not depend on it.
     ///
     /// A row is the position before one token. `x` (n x D) is the readout input, equal to
     /// `StorySession.readout_input()`; `base` (n x D) the state with empty read columns;
