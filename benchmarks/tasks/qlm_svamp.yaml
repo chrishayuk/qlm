@@ -1,5 +1,6 @@
 # SVAMP (Patel et al., 2021), 300 test problems. GSM8K-style prompting: 5 shots from the training split with the
 # answer only, greedy decoding, first number in the generation compared numerically with the answer.
+# Version 1.1 reads a leading "- 23" as -23. exact_match_v1_0 is the mark of version 1.0, which dropped that sign.
 task: qlm_svamp
 dataset_path: parquet
 dataset_kwargs:
@@ -24,8 +25,11 @@ metric_list:
   - metric: exact_match
     aggregation: mean
     higher_is_better: true
+  - metric: exact_match_v1_0
+    aggregation: mean
+    higher_is_better: true
   - metric: answer_found
     aggregation: mean
     higher_is_better: true
 metadata:
-  version: 1.0
+  version: 1.1
