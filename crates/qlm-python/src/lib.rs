@@ -21,6 +21,8 @@
 //! - [`state`]: execution state: incremental sessions (`Session`) and role-block state;
 //! - [`story`]: story execution (`StorySession`, `score_stories`) and the story checkpoint
 //!   section (`story_section`);
+//! - [`features`]: every position's state and separate reads (`BlockModel.story_features`, streamed
+//!   in bounded batches; `StorySession.inspect`, one position with its addressing);
 //! - [`story_read`]: the story read (`StoryRead`, `StoryCandidates`: cross-sentence attention);
 //! - [`exact`]: the exact-context memory (`ExactMemory`) and distribution mixtures
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
@@ -66,6 +68,7 @@ mod cycle;
 mod decoder;
 mod effects;
 mod exact;
+mod features;
 mod graph;
 mod graph_address;
 mod graph_dense;
@@ -131,6 +134,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     attention::register(m)?;
     state::register(m)?;
     story::register(m)?;
+    features::register(m)?;
     steps::register(m)?;
     heads::register(m)?;
     interact::register(m)?;

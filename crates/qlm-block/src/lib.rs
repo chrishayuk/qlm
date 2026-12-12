@@ -118,6 +118,7 @@ pub mod model_library;
 pub mod provenance;
 pub mod quantity;
 pub mod read;
+pub mod read_parts;
 pub mod readout;
 pub mod role;
 pub mod route;
@@ -158,6 +159,7 @@ pub use quantity::{
     Expression, Operand, QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig,
     ValueReadSession,
 };
+pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;
 pub use role::{Role, RoleFilter, RoleKind};
 pub use route::{matched_route, node_token, threshold_route, Policy, Route, Slot, START_NODE};
@@ -165,14 +167,14 @@ pub use sections::{
     CompositionStage, Dependency, Mixture, ModelSections, NumericSection, ReadPolicySection,
     Sections, SlotRead, SlotSection, SpellSection,
 };
-pub use session::Session;
+pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
 pub use span_copy::{
     Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };
 pub use spell::{CharNgram, Piece, SpellParams, SpellSession, SpellVocab, TextLayer, TextWord};
 pub use story::{
-    score_story, DistanceParts, Opening, StoryContext, StoryLimits, StoryMemory, StoryParams,
-    StoryRead, StoryReadParts, StorySession, StoryState,
+    score_story, story_features, DistanceParts, FeatureRow, Opening, StoryContext, StoryLimits,
+    StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};

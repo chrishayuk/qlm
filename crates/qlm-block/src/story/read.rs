@@ -276,6 +276,23 @@ impl StoryRead {
         q
     }
 
+    /// The unnormalised scores of a query over the candidates (arguments as
+    /// [`StoryRead::weights_of`], which normalises them).
+    fn scores_of(
+        &self,
+        query: &[f64],
+        keys: &[f64],
+        dist: &[usize],
+        by_distance: &[f64],
+    ) -> Vec<f64> {
+        keys.chunks(self.parts.rank)
+            .zip(dist)
+            .map(|(k, &dj)| {
+                k.iter().zip(query).map(|(a, b)| a * b).sum::<f64>() + by_distance[dj - 1]
+            })
+            .collect()
+    }
+
     /// The softmax weights of a query over the candidates: keys (candidates x rank), each
     /// candidate's distance, and the position's distance scores ([`StoryRead::distance_scores`]).
     pub(crate) fn weights_of(
@@ -285,14 +302,7 @@ impl StoryRead {
         dist: &[usize],
         by_distance: &[f64],
     ) -> Vec<f64> {
-        let r = self.parts.rank;
-        let mut b: Vec<f64> = keys
-            .chunks(r)
-            .zip(dist)
-            .map(|(k, &dj)| {
-                k.iter().zip(query).map(|(a, b)| a * b).sum::<f64>() + by_distance[dj - 1]
-            })
-            .collect();
+        let mut b = self.scores_of(query, keys, dist, by_distance);
         let mx = b.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let mut z = 0.0;
         for x in b.iter_mut() {
@@ -306,6 +316,16 @@ impl StoryRead {
     /// The addressing weights of a position (first-pass state `first`) over the candidates.
     pub fn weights(&self, first: &[f64], ctx: &StoryContext) -> Vec<f64> {
         self.weights_of(
+            &self.query(first),
+            &ctx.keys,
+            &ctx.dist,
+            &self.distance_scores(first),
+        )
+    }
+
+    /// The unnormalised addressing scores behind [`StoryRead::weights`].
+    pub fn scores(&self, first: &[f64], ctx: &StoryContext) -> Vec<f64> {
+        self.scores_of(
             &self.query(first),
             &ctx.keys,
             &ctx.dist,

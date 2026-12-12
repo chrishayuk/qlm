@@ -270,13 +270,41 @@ impl Model {
         first: &[f64],
         story: Option<&crate::story::StoryContext>,
     ) {
-        if let (Some(r), Some(ctx)) = (&self.story_read, story) {
-            // the read is formed on its own and then added (as the corpus kernel forms it, so
-            // the two agree bit for bit)
+        self.finish_recorded(x, first, story, None);
+    }
+
+    /// [`Model::finish_state`], the story read and the state before the interaction block also
+    /// recorded in `parts` ([`crate::read_parts`]); the state is the same.
+    pub(crate) fn finish_recorded(
+        &self,
+        x: &mut [f64],
+        first: &[f64],
+        story: Option<&crate::story::StoryContext>,
+        parts: Option<&mut crate::read_parts::ReadParts>,
+    ) {
+        let mut record = None;
+        if let Some(r) = &self.story_read {
             let d = self.d();
-            let mut sr = vec![0.0; d];
-            r.add_read(first, ctx, &mut sr);
-            x[d..2 * d].iter_mut().zip(&sr).for_each(|(a, b)| *a += b);
+            if let Some(ctx) = story {
+                // the read is formed on its own and then added (as the corpus kernel forms it,
+                // so the two agree bit for bit)
+                let mut sr = vec![0.0; d];
+                let b = r.weights(first, ctx);
+                let acc = r.by_distance(&b, ctx);
+                r.add_distances(&acc, &mut sr);
+                x[d..2 * d].iter_mut().zip(&sr).for_each(|(a, b)| *a += b);
+                record = Some((b, acc, sr));
+            } else if parts.is_some() {
+                record = Some((Vec::new(), vec![0.0; r.window() * d], vec![0.0; d]));
+            }
+        }
+        if let Some(p) = parts {
+            if let Some((b, acc, sr)) = record {
+                let slot = |(node, &weight)| crate::route::Slot { node, weight };
+                let route = b.iter().enumerate().map(slot).collect();
+                p.add(crate::read_parts::ReadSource::Story, &route, acc, sr);
+            }
+            p.combined = x.to_vec();
         }
         if let Some(b) = &self.interaction {
             b.apply(x);

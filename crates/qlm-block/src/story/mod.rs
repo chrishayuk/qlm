@@ -55,12 +55,14 @@
 //! data}`. A checkpoint with a story section must list `story/1` in `config.requires`, so an
 //! engine without story memory refuses it rather than silently scoring sentence by sentence.
 
+mod features;
 mod load;
 mod read;
 mod session;
 mod state;
 mod table;
 
+pub use features::{story_features, FeatureRow};
 pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
 pub use session::{score_story, StorySession};
 pub use state::{StoryError, StoryLimits, StoryState};

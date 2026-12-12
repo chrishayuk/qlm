@@ -28,6 +28,7 @@
 use crate::address::Relevance;
 use crate::attention::AttentionConfig;
 use crate::embed::Embeddings;
+use crate::read_parts::{ReadParts, ReadSource};
 use crate::route::{Route, START_NODE};
 
 /// A learned map from a node's first-pass state (din) to a value addition (d): `s U`.
@@ -58,6 +59,28 @@ impl ContextValue {
     pub fn add_read(&self, route: &Route, first: &[Vec<f64>], r: &mut [f64]) {
         if let Some(acc) = first_pass_read(route, first, self.din) {
             self.add_aggregated(&acc, r);
+        }
+    }
+
+    /// [`ContextValue::add_read`], the read also recorded in `parts` (zeros where every slot is
+    /// START).
+    pub(crate) fn add_recorded(
+        &self,
+        source: ReadSource,
+        route: &Route,
+        first: &[Vec<f64>],
+        r: &mut [f64],
+        parts: Option<&mut ReadParts>,
+    ) {
+        let acc = first_pass_read(route, first, self.din);
+        if let Some(a) = &acc {
+            self.add_aggregated(a, r);
+        }
+        if let Some(p) = parts {
+            let acc = acc.unwrap_or_else(|| vec![0.0; self.din]);
+            let mut own = vec![0.0; self.d];
+            self.add_aggregated(&acc, &mut own);
+            p.add(source, route, acc, own);
         }
     }
 

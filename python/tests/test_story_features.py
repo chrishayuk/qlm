@@ -1,0 +1,131 @@
+"""Streamed story features and the inspected position, from Python (engine requirement 16), on the published
+checkpoints (bc, fr) with a synthetic story read and interaction block added, so that every kind of read acts:
+- features equal a story session's own states exactly, and each read equals what ablating it takes away;
+- batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
+- an inspected position agrees with the features, explains its weights and changes nothing; refusals.
+
+    QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_story_features.py
+"""
+import sys
+
+import numpy as np
+import qlm
+from qlm.learn import Interaction, StoryRead
+
+FAILS = []
+
+
+def check(ok, what):
+    print(("ok   " if ok else "FAIL ") + what)
+    if not ok:
+        FAILS.append(what)
+
+
+def raises(f, what):
+    try:
+        f()
+    except ValueError:
+        return check(True, what)
+    check(False, what)
+
+
+def flat(b):
+    return {**{k: v for k, v in b.items() if k != "reads"}, **{"reads." + k: v for k, v in b["reads"].items()}}
+
+
+def joined(batches):
+    batches = [flat(b) for b in batches]
+    return {k: np.concatenate([b[k] for b in batches]) for k in batches[0]}
+
+
+def states(eng, toks):
+    s, out = eng.story_session(len(toks)), []
+    for t in toks:
+        out.append(s.readout_input())
+        s.push_unscored(t)
+    return np.array(out)
+
+
+def built(eng, d, rng):
+    """The checkpoint's model with a story read and an interaction block; also the parts' ablations."""
+    rows, width = np.asarray(eng.value_table()).shape[0], np.asarray(eng.readout()).shape[0] - 1
+    din = eng.heads()["first_pass_width"]
+    sr = StoryRead(rng.normal(0, .1, (rows, d)), rng.normal(0, .3, (din, 2)), rng.normal(0, .3, (d, 2)), 2)
+    blk = Interaction(rng.normal(0, .1, (width, 3)), rng.normal(0, .1, (width, 3)), rng.normal(0, .1, (3, 2 * d)),
+                      np.zeros(width), np.ones(width))
+    full = eng.with_story_read(sr)
+    zero = np.zeros((rows, d))
+    without = {"primary": full.with_values(zero), "story": eng}
+    if eng.heads()["context"] is not None:
+        without["primary.context"] = full.with_context(None)
+    for i, h in enumerate(eng.heads()["heads"]):
+        without[f"head{i}"] = full.with_head(i, values=zero)
+    return full.with_interaction(blk), full, without
+
+
+def main():
+    for name in ("bc", "fr"):
+        m = qlm.load(name, offline=True)
+        d = np.asarray(m.engine.value_table()).shape[1]
+        eng, plain, without = built(m.engine, d, np.random.default_rng(0))
+        end = np.asarray(m.engine.readout()).shape[1] - 1  # words 0..V, then END
+        sents = ["the dog wanted to play .", "the cat ran to the park .", "she was happy ."]
+        enc = [[t for t in m.encode(s) if t != end] + [end] for s in sents]
+        stories = [enc[0] + enc[1] + enc[2], enc[2] + [end] + enc[0][:3], enc[1] * 3]
+        n = sum(map(len, stories))
+        one = list(eng.story_features(iter(stories), max_rows=n, threads=1, dtype="float64"))
+        check(len(one) == 1 and len(one[0]["x"]) == n, f"{name}: one batch of {n} rows")
+        a = joined(one)
+        check(np.array_equal(a["x"], np.concatenate([states(eng, s) for s in stories])),
+              f"{name}: x equals the session's readout input exactly")
+        total = a["base"] + a["interaction"]
+        for k, arr in one[0]["reads"].items():
+            total[:, d:2 * d] += arr
+        check(np.abs(total - a["x"]).max() < 1e-12, f"{name}: base + reads + interaction = x")
+        check(not a["base"][:, d:2 * d].any(), f"{name}: the base has empty read columns")
+        whole = np.concatenate([states(plain, s) for s in stories])
+        for k, eng2 in without.items():
+            gone = (whole - np.concatenate([states(eng2, s) for s in stories]))[:, d:2 * d]
+            check(np.abs(gone - one[0]["reads"][k]).max() < 1e-12 and np.abs(gone).max() > 1e-6,
+                  f"{name}: {k} equals its ablation")
+        check(a["token"].tolist() == sum(stories, []), f"{name}: the predicted tokens")
+        small = list(eng.story_features(iter(stories), max_rows=max(map(len, stories)), threads=3, dtype="float64"))
+        check(len(small) > 1 and all(len(b["x"]) <= max(map(len, stories)) for b in small), f"{name}: bounded batches")
+        b = joined(small)
+        check(all(np.array_equal(a[k], b[k]) for k in a), f"{name}: batching and threads change nothing")
+        f = joined(eng.story_features(stories, max_rows=n, threads=2))
+        check(f["x"].dtype == np.float32 and np.array_equal(f["x"], a["x"].astype(np.float32)), f"{name}: float32")
+        s = eng.story_session(n)
+        ok = True
+        for r, t in enumerate(stories[0]):
+            i = s.inspect()
+            ok &= np.array_equal(i["x"], a["x"][r]) and np.array_equal(s.readout_input(), a["x"][r])
+            ok &= all(np.array_equal(p["contribution"], a["reads." + k][r]) for k, p in i["reads"].items())
+            st, w = i["addressing"]["story"], i["reads"]["story"]["weight"]
+            if len(w):
+                e = np.exp(st["score"] - st["score"].max())
+                ok &= np.allclose(e / e.sum(), w, atol=1e-12) and None not in st["node"]
+            s.push(t)
+        check(ok, f"{name}: the inspected position agrees with the features and changes nothing")
+
+    def taken():
+        for s in stories:
+            seen.append(1)
+            yield s
+    seen = []
+    it = eng.story_features(taken(), max_rows=max(map(len, stories)), threads=1)
+    check(not seen, "nothing is read before the first batch")
+    next(it)
+    check(len(seen) == 2, "only the next story beyond a batch is read ahead")
+    raises(lambda: next(eng.story_features([[end + 1]], max_rows=9, threads=1)), "a token out of range is refused")
+    raises(lambda: next(eng.story_features([[0] * 9], max_rows=8, threads=1)), "a story past max_rows is refused")
+    raises(lambda: eng.story_features([], max_rows=0, threads=1), "max_rows must be positive")
+    raises(lambda: eng.story_features([], max_rows=1, threads=0), "threads must be positive")
+    raises(lambda: eng.story_features([], max_rows=1, threads=1, dtype="int8"), "an unknown dtype is refused")
+    check(list(eng.story_features([], max_rows=1, threads=1)) == [], "no stories, no batches")
+    print(f"{len(FAILS)} failed")
+    sys.exit(1 if FAILS else 0)
+
+
+if __name__ == "__main__":
+    main()
