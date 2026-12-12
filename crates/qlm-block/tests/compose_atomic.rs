@@ -241,7 +241,7 @@ impl ComposeStage for Faulty {
 
 fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<Model>> {
     let m = model();
-    let base = StorySession::new(m, Policy::Threshold, 16).unwrap();
+    let base = StorySession::new(m, Policy::Threshold, StoryLimits { max_tokens: 16 }).unwrap();
     let stage = Faulty {
         push_at,
         read_at,
