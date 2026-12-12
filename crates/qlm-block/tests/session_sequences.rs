@@ -40,10 +40,103 @@ impl Rng {
     }
 }
 
+fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
+    let mut s = seed;
+    (0..n).map(|_| scale * lcg(&mut s)).collect()
+}
+
+/// A model with everything that reads back over a sentence or a story: a contextual value, a further
+/// head, a distance-aware story read over two sentences, the interaction block, and a story memory
+/// with an opening term.
 fn model() -> Arc<Model> {
     let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    m.story = Some(common::memory(m.v1(), common::PARAMS, 7));
+    let (din, d, rows) = (m.first_pass_width(), m.d(), m.embed.rows());
+    let context = |seed| Some(ContextValue::new(din, d, rand(din * d, 0.2, seed)).unwrap());
+    m.context = context(5);
+    let mut head = Head {
+        relevance: m.relevance.clone(),
+        attention: m.attention,
+        values: Embeddings::dense(d, rand(rows * d, 0.7, 40)),
+        context: context(50),
+    };
+    head.relevance.m = rand(head.relevance.m.len(), 0.8, 60);
+    m.heads.push(head);
+    let (window, rank) = (2, 2);
+    let read = StoryRead::new(StoryReadParts {
+        window,
+        d,
+        din,
+        rank,
+        values: rand(rows * d, 0.5, 3),
+        q: rand(din * rank, 0.6, 4),
+        k: rand(d * rank, 0.6, 5),
+        distance: Some(DistanceParts {
+            value_maps: rand(window * d * d, 0.4, 6),
+            query_bias: rand(din * window, 0.5, 7),
+            bias: rand(window, 0.8, 8),
+        }),
+    });
+    let mut m = m.with_story_read(Some(read.unwrap())).unwrap();
+    let (din, dout) = (m.width(), 2 * m.d());
+    let block = Interaction::new(InteractionParts {
+        din,
+        rank,
+        dout,
+        at: 0,
+        mu: rand(din, 0.3, 9),
+        sd: vec![0.8; din],
+        p: rand(din * rank, 0.4, 11),
+        r: rand(din * rank, 0.4, 12),
+        o: rand(rank * dout, 0.4, 13),
+    });
+    m.interaction = Some(block.unwrap());
+    let opening = Opening {
+        weight: 0.7,
+        delta: rand(m.v1(), 0.5, 10),
+        source: "synthetic".into(),
+    };
+    let memory = common::memory(m.v1(), common::PARAMS, 7);
+    m.story = Some(memory.with_opening(Some(opening)).unwrap());
     Arc::new(m)
+}
+
+/// The sequences can only find a fault in a part that acts: each one changes the readout input or the
+/// distribution after the same story.
+#[test]
+fn every_part_of_the_test_model_acts() {
+    let full = model();
+    let at_end = |m: &Model, admit: bool| {
+        let m = Arc::new(m.clone());
+        let mut s = story(&m, ReadPath::Array, admit);
+        let end = m.end() as u32;
+        for (t, o) in [
+            (1, Mode::Observed),
+            (2, Mode::Statistical),
+            (1, Mode::Statistical),
+        ] {
+            for t in [t, t + 2, end] {
+                push_story(&mut s, (t, Some(o), false)).unwrap();
+            }
+        }
+        // the opening term acts before a sentence's first word, the others also after it
+        let mut x = bits(&s.next_log_probs());
+        push_story(&mut s, (3, Some(Mode::Observed), false)).unwrap();
+        x.extend(bits(&s.readout_input()));
+        x
+    };
+    let want = at_end(&full, false);
+    let without = |edit: &dyn Fn(&mut Model)| {
+        let mut m = (*full).clone();
+        edit(&mut m);
+        at_end(&m, false)
+    };
+    assert_ne!(want, without(&|m| m.context = None), "contextual value");
+    assert_ne!(want, without(&|m| m.heads.clear()), "further head");
+    assert_ne!(want, without(&|m| m.story_read = None), "story read");
+    assert_ne!(want, without(&|m| m.interaction = None), "interaction");
+    let plain = common::memory(full.v1(), common::PARAMS, 7);
+    assert_ne!(want, without(&|m| m.story = Some(plain.clone())), "opening");
+    assert_ne!(want, at_end(&full, true), "admission");
 }
 
 /// Observed sentences all admitted, sampled ones only the last.
