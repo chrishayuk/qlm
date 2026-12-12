@@ -4,6 +4,7 @@
 use super::Model;
 use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
+use crate::read_parts::{ReadParts, ReadSource};
 use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
@@ -34,12 +35,13 @@ impl Model {
         first: &mut Vec<Vec<f64>>,
         x: &mut Vec<f64>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
-        self.position_from(Reads::Array, seq, t, route, roles, first, x)
+        self.position_from(Reads::Array, seq, t, route, roles, first, x, None)
     }
 
     /// [`Model::position`] with its reads (and further heads' routes) taken from `reads`: the
     /// token array, or the rows and nodes of a session's token graph ([`crate::token_graph`]),
-    /// which must hold `seq`'s current sentence. Both give the same state bit for bit.
+    /// which must hold `seq`'s current sentence. Both give the same state bit for bit. Given
+    /// `parts`, each read is also recorded there ([`crate::read_parts`]); the state is the same.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn position_from(
         &self,
@@ -50,10 +52,14 @@ impl Model {
         roles: &[RoleFilter],
         first: &mut Vec<Vec<f64>>,
         x: &mut Vec<f64>,
+        mut parts: Option<&mut ReadParts>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
         let cur = if t == 0 { self.start() } else { seq[t - 1] };
         let ce = self.embed.row(cur);
         let mut rt = self.read_from(reads, Table::Values, seq, route);
+        if let Some(p) = parts.as_deref_mut() {
+            p.add(ReadSource::Primary, route, rt.clone(), rt.clone());
+        }
         let g = self.role_columns(roles, seq, t, route);
         if self.second_pass() {
             debug_assert_eq!(
@@ -63,19 +69,27 @@ impl Model {
             );
             first.push(self.first_pass_state(reads, seq, route, &g, &rt));
             if let Some(c) = &self.context {
-                c.add_read(route, first, &mut rt);
+                let p = parts.as_deref_mut();
+                c.add_recorded(ReadSource::PrimaryContext, route, first, &mut rt, p);
             }
             for (i, h) in self.heads.iter().enumerate() {
                 let hr = self.head_route_from(reads, h, seq, t);
                 let r2 = self.read_from(reads, Table::Head(i), seq, &hr);
                 rt.iter_mut().zip(&r2).for_each(|(a, b)| *a += b);
+                if let Some(p) = parts.as_deref_mut() {
+                    p.add(ReadSource::Head(i), &hr, r2.clone(), r2);
+                }
                 if let Some(c) = &h.context {
-                    c.add_read(&hr, first, &mut rt);
+                    let p = parts.as_deref_mut();
+                    c.add_recorded(ReadSource::HeadContext(i), &hr, first, &mut rt, p);
                 }
             }
         }
         let (a, ft) = self.transform(self.memory.as_ref(), &ce, &rt);
         x.extend(self.state(&ce, &rt, &ft, &g));
+        if let Some(p) = parts {
+            p.base = self.state(&ce, &vec![0.0; rt.len()], &ft, &g);
+        }
         (rt, a, ft)
     }
 
@@ -145,19 +159,7 @@ impl Model {
         story: Option<&StoryContext>,
     ) -> Execution {
         if mode == Mode::Fast {
-            let mut x = Vec::with_capacity(seq.len() * self.width());
-            let mut fs = self.role_filters();
-            let mut first = Vec::new();
-            for t in 0..seq.len() {
-                if t > 0 {
-                    self.advance_roles(&mut fs, seq[t - 1]);
-                }
-                let route = self.route_at(seq, t, policy);
-                let (rt, _, _) = self.position(seq, t, &route, &fs, &mut first, &mut x);
-                let row = &mut x[t * self.width()..];
-                let s1 = self.first_pass_of(seq, t, &route, &rt, row, &first, story);
-                self.finish_state(row, &s1, story);
-            }
+            let x = self.states_in_story(seq, policy, story, None);
             let (logp, _, _) = self.decode_logp(&x, seq, false);
             return Execution {
                 logp,
@@ -169,6 +171,46 @@ impl Model {
             logp: tr.logp.clone(),
             provenance: Some(tr),
         }
+    }
+
+    /// The finished states of a sentence's positions (positions x D), nothing decoded: the state
+    /// before each token of `seq`, which need not end in END (a prefix's states are the same).
+    /// With `each`, every position's reads are recorded and handed over with its finished state.
+    pub(crate) fn states_in_story(
+        &self,
+        seq: &[usize],
+        policy: &Policy,
+        story: Option<&StoryContext>,
+        mut each: Option<&mut dyn FnMut(usize, &[f64], &ReadParts)>,
+    ) -> Vec<f64> {
+        let w = self.width();
+        let mut x = Vec::with_capacity(seq.len() * w);
+        let mut fs = self.role_filters();
+        let mut first = Vec::new();
+        for t in 0..seq.len() {
+            if t > 0 {
+                self.advance_roles(&mut fs, seq[t - 1]);
+            }
+            let route = self.route_at(seq, t, policy);
+            let mut parts = each.as_ref().map(|_| ReadParts::default());
+            let (rt, _, _) = self.position_from(
+                Reads::Array,
+                seq,
+                t,
+                &route,
+                &fs,
+                &mut first,
+                &mut x,
+                parts.as_mut(),
+            );
+            let row = &mut x[t * w..];
+            let s1 = self.first_pass_of(seq, t, &route, &rt, row, &first, story);
+            self.finish_recorded(row, &s1, story, parts.as_mut());
+            if let (Some(f), Some(p)) = (each.as_mut(), &parts) {
+                f(t, row, p);
+            }
+        }
+        x
     }
 
     pub(super) fn transform(

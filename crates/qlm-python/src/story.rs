@@ -122,6 +122,17 @@ impl PyStorySession {
         self.inner.readout_input().into_pyarray(py)
     }
 
+    /// The next position's reads and the addressing behind them; the session is unchanged.
+    /// `addressing[name]`: the eligible candidates' `index` (position in the sentence, -1 for
+    /// START; for `story` the candidate's rank), `token`, unnormalised `score`, working-graph
+    /// `node` and its `provenance` (None where the graph records none, as for token nodes).
+    /// `reads[name]`: the route (`index`, `weight`) through `addressing[addressed_by]`, the
+    /// `retrieved` values before projection and the `contribution` to columns d .. 2d. `base`,
+    /// `combined` (every read added) and `x` (`readout_input()`) are the states.
+    fn inspect<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        crate::features::inspected(py, &self.inner)
+    }
+
     /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1).
     fn sample(&self, u: f64) -> PyResult<usize> {
         if !(0.0..1.0).contains(&u) {

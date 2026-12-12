@@ -23,6 +23,8 @@ pub enum StoryError {
     /// region), or the request needs a graph of the story's own ([`crate::StorySession::reset`]
     /// on a document's graph).
     Graph(String),
+    /// A request this model or policy cannot serve over a story.
+    Unsupported(&'static str),
 }
 
 impl fmt::Display for StoryError {
@@ -41,6 +43,7 @@ impl fmt::Display for StoryError {
                 write!(f, "logit {index} is not finite")
             }
             StoryError::Graph(e) => write!(f, "the working graph refused the token: {e}"),
+            StoryError::Unsupported(what) => write!(f, "not supported: {what}"),
         }
     }
 }
