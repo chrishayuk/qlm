@@ -1,0 +1,361 @@
+//! Random sequences of pushes, refusals, reads, open regions and resets against a clean run: after any
+//! of them a session is the one that took only the accepted ids. Which ids are accepted is decided by a
+//! small independent model of the rules, and every situation the sequences are meant to reach is counted.
+
+mod common;
+
+use qlm_block::bench_data::{self, lcg};
+use qlm_block::compose::*;
+use qlm_block::spell::SpellParams;
+use qlm_block::*;
+use qlm_wgraph::{Admission, Admit, Mode, StateBudgets};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// One accepted id, its origin, and whether it was scored.
+type Taken = (u32, Option<Mode>, bool);
+type Reached = BTreeMap<&'static str, usize>;
+
+const LIMIT: usize = 40;
+const REGION: StateBudgets = StateBudgets {
+    max_nodes: 4,
+    max_edges: 4,
+    max_dense_values: 0,
+};
+
+struct Rng(u64);
+
+impl Rng {
+    fn below(&mut self, n: usize) -> usize {
+        ((lcg(&mut self.0) + 0.5) * n as f64) as usize
+    }
+    fn one_in(&mut self, n: usize) -> bool {
+        self.below(n) == 0
+    }
+}
+
+fn model() -> Arc<Model> {
+    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    m.story = Some(common::memory(m.v1(), common::PARAMS, 7));
+    Arc::new(m)
+}
+
+/// Observed sentences all admitted, sampled ones only the last.
+fn policy() -> StoryAdmission {
+    let a = Admission::new(vec![
+        (Mode::Observed, Admit::All),
+        (Mode::Statistical, Admit::Last(1)),
+    ])
+    .unwrap();
+    StoryAdmission {
+        story_read: Some(a.clone()),
+        memory: Some(a),
+    }
+}
+
+fn bits(x: &[f64]) -> Vec<u64> {
+    x.iter().map(|x| x.to_bits()).collect()
+}
+
+fn origin(r: &mut Rng) -> Option<Mode> {
+    match r.below(8) {
+        0 => None,
+        1..=4 => Some(Mode::Observed),
+        _ => Some(Mode::Statistical),
+    }
+}
+
+fn reached(all: &Reached, want: &[&'static str]) {
+    for w in want {
+        assert!(
+            all.get(w).copied().unwrap_or(0) >= 5,
+            "{w} hardly reached: {all:?}"
+        );
+    }
+}
+
+type Story = StorySession<Arc<Model>>;
+
+fn story(m: &Arc<Model>, path: ReadPath, admit: bool) -> Story {
+    let limits = StoryLimits { max_tokens: LIMIT };
+    let s = StorySession::on_path(m.clone(), Policy::Threshold, limits, path).unwrap();
+    match admit {
+        true => s.with_admission(policy()),
+        false => s,
+    }
+}
+
+fn push_story(s: &mut Story, (tok, origin, scored): Taken) -> Result<(), String> {
+    let t = tok as usize;
+    match (origin, scored) {
+        (None, true) => s.push(t).map(|_| ()),
+        (None, false) => s.push_unscored(t),
+        (Some(o), true) => s.push_from(t, o).map(|_| ()),
+        (Some(o), false) => s.push_unscored_from(t, o),
+    }
+    .map_err(|e| e.to_string())
+}
+
+fn same_story(s: &Story, clean: &Story, at: &str) {
+    assert_eq!(s.state(), clean.state(), "{at}");
+    assert_eq!(s.memory_state(), clean.memory_state(), "{at}");
+    assert_eq!(s.history(), clean.history(), "{at}");
+    assert_eq!(
+        bits(&s.readout_input()),
+        bits(&clean.readout_input()),
+        "{at}"
+    );
+    assert_eq!(
+        bits(&s.next_log_probs()),
+        bits(&clean.next_log_probs()),
+        "{at}"
+    );
+}
+
+#[test]
+fn a_story_session_is_its_accepted_tokens() {
+    let m = model();
+    let end = m.end() as u32;
+    let graph = ReadPath::Graph { max_tokens: LIMIT };
+    let mut all = Reached::new();
+    for seed in 0..24u64 {
+        let (path, admit) = (
+            if seed % 2 == 0 {
+                graph
+            } else {
+                ReadPath::Array
+            },
+            seed % 4 < 2,
+        );
+        let mut r = Rng(1000 + seed);
+        let mut s = story(&m, path, admit);
+        let mut taken: Vec<Taken> = Vec::new();
+        for step in 0..110 {
+            let at = format!("seed {seed} step {step}");
+            let mut count = |w| *all.entry(w).or_default() += 1;
+            let mut check = r.one_in(5);
+            match r.below(40) {
+                0 if taken.len() > 8 => {
+                    s.reset().unwrap();
+                    taken.clear();
+                    count("reset");
+                    check = true;
+                }
+                1..=4 => {
+                    s.next_log_probs();
+                    s.inspect();
+                    count("read");
+                }
+                k => {
+                    let tok = match k {
+                        5..=7 => end + 1 + r.below(3) as u32,
+                        8..=15 => end,
+                        _ => r.below(end as usize) as u32,
+                    };
+                    let t = (tok, origin(&mut r), r.one_in(2));
+                    let why = match t {
+                        (t, _, _) if t > end => Some("outside the vocabulary"),
+                        (_, None, _) if admit => Some("no origin"),
+                        _ if taken.len() == LIMIT => Some("full"),
+                        _ => None,
+                    };
+                    let got = push_story(&mut s, t);
+                    assert_eq!(got.is_ok(), why.is_none(), "{at}: {t:?} {got:?}");
+                    count(why.unwrap_or("accepted"));
+                    match why {
+                        None => taken.push(t),
+                        Some(_) => check = true,
+                    }
+                }
+            }
+            if check {
+                let mut clean = story(&m, path, admit);
+                taken
+                    .iter()
+                    .for_each(|&t| push_story(&mut clean, t).unwrap());
+                same_story(&s, &clean, &at);
+            }
+        }
+    }
+    reached(
+        &all,
+        &[
+            "accepted",
+            "reset",
+            "read",
+            "outside the vocabulary",
+            "no origin",
+            "full",
+        ],
+    );
+}
+
+type Composed = ComposedSession<Arc<Model>>;
+
+fn composition(m: &Model) -> Composition {
+    let words: Vec<(Vec<u16>, f64)> = (["ab", "abc", "ba", "cab", "bb"].iter())
+        .map(|w| (w.bytes().map(|b| (b - b'a') as u16).collect(), 1.0))
+        .collect();
+    let cfg = ComposeConfig {
+        end: m.end() as u32,
+        unk: 3,
+        stages: vec![],
+        spell: Some(SpellStageConfig {
+            symbols: vec!['a', 'b', 'c', '?'],
+            fallback: 3,
+            params: SpellParams {
+                lam: 0.9,
+                half: 1e9,
+                beta: 5.0,
+                max_len: 3,
+            },
+        }),
+        top: vec![],
+    };
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(CharNgram::count(&words, 3, 5).unwrap())),
+        ..Default::default()
+    };
+    Composition::new(cfg, data, m.v1()).unwrap()
+}
+
+fn composed(m: &Arc<Model>, c: &Composition, admit: bool) -> Composed {
+    let s = c.session(m.clone(), Policy::Threshold, LIMIT).unwrap();
+    match admit {
+        true => s.with_admission(policy()),
+        false => s,
+    }
+}
+
+fn push_composed(s: &mut Composed, (tok, origin, scored): Taken) -> Result<(), String> {
+    match (origin, scored) {
+        (None, true) => s.push(tok).map(|_| ()),
+        (None, false) => s.push_unscored(tok),
+        (Some(o), true) => s.push_from(tok, o).map(|_| ()),
+        (Some(o), false) => s.push_unscored_from(tok, o),
+    }
+}
+
+fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
+    assert!(!s.broken(), "{at}");
+    assert_eq!(
+        (s.pushed(), s.document().len(), s.spelling()),
+        (clean.pushed(), clean.document().len(), clean.spelling()),
+        "{at}"
+    );
+    assert_eq!(s.words(), clean.words(), "{at}");
+    let spelt = |s: &Composed| s.spell().unwrap().remembered();
+    assert_eq!(spelt(s), spelt(clean), "{at}");
+    same_story(s.base(), clean.base(), at);
+    let (a, b) = (s.next_log_probs().unwrap(), clean.next_log_probs().unwrap());
+    assert_eq!(bits(&a), bits(&b), "{at}");
+    let (a, b) = (s.base_log_probs().unwrap(), clean.base_log_probs().unwrap());
+    assert_eq!(bits(&a), bits(&b), "{at}");
+}
+
+#[test]
+fn a_composed_session_is_its_accepted_ids() {
+    let m = model();
+    let c = composition(&m);
+    let v = c.vocab().unwrap().clone();
+    let (base, spell, eow, char0) = (v.base as u32, v.spell_id(), v.eow_id(), v.first_char_id());
+    let is_char = |t: u32| v.char_symbol(t).is_some();
+    let mut all = Reached::new();
+    for seed in 0..24u64 {
+        let admit = seed % 2 == 0;
+        let mut r = Rng(2000 + seed);
+        let mut s = composed(&m, &c, admit);
+        let mut taken: Vec<Taken> = Vec::new();
+        // the rules, kept apart from the session: the spelled word's length so far, if in one
+        let mut word: Option<usize> = None;
+        let mut region = None;
+        for step in 0..110 {
+            let at = format!("seed {seed} step {step}");
+            let mut count = |w| *all.entry(w).or_default() += 1;
+            let mut check = r.one_in(5);
+            match r.below(40) {
+                0..=2 => {
+                    s.next_log_probs().unwrap();
+                    count("read");
+                }
+                3..=5 => match region.take() {
+                    None => {
+                        region = Some(s.document().graph_mut().open_region(REGION).unwrap());
+                    }
+                    Some(g) => s.document().graph_mut().discard_region(&g).unwrap(),
+                },
+                k => {
+                    let tok = match (k, word) {
+                        (6..=8, _) => r.below(v.len() + 3) as u32, // anything, valid or not
+                        (_, None) if k < 16 => spell,
+                        (_, None) if k < 20 => m.end() as u32,
+                        (_, None) => r.below(base as usize) as u32,
+                        (_, Some(n)) if n > 0 && k < 22 => eow,
+                        (_, Some(_)) => char0 + r.below(4) as u32,
+                    };
+                    let t = (tok, origin(&mut r), r.one_in(2));
+                    let to_base = match word {
+                        None => tok < base,
+                        Some(_) => tok == eow,
+                    };
+                    let why = match word {
+                        _ if t.1.is_none() && admit => Some("no origin"),
+                        _ if taken.len() == LIMIT => Some("full"),
+                        _ if tok as usize >= v.len() => Some("outside the vocabulary"),
+                        None if tok >= base && tok != spell => Some("only inside a word"),
+                        Some(0) if tok == eow => Some("an empty word"),
+                        Some(_) if tok != eow && !is_char(tok) => Some("only outside a word"),
+                        _ if to_base && region.is_some() => Some("region open"),
+                        _ => None,
+                    };
+                    let got = push_composed(&mut s, t);
+                    assert_eq!(got.is_ok(), why.is_none(), "{at}: {t:?} {word:?} {got:?}");
+                    count(why.unwrap_or("accepted"));
+                    if why.is_some() {
+                        check = true;
+                    } else {
+                        taken.push(t);
+                        word = match word {
+                            None => (tok == spell).then_some(0),
+                            Some(_) if tok == eow => {
+                                count("word ended");
+                                None
+                            }
+                            Some(n) => {
+                                if n >= 3 {
+                                    count("past the longest word");
+                                }
+                                Some(n + 1)
+                            }
+                        };
+                    }
+                }
+            }
+            if check {
+                if region.is_some() {
+                    count("compared with a region open");
+                }
+                let mut clean = composed(&m, &c, admit);
+                (taken.iter()).for_each(|&t| push_composed(&mut clean, t).unwrap());
+                same_composed(&mut s, &mut clean, &at);
+            }
+        }
+    }
+    reached(
+        &all,
+        &[
+            "accepted",
+            "read",
+            "no origin",
+            "full",
+            "outside the vocabulary",
+            "only inside a word",
+            "only outside a word",
+            "an empty word",
+            "region open",
+            "word ended",
+            "past the longest word",
+            "compared with a region open",
+        ],
+    );
+}
