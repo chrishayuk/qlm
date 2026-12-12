@@ -7,8 +7,8 @@ use super::top::{TopContext, TopStage};
 use crate::model::Model;
 use crate::slots::SlotMemory;
 use crate::spell::SpellSession;
-use crate::story::StorySession;
-use qlm_wgraph::StateBudgets;
+use crate::story::{StoryAdmission, StorySession};
+use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -26,6 +26,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     top_inputs: Option<Vec<Vec<f64>>>,
     /// The symbols of the word being spelled.
     word: String,
+    /// What produced that word so far: the last of its ids' origins that was not observed.
+    word_origin: Option<Mode>,
     /// The base vocabulary's words (for the word stream).
     base_words: Option<Arc<Vec<String>>>,
     /// The document's shared state: tokens, words, working graph.
@@ -122,10 +124,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             cache: None,
             top_inputs: None,
             word: String::new(),
+            word_origin: None,
             base_words: None,
             doc,
             end_word: "\n".into(),
         })
+    }
+
+    /// The same (empty) session whose base model's story read and story memory see only the
+    /// sentences `admission` admits ([`StorySession::with_admission`]). Every id must then come
+    /// with its origin. The composed stages take no policy: they read the whole document.
+    pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
+        self.base = self.base.with_admission(admission);
+        self
     }
 
     /// With stages above the open vocabulary, reading the word stream of `base_words` (the
@@ -254,12 +265,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A refused id changes nothing (as [`ComposedSession::push_unscored`]): it is checked before
     /// the distribution is computed.
     pub fn push(&mut self, tok: u32) -> Result<f64, String> {
-        self.admissible(tok)?;
+        self.scored(tok, None)
+    }
+
+    /// [`ComposedSession::push`] of an id `origin` produced.
+    pub fn push_from(&mut self, tok: u32, origin: Mode) -> Result<f64, String> {
+        self.scored(tok, Some(origin))
+    }
+
+    fn scored(&mut self, tok: u32, origin: Option<Mode>) -> Result<f64, String> {
+        self.admissible(tok, origin)?;
         let lp = self.next_log_probs()?;
         let x = *lp
             .get(tok as usize)
             .ok_or_else(|| format!("token {tok} outside the vocabulary 0..{}", lp.len()))?;
-        self.push_unscored(tok)?;
+        self.append(tok, origin)?;
         Ok(x)
     }
 
@@ -267,7 +287,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// it reaches the base story session, accepted there: within its limit and with room in its
     /// token graph, so an open region or a spent shared budget refuses it before anything
     /// changes).
-    fn admissible(&self, tok: u32) -> Result<(), String> {
+    fn admissible(&self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+        if origin.is_none() && self.base.needs_origin() {
+            return Err("an id without its origin under an admission policy".into());
+        }
         if self.pushed >= self.max_tokens {
             return Err(format!("the session is limited to {} ids", self.max_tokens));
         }
@@ -310,7 +333,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// limit, not valid in the current mode, or refused by the base story session: its limit, an
     /// open region on the document graph, a spent budget) changes nothing.
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
-        self.admissible(tok)?;
+        self.append(tok, None)
+    }
+
+    /// [`ComposedSession::push_unscored`] of an id `origin` produced. A spelled word is one base
+    /// token: its origin is the last of its ids' that was not observed, and observed only if
+    /// all were.
+    pub fn push_unscored_from(&mut self, tok: u32, origin: Mode) -> Result<(), String> {
+        self.append(tok, Some(origin))
+    }
+
+    fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+        self.admissible(tok, origin)?;
         if !self.top.is_empty() {
             self.push_top(tok)?;
         }
@@ -321,15 +355,22 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         self.pushed += 1;
         self.top_inputs = None;
+        self.word_origin = match (self.word_origin, origin) {
+            (Some(w), None | Some(Mode::Observed)) => Some(w),
+            (_, o) => o,
+        };
         if let Some(b) = base_tok {
+            let origin = self.word_origin.take();
             let word = std::mem::take(&mut self.word);
             let p = Pushed {
                 token: b,
                 spelling: ends_word.then_some(word.as_str()),
             };
-            self.base
-                .push_unscored(b as usize)
-                .map_err(|e| e.to_string())?;
+            match origin {
+                None => self.base.push_unscored(b as usize),
+                Some(m) => self.base.push_unscored_from(b as usize, m),
+            }
+            .map_err(|e| e.to_string())?;
             let read = self.base_words.as_ref().map(|w| {
                 if ends_word {
                     word.clone()

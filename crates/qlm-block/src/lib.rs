@@ -174,7 +174,7 @@ pub use span_copy::{
 };
 pub use spell::{CharNgram, Piece, SpellParams, SpellSession, SpellVocab, TextLayer, TextWord};
 pub use story::{
-    score_story, story_features, DistanceParts, FeatureRow, Opening, StoryContext, StoryLimits,
-    StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
+    score_story, story_features, DistanceParts, FeatureRow, Opening, StoryAdmission, StoryContext,
+    StoryLimits, StoryMemory, StoryParams, StoryRead, StoryReadParts, StorySession, StoryState,
 };
 pub use token_graph::{BlockAttention, ReadPath, TokenGraph};

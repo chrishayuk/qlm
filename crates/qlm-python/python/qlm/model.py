@@ -180,17 +180,19 @@ class Model:
             self._composition = self.sections.composed()
         return self._composition
 
-    def session(self, max_tokens=4096, read_policy=None):
+    def session(self, max_tokens=4096, read_policy=None, admission=None):
         """A document over the checkpoint's whole composition (a ``qlm.session.Session``): ``push_text``, ``generate``,
         ``trace``. A numeric read uses ``read_policy`` (``begin(frame_text) -> policy(level, items)``) or else the
-        policy registered under the name the checkpoint's read_policy section gives."""
+        policy registered under the name the checkpoint's read_policy section gives. ``admission`` (as
+        ``BlockModel.story_session``) says which earlier sentences the base model's story read and story memory see, by
+        origin: ``push_text`` is observed text, ``generate`` statistical. The other stages read the whole document."""
         from .session import Session, policy_for
         comp = self.composition
         if comp is None:
             raise ValueError("the checkpoint has no composition section; use model.engine's sessions")
         if read_policy is None and "numeric_read" in self.sections.composition:
             read_policy = policy_for(self.sections, self.vocab)
-        return Session(self, comp, max_tokens, read_policy)
+        return Session(self, comp, max_tokens, read_policy, admission)
 
     def __repr__(self):
         sec = ""
