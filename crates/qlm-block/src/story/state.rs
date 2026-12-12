@@ -198,6 +198,15 @@ impl StoryState {
         self.sentences += 1;
     }
 
+    /// Ends the current sentence without folding it in: the completed sentences are unchanged.
+    pub(super) fn discard_sentence(&mut self) {
+        for &w in &self.cur_order {
+            self.cur_count[w] = 0;
+        }
+        self.cur_order.clear();
+        self.current.clear();
+    }
+
     /// Begin a new story: every count, the order, the current sentence and the token budget.
     pub fn reset(&mut self) {
         *self = StoryState::new(self.end, self.limits).keeping(self.keep);

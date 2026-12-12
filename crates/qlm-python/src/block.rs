@@ -575,19 +575,27 @@ impl PyBlockModel {
     /// sentence has the block's own distribution. `read_path`: `"graph"` (the default) addresses
     /// the attention over Token nodes of the story's working graph (bounded by `max_tokens`);
     /// `"array"` over the token array (the parity reference). Both give the same predictions.
-    #[pyo3(signature = (max_tokens, policy=None, read_path="graph"))]
+    /// `admission` (default none: every reader sees every sentence) says which completed sentences
+    /// the story read and the story memory see, by origin, as if the others were not in the story:
+    /// `{"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}` lets the
+    /// read see the given text and the last generated sentence, the memory only the given text. A
+    /// mode not named is not admitted; a reader not named admits everything. Every push then names
+    /// its `origin`.
+    #[pyo3(signature = (max_tokens, policy=None, read_path="graph", admission=None))]
     fn story_session(
         &self,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
         read_path: &str,
+        admission: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<crate::story::PyStorySession> {
         let pol = parse_policy(policy, self.inner.address.q1)?;
         let path = match read_path {
             "graph" => b::ReadPath::Graph { max_tokens },
             other => crate::args::parse_read_path(other, None)?,
         };
-        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path)
+        let admission = crate::story::admission(admission)?;
+        crate::story::PyStorySession::new(self.inner.clone(), pol, max_tokens, path, admission)
     }
 
     /// Every position's state and its separate reads, streamed: an iterator of dicts of arrays.
@@ -601,7 +609,7 @@ impl PyBlockModel {
     /// a block) what the block adds last. base + reads + interaction = x up to rounding. Names:
     /// `primary`, `primary.context`, `head0`, `head0.context`, ..., `story`, those the model has.
     /// Also `token` (the one predicted), `current` (the one before it; START = V + 1), `story`,
-    /// `sentence`, `position`. Computed in float64, stored as `dtype`. Story memory acts on the
+    /// `sentence` (in the story), `position` (in the sentence: it restarts at 0). Computed in float64, stored as `dtype`. Story memory acts on the
     /// distribution, not on these states.
     #[pyo3(signature = (stories, max_rows, threads, dtype="float32", policy=None))]
     fn story_features(

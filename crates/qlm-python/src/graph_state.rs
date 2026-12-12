@@ -63,7 +63,7 @@ pub(crate) fn kind_name(k: g::NodeKind) -> &'static str {
         .expect("every kind is named")
 }
 
-fn mode(s: &str) -> PyResult<g::Mode> {
+pub(crate) fn mode(s: &str) -> PyResult<g::Mode> {
     g::Mode::from_name(s).ok_or_else(|| {
         let names: Vec<&str> = g::Mode::ALL.iter().map(|m| m.name()).collect();
         PyValueError::new_err(format!("unknown mode {s:?} ({})", names.join(", ")))

@@ -136,21 +136,28 @@ impl PyComposition {
     /// A document over `model`'s story session (policy as `BlockModel.story_session`), at most
     /// `max_tokens` ids. A numeric read needs `read_policy`: a callable `factory(frame_text)`
     /// returning `policy(level, items) -> scores` (as `qlm.derive`'s policy).
-    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None))]
+    /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
+    /// story read and story memory see; the composed stages read the whole document.
+    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None, admission=None))]
     fn session(
         &self,
         model: &PyBlockModel,
         max_tokens: usize,
         policy: Option<&Bound<'_, PyAny>>,
         read_policy: Option<Py<PyAny>>,
+        admission: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
         let pol = parse_policy(policy, model.inner.address.q1)?;
         let rp = read_policy.map(|f| Box::new(PyReadPolicy::new(f)) as Box<dyn ReadPolicy>);
+        let admission = crate::story::admission(admission)?;
+        let s = (self.inner)
+            .session_with(model.inner.clone(), pol, max_tokens, rp)
+            .map_err(err)?;
         Ok(PyComposedSession {
-            inner: self
-                .inner
-                .session_with(model.inner.clone(), pol, max_tokens, rp)
-                .map_err(err)?,
+            inner: match admission {
+                None => s,
+                Some(a) => s.with_admission(a),
+            },
         })
     }
 }
@@ -174,15 +181,26 @@ impl PyComposedSession {
         Ok(self.inner.base_log_probs().map_err(err)?.into_pyarray(py))
     }
 
-    /// Push an id; returns its log-probability (nats).
-    fn push(&mut self, tok: i64) -> PyResult<f64> {
+    /// Push an id; returns its log-probability (nats). `origin`: what produced it, a provenance
+    /// mode, as `StorySession.push`; required under an admission policy.
+    #[pyo3(signature = (tok, origin=None))]
+    fn push(&mut self, tok: i64, origin: Option<&str>) -> PyResult<f64> {
         let t = ids(&[tok], "token")?[0];
-        self.inner.push(t).map_err(err)
+        match origin.map(crate::graph_state::mode).transpose()? {
+            None => self.inner.push(t),
+            Some(m) => self.inner.push_from(t, m),
+        }
+        .map_err(err)
     }
 
-    fn push_unscored(&mut self, tok: i64) -> PyResult<()> {
+    #[pyo3(signature = (tok, origin=None))]
+    fn push_unscored(&mut self, tok: i64, origin: Option<&str>) -> PyResult<()> {
         let t = ids(&[tok], "token")?[0];
-        self.inner.push_unscored(t).map_err(err)
+        match origin.map(crate::graph_state::mode).transpose()? {
+            None => self.inner.push_unscored(t),
+            Some(m) => self.inner.push_unscored_from(t, m),
+        }
+        .map_err(err)
     }
 
     /// Greedy continuation: up to `n` ids, each the most probable (lowest id on ties), pushed;
@@ -198,7 +216,10 @@ impl PyComposedSession {
                     best = i;
                 }
             }
-            self.inner.push_unscored(best as u32).map_err(err)?;
+            (self
+                .inner
+                .push_unscored_from(best as u32, qlm_wgraph::Mode::Statistical))
+            .map_err(err)?;
             out.push(best as u32);
             if stop == Some(best as u32) {
                 break;

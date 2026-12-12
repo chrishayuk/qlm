@@ -13,13 +13,15 @@
 //! ([`crate::token_graph`]). [`StorySession::on_graph`] writes them into a caller's working graph
 //! (a composed session's document graph: one graph per document).
 
-use super::{SentenceTerms, StoryError, StoryLimits, StoryState};
+use super::admission::AdmittedStory;
+use super::{SentenceTerms, StoryAdmission, StoryContext, StoryError, StoryLimits, StoryState};
 use crate::model::Model;
 use crate::read_parts::ReadSource;
 use crate::readout::logsumexp;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
 use crate::token_graph::{ReadPath, TokenGraph};
+use qlm_wgraph::{Mode, Provenance};
 use std::ops::Deref;
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
@@ -34,6 +36,8 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     path: ReadPath,
     /// Whether the token graph is the caller's ([`StorySession::on_graph`]), not the story's own.
     shared: bool,
+    /// What the story's readers see under an admission policy (`None`: the whole story, `state`).
+    admitted: Option<AdmittedStory>,
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -113,6 +117,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             history: Vec::new(),
             path,
             shared,
+            admitted: None,
         })
     }
 
@@ -122,6 +127,36 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ReadPath::Graph { max_tokens } => TokenGraph::new(model, max_tokens)
                 .map(Some)
                 .map_err(|e| format!("{e:?}")),
+        }
+    }
+
+    /// The same (empty) story whose readers see only the sentences `admission` admits. Every token
+    /// must then be taken with its origin ([`StorySession::push_from`],
+    /// [`StorySession::push_unscored_from`]): one without is refused, never assumed observed.
+    pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
+        assert_eq!(self.state.tokens(), 0, "set before the story begins");
+        let window = self.model.story_read.as_ref().map_or(0, |r| r.window());
+        let (end, limits) = (self.model.end(), self.state.limits());
+        self.admitted = Some(AdmittedStory::new(admission, end, limits, window));
+        self
+    }
+
+    /// Whether every token must come with its origin (the session has an admission policy).
+    pub fn needs_origin(&self) -> bool {
+        self.admitted.is_some()
+    }
+
+    /// The story as its memory sees it: [`StorySession::state`], or the sentences admitted to the
+    /// memory.
+    pub fn memory_state(&self) -> &StoryState {
+        (self.admitted.as_ref()).map_or(&self.state, AdmittedStory::memory)
+    }
+
+    /// The story read's candidates for the next sentence.
+    fn story_context(&self) -> Option<StoryContext> {
+        match &self.admitted {
+            None => self.model.story_context(self.state.recent()),
+            Some(a) => self.model.story_context(a.recent().into_iter()),
         }
     }
 
@@ -176,7 +211,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     fn corrected(&self, z: Vec<f64>) -> Vec<f64> {
         match (&self.model.story, &self.terms) {
-            (Some(mem), Some(t)) => mem.log_probs(z, t, &self.state),
+            (Some(mem), Some(t)) => mem.log_probs(z, t, self.memory_state()),
             _ => {
                 let s = logsumexp(&z);
                 z.into_iter().map(|x| x - s).collect()
@@ -208,15 +243,25 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let g = tg.graph();
         let g = g.borrow();
         let toks = g.token_nodes();
-        // the kept sentences' tokens (each followed by its END) stand just before the current
-        // sentence's
-        let kept: usize = self.state.recent().map(|s| s.len() + 1).sum();
-        let mut at = toks.partition_point(|&n| n < tg.sentence()) - kept;
-        let mut nodes = Vec::new();
-        for s in self.state.recent() {
-            nodes.extend_from_slice(&toks[at..at + s.len()]);
-            at += s.len() + 1;
-        }
+        let nodes: Vec<_> = match &self.admitted {
+            Some(a) => {
+                let first = toks.len() - self.state.tokens();
+                let span = |r: std::ops::Range<usize>| &toks[first + r.start..first + r.end];
+                a.spans().into_iter().flat_map(span).copied().collect()
+            }
+            None => {
+                // the kept sentences' tokens (each followed by its END) stand just before the
+                // current sentence's
+                let kept: usize = self.state.recent().map(|s| s.len() + 1).sum();
+                let mut at = toks.partition_point(|&n| n < tg.sentence()) - kept;
+                let mut nodes = Vec::new();
+                for s in self.state.recent() {
+                    nodes.extend_from_slice(&toks[at..at + s.len()]);
+                    at += s.len() + 1;
+                }
+                nodes
+            }
+        };
         for a in &mut out.addressed {
             if a.source == ReadSource::Story {
                 (a.candidates.iter_mut().zip(&nodes)).for_each(|(c, &n)| c.node = Some(n));
@@ -230,7 +275,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     fn new_sentence(&self, tg: Option<TokenGraph>) -> Session<M> {
         Session::new(self.model.clone(), self.policy.clone())
             .expect("the policy was accepted at the start")
-            .in_story(self.model.story_context(self.state.recent()))
+            .in_story(self.story_context())
             .with_token_graph(tg)
     }
 
@@ -259,11 +304,23 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         Ok(())
     }
 
-    fn append(&mut self, tok: usize) -> Result<(), StoryError> {
+    fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<(), StoryError> {
+        if self.admitted.is_some() && origin.is_none() {
+            return Err(StoryError::Unsupported(
+                "a token without its origin under an admission policy",
+            ));
+        }
         // checked first, so a token refused (out of range, past the limit, or by the token
         // graph: a document graph's budgets or an open region) changes nothing
         self.check_push(tok)?;
         let closed = self.state.push(tok)?;
+        let sentence = self.sentence.token_graph().map(TokenGraph::sentence);
+        let mut whole = origin;
+        let mut refold = true;
+        if let (Some(a), Some(mode)) = (&mut self.admitted, origin) {
+            whole = Some(a.sentence_mode(mode));
+            refold = a.push(tok, mode);
+        }
         if closed {
             let mut tg = self.sentence.take_token_graph();
             if let Some(g) = &mut tg {
@@ -272,9 +329,25 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                     .expect("within the story's limit");
             }
             self.sentence = self.new_sentence(tg);
-            self.terms = terms_of(&self.model, &self.state);
+            if refold {
+                self.terms = terms_of(&self.model, self.memory_state());
+            }
         } else {
             self.sentence.push_unscored(tok);
+        }
+        if let (Some(tg), Some(mode)) = (self.sentence.token_graph(), origin) {
+            let g = tg.graph();
+            let mut g = g.borrow_mut();
+            let n = *g.token_nodes().last().expect("just written");
+            let by = |mode| Provenance {
+                mode,
+                by: None,
+                op: "story.push".into(),
+            };
+            g.set_provenance(n, by(mode)).expect("a token node");
+            if let (true, Some(s), Some(m)) = (closed, sentence, whole) {
+                g.set_provenance(s, by(m)).expect("a sentence node");
+            }
         }
         Ok(())
     }
@@ -282,6 +355,16 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// Append a token (a word, or END to close the sentence); returns its log-probability.
     /// A refused token (out of range, or past the story's limit) changes nothing.
     pub fn push(&mut self, tok: usize) -> Result<f64, StoryError> {
+        self.scored(tok, None)
+    }
+
+    /// [`StorySession::push`] of a token `origin` produced, recorded as the provenance of its
+    /// Token node (graph path) and used by the admission policy, if any.
+    pub fn push_from(&mut self, tok: usize, origin: Mode) -> Result<f64, StoryError> {
+        self.scored(tok, Some(origin))
+    }
+
+    fn scored(&mut self, tok: usize, origin: Option<Mode>) -> Result<f64, StoryError> {
         if tok > self.model.end() {
             return Err(StoryError::Token {
                 tok,
@@ -289,14 +372,21 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             });
         }
         let lp = self.next_log_probs()[tok];
-        self.append(tok)?;
+        self.append(tok, origin)?;
         self.history.push(Some(lp));
         Ok(lp)
     }
 
     /// Append a token without scoring it (a prompt).
     pub fn push_unscored(&mut self, tok: usize) -> Result<(), StoryError> {
-        self.append(tok)?;
+        self.append(tok, None)?;
+        self.history.push(None);
+        Ok(())
+    }
+
+    /// [`StorySession::push_unscored`] of a token `origin` produced.
+    pub fn push_unscored_from(&mut self, tok: usize, origin: Mode) -> Result<(), StoryError> {
+        self.append(tok, Some(origin))?;
         self.history.push(None);
         Ok(())
     }
@@ -325,9 +415,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ));
         }
         self.state.reset();
+        if let Some(a) = &mut self.admitted {
+            a.reset();
+        }
         let tg = Self::token_graph(&self.model, self.path).expect("accepted at the start");
         self.sentence = self.new_sentence(tg);
-        self.terms = terms_of(&self.model, &self.state);
+        self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
         Ok(())
     }

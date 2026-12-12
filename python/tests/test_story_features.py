@@ -2,6 +2,7 @@
 checkpoints (bc, fr) with a synthetic story read and interaction block added, so that every kind of read acts:
 - features equal a story session's own states exactly, and each read equals what ablating it takes away;
 - batches, thread counts and dtypes do not change a value; batches are bounded and stories are taken lazily;
+- under an admission policy (requirement 14) one session equals the two it replaces;
 - an inspected position agrees with the features, explains its weights and changes nothing; refusals.
 
     QLM_HOME=~/.cache/qlm QLM_OFFLINE=1 python python/tests/test_story_features.py
@@ -108,6 +109,28 @@ def main():
             s.push(t)
         check(ok, f"{name}: the inspected position agrees with the features and changes nothing")
 
+        rules = {"story_read": {"observed": "all", "statistical": 1}, "memory": {"observed": "all"}}
+        one, free = eng.story_session(n, admission=rules), eng.story_session(n)
+        done, ok, differs = [], True, False
+        for sent, origin in [(enc[0], "observed"), (enc[1], "statistical"), (enc[2], "statistical"), (enc[0], "statistical")]:
+            read, mem = eng.story_session(n), eng.story_session(n)
+            given = [s for s, o in done if o == "observed"]
+            for s, keep in ((read, given + [s for s, o in done if o == "statistical"][-1:]), (mem, given)):
+                for t in sum(keep, []):
+                    s.push_unscored(t)
+            for t in sent:
+                lp = one.next_log_probs()
+                ok &= np.array_equal(lp, mem.log_probs_from(read.base_logits()))
+                differs |= not np.array_equal(lp, free.next_log_probs())
+                one.push(t, origin)
+                for s in (read, mem, free):
+                    s.push_unscored(t)
+            done.append((sent, origin))
+        check(ok and differs, f"{name}: an admission policy equals the two sessions it replaces")
+        seen = {p for a in one.inspect()["addressing"].values() for p in a["provenance"]}
+        check(seen == {"observed", "statistical"}, f"{name}: candidates carry their origin")
+        raises(lambda: one.push(0), f"{name}: a policy needs every token's origin")
+
     def taken():
         for s in stories:
             seen.append(1)
@@ -123,6 +146,9 @@ def main():
     raises(lambda: eng.story_features([], max_rows=1, threads=0), "threads must be positive")
     raises(lambda: eng.story_features([], max_rows=1, threads=1, dtype="int8"), "an unknown dtype is refused")
     check(list(eng.story_features([], max_rows=1, threads=1)) == [], "no stories, no batches")
+    for bad in ({"reader": {}}, {"memory": {"guess": "all"}}, {"memory": {"observed": "some"}}, {"memory": {"observed": -1}}):
+        raises(lambda: eng.story_session(9, admission=bad), f"refused: admission {bad}")
+    raises(lambda: eng.story_session(9).push(0, "guess"), "an unknown origin is refused")
     print(f"{len(FAILS)} failed")
     sys.exit(1 if FAILS else 0)
 
