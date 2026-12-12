@@ -6,6 +6,7 @@ use crate::graph_state::{kind as node_kind, provenance, state_err};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use qlm_wgraph as g;
+use qlm_wgraph::basics::NodeId;
 
 fn projection(input: usize, map: &Bound<'_, PyAny>) -> PyResult<g::Projection> {
     let map = (!map.is_none()).then(|| matrix(map)).transpose()?;
@@ -97,13 +98,13 @@ impl PyGraph {
         &mut self,
         kind: &str,
         c: &PyCombination,
-        sources: Vec<(g::NodeId, String)>,
+        sources: Vec<(NodeId, String)>,
         out: &str,
         mode: &str,
         op: &str,
         by: Option<&str>,
         rel: &str,
-    ) -> PyResult<g::NodeId> {
+    ) -> PyResult<NodeId> {
         if sources.is_empty() {
             return Err(PyValueError::new_err("a combined node needs its sources"));
         }
