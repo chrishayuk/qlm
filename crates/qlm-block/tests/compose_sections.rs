@@ -524,3 +524,82 @@ fn a_composed_session_is_equal_on_both_read_paths_in_one_document_graph() {
     .unwrap();
     assert!(s.reset().is_err());
 }
+
+/// Every base array and configuration value of a checkpoint broken in turn (its files and hashes consistent, as a
+/// writer's mistake would leave them): the loader refuses it with an error, or gives a model that
+/// predicts; it never panics, and never predicts a distribution that is not one.
+#[test]
+fn a_broken_base_checkpoint_is_refused_never_a_panic() {
+    let (t, _) = write(
+        &Composition::new(config(&model()), data(&model()), model().v1()).unwrap(),
+        &model(),
+        "broken",
+    );
+    let good = Checkpoint::open(t.0.join("base")).unwrap();
+    let outcome = |ck: &Checkpoint, what: &str| -> Option<String> {
+        let r = std::panic::catch_unwind(|| match Model::from_checkpoint(ck) {
+            Err(e) => Some(e.to_string()),
+            Ok(m) => {
+                let mut s = Session::new(&m, Policy::Threshold).unwrap();
+                for t in [1, 2, 1] {
+                    let p: f64 = s.next_log_probs().iter().map(|l| l.exp()).sum();
+                    assert!((p - 1.0).abs() < 1e-9, "{what}: probabilities sum to {p}");
+                    s.push(t);
+                }
+                None
+            }
+        });
+        r.unwrap_or_else(|_| panic!("{what}: a panic, not an error"))
+    };
+    assert_eq!(outcome(&good, "valid"), None);
+    for name in ["ein", "eq1", "m", "bb", "w"] {
+        let with = |f: &dyn Fn(&mut Array)| {
+            let mut ck = good.clone();
+            f(ck.arrays.get_mut(name).unwrap());
+            ck
+        };
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let last = with(&|a| *a.data.last_mut().unwrap() = x);
+            let e = outcome(&last, name).unwrap_or_else(|| panic!("{name} with {x} loaded"));
+            assert!(e.contains("non-finite") && e.contains(name), "{e}");
+        }
+        for shape in [
+            vec![],
+            vec![0],
+            vec![0, 0],
+            vec![1],
+            vec![1, 1],
+            vec![0, 5],
+            vec![2, 3, 4],
+        ] {
+            let n = shape.iter().product();
+            let ck = with(&|a| *a = Array::new(shape.clone(), vec![0.5; n]));
+            assert!(
+                outcome(&ck, name).is_some(),
+                "{name} of shape {shape:?} loaded"
+            );
+        }
+        let mut ck = good.clone();
+        ck.arrays.remove(name);
+        assert!(outcome(&ck, name).is_some(), "loaded without {name}");
+    }
+    for key in ["d", "dq", "top", "bands", "use_att", "use_memory"] {
+        let big = u64::MAX;
+        for x in [
+            json!(null),
+            json!(-1),
+            json!(0),
+            json!(1),
+            json!(big),
+            json!("2"),
+            json!([0, 0, 0]),
+            json!([1, big, 3]),
+            json!([1, 2]),
+            json!(true),
+        ] {
+            let mut ck = good.clone();
+            ck.manifest["config"][key] = x.clone();
+            outcome(&ck, &format!("config.{key} = {x}"));
+        }
+    }
+}

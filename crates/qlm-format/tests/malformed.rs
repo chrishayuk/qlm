@@ -386,3 +386,104 @@ fn requires_is_checked() {
         assert!(c.check_requires(&["story/1"]).is_err());
     }
 }
+
+/// Rewrite the vocabulary file and its manifest hash.
+fn replace_vocab(ck: &Path, text: &str) {
+    fs::write(ck.join("vocab.txt"), text).unwrap();
+    let h = sha256_hex(text.as_bytes());
+    edit_manifest(ck, |m| m["vocab"]["sha256"] = h.into());
+}
+
+#[test]
+fn a_vocabulary_holds_one_word_per_line_and_no_more() {
+    for text in ["a\nb\n", "a\nb"] {
+        let (_t, ck) = valid("vocab-ok");
+        replace_vocab(&ck, text);
+        assert_eq!(Checkpoint::open(&ck).unwrap().vocab, ["a", "b"]);
+    }
+    // an empty vocabulary, as the writer writes it
+    let (t, _) = valid("vocab-empty");
+    let a = BTreeMap::from([("w".to_string(), Array::new(vec![1], vec![1.0]))]);
+    write(
+        t.0.join("none"),
+        &a,
+        &[],
+        json!({}),
+        json!({}),
+        json!({}),
+        "now",
+    )
+    .unwrap();
+    let none = Checkpoint::open(t.0.join("none")).unwrap();
+    assert!(none.vocab.is_empty());
+    // a word split over two lines shifts every later id: refused, not read as other words
+    for text in ["a\nx\nb\n", "a\nb\nc", "a\nb\n\n"] {
+        let (_t, ck) = valid("vocab-long");
+        replace_vocab(&ck, text);
+        refused(&ck, "longer than its stated size");
+    }
+    let (_t, ck) = valid("vocab-short");
+    replace_vocab(&ck, "a");
+    refused(&ck, "shorter than its stated size");
+}
+
+fn write_to(out: &Path, array: &str, word: &str, config: Value) -> Result<String, String> {
+    let a = Array::new(vec![1], vec![1.0]);
+    write(
+        out,
+        &BTreeMap::from([(array.to_string(), a)]),
+        &["a".to_string(), word.to_string()],
+        config,
+        json!({}),
+        json!({}),
+        "now",
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn names(dir: &Path) -> Vec<String> {
+    let mut n: Vec<String> = (fs::read_dir(dir).unwrap())
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    n.sort();
+    n
+}
+
+#[test]
+fn a_refused_or_failed_write_leaves_nothing_behind() {
+    let (t, _) = valid("writer");
+    let before = names(&t.0);
+    for (array, word, config, want) in [
+        ("../../escaped", "b", json!({}), "not a file name"),
+        ("sub/w", "b", json!({}), "not a file name"),
+        ("", "b", json!({}), "not a file name"),
+        ("w", "b\nc", json!({}), "line end"),
+        // refused only once the arrays are written
+        ("w", "b", json!({"d": 0.5}), "floats are not allowed"),
+    ] {
+        let e = write_to(&t.0.join("new"), array, word, config).unwrap_err();
+        assert!(e.contains(want), "{e}");
+        assert_eq!(names(&t.0), before, "{want}");
+    }
+    write_to(&t.0.join("new"), "w", "b", json!({})).unwrap();
+    Checkpoint::open(t.0.join("new")).unwrap();
+}
+
+/// Outputs that differ only after a dot have their own partial directories, also in one process.
+#[test]
+fn concurrent_writes_do_not_share_a_directory() {
+    let (t, _) = valid("concurrent");
+    std::thread::scope(|s| {
+        for i in 0..8 {
+            let out = t.0.join(format!("model.v{i}"));
+            s.spawn(move || {
+                let w = format!("w{i}");
+                let id = write_to(&out, &w, &w, json!({"d": i})).unwrap();
+                let ck = Checkpoint::open(&out).unwrap();
+                assert_eq!((&ck.id, ck.vocab[1].as_str()), (&id, w.as_str()));
+                assert!(ck.array(&w).is_ok());
+            });
+        }
+    });
+    assert_eq!(names(&t.0).len(), 9, "no partial directory is left");
+}

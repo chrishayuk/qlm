@@ -72,6 +72,20 @@ pub fn composition_features(ck: &Checkpoint) -> Result<Vec<String>> {
 /// together.
 pub const VALUES_FEATURE: &str = "values/1";
 
+/// The base model's arrays (those a checkpoint has are checked finite).
+const BASE_ARRAYS: [&str; 10] = [
+    "ein",
+    "eq1",
+    "m",
+    "bb",
+    "qb",
+    "keys",
+    "vals",
+    "tau",
+    "key_counts",
+    "w",
+];
+
 /// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
 /// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`
 /// is its current name. Either may be given; both must then agree.
@@ -148,7 +162,18 @@ impl Model {
         if b.len() != 3 {
             return bad("config.bands must have 3 entries".into());
         }
+        for name in BASE_ARRAYS {
+            if let Some(a) = ck.arrays.get(name) {
+                super::load_heads::finite(a, name)?;
+            }
+        }
         let ein = ck.array("ein")?;
+        if ein.shape.len() != 2 || ein.rows() < 2 {
+            return bad(format!(
+                "ein is {:?}; it needs a row per word, END and START",
+                ein.shape
+            ));
+        }
         let v = ein.rows() - 2;
         if ein.cols() != d || ck.vocab.len() != v {
             return bad(format!(
