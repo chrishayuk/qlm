@@ -288,7 +288,8 @@ fn a_composed_session_is_its_accepted_ids() {
                 },
                 k => {
                     let tok = match (k, word) {
-                        (6..=8, _) => r.below(v.len() + 3) as u32, // anything, valid or not
+                        // around the open vocabulary's own ids, valid here or not
+                        (6..=11, _) => base - 2 + r.below(v.len() + 5 - base as usize) as u32,
                         (_, None) if k < 16 => spell,
                         (_, None) if k < 20 => m.end() as u32,
                         (_, None) => r.below(base as usize) as u32,
