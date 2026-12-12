@@ -122,6 +122,7 @@ pub mod read_parts;
 pub mod readout;
 pub mod role;
 pub mod route;
+pub mod sample;
 pub mod sections;
 pub mod select;
 pub mod session;

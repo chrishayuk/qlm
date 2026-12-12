@@ -42,6 +42,7 @@
 mod config;
 mod document;
 mod evidence;
+mod generate;
 mod numeric;
 mod numeric_config;
 mod rules;
@@ -57,6 +58,7 @@ pub use config::{
 };
 pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence};
+pub use generate::Stop;
 pub use numeric::{
     BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
 };

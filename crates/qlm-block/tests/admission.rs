@@ -307,6 +307,19 @@ fn a_session_records_what_produced_its_results() {
         ),
         memory: None,
     };
+    assert_eq!(
+        StoryAdmission::from_json(&policy.to_json()).unwrap(),
+        policy
+    );
+    for bad in [
+        "[]",
+        r#"{"x": null}"#,
+        r#"{"memory": {"observed": true}}"#,
+        r#"{"memory": {"seen": 1}}"#,
+    ] {
+        let bad: serde_json::Value = serde_json::from_str(bad).unwrap();
+        assert!(StoryAdmission::from_json(&bad).is_err(), "{bad}");
+    }
     let r = plain(&m).record();
     assert_eq!(
         (&r["admission"], &r["model_id"]),

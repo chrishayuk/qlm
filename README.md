@@ -27,8 +27,8 @@ first-class objects.
 - **Still transitional.**
   - The composed session's stages do not run on the cycle yet, and some per-session state is still in arrays beside
     the graph.
-  - The numeric read's scoring policy is Python, registered by name, so a checkpoint with a numeric read cannot
-    answer by itself.
+  - A checkpoint whose numeric read was scored by registered Python needs its `read_templates` section added before it
+    can answer by itself (`qlm run`); no delivered checkpoint has it yet.
 - **Not yet safe to deliver.** An acquired program's validated inputs are not checked on every call, so no delivered
   model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md)).
 
@@ -234,6 +234,7 @@ qlm block trace    CKPT "a girl named lily saw a cat ."   # per token: bits, rea
 qlm block score    CKPT sentences.txt --tokens bits.txt  # one thread; per-token log2 costs, full precision
 qlm story score    CKPT stories.txt --max-tokens 2000  # one sentence per line, a blank line between stories
 qlm story generate CKPT --max-tokens 2000 --prompt "first sentence . | second ." --sentences 3
+qlm run            CKPT requests.jsonl                 # a whole composed model, one JSON request per line
 qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # reproducible
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```

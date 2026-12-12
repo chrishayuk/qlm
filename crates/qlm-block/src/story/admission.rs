@@ -32,6 +32,34 @@ pub struct StoryAdmission {
 }
 
 impl StoryAdmission {
+    /// From [`StoryAdmission::to_json`]'s form; a reader not given admits every sentence.
+    pub fn from_json(v: &Value) -> Result<StoryAdmission, String> {
+        let mut out = StoryAdmission::default();
+        for (reader, rules) in v.as_object().ok_or("an admission policy is an object")? {
+            let slot = match reader.as_str() {
+                "story_read" => &mut out.story_read,
+                "memory" => &mut out.memory,
+                r => return Err(format!("unknown reader {r:?} (story_read, memory)")),
+            };
+            if rules.is_null() {
+                continue;
+            }
+            let rule = |(mode, admit): (&String, &Value)| {
+                let m = Mode::from_name(mode).ok_or_else(|| format!("unknown mode {mode:?}"))?;
+                match (admit.as_u64(), admit.as_str()) {
+                    (Some(n), _) => Ok((m, Admit::Last(n as usize))),
+                    (_, Some("all")) => Ok((m, Admit::All)),
+                    _ => Err(format!("a rule is \"all\" or a count, not {admit}")),
+                }
+            };
+            let rules = rules.as_object().ok_or("a reader's rules are an object")?;
+            *slot = Some(Admission::new(
+                rules.iter().map(rule).collect::<Result<_, String>>()?,
+            )?);
+        }
+        Ok(out)
+    }
+
     /// `{"story_read": RULES, "memory": RULES}`: per mode `"all"` or a count, `null` for a reader
     /// that admits every sentence.
     pub fn to_json(&self) -> Value {

@@ -72,6 +72,19 @@ impl ValueTrace {
         self.support.first().map(|&i| self.node(i))
     }
 
+    /// The derivation [`ValueTrace::top`] shows: the most probable one that gives the emitted value.
+    pub fn emitted(&self) -> Option<usize> {
+        self.support.first().copied()
+    }
+
+    /// The most probable derivation of the whole read, the first on ties. It is not always one of
+    /// the emitted value's: a value's probability is the sum over its derivations, and the value is
+    /// emitted through the gate and the vocabulary, so this does not say what was answered.
+    pub fn most_probable(&self) -> Option<usize> {
+        let p = &self.read.derivations.probs;
+        (0..p.len()).rev().max_by(|&a, &b| p[a].total_cmp(&p[b]))
+    }
+
     /// Derivation `i` as a tree.
     pub fn node(&self, i: usize) -> Node {
         let d: &Derivation = &self.read.derivations.items[i];

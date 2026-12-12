@@ -13,12 +13,14 @@ The full inventory is [`../stocktake/`](../stocktake/README.md).
 1. **Engine consolidation: done.** Read introspection, admission, checkpoint hardening, random-sequence session tests and one-state
    decoding are merged. Qualified together: 39 of 39 correctness checks, 17 of 17 timing and determinism checks
    ([baseline](../benchmarks/ENGINE-BASELINE.md)).
-2. **A self-contained checkpoint: next.** The engine loads and runs a language and computation model with no research Python and no
+2. **A self-contained checkpoint: the mechanisms are built; the first checkpoint's acceptance gate is not yet passed.** The engine loads and runs a language and computation model with no research Python and no
    fitted files outside the checkpoint:
-   - the numeric read's scorer in Rust, with its word lists, token pattern and feature templates as checkpoint data;
-   - replacing chosen sections of a checkpoint with every other array unchanged (`write_sections` only adds);
-   - a session reports its admission policy, and a derived model has its own identity;
-   - native sampling (temperature, top-k) from given random draws.
+   - the numeric read's scorer in Rust, with its word lists and feature templates as checkpoint data (section `read_templates`);
+   - replacing chosen sections of a checkpoint with every other array unchanged (`write_sections(replace=True)`);
+   - a changed model has its own identity, and a session's `record()` names its model, admission policy, composition and read policy,
+     or says that one is untracked because the caller gave it;
+   - native sampling (temperature, top-k) from given random draws;
+   - `qlm run`: a whole composed model answering requests from its checkpoint alone.
 
    The first such checkpoint is a reference for the execution contract, not a clean model.
 3. **Trustworthy acquired computation.** Validated domains checked at every call, refusal causes told apart, and acquired-only execution
@@ -162,8 +164,7 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 
 Small, recorded at the merge; none changes a prediction.
 - **Introspection.** `inspect()` is inconsistent on a model without attention.
-- **Admission.** A policy for a reader the model does not have is accepted without warning. The policy in use is not reported by the
-  session. The composed session's own stages take no policy.
+- **Admission.** A policy for a reader the model does not have is accepted without warning. The composed session's own stages take no policy.
 - **Failed pushes.**
   - A prediction that panics does not end the session, and could leave a temporary graph region open.
   - Some errors that changed nothing still end it.

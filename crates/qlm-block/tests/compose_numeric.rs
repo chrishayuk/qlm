@@ -370,6 +370,14 @@ fn an_emitted_value_has_its_trace() {
     assert!(t.posterior.iter().any(|(v, _)| v == "7"));
     let top = t.top().unwrap();
     assert_eq!(top.expression(), "3 + 4");
+    // what was emitted and the read's most probable derivation are different accounts: all ten tie
+    // here, and the first is the number 3
+    let value = |i: Option<usize>| t.read.derivations.items[i.unwrap()].value.to_string();
+    assert_eq!(value(t.emitted()), "7");
+    assert_eq!(
+        (t.most_probable(), value(t.most_probable())),
+        (Some(0), "3".into())
+    );
     match &top {
         Node::Apply {
             op, level, args, ..
