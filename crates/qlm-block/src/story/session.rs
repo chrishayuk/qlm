@@ -38,6 +38,9 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     shared: bool,
     /// What the story's readers see under an admission policy (`None`: the whole story, `state`).
     admitted: Option<AdmittedStory>,
+    /// The mode of the sentence in progress: of its last token that was not observed, else
+    /// observed; unknown (`None`) if a token came without its origin and none was otherwise.
+    mode: Option<Mode>,
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -118,6 +121,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             path,
             shared,
             admitted: None,
+            mode: Some(Mode::Observed),
         })
     }
 
@@ -152,11 +156,14 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         (self.admitted.as_ref()).map_or(&self.state, AdmittedStory::memory)
     }
 
-    /// The story read's candidates for the next sentence.
-    fn story_context(&self) -> Option<StoryContext> {
+    /// The story read's candidates for the next sentence, on the token graph `tg` (graph path).
+    fn story_context(&self, tg: Option<&TokenGraph>) -> Option<StoryContext> {
         match &self.admitted {
             None => self.model.story_context(self.state.recent()),
-            Some(a) => self.model.story_context(a.recent().into_iter()),
+            Some(a) => {
+                let recent = a.recent(tg);
+                self.model.story_context(recent.iter().map(Vec::as_slice))
+            }
         }
     }
 
@@ -244,11 +251,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let g = g.borrow();
         let toks = g.token_nodes();
         let nodes: Vec<_> = match &self.admitted {
-            Some(a) => {
-                let first = toks.len() - self.state.tokens();
-                let span = |r: std::ops::Range<usize>| &toks[first + r.start..first + r.end];
-                a.spans().into_iter().flat_map(span).copied().collect()
-            }
+            Some(a) => a.nodes(&g),
             None => {
                 // the kept sentences' tokens (each followed by its END) stand just before the
                 // current sentence's
@@ -275,7 +278,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     fn new_sentence(&self, tg: Option<TokenGraph>) -> Session<M> {
         Session::new(self.model.clone(), self.policy.clone())
             .expect("the policy was accepted at the start")
-            .in_story(self.story_context())
+            .in_story(self.story_context(tg.as_ref()))
             .with_token_graph(tg)
     }
 
@@ -314,42 +317,59 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         // graph: a document graph's budgets or an open region) changes nothing
         self.check_push(tok)?;
         let closed = self.state.push(tok)?;
-        let sentence = self.sentence.token_graph().map(TokenGraph::sentence);
-        let mut whole = origin;
-        let mut refold = true;
-        if let (Some(a), Some(mode)) = (&mut self.admitted, origin) {
-            whole = Some(a.sentence_mode(mode));
-            refold = a.push(tok, mode);
-        }
-        if closed {
-            let mut tg = self.sentence.take_token_graph();
-            if let Some(g) = &mut tg {
-                g.push(&self.model, tok).expect("within the story's limit");
-                g.begin_sentence(&self.model)
-                    .expect("within the story's limit");
-            }
-            self.sentence = self.new_sentence(tg);
-            if refold {
-                self.terms = terms_of(&self.model, self.memory_state());
-            }
-        } else {
+        self.mode = match origin {
+            Some(Mode::Observed) => self.mode,
+            Some(m) => Some(m),
+            None => self.mode.filter(|&m| m != Mode::Observed),
+        };
+        if !closed {
             self.sentence.push_unscored(tok);
-        }
-        if let (Some(tg), Some(mode)) = (self.sentence.token_graph(), origin) {
-            let g = tg.graph();
-            let mut g = g.borrow_mut();
-            let n = *g.token_nodes().last().expect("just written");
-            let by = |mode| Provenance {
-                mode,
-                by: None,
-                op: "story.push".into(),
-            };
-            g.set_provenance(n, by(mode)).expect("a token node");
-            if let (true, Some(s), Some(m)) = (closed, sentence, whole) {
-                g.set_provenance(s, by(m)).expect("a sentence node");
+            self.record(self.sentence.token_graph(), origin);
+            if let Some(a) = &mut self.admitted {
+                a.word(tok);
             }
+            return Ok(());
+        }
+        let mut tg = self.sentence.take_token_graph();
+        if let Some(g) = &mut tg {
+            g.push(&self.model, tok).expect("within the story's limit");
+        }
+        self.record(tg.as_ref(), origin);
+        let mode = self.mode.replace(Mode::Observed);
+        let refold = match (&mut self.admitted, mode) {
+            (Some(a), Some(mode)) => a.close(mode, tg.as_ref()),
+            _ => true,
+        };
+        if let Some(g) = &mut tg {
+            g.begin_sentence(&self.model)
+                .expect("within the story's limit");
+        }
+        self.sentence = self.new_sentence(tg);
+        if refold {
+            self.terms = terms_of(&self.model, self.memory_state());
         }
         Ok(())
+    }
+
+    /// Records the last token's origin, if given, on its node, and the sentence's mode so far on
+    /// the sentence's, where it is known.
+    fn record(&self, tg: Option<&TokenGraph>, origin: Option<Mode>) {
+        let (Some(tg), Some(origin)) = (tg, origin) else {
+            return;
+        };
+        let by = |mode| Provenance {
+            mode,
+            by: None,
+            op: "story.push".into(),
+        };
+        let g = tg.graph();
+        let mut g = g.borrow_mut();
+        let n = *g.token_nodes().last().expect("just written");
+        g.set_provenance(n, by(origin)).expect("a token node");
+        if let Some(mode) = self.mode {
+            g.set_provenance(tg.sentence(), by(mode))
+                .expect("a sentence node");
+        }
     }
 
     /// Append a token (a word, or END to close the sentence); returns its log-probability.
@@ -415,6 +435,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             ));
         }
         self.state.reset();
+        self.mode = Some(Mode::Observed);
         if let Some(a) = &mut self.admitted {
             a.reset();
         }
