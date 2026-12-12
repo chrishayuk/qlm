@@ -24,6 +24,10 @@ pub struct PyStoryFeatures {
     held: Option<Vec<usize>>,
     /// Stories already returned (the next batch's first story index).
     done: usize,
+    /// An error met after stories that were good: raised once they have been returned.
+    failed: Option<PyErr>,
+    /// The stories have ended or failed: nothing more is taken.
+    over: bool,
 }
 
 impl PyStoryFeatures {
@@ -63,41 +67,62 @@ impl PyStoryFeatures {
             pool: (rayon::ThreadPoolBuilder::new().num_threads(threads).build()).map_err(err)?,
             held: None,
             done: 0,
+            failed: None,
+            over: false,
         })
     }
 
-    /// The next stories that fit in one batch; empty at the end.
+    /// The next stories that fit in one batch; empty at the end. A batch holds at most `max_rows`
+    /// rows and as many stories (a story may be empty). An error ends the stream, after the good
+    /// stories before it have been returned.
     fn take(&mut self, py: Python<'_>) -> PyResult<Vec<Vec<usize>>> {
         let (mut out, mut rows) = (Vec::new(), 0);
-        loop {
-            let story = match self.held.take() {
-                Some(s) => s,
-                None => match self.stories.bind(py).clone().next() {
-                    None => return Ok(out),
-                    Some(s) => s?.extract()?,
-                },
-            };
-            let index = self.done + out.len();
-            let end = self.model.end();
-            if let Some(t) = story.iter().find(|&&t| t > end) {
-                return Err(PyValueError::new_err(format!(
-                    "story {index}: token {t} out of range (END is {end})"
-                )));
+        while !self.over && out.len() < self.max_rows {
+            match self.story(py, self.done + out.len()) {
+                Ok(Some(s)) if rows + s.len() > self.max_rows => {
+                    self.held = Some(s);
+                    break;
+                }
+                Ok(Some(s)) => {
+                    rows += s.len();
+                    out.push(s);
+                }
+                Ok(None) => self.over = true,
+                Err(e) => (self.over, self.failed) = (true, Some(e)),
             }
-            if story.len() > self.max_rows {
-                return Err(PyValueError::new_err(format!(
-                    "story {index} has {} rows, more than max_rows {}",
-                    story.len(),
-                    self.max_rows
-                )));
-            }
-            if rows + story.len() > self.max_rows {
-                self.held = Some(story);
-                return Ok(out);
-            }
-            rows += story.len();
-            out.push(story);
         }
+        match self.failed.take() {
+            Some(e) if out.is_empty() => Err(e),
+            e => {
+                self.failed = e;
+                Ok(out)
+            }
+        }
+    }
+
+    /// The next story, checked; `index` is its place in the stream. `None`: there are no more.
+    fn story(&mut self, py: Python<'_>, index: usize) -> PyResult<Option<Vec<usize>>> {
+        if let Some(s) = self.held.take() {
+            return Ok(Some(s));
+        }
+        let story: Vec<usize> = match self.stories.bind(py).clone().next() {
+            None => return Ok(None),
+            Some(s) => s?.extract()?,
+        };
+        let end = self.model.end();
+        if let Some(t) = story.iter().find(|&&t| t > end) {
+            return Err(PyValueError::new_err(format!(
+                "story {index}: token {t} out of range (END is {end})"
+            )));
+        }
+        if story.len() > self.max_rows {
+            return Err(PyValueError::new_err(format!(
+                "story {index} has {} rows, more than max_rows {}",
+                story.len(),
+                self.max_rows
+            )));
+        }
+        Ok(Some(story))
     }
 }
 

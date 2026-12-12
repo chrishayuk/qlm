@@ -142,6 +142,31 @@ def main():
     check(len(seen) == 2, "only the next story beyond a batch is read ahead")
     raises(lambda: next(eng.story_features([[end + 1]], max_rows=9, threads=1)), "a token out of range is refused")
     raises(lambda: next(eng.story_features([[0] * 9], max_rows=8, threads=1)), "a story past max_rows is refused")
+
+    def broken():
+        yield stories[0]
+        raise KeyError("the caller's own error")
+    good, big = stories[0], 4 * max(map(len, stories))
+    for bad, what in (([good, stories[1], [end + 1], good], "a bad token"), ([good, [0] * (big + 1), good], "a long story"),
+                      (broken(), "the caller's iterator failing")):
+        it, got = eng.story_features(bad, max_rows=big, threads=1), []
+        try:
+            for b in it:
+                got += b["story"].tolist()
+            check(False, f"{what}: an error")
+        except (ValueError, KeyError):
+            check(sorted(set(got)) == ([0, 1] if what == "a bad token" else [0]), f"{what}: the stories before it are returned")
+        check(list(it) == [], f"{what}: the stream has ended")
+    many = [len(set(b["story"].tolist())) for b in eng.story_features([[], [], good, []] * 9, max_rows=big, threads=1)]
+    check(sum(many) == 9, "empty stories have no rows and lose none")
+
+    def endless():
+        while True:
+            seen.append(1)
+            yield []
+    seen = []
+    next(eng.story_features(endless(), max_rows=7, threads=1))
+    check(len(seen) == 7, "a batch takes a bounded number of empty stories")
     raises(lambda: eng.story_features([], max_rows=0, threads=1), "max_rows must be positive")
     raises(lambda: eng.story_features([], max_rows=1, threads=0), "threads must be positive")
     raises(lambda: eng.story_features([], max_rows=1, threads=1, dtype="int8"), "an unknown dtype is refused")
