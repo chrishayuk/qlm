@@ -45,10 +45,15 @@
 //! is read exactly as a calling program's store is, never written.
 
 use crate::capability::{id, Id};
+use crate::contract::ContractId;
 use crate::graph::{Action, Control, Memory, Next, Operation, ProgramGraph, StepBound, WindowRegs};
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_step::{record_bits, Budget, Instr, Machine, Operand, StepError, StepRecord, Target};
 use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Write};
+
+mod checked;
+use checked::Guard;
+pub use checked::{call_checked, Receipt, Remembered};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
@@ -119,6 +124,19 @@ pub enum ExecError {
     Work,
     /// The wrong number of arguments.
     Arity { expected: usize, given: usize },
+    /// Checked execution: this argument of the call is an integer outside the bounds of the contract the
+    /// call is held to. Found before the call's first step.
+    OutsideDomain {
+        contract: ContractId,
+        argument: usize,
+    },
+    /// Checked execution: this argument of the call is not an integer.
+    NotInteger {
+        contract: ContractId,
+        argument: usize,
+    },
+    /// Checked execution: this result of the call is not of the type its contract declares.
+    ResultType { contract: ContractId, output: usize },
     /// A called operation did not halt with a result (its own error inside).
     Call { node: usize, error: Box<ExecError> },
 }
@@ -195,7 +213,7 @@ pub fn call(
             given: args.len(),
         });
     }
-    call_valid(op, args, alu, bits, seen(op, caller)?, work)
+    call_valid(op, args, alu, bits, seen(op, caller)?, work, None)
 }
 
 /// The memory a top-level call gives `op`: what `caller` sees, under the operation's declaration
@@ -280,9 +298,10 @@ fn call_valid(
     bits: u64,
     seen: Seen,
     work: &mut Work,
+    guard: Option<&mut Guard<'_>>,
 ) -> Result<Vec<Value>, ExecError> {
     let mut m = machine(op, args, alu, bits, seen, u64::MAX)?;
-    run_valid(&mut m, &op.graph, work, None)?;
+    run_valid(&mut m, &op.graph, work, None, guard)?;
     results(&m, op)
 }
 
@@ -403,7 +422,7 @@ pub fn call_traced(
     let initial = m.store().clone();
     let mut marks = Vec::new();
     let outcome =
-        run_valid(&mut m, &op.graph, work, Some(&mut marks)).and_then(|()| results(&m, op));
+        run_valid(&mut m, &op.graph, work, Some(&mut marks), None).and_then(|()| results(&m, op));
     let ids = (op.graph.operations.iter())
         .map(id)
         .collect::<Result<Vec<_>, _>>()
@@ -481,6 +500,7 @@ fn perform(
     node: usize,
     work: &mut Work,
     marks: Option<&mut Vec<Mark>>,
+    guard: Option<&mut Guard<'_>>,
 ) -> Result<(), ExecError> {
     // a spent allowance refuses the action before it is counted as work, and before a call runs
     let (allowed, action) = (m.budget().steps, &g.nodes[node].action);
@@ -491,6 +511,10 @@ fn perform(
     }
     if !work.steps(action.steps()) {
         return Err(ExecError::Work);
+    }
+    let mut guard = guard;
+    if let Some(g) = guard.as_mut() {
+        g.executed(action.steps());
     }
     match action {
         Action::Instr(i) => m.step(i).map_err(ExecError::Step),
@@ -505,14 +529,18 @@ fn perform(
                 (_, Some(w)) => Seen::Window(m.store(), window(m, w, node)?),
             };
             let bits = m.store().capacity().bits;
-            let results =
-                call_valid(op, &values, m.alu(), bits, seen, work).map_err(|e| match e {
-                    ExecError::Work => ExecError::Work,
-                    e => ExecError::Call {
-                        node,
-                        error: Box::new(e),
-                    },
-                })?;
+            let results = match guard {
+                None => call_valid(op, &values, m.alu(), bits, seen, work, None),
+                // held to the contract this program's contract names for it, under the limits in force here
+                Some(g) => g.nested(c.operation, op, &values, m.alu(), bits, seen, work),
+            };
+            let results = results.map_err(|e| match e {
+                ExecError::Work => ExecError::Work,
+                e => ExecError::Call {
+                    node,
+                    error: Box::new(e),
+                },
+            })?;
             if let Some(marks) = marks {
                 marks.push((m.trace().len(), node, c.operation, c.args.clone()));
             }
@@ -524,7 +552,7 @@ fn perform(
 /// Runs `graph` on `machine` from node 0 until `HALT` or an error, within `work`.
 pub fn run(machine: &mut Machine, graph: &ProgramGraph, work: &mut Work) -> Result<(), ExecError> {
     graph.validate().map_err(ExecError::Graph)?;
-    run_valid(machine, graph, work, None)
+    run_valid(machine, graph, work, None, None)
 }
 
 fn run_valid(
@@ -532,10 +560,18 @@ fn run_valid(
     graph: &ProgramGraph,
     work: &mut Work,
     mut marks: Option<&mut Vec<Mark>>,
+    mut guard: Option<&mut Guard<'_>>,
 ) -> Result<(), ExecError> {
     let mut at = 0;
     loop {
-        perform(machine, graph, at, work, marks.as_deref_mut())?;
+        perform(
+            machine,
+            graph,
+            at,
+            work,
+            marks.as_deref_mut(),
+            guard.as_deref_mut(),
+        )?;
         let node = &graph.nodes[at];
         let c = cell(machine, &node.control, at)?;
         match node.cell(c) {

@@ -30,10 +30,10 @@
 //! - [`outcome`]: what a call gave, with the kinds of refusal told apart.
 //!
 //! Enforcing a contract at every call of an execution (nested calls, limits in force, remembered results) is
-//! the executor's part and is not in this module.
+//! the executor's part: [`crate::exec::call_checked`], over a [`Plan`].
 
 use crate::capability::{id, CapabilityError, Id};
-use crate::graph::{Memory, Operation, MAX_DEPTH};
+use crate::graph::{Memory, Operation};
 use qlm_alu::{BigInt, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -41,8 +41,10 @@ use std::fmt;
 
 pub mod json;
 pub mod outcome;
+pub mod plan;
 
 pub use outcome::{Limit, Malformed, Outcome};
+pub use plan::Plan;
 
 /// The version of the record. An unknown version is refused.
 pub const FORMAT: &str = "execution-contract/1";
@@ -353,37 +355,8 @@ impl Contracts {
         self.entries.iter().map(|(id, c)| (*id, c))
     }
 
-    /// That `contract` covers `op` and everything nested in it: `contract` is in the set and is a contract for
-    /// `op` ([`Contract::check`]), and so, at every depth, is the contract each caller names for each program
-    /// it calls.
+    /// That `contract` covers `op` and everything nested in it ([`Plan::new`]).
     pub fn closed(&self, contract: ContractId, op: &Operation) -> Result<(), ContractError> {
-        self.level(contract, op, MAX_DEPTH)
-    }
-
-    fn level(
-        &self,
-        contract: ContractId,
-        op: &Operation,
-        depth: usize,
-    ) -> Result<(), ContractError> {
-        if depth == 0 {
-            return Err(ContractError::TooDeep);
-        }
-        let c = self
-            .get(contract)
-            .ok_or(ContractError::Unresolved(contract))?;
-        c.check(op)?;
-        for o in &op.graph.operations {
-            let program = id(o).map_err(ContractError::Operation)?;
-            // `check` has shown that `calls` names it
-            let Some(inner) = c.calls.get(&program) else {
-                return Err(ContractError::Calls {
-                    missing: vec![program],
-                    extra: Vec::new(),
-                });
-            };
-            self.level(*inner, o, depth - 1)?;
-        }
-        Ok(())
+        Plan::new(self, contract, op).map(|_| ())
     }
 }

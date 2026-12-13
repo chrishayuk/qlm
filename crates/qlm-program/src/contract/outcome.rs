@@ -80,7 +80,18 @@ impl Outcome {
         }
     }
 
-    /// The outcome an execution error is: a reached limit, at any depth of nested calls, is
+    /// The nodes of the nested calls an error came through, outermost first (empty: the call itself).
+    pub fn path(error: &ExecError) -> Vec<usize> {
+        let (mut path, mut inner) = (Vec::new(), error);
+        while let ExecError::Call { node, error } = inner {
+            path.push(*node);
+            inner = error;
+        }
+        path
+    }
+
+    /// The outcome an execution error is: a call refused by its contract, at any depth, is that refusal
+    /// ([`Outcome::path`] says where); a reached limit, at any depth of nested calls, is
     /// [`Outcome::Exhausted`] with that limit; a wrong number of arguments is [`Outcome::Malformed`];
     /// everything else is [`Outcome::Failed`] with the error (which holds the path of nested calls).
     pub fn of_error(error: &ExecError) -> Outcome {
@@ -101,6 +112,23 @@ impl Outcome {
         };
         match (limit, error) {
             (Some(l), _) => Outcome::Exhausted(l),
+            _ if matches!(
+                inner,
+                ExecError::OutsideDomain { .. } | ExecError::NotInteger { .. }
+            ) =>
+            {
+                match inner {
+                    ExecError::OutsideDomain { argument, .. } => Outcome::OutsideDomain {
+                        argument: *argument,
+                    },
+                    ExecError::NotInteger { argument, .. } => {
+                        Outcome::Malformed(Malformed::NotInteger {
+                            argument: *argument,
+                        })
+                    }
+                    _ => unreachable!(),
+                }
+            }
             (None, ExecError::Arity { expected, given }) => Outcome::Malformed(Malformed::Arity {
                 expected: *expected,
                 given: *given,
