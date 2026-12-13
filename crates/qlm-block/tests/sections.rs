@@ -270,8 +270,66 @@ fn read_templates() -> sections::ReadTemplates {
     .unwrap()
 }
 
+/// A small evidence read placed after the mask terms (one bucket, one fade, a state of two columns).
+fn step() -> sections::StepSection {
+    use qlm_block::evidence_read::{EvidenceParams, Trust};
+    use qlm_block::state_read::StateSpec;
+    let (v, d, s) = (V1, 1, 2);
+    let seq =
+        |n: usize, k: f64| -> Vec<f64> { (0..n).map(|i| k * (i as f64 + 1.0) / 8.0).collect() };
+    sections::StepSection {
+        name: "read".into(),
+        after: Some(St::MaskTerms),
+        from: "prediction/below".into(),
+        to: "prediction/read".into(),
+        read: EvidenceParams {
+            words: v,
+            d,
+            vectors: seq(v * d, 1.0),
+            bias: seq(v, -0.5),
+            rec: seq(1, 0.25),
+            rec_word: seq(d, 2.0),
+            word_free: seq(v, 0.125),
+            count: seq(1, -1.0),
+            gate: seq(s, 0.5),
+            state_word: seq(s * d, -0.25),
+            match1: seq(1, 3.0),
+            match1_word: seq(d, 1.5),
+            match2: seq(1, -2.0),
+            context: seq(d * d, 0.75),
+            topic: seq(d * d, -0.375),
+            topic_scale: vec![1.5; d],
+            fades: vec![0.5],
+            scale: 0.1,
+            floor: Some(-700.0),
+            state_scale: vec![2.0; s],
+            edges: vec![],
+            window: 4,
+            end: END,
+            cleared: vec![1],
+            trust: vec![
+                (qlm_wgraph::Mode::Observed, Trust::zero(1)),
+                (
+                    qlm_wgraph::Mode::Statistical,
+                    Trust {
+                        recency: vec![0.5],
+                        ..Trust::zero(1)
+                    },
+                ),
+            ],
+            state: StateSpec {
+                leading: "block.x".into(),
+                groups: vec![],
+                scale: vec![],
+                single: false,
+            },
+        },
+    }
+}
+
 fn all(reverse: bool) -> Sections {
     Sections {
+        steps: vec![step()],
         exact: Some(exact()),
         mixture: Some(Mixture {
             exact: Some(ExactMix::Linear {
@@ -418,6 +476,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("capabilities", s.capabilities.is_some()),
         ("execution_contracts", s.execution_contracts.is_some()),
         ("capability_address", s.capability_address.is_some()),
+        ("steps", !s.steps.is_empty()),
     ] {
         if present {
             names.push(n);

@@ -110,6 +110,7 @@ impl PyComposition {
                 answer_table,
             )?,
             scorer: None,
+            steps: Vec::new(),
         };
         Ok(PyComposition {
             inner: Arc::new(Composition::new(cfg, data, v1).map_err(err)?),

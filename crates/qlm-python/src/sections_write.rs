@@ -167,6 +167,49 @@ fn read_templates(d: &Bound<'_, PyDict>) -> PyResult<b::sections::ReadTemplates>
     b::sections::ReadTemplates::from_json(&crate::from_py_json(d.py(), d.as_any())?).map_err(err)
 }
 
+/// steps = {"section": {...}, "arrays": {name: array}}: the steps section in its checkpoint format.
+fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
+    only(d, "steps", &["section", "arrays"])?;
+    let need = |k: &str| {
+        d.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("steps: missing {k:?}")))
+    };
+    let section = crate::from_py_json(d.py(), &need("section")?)?;
+    let arrays = need("arrays")?;
+    let arrays = arrays
+        .cast::<PyDict>()
+        .map_err(|_| PyValueError::new_err("steps arrays must be a dict"))?;
+    let mut held = std::collections::BTreeMap::new();
+    for (k, a) in arrays.iter() {
+        let a: numpy::PyReadonlyArrayDyn<'_, f64> = a
+            .extract()
+            .map_err(|e| PyValueError::new_err(format!("steps array: {e}")))?;
+        let a = a.as_array();
+        let data: Vec<f64> = a.iter().copied().collect();
+        held.insert(k.extract::<String>()?, (a.shape().to_vec(), data));
+    }
+    let used = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let out = b::sections::steps::from_parts(&section, &|name, shape| {
+        used.borrow_mut().insert(name.to_string());
+        match held.get(name) {
+            Some((s, data)) if s == shape => Ok(data.clone()),
+            Some((s, _)) => Err(qlm_format::Error::Format(format!(
+                "{name}: shape {s:?}, expected {shape:?}"
+            ))),
+            None => Err(qlm_format::Error::Format(format!(
+                "steps lacks array {name}"
+            ))),
+        }
+    })
+    .map_err(err)?;
+    match held.keys().find(|k| !used.borrow().contains(*k)) {
+        Some(k) => Err(PyValueError::new_err(format!(
+            "steps array {k} is not named by the section"
+        ))),
+        None => Ok(out),
+    }
+}
+
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
 /// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `span_copy`
@@ -187,11 +230,14 @@ fn read_templates(d: &Bound<'_, PyDict>) -> PyResult<b::sections::ReadTemplates>
 /// (`Library.provenance`); a composition that has a library writes it itself, and `capabilities` must then be that
 /// library (its provenance is added). `capability_address` (a qlm.capabilities.CapabilityAddress) is written as the
 /// `capability_address` section; every capability it names must be in the library written.
+/// `steps` = {"section": the `steps` section's JSON (qlm_block::sections::steps), "arrays": {name: float64 array}}
+/// places distribution steps in the composition's order; every array the section names must be given, with its
+/// shape, and no other.
 /// With `replace`, `base` may have sections: the ones given take the place of its own, or are added,
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -217,6 +263,7 @@ pub(crate) fn write_sections(
     read_templates: Option<&Bound<'_, PyDict>>,
     capabilities: Option<PyRef<'_, PyLibrary>>,
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
+    steps: Option<&Bound<'_, PyDict>>,
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
@@ -322,9 +369,13 @@ pub(crate) fn write_sections(
                 .collect::<PyResult<_>>()?,
             exact_prefix: Vec::new(),
             slot_rules: None,
+            steps: Vec::new(),
             model,
         },
     };
+    if let Some(d) = steps {
+        s.steps = self::steps(d)?;
+    }
     if let Some(l) = capabilities {
         let records = l.provenance_records().clone();
         let l = match s.capabilities.take() {

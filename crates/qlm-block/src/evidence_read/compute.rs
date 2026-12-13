@@ -1,0 +1,169 @@
+//! The read's arithmetic, in the contract's order.
+
+use super::{EvidenceParams, History};
+use crate::mix::log_add_exp;
+use crate::readout::pairwise_sum;
+use crate::state_read::vec_mat;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
+
+/// Σ a[i]·b[i], left to right.
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let mut s = 0.0;
+    for (x, y) in a.iter().zip(b) {
+        s += x * y;
+    }
+    s
+}
+
+/// The state vector of a position: the read's [`crate::state_read::StateSpec`] over the position node's rows.
+pub fn state(p: &EvidenceParams, g: &Graph, position: NodeId) -> Result<Vec<f64>, String> {
+    let out = p.state.read(g, position)?;
+    if out.len() != p.state_width() {
+        return Err(format!(
+            "the state has {} columns, the evidence read expects {}",
+            out.len(),
+            p.state_width()
+        ));
+    }
+    Ok(out)
+}
+
+/// The evidence over the words at the position after `h`'s last use, given the position's state.
+/// Refused if a use inside the window has an origin the read has no weights for.
+pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f64>, String> {
+    if state.len() != p.state_width() {
+        return Err(format!(
+            "a state of {} columns for an evidence read over {}",
+            state.len(),
+            p.state_width()
+        ));
+    }
+    let (d, y, n) = (p.d, &h.uses, h.uses.len());
+    let e = |w: u32| &p.vectors[w as usize * d..(w as usize + 1) * d];
+    let mut v = p.bias.clone();
+    if n == 0 {
+        return Ok(v);
+    }
+    if let Some(u) = y.iter().find(|u| u.word as usize >= p.words) {
+        return Err(format!(
+            "word {} is outside the evidence read's {}",
+            u.word, p.words
+        ));
+    }
+    let st: Vec<f64> = (state.iter().zip(&p.state_scale))
+        .map(|(s, c)| s / c)
+        .collect();
+    let lo = n.saturating_sub(p.window);
+    let bucket = |u: &super::Use| {
+        let dist = (h.sentences - u.sentence) as i64;
+        p.edges.iter().filter(|&&x| x < dist).count()
+    };
+    let trust = |u: &super::Use| {
+        p.trust_of(u.origin).ok_or_else(|| {
+            format!(
+                "the evidence read has no weights for origin '{}'",
+                u.origin.name()
+            )
+        })
+    };
+
+    // (a) recency: once per distinct word, at its latest use inside the window (not the sentence end)
+    let gate = vec_mat(&st, &p.gate, p.buckets());
+    let by_word = vec_mat(&st, &p.state_word, d);
+    let mut taken = std::collections::HashSet::new();
+    let mut latest: Vec<usize> = (lo..n).rev().filter(|&i| taken.insert(y[i].word)).collect();
+    latest.reverse();
+    for i in latest {
+        let u = &y[i];
+        if u.word == p.end {
+            continue;
+        }
+        let (b, t, ln) = (bucket(u), trust(u)?, (u.count as f64).ln());
+        let prod: Vec<f64> = (p.rec_word[b * d..(b + 1) * d].iter().zip(e(u.word)))
+            .map(|(a, x)| a * x)
+            .collect();
+        let q = p.rec[b]
+            + pairwise_sum(&prod)
+            + p.word_free[u.word as usize]
+            + p.count[b] * ln
+            + gate[b]
+            + dot(e(u.word), &by_word);
+        v[u.word as usize] += q * (1.0 + t.recency[b]) + t.count[b] * ln;
+    }
+
+    // (b) match and context: every use inside the window after the first word, by what preceded it
+    let now1 = y[n - 1].word;
+    let one = dot(e(now1), &p.match1_word);
+    let ctx = vec_mat(e(now1), &p.context, d);
+    for i in lo.max(1)..n {
+        let u = &y[i];
+        let (b, t, pre) = (bucket(u), trust(u)?, y[i - 1].word);
+        let m1 = pre == now1;
+        let m2 = m1 && i >= 2 && n >= 2 && y[i - 2].word == y[n - 2].word;
+        let a = (1.0 + t.match1[b]) * if m1 { p.match1[b] + one } else { 0.0 }
+            + (1.0 + t.match2[b]) * if m2 { p.match2[b] } else { 0.0 }
+            + (1.0 + t.context[b]) * dot(e(pre), &ctx);
+        if u.word != p.end {
+            v[u.word as usize] += a;
+        }
+    }
+    if lo == 0 {
+        // the first word has no predecessor: no evidence, but its origin is still one the read must accept
+        trust(&y[0])?;
+    }
+
+    // (c) topic: decayed sums of the last words' vectors, newest first (no origin weighting)
+    let m = n - lo;
+    let mut sums = Vec::with_capacity(p.fades.len() * d);
+    for &fade in &p.fades {
+        let k: Vec<f64> = (0..m).map(|i| fade.powf(i as f64)).collect();
+        let mut t = vec![0.0; d];
+        for (i, w) in k.iter().enumerate() {
+            for (o, x) in t.iter_mut().zip(e(y[n - 1 - i].word)) {
+                *o += w * x;
+            }
+        }
+        let total = pairwise_sum(&k).max(1.0);
+        sums.extend(t.into_iter().map(|x| x / total));
+    }
+    for (s, c) in sums.iter_mut().zip(&p.topic_scale) {
+        *s /= c;
+    }
+    let topic = vec_mat(&sums, &p.topic, d);
+    for (w, o) in v.iter_mut().enumerate() {
+        *o += dot(e(w as u32), &topic);
+    }
+    Ok(v)
+}
+
+/// The distribution after the read: `lp` (raised to the floor) times 1 + scale, plus the evidence on the words
+/// (cleared for the configured words), normalised. `lp` may be wider than the words: the rest get no evidence.
+pub fn mix(p: &EvidenceParams, lp: &[f64], mut evidence: Vec<f64>) -> Result<Vec<f64>, String> {
+    if lp.len() < p.words || evidence.len() != p.words {
+        return Err(format!(
+            "an evidence read over {} words on a distribution of {}",
+            p.words,
+            lp.len()
+        ));
+    }
+    for &c in &p.cleared {
+        evidence[c as usize] = 0.0;
+    }
+    let k = 1.0 + p.scale;
+    let mut q: Vec<f64> = (lp.iter())
+        .map(|&x| p.floor.map_or(x, |f| x.max(f)) * k)
+        .collect();
+    for (o, x) in q.iter_mut().zip(&evidence) {
+        *o += x;
+    }
+    // the normaliser as the reference takes it: a running log-add from the first entry
+    let z = q[1..].iter().fold(q[0], |a, &b| log_add_exp(a, b));
+    if !z.is_finite() {
+        return Err("the evidence read's distribution has no finite normaliser".into());
+    }
+    for x in &mut q {
+        *x -= z;
+    }
+    Ok(q)
+}

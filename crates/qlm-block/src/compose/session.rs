@@ -3,6 +3,7 @@
 
 use super::document::Document;
 use super::stage::{ComposeStage, Pushed};
+use super::steps::PlacedStep;
 use super::top::{TopContext, TopStage};
 use crate::model::Model;
 use crate::slots::SlotMemory;
@@ -36,6 +37,10 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
     incomplete: bool,
+    /// Distribution steps placed in the order, and the cycle's types on the document's graph (with steps only).
+    steps: Vec<PlacedStep>,
+    cycle_types: Option<crate::cycle::CycleTypes>,
+    step_costs: std::cell::Cell<super::steps::StepCosts>,
     /// For the record: where the composition and the numeric read's policy come from.
     sources: Sources,
 }
@@ -147,6 +152,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             doc,
             end_word: "\n".into(),
             incomplete: false,
+            steps: Vec::new(),
+            cycle_types: None,
+            step_costs: Default::default(),
             sources: Sources {
                 composition: None,
                 own_policy: None,
@@ -154,6 +162,44 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 contracts: Vec::new(),
             },
         })
+    }
+
+    /// The same (empty) session with distribution steps placed in its order ([`super::steps`]). Their evidence
+    /// is read from the document's working graph, so the document's tokens must be its Token nodes.
+    pub(super) fn with_steps(mut self, steps: Vec<PlacedStep>) -> Result<Self, String> {
+        if steps.is_empty() {
+            return Ok(self);
+        }
+        super::steps::check(&steps, self.stages.len())?;
+        if !self.doc.tokens_on_graph() {
+            return Err(
+                "distribution steps read the working graph: the session must be on the graph path"
+                    .into(),
+            );
+        }
+        let t = crate::cycle::CycleTypes::intern(&mut self.doc.graph_mut(), 1);
+        self.cycle_types = Some(t);
+        self.steps = steps;
+        Ok(self)
+    }
+
+    /// What the distribution steps have cost so far: logical work and physical cost, kept apart.
+    pub fn step_costs(&self) -> super::steps::StepCosts {
+        self.step_costs.get()
+    }
+
+    /// The position's dense rows for the steps to read: the block's readout input, its state with empty read
+    /// columns, and each read's contribution, as the inspection call reports them.
+    fn position_rows(&self) -> Vec<(String, Vec<f64>)> {
+        let i = self.base.inspect();
+        let mut rows = vec![
+            ("block.x".to_string(), i.x),
+            ("block.base".to_string(), i.reads.base),
+        ];
+        for p in i.reads.parts {
+            rows.push((format!("block.read.{}", p.source), p.contribution));
+        }
+        rows
     }
 
     /// The same (empty) session whose base model's story read and story memory see only the
@@ -294,8 +340,35 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(c.clone());
         }
         let mut lp = self.base.next_log_probs();
-        for s in &self.stages {
-            lp = s.apply(&self.doc, lp)?;
+        match &self.cycle_types {
+            None => {
+                for s in &self.stages {
+                    lp = s.apply(&self.doc, lp)?;
+                }
+            }
+            Some(t) => {
+                // the order interleaves stages and step sequences; the steps read the position from the graph
+                let rows = self.position_rows();
+                // physical limits: at most the document's tokens (and the position node) traversed, and
+                // temporary values linear in the tokens, the rows and the distribution
+                let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
+                let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
+                let limits = super::steps::StepLimits {
+                    max_nodes_read: tokens + 1,
+                    max_held: 8 * tokens + 4 * held + 8 * width,
+                };
+                let mut costs = self.step_costs.get();
+                let mut placed = |lp, after| {
+                    let g = &mut self.doc.graph_mut();
+                    super::steps::run(g, t, &self.steps, after, &rows, lp, (limits, &mut costs))
+                };
+                lp = placed(lp, 0)?;
+                for (i, s) in self.stages.iter().enumerate() {
+                    lp = s.apply(&self.doc, lp)?;
+                    lp = placed(lp, i + 1)?;
+                }
+                self.step_costs.set(costs);
+            }
         }
         self.cache = Some(lp.clone());
         Ok(lp)
@@ -362,6 +435,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// changes).
     fn admissible(&self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.usable()?;
+        super::steps::accepts(&self.steps, origin)?;
         if origin.is_none() && self.base.needs_origin() {
             return Err("an id without its origin under an admission policy".into());
         }

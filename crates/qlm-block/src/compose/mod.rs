@@ -49,6 +49,7 @@ mod rules;
 mod sections;
 mod session;
 mod stage;
+mod steps;
 mod top;
 mod trace;
 
@@ -65,6 +66,7 @@ pub use numeric::{
 pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
+pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
 
@@ -106,6 +108,8 @@ pub struct ComposeData {
     pub numeric: Option<NumericData>,
     /// Scores the numeric read's derivations where a session is given no policy.
     pub scorer: Option<Arc<ScorerData>>,
+    /// Distribution steps and their places in the order (none: the composition is its stages alone).
+    pub steps: Vec<PlacedStep>,
 }
 
 /// Configuration and data of a composition; [`Composition::session`] runs documents over it.
@@ -270,6 +274,7 @@ impl Composition {
                 ));
             }
         }
+        steps::check(&data.steps, config.stages.len())?;
         let evidence = (config.stages.iter())
             .find_map(|s| match s {
                 StageConfig::Evidence(c) => Some(c),
@@ -530,6 +535,7 @@ impl Composition {
         };
         Ok(
             ComposedSession::with_document(base, stages, spell, max_tokens, doc)?
+                .with_steps(self.data.steps.clone())?
                 .with_top(top, self.data.words.clone(), end_word)?
                 .with_sources(sources),
         )
