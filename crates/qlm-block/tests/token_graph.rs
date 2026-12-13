@@ -437,9 +437,10 @@ fn published_checkpoints_are_equal_on_both_paths() {
     eprintln!("published checkpoints checked: {checked}");
 }
 
-/// A composed session over `m` (exact-context memory and mask term over synthetic data) on
-/// both read paths, through the document `doc` (greedy tokens): every distribution and pushed
-/// log-probability bit for bit, the graph path's tokens being its document graph's Token nodes.
+/// A composed session over `m` whose one stage is the exact-context memory (synthetic counts), now a step of the
+/// cycle that reads its context from the document graph's Token nodes, through the document `doc`: every
+/// distribution and pushed log-probability bit for bit against the mixture applied by hand to the base model on
+/// the ARRAY path, with the context kept in a plain list (an independent reference: no graph, no cycle).
 fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
     use qlm_block::compose::*;
     let v1 = m.v1();
@@ -452,46 +453,47 @@ fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
         floor: 0.01,
     };
     let end = m.end() as u32;
+    let (k_base, w, floor) = (0.7, 0.3, 1e-30);
     let config = ComposeConfig {
         end,
         unk: 0,
-        stages: vec![
-            StageConfig::Exact(ExactMixConfig {
-                k_base: 0.7,
-                w: 0.3,
-                floor: 1e-30,
-                prefix: vec![end],
-            }),
-            StageConfig::Evidence(MaskEvidenceConfig {
-                g_new: -1.5,
-                g_old: 0.4,
-                after_segments: 1,
-            }),
-        ],
+        stages: vec![StageConfig::Exact(ExactMixConfig {
+            k_base,
+            w,
+            floor,
+            prefix: vec![end],
+        })],
         spell: None,
         top: vec![],
     };
+    let mem = std::sync::Arc::new(ExactMemory::build(&toks, v1, cfg).unwrap());
     let data = ComposeData {
-        exact: Some(std::sync::Arc::new(
-            ExactMemory::build(&toks, v1, cfg).unwrap(),
-        )),
-        evidence_mask: Some(std::sync::Arc::new((0..v1).map(|i| i % 4 == 1).collect())),
+        exact: Some(mem.clone()),
         ..Default::default()
     };
     let c = Composition::new(config, data, v1).unwrap();
     let n = doc.len();
-    let on = |p| c.session_on_path(m, Policy::Threshold, n, None, p).unwrap();
-    let (mut a, mut g) = (on(ReadPath::Array), on(graph_path(n)));
+    let mut g = c.session(m, Policy::Threshold, n).unwrap();
+    let limits = StoryLimits { max_tokens: n };
+    let mut a = StorySession::on_path(m, Policy::Threshold, limits, ReadPath::Array).unwrap();
+    let mut history = vec![end];
     for &(y, _) in doc {
-        assert_eq!(
-            bits(&a.next_log_probs().unwrap()),
-            bits(&g.next_log_probs().unwrap()),
-            "{name}"
-        );
+        let context = &history[history.len().saturating_sub(2)..];
+        let by_hand = qlm_block::mix::log_linear(
+            &a.next_log_probs(),
+            &mem.dist(context).unwrap(),
+            k_base,
+            w,
+            floor,
+        )
+        .unwrap();
+        assert_eq!(bits(&by_hand), bits(&g.next_log_probs().unwrap()), "{name}");
         let y = y as u32;
-        assert_eq!(a.push(y).unwrap().to_bits(), g.push(y).unwrap().to_bits());
+        assert_eq!(by_hand[y as usize].to_bits(), g.push(y).unwrap().to_bits());
+        a.push(y as usize).unwrap();
+        history.push(y);
     }
     assert_eq!(g.document().graph().token_nodes().len(), n);
-    assert_eq!(a.document().tokens(), g.document().tokens());
-    eprintln!("{name}: composed session identical on both paths for {n} tokens");
+    assert_eq!(g.document().tokens(), history[1..]);
+    eprintln!("{name}: the exact step on the cycle equals the by-hand mixture for {n} tokens");
 }

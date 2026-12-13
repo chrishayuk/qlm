@@ -192,23 +192,16 @@ fn composed_step(c: &mut Criterion) {
         .collect();
     let mut g = c.benchmark_group("composed session, 200 scored pushes");
     g.sample_size(10);
-    for (name, path) in [
-        ("array", ReadPath::Array),
-        ("graph", ReadPath::Graph { max_tokens: 200 }),
-    ] {
-        g.bench_function(name, |b| {
-            b.iter(|| {
-                let mut s = comp
-                    .session_on_path(&m, Policy::Threshold, 200, None, path)
-                    .unwrap();
-                let mut lp = 0.0;
-                for &t in &doc {
-                    lp += s.push(t).unwrap();
-                }
-                black_box(lp)
-            })
-        });
-    }
+    g.bench_function("graph", |b| {
+        b.iter(|| {
+            let mut s = comp.session(&m, Policy::Threshold, 200).unwrap();
+            let mut lp = 0.0;
+            for &t in &doc {
+                lp += s.push(t).unwrap();
+            }
+            black_box(lp)
+        })
+    });
     g.finish();
 }
 

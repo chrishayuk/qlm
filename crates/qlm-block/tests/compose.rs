@@ -321,27 +321,6 @@ fn mask_evidence_waits_for_the_first_segment() {
 }
 
 #[test]
-fn exact_stage_keeps_the_context_it_reads() {
-    let m = model();
-    let mem = exact(&m);
-    let end = m.end() as u32;
-    let mut s = ExactStage::new(mem.clone(), exact_cfg(end)).unwrap();
-    let mut d = doc_state();
-    assert_eq!(s.context(&d), &[end]);
-    d.push(1, None).unwrap();
-    assert_eq!(s.context(&d), &[end, 1]); // the prefix, then the document
-    for t in [2, 3, 4] {
-        d.push(t, None).unwrap();
-        s.push(&d, &pushed(t)).unwrap();
-    }
-    assert_eq!(s.context(&d), &[3, 4]); // order 3 reads two tokens
-    assert!(s.push(&d, &pushed(m.v1() as u32)).is_err());
-    let mut cfg = exact_cfg(end);
-    cfg.prefix = vec![m.v1() as u32];
-    assert!(ExactStage::new(mem, cfg).is_err());
-}
-
-#[test]
 fn the_configuration_reads_back_exactly() {
     let m = model();
     let mut cfg = full(&m).config().clone();

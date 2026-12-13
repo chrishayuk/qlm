@@ -41,6 +41,7 @@ pub struct PlacedStep {
 pub enum StepOperator {
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
+    ExactMix(Arc<crate::exact::ExactMixStep>),
 }
 
 impl StepOperator {
@@ -48,6 +49,7 @@ impl StepOperator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,
             StepOperator::CopyRead(r) => &**r,
+            StepOperator::ExactMix(r) => &**r,
         }
     }
 }
@@ -167,12 +169,42 @@ pub fn run(
     lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
 ) -> Result<Vec<f64>, String> {
+    run_chain(g, t, steps, chain(steps, after), rows, lp, account)
+}
+
+/// One step that stands in the order where a stage stood (an existing stage moved onto the cycle): `lp` through
+/// its operator, as [`run`] runs a placed sequence. It reads the graph alone: the position offers it no rows.
+pub fn run_entry(
+    g: &mut Graph,
+    t: &CycleTypes,
+    step: &PlacedStep,
+    lp: Vec<f64>,
+    account: (StepLimits, &mut StepCosts),
+) -> Result<Vec<f64>, String> {
+    let chain = vec![DistributionStep {
+        name: &step.name,
+        from: &step.from,
+        to: &step.to,
+        op: step.op.operator(),
+    }];
+    run_chain(g, t, &[], chain, &[], lp, account)
+}
+
+fn run_chain(
+    g: &mut Graph,
+    t: &CycleTypes,
+    steps: &[PlacedStep],
+    chain: Vec<DistributionStep<'_>>,
+    rows: &[(String, Vec<f64>)],
+    lp: Vec<f64>,
+    account: (StepLimits, &mut StepCosts),
+) -> Result<Vec<f64>, String> {
     let (limits, costs) = account;
-    let chain = chain(steps, after);
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
         return Ok(lp);
     };
+    let last_name = last.to_string();
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
     for s in &chain {
@@ -236,7 +268,7 @@ pub fn run(
         match row {
             Some(r) => Ok(r.to_vec()),
             None => Err(format!(
-                "the distribution steps after stage {after} did not finish ({:?}){}",
+                "the distribution steps ending at {last_name} did not finish ({:?}){}",
                 out.status,
                 seq.fault().map_or(String::new(), |f| format!(": {f}"))
             )),
