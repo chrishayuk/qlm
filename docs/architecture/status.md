@@ -8,16 +8,15 @@
 
 The full inventory is [`../stocktake/`](../stocktake/README.md).
 
-## Open defect: expression tied to commitment
+## Fixed: expression was tied to commitment (#128)
 
-Found on main dd57017 after DEL3-B2 was frozen (delivery, confirmed by the engine, 13 December 2026); the fix is not
-merged. A said number's `expresses` edges reach only the committed Results that produced it
-(`compose/numeric_step/settle.rs`, a filter on `status/committed`). The agreed semantics, stated in
-`quantity::graph`'s module docs, are that a saying expresses every Result on the graph known to have produced the
-value, and that expression never decides commitment. Before the numeric read moved onto the cycle (#125), uncommitted
-derivations did not survive their read, so the filter changed nothing; now offered candidates are on the graph when a
-value is said, and the filter drops their links. Answers and probabilities are not affected; the graph's record of
-what a saying communicated is incomplete. DEL3-B2 carries this defect until a fix is qualified.
+Found on main dd57017 after DEL3-B2 was frozen (delivery, confirmed by the engine, 13 December 2026); fixed by #128.
+A said number's `expresses` edges reached only the committed Results that produced it (a filter on `status/committed`
+in `compose/numeric_step/settle.rs`). They now reach every Result on the graph that produced the value, as
+`quantity::graph`'s module docs state: expression never decides commitment, and saying changes no status. Answers and
+probabilities did not change (zero differences on the self-contained gate). On 300 SVAMP requests, 235 of 298 answer
+sayings gained edges to uncommitted Results (43 that expressed nothing before, 192 that now also link the other
+derivations of the same value). **DEL3-B2, frozen on dd57017, still carries the old behaviour.**
 
 ## Next milestones (owner's decisions, 12 December 2026; state on 13 December)
 
