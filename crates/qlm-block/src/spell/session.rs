@@ -17,10 +17,7 @@
 //!
 //! Reference: `q-lm-arch/v6/openvocab.py` (`_OS`).
 
-use super::{CharNgram, SpellVocab};
-use crate::mix::log_add_exp;
-use crate::readout::{logsumexp, pairwise_sum};
-use crate::select::Decay;
+use super::{kernel, CharNgram, SpellVocab};
 use std::sync::Arc;
 
 /// The spelling read's parameters.
@@ -67,19 +64,7 @@ impl SpellSession {
         ngram: Arc<CharNgram>,
         params: SpellParams,
     ) -> Result<Self, String> {
-        if ngram.n_sym() != vocab.n_sym() {
-            return Err(format!(
-                "the n-gram has {} symbols, the alphabet {}",
-                ngram.n_sym(),
-                vocab.n_sym()
-            ));
-        }
-        if !(0.0..=1.0).contains(&params.lam) {
-            return Err(format!("lam {} outside [0, 1]", params.lam));
-        }
-        if params.half.is_nan() || params.half <= 0.0 || !params.beta.is_finite() {
-            return Err("half must be > 0 and beta finite".into());
-        }
+        kernel::check(&vocab, &ngram, &params)?;
         Ok(SpellSession {
             vocab,
             ngram,
@@ -120,39 +105,15 @@ impl SpellSession {
             .collect()
     }
 
-    /// The n-gram conditional at a prefix, EOW impossible (and renormalised) when it is empty.
-    fn ngram_at(&self, prefix: &[u16]) -> Vec<f64> {
-        let mut ng = self.ngram.cond(prefix);
-        if prefix.is_empty() {
-            ng[self.vocab.eow_sym()] = 0.0;
-            let z = pairwise_sum(&ng);
-            for x in &mut ng {
-                *x /= z;
-            }
-        }
-        ng
-    }
-
     /// The copy memory's weight per remembered spelling (in first-seen order).
     fn copy_weights(&self) -> Vec<f64> {
-        let p = &self.params;
-        let decay = Decay::HalfLife(p.half);
         self.memory
             .iter()
             .map(|(_, occ)| {
                 occ.iter().fold(0.0, |x, o| {
-                    let mut a = decay.weight(self.pos - o.pos);
-                    if p.beta != 0.0 {
-                        // the reference's f32 dot product, accumulated in f64 and rounded to f32
-                        let bc: f64 = o
-                            .key
-                            .iter()
-                            .zip(&self.query)
-                            .map(|(&a, &b)| a as f64 * b as f64)
-                            .sum();
-                        a *= (p.beta * (bc as f32) as f64).exp();
-                    }
-                    x + a
+                    let key = o.key.iter().map(|&a| a as f64);
+                    let query = self.query.iter().map(|&a| a as f64);
+                    x + kernel::occurrence_weight(&self.params, self.pos - o.pos, key, query)
                 })
             })
             .collect()
@@ -161,74 +122,22 @@ impl SpellSession {
     /// The next-token log-probabilities over the extended vocabulary. Word mode needs the base
     /// model's log-probabilities (V of them); spelling mode ignores them.
     pub fn next_log_probs(&mut self, base_lp: Option<&[f64]>) -> Result<Vec<f64>, String> {
-        let v = &self.vocab;
-        let mut out = vec![f64::NEG_INFINITY; v.len()];
         let Some(cur) = &self.cur else {
             let lp = base_lp.ok_or("word mode needs the base log-probabilities")?;
-            if lp.len() != v.base {
-                return Err(format!(
-                    "{} base log-probabilities for {} ids",
-                    lp.len(),
-                    v.base
-                ));
-            }
-            out[..v.base].copy_from_slice(lp);
-            out[v.spell_id() as usize] = lp[v.unk as usize];
-            out[v.unk as usize] = f64::NEG_INFINITY;
+            let out = kernel::word_mode(&self.vocab, lp)?;
             self.last = Some(lp.to_vec());
             return Ok(out);
         };
-        let nsym = v.n_sym();
-        let eow = v.eow_sym();
-        let mut sl = vec![f64::NEG_INFINITY; nsym];
-        if cur.len() >= self.params.max_len {
-            sl[eow] = 0.0;
-        } else {
-            let ng = self.ngram_at(cur);
-            let cw = &self.weights;
-            let tot = cw.iter().fold(0.0, |a, &x| a + x);
-            let mut num = vec![0.0; nsym];
-            for ((w, _), &x) in self.memory.iter().zip(cw) {
-                if w.starts_with(cur) {
-                    let s = if w.len() == cur.len() {
-                        eow
-                    } else {
-                        w[cur.len()] as usize
-                    };
-                    num[s] += x;
-                }
-            }
-            let lam = if tot > 0.0 { self.params.lam } else { 0.0 };
-            let mut joint: Vec<f64> = (0..nsym)
-                .map(|s| {
-                    let pc = if tot > 0.0 { num[s] / tot } else { num[s] };
-                    let a = if lam > 0.0 {
-                        (lam * pc).ln()
-                    } else {
-                        f64::NEG_INFINITY
-                    };
-                    let b = if lam < 1.0 {
-                        (-lam).ln_1p() + self.log_n + ng[s].ln()
-                    } else {
-                        f64::NEG_INFINITY
-                    };
-                    log_add_exp(a, b)
-                })
-                .collect();
-            if cur.is_empty() {
-                joint[eow] = f64::NEG_INFINITY;
-            }
-            let lz = logsumexp(&joint);
-            if !lz.is_finite() {
-                // lam 1 and no remembered spelling continues the prefix (the reference gives NaN)
-                return Err("the spelling mixture has no mass at this prefix".into());
-            }
-            sl = joint.iter().map(|x| x - lz).collect();
-        }
-        let c0 = v.first_char_id() as usize;
-        out[c0..c0 + eow].copy_from_slice(&sl[..eow]);
-        out[v.eow_id() as usize] = sl[eow];
-        Ok(out)
+        let words: Vec<&[u16]> = self.memory.iter().map(|(w, _)| w.as_slice()).collect();
+        kernel::spelling_mode(
+            &self.vocab,
+            &self.ngram,
+            &self.params,
+            cur,
+            self.log_n,
+            &words,
+            &self.weights,
+        )
     }
 
     /// Push an extended id. Returns the token the base model must be pushed next (a base id in
@@ -259,7 +168,7 @@ impl SpellSession {
                 ));
             };
             let prefix = cur.clone();
-            let ng = self.ngram_at(&prefix);
+            let ng = kernel::ngram_at(&v, &self.ngram, &prefix);
             self.log_n += ng[k].ln();
             self.cur.as_mut().expect("spelling").push(k as u16);
             return Ok(None);
@@ -270,7 +179,7 @@ impl SpellSession {
                 (None, Some(l)) if l.len() == v.base => l.to_vec(),
                 _ => return Err("SPELL needs the base log-probabilities here".into()),
             };
-            self.query = lp.iter().map(|&l| l.exp().sqrt() as f32).collect();
+            self.query = kernel::key_of(&lp);
             self.cur = Some(Vec::new());
             self.log_n = 0.0;
             self.weights = self.copy_weights();

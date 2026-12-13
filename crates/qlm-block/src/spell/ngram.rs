@@ -25,6 +25,21 @@ impl CharNgram {
     /// The begin-of-word context marker.
     pub const BOW: u16 = u16::MAX;
 
+    /// Everything the n-gram holds, into a content hash: its order, its alphabet size and every context's
+    /// counts (contexts in sorted order, counts by their bits).
+    pub fn content_into(&self, h: &mut qlm_program::template::ContentHasher) {
+        h.n(self.order as u64);
+        h.n(self.n_sym as u64);
+        let mut ctx: Vec<&Vec<u16>> = self.tables.keys().collect();
+        ctx.sort_unstable();
+        h.n(ctx.len() as u64);
+        for c in ctx {
+            h.n(c.len() as u64);
+            c.iter().for_each(|&k| h.n(k as u64));
+            self.tables[c].iter().for_each(|&x| h.f64(x));
+        }
+    }
+
     /// Tables from word spellings (symbol sequences, without end-of-word) with weights: every
     /// position of BOW + word + EOW counts its symbol under the contexts of length 0..order-1
     /// that end before it.

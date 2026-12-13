@@ -44,6 +44,7 @@ pub enum StepOperator {
     ExactMix(Arc<crate::exact::ExactMixStep>),
     MaskEvidence(Arc<super::MaskEvidence>),
     Slots(Arc<super::SlotStep>),
+    Spell(Arc<super::SpellStep>),
     /// Any other operator of the cycle (the order is open to operators the engine does not name).
     Other(Arc<dyn Operator + Send + Sync>),
 }
@@ -63,6 +64,7 @@ impl StepOperator {
             StepOperator::ExactMix(_) => "exact_log_linear",
             StepOperator::MaskEvidence(_) => "mask_evidence",
             StepOperator::Slots(_) => "slots",
+            StepOperator::Spell(_) => "spell",
             StepOperator::Other(_) => "operator",
         }
     }
@@ -73,6 +75,7 @@ impl StepOperator {
             StepOperator::ExactMix(r) => &**r,
             StepOperator::MaskEvidence(r) => &**r,
             StepOperator::Slots(r) => &**r,
+            StepOperator::Spell(r) => &**r,
             StepOperator::Other(r) => &**r,
         }
     }
@@ -243,11 +246,14 @@ fn run_chain(
         costs.held_bound_peak = costs.held_bound_peak.max(p.held);
     }
     prepare(g, &chain, rows)?;
-    let width = lp.len();
+    // each step's input type has the width of what reaches it, its output type the width its operator gives
+    let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
     for s in &chain {
-        for name in [s.from, s.to] {
-            g.declare_dense_log(name, width).map_err(e)?;
-        }
+        g.declare_dense_log(s.from, width).map_err(e)?;
+        width = s.op.out_width(width);
+        g.declare_dense_log(s.to, width).map_err(e)?;
+        widest = widest.max(width);
+        total += width;
     }
     for (name, row) in rows {
         declare(g, steps, name, row.len())?;
@@ -259,7 +265,7 @@ fn run_chain(
         .open_region(StateBudgets {
             max_nodes: chain.len() + 1,
             max_edges: 1,
-            max_dense_values: held + (chain.len() + 1) * width,
+            max_dense_values: held + total,
         })
         .map_err(e)?;
     let result = (|| {
@@ -281,7 +287,7 @@ fn run_chain(
             Some(_) => Verdict::Accept,
             None => Verdict::Continue,
         };
-        let cfg = bounds(&chain, width);
+        let cfg = bounds(&chain, widest);
         let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)?;
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];

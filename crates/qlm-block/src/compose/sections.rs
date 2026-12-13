@@ -291,6 +291,7 @@ impl Composition {
                     StepOperator::ExactMix(_)
                     | StepOperator::MaskEvidence(_)
                     | StepOperator::Slots(_)
+                    | StepOperator::Spell(_)
                     | StepOperator::Other(_) => {
                         return Err("a stage of the composition's order is not a placed step".into())
                     }

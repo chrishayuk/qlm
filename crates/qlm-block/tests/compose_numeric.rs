@@ -1029,13 +1029,17 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     }
     a.next_log_probs().unwrap();
     let before = a.step_costs().applications;
-    assert_eq!(before, 6); // the mask term and the placed read, at three positions
-                           // SPELL, two symbols, end of word: no step runs inside the spelling, and no Token node is added until it closes
-    for t in [spell, spell + 2 + 4, spell + 2 + 7] {
+    assert_eq!(before, 9); // the mask term, the placed read and the spelling step, at three positions
+                           // SPELL, two symbols, end of word: only the spelling step runs inside the word, and no Token node is added
+                           // until it closes
+    for (i, t) in [spell, spell + 2 + 4, spell + 2 + 7]
+        .into_iter()
+        .enumerate()
+    {
         a.push_from(t, Mode::Statistical).unwrap();
         assert!(a.spelling());
         a.next_log_probs().unwrap();
-        assert_eq!(a.step_costs().applications, before);
+        assert_eq!(a.step_costs().applications, before + 1 + i as u64);
         assert_eq!(uses(&a).len(), 2);
     }
     a.push_from(spell + 1, Mode::Statistical).unwrap();
@@ -1047,5 +1051,5 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
         (UNK, Mode::Statistical, 1)
     );
     a.next_log_probs().unwrap();
-    assert_eq!(a.step_costs().applications, before + 2);
+    assert_eq!(a.step_costs().applications, before + 3 + 3);
 }

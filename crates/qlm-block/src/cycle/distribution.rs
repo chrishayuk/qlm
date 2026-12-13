@@ -60,6 +60,11 @@ pub trait Operator {
         newest: NodeId,
         row: &[f64],
     ) -> Result<Output, String>;
+    /// The width of the output row for an input row of `width` values (the same, unless the operator maps one
+    /// vocabulary to another).
+    fn out_width(&self, width: usize) -> usize {
+        width
+    }
     /// An upper bound on the work of one application (checked against the allowance before it runs).
     fn work(&self) -> u64;
     /// An upper bound on the physical cost of one application on graph `g` as it stands. The caller checks it

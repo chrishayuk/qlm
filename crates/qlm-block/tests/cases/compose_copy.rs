@@ -285,12 +285,15 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     // a generated spelled word: inside it the step is silent and nothing of the copy's is written
     let v = s.spell().unwrap().vocab().clone();
     let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
-    for t in [v.spell_id(), ch('1'), ch('2')] {
+    for (i, t) in [v.spell_id(), ch('1'), ch('2')].into_iter().enumerate() {
         s.push_from(t, Mode::Statistical).unwrap();
         plain.push_from(t, Mode::Statistical).unwrap();
         assert!(s.spelling());
         assert_eq!(s.next_log_probs().unwrap(), plain.next_log_probs().unwrap());
-        assert_eq!(counts(&s), before);
+        // the graph grows only by the word being spelled: its Goal and one node per symbol, in its region
+        let now = counts(&s);
+        assert_eq!((now.0, now.1, now.2), (before.0, before.1, before.2));
+        assert_eq!(now.3, before.3 + 1 + i);
     }
     s.push_from(v.eow_id(), Mode::Statistical).unwrap();
     plain.push_from(v.eow_id(), Mode::Statistical).unwrap();

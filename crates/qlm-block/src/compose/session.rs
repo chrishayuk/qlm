@@ -4,9 +4,10 @@
 use super::document::Document;
 use super::steps::PlacedStep;
 use super::top::{TopContext, TopStage};
+use super::SpellStep;
 use crate::model::Model;
-use crate::spell::SpellSession;
 use crate::story::{StoryAdmission, StorySession, UNTRACKED};
+use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 use std::sync::Arc;
@@ -16,7 +17,13 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
     /// The order below the open vocabulary: steps of the cycle.
     stages: Vec<PlacedStep>,
-    spell: Option<SpellSession>,
+    /// The open vocabulary: its operator, and the step that runs it on the cycle.
+    spell: Option<Arc<SpellStep>>,
+    spell_placed: Option<PlacedStep>,
+    /// The word being spelled: a handle on its region of the document graph.
+    spelling: Option<Spelling>,
+    /// The distribution over the extended vocabulary at this position and prefix (until the next id).
+    extended: Option<Vec<f64>>,
     top: Vec<Box<dyn TopStage>>,
     max_tokens: usize,
     pushed: usize,
@@ -29,8 +36,6 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     written: crate::cycle::AppliedWrites,
     /// The inputs of the stages above the open vocabulary at the current position, once computed.
     top_inputs: Option<Vec<Vec<f64>>>,
-    /// The symbols of the word being spelled.
-    word: String,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
     /// The base vocabulary's words (for the word stream).
@@ -81,7 +86,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn new(
         base: StorySession<M>,
         order: Vec<PlacedStep>,
-        spell: Option<SpellSession>,
+        spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
     ) -> Result<Self, String> {
         let doc = match base.token_graph_ref() {
@@ -96,6 +101,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     b.max_dense_values =
                         (b.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
                     b.max_edges = b.max_edges.saturating_add(edges);
+                    if let Some(s) = &spell {
+                        b.max_dense_values =
+                            (b.max_dense_values).saturating_add(s.document_room(max_tokens));
+                    }
                     gm.set_state_budgets(b);
                 }
                 Document::with_token_nodes(g)
@@ -115,7 +124,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn with_order(
         base: StorySession<M>,
         stages: Vec<PlacedStep>,
-        spell: Option<SpellSession>,
+        spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
@@ -147,7 +156,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(ComposedSession {
             base,
             stages,
+            spell_placed: spell.as_ref().map(|s| PlacedStep {
+                after: 0,
+                reads: Vec::new(),
+                name: "spell".into(),
+                from: "prediction/spell/below".into(),
+                to: "prediction/spell".into(),
+                op: super::steps::StepOperator::Spell(s.clone()),
+            }),
             spell,
+            spelling: None,
+            extended: None,
             top: Vec::new(),
             max_tokens,
             pushed: 0,
@@ -155,7 +174,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             kept: Vec::new(),
             written: Default::default(),
             top_inputs: None,
-            word: String::new(),
             word_origin: None,
             base_words: None,
             doc,
@@ -291,8 +309,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn base(&self) -> &StorySession<M> {
         &self.base
     }
-    pub fn spell(&self) -> Option<&SpellSession> {
-        self.spell.as_ref()
+    pub fn spell(&self) -> Option<&SpellStep> {
+        self.spell.as_deref()
+    }
+    /// The spellings the document remembers, with their occurrence counts, in first-seen order: read from the
+    /// spelled words' Token nodes.
+    pub fn remembered(&self) -> Vec<(String, usize)> {
+        (self.spell.as_ref()).map_or(Vec::new(), |s| s.remembered(&self.doc.graph()))
     }
     fn has_slots(&self) -> bool {
         (self.stages.iter()).any(|s| matches!(s.op, super::steps::StepOperator::Slots(_)))
@@ -320,7 +343,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
     /// True inside a spelled word.
     pub fn spelling(&self) -> bool {
-        self.spell.as_ref().is_some_and(|s| s.spelling())
+        self.spelling.is_some()
     }
     /// Ids pushed so far.
     pub fn pushed(&self) -> usize {
@@ -401,14 +424,27 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The distribution below the stages above the open vocabulary.
     fn below_top(&mut self) -> Result<Vec<f64>, String> {
-        if self.spelling() {
-            return self.spell.as_mut().expect("spelling").next_log_probs(None);
+        if let Some(c) = &self.extended {
+            return Ok(c.clone());
         }
+        // inside a spelled word the base distribution is the one cached at its SPELL (the step does not read it)
         let lp = self.stack_log_probs()?;
-        match &mut self.spell {
-            Some(s) => s.next_log_probs(Some(&lp)),
-            None => Ok(lp),
-        }
+        let Some(step) = &self.spell_placed else {
+            return Ok(lp);
+        };
+        let width = self.spell.as_ref().map_or(lp.len(), |s| s.vocab().len()) as u64;
+        let tokens = self.max_tokens as u64;
+        let limits = super::steps::StepLimits {
+            // every Token, and the nodes of the word being spelled (fewer than the ids)
+            max_nodes_read: 2 * tokens + 2,
+            max_held: 8 * width,
+        };
+        let mut costs = self.step_costs.get();
+        let g = &mut self.doc.graph_mut();
+        let out = super::steps::run_entry(g, &self.cycle_types, step, lp, (limits, &mut costs))?;
+        self.step_costs.set(costs);
+        self.extended = Some(out.clone());
+        Ok(out)
     }
 
     /// The next id's log-probabilities over the session's vocabulary.
@@ -520,9 +556,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => Some(tok),
             Some(s) => {
                 let v = s.vocab();
-                if s.spelling() {
-                    if tok == v.eow_id() && !self.word.is_empty() {
-                        Some(v.unk)
+                // a spelled word is written on the graph as it is spelled, in its own region: no id of one is
+                // taken while the caller holds a region open (it would be written inside that region)
+                let regions = self.doc.graph().open_regions();
+                if let Some(open) = &self.spelling {
+                    if regions != open.depth {
+                        return Err(
+                            "an id of a spelled word while a region is open inside it".into()
+                        );
+                    }
+                    let empty = s.prefix(&self.doc.graph(), open.goal).0.is_empty();
+                    if tok == v.eow_id() && !empty {
+                        // the base story session cannot be asked while the word's region is open: it was
+                        // asked at SPELL, and nothing outside the region has changed since
+                        return open.room.clone();
                     } else if v.char_symbol(tok).is_some() {
                         None
                     } else {
@@ -533,6 +580,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 } else if (tok as usize) < v.base {
                     Some(tok)
                 } else if tok == v.spell_id() {
+                    if regions > 0 {
+                        return Err(
+                            "SPELL while a region is open: a spelled word has its own".into()
+                        );
+                    }
                     None
                 } else {
                     return Err(format!("token {tok} outside a spelled word"));
@@ -565,10 +617,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if !self.top.is_empty() {
             self.push_top(tok)?;
         }
+        self.extended = None;
         let ends_word = self.spelling();
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
-            true => self.push_spell(tok)?,
+            true => self.push_spell(tok, origin)?,
         };
         self.incomplete = true;
         self.pushed += 1;
@@ -579,7 +632,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         if let Some(b) = base_tok {
             let origin = self.word_origin.take();
-            let word = std::mem::take(&mut self.word);
+            let word = match (&self.spell, &self.spelling) {
+                (Some(s), Some(open)) => s.text(&self.doc.graph(), open.goal),
+                _ => String::new(),
+            };
             // what the steps write on this word's Token, from the graph before the word is on it
             self.written = Default::default();
             let settled = match super::steps::settles(&self.steps) {
@@ -598,6 +654,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     let g = &mut self.doc.graph_mut();
                     settled.extend(super::steps::settle(g, one, &[], b)?);
                 }
+            }
+            // a spelled word ends: its rows for its Token, then its region goes
+            if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
+                let mut g = self.doc.graph_mut();
+                settled.extend(crate::cycle::Operator::settle(&**s, &g, open.goal, b)?);
+                g.discard_region(&open.region)
+                    .map_err(|e| format!("{e:?}"))?;
             }
             match origin {
                 None => self.base.push_unscored(b as usize),
@@ -668,26 +731,45 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(())
     }
 
-    /// The open vocabulary's push: the base token to push next, if any.
-    fn push_spell(&mut self, tok: u32) -> Result<Option<u32>, String> {
-        let spelling = self.spelling();
-        let need_query = !spelling && tok == self.spell.as_ref().expect("spell").vocab().spell_id();
-        let query = if need_query {
-            Some(self.stack_log_probs()?)
-        } else {
-            None
-        };
-        let s = self.spell.as_mut().expect("spell");
-        let ch = if spelling {
-            s.vocab().char_symbol(tok).map(|k| s.vocab().symbols[k])
-        } else {
-            None
-        };
-        self.incomplete = true;
-        let r = s.push(tok, query.as_deref())?;
-        if let Some(c) = ch {
-            self.word.push(c);
+    /// The open vocabulary's push: the base token to push next, if any. SPELL opens the word's region on the
+    /// document graph; a character adds its node there.
+    fn push_spell(&mut self, tok: u32, origin: Option<Mode>) -> Result<Option<u32>, String> {
+        let s = self.spell.clone().expect("spell");
+        let v = s.vocab();
+        if let Some(open) = &self.spelling {
+            if tok == v.eow_id() {
+                return Ok(Some(v.unk));
+            }
+            self.incomplete = true;
+            s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin)?;
+            return Ok(None);
         }
-        Ok(r)
+        if tok != v.spell_id() {
+            return Ok(Some(tok));
+        }
+        let lp = self.stack_log_probs()?;
+        let room = (self.base.check_push(v.unk as usize)).map_err(|e| e.to_string());
+        self.incomplete = true;
+        let left = self.max_tokens - self.pushed;
+        let (region, goal) = s.begin(&mut self.doc.graph_mut(), &lp, origin, left)?;
+        let depth = self.doc.graph().open_regions();
+        self.spelling = Some(Spelling {
+            region,
+            goal,
+            room,
+            depth,
+        });
+        Ok(None)
     }
+}
+
+/// The word being spelled: its region of the document graph and its Goal node there, and whether the base
+/// story session had room for one more word when it began (asked then: it cannot be asked while the region is
+/// open, and nothing outside the region changes before the word ends).
+struct Spelling {
+    region: qlm_wgraph::Region,
+    goal: NodeId,
+    room: Result<(), String>,
+    /// How many regions were open once the word's was: its own is the innermost while this holds.
+    depth: usize,
 }
