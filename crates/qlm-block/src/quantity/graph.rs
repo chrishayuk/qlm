@@ -15,6 +15,15 @@
 //! [`derive_on_graph`] makes the graph the substrate: every transformation reads its operands from
 //! node attributes and writes its result as a node before the next level reads it.
 //!
+//! **Status, asking and saying** (three separate facts):
+//! - status is the selector's choice alone: a Result with `status/committed` was accepted into the computational
+//!   state (with every Result it consumed), one with `rejected` (the cycle's existing mark, [`crate::cycle::REJECTED`]) was refused and is still on the graph, one
+//!   with neither is a candidate. [`commit_results`] and [`reject_result`] are the only writers;
+//! - `asked` runs from what motivated a Result (a Goal here) to the Result the selector chose for it;
+//! - saying is written by emission ([`write_said`]): the said Token carries the exact value said, `responds_to`
+//!   the Goal, and `expresses` every Result on the graph known to have produced that value. Saying never changes a
+//!   status, and a committed Result need never be said.
+//!
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
 use super::derive::derive_with;
@@ -34,6 +43,20 @@ pub struct QuantityTypes {
     pub level: TypeId,
     pub derived_from: TypeId,
     pub candidate: TypeId,
+    /// Goal → the Result the selector chose for it (what motivated the Result).
+    pub asked: TypeId,
+    /// Boolean attribute of a Result: the selector accepted it into the computational state.
+    pub committed: TypeId,
+    /// Boolean attribute of a Result: the selector rejected it and it is still on the graph (the cycle's mark).
+    pub rejected: TypeId,
+    /// Said Token → the Goal the saying responds to.
+    pub responds_to: TypeId,
+    /// Said Token → each Result the saying is known to communicate.
+    pub expresses: TypeId,
+    /// Attribute of a said Token: the exact value said (not `value`, which marks operands).
+    pub said_value: TypeId,
+    /// Attribute of a said Token: how many Token nodes the said value spans, from this one.
+    pub length: TypeId,
 }
 
 impl QuantityTypes {
@@ -45,6 +68,13 @@ impl QuantityTypes {
             level: g.types.id("level"),
             derived_from: g.types.id("derived_from"),
             candidate: g.types.id("candidate"),
+            asked: g.types.id("asked"),
+            committed: g.types.id("status/committed"),
+            rejected: g.types.id(crate::cycle::REJECTED),
+            responds_to: g.types.id("responds_to"),
+            expresses: g.types.id("expresses"),
+            said_value: g.types.id("said_value"),
+            length: g.types.id("length"),
         }
     }
 }
@@ -135,6 +165,76 @@ pub fn write_result(
         g.add_edge(n, types.1, src, 1.0)?;
     }
     Ok(n)
+}
+
+/// Marks `n` and every Result it was derived from committed (the selector's choice). A Result marked rejected
+/// loses that mark: the two are never both present.
+pub fn commit_results(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
+    let mut todo = vec![n];
+    while let Some(n) = todo.pop() {
+        if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true))
+        {
+            continue;
+        }
+        if g.attr(n, t.rejected) == Some(&Value::Bool(true)) {
+            g.set_attr(n, t.rejected, Value::Bool(false))?;
+        }
+        g.set_attr(n, t.committed, Value::Bool(true))?;
+        todo.extend(g.edges(n, t.derived_from).iter().map(|e| e.dst));
+    }
+    Ok(())
+}
+
+/// Marks Result `n` rejected. Refused for a committed Result: a selector's acceptance is not withdrawn here.
+pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
+    if g.kind(n) != Some(NodeKind::Result) {
+        return Err(StateError::Malformed("only a Result has a status"));
+    }
+    if g.attr(n, t.committed) == Some(&Value::Bool(true)) {
+        return Err(StateError::Malformed("a committed Result is not rejected"));
+    }
+    g.set_attr(n, t.rejected, Value::Bool(true))
+}
+
+/// The status of Result `n`: (committed, rejected). Neither: a candidate.
+pub fn result_status(g: &Graph, n: NodeId, t: &QuantityTypes) -> (bool, bool) {
+    let is = |a| g.attr(n, a) == Some(&Value::Bool(true));
+    (is(t.committed), is(t.rejected))
+}
+
+/// Records that the value `value` was said over `length` Token nodes starting at `token`, in response to `goal`.
+/// `results` are the Results on the graph known to have produced the said value, each with the weight the sayer
+/// gave it when it spoke (for the numeric read, the derivation's probability in that read: a statistic of the
+/// read, not evidence of which Result was meant). None is picked among them, none is created, and no status
+/// changes. Checked for room first: a refusal writes nothing.
+pub fn write_said(
+    g: &mut Graph,
+    t: &QuantityTypes,
+    token: NodeId,
+    length: usize,
+    value: Value,
+    goal: NodeId,
+    results: &[(NodeId, f64)],
+) -> Result<(), StateError> {
+    if g.kind(token) != Some(NodeKind::Token) || g.kind(goal) != Some(NodeKind::Goal) {
+        return Err(StateError::Malformed(
+            "a saying runs from a Token to a Goal",
+        ));
+    }
+    if results
+        .iter()
+        .any(|r| g.kind(r.0) != Some(NodeKind::Result))
+    {
+        return Err(StateError::Malformed("a saying expresses Results"));
+    }
+    g.room_for(0, &[(token, 1 + results.len())])?;
+    g.set_attr(token, t.said_value, value)?;
+    g.set_attr(token, t.length, int(length))?;
+    g.add_edge(token, t.responds_to, goal, 1.0)?;
+    for &(r, w) in results {
+        g.add_edge(token, t.expresses, r, w)?;
+    }
+    Ok(())
 }
 
 /// Writes a derivation set computed elsewhere as Result nodes (level-0 items are the records' own

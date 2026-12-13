@@ -28,6 +28,12 @@ pub trait TopStage {
     fn needs_below(&self, _tok: u32) -> bool {
         true
     }
+    /// Called after the base token of the last [`TopStage::push`] is in the document (on the graph path, as its
+    /// last Token node): the stage writes what it has to say about that token. Not called for a pushed id that
+    /// adds no base token.
+    fn written(&mut self, _doc: &super::Document) -> Result<(), String> {
+        Ok(())
+    }
     /// The accounts of the values the stage emitted (see [`super::ValueTrace`]).
     fn traces(&self) -> &[super::ValueTrace] {
         &[]
