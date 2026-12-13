@@ -98,6 +98,8 @@ impl PyDecoder {
         Bound<'py, PyArray2<f64>>,
     )> {
         let d = &self.inner;
+        d.check_width(w.len(), bucket)
+            .map_err(PyValueError::new_err)?;
         let st = py.detach(|| d.stats(&w, bucket, chunk));
         let j = w.len();
         let h = numpy::ndarray::Array2::from_shape_vec((j, j), st.hess)
@@ -122,6 +124,8 @@ impl PyDecoder {
         kkt_tol: f64,
     ) -> PyResult<(Vec<f64>, Vec<Bound<'py, PyDict>>)> {
         let d = &self.inner;
+        d.check_width(w0.len(), Some(bucket))
+            .map_err(PyValueError::new_err)?;
         let opt = qd::FitOptions {
             max_iters,
             tol,

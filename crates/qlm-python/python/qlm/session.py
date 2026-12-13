@@ -71,7 +71,7 @@ class Session:
         ids = self.model.encode(text)
         for t in ids:
             self._s.push_unscored(int(t), origin)
-        self.ids.extend(ids)
+            self.ids.append(int(t))  # one by one: a refusal leaves exactly what the engine's document holds
         return ids
 
     def score_text(self, text):
@@ -87,15 +87,14 @@ class Session:
 
     def generate(self, max_tokens=20, stop_at_end=True):
         """Greedy continuation (the most probable id, the lowest on ties), up to ``max_tokens`` ids or, with
-        ``stop_at_end``, the end token (included). Returns the continuation's text. The loop is the engine's
+        ``stop_at_end``, the end token (included). Returns the continuation's text. Each step is the engine's
         (``ComposedSession.greedy``)."""
-        try:
-            out = [int(t) for t in self._s.greedy(max_tokens, stop=self.model.END if stop_at_end else None)]
-        except Exception:
-            # ids pushed before a refusal stay in the engine's document: keep ``ids`` equal to it
-            self.ids = [int(t) for t in self._s.tokens()]
-            raise
-        self.ids.extend(out)
+        stop, out = self.model.END if stop_at_end else None, []
+        for _ in range(max_tokens):
+            out += [int(t) for t in self._s.greedy(1, stop=stop)]
+            self.ids.append(out[-1])  # one by one: a refusal leaves exactly what the engine's document holds
+            if out[-1] == stop:
+                break
         return self.model.decode(out)
 
     def trace(self):

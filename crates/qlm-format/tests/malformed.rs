@@ -340,6 +340,16 @@ fn array_file_errors() {
             "shape",
         ),
         (
+            "shapeclosed",
+            with_header("{'descr': '<f8', 'fortran_order': False, 'shape': ), }"),
+            "shape",
+        ),
+        (
+            "shapenonascii",
+            with_header("{'descr': '<f8', 'fortran_order': False, 'shape': é2, 3), }"),
+            "shape",
+        ),
+        (
             "overflow",
             with_header(
                 "{'descr': '<f8', 'fortran_order': False, 'shape': (4294967296, 4294967296), }",

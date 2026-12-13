@@ -256,9 +256,25 @@ impl Dataset {
         self.positions.first().map_or(0, |p| p.feats.len())
     }
 
-    /// Sufficient statistics over the positions of one bucket (or all, if None).
+    /// Refuses `j` weights unless every position of the bucket (or of all, if None) has `j` features.
+    pub fn check_width(&self, j: usize, bucket: Option<usize>) -> Result<(), String> {
+        let of = |p: &&Position| bucket.is_none_or(|b| p.bucket == b);
+        match (self.positions.iter().filter(of)).find(|p| p.feats.len() != j) {
+            Some(p) => Err(format!(
+                "a position has {} features, for {j} weights",
+                p.feats.len()
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// Sufficient statistics over the positions of one bucket (or all, if None). Panics unless
+    /// every position has one feature per weight ([`Self::check_width`]).
     pub fn stats(&self, w: &[f64], bucket: Option<usize>, chunk: usize) -> Stats {
         let j = w.len();
+        if let Err(e) = self.check_width(j, bucket) {
+            panic!("{e}");
+        }
         let idx: Vec<usize> = (0..self.positions.len())
             .filter(|&i| bucket.is_none_or(|b| self.positions[i].bucket == b))
             .collect();

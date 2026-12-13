@@ -201,8 +201,11 @@ pub fn npy_parse_any(bytes: &[u8]) -> Result<NpyArray> {
         return bad(".npy array is Fortran-ordered");
     }
     let sh = field("shape")?;
-    let close = sh.find(')').ok_or(Error::Format(".npy shape".into()))?;
-    let shape: Vec<usize> = sh[1..close]
+    let (inside, _) = sh
+        .strip_prefix('(')
+        .and_then(|s| s.split_once(')'))
+        .ok_or(Error::Format(".npy shape".into()))?;
+    let shape: Vec<usize> = inside
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())

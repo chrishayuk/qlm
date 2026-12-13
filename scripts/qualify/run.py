@@ -99,7 +99,7 @@ NEEDS = {
     "test_story.py": [CK_FR, (R, "v6/ckpt.py")],
     "test_story_read.py": [CK_FR],
     # self-contained (the published checkpoints from the local cache, offline)
-    "test_composed_load.py": [], "test_graph_state.py": [], "test_invoke.py": [], "test_package_layout.py": [],
+    "test_composed_load.py": [], "test_graph_state.py": [], "test_invoke.py": [], "test_package_layout.py": [], "test_session_ids.py": [],
     "test_text_layer.py": [(A, "v6/engine_candidate.py"), (A, "v6/openvocab.py")],
 }
 NOT_SUITES = {"text_reference.py"}  # a module test_text_layer.py imports, not a suite
