@@ -95,18 +95,17 @@ fn mask_evidence_matches_the_reference() {
             after_segments: 1,
         };
         for run in c["runs"].as_array().unwrap() {
-            let mut s = MaskEvidence::new(cfg.clone(), mask.clone(), end).unwrap();
+            let s = MaskEvidence::new(cfg.clone(), mask.clone(), end).unwrap();
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
                 max_dense_values: 0,
             });
             for (pos, st) in run.as_array().unwrap().iter().enumerate() {
-                let out = s.apply(&d, base_lp(pos, v)).unwrap();
+                let out = s.apply_to(&d.graph(), &base_lp(pos, v)).unwrap();
                 assert!(max_diff(&out, &f64s(&st["out"])) < 1e-12, "position {pos}");
                 let t = st["tok"].as_u64().unwrap() as u32;
                 d.push(t, None).unwrap();
-                s.push(&d, &pushed(t)).unwrap();
                 n += 1;
             }
         }

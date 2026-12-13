@@ -1,5 +1,5 @@
 //! **The document.** The one per-document state of a composed session, shared by every stage:
-//! the base token stream, which tokens have occurred, the word stream, and the document's working
+//! the base token stream, the word stream, and the document's working
 //! graph (typed state: entities, quantities, results). Stages read it; the session alone writes the
 //! token and word streams, before any stage observes the token. No stage keeps a private copy of
 //! the token stream.
@@ -18,7 +18,6 @@ pub struct Document {
     writes_tokens: bool,
     /// The Token nodes the document has accepted (each push must find, or make, exactly one more).
     accepted: usize,
-    seen: Vec<bool>,
     words: Vec<String>,
     graph: SharedGraph,
 }
@@ -38,7 +37,6 @@ impl Document {
         Document {
             writes_tokens: true,
             accepted: 0,
-            seen: Vec::new(),
             words: Vec::new(),
             graph: shared_graph(budgets),
         }
@@ -54,7 +52,6 @@ impl Document {
         Document {
             writes_tokens: false,
             accepted,
-            seen: Vec::new(),
             words: Vec::new(),
             graph,
         }
@@ -77,10 +74,6 @@ impl Document {
         (nodes[nodes.len().saturating_sub(k)..].iter())
             .map(|&n| g.token(n).expect("a token node") as u32)
             .collect()
-    }
-    /// Whether `tok` has occurred in the document.
-    pub fn seen(&self, tok: u32) -> bool {
-        self.seen.get(tok as usize).copied().unwrap_or(false)
     }
     /// The words read so far (base words by their text, spelled words assembled; empty when the
     /// session reads no word stream).
@@ -124,11 +117,6 @@ impl Document {
             }
         }
         self.accepted += 1;
-        let i = tok as usize;
-        if i >= self.seen.len() {
-            self.seen.resize(i + 1, false);
-        }
-        self.seen[i] = true;
         if let Some(w) = word {
             self.words.push(w);
         }
