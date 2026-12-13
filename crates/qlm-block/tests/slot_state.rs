@@ -454,3 +454,64 @@ fn the_memory_shares_the_documents_graph() {
         "a Result node's value is not a slot key"
     );
 }
+
+/// A whole dump of a memory: its entries, its clock, and its graph's Entity nodes and edges.
+fn whole(m: &SlotMemory) -> (Vec<(u32, Vec<(u32, u32, u64)>)>, u64, usize, usize) {
+    let g = m.graph();
+    let ents = g.nodes_of(qlm_wgraph::NodeKind::Entity);
+    let edges = ents.iter().map(|&n| g.out_edges(n).len()).sum();
+    (state_of(m), m.time(), ents.len(), edges)
+}
+
+/// A refused transition changes nothing: not the slots, their times, the clock or the graph. For
+/// every budget, a transition either is refused with the state as before, or succeeds with the
+/// state an unbounded memory reaches; the smallest budget that succeeds is exactly what the
+/// result holds; and the transition after a refused one takes the next clock value.
+#[test]
+fn a_refused_commit_leaves_the_memory_as_it_was() {
+    use qlm_wgraph::StateBudgets;
+    let c = cfg(10);
+    let b = |max_nodes, max_edges| StateBudgets {
+        max_nodes,
+        max_edges,
+        max_dense_values: 0,
+    };
+    // first: subject 0 gets 4 (slot 1) and 5 (slot 2). Second: subject 0 gets 7 (slot 1,
+    // overwrite), 2 (slot 2, addressable: linked back), 6 (slot 0), 1 (slot 1, linked back).
+    let (first, second): (&[u32], &[u32]) = (&[4, 5], &[7, 2, 6, 1]);
+    let mut free = SlotMemory::new(b(64, 16));
+    free.commit(0, first, &c).unwrap();
+    let before = whole(&free);
+    free.commit(0, second, &c).unwrap();
+    let after = whole(&free);
+    let (nodes, edges_of_subject) = (after.2, 3);
+
+    let run = |budgets| {
+        let mut m = SlotMemory::new(budgets);
+        m.commit(0, first, &c).unwrap();
+        assert_eq!(whole(&m), before);
+        let r = m.commit(0, second, &c);
+        (r.is_ok(), m)
+    };
+    // by nodes: refused before the first write, in the middle and at the last write of the span
+    let mut refused = 0;
+    for max_nodes in before.2..=nodes + 1 {
+        let (ok, mut m) = run(b(max_nodes, 16));
+        assert_eq!(ok, max_nodes >= nodes, "max_nodes {max_nodes}");
+        assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
+        if !ok {
+            refused += 1;
+            // the next transition that fits takes the next clock value, with no gap
+            m.commit(0, &[4], &c).unwrap();
+            assert_eq!(m.time(), before.1 + 1);
+            assert_eq!(m.slots(0).unwrap()[&1], Fact { value: 4, time: 2 });
+        }
+    }
+    assert_eq!(refused, nodes - before.2, "every short budget refuses");
+    // by edges: the subject holds slots 1 and 2 and needs slot 0 as well
+    for max_edges in 2..=edges_of_subject {
+        let (ok, m) = run(b(64, max_edges));
+        assert_eq!(ok, max_edges >= edges_of_subject, "max_edges {max_edges}");
+        assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
+    }
+}
