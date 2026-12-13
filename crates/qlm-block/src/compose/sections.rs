@@ -290,7 +290,8 @@ impl Composition {
                     StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
                     StepOperator::ExactMix(_)
                     | StepOperator::MaskEvidence(_)
-                    | StepOperator::Slots(_) => {
+                    | StepOperator::Slots(_)
+                    | StepOperator::Other(_) => {
                         return Err("a stage of the composition's order is not a placed step".into())
                     }
                 },

@@ -213,41 +213,85 @@ fn admission_and_origins_reach_the_base_session() {
     assert_eq!(s.base().memory_state().sentences(), 2);
 }
 
-/// A stage whose push fails, or panics, at one token of the document, and whose read fails at another.
+/// A step whose settlement fails after the word is on the graph (it names a node that is not there), or panics,
+/// at one token of the document, and whose read fails at another.
 struct Faulty {
     push_at: usize,
     read_at: usize,
     panics: bool,
 }
 
-impl ComposeStage for Faulty {
-    fn kind(&self) -> &'static str {
-        "faulty"
+impl qlm_block::cycle::Operator for Faulty {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/faulty").finish()
     }
-    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        match doc.len() == self.read_at {
+    fn apply(
+        &self,
+        g: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        match g.token_nodes().len() == self.read_at {
             true => Err("the read failed".into()),
-            false => Ok(lp),
+            false => Ok(qlm_block::cycle::Output {
+                row: row.to_vec(),
+                work: 0,
+                counted: Default::default(),
+            }),
         }
     }
-    fn push(&mut self, doc: &Document, _: &Pushed<'_>) -> Result<(), String> {
-        if doc.len() != self.push_at {
-            return Ok(());
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn settle(
+        &self,
+        g: &qlm_wgraph::Graph,
+        _: usize,
+        _: u32,
+    ) -> Result<Option<qlm_block::cycle::Settlement>, String> {
+        // the word is not on the graph yet: it will be Token number `len + 1`
+        if g.token_nodes().len() + 1 != self.push_at {
+            return Ok(None);
         }
-        assert!(!self.panics, "the stage panicked");
-        Err("the stage failed".into())
+        assert!(!self.panics, "the step panicked");
+        use qlm_block::cycle::{GraphWrite, Place};
+        Ok(Some(qlm_block::cycle::Settlement {
+            rows: Vec::new(),
+            writes: vec![GraphWrite::Edge {
+                from: Place::Token,
+                relation: "test.fault".into(),
+                to: Place::Node(usize::MAX),
+                weight: 1.0,
+                replace: false,
+            }],
+        }))
+    }
+    fn token_room(&self) -> (usize, usize) {
+        (0, 1)
     }
 }
 
 fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<Model>> {
     let m = model();
     let base = StorySession::new(m, Policy::Threshold, StoryLimits { max_tokens: 16 }).unwrap();
-    let stage = Faulty {
+    let op = Faulty {
         push_at,
         read_at,
         panics,
     };
-    ComposedSession::new(base, vec![Box::new(stage)], None, 16).unwrap()
+    let step = qlm_block::compose::PlacedStep {
+        after: 0,
+        reads: Vec::new(),
+        name: "faulty".into(),
+        from: "prediction/faulty/below".into(),
+        to: "prediction/faulty".into(),
+        op: qlm_block::compose::StepOperator::Other(Arc::new(op)),
+    };
+    ComposedSession::new(base, vec![step], None, 16).unwrap()
 }
 
 /// A push that fails after its checks leaves the parts of the session disagreeing: the session says so and
@@ -261,7 +305,8 @@ fn a_push_that_fails_part_way_ends_the_session() {
     // refused by the checks: nothing changed, the session goes on
     assert!(s.push(u32::MAX).is_err() && !s.broken());
     s.next_log_probs().unwrap();
-    assert_eq!(s.push(4).unwrap_err(), "the stage failed");
+    let e = s.push(4).unwrap_err();
+    assert!(e.contains("graph writes refused: no node"), "{e}");
     assert!(s.broken());
     let says = |e: String| assert!(e.contains("start a new session"), "{e}");
     says(s.next_log_probs().unwrap_err());
@@ -281,8 +326,8 @@ fn a_push_that_fails_part_way_ends_the_session() {
 fn a_failed_read_does_not_end_the_session() {
     let mut s = faulty(usize::MAX, 1, false);
     s.push(4).unwrap();
-    assert_eq!(s.next_log_probs().unwrap_err(), "the read failed");
-    assert_eq!(s.push(5).unwrap_err(), "the read failed");
+    assert!(s.next_log_probs().unwrap_err().contains("the read failed"));
+    assert!(s.push(5).unwrap_err().contains("the read failed"));
     assert!(!s.broken() && s.pushed() == 1);
     s.push_unscored(5).unwrap();
     s.next_log_probs().unwrap();

@@ -2,7 +2,6 @@
 //! and the stages above it, behind one `next_log_probs` / `push` interface.
 
 use super::document::Document;
-use super::stage::{ComposeStage, Pushed};
 use super::steps::PlacedStep;
 use super::top::{TopContext, TopStage};
 use crate::model::Model;
@@ -15,8 +14,8 @@ use std::sync::Arc;
 /// One document run through a composition (see the module docs of [`super`]).
 pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
-    /// The order below the open vocabulary: stages not yet on the cycle, and steps of the cycle.
-    stages: Vec<Entry>,
+    /// The order below the open vocabulary: steps of the cycle.
+    stages: Vec<PlacedStep>,
     spell: Option<SpellSession>,
     top: Vec<Box<dyn TopStage>>,
     max_tokens: usize,
@@ -63,14 +62,6 @@ pub(super) struct Sources {
     pub contracts: Vec<String>,
 }
 
-/// One entry of a session's order below the open vocabulary.
-pub enum Entry {
-    /// A stage not yet on the cycle (transitional: [`ComposeStage`] is retired when the last one has moved).
-    Stage(Box<dyn ComposeStage>),
-    /// An existing stage that is now a step of the cycle, under its stage kind.
-    Step(&'static str, PlacedStep),
-}
-
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
 pub fn document_budgets(max_tokens: usize) -> StateBudgets {
@@ -82,14 +73,14 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
-    /// A session over `base` with `stages` applied in order and the open vocabulary (if any)
-    /// on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
+    /// A session over `base` with the steps `order` applied in order (each is a step of the cycle: its `after`
+    /// is not read) and the open vocabulary (if any) on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
     ///
     /// The document's graph is the base story session's token graph when it has one (one graph
     /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
     pub fn new(
         base: StorySession<M>,
-        stages: Vec<Box<dyn ComposeStage>>,
+        order: Vec<PlacedStep>,
         spell: Option<SpellSession>,
         max_tokens: usize,
     ) -> Result<Self, String> {
@@ -99,10 +90,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 {
                     let mut gm = g.borrow_mut();
                     let b = gm.state_budgets().ok_or("a token graph without budgets")?;
-                    gm.set_state_budgets(crate::token_graph::add_budgets(
-                        b,
-                        document_budgets(max_tokens),
-                    ));
+                    let mut b = crate::token_graph::add_budgets(b, document_budgets(max_tokens));
+                    // what the order's steps keep on each Token node
+                    let (values, edges) = super::steps::token_room(&order);
+                    b.max_dense_values =
+                        (b.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
+                    b.max_edges = b.max_edges.saturating_add(edges);
+                    gm.set_state_budgets(b);
                 }
                 Document::with_token_nodes(g)
             }
@@ -113,28 +107,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 )
             }
         };
-        Self::with_document(base, stages, spell, max_tokens, doc)
-    }
-
-    /// As [`ComposedSession::new`], over a document whose working graph the stages may already
-    /// share (the slot stage writes its entities into it). A document whose tokens are its
-    /// graph's Token nodes ([`Document::with_token_nodes`]) must share that graph with the base
-    /// story session, and be empty.
-    pub fn with_document(
-        base: StorySession<M>,
-        stages: Vec<Box<dyn ComposeStage>>,
-        spell: Option<SpellSession>,
-        max_tokens: usize,
-        doc: Document,
-    ) -> Result<Self, String> {
-        let order = stages.into_iter().map(Entry::Stage).collect();
         Self::with_order(base, order, spell, max_tokens, doc)
     }
 
-    /// As [`ComposedSession::with_document`], over an order of stages and cycle steps.
+    /// As [`ComposedSession::new`], over a document on the working graph the base story session writes its
+    /// Token nodes into ([`Document::with_token_nodes`]); it must be empty.
     pub fn with_order(
         base: StorySession<M>,
-        stages: Vec<Entry>,
+        stages: Vec<PlacedStep>,
         spell: Option<SpellSession>,
         max_tokens: usize,
         doc: Document,
@@ -301,12 +281,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
     /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {
-        let mut k: Vec<&'static str> = (self.stages.iter())
-            .map(|s| match s {
-                Entry::Stage(s) => s.kind(),
-                Entry::Step(kind, _) => kind,
-            })
-            .collect();
+        let mut k: Vec<&'static str> = self.stages.iter().map(|s| s.op.kind()).collect();
         if self.spell.is_some() {
             k.push("spell");
         }
@@ -320,7 +295,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.spell.as_ref()
     }
     fn has_slots(&self) -> bool {
-        (self.stages.iter()).any(|e| matches!(e, Entry::Step(_, s) if matches!(s.op, super::steps::StepOperator::Slots(_))))
+        (self.stages.iter()).any(|s| matches!(s.op, super::steps::StepOperator::Slots(_)))
     }
     /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
     /// order), if the stack has a slot read.
@@ -409,13 +384,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let g = &mut self.doc.graph_mut();
             lp = super::steps::run(g, t, &self.steps, 0, &rows, lp, (limits, &mut costs))?;
         }
-        for (i, e) in self.stages.iter().enumerate() {
-            lp = match e {
-                Entry::Stage(s) => s.apply(&self.doc, lp)?,
-                Entry::Step(_, step) => {
-                    let g = &mut self.doc.graph_mut();
-                    super::steps::run_entry(g, t, step, lp, (limits, &mut costs))?
-                }
+        for (i, step) in self.stages.iter().enumerate() {
+            lp = {
+                let g = &mut self.doc.graph_mut();
+                super::steps::run_entry(g, t, step, lp, (limits, &mut costs))?
             };
             keep(&lp, i + 1);
             let g = &mut self.doc.graph_mut();
@@ -608,10 +580,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if let Some(b) = base_tok {
             let origin = self.word_origin.take();
             let word = std::mem::take(&mut self.word);
-            let p = Pushed {
-                token: b,
-                spelling: ends_word.then_some(word.as_str()),
-            };
             // what the steps write on this word's Token, from the graph before the word is on it
             self.written = Default::default();
             let settled = match super::steps::settles(&self.steps) {
@@ -624,17 +592,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             };
             // and what the order's own steps write (they read the graph alone)
             let mut settled = settled;
-            for e in &self.stages {
-                if let Entry::Step(_, step) = e {
-                    let one = std::slice::from_ref(step);
-                    if super::steps::settles(one) {
-                        settled.extend(super::steps::settle(
-                            &mut self.doc.graph_mut(),
-                            one,
-                            &[],
-                            b,
-                        )?);
-                    }
+            for step in &self.stages {
+                let one = std::slice::from_ref(step);
+                if super::steps::settles(one) {
+                    let g = &mut self.doc.graph_mut();
+                    settled.extend(super::steps::settle(g, one, &[], b)?);
                 }
             }
             match origin {
@@ -662,11 +624,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
             for t in &mut self.top {
                 t.written(&self.doc)?;
-            }
-            for s in &mut self.stages {
-                if let Entry::Stage(s) = s {
-                    s.push(&self.doc, &p)?;
-                }
             }
             self.cache = None;
             self.kept.clear();

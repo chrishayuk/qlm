@@ -10,8 +10,6 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
 use qlm_block::*;
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 const UNK: u32 = 3;
@@ -176,21 +174,54 @@ fn each_stage_is_its_mechanism_in_order() {
     }
 }
 
-/// A stage that records what it is pushed.
-struct Recorder(Rc<RefCell<Vec<(u32, Option<String>)>>>);
+/// A step that changes nothing and records the word each accepted Token is settled with.
+struct Recorder(std::sync::Mutex<Vec<u32>>);
 
-impl ComposeStage for Recorder {
-    fn kind(&self) -> &'static str {
-        "recorder"
+impl qlm_block::cycle::Operator for Recorder {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/recorder").finish()
     }
-    fn apply(&self, _: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        Ok(lp)
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
     }
-    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
-        self.0
-            .borrow_mut()
-            .push((tok.token, tok.spelling.map(str::to_string)));
-        Ok(())
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn settle(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        word: u32,
+    ) -> Result<Option<qlm_block::cycle::Settlement>, String> {
+        self.0.lock().unwrap().push(word);
+        Ok(None)
+    }
+    fn token_room(&self) -> (usize, usize) {
+        (0, 1)
+    }
+}
+
+fn step(op: Arc<dyn qlm_block::cycle::Operator + Send + Sync>) -> PlacedStep {
+    PlacedStep {
+        after: 0,
+        reads: Vec::new(),
+        name: "operator".into(),
+        from: "prediction/operator/below".into(),
+        to: "prediction/operator".into(),
+        op: StepOperator::Other(op),
     }
 }
 
@@ -199,7 +230,7 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     let m = model();
     let c = full(&m);
     let v = c.vocab().unwrap().clone();
-    let log = Rc::new(RefCell::new(Vec::new()));
+    let log = Arc::new(Recorder(Default::default()));
     let base = StorySession::new(
         m.clone(),
         Policy::Threshold,
@@ -207,13 +238,7 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     )
     .unwrap();
     let spell = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
-    let mut s = ComposedSession::new(
-        base,
-        vec![Box::new(Recorder(log.clone()))],
-        Some(spell),
-        100,
-    )
-    .unwrap();
+    let mut s = ComposedSession::new(base, vec![step(log.clone())], Some(spell), 100).unwrap();
     let mut ids = vec![5u32];
     ids.extend(v.spell("cab"));
     ids.push(7);
@@ -227,15 +252,13 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert!(total.is_finite());
     assert!(!s.spelling());
     assert_eq!(s.base().state().tokens(), 4);
-    let got = log.borrow().clone();
-    let cab = Some("cab".to_string());
-    assert_eq!(
-        got,
-        vec![(5, None), (UNK, cab.clone()), (7, None), (UNK, cab)]
-    );
-    // the unknown token pushed directly is not a spelled word
+    // each word is settled once, a spelled word as the unknown word at its end; the same words are the
+    // document graph's Token nodes
+    assert_eq!(*log.0.lock().unwrap(), vec![5, UNK, 7, UNK]);
+    assert_eq!(s.document().tokens(), vec![5, UNK, 7, UNK]);
+    // the unknown token pushed directly is a word like any other
     s.push_unscored(UNK).unwrap();
-    assert_eq!(log.borrow().last().unwrap(), &(UNK, None));
+    assert_eq!(log.0.lock().unwrap().last(), Some(&UNK));
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! ```text
 //!  base model          stages over the base vocabulary, in configured order         open vocabulary
 //!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
-//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotSession +       (SpellSession:
+//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotStep +          (SpellSession:
 //!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
 //!   story memory)                          over a mask)      learned read)         characters)
 //!
@@ -12,10 +12,10 @@
 //!                                        slot memory, the value read over the quantity state)
 //! ```
 //!
-//! - **Stages** ([`ComposeStage`]) transform the next-token log-probabilities over the base vocabulary
-//!   (V1: words and END) and observe every base token pushed. The open vocabulary sits on top:
-//!   it extends the vocabulary and pushes the base's unknown token at the end of a spelled word,
-//!   with the assembled spelling ([`Pushed::spelling`]) for stages that need the word stream.
+//! - **Stages** over the base vocabulary (V1: words and END) are steps of the cycle ([`steps`]): each transforms
+//!   the next-token log-probabilities reading the document's working graph, and writes there what it decides
+//!   when a word is accepted. The open vocabulary sits on top: it extends the vocabulary and pushes the base's
+//!   unknown token at the end of a spelled word.
 //! - **Stages above the open vocabulary** ([`TopStage`]) act on the extended vocabulary and
 //!   read the word stream (base words by their text, spelled words assembled) and the slot
 //!   memory below; their derivation policy is pluggable ([`ReadPolicy`]).
@@ -49,7 +49,6 @@ mod rules;
 mod sections;
 mod session;
 mod slot_step;
-mod stage;
 mod steps;
 mod top;
 mod trace;
@@ -66,11 +65,9 @@ pub use numeric::{
 };
 pub use rules::SlotRules;
 pub use session::ComposedSession;
-pub use session::Entry;
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };
-pub use stage::{ComposeStage, Pushed};
 pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
@@ -462,43 +459,34 @@ impl Composition {
         }
         let base = StorySession::on_graph(model, policy, limits, graph.clone())?;
         let doc = Document::with_token_nodes(graph.clone());
-        let mut stages: Vec<session::Entry> = Vec::with_capacity(self.config.stages.len());
+        let mut stages: Vec<PlacedStep> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
                 // on the cycle: the operator reads its context from the graph's Token nodes
-                StageConfig::Exact(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
-                    },
-                ),
-                StageConfig::Evidence(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
-                    },
-                ),
-                StageConfig::Slots(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
-                    },
-                ),
+                StageConfig::Exact(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
+                },
+                StageConfig::Evidence(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
+                },
+                StageConfig::Slots(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
+                },
             });
         }
         let spell = match (&self.config.spell, &self.vocab) {
