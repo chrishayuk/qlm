@@ -21,16 +21,25 @@ first-class objects.
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
   nodes, and are addressed by a counted table (`capability-address/1`).
 - **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
-  capability, semantic-effect and dense transforms, under caller budgets.
+  capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
+  prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
+  the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
+  and the gated copy read. Each reads the document's working graph and keeps its state there.
 - **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
   model's own output.
 - **Still transitional.**
-  - The composed session's stages do not run on the cycle yet, and some per-session state is still in arrays beside
-    the graph.
-  - A checkpoint whose numeric read was scored by registered Python needs its `read_templates` section added before it
-    can answer by itself (`qlm run`); no delivered checkpoint has it yet.
-- **Not yet safe to deliver.** An acquired program's validated inputs are not checked on every call, so no delivered
-  model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md)).
+  - The base story session (token history, first-pass states, role filters, story context and counts) keeps its
+    state in arrays beside the graph, and the token array read path remains.
+  - Standalone sessions (`SlotSession`, `SpellSession`, `SpanCopySession`) keep their own state; the composed path
+    uses none of them.
+  - The numeric read keeps its own derivation enumeration, beam and scoring (selection is research, R26).
+  - Supplied rules remain (for example the slot read's `SlotRules`).
+- **Known defect (open).** On main, a said number's `expresses` edges reach only committed Results, which ties
+  expression to commitment against the agreed semantics ([`docs/architecture/status.md`](docs/architecture/status.md#open-defect-expression-tied-to-commitment)).
+  Answers and probabilities are not affected.
+- **Not yet safe to deliver.** Execution contracts are checked where the numeric read applies a checkpoint's
+  acquired capabilities, but not on the cycle or `invoke` paths, and the supplied operations have no contracts; so
+  no delivered model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md#validated-domains-built-in-part)).
 
 Details and what comes next: [`docs/architecture/status.md`](docs/architecture/status.md). Measured speed:
 [`docs/benchmarks/ENGINE-BASELINE.md`](docs/benchmarks/ENGINE-BASELINE.md).

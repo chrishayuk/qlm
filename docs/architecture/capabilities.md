@@ -76,18 +76,28 @@ the `capability-address/1` section.
   enforced everywhere yet** (below).
 - Capability selection at inference never uses gold answers ([addressing.md](addressing.md)).
 
-## Validated domains: required, not built
+## Validated domains: built in part
 
 An acquired program is known to be right only on the inputs it was tested on. The acquired multiplication is right on every pair from 0 to 200
 and returns 0 for -3 x 4, with no error (measured by mid-training, 12 December 2026).
 
-**What is checked today**
+**What is checked today** (main dd57017, 13 December 2026)
 
 | call | check |
 |---|---|
-| the numeric read, `invoke` and the cycle, on the call they make | a coarse domain the caller declares, `qlm_block::Domain`: `non_negative_integers` or `any`. It cannot say "divisor not zero" or a tested range |
+| the numeric read of a composition whose checkpoint has an `execution_contracts` section | each capability it offers runs under its contract (`execution-contract/1`, #110 to #114): argument and result boxes and limits, nested calls included, in the one executor (`qlm_program::exec` with a guard). A capability the section gives no contract is refused when the composition is built; it never runs on a declared domain instead. The session record says "checked" with the contract ids |
+| the numeric read of a composition without that section | the coarse caller-declared `qlm_block::Domain` (`non_negative_integers` or `any`); the record says "unchecked" |
+| the cycle driver and `invoke` | the coarse `qlm_block::Domain` only: **not under contracts** |
+| the supplied arithmetic operations | not under contracts (there is no acquired-only mode yet) |
 | `Library.call`, `ModeExecutor` | none, except the bounds stated with a proof (`modes::Proof`, mode `verified`) |
-| a program called from inside another program | none |
+
+A call's outcome is one of: success, no contract, malformed, outside domain, undefined (reserved), exhausted (the limit
+named), failed. Logical cost (what a call is charged) and executed cost (steps run) are kept apart; only successes are
+remembered, and a remembered result is used only if the call would also pass every limit in force. Contracts and
+evidence are a checkpoint section (`execution_contracts/1`); a contract present is not thereby qualified. Shared
+conformance cases, part A (52 records, 22 calls, generated independently in Python) are checked by the engine's tests
+and are for LARQL/VINDEX too; part B (limits, nested refusals, remembered results) is not written. The evidence
+record (`execution-evidence/1`) is proposed, not agreed.
 
 A promotion's `VerificationRecord.domain` is text for people; nothing reads it.
 
@@ -99,4 +109,5 @@ A promotion's `VerificationRecord.domain` is text for people; nothing reads it.
 - a refusal says why: outside the domain, resources exhausted, undefined operation, or failed execution;
 - an acquired-only run never falls back to a supplied or native operation.
 
-The domain is kept beside the content id and is not part of it. The contract is reviewed by the owner before it is implemented.
+The domain is kept beside the content id and is not part of it. The owner approved the joint design (execution contract
+version 1) before it was implemented.
