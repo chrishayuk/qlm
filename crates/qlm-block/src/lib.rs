@@ -103,6 +103,7 @@ pub mod counted_gate;
 pub mod cycle;
 pub mod effects;
 pub mod embed;
+pub mod evidence_read;
 pub mod exact;
 pub mod execution_contracts;
 pub mod explain;
@@ -130,6 +131,7 @@ pub mod session;
 pub mod slots;
 pub mod span_copy;
 pub mod spell;
+pub mod state_read;
 pub mod story;
 pub mod token_graph;
 

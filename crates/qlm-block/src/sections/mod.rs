@@ -23,6 +23,7 @@
 //! | `capabilities` | `capabilities/1` | the model's capability library, by content id, and optionally the promotion provenance of its promoted capabilities ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
 //! | `capability_address` | `capability-address/1` | a fitted [`crate::capability_address::CapabilityAddress`] (its JSON form, content id verified; `sections/capability_address.rs`) |
 //! | `execution_contracts` | `execution-contracts/1` | the execution contracts of the library's acquired programs, by content id, and their evidence ([`crate::execution_contracts`]; `sections/execution_contracts.rs`) |
+//! | `steps` | `steps/1` | distribution steps and their places in the composition's order, with their operators' model data ([`steps`]) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -67,6 +68,7 @@ pub mod readout_refit;
 pub mod slots;
 pub mod span_copy;
 pub mod spell;
+pub mod steps;
 pub mod story_params;
 pub mod story_read;
 mod write;
@@ -79,6 +81,7 @@ pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
+pub use steps::StepSection;
 pub use write::{replace, write};
 
 use crate::capability_address::CapabilityAddress;
@@ -105,6 +108,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (capabilities::NAME, "capabilities/1"),
     (capability_address::NAME, "capability-address/1"),
     (execution_contracts::NAME, "execution-contracts/1"),
+    (steps::NAME, "steps/1"),
     (COMPOSITION, "composition/1"),
 ];
 
@@ -183,6 +187,8 @@ pub struct Sections {
     pub exact_prefix: Vec<u32>,
     /// The slot stage's decision rules (part of the composition section).
     pub slot_rules: Option<SlotRulesConfig>,
+    /// Distribution steps and their places in the composition's order (section `steps`).
+    pub steps: Vec<StepSection>,
     /// The model sections (parts of the base model, read by [`crate::Model`]).
     pub model: ModelSections,
 }
@@ -311,6 +317,18 @@ impl Sections {
                 }
             }
         }
+        for step in &self.steps {
+            // a step follows the base model or a stage the composition lists below the open vocabulary
+            let below = (self.composition.iter())
+                .take_while(|&&c| c != CompositionStage::Spell)
+                .any(|&c| Some(c) == step.after);
+            if self.composition.is_empty() || (step.after.is_some() && !below) {
+                return bad(format!(
+                    "step {:?} follows a stage the composition does not list below the open vocabulary",
+                    step.name
+                ));
+            }
+        }
         Ok(())
     }
 
@@ -359,6 +377,10 @@ impl Sections {
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
+            steps: get(steps::NAME)
+                .map(|v| steps::from_section(ck, v))
+                .transpose()?
+                .unwrap_or_default(),
             model: ModelSections::from_checkpoint(ck)?,
         };
         let mut s = s;
@@ -401,6 +423,9 @@ impl Sections {
             model.interaction,
             model.story_params
         );
+        if !new.steps.is_empty() {
+            old.steps = std::mem::replace(&mut self.steps, new.steps.clone());
+        }
         if !new.composition.is_empty() {
             let c = |s: &mut Sections, o: &Sections| {
                 s.composition = o.composition.clone();
@@ -465,6 +490,9 @@ impl Sections {
                 execution_contracts::NAME,
                 execution_contracts::to_section(c),
             ));
+        }
+        if !self.steps.is_empty() {
+            secs.push((steps::NAME, steps::to_section(&self.steps, &mut out)));
         }
         if !self.composition.is_empty() {
             secs.push((COMPOSITION, composition::write(self)));

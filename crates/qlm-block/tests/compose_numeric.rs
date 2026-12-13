@@ -9,6 +9,8 @@
 //! python/tests/test_compose_nr7.py.
 
 use qlm_alu::{AluOp, Value};
+mod common;
+
 use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::quantity::NumeralTokens;
@@ -887,4 +889,156 @@ fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
     );
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].0, "responds_to");
+}
+
+/// A distribution step placed in the composition's order runs there, on the cycle, from the graph: its result
+/// equals the read computed directly from the document's Token nodes and the block's rows; nothing of a position
+/// is left on the graph; an origin the read has no weights for, and a word with none, are refused with nothing
+/// changed.
+#[test]
+fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
+    use qlm_block::compose::{PlacedStep, StepOperator};
+    use qlm_block::evidence_read::{evidence, history, mix, state, EvidenceRead};
+    use qlm_wgraph::{Mode, NodeKind};
+    let m = model();
+    let p = common::evidence::read_params(&m, false);
+    let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
+    let step = |after| PlacedStep {
+        after,
+        name: "read".into(),
+        from: "prediction/below".into(),
+        to: "prediction/read".into(),
+        op: StepOperator::EvidenceRead(Arc::new(read.clone())),
+    };
+    let with = |steps| {
+        let d = ComposeData {
+            steps,
+            ..data(&m, false)
+        };
+        Composition::new(config(&m, vec![]), d, m.v1())
+    };
+    // placed beyond the stages: refused when the composition is made
+    let stages = config(&m, vec![]).stages.len();
+    assert!(with(vec![step(stages + 1)]).is_err());
+    let mut a = (with(vec![step(stages)]).unwrap())
+        .session(m.clone(), Policy::Threshold, 64)
+        .unwrap();
+    let mut b = (with(vec![]).unwrap())
+        .session(m.clone(), Policy::Threshold, 64)
+        .unwrap();
+    let end = m.end() as u32;
+    let doc = [3, 5, 3, end, 5, 3, 7, 3, end, 5, 3];
+    let results =
+        |s: &ComposedSession<Arc<Model>>| s.document().graph().nodes_of(NodeKind::Result).len();
+    for (i, &tok) in doc.iter().enumerate() {
+        // the read computed directly: the document's Token nodes, and the block's rows on a scratch node
+        let below = b.base_log_probs().unwrap();
+        let h = history(&a.document().graph(), p.end).unwrap();
+        assert_eq!(h.uses.len(), i);
+        let mut scratch =
+            qlm_wgraph::Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+        scratch.set_state_budgets(qlm_wgraph::StateBudgets {
+            max_nodes: 1,
+            max_edges: 0,
+            max_dense_values: m.width(),
+        });
+        let prov = qlm_wgraph::Provenance {
+            mode: Mode::Statistical,
+            by: None,
+            op: "position".into(),
+        };
+        let pos = scratch.add_node(NodeKind::Result, prov).unwrap();
+        let x = scratch.declare_dense("block.x", m.width()).unwrap();
+        scratch.set_dense(pos, x, &b.base().inspect().x).unwrap();
+        let st = state(&p, &scratch, pos).unwrap();
+        let want = mix(&p, &below, evidence(&p, &h, &st).unwrap()).unwrap();
+        assert_ne!(
+            want, below,
+            "position {i}: the read changes the distribution"
+        );
+        assert_eq!(a.base_log_probs().unwrap(), want, "position {i}");
+        // the position's nodes and rows are gone, and no region is open
+        assert_eq!(results(&a), 0);
+        assert_eq!(a.document().graph().open_regions(), 0);
+        let origin = if i < 4 {
+            Mode::Observed
+        } else {
+            Mode::Statistical
+        };
+        // refused before anything changes: no origin, and an origin without weights
+        let before = (a.pushed(), a.base_log_probs().unwrap());
+        assert!(a.push_unscored(tok).unwrap_err().contains("origin"));
+        assert!(a
+            .push_unscored_from(tok, Mode::Supplied)
+            .unwrap_err()
+            .contains("supplied"));
+        assert_eq!((a.pushed(), a.base_log_probs().unwrap()), before);
+        assert!(!a.broken());
+        a.push_unscored_from(tok, origin).unwrap();
+        b.push_unscored_from(tok, origin).unwrap();
+    }
+    // logical and physical cost, kept apart: one application per position at most the declared work; every
+    // Token node (and the position) traversed once per position
+    let c = a.step_costs();
+    let n = doc.len() as u64;
+    assert_eq!(c.applications, n);
+    assert!(c.work > 0 && c.work <= n * qlm_block::cycle::Operator::work(&read));
+    assert_eq!(c.nodes_read_bound, (0..n).map(|i| i + 1).sum::<u64>());
+    assert!(c.held_bound_peak > 0);
+    assert_eq!(b.step_costs(), Default::default());
+}
+
+/// A spelled-out word and a placed read: inside the spelling no step runs (the spelling's own distribution is
+/// returned); when the word closes it is one Token node, the unknown word, with the origin its ids were pushed
+/// with; the read then sees it once.
+#[test]
+fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
+    use qlm_block::compose::{PlacedStep, StepOperator};
+    use qlm_block::evidence_read::{history, EvidenceRead};
+    use qlm_wgraph::Mode;
+    let m = model();
+    let p = common::evidence::read_params(&m, false);
+    let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
+    let stages = config(&m, vec![]).stages.len();
+    let d = ComposeData {
+        steps: vec![PlacedStep {
+            after: stages,
+            name: "read".into(),
+            from: "prediction/below".into(),
+            to: "prediction/read".into(),
+            op: StepOperator::EvidenceRead(Arc::new(read)),
+        }],
+        ..data(&m, false)
+    };
+    let mut a = (Composition::new(config(&m, vec![]), d, m.v1()).unwrap())
+        .session(m.clone(), Policy::Threshold, 64)
+        .unwrap();
+    let spell = m.v1() as u32;
+    let uses =
+        |a: &ComposedSession<Arc<Model>>| history(&a.document().graph(), p.end).unwrap().uses;
+    for t in [6, 5] {
+        a.next_log_probs().unwrap();
+        a.push_from(t, Mode::Observed).unwrap();
+    }
+    a.next_log_probs().unwrap();
+    let before = a.step_costs().applications;
+    assert_eq!(before, 3);
+    // SPELL, two symbols, end of word: no step runs inside the spelling, and no Token node is added until it closes
+    for t in [spell, spell + 2 + 4, spell + 2 + 7] {
+        a.push_from(t, Mode::Statistical).unwrap();
+        assert!(a.spelling());
+        a.next_log_probs().unwrap();
+        assert_eq!(a.step_costs().applications, before);
+        assert_eq!(uses(&a).len(), 2);
+    }
+    a.push_from(spell + 1, Mode::Statistical).unwrap();
+    assert!(!a.spelling());
+    let u = uses(&a);
+    assert_eq!(u.len(), 3);
+    assert_eq!(
+        (u[2].word, u[2].origin, u[2].count),
+        (UNK, Mode::Statistical, 1)
+    );
+    a.next_log_probs().unwrap();
+    assert_eq!(a.step_costs().applications, before + 1);
 }

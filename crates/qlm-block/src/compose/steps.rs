@@ -1,0 +1,231 @@
+//! **Distribution steps in a composed session.** Where the composition's order (model data) places a sequence of
+//! distribution steps ([`crate::cycle::DistributionSteps`]), the session writes the position as a node of the
+//! document's working graph (the block's state as dense rows, and the distribution so far as the sequence's
+//! first row), runs the sequence on the cycle driver, reads the last row back, and discards the region: nothing
+//! of a position's prediction outlives it.
+//!
+//! This reader of the order exists only while the composed stages are a list ([`super::ComposeStage`]): each
+//! stage that becomes a step leaves the list, and when none is left the list and this interleaving go together
+//! (migration plan step 13).
+
+use crate::cycle::{
+    run_cycle, CycleConfig, CycleTypes, DenseBounds, DistributionStep, DistributionSteps,
+    EffectBounds, InvokeBounds, Kind, Operator, Partial, Status, StepBounds, Verdict,
+};
+use crate::invoke::Bindings;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use std::sync::Arc;
+
+/// One distribution step and where the order places it.
+#[derive(Clone, Debug)]
+pub struct PlacedStep {
+    /// How many composed stages come before it (0: directly above the base model).
+    pub after: usize,
+    pub name: String,
+    /// The dense types it reads and writes.
+    pub from: String,
+    pub to: String,
+    pub op: StepOperator,
+}
+
+/// The operator of a placed step: model data, shared by the sessions.
+#[derive(Clone, Debug)]
+pub enum StepOperator {
+    EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
+}
+
+impl StepOperator {
+    fn operator(&self) -> &dyn Operator {
+        match self {
+            StepOperator::EvidenceRead(r) => &**r,
+        }
+    }
+}
+
+/// The steps placed after `after` stages, as a checked chain (empty: none there).
+fn chain(steps: &[PlacedStep], after: usize) -> Vec<DistributionStep<'_>> {
+    (steps.iter().filter(|s| s.after == after))
+        .map(|s| DistributionStep {
+            name: &s.name,
+            from: &s.from,
+            to: &s.to,
+            op: s.op.operator(),
+        })
+        .collect()
+}
+
+/// Checks every placed sequence is a chain and no place is beyond the `stages` composed stages.
+pub fn check(steps: &[PlacedStep], stages: usize) -> Result<(), String> {
+    for s in steps {
+        if s.after > stages {
+            return Err(format!(
+                "step '{}' is placed after {} stages, the composition has {stages}",
+                s.name, s.after
+            ));
+        }
+        DistributionSteps::new(&chain(steps, s.after)).check()?;
+    }
+    Ok(())
+}
+
+/// What the steps of a session have cost so far. `work` is logical (multiply-adds, as the cycle charged it).
+/// The two physical figures are **declared bounds, not measurements**: the sum of the nodes the operators said
+/// they would at most traverse, and the largest number of temporary values one said it would at most hold. Each
+/// application's own count is checked against its bound inside the step ([`crate::cycle::Output::counted`]) and
+/// a count above the bound refuses the step, so these are upper limits on what was counted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepCosts {
+    pub applications: u64,
+    pub work: u64,
+    pub nodes_read_bound: u64,
+    pub held_bound_peak: u64,
+}
+
+/// The physical limits of one application: set by the session from its document's token budget and width.
+#[derive(Clone, Copy, Debug)]
+pub struct StepLimits {
+    pub max_nodes_read: u64,
+    pub max_held: u64,
+}
+
+/// Whether origin `origin` can be pushed: every step's operator must accept it.
+pub fn accepts(steps: &[PlacedStep], origin: Option<Mode>) -> Result<(), String> {
+    steps
+        .iter()
+        .try_for_each(|s| s.op.operator().accepts(origin))
+}
+
+/// The cycle's bounds for a chain over rows of `width`: exactly its steps, one application each, the work its
+/// operators declare, and one new node with one row per step.
+fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
+    let region = StateBudgets {
+        max_nodes: 1,
+        max_edges: 1,
+        max_dense_values: width,
+    };
+    let mut expansions = [0; 3];
+    let mut work = [0; 3];
+    expansions[Kind::Dense.index()] = chain.len() as u64;
+    work[Kind::Dense.index()] = chain.iter().map(|s| s.op.work()).sum();
+    CycleConfig {
+        max_steps: chain.len(),
+        beam: 1,
+        max_branches: 1,
+        max_rejected_nodes: 0,
+        max_expansions: expansions,
+        max_work: work,
+        kind_log_prior: [0.0; 3],
+        step: StepBounds {
+            region,
+            invoke: InvokeBounds {
+                top_caps: 0,
+                max_operands: 0,
+                max_bindings: 0,
+                bindings: Bindings::Distinct,
+            },
+            effect: EffectBounds {
+                top_effects: 0,
+                max_bindings: 0,
+                max_versions: 0,
+                store_bits: 0,
+                work: 0,
+                region,
+            },
+            dense: DenseBounds {
+                top_maps: 1,
+                max_operands: 1,
+            },
+        },
+    }
+}
+
+/// Runs the steps placed after `after` stages on distribution `lp` (returned unchanged when none is placed
+/// there). `rows` are the position's dense rows (type name, values), written on the position node for the
+/// operators to read. Everything written is discarded before returning, on success and on refusal alike.
+pub fn run(
+    g: &mut Graph,
+    t: &CycleTypes,
+    steps: &[PlacedStep],
+    after: usize,
+    rows: &[(String, Vec<f64>)],
+    lp: Vec<f64>,
+    account: (StepLimits, &mut StepCosts),
+) -> Result<Vec<f64>, String> {
+    let (limits, costs) = account;
+    let chain = chain(steps, after);
+    let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
+    else {
+        return Ok(lp);
+    };
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    // physical bounds first: nothing is written for a step that would traverse or hold more than allowed
+    for s in &chain {
+        let p = s.op.physical(g);
+        if p.nodes_read > limits.max_nodes_read || p.held > limits.max_held {
+            return Err(format!(
+                "step '{}' would read {} nodes and hold {} values; the session allows {} and {}",
+                s.name, p.nodes_read, p.held, limits.max_nodes_read, limits.max_held
+            ));
+        }
+        costs.nodes_read_bound += p.nodes_read;
+        costs.held_bound_peak = costs.held_bound_peak.max(p.held);
+    }
+    let width = lp.len();
+    for s in &chain {
+        for name in [s.from, s.to] {
+            g.declare_dense(name, width).map_err(e)?;
+        }
+    }
+    for (name, row) in rows {
+        g.declare_dense(name, row.len()).map_err(e)?;
+    }
+    let ty = |g: &Graph, name: &str| g.types.get(name).expect("declared above");
+    let last = ty(g, last);
+    let held: usize = rows.iter().map(|r| r.1.len()).sum();
+    let region = g
+        .open_region(StateBudgets {
+            max_nodes: chain.len() + 1,
+            max_edges: 1,
+            max_dense_values: held + (chain.len() + 1) * width,
+        })
+        .map_err(e)?;
+    let result = (|| {
+        let prov = Provenance {
+            mode: Mode::Statistical,
+            by: None,
+            op: "position".into(),
+        };
+        let pos = g.add_node(NodeKind::Result, prov).map_err(e)?;
+        for (name, row) in rows {
+            g.set_dense(pos, ty(g, name), row).map_err(e)?;
+        }
+        g.set_dense(pos, ty(g, first), &lp).map_err(e)?;
+        let seq = DistributionSteps::new(&chain);
+        let done = |g: &Graph, _: &CycleTypes, r: &[NodeId], _: &Partial| match r
+            .first()
+            .and_then(|&n| g.dense(n, last))
+        {
+            Some(_) => Verdict::Accept,
+            None => Verdict::Continue,
+        };
+        let cfg = bounds(&chain, width);
+        let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)?;
+        costs.applications += out.expansions_by_kind[Kind::Dense.index()];
+        costs.work += out.work_by_kind[Kind::Dense.index()];
+        let row = (out.chains.first())
+            .filter(|c| out.status == Status::Reached && c.verdict == Verdict::Accept)
+            .and_then(|c| c.results.last()?.first().copied())
+            .and_then(|n| g.dense(n, last));
+        match row {
+            Some(r) => Ok(r.to_vec()),
+            None => Err(format!(
+                "the distribution steps after stage {after} did not finish ({:?}){}",
+                out.status,
+                seq.fault().map_or(String::new(), |f| format!(": {f}"))
+            )),
+        }
+    })();
+    g.discard_region(&region).map_err(e)?;
+    result
+}

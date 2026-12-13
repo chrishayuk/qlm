@@ -21,6 +21,7 @@
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
 mod dense;
+mod distribution;
 mod driver;
 mod effect;
 mod goal;
@@ -29,6 +30,9 @@ mod template;
 mod types;
 
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
+pub use distribution::{
+    DistributionStep, DistributionSteps, Operator, Output, Physical, DISTRIBUTION_STEP_SEMANTICS,
+};
 pub use driver::{run_cycle, run_cycle_scoped};
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};

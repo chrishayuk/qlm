@@ -10,6 +10,8 @@
 //!   session cannot run (span copy, a linear exact mixture, two mask terms, the slot boost, the
 //!   slot stage without its rules, no open vocabulary).
 
+mod common;
+
 use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::sections::{self, CompositionStage as St};
@@ -193,6 +195,7 @@ fn data(m: &Model) -> ComposeData {
             boolean: None,
         }),
         scorer: None,
+        steps: Vec::new(),
     }
 }
 
@@ -232,8 +235,10 @@ fn write(c: &Composition, m: &Model, tag: &str) -> (Tmp, PathBuf) {
         "numeric_read",
         "composition",
     ];
+    let steps = (!s.steps.is_empty()).then_some("steps");
     let prov = names
         .iter()
+        .chain(&steps)
         .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
         .collect();
     let out = t.0.join("ck");
@@ -602,5 +607,68 @@ fn a_broken_base_checkpoint_is_refused_never_a_panic() {
             ck.manifest["config"][key] = x.clone();
             outcome(&ck, &format!("config.{key} = {x}"));
         }
+    }
+}
+
+/// A composition with a distribution step round-trips: the `steps` section holds the step's place, its dense
+/// types and every item of the read's model data; the session read back predicts the same, with the read's
+/// content id unchanged; and a step following a stage the composition lacks is refused.
+#[test]
+fn a_placed_step_round_trips_through_a_checkpoint() {
+    use qlm_block::cycle::Operator;
+    use qlm_block::evidence_read::EvidenceRead;
+    let m = model();
+    let read = EvidenceRead::new(Arc::new(common::evidence::read_params(&m, true))).unwrap();
+    let step = |after| PlacedStep {
+        after,
+        name: "memory".into(),
+        from: "prediction/below".into(),
+        to: "prediction/memory".into(),
+        op: StepOperator::EvidenceRead(Arc::new(read.clone())),
+    };
+    for (after, stage) in [(0, None), (2, Some(St::MaskTerms)), (3, Some(St::Slots))] {
+        let d = ComposeData {
+            steps: vec![step(after)],
+            ..data(&m)
+        };
+        let c = Composition::new(config(&m), d, m.v1()).unwrap();
+        let (_t, p) = write(&c, &m, &format!("steps{after}"));
+        let ck = Checkpoint::open(&p).unwrap();
+        assert!(qlm_block::model::composition_features(&ck)
+            .unwrap()
+            .contains(&"steps/1".to_string()));
+        let s = Sections::from_checkpoint(&ck).unwrap();
+        assert_eq!(s.steps.len(), 1);
+        assert_eq!(s.steps[0].after, stage);
+        assert_eq!(&s.steps[0].read, read.params());
+        assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+        // following a stage the composition does not list: refused
+        let mut bad = s.clone();
+        bad.steps[0].after = Some(St::SpanCopy);
+        assert!(bad.check().is_err());
+        let r = Composition::from_sections(s, &ck.vocab).unwrap();
+        let StepOperator::EvidenceRead(back) = &r.data().steps[0].op;
+        assert_eq!(back.content(), read.content());
+        assert_eq!(r.data().steps[0].after, after);
+        let session = |c: &Composition| {
+            c.session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+                .unwrap()
+        };
+        let (mut a, mut b, mut plain) = (
+            session(&c),
+            session(&r),
+            session(&Composition::new(config(&m), data(&m), m.v1()).unwrap()),
+        );
+        let end = m.end() as u32;
+        let mut differs = false;
+        for t in [20, 5, 7, 22, 9, end, 10, 11, 5, 13, 20, end, 11] {
+            let lp = a.next_log_probs().unwrap();
+            assert_eq!(lp, b.next_log_probs().unwrap());
+            differs |= lp != plain.next_log_probs().unwrap();
+            for s in [&mut a, &mut b, &mut plain] {
+                s.push_from(t, qlm_wgraph::Mode::Statistical).unwrap();
+            }
+        }
+        assert!(differs, "the step changes the predictions");
     }
 }

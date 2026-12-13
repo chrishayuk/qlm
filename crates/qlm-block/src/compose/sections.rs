@@ -6,8 +6,8 @@
 
 use super::evidence::evidence_config;
 use super::{
-    ComposeConfig, ComposeData, Composition, ExactMixConfig, SlotData, SlotStageConfig,
-    SpellStageConfig, StageConfig, TopStageConfig,
+    ComposeConfig, ComposeData, Composition, ExactMixConfig, PlacedStep, SlotData, SlotStageConfig,
+    SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
 };
 use crate::mix::{ExactMix, MaskTerm};
 use crate::sections::{
@@ -39,6 +39,7 @@ impl Composition {
             composition,
             exact_prefix,
             slot_rules,
+            steps,
             ..
         } = s;
         if composition.is_empty() {
@@ -46,6 +47,8 @@ impl Composition {
         }
         let spell = spell.ok_or("a composition from sections needs the spell section")?;
         let mut stages = Vec::new();
+        // per listed stage: how many composed stages there are once it is in place
+        let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
         let mut data = ComposeData::default();
         let mut cfg_spell = None;
         let mut top = Vec::new();
@@ -67,6 +70,7 @@ impl Composition {
                         floor,
                         prefix: exact_prefix.clone(),
                     }));
+                    placed.push((CompositionStage::ExactMemory, stages.len()));
                     data.exact = Some(Arc::new(exact.take().ok_or("no exact memory")?));
                 }
                 CompositionStage::MaskTerms => {
@@ -78,6 +82,7 @@ impl Composition {
                         ));
                     };
                     stages.push(StageConfig::Evidence(evidence_config(t, end)?));
+                    placed.push((CompositionStage::MaskTerms, stages.len()));
                     data.evidence_mask = Some(Arc::new(t.mask.clone()));
                 }
                 CompositionStage::Slots => {
@@ -101,6 +106,7 @@ impl Composition {
                         consume: c.consume,
                         rules,
                     }));
+                    placed.push((CompositionStage::Slots, stages.len()));
                     data.slots = Some(SlotData {
                         slots: c.clone(),
                         tables: Arc::new((**tables).clone()),
@@ -130,6 +136,22 @@ impl Composition {
                     top.push(TopStageConfig::Numeric(n.config));
                 }
             }
+        }
+        for st in steps {
+            let after = match st.after {
+                None => 0,
+                Some(a) => (placed.iter().find(|p| p.0 == a).map(|p| p.1)).ok_or_else(|| {
+                    format!("step {:?} follows a stage that is not composed", st.name)
+                })?,
+            };
+            let read = crate::evidence_read::EvidenceRead::new(Arc::new(st.read))?;
+            data.steps.push(PlacedStep {
+                after,
+                name: st.name,
+                from: st.from,
+                to: st.to,
+                op: StepOperator::EvidenceRead(Arc::new(read)),
+            });
         }
         let config = ComposeConfig {
             end,
@@ -226,6 +248,25 @@ impl Composition {
                 data: d.numeric.clone().expect("checked by new"),
             });
             s.composition.push(CompositionStage::NumericRead);
+        }
+        for st in &d.steps {
+            let StepOperator::EvidenceRead(read) = &st.op;
+            // the stage it follows: the one that made the composed stages `after` long
+            let after = match st.after {
+                0 => None,
+                n => Some(match &c.stages[n - 1] {
+                    StageConfig::Exact(_) => CompositionStage::ExactMemory,
+                    StageConfig::Evidence(_) => CompositionStage::MaskTerms,
+                    StageConfig::Slots(_) => CompositionStage::Slots,
+                }),
+            };
+            s.steps.push(crate::sections::StepSection {
+                name: st.name.clone(),
+                after,
+                from: st.from.clone(),
+                to: st.to.clone(),
+                read: read.params().clone(),
+            });
         }
         s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());
         s.execution_contracts = self.execution_contracts().map(|c| (**c).clone());
