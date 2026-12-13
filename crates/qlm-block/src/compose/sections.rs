@@ -6,8 +6,8 @@
 
 use super::evidence::evidence_config;
 use super::{
-    ComposeConfig, ComposeData, Composition, ExactMixConfig, PlacedStep, SlotData, SlotStageConfig,
-    SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
+    ComposeConfig, ComposeData, Composition, Entry, ExactMixConfig, PlacedStep, SlotData,
+    SlotStageConfig, SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
 };
 use crate::mix::{ExactMix, MaskTerm};
 use crate::sections::{
@@ -138,20 +138,36 @@ impl Composition {
                 }
             }
         }
+        // The steps section names each step's place (the base model, a stage, the end): translated into the one
+        // order. Steps at the same place keep the section's order.
+        let stage_at = |a: CompositionStage, name: &str| {
+            (placed.iter().find(|p| p.0 == a).map(|p| p.1 - 1))
+                .ok_or_else(|| format!("step {name:?} follows a stage that is not composed"))
+        };
+        let mut listed = Vec::new();
         for st in steps {
             use crate::sections::{StepPlace, StepRead};
-            let place = |at: StepPlace| match at {
-                StepPlace::Base => Ok(0),
-                StepPlace::End => Ok(super::STEPS_END),
-                StepPlace::Stage(a) => {
-                    (placed.iter().find(|p| p.0 == a).map(|p| p.1)).ok_or_else(|| {
-                        format!("step {:?} follows a stage that is not composed", st.name)
-                    })
-                }
+            let after = match st.after {
+                StepPlace::Base => Some(0),
+                StepPlace::End => None,
+                StepPlace::Stage(a) => Some(stage_at(a, &st.name)? + 1),
             };
-            let after = place(st.after)?;
             let reads = (st.reads.iter())
-                .map(|r| Ok((place(r.0)?, r.1.clone())))
+                .map(|r| {
+                    let made = match r.0 {
+                        StepPlace::Base => super::STEPS_BASE.to_string(),
+                        StepPlace::End => {
+                            return Err(format!(
+                                "step {:?} reads the distribution at the end: it is not kept",
+                                st.name
+                            ))
+                        }
+                        StepPlace::Stage(a) => {
+                            Composition::stage_output(stages[stage_at(a, &st.name)?].kind())
+                        }
+                    };
+                    Ok((made, r.1.clone()))
+                })
                 .collect::<Result<Vec<_>, String>>()?;
             let op = match st.read {
                 StepRead::Evidence(p) => StepOperator::EvidenceRead(Arc::new(
@@ -161,14 +177,18 @@ impl Composition {
                     StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(Arc::new(*p))?))
                 }
             };
-            data.steps.push(PlacedStep {
-                after,
+            let step = PlacedStep {
+                rows: true,
                 reads,
                 name: st.name,
                 from: st.from,
                 to: st.to,
                 op,
-            });
+            };
+            listed.push((after, step));
+        }
+        if !listed.is_empty() {
+            data.order = super::order_of(stages.len(), listed)?;
         }
         let config = ComposeConfig {
             end,
@@ -267,22 +287,44 @@ impl Composition {
             });
             s.composition.push(CompositionStage::NumericRead);
         }
-        for st in &d.steps {
+        // the order's steps, each with the place the section names: the stage it follows, the base model, or
+        // the end (above the open vocabulary)
+        let kind = |sc: &StageConfig| match sc {
+            StageConfig::Exact(_) => CompositionStage::ExactMemory,
+            StageConfig::Evidence(_) => CompositionStage::MaskTerms,
+            StageConfig::Slots(_) => CompositionStage::Slots,
+        };
+        let mut here = crate::sections::StepPlace::Base;
+        for e in &d.order {
             use crate::sections::{StepPlace, StepRead};
-            // the stage a place follows: the one that made the composed stages that long
-            let place = |n: usize| match n {
-                0 => StepPlace::Base,
-                super::STEPS_END => StepPlace::End,
-                n => StepPlace::Stage(match &c.stages[n - 1] {
-                    StageConfig::Exact(_) => CompositionStage::ExactMemory,
-                    StageConfig::Evidence(_) => CompositionStage::MaskTerms,
-                    StageConfig::Slots(_) => CompositionStage::Slots,
-                }),
+            let st = match e {
+                Entry::Stage(i) => {
+                    here = StepPlace::Stage(kind(&c.stages[*i]));
+                    continue;
+                }
+                Entry::OpenVocabulary => {
+                    here = StepPlace::End;
+                    continue;
+                }
+                Entry::Step(st) => st,
+            };
+            let made = |name: &str| {
+                if name == super::STEPS_BASE {
+                    return Ok(StepPlace::Base);
+                }
+                (c.stages.iter())
+                    .find(|sc| Composition::stage_output(sc.kind()) == name)
+                    .map(|sc| StepPlace::Stage(kind(sc)))
+                    .ok_or_else(|| {
+                        format!("step {:?} reads {name}: a checkpoint keeps a stage's distribution or the base's", st.name)
+                    })
             };
             s.steps.push(crate::sections::StepSection {
                 name: st.name.clone(),
-                after: place(st.after),
-                reads: st.reads.iter().map(|r| (place(r.0), r.1.clone())).collect(),
+                after: here,
+                reads: (st.reads.iter())
+                    .map(|r| Ok((made(&r.0)?, r.1.clone())))
+                    .collect::<Result<Vec<_>, String>>()?,
                 from: st.from.clone(),
                 to: st.to.clone(),
                 read: match &st.op {

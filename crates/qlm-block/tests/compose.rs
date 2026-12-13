@@ -217,7 +217,7 @@ impl qlm_block::cycle::Operator for Recorder {
 
 fn step(op: Arc<dyn qlm_block::cycle::Operator + Send + Sync>) -> PlacedStep {
     PlacedStep {
-        after: 0,
+        rows: false,
         reads: Vec::new(),
         name: "operator".into(),
         from: "prediction/operator/below".into(),

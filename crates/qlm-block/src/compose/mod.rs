@@ -81,7 +81,9 @@ pub use spell_step::{
     spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY, SPELL_STEP_SEMANTICS,
     SPELL_SYMBOL,
 };
-pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
+pub use steps::{
+    order_of, steps_of, Entry, PlacedStep, StepCosts, StepLimits, StepOperator, BASE as STEPS_BASE,
+};
 pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
@@ -121,8 +123,9 @@ pub struct ComposeData {
     pub numeric: Option<NumericData>,
     /// Scores the numeric read's derivations where a session is given no policy.
     pub scorer: Option<Arc<ScorerData>>,
-    /// Distribution steps and their places in the order (none: the composition is its stages alone).
-    pub steps: Vec<PlacedStep>,
+    /// The order: the configuration's stages and the distribution steps among them, as they are applied
+    /// (empty: the stages alone, in the configuration's order).
+    pub order: Vec<Entry>,
 }
 
 /// Configuration and data of a composition; [`Composition::session`] runs documents over it.
@@ -293,7 +296,9 @@ impl Composition {
                 ));
             }
         }
-        steps::check(&data.steps, config.stages.len())?;
+        if !data.order.is_empty() {
+            steps::check_order(&data.order, config.stages.len())?;
+        }
         let evidence = (config.stages.iter())
             .find_map(|s| match s {
                 StageConfig::Evidence(c) => Some(c),
@@ -373,7 +378,7 @@ impl Composition {
                 TopStageConfig::Numeric(c) => Arc::new(c.clone()),
             })
             .collect();
-        Ok(Composition {
+        let c = Composition {
             config,
             data,
             vocab,
@@ -387,7 +392,58 @@ impl Composition {
             capabilities,
             contracts: None,
             checkpoint: None,
-        })
+        };
+        // the order's sequences are chains, and what a step reads by name is made before it
+        let (below, complete) = c.order();
+        let cut = below.len();
+        steps::check(&[below, complete].concat(), &[cut])?;
+        Ok(c)
+    }
+
+    /// The name of the distribution a stage of kind `kind` makes (for a step that reads it by name).
+    pub fn stage_output(kind: &str) -> String {
+        format!("prediction/{kind}")
+    }
+
+    /// The order as a session applies it: the steps below the open vocabulary (the stages, each a step of the
+    /// cycle, and the steps among them), and the steps on the complete distribution.
+    fn order(&self) -> (Vec<PlacedStep>, Vec<PlacedStep>) {
+        let stage = |i: usize| {
+            let s = &self.config.stages[i];
+            PlacedStep {
+                rows: false,
+                reads: Vec::new(),
+                name: s.kind().into(),
+                from: format!("prediction/{}/below", s.kind()),
+                to: Self::stage_output(s.kind()),
+                // on the cycle: each operator reads its state from the document's graph
+                op: match s {
+                    StageConfig::Exact(_) => {
+                        StepOperator::ExactMix(self.exact_mix.clone().expect("checked"))
+                    }
+                    StageConfig::Evidence(_) => {
+                        StepOperator::MaskEvidence(self.evidence.clone().expect("checked"))
+                    }
+                    StageConfig::Slots(_) => {
+                        StepOperator::Slots(self.slot_step.clone().expect("checked"))
+                    }
+                },
+            }
+        };
+        let listed = match self.data.order.is_empty() {
+            true => steps::stages_only(self.config.stages.len()),
+            false => self.data.order.clone(),
+        };
+        let (mut below, mut complete, mut open) = (Vec::new(), Vec::new(), false);
+        for e in listed {
+            match e {
+                Entry::Stage(i) => below.push(stage(i)),
+                Entry::OpenVocabulary => open = true,
+                Entry::Step(s) if open => complete.push(s),
+                Entry::Step(s) => below.push(s),
+            }
+        }
+        (below, complete)
     }
 
     pub fn config(&self) -> &ComposeConfig {
@@ -474,7 +530,7 @@ impl Composition {
         let tokens = token_graph::budgets(max_tokens, token_graph::row_width(&model));
         budgets = token_graph::add_budgets(budgets, tokens);
         // what the distribution steps keep on each Token node
-        let (values, edges) = steps::token_room(&self.data.steps);
+        let (values, edges) = steps::token_room(steps::steps_of(&self.data.order));
         budgets.max_dense_values =
             (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
         budgets.max_edges = budgets.max_edges.saturating_add(edges);
@@ -493,36 +549,7 @@ impl Composition {
         }
         let base = StorySession::on_graph(model, policy, limits, graph.clone())?;
         let doc = Document::with_token_nodes(graph.clone());
-        let mut stages: Vec<PlacedStep> = Vec::with_capacity(self.config.stages.len());
-        for s in &self.config.stages {
-            stages.push(match s {
-                // on the cycle: the operator reads its context from the graph's Token nodes
-                StageConfig::Exact(_) => PlacedStep {
-                    after: 0,
-                    reads: Vec::new(),
-                    name: s.kind().into(),
-                    from: format!("prediction/{}/below", s.kind()),
-                    to: format!("prediction/{}", s.kind()),
-                    op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
-                },
-                StageConfig::Evidence(_) => PlacedStep {
-                    after: 0,
-                    reads: Vec::new(),
-                    name: s.kind().into(),
-                    from: format!("prediction/{}/below", s.kind()),
-                    to: format!("prediction/{}", s.kind()),
-                    op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
-                },
-                StageConfig::Slots(_) => PlacedStep {
-                    after: 0,
-                    reads: Vec::new(),
-                    name: s.kind().into(),
-                    from: format!("prediction/{}/below", s.kind()),
-                    to: format!("prediction/{}", s.kind()),
-                    op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
-                },
-            });
-        }
+        let (stages, complete) = self.order();
         let spell = self.spell_step.clone();
         let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;
@@ -566,8 +593,7 @@ impl Composition {
                 .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
                 .collect(),
         };
-        let session = ComposedSession::with_order(base, stages, spell, max_tokens, doc)?
-            .with_steps(self.data.steps.clone())?;
+        let session = ComposedSession::with_order(base, stages, spell, max_tokens, doc)?;
         let session = match numeric {
             Some((step, p)) => {
                 let words = self.data.words.clone().expect("checked");
@@ -575,6 +601,6 @@ impl Composition {
             }
             None => session,
         };
-        Ok(session.with_sources(sources))
+        Ok(session.with_complete(complete)?.with_sources(sources))
     }
 }

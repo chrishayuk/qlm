@@ -55,17 +55,32 @@ fn params(m: &Model, bias: f64) -> CopyParams {
     }
 }
 
+/// The name of the distribution below the open vocabulary: what the stack's last stage makes.
+fn below(m: &Arc<Model>) -> String {
+    match config(m).stages.last() {
+        Some(s) => Composition::stage_output(s.kind()),
+        None => qlm_block::compose::STEPS_BASE.to_string(),
+    }
+}
+
 fn composition(m: &Arc<Model>, p: CopyParams) -> Composition {
     let d = ComposeData {
-        steps: vec![PlacedStep {
-            after: STEPS_END,
-            // the distribution below the open vocabulary: every stage of the stack applied
-            reads: vec![(config(m).stages.len(), "prediction/below".into())],
-            name: "copy".into(),
-            from: "prediction/complete".into(),
-            to: "prediction/copy".into(),
-            op: StepOperator::CopyRead(Arc::new(CopyRead::new(Arc::new(p)).unwrap())),
-        }],
+        order: qlm_block::compose::order_of(
+            config(m).stages.len(),
+            [(
+                None,
+                PlacedStep {
+                    rows: true,
+                    // the distribution below the open vocabulary: every stage of the stack applied
+                    reads: vec![(below(m), "prediction/below".into())],
+                    name: "copy".into(),
+                    from: "prediction/complete".into(),
+                    to: "prediction/copy".into(),
+                    op: StepOperator::CopyRead(Arc::new(CopyRead::new(Arc::new(p)).unwrap())),
+                },
+            )],
+        )
+        .unwrap(),
         ..data(m)
     };
     Composition::new(config(m), d, m.v1()).unwrap()
@@ -236,7 +251,10 @@ fn a_copy_step_round_trips_through_a_checkpoint() {
     bad.steps[0].reads[0].0 = StepPlace::End;
     assert!(bad.check().is_err());
     let r = Composition::from_sections(s, &ck.vocab).unwrap();
-    let StepOperator::CopyRead(back) = &r.data().steps[0].op else {
+    let back = qlm_block::compose::steps_of(&r.data().order)
+        .next()
+        .unwrap();
+    let StepOperator::CopyRead(back) = &back.op else {
         panic!("a copy read came back as another operator")
     };
     assert_eq!(
