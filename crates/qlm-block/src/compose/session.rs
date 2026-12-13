@@ -643,6 +643,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 (Some(s), Some(open)) => s.text(&self.doc.graph(), open.goal),
                 _ => String::new(),
             };
+            // A spelled word ends: its rows for its Token are taken and its region goes, before any other step
+            // settles. The other steps write rows on the newest Token as they settle, and nothing outside a
+            // region can be written while it is open.
+            let mut spelled = Vec::new();
+            if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
+                let mut g = self.doc.graph_mut();
+                spelled.extend(crate::cycle::Operator::settle(&**s, &g, open.goal, b)?);
+                g.discard_region(&open.region)
+                    .map_err(|e| format!("{e:?}"))?;
+            }
             // what the steps write on this word's Token, from the graph before the word is on it
             self.written = Default::default();
             let settled = match super::steps::settles(&self.steps) {
@@ -662,13 +672,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     settled.extend(super::steps::settle(g, one, &[], b)?);
                 }
             }
-            // a spelled word ends: its rows for its Token, then its region goes
-            if let (Some(s), Some(open)) = (&self.spell, self.spelling.take()) {
-                let mut g = self.doc.graph_mut();
-                settled.extend(crate::cycle::Operator::settle(&**s, &g, open.goal, b)?);
-                g.discard_region(&open.region)
-                    .map_err(|e| format!("{e:?}"))?;
-            }
+            settled.extend(spelled);
             match origin {
                 None => self.base.push_unscored(b as usize),
                 Some(m) => self.base.push_unscored_from(b as usize, m),
