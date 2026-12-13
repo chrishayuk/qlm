@@ -746,3 +746,145 @@ fn the_kept_result_is_the_reads_selection_not_the_value_emitted() {
     assert!(a.traces().is_empty());
     assert_eq!(kept(&a), ["7"]);
 }
+
+/// What the graph holds after a value is said (the question's read keeps 3 + 4 = 7; 12 is the other value it
+/// offers): the Goal, the Token node of the said value, and the edges out of each, by relation name.
+fn said_on_graph(
+    word: &str,
+) -> (
+    qlm_alu::Value,
+    Vec<(String, f64, Option<qlm_alu::Value>)>,
+    Vec<(String, usize)>,
+    (bool, bool),
+) {
+    let (mut a, _, m) = pair(0.0);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.next_log_probs().unwrap();
+    match W.iter().find(|x| x.1 == word) {
+        Some(w) => drop(a.push(w.0).unwrap()),
+        None => {
+            // not a word of the vocabulary: spelled out (SPELL, its digits, end of word), one Token node
+            let spell = m.v1() as u32;
+            a.push(spell).unwrap();
+            for c in word.chars() {
+                a.push(spell + 2 + c.to_digit(10).unwrap()).unwrap();
+            }
+            a.push(spell + 1).unwrap();
+        }
+    }
+    let g = a.document().graph();
+    let ty = |n: &str| g.types.get(n).unwrap();
+    let goal = a.traces()[0].read.goal.unwrap();
+    let token = *g.token_nodes().last().unwrap();
+    assert_eq!(
+        g.attr(token, ty("length")),
+        Some(&qlm_alu::Value::Int(1.into()))
+    );
+    // the Goal asked for exactly the Result its `candidate` edge selects, and that Result is committed
+    let asked = g.edges(goal, ty("asked"));
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].dst, g.edges(goal, ty("candidate"))[0].dst);
+    let is = |n, a: &str| {
+        (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
+    };
+    let status = (
+        is(asked[0].dst, "status/committed"),
+        is(asked[0].dst, "rejected"),
+    );
+    // no other Result is marked: with_attr addresses the committed ones
+    assert_eq!(
+        g.with_attr(ty("status/committed"), &qlm_alu::Value::Bool(true)),
+        vec![asked[0].dst]
+    );
+    let out = (g.out_edges(token).iter())
+        .map(|e| {
+            let rel = ["responds_to", "expresses"]
+                .into_iter()
+                .find(|r| ty(r) == e.rel)
+                .expect("a saying writes only these relations");
+            let dst = if rel == "responds_to" {
+                goal
+            } else {
+                asked[0].dst
+            };
+            assert_eq!(e.dst, dst);
+            (
+                rel.to_string(),
+                e.weight,
+                g.attr(e.dst, ty("value")).cloned(),
+            )
+        })
+        .collect();
+    let goal_out = ["candidate", "asked"]
+        .map(|r| (r.to_string(), g.edges(goal, ty(r)).len()))
+        .to_vec();
+    (
+        g.attr(token, ty("said_value")).unwrap().clone(),
+        out,
+        goal_out,
+        status,
+    )
+}
+
+/// Saying the committed value: the said Token responds to the Goal and expresses the committed Result, weighted
+/// by that derivation's probability in the read.
+#[test]
+fn a_said_value_expresses_the_committed_result_that_produced_it() {
+    let (said, out, goal_out, status) = said_on_graph("7");
+    assert_eq!(said, qlm_alu::Value::Int(7.into()));
+    assert_eq!(status, (true, false));
+    assert_eq!(
+        goal_out,
+        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+    );
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].0, "responds_to");
+    assert_eq!(
+        (out[1].0.as_str(), &out[1].2),
+        ("expresses", &Some(qlm_alu::Value::Int(7.into())))
+    );
+    assert!(
+        out[1].1 > 0.0 && out[1].1 < 1.0,
+        "the derivation's probability, not a certainty"
+    );
+}
+
+/// Saying another value the read offered. The numeric read keeps only the Result it chose (and what that was
+/// derived from) when its region commits, so no Result with the other value survives to support the saying: the
+/// Token carries what was said and responds to the Goal, and expresses nothing. This is about what survives, not
+/// about status: a surviving Result of any status would be linked (`expression_and_commitment_are_independent`
+/// in quantity_graph). The committed Result stays committed, and nothing is created to stand for the said value.
+#[test]
+fn a_said_value_with_no_surviving_result_records_the_saying_and_expresses_nothing() {
+    let (said, out, goal_out, status) = said_on_graph("12");
+    assert_eq!(said, qlm_alu::Value::Int(12.into()));
+    assert_eq!(status, (true, false));
+    assert_eq!(
+        goal_out,
+        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].0, "responds_to");
+}
+
+/// Saying a value that is one of the question's own records. The record (a Quantity, level 0, no operation) is
+/// retained as an operand of the chosen Result and carries the said value, but it is not a Result: the saying is
+/// recorded and responds to the Goal, expresses nothing, and the push is not refused.
+#[test]
+fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
+    let (said, out, goal_out, status) = said_on_graph("3");
+    assert_eq!(said, qlm_alu::Value::Int(3.into()));
+    assert_eq!(status, (true, false));
+    assert_eq!(
+        goal_out,
+        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].0, "responds_to");
+}

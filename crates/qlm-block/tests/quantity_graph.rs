@@ -9,7 +9,8 @@ use common::quantity::*;
 use qlm_alu::{AluOp, Value};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{
-    answer_values, derive_on_graph, write_derivations, write_records, QuantityTypes,
+    answer_values, commit_results, derive_on_graph, reject_result, result_status,
+    write_derivations, write_records, write_said, QuantityTypes,
 };
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
@@ -302,4 +303,66 @@ fn transformations_consume_the_graph_state() {
     for (x, &n) in d.items.iter().zip(&nodes) {
         assert_eq!(g.attr(n, t.value), Some(&x.value));
     }
+}
+
+/// Expression and commitment are independent. A said Token can express a Result of any status (committed,
+/// candidate, rejected) and its status does not move: saying promotes nothing and demotes nothing. With no
+/// supporting Result, the saying still records what was said and the Goal it responds to. Commitment is the
+/// selector's alone, and reaches the Results a committed one was derived from.
+#[test]
+fn expression_and_commitment_are_independent() {
+    let mut g = graph();
+    let t = QuantityTypes::intern(&mut g);
+    let goal = goal(&mut g);
+    let result = |g: &mut Graph| {
+        let prov = Provenance {
+            mode: Mode::Verified,
+            by: None,
+            op: "add".into(),
+        };
+        g.add_node(NodeKind::Result, prov).unwrap()
+    };
+    let (operand, chosen, candidate, rejected) = (
+        result(&mut g),
+        result(&mut g),
+        result(&mut g),
+        result(&mut g),
+    );
+    g.add_edge(chosen, t.derived_from, operand, 1.0).unwrap();
+    commit_results(&mut g, chosen, &t).unwrap();
+    reject_result(&mut g, rejected, &t).unwrap();
+    let status =
+        |g: &Graph| [operand, chosen, candidate, rejected].map(|n| result_status(g, n, &t));
+    let before = status(&g);
+    assert_eq!(
+        before,
+        [(true, false), (true, false), (false, false), (false, true)]
+    );
+    for _ in 0..3 {
+        g.add(7);
+    }
+    let said = g.token_nodes().to_vec();
+    let v = Value::Int(7.into());
+    // one saying supported by three Results of three statuses: each is linked with its own weight, none moves
+    let support = [(chosen, 0.5), (candidate, 0.25), (rejected, 0.125)];
+    write_said(&mut g, &t, said[0], 1, v.clone(), goal, &support).unwrap();
+    assert_eq!(status(&g), before);
+    let out = g.edges(said[0], t.expresses);
+    assert_eq!(
+        out.iter().map(|e| (e.dst, e.weight)).collect::<Vec<_>>(),
+        support
+    );
+    assert_eq!(g.edges(said[0], t.responds_to)[0].dst, goal);
+    // no supporting Result: what was said and what it responds to are recorded, and nothing is invented
+    let results = g.nodes_of(NodeKind::Result).len();
+    write_said(&mut g, &t, said[1], 1, v.clone(), goal, &[]).unwrap();
+    assert_eq!(g.attr(said[1], t.said_value), Some(&v));
+    assert!(g.edges(said[1], t.expresses).is_empty());
+    assert_eq!(g.edges(said[1], t.responds_to).len(), 1);
+    assert_eq!(g.nodes_of(NodeKind::Result).len(), results);
+    assert_eq!(status(&g), before);
+    // a saying expresses Results only, and runs from a Token to a Goal: refused with nothing written
+    assert!(write_said(&mut g, &t, said[2], 1, v.clone(), goal, &[(goal, 1.0)]).is_err());
+    assert!(write_said(&mut g, &t, chosen, 1, v.clone(), goal, &[]).is_err());
+    assert_eq!(g.attr(said[2], t.said_value), None);
 }
