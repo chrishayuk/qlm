@@ -447,6 +447,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
             });
             self.doc.push(b, read)?;
+            for t in &mut self.top {
+                t.written(&self.doc)?;
+            }
             for s in &mut self.stages {
                 s.push(&self.doc, &p)?;
             }

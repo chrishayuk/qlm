@@ -22,7 +22,9 @@ use super::top::{QuestionSpan, TopContext, TopStage};
 use super::trace::{self, ReadRecord, ValueTrace};
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
-use crate::quantity::graph::{answer_values, derive_on_graph, write_records, QuantityTypes};
+use crate::quantity::graph::{
+    answer_values, commit_results, derive_on_graph, write_records, write_said, QuantityTypes,
+};
 use crate::quantity::scorer::TemplateScorer;
 use crate::quantity::{
     frame, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
@@ -125,6 +127,15 @@ pub struct NumericData {
     pub boolean: Option<BooleanData>,
 }
 
+/// A said value awaiting its Token node: the Goal it responds to, the exact value, the retained Results that
+/// produced that value (with their probability in the read), and how many Token nodes the value spans.
+struct Said {
+    goal: NodeId,
+    value: qlm_alu::Value,
+    results: Vec<(NodeId, f64)>,
+    tokens: usize,
+}
+
 /// One document's computation reads.
 pub struct NumericStage {
     cfg: Arc<NumericReadConfig>,
@@ -140,6 +151,8 @@ pub struct NumericStage {
     signed: Option<usize>,
     /// The emitted values' traces.
     traces: Vec<ValueTrace>,
+    /// A value said by the token being pushed, to be written on the graph once its Token node is there.
+    said: Option<Said>,
     /// Reads computed (derivations run), for diagnostics.
     reads: usize,
     /// A placeholder distribution for pushes that do not read the one below.
@@ -201,6 +214,7 @@ impl NumericStage {
             spelled: None,
             signed: None,
             traces: Vec::new(),
+            said: None,
             reads: 0,
             zeros: vec![0.0; n_ext],
             graph,
@@ -298,7 +312,10 @@ impl NumericStage {
 
     /// Record the trace of a value emitted at word `at` (said form `said`), if the read at
     /// that word start offered it.
-    fn trace(&mut self, at: usize, said: String) {
+    ///
+    /// The saying is also kept for the working graph (`tokens`: the Token nodes the value spans, ending at the
+    /// token being pushed), when the read kept a Goal: [`TopStage::written`] writes it.
+    fn trace(&mut self, at: usize, said: String, tokens: usize) {
         let Some((n, r, Some(rec))) = &self.cache else {
             return;
         };
@@ -306,6 +323,17 @@ impl NumericStage {
             return;
         }
         let support = trace::support(&rec.derivations, &said, &self.cfg.expression);
+        self.said = (rec.goal.zip(support.first())).map(|(goal, &first)| Said {
+            goal,
+            value: rec.derivations.items[first].value.clone(),
+            results: (support.iter())
+                .filter_map(|i| {
+                    let node = rec.retained.iter().find(|r| r.0 == *i)?.1;
+                    Some((node, rec.derivations.probs[*i]))
+                })
+                .collect(),
+            tokens,
+        });
         self.traces.push(ValueTrace {
             position: at,
             value: said,
@@ -427,6 +455,9 @@ fn read_in_region(
     if let Some(i) = top {
         g.add_edge(goal, t.candidate, nodes[i], d.probs[i])
             .map_err(e)?;
+        // the selector's choice: the Goal asked for this Result, and it (with what it consumed) is committed
+        g.add_edge(goal, t.asked, nodes[i], 1.0).map_err(e)?;
+        commit_results(g, nodes[i], &t).map_err(e)?;
     }
     Ok((d, dist, goal, top.map(|i| (i, nodes))))
 }
@@ -468,6 +499,8 @@ impl TopStage for NumericStage {
     }
 
     fn push(&mut self, tok: u32, below: &[f64], ctx: &TopContext<'_>) -> Result<(), String> {
+        // a saying belongs to the push that made it: one not yet written (no base token followed) is dropped
+        self.said = None;
         if below.is_empty() {
             // not read for this token (needs_below): any distribution of the right length
             let z = std::mem::take(&mut self.zeros);
@@ -512,8 +545,8 @@ impl TopStage for NumericStage {
                 return Ok(());
             };
             match signed.filter(|&s| s + 1 == at) {
-                Some(s) => self.trace(s, format!("{}{w}", self.cfg.sign)),
-                None if self.session.answered() => self.trace(at, w),
+                Some(s) => self.trace(s, format!("{}{w}", self.cfg.sign), 2),
+                None if self.session.answered() => self.trace(at, w, 1),
                 None => {}
             }
             return Ok(());
@@ -548,8 +581,34 @@ impl TopStage for NumericStage {
             _ => None,
         };
         if let Some(v) = said {
-            self.trace(at, v);
+            self.trace(at, v, if neg { 2 } else { 1 });
         }
         Ok(())
+    }
+
+    fn written(&mut self, doc: &super::Document) -> Result<(), String> {
+        let Some(said) = self.said.take() else {
+            return Ok(());
+        };
+        if !doc.tokens_on_graph() {
+            // the document's tokens are not graph nodes on this path: there is no Token to say it from
+            return Ok(());
+        }
+        let mut g = doc.graph_mut();
+        let nodes = g.token_nodes();
+        let Some(&first) = (nodes.len().checked_sub(said.tokens)).and_then(|i| nodes.get(i)) else {
+            return Err("a said value spans more Token nodes than the document holds".into());
+        };
+        let t = QuantityTypes::intern(&mut g);
+        write_said(
+            &mut g,
+            &t,
+            first,
+            said.tokens,
+            said.value,
+            said.goal,
+            &said.results,
+        )
+        .map_err(|e| format!("{e:?}"))
     }
 }
