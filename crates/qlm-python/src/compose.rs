@@ -217,25 +217,26 @@ impl PyComposedSession {
     /// with `stop`, it ends after pushing that id.
     #[pyo3(signature = (n, stop=None))]
     fn greedy(&mut self, n: usize, stop: Option<u32>) -> PyResult<Vec<u32>> {
-        let mut out = Vec::with_capacity(n);
-        for _ in 0..n {
-            let lp = self.inner.next_log_probs().map_err(err)?;
-            let mut best = 0;
-            for (i, &x) in lp.iter().enumerate() {
-                if x > lp[best] {
-                    best = i;
-                }
-            }
-            (self
-                .inner
-                .push_unscored_from(best as u32, qlm_wgraph::Mode::Statistical))
-            .map_err(err)?;
-            out.push(best as u32);
-            if stop == Some(best as u32) {
-                break;
-            }
-        }
-        Ok(out)
+        let stop = b::compose::Stop {
+            max_tokens: n,
+            end: stop.map(|e| (e, 1)),
+        };
+        let (out, end) = self.inner.generate_greedy(stop);
+        end.map_err(err).map(|_| out)
+    }
+
+    /// Draw one id and push it: log-probabilities over `temperature`, the `top` most probable
+    /// ids (ties kept), and the first whose cumulative probability reaches `u` in [0, 1)
+    /// (`qlm_block::sample`).
+    #[pyo3(signature = (u, temperature=1.0, top=None))]
+    fn sample(&mut self, u: f64, temperature: f64, top: Option<usize>) -> PyResult<u32> {
+        let stop = b::compose::Stop {
+            max_tokens: 1,
+            end: None,
+        };
+        let s = b::sample::Sampler { temperature, top };
+        let (out, end) = self.inner.generate_sampled(stop, s, &[u]);
+        end.map_err(err).map(|_| out[0])
     }
 
     /// True inside a spelled word.
