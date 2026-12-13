@@ -42,6 +42,7 @@ pub enum StepOperator {
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
+    MaskEvidence(Arc<super::MaskEvidence>),
 }
 
 impl StepOperator {
@@ -50,6 +51,7 @@ impl StepOperator {
             StepOperator::EvidenceRead(r) => &**r,
             StepOperator::CopyRead(r) => &**r,
             StepOperator::ExactMix(r) => &**r,
+            StepOperator::MaskEvidence(r) => &**r,
         }
     }
 }

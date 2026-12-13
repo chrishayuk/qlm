@@ -14,13 +14,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-fn pushed(t: u32) -> Pushed<'static> {
-    Pushed {
-        token: t,
-        spelling: None,
-    }
-}
-
 const UNK: u32 = 3;
 
 fn model() -> Arc<Model> {
@@ -167,7 +160,7 @@ fn each_stage_is_its_mechanism_in_order() {
             1e-30,
         )
         .unwrap();
-        let want = ev.apply_to(&d, mixed).unwrap();
+        let want = ev.apply_to(&d.graph(), &mixed).unwrap();
         let got = s.next_log_probs().unwrap();
         // word mode: the base distribution, the unknown token's mass moved to SPELL
         assert_eq!(got.len(), m.v1() + 2 + 4);
@@ -274,24 +267,25 @@ fn mask_evidence_waits_for_the_first_segment() {
         g_old: -2.0,
         after_segments: 1,
     };
-    let mut e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
+    let e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
     let mut d = doc_state();
     let lp = vec![(0.25f64).ln(); 4];
     d.push(1, None).unwrap();
-    e.push(&d, &pushed(1)).unwrap();
-    assert!(!e.active(&d));
-    assert_eq!(e.apply_to(&d, lp.clone()).unwrap(), lp);
+    assert!(!e.active(&d.graph()).unwrap());
+    assert_eq!(e.apply_to(&d.graph(), &lp).unwrap(), lp);
     d.push(3, None).unwrap();
-    assert!(e.active(&d));
-    let out = e.apply_to(&d, lp.clone()).unwrap();
+    assert!(e.active(&d.graph()).unwrap());
+    let out = e.apply_to(&d.graph(), &lp).unwrap();
     // token 1 seen (-2), token 2 unseen (+1), others unchanged; then normalised
     let z = 2.0 + (-2f64).exp() + 1f64.exp();
     let want = [1.0 / z, (-2f64).exp() / z, 1f64.exp() / z, 1.0 / z];
     for (a, b) in out.iter().zip(want) {
         assert!((a.exp() - b).abs() < 1e-15);
     }
-    assert!(e.apply_to(&d, vec![0.0; 3]).is_err());
-    assert!(e.push(&d, &pushed(4)).is_err());
+    assert!(e.apply_to(&d.graph(), &[0.0; 3]).is_err());
+    // a word outside the mask's vocabulary on a Token node is refused
+    d.push(4, None).unwrap();
+    assert!(e.apply_to(&d.graph(), &lp).is_err());
     let bad = MaskEvidenceConfig {
         g_new: f64::NAN,
         ..evidence_cfg()
@@ -317,7 +311,7 @@ fn mask_evidence_waits_for_the_first_segment() {
         3,
     )
     .unwrap();
-    assert!(always.active(&doc_state()));
+    assert!(always.active(&doc_state().graph()).unwrap());
 }
 
 #[test]

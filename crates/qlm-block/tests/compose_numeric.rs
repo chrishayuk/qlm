@@ -978,15 +978,20 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
         a.push_unscored_from(tok, origin).unwrap();
         b.push_unscored_from(tok, origin).unwrap();
     }
-    // logical and physical cost, kept apart: one application per position at most the declared work; every
-    // Token node (and the position) traversed once per position
+    // logical and physical cost, kept apart, over the two steps of the order (the mask term, itself a step of
+    // the cycle, and the placed read): one application each per position at most its declared work; the read
+    // traverses every Token node and the position, the mask term every Token node
     let c = a.step_costs();
     let n = doc.len() as u64;
-    assert_eq!(c.applications, n);
-    assert!(c.work > 0 && c.work <= n * qlm_block::cycle::Operator::work(&read));
-    assert_eq!(c.nodes_read_bound, (0..n).map(|i| i + 1).sum::<u64>());
+    assert_eq!(c.applications, 2 * n);
+    let mask_work = 2 * m.v1() as u64;
+    assert!(c.work > 0 && c.work <= n * (qlm_block::cycle::Operator::work(&read) + mask_work));
+    assert_eq!(c.nodes_read_bound, (0..n).map(|i| 2 * i + 1).sum::<u64>());
     assert!(c.held_bound_peak > 0);
-    assert_eq!(b.step_costs(), Default::default());
+    // the session without the placed read ran the mask term alone
+    let cb = b.step_costs();
+    assert_eq!(cb.applications, n);
+    assert_eq!(cb.nodes_read_bound, (0..n).sum::<u64>());
 }
 
 /// A spelled-out word and a placed read: inside the spelling no step runs (the spelling's own distribution is
@@ -1024,8 +1029,8 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     }
     a.next_log_probs().unwrap();
     let before = a.step_costs().applications;
-    assert_eq!(before, 3);
-    // SPELL, two symbols, end of word: no step runs inside the spelling, and no Token node is added until it closes
+    assert_eq!(before, 6); // the mask term and the placed read, at three positions
+                           // SPELL, two symbols, end of word: no step runs inside the spelling, and no Token node is added until it closes
     for t in [spell, spell + 2 + 4, spell + 2 + 7] {
         a.push_from(t, Mode::Statistical).unwrap();
         assert!(a.spelling());
@@ -1042,5 +1047,5 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
         (UNK, Mode::Statistical, 1)
     );
     a.next_log_probs().unwrap();
-    assert_eq!(a.step_costs().applications, before + 1);
+    assert_eq!(a.step_costs().applications, before + 2);
 }

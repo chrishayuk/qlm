@@ -1,4 +1,4 @@
-//! **Mask evidence.** The stage of a [`MaskTerm`] (the one implementation of the term, shared
+//! **Mask evidence.** A [`MaskTerm`] as the operator of a distribution step of the cycle (the one implementation of the term, shared
 //! with the checkpoint's mixture section): a log-linear term over a supplied token mask, split
 //! by whether the token has occurred in the document,
 //!
@@ -6,21 +6,29 @@
 //!
 //! active once `after_segments` segments (end tokens) have completed (0 or 1: the term's
 //! `after_end`); before that the distribution is unchanged. The mask is data (e.g. a research
-//! heuristic's name-like tokens); "seen" is every token pushed to the document, the end token
-//! included.
+//! heuristic's name-like tokens); "seen" is every word of the working graph's Token nodes, the end token
+//! included: the operator reads it there at each position and keeps no state.
 //!
 //! Reference: `q-lm-arch/v6/entcons.py` (`EntBackend`, `_ES`: `after_segments` 1).
 
 use super::config::MaskEvidenceConfig;
-use super::document::Document;
-use super::stage::{ComposeStage, Pushed};
+use crate::cycle::{Operator, Output, Physical};
 use crate::mix::MaskTerm;
+use qlm_program::capability::Id;
+use qlm_program::template::ContentHasher;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
 use std::sync::Arc;
 
-/// The term; "seen" is read from the document.
+/// The version of what a mask evidence step's content means. Part of its id.
+pub const MASK_EVIDENCE_SEMANTICS: &str = "qlm-block/mask-evidence/1";
+
+/// The term and its content id (SHA-256 over [`MASK_EVIDENCE_SEMANTICS`], the mask, the two weights and the
+/// activating token); "seen" is read from the graph's Token nodes.
 #[derive(Clone, Debug)]
 pub struct MaskEvidence {
     term: Arc<MaskTerm>,
+    id: Id,
 }
 
 /// The term of a configuration over `mask` (`after_segments` 0: always on; 1: on after the
@@ -71,44 +79,100 @@ pub fn evidence_config(t: &MaskTerm, end: u32) -> Result<MaskEvidenceConfig, Str
 }
 
 impl MaskEvidence {
-    /// A fresh document. `mask` covers the vocabulary the term acts on.
+    /// `mask` covers the vocabulary the term acts on.
     pub fn new(cfg: MaskEvidenceConfig, mask: Arc<Vec<bool>>, end: u32) -> Result<Self, String> {
-        Ok(Self::of(Arc::new(mask_term(&cfg, mask.to_vec(), end)?)))
+        Self::of(Arc::new(mask_term(&cfg, mask.to_vec(), end)?))
     }
 
-    /// The stage of a (checked) term.
-    pub fn of(term: Arc<MaskTerm>) -> Self {
-        MaskEvidence { term }
+    /// The operator of a term (checked here).
+    pub fn of(term: Arc<MaskTerm>) -> Result<Self, String> {
+        term.check()?;
+        let mut h = ContentHasher::new(MASK_EVIDENCE_SEMANTICS);
+        h.n(term.mask.len() as u64);
+        term.mask.iter().for_each(|&m| h.n(u64::from(m)));
+        h.f64(term.g_unseen);
+        h.f64(term.g_seen);
+        match term.after_end {
+            None => h.n(0),
+            Some(e) => {
+                h.n(1);
+                h.n(u64::from(e));
+            }
+        }
+        Ok(MaskEvidence {
+            id: h.finish(),
+            term,
+        })
     }
 
     pub fn term(&self) -> &MaskTerm {
         &self.term
     }
-    /// Whether the term acts at the current position of `doc`.
-    pub fn active(&self, doc: &Document) -> bool {
-        self.term.after_end.is_none_or(|e| doc.seen(e))
+
+    /// Which words of the mask's vocabulary are on `g`'s Token nodes. A word outside it is refused.
+    pub fn seen(&self, g: &Graph) -> Result<Vec<bool>, String> {
+        let mut seen = vec![false; self.term.mask.len()];
+        for &n in g.token_nodes() {
+            let t = g.token(n).and_then(|t| usize::try_from(t).ok());
+            match t.and_then(|t| seen.get_mut(t)) {
+                Some(s) => *s = true,
+                None => {
+                    return Err(format!(
+                        "mask evidence: a Token node holds {:?}, outside the mask's vocabulary",
+                        g.token(n)
+                    ))
+                }
+            }
+        }
+        Ok(seen)
+    }
+
+    /// Whether the term acts at the current position of `g`.
+    pub fn active(&self, g: &Graph) -> Result<bool, String> {
+        let seen = self.seen(g)?;
+        Ok(self.term.after_end.is_none_or(|e| seen[e as usize]))
     }
 
     /// The term applied to log-probabilities over the mask's vocabulary.
-    pub fn apply_to(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        let seen: Vec<bool> = (0..self.term.mask.len() as u32)
-            .map(|t| doc.seen(t))
-            .collect();
-        self.term.apply(&lp, &seen)
+    pub fn apply_to(&self, g: &Graph, lp: &[f64]) -> Result<Vec<f64>, String> {
+        self.term.apply(lp, &self.seen(g)?)
     }
 }
 
-impl ComposeStage for MaskEvidence {
-    fn kind(&self) -> &'static str {
-        "mask_evidence"
+impl Operator for MaskEvidence {
+    fn content(&self) -> Id {
+        self.id
     }
-    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        self.apply_to(doc, lp)
+
+    fn apply(
+        &self,
+        g: &Graph,
+        _position: NodeId,
+        _newest: NodeId,
+        row: &[f64],
+    ) -> Result<Output, String> {
+        let seen = self.seen(g)?;
+        Ok(Output {
+            row: self.term.apply(row, &seen)?,
+            // charged at its declared bound: the term does not count its own operations
+            work: self.work(),
+            counted: Physical {
+                nodes_read: g.token_nodes().len() as u64,
+                held: (seen.len() + row.len()) as u64,
+            },
+        })
     }
-    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
-        if tok.token as usize >= self.term.mask.len() {
-            return Err(format!("token {} outside the mask's vocabulary", tok.token));
+
+    /// Per word of the vocabulary: the term's addition and the normalisation.
+    fn work(&self) -> u64 {
+        2 * self.term.mask.len() as u64
+    }
+
+    /// Every Token node (each word is looked at once); the seen flags and the output row held.
+    fn physical(&self, g: &Graph) -> Physical {
+        Physical {
+            nodes_read: g.token_nodes().len() as u64,
+            held: 2 * self.term.mask.len() as u64,
         }
-        Ok(())
     }
 }

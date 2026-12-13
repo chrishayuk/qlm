@@ -215,7 +215,7 @@ impl Composition {
                     s.composition.push(CompositionStage::ExactMemory);
                 }
                 StageConfig::Evidence(_) => {
-                    let t: &MaskTerm = self.evidence.as_ref().expect("checked by new");
+                    let t: &MaskTerm = self.evidence.as_ref().expect("checked by new").term();
                     mixture.mask_terms.push(t.clone());
                     s.composition.push(CompositionStage::MaskTerms);
                 }
@@ -288,10 +288,9 @@ impl Composition {
                         StepRead::Evidence(Box::new(r.params().clone()))
                     }
                     StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
-                    StepOperator::ExactMix(_) => return Err(
-                        "the exact memory is a stage of the composition's order, not a placed step"
-                            .into(),
-                    ),
+                    StepOperator::ExactMix(_) | StepOperator::MaskEvidence(_) => {
+                        return Err("a stage of the composition's order is not a placed step".into())
+                    }
                 },
             });
         }

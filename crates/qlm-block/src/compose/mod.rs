@@ -58,7 +58,7 @@ pub use config::{
     SpellStageConfig, StageConfig, TopStageConfig, VERSION,
 };
 pub use document::Document;
-pub use evidence::{evidence_config, mask_term, MaskEvidence};
+pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
 pub use generate::Stop;
 pub use numeric::{
     BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
@@ -73,7 +73,6 @@ pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
-use crate::mix::MaskTerm;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
@@ -126,7 +125,7 @@ pub struct Composition {
     word_index: Option<Arc<HashMap<String, u32>>>,
     top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
-    evidence: Option<Arc<MaskTerm>>,
+    evidence: Option<Arc<MaskEvidence>>,
     /// The exact memory with its mixture as a step's operator, built (and its content id taken) once.
     exact_mix: Option<Arc<crate::exact::ExactMixStep>>,
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
@@ -285,7 +284,7 @@ impl Composition {
             })
             .map(|c| {
                 let m = data.evidence_mask.as_ref().expect("checked above");
-                mask_term(c, m.to_vec(), config.end).map(Arc::new)
+                MaskEvidence::new(c.clone(), m.clone(), config.end).map(Arc::new)
             })
             .transpose()?;
         let exact_mix = (config.stages.iter())
@@ -457,9 +456,17 @@ impl Composition {
                         op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
                     },
                 ),
-                StageConfig::Evidence(_) => session::Entry::Stage(Box::new(MaskEvidence::of(
-                    self.evidence.clone().expect("checked"),
-                ))),
+                StageConfig::Evidence(_) => session::Entry::Step(
+                    s.kind(),
+                    PlacedStep {
+                        after: 0,
+                        reads: Vec::new(),
+                        name: s.kind().into(),
+                        from: format!("prediction/{}/below", s.kind()),
+                        to: format!("prediction/{}", s.kind()),
+                        op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
+                    },
+                ),
                 StageConfig::Slots(c) => {
                     let d = self.data.slots.clone().expect("checked");
                     session::Entry::Stage(Box::new(SlotStage::on_graph(
