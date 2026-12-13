@@ -515,3 +515,78 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
         assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
     }
 }
+
+/// The shared conformance cases for refused commits (fixtures/slot_commit_refusals.jsonl, written by
+/// fixtures/slot_commit_refusals.py: a Python model of the store's contract, independent of this
+/// crate; the same file is read by the VINDEX side). The memory's state dump must equal the
+/// file's byte for byte: before and after a refused commit, and after the commit that follows.
+#[test]
+fn the_shared_refusal_cases_agree_byte_for_byte() {
+    fn dump(m: &SlotMemory) -> String {
+        let entries: Vec<String> = state_of(m)
+            .iter()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(k, s)| {
+                let slots: Vec<String> =
+                    (s.iter().map(|(c, v, t)| format!("[{c},{v},{t}]"))).collect();
+                format!("[{k},[{}]]", slots.join(","))
+            })
+            .collect();
+        format!(
+            "{{\"clock\":{},\"entries\":[{}]}}",
+            m.time(),
+            entries.join(",")
+        )
+    }
+    let text = |v: &Value| serde_json::to_string(v).unwrap();
+    let flags = |v: &Value| -> Vec<bool> { u32s(v).iter().map(|&x| x == 1).collect() };
+    let commit = |m: &mut SlotMemory, c: &Value, cfg: &SlotConfig| {
+        m.commit(
+            c["subject"].as_u64().unwrap() as u32,
+            &u32s(&c["span"]),
+            cfg,
+        )
+    };
+    let mut cases = 0;
+    for line in include_str!("fixtures/slot_commit_refusals.jsonl").lines() {
+        let c: Value = serde_json::from_str(line).unwrap();
+        let name = c["case"].as_str().unwrap();
+        let cfg = SlotConfig {
+            slot_of: u32s(&c["config"]["slot_of"]),
+            value: flags(&c["config"]["value"]),
+            addressable: flags(&c["config"]["addressable"]),
+            recency: 0.0,
+            rho: 0.0,
+            carry: false,
+            consume: false,
+        };
+        let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
+            max_nodes: c["budget"]["max_nodes"].as_u64().unwrap() as usize,
+            max_edges: c["budget"]["max_edges"].as_u64().unwrap() as usize,
+            max_dense_values: 0,
+        });
+        let commits = c["commits"].as_array().unwrap();
+        let (last, earlier) = match c["refused"].is_null() {
+            // the control: its last commit is the one that fits
+            true => commits.split_last().map(|(l, e)| (Some(l), e)).unwrap(),
+            false => (None, commits.as_slice()),
+        };
+        for x in earlier {
+            commit(&mut m, x, &cfg).unwrap();
+        }
+        assert_eq!(dump(&m), text(&c["before"]), "{name}: before");
+        match last {
+            Some(x) => commit(&mut m, x, &cfg).unwrap(),
+            None => assert!(commit(&mut m, &c["refused"], &cfg).is_err(), "{name}"),
+        }
+        assert_eq!(dump(&m), text(&c["after"]), "{name}: after");
+        commit(&mut m, &c["next"], &cfg).unwrap();
+        assert_eq!(
+            dump(&m),
+            text(&c["after_next"]),
+            "{name}: after the next commit"
+        );
+        cases += 1;
+    }
+    assert_eq!(cases, 5);
+}
