@@ -613,3 +613,53 @@ fn a_refused_commit_releases_the_reads_region() {
     assert_eq!(g.len(), len);
     g.discard_region(&outer).unwrap();
 }
+
+#[test]
+fn a_composition_with_its_own_scorer_needs_no_policy() {
+    use qlm_block::quantity::scorer::{ScorerData, ScorerParams, TemplateScorer, Templates};
+    let m = model();
+    let templates: Templates =
+        serde_json::from_str(include_str!("fixtures/read_scorer/templates.json")).unwrap();
+    let some = |n: usize| {
+        (0..n)
+            .map(|i| ((i * 37 + 11) % 101) as f64 / 101.0 - 0.5)
+            .collect()
+    };
+    let vocab = words(&m)[..m.v1() - 1].to_vec();
+    let params = ScorerParams {
+        theta: some(templates.buckets as usize),
+        dense: some(templates.dense.len() * 2),
+        dim: 2,
+        word_classes: vec![1; vocab.len()],
+        word_vectors: some(vocab.len() * 2),
+    };
+    let scorer = Arc::new(ScorerData::new(templates, params, &vocab, []).unwrap());
+    let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
+    let without = Composition::new(cfg.clone(), data(&m, true), m.v1()).unwrap();
+    let e = without.session(m.clone(), Policy::Threshold, 64).err();
+    assert!(e.unwrap().contains("needs a derivation policy"));
+    let d = ComposeData {
+        scorer: Some(scorer.clone()),
+        ..data(&m, true)
+    };
+    let own = Composition::new(cfg, d, m.v1()).unwrap();
+    let mut a = own.session(m.clone(), Policy::Threshold, 64).unwrap();
+    let given = |c: &Composition, p: Box<dyn ReadPolicy>| {
+        (c.session_with(m.clone(), Policy::Threshold, 64, Some(p))).unwrap()
+    };
+    let mut b = given(&without, Box::new(TemplateScorer::new(scorer)));
+    // a given policy still comes before the composition's own
+    let mut flat = given(&own, Box::new(Flat { begun: 0 }));
+    let mut differs = false;
+    for t in ["question", ":", "3", "and", "4", "?", "answer", ":"].map(id) {
+        let p = a.next_log_probs().unwrap();
+        assert_eq!(p, b.next_log_probs().unwrap());
+        differs |= p != flat.next_log_probs().unwrap();
+        push_both(&mut a, &mut b, t);
+        flat.push_unscored(t).unwrap();
+    }
+    let p = a.next_log_probs().unwrap();
+    assert_eq!(p, b.next_log_probs().unwrap());
+    differs |= p != flat.next_log_probs().unwrap();
+    assert!(differs, "the scorer's weights have an effect");
+}

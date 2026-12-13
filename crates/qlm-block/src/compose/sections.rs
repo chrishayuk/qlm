@@ -32,6 +32,8 @@ impl Composition {
             slots,
             spell,
             numeric,
+            read_policy,
+            read_templates,
             capabilities,
             composition,
             exact_prefix,
@@ -119,6 +121,10 @@ impl Composition {
                     let mut words = vocab.to_vec();
                     words.push(n.config.end_word.clone());
                     data.words = Some(Arc::new(words));
+                    if let (Some(t), Some(p)) = (&read_templates, &read_policy) {
+                        let s = t.scorer(p, vocab, n.data.lexicon.number_words.keys())?;
+                        data.scorer = Some(Arc::new(s));
+                    }
                     data.numeric = Some(n.data);
                     top.push(TopStageConfig::Numeric(n.config));
                 }

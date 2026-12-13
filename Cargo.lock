@@ -503,6 +503,7 @@ dependencies = [
  "qlm-synth",
  "qlm-wgraph",
  "rayon",
+ "serde",
  "serde_json",
  "sha2",
 ]

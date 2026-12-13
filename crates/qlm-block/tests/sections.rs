@@ -243,6 +243,16 @@ fn address() -> capability_address::CapabilityAddress {
         .unwrap()
 }
 
+fn read_templates() -> sections::ReadTemplates {
+    let templates: Value =
+        serde_json::from_str(include_str!("fixtures/read_scorer/templates.json")).unwrap();
+    sections::ReadTemplates::from_json(&json!({
+        "params": {"theta": "theta", "dense": "w", "word_classes": "classes", "word_vectors": "e"},
+        "templates": templates,
+    }))
+    .unwrap()
+}
+
 fn all(reverse: bool) -> Sections {
     Sections {
         exact: Some(exact()),
@@ -277,6 +287,7 @@ fn all(reverse: bool) -> Sections {
                 ),
             ],
         }),
+        read_templates: Some(read_templates()),
         capabilities: Some(library()),
         capability_address: Some(address()),
         composition: vec![
@@ -385,6 +396,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("spell", s.spell.is_some()),
         ("numeric_read", s.numeric.is_some()),
         ("read_policy", s.read_policy.is_some()),
+        ("read_templates", s.read_templates.is_some()),
         ("capabilities", s.capabilities.is_some()),
         ("capability_address", s.capability_address.is_some()),
     ] {
@@ -945,4 +957,153 @@ fn mixture_terms_contracts() {
         features: vec![],
     };
     assert!(bad.check().is_err());
+}
+
+#[test]
+fn read_templates_need_their_policy_and_its_parameters() {
+    let mut s = all(false);
+    s.read_policy = None;
+    let e = s.check().unwrap_err().to_string();
+    assert!(e.contains("read templates without"), "{e}");
+    // misspelt facts and fields are refused, not ignored
+    let mut j = read_templates().to_json().unwrap();
+    j["params"]["thetas"] = "theta".into();
+    assert!(sections::ReadTemplates::from_json(&j).is_err());
+
+    let t = read_templates();
+    let vocab = ["pens".to_string(), "books".to_string()];
+    let scorer = |edit: &dyn Fn(&mut ReadPolicySection)| {
+        let table = |r: usize, c: usize| Array::new(vec![r, c], vec![0.5; r * c]);
+        let mut p = ReadPolicySection {
+            name: "test/1".into(),
+            description: json!({}),
+            params: vec![
+                (
+                    "theta".into(),
+                    Array::new(vec![1 << 20], vec![0.0; 1 << 20]),
+                ),
+                ("w".into(), table(t.templates.dense.len(), 3)),
+                ("classes".into(), Array::new(vec![2], vec![4.0, 0.0])),
+                ("e".into(), table(2, 3)),
+            ],
+        };
+        edit(&mut p);
+        t.scorer(&p, &vocab, []).map(|_| ())
+    };
+    scorer(&|_| ()).unwrap();
+    type Edit = Box<dyn Fn(&mut ReadPolicySection)>;
+    let cases: Vec<(&str, Edit)> = vec![
+        ("no parameter \"e\"", Box::new(|p| drop(p.params.pop()))),
+        ("not a class", Box::new(|p| p.params[2].1.data[0] = 0.5)),
+        ("not a table", Box::new(|p| p.params[1].1.shape = vec![36])),
+        (
+            "wide",
+            Box::new(|p| p.params[3].1 = Array::new(vec![3, 2], vec![0.5; 6])),
+        ),
+        ("theta holds", Box::new(|p| p.params[0].1.data.truncate(1))),
+    ];
+    for (want, edit) in cases {
+        let e = scorer(&*edit).unwrap_err();
+        assert!(e.contains(want), "{want}: {e}");
+    }
+}
+
+fn entries(ck: &Checkpoint) -> BTreeMap<String, Value> {
+    let a = ck.manifest["arrays"].as_object().unwrap();
+    a.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+fn given(names: &[&str]) -> BTreeMap<String, Value> {
+    let p = json!({"writer": "tests/sections.rs", "sources": []});
+    names.iter().map(|n| (n.to_string(), p.clone())).collect()
+}
+
+#[test]
+fn a_copy_with_sections_replaced_keeps_everything_else() {
+    let t = tmp("replace");
+    let mut first = all(false);
+    first.read_templates = None;
+    let (p, pid) = write_all(&t, "parent", &first, "now");
+    let parent = Checkpoint::open(&p).unwrap();
+    // one section added, one replaced by a smaller one of another shape
+    let mut policy = first.read_policy.clone().unwrap();
+    policy.params = vec![("theta".into(), Array::new(vec![2], vec![1.0, 2.0]))];
+    let new = Sections {
+        read_policy: Some(policy),
+        read_templates: Some(read_templates()),
+        ..Default::default()
+    };
+    let out = t.0.join("copy");
+    let mut prov = given(&["read_policy", "read_templates"]);
+    prov.insert("spell".into(), json!({"audit": {"fitted": "no"}}));
+    let id = sections::replace(&parent, &out, &new, &prov, Some("a label"), "now").unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    assert!(ck.id == id && id != pid);
+    let want = Sections {
+        read_policy: new.read_policy.clone(),
+        read_templates: new.read_templates.clone(),
+        ..first
+    };
+    assert_eq!(Sections::from_checkpoint(&ck).unwrap(), want);
+    // every other array has the parent's hash; the replaced section's are gone
+    let (a, mut b) = (entries(&parent), entries(&ck));
+    assert!(a.contains_key("read_policy_w") && !b.contains_key("read_policy_w"));
+    assert_ne!(
+        a["read_policy_theta"],
+        b.remove("read_policy_theta").unwrap()
+    );
+    let kept: BTreeMap<_, _> = (a.into_iter())
+        .filter(|(k, _)| !k.starts_with("read_policy_"))
+        .collect();
+    assert_eq!(kept, b);
+    for (k, v) in parent.manifest["config"].as_object().unwrap() {
+        if k != "requires" && k != "read_policy" {
+            assert_eq!(ck.config(k), Some(v), "{k}");
+        }
+    }
+    let mut want: Vec<String> = parent.requires().unwrap();
+    want.push("read-templates/1".into());
+    let mut got = ck.requires().unwrap();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want);
+    let pr = ck.provenance();
+    assert_eq!(pr["label"], "a label");
+    assert_eq!(pr["sections_base"], parent.provenance()["sections_base"]);
+    let mut spell = parent.provenance()["sections"]["spell"].clone();
+    spell["audit"] = json!({"fitted": "no"});
+    assert_eq!(pr["sections"]["spell"], spell);
+    let step = &pr["parents"][0];
+    assert_eq!(step["id"], pid.as_str());
+    assert_eq!(step["replaced"], json!(["read_policy"]));
+    assert_eq!(step["added"], json!(["read_templates"]));
+
+    // replaced by what it already has: the same content, one more parent
+    let again = t.0.join("again");
+    let same = Sections {
+        read_templates: Some(read_templates()),
+        ..Default::default()
+    };
+    sections::replace(&ck, &again, &same, &given(&["read_templates"]), None, "now").unwrap();
+    let c2 = Checkpoint::open(&again).unwrap();
+    assert_eq!(entries(&c2), entries(&ck));
+    assert_eq!(c2.manifest["config"], ck.manifest["config"]);
+    assert_eq!(c2.provenance()["parents"].as_array().unwrap().len(), 2);
+
+    // the whole must still hold together, and the sources be given
+    let refused = |s: &Sections, p: &[&str], want: &str| {
+        let e = sections::replace(&parent, t.0.join("no"), s, &given(p), None, "now").unwrap_err();
+        assert!(e.to_string().contains(want), "{want}: {e}");
+        assert!(!t.0.join("no").exists());
+    };
+    refused(&Sections::default(), &[], "no sections");
+    refused(&same, &[], "no provenance");
+    // a kept section's provenance can be added to, not changed
+    refused(&same, &["read_templates", "spell"], "already recorded");
+    refused(&same, &["read_templates", "story_read"], "story_read");
+    let stages = Sections {
+        composition: vec![St::Spell],
+        ..Default::default()
+    };
+    refused(&stages, &["composition"], "composition");
 }

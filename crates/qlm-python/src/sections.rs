@@ -364,6 +364,13 @@ impl PyCheckpointSections {
         Ok(Some(d))
     }
 
+    /// The read templates section's JSON (the engine then runs the read policy itself), or None.
+    fn read_templates(&self, py: Python<'_>) -> PyResult<Option<Py<PyAny>>> {
+        (self.s.read_templates.as_ref())
+            .map(|t| crate::to_py_json(py, &t.to_json().map_err(err)?))
+            .transpose()
+    }
+
     fn spell_session(&self) -> PyResult<PySpellSession> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PySpellSession {

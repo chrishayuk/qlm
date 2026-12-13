@@ -162,6 +162,11 @@ fn read_policy(d: &Bound<'_, PyDict>) -> PyResult<b::ReadPolicySection> {
     })
 }
 
+/// read_templates = {"params": {...}, "templates": {...}} (qlm_block::sections::ReadTemplates' JSON)
+fn read_templates(d: &Bound<'_, PyDict>) -> PyResult<b::sections::ReadTemplates> {
+    b::sections::ReadTemplates::from_json(&crate::from_py_json(d.py(), d.as_any())?).map_err(err)
+}
+
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
 /// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `span_copy`
@@ -182,8 +187,11 @@ fn read_policy(d: &Bound<'_, PyDict>) -> PyResult<b::ReadPolicySection> {
 /// (`Library.provenance`); a composition that has a library writes it itself, and `capabilities` must then be that
 /// library (its provenance is added). `capability_address` (a qlm.capabilities.CapabilityAddress) is written as the
 /// `capability_address` section; every capability it names must be in the library written.
+/// With `replace`, `base` may have sections: the ones given take the place of its own, or are added,
+/// and everything else is copied unchanged; the copy records its parent and `label`
+/// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, capabilities=None, capability_address=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -206,8 +214,11 @@ pub(crate) fn write_sections(
     dependencies: Option<Vec<Bound<'_, PyDict>>>,
     compose: Option<PyRef<'_, PyComposition>>,
     read_policy: Option<&Bound<'_, PyDict>>,
+    read_templates: Option<&Bound<'_, PyDict>>,
     capabilities: Option<PyRef<'_, PyLibrary>>,
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
+    replace: bool,
+    label: Option<&str>,
 ) -> PyResult<String> {
     let model = b::ModelSections {
         readout: readout_refit
@@ -271,6 +282,7 @@ pub(crate) fn write_sections(
         _ => return Err(PyValueError::new_err("spell and spell_text come together")),
     };
     let read_policy = read_policy.map(self::read_policy).transpose()?;
+    let read_templates = read_templates.map(self::read_templates).transpose()?;
     let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
     let mut s = match compose {
         Some(c) => {
@@ -289,6 +301,7 @@ pub(crate) fn write_sections(
             let mut s = c.inner.to_sections(&ck.vocab, &text).map_err(err)?;
             s.model = model;
             s.read_policy = read_policy;
+            s.read_templates = read_templates;
             s
         }
         None => b::Sections {
@@ -299,6 +312,7 @@ pub(crate) fn write_sections(
             spell,
             numeric: None,
             read_policy,
+            read_templates,
             capabilities: None,
             capability_address: None,
             composition: composition
@@ -330,6 +344,17 @@ pub(crate) fn write_sections(
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);
     }
-    py.detach(|| sections::write(&ck, out, &s, &prov, &deps, created))
-        .map_err(err)
+    if replace && !deps.is_empty() {
+        return Err(PyValueError::new_err(
+            "replace keeps the parent's dependencies: give the new files as the sections' sources",
+        ));
+    }
+    if !replace && label.is_some() {
+        return Err(PyValueError::new_err("label goes with replace"));
+    }
+    py.detach(|| match replace {
+        true => sections::replace(&ck, out, &s, &prov, label, created),
+        false => sections::write(&ck, out, &s, &prov, &deps, created),
+    })
+    .map_err(err)
 }

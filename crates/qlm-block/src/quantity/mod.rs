@@ -31,6 +31,7 @@ mod derive;
 mod express;
 pub mod graph;
 mod read;
+pub mod scorer;
 mod tokens;
 mod transform;
 
