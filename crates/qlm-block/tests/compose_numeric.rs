@@ -686,3 +686,63 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     differs |= p != flat.next_log_probs().unwrap();
     assert!(differs, "the scorer's weights have an effect");
 }
+
+/// What the document graph holds after a read, against what was emitted. The read keeps its selection when the
+/// distribution is computed, before any word is emitted: the Result it keeps is the read's SELECTED candidate, not
+/// the EXPRESSED value. They differ whenever another offered value is emitted (here 3, a record read as it stands), and a read after which no value is emitted keeps its selection all the same.
+#[test]
+fn the_kept_result_is_the_reads_selection_not_the_value_emitted() {
+    let ask = || {
+        let (mut a, _, m) = pair(0.0);
+        for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+            a.push_unscored(t).unwrap();
+        }
+        a.push_unscored(m.end() as u32).unwrap();
+        for t in ["answer", ":"].map(id) {
+            a.push_unscored(t).unwrap();
+        }
+        a.next_log_probs().unwrap();
+        a
+    };
+    let kept = |a: &ComposedSession<Arc<Model>>| -> Vec<String> {
+        let g = a.document().graph();
+        let (value, candidate) = (
+            g.types.get("value").unwrap(),
+            g.types.get("candidate").unwrap(),
+        );
+        (g.nodes_of(qlm_wgraph::NodeKind::Goal).iter())
+            .flat_map(|&goal| g.edges(goal, candidate))
+            .map(|e| match g.attr(e.dst, value) {
+                Some(qlm_alu::Value::Int(i)) => i.to_string(),
+                other => format!("{other:?}"),
+            })
+            .collect()
+    };
+    let g_results = |a: &ComposedSession<Arc<Model>>| {
+        a.document()
+            .graph()
+            .nodes_of(qlm_wgraph::NodeKind::Result)
+            .len()
+    };
+    // selected before anything is emitted
+    let a = ask();
+    assert_eq!(kept(&a), ["7"]);
+    assert!(a.traces().is_empty());
+
+    // another offered value is emitted: the trace says 3, the graph still holds 7
+    let mut a = ask();
+    a.push(id("3")).unwrap();
+    let t = a.traces()[0].clone();
+    assert_eq!(t.value, "3");
+    let emitted = &t.read.derivations.items[t.emitted().unwrap()];
+    assert_eq!(emitted.value.to_string(), "3");
+    assert_eq!(kept(&a), ["7"]);
+    // the 3 that was said is in the graph only as a record the kept 7 was derived from: no node says it was expressed
+    assert_eq!(g_results(&a), 1);
+
+    // no value is emitted: no trace, and the selection is kept
+    let mut a = ask();
+    a.push(id("and")).unwrap();
+    assert!(a.traces().is_empty());
+    assert_eq!(kept(&a), ["7"]);
+}
