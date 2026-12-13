@@ -152,6 +152,7 @@ fn a_promoted_template_is_reused_in_one_step() {
         domain: Domain::NonNegativeIntegers,
         work: 1 << 16,
         store_bits: 1 << 16,
+        contract: None,
     });
     let address = by_depth(vec![vec![-3.0, -3.0, -3.0, 0.0]]);
     let out = cycle(&caps, &address, &bind, 1);

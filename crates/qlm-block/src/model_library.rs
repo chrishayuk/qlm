@@ -167,6 +167,7 @@ impl ModelLibrary {
             domain,
             work,
             store_bits,
+            contract: None,
         };
         c.check()?;
         Ok(c)

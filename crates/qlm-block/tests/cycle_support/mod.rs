@@ -27,6 +27,7 @@ pub fn caps(names: &[&str]) -> Vec<Invocable> {
                 domain: Domain::NonNegativeIntegers,
                 work: 1 << 16,
                 store_bits: 1 << 16,
+                contract: None,
             }
         })
         .collect()

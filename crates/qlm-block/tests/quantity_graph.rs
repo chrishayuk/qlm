@@ -152,6 +152,7 @@ fn add_capability() -> Invocable {
         domain: Domain::NonNegativeIntegers,
         work: 100_000,
         store_bits: 1 << 16,
+        contract: None,
     }
 }
 

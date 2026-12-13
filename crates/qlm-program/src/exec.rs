@@ -53,7 +53,7 @@ use qlm_store::{Address, Capacity, Location, Reg, Store, StoreError, Window, Wri
 
 mod checked;
 use checked::Guard;
-pub use checked::{call_checked, Receipt, Remembered};
+pub use checked::{call_checked, call_checked_under, BitLimits, Receipt, Remembered};
 
 /// Steps executed, those inside calls at every depth included, against a limit. A call's own
 /// allowance bounds that call alone; this bounds the whole computation, whatever is nested in it.
