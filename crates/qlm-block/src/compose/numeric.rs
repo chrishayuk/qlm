@@ -30,7 +30,7 @@ use crate::quantity::{
     frame, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Expression,
     NumeralTokens, QuantityLexicon, QuantityState, ValueRead, ValueReadConfig, ValueReadSession,
 };
-use crate::slots::SlotMemory;
+use crate::slots::SlotView;
 use crate::spell::SpellVocab;
 use qlm_alu::{Alu, Limits};
 use qlm_wgraph::basics::NodeId;
@@ -348,7 +348,8 @@ impl NumericStage {
     fn answer(
         &self,
         words: &[String],
-        mem: Option<&SlotMemory>,
+        doc: &super::Document,
+        memory: bool,
     ) -> Result<Option<AnswerRead>, String> {
         let Some(b) = &self.data.boolean else {
             return Ok(None);
@@ -359,14 +360,18 @@ impl NumericStage {
         if lam < self.cfg.min_lam {
             return Ok(None);
         }
-        let mem = mem.ok_or("the Boolean read needs a slot memory below it")?;
+        if !memory {
+            return Err("the Boolean read needs a slot memory below it".into());
+        }
+        let graph = doc.graph();
+        let mem = SlotView::of(&graph);
         let index = &self.session.config().base_words;
         let q: Vec<u32> = (self.cfg.question.words(words).iter())
             .filter_map(|w| index.get(w).copied())
             .collect();
         let dist = b
             .comparison
-            .status_in(&q, mem)
+            .status_in(&q, &mem)
             .and_then(|s| b.table.distribution(s));
         Ok(dist.map(|answers| AnswerRead { lam, answers }))
     }
@@ -479,7 +484,7 @@ impl TopStage for NumericStage {
                 .session
                 .next_log_probs(&lp, None, &ValueRead::default());
         }
-        let answer = self.answer(ctx.words, ctx.memory)?;
+        let answer = self.answer(ctx.words, ctx.doc, ctx.memory)?;
         let read = if self.session.continuing() {
             ValueRead::default()
         } else {

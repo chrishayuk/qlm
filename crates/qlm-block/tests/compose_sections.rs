@@ -416,8 +416,10 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     for t in [20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 11] {
         s.push(t).unwrap();
     }
-    let mem = s.slot_memory().expect("the configuration has a slot stage");
-    let keys: Vec<u32> = mem.entries().map(|(k, _)| k).collect();
+    let mem = s
+        .slot_entries()
+        .expect("the configuration has a slot stage");
+    let keys: Vec<u32> = mem.iter().map(|(k, _)| *k).collect();
     assert!(!keys.is_empty(), "the story wrote slots");
     let g = s.document().graph();
     let token = g.types.get("token").expect("the memory's attribute");
@@ -429,7 +431,46 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
             "key {k} is one document node"
         );
     }
+    // what the slot step decided when words were accepted is on the graph too: every end word's Token after a
+    // span with a subject points at that subject's Token, carrying the memory's clock; and the transition's
+    // writes were the last word's when it was an end word
+    let last = g.types.get(SLOT_LAST).expect("a subject was written");
+    let tokens = g.token_nodes();
+    let clocks: Vec<f64> = (tokens.iter())
+        .filter(|&&n| g.token(n) == Some(end as i64))
+        .filter_map(|&n| g.out_edges(n).iter().find(|e| e.rel == last))
+        .map(|e| {
+            assert!(
+                tokens.contains(&e.dst),
+                "the subject is a Token of the document"
+            );
+            e.weight
+        })
+        .collect();
+    assert!(!clocks.is_empty() && clocks.windows(2).all(|w| w[0] <= w[1]));
+    let newest = mem
+        .iter()
+        .flat_map(|(_, s)| s.values().map(|f| f.time))
+        .max();
+    assert_eq!(newest, clocks.last().map(|&c| c as u64));
     drop(g);
+    assert!(
+        s.last_writes().is_empty(),
+        "the last word ended no span and read no value"
+    );
+    let mut t = c
+        .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap();
+    for w in [20, 5, 7, 22, 9, end] {
+        t.push(w).unwrap();
+    }
+    let w = t.last_writes();
+    assert!(
+        !w.entities.is_empty(),
+        "the span's transition added Entity nodes"
+    );
+    assert!(w.edges.iter().any(|e| e.1.starts_with("slot/") && e.4));
+    assert!(w.edges.iter().any(|e| e.1 == SLOT_LAST && !e.4));
     let mut two = config(&m);
     let slot = (two.stages.iter())
         .find(|x| matches!(x, StageConfig::Slots(_)))
@@ -497,7 +538,7 @@ fn a_composed_session_keeps_one_document_graph() {
         "the numeric read ran"
     );
     // the slot entities share the graph with the tokens
-    assert!(g.slot_memory().is_some_and(|s| s.entries().count() > 0));
+    assert!(g.slot_entries().is_some_and(|s| !s.is_empty()));
     drop(dg);
     // a story on a document's graph cannot begin another story
     let mut s = StorySession::on_graph(

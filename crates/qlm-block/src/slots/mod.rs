@@ -29,11 +29,12 @@ mod session;
 pub use read::ReadTables;
 pub use session::SlotSession;
 
+use crate::cycle::{apply_writes, entity, GraphWrite, Place, WriteRefusal, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
-use qlm_alu::{BigInt, Value};
-use qlm_wgraph::basics::{NodeId, TypeId};
+use qlm_alu::Value;
+use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
 
 /// The memory's data and read parameters.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,10 +102,6 @@ pub struct Fact {
 /// ([`SlotMemory::new`]) it is a fresh graph. Cloning copies the graph (the clone is detached).
 pub struct SlotMemory {
     g: SharedGraph,
-    token: TypeId,
-    /// Slot class → its relation type, and back.
-    rel: BTreeMap<u32, TypeId>,
-    class: HashMap<TypeId, u32>,
     time: u64,
 }
 
@@ -112,9 +109,6 @@ impl Clone for SlotMemory {
     fn clone(&self) -> Self {
         SlotMemory {
             g: std::rc::Rc::new(std::cell::RefCell::new(self.g.borrow().clone())),
-            token: self.token,
-            rel: self.rel.clone(),
-            class: self.class.clone(),
             time: self.time,
         }
     }
@@ -135,116 +129,74 @@ impl PartialEq for SlotMemory {
     }
 }
 
-impl SlotMemory {
-    /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
-    /// `budgets.max_edges` edges per node; a write beyond them is refused.
-    pub fn new(budgets: StateBudgets) -> Self {
-        Self::on(shared_graph(budgets))
+/// The slot relation of a class, and back (a slot edge's relation is named `slot/<class>`).
+fn relation(class: u32) -> String {
+    format!("slot/{class}")
+}
+fn class_of(g: &Graph, rel: qlm_wgraph::basics::TypeId) -> Option<u32> {
+    g.types.name(rel).strip_prefix("slot/")?.parse().ok()
+}
+
+/// The memory as it stands on a graph, read only: every read of the memory is one of these, so a reader holding
+/// the graph (an operator of the cycle) and the [`SlotMemory`] handle read the same thing. It keeps nothing.
+#[derive(Clone, Copy)]
+pub struct SlotView<'a> {
+    g: &'a Graph,
+}
+
+impl<'a> SlotView<'a> {
+    pub fn of(g: &'a Graph) -> Self {
+        SlotView { g }
     }
-    /// An empty memory in the working graph `g` (its budgets bound the memory's writes).
-    pub fn on(g: SharedGraph) -> Self {
-        let token = g.borrow_mut().types.id("token");
-        SlotMemory {
-            g,
-            token,
-            rel: BTreeMap::new(),
-            class: HashMap::new(),
-            time: 0,
+    fn word(&self, n: NodeId) -> Option<u32> {
+        match self.g.attr(n, self.g.types.get(ENTITY_WORD)?) {
+            Some(Value::Int(i)) => num_traits::ToPrimitive::to_u32(i),
+            _ => None,
         }
     }
-    /// The working graph holding the memory.
-    pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
-        self.g.borrow()
-    }
-    /// Clock ticks so far (one per committed transition).
-    pub fn time(&self) -> u64 {
-        self.time
-    }
-    fn node(&self, g: &Graph, key: u32) -> Option<NodeId> {
-        g.with_attr(self.token, &Value::Int(BigInt::from(key)))
-            .first()
-            .copied()
-    }
-    fn node_or_add(&mut self, key: u32) -> Result<NodeId, String> {
-        if let Some(n) = self.node(&self.g.borrow(), key) {
-            return Ok(n);
-        }
-        let prov = Provenance {
-            mode: Mode::Observed,
-            by: None,
-            op: "slot".into(),
-        };
-        let mut g = self.g.borrow_mut();
-        let n = (g.add_node(NodeKind::Entity, prov)).map_err(|e| format!("{e:?}"))?;
-        (g.set_attr(n, self.token, Value::Int(BigInt::from(key)))).map_err(|e| format!("{e:?}"))?;
-        Ok(n)
-    }
-    fn rel_of(&mut self, class: u32) -> TypeId {
-        if let Some(&r) = self.rel.get(&class) {
-            return r;
-        }
-        let r = self.g.borrow_mut().types.id(&format!("slot/{class}"));
-        self.rel.insert(class, r);
-        self.class.insert(r, class);
-        r
-    }
-    fn token_of(&self, g: &Graph, n: NodeId) -> u32 {
-        match g.attr(n, self.token) {
-            Some(Value::Int(i)) => num_traits::ToPrimitive::to_u32(i).expect("a token id"),
-            _ => unreachable!("every memory node carries its token"),
-        }
-    }
-    fn write(&mut self, key: u32, class: u32, value: u32, t: u64) -> Result<(), String> {
-        let (k, v) = (self.node_or_add(key)?, self.node_or_add(value)?);
-        let r = self.rel_of(class);
-        (self.g.borrow_mut().set_edge(k, r, v, t as f64)).map_err(|e| format!("{e:?}"))
-    }
-    /// A node's slots: its edges whose relation is one of this memory's slot classes.
-    fn slots_of(&self, g: &Graph, n: NodeId) -> BTreeMap<u32, Fact> {
-        (g.out_edges(n).iter())
+    /// A node's slots: its edges whose relation is a slot class.
+    fn slots_of(&self, n: NodeId) -> BTreeMap<u32, Fact> {
+        (self.g.out_edges(n).iter())
             .filter_map(|e| {
-                let c = *self.class.get(&e.rel)?;
+                let class = class_of(self.g, e.rel)?;
                 let f = Fact {
-                    value: self.token_of(g, e.dst),
+                    value: self
+                        .word(e.dst)
+                        .expect("every memory node carries its token"),
                     time: e.weight as u64,
                 };
-                Some((c, f))
+                Some((class, f))
             })
             .collect()
     }
     pub fn contains(&self, key: u32) -> bool {
-        let g = self.g.borrow();
-        self.node(&g, key)
-            .is_some_and(|n| !self.slots_of(&g, n).is_empty())
+        entity(self.g, key).is_some_and(|n| !self.slots_of(n).is_empty())
     }
     /// The slots of `key` (None if it was never written).
     pub fn slots(&self, key: u32) -> Option<BTreeMap<u32, Fact>> {
-        let g = self.g.borrow();
-        let n = self.node(&g, key)?;
-        let s = self.slots_of(&g, n);
+        let s = self.slots_of(entity(self.g, key)?);
         (!s.is_empty()).then_some(s)
     }
     /// Every key and its slots, in key order.
-    pub fn entries(&self) -> impl Iterator<Item = (u32, BTreeMap<u32, Fact>)> + '_ {
-        let g = self.g.borrow();
-        let mut keys: Vec<(u32, BTreeMap<u32, Fact>)> = (g.nodes_of(NodeKind::Entity).into_iter())
-            .filter(|&n| g.attr(n, self.token).is_some())
-            .map(|n| (self.token_of(&g, n), self.slots_of(&g, n)))
-            .filter(|(_, s)| !s.is_empty())
-            .collect();
+    pub fn entries(&self) -> Vec<(u32, BTreeMap<u32, Fact>)> {
+        let mut keys: Vec<(u32, BTreeMap<u32, Fact>)> =
+            (self.g.nodes_of(NodeKind::Entity).into_iter())
+                .filter_map(|n| Some((self.word(n)?, self.slots_of(n))))
+                .filter(|(_, s)| !s.is_empty())
+                .collect();
         keys.sort_unstable_by_key(|(k, _)| *k);
-        keys.into_iter()
+        keys
     }
 
-    /// One transition: tick the clock, write every value token of `span` (except the subject;
-    /// later tokens of a slot overwrite earlier ones) into the subject's slots, then write the
-    /// subject back into each addressable value's slot `slot_of[subject]`. Tokens outside the
-    /// configuration are not values.
-    ///
-    /// All or nothing: the transition's writes are checked against the graph's budgets before the
-    /// first one, so a refused transition leaves the graph, the slots, their times and the clock
-    /// as they were.
-    pub fn commit(&mut self, subject: u32, span: &[u32], cfg: &SlotConfig) -> Result<(), String> {
+    /// The graph writes of one transition at clock tick `t` (see [`SlotMemory::commit`]), in the order written:
+    /// for each (key, slot class, value), the two Entity nodes are ensured and the slot edge replaced.
+    pub fn transition(
+        &self,
+        subject: u32,
+        span: &[u32],
+        cfg: &SlotConfig,
+        t: u64,
+    ) -> Result<Vec<GraphWrite>, String> {
         let n = cfg.slot_of.len();
         if subject as usize >= n {
             return Err(format!("subject {subject} outside the vocabulary 0..{n}"));
@@ -263,47 +215,27 @@ impl SlotMemory {
         }
         let back = cfg.slot_of[subject as usize];
         writes.extend(linked.into_iter().map(|o| (o, back, subject)));
-        self.room(&writes)?;
-        self.time += 1;
-        let t = self.time;
+        let ensure = |word| GraphWrite::Entity {
+            word,
+            provenance: Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "slot".into(),
+            },
+        };
+        let mut list = Vec::with_capacity(3 * writes.len());
         for (key, class, value) in writes {
-            self.write(key, class, value, t)?;
+            list.push(ensure(key));
+            list.push(ensure(value));
+            list.push(GraphWrite::Edge {
+                from: Place::Entity(key),
+                relation: relation(class),
+                to: Place::Entity(value),
+                weight: t as f64,
+                replace: true,
+            });
         }
-        Ok(())
-    }
-
-    /// Checks, without writing, that every one of `writes` (key, slot class, value) fits the
-    /// graph's budgets: the nodes for tokens not yet in the memory, and for each key the slots
-    /// it does not yet hold (a slot it holds is overwritten and takes no room).
-    fn room(&self, writes: &[(u32, u32, u32)]) -> Result<(), String> {
-        let g = self.g.borrow();
-        let max_edges = g.scope_budgets().map_err(|e| format!("{e:?}"))?.max_edges;
-        let mut new_nodes = BTreeSet::new();
-        let mut classes: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
-        for &(key, class, value) in writes {
-            for tok in [key, value] {
-                if self.node(&g, tok).is_none() {
-                    new_nodes.insert(tok);
-                }
-            }
-            classes.entry(key).or_default().insert(class);
-        }
-        let mut edges = Vec::new();
-        for (&key, cs) in &classes {
-            match self.node(&g, key) {
-                Some(n) => {
-                    let held = |c: &u32| {
-                        (g.types.get(&format!("slot/{c}")))
-                            .is_some_and(|r| g.out_edges(n).iter().any(|e| e.rel == r))
-                    };
-                    edges.push((n, cs.iter().filter(|c| !held(c)).count()));
-                }
-                None if cs.len() > max_edges => return Err("Budget(\"max_edges\")".into()),
-                None => {}
-            }
-        }
-        g.room_for(new_nodes.len(), &edges)
-            .map_err(|e| format!("{e:?}"))
+        Ok(list)
     }
 
     /// Read weights of the values addressed by `focus` (see the module docs), sorted by value;
@@ -346,5 +278,60 @@ impl SlotMemory {
             wt.remove(e);
         }
         wt.into_iter().collect()
+    }
+}
+
+impl SlotMemory {
+    /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
+    /// `budgets.max_edges` edges per node; a write beyond them is refused.
+    pub fn new(budgets: StateBudgets) -> Self {
+        Self::on(shared_graph(budgets))
+    }
+    /// An empty memory in the working graph `g` (its budgets bound the memory's writes).
+    pub fn on(g: SharedGraph) -> Self {
+        SlotMemory { g, time: 0 }
+    }
+    /// The working graph holding the memory.
+    pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
+        self.g.borrow()
+    }
+    /// Clock ticks so far (one per committed transition).
+    pub fn time(&self) -> u64 {
+        self.time
+    }
+    pub fn contains(&self, key: u32) -> bool {
+        SlotView::of(&self.g.borrow()).contains(key)
+    }
+    /// The slots of `key` (None if it was never written).
+    pub fn slots(&self, key: u32) -> Option<BTreeMap<u32, Fact>> {
+        SlotView::of(&self.g.borrow()).slots(key)
+    }
+    /// Every key and its slots, in key order.
+    pub fn entries(&self) -> impl Iterator<Item = (u32, BTreeMap<u32, Fact>)> + '_ {
+        SlotView::of(&self.g.borrow()).entries().into_iter()
+    }
+
+    /// One transition: tick the clock, write every value token of `span` (except the subject;
+    /// later tokens of a slot overwrite earlier ones) into the subject's slots, then write the
+    /// subject back into each addressable value's slot `slot_of[subject]`. Tokens outside the
+    /// configuration are not values.
+    ///
+    /// The writes are a graph-write list ([`SlotView::transition`]) applied by the shared routine
+    /// ([`crate::cycle::apply_writes`]): all or nothing, so a refused transition leaves the graph, the slots,
+    /// their times and the clock as they were. A slot write is an overwrite, not a new version.
+    pub fn commit(&mut self, subject: u32, span: &[u32], cfg: &SlotConfig) -> Result<(), String> {
+        let mut g = self.g.borrow_mut();
+        let list = SlotView::of(&g).transition(subject, span, cfg, self.time + 1)?;
+        apply_writes(&mut g, None, &list).map_err(|e| match e {
+            WriteRefusal::Budget(b) => format!("Budget({b:?})"),
+            e => e.to_string(),
+        })?;
+        self.time += 1;
+        Ok(())
+    }
+
+    /// Read weights of the values addressed by `focus` ([`SlotView::weights`]).
+    pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
+        SlotView::of(&self.g.borrow()).weights(focus, cfg, exclude)
     }
 }

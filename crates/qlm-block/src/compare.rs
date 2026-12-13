@@ -14,7 +14,7 @@
 //!
 //! Reference: `q-lm-arch/v6/boolread.py` (`status`) and `v6/numread.py` (the answer read).
 
-use crate::slots::SlotMemory;
+use crate::slots::SlotView;
 use qlm_alu::{Alu, AluOp, Value};
 use std::collections::HashMap;
 
@@ -180,8 +180,8 @@ impl Comparison {
         Some(res)
     }
 
-    /// [`Comparison::status`] against a [`SlotMemory`] (an entity is a key with slots).
-    pub fn status_in(&self, question: &[u32], mem: &SlotMemory) -> Option<QuestionStatus> {
+    /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots).
+    pub fn status_in(&self, question: &[u32], mem: &SlotView<'_>) -> Option<QuestionStatus> {
         self.status(
             question,
             |t| mem.contains(t),

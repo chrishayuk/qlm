@@ -6,7 +6,6 @@ use super::stage::{ComposeStage, Pushed};
 use super::steps::PlacedStep;
 use super::top::{TopContext, TopStage};
 use crate::model::Model;
-use crate::slots::SlotMemory;
 use crate::spell::SpellSession;
 use crate::story::{StoryAdmission, StorySession, UNTRACKED};
 use qlm_wgraph::{Mode, StateBudgets};
@@ -27,6 +26,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// The earlier distributions of the pending position that steps read by name ([`PlacedStep::reads`]);
     /// they belong to `cache` and are dropped with it.
     kept: Vec<(String, Vec<f64>)>,
+    /// The graph writes applied when the last word was accepted (for traces and replay).
+    written: crate::cycle::AppliedWrites,
     /// The inputs of the stages above the open vocabulary at the current position, once computed.
     top_inputs: Option<Vec<Vec<f64>>>,
     /// The symbols of the word being spelled.
@@ -68,13 +69,6 @@ pub enum Entry {
     Stage(Box<dyn ComposeStage>),
     /// An existing stage that is now a step of the cycle, under its stage kind.
     Step(&'static str, PlacedStep),
-}
-
-fn memory_of(stages: &[Entry]) -> Option<&SlotMemory> {
-    stages.iter().find_map(|s| match s {
-        Entry::Stage(s) => s.slot_memory(),
-        Entry::Step(..) => None,
-    })
 }
 
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
@@ -179,6 +173,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             pushed: 0,
             cache: None,
             kept: Vec::new(),
+            written: Default::default(),
             top_inputs: None,
             word: String::new(),
             word_origin: None,
@@ -299,6 +294,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => self.base.model().v1(),
         }
     }
+    /// The graph writes the steps applied when the last word was accepted: the Entity nodes added and the edges
+    /// added or replaced, in order (empty when no step wrote).
+    pub fn last_writes(&self) -> &crate::cycle::AppliedWrites {
+        &self.written
+    }
     /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {
         let mut k: Vec<&'static str> = (self.stages.iter())
@@ -319,9 +319,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn spell(&self) -> Option<&SpellSession> {
         self.spell.as_ref()
     }
-    /// The slot memory of the stack, if a stage keeps one.
-    pub fn slot_memory(&self) -> Option<&SlotMemory> {
-        memory_of(&self.stages)
+    fn has_slots(&self) -> bool {
+        (self.stages.iter()).any(|e| matches!(e, Entry::Step(_, s) if matches!(s.op, super::steps::StepOperator::Slots(_))))
+    }
+    /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
+    /// order), if the stack has a slot read.
+    pub fn slot_entries(
+        &self,
+    ) -> Option<Vec<(u32, std::collections::BTreeMap<u32, crate::slots::Fact>)>> {
+        self.has_slots()
+            .then(|| crate::slots::SlotView::of(&self.doc.graph()).entries())
     }
     /// The word stream read so far (with stages above the open vocabulary).
     /// The traces of the values the stages above the open vocabulary emitted, in order.
@@ -383,7 +390,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
         let limits = super::steps::StepLimits {
-            max_nodes_read: tokens + 1,
+            // every Token and the position; a slot read also the memory's Entity nodes (at most two per word)
+            max_nodes_read: 3 * tokens + 2,
             max_held: 8 * tokens + 4 * held + 8 * width,
         };
         let mut costs = self.step_costs.get();
@@ -441,7 +449,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let ctx = TopContext {
             doc: &self.doc,
             words: self.doc.words(),
-            memory: memory_of(&self.stages),
+            memory: self.has_slots(),
         };
         let mut inputs = Vec::with_capacity(self.top.len());
         for t in &mut self.top {
@@ -463,7 +471,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
         let limits = super::steps::StepLimits {
-            max_nodes_read: tokens + 1,
+            // every Token and the position; a slot read also the memory's Entity nodes (at most two per word)
+            max_nodes_read: 3 * tokens + 2,
             max_held: 8 * tokens + 4 * held + 8 * width,
         };
         let mut costs = self.step_costs.get();
@@ -604,6 +613,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 spelling: ends_word.then_some(word.as_str()),
             };
             // what the steps write on this word's Token, from the graph before the word is on it
+            self.written = Default::default();
             let settled = match super::steps::settles(&self.steps) {
                 true => {
                     self.stack_log_probs()?;
@@ -612,6 +622,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
                 false => Vec::new(),
             };
+            // and what the order's own steps write (they read the graph alone)
+            let mut settled = settled;
+            for e in &self.stages {
+                if let Entry::Step(_, step) = e {
+                    let one = std::slice::from_ref(step);
+                    if super::steps::settles(one) {
+                        settled.extend(super::steps::settle(
+                            &mut self.doc.graph_mut(),
+                            one,
+                            &[],
+                            b,
+                        )?);
+                    }
+                }
+            }
             match origin {
                 None => self.base.push_unscored(b as usize),
                 Some(m) => self.base.push_unscored_from(b as usize, m),
@@ -633,7 +658,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .token_nodes()
                     .last()
                     .ok_or("a pushed word has no Token node")?;
-                super::steps::write(&mut g, token, &settled)?;
+                self.written = super::steps::write(&mut g, token, &settled)?;
             }
             for t in &mut self.top {
                 t.written(&self.doc)?;
@@ -663,7 +688,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 let ctx = TopContext {
                     doc: &self.doc,
                     words: self.doc.words(),
-                    memory: memory_of(&self.stages),
+                    memory: self.has_slots(),
                 };
                 let n = self.top.len();
                 let mut inputs = vec![lp.clone()];
@@ -677,7 +702,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let ctx = TopContext {
             doc: &self.doc,
             words: self.doc.words(),
-            memory: memory_of(&self.stages),
+            memory: self.has_slots(),
         };
         self.incomplete = true;
         for (t, below) in self.top.iter_mut().zip(&inputs) {
