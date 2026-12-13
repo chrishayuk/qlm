@@ -469,14 +469,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Makes the computation read of the current word start, if it has not been made (once per word start: the
-    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing.
-    fn numeric_read(&mut self) -> Result<(), String> {
+    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing. True when
+    /// it wrote.
+    fn numeric_read(&mut self) -> Result<bool, String> {
         let (Some(n), Some(policy)) = (&self.numeric, self.policy.as_mut()) else {
-            return Ok(());
+            return Ok(false);
         };
+        let before = self.doc.graph().dense_values();
         let ran = n.read(&mut self.doc.graph_mut(), policy.as_mut())?;
         self.reads += usize::from(ran);
-        Ok(())
+        Ok(self.doc.graph().dense_values() != before)
     }
 
     /// The next id's log-probabilities over the session's vocabulary.
@@ -655,7 +657,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.admissible(tok, origin)?;
-        let pending = self.numeric_push(tok)?;
+        let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
         let ends_word = self.spelling();
         let base_tok = match self.spell.is_some() {
@@ -749,11 +751,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The computation reads take `tok`: the read of this word start is made if it was not (so a document
     /// pushed without reading holds the same reads as one that was read), then the read advances with the
     /// distribution below it here, where the id reads it.
-    fn numeric_push(&mut self, tok: u32) -> Result<Option<Pending>, String> {
+    fn numeric_push(&mut self, tok: u32, origin: Option<Mode>) -> Result<Option<Pending>, String> {
         let Some(n) = self.numeric.clone() else {
             return Ok(None);
         };
-        self.numeric_read()?;
+        // refused before anything changes: the read's state must fit, whatever the id turns out to end
+        n.room(&self.doc.graph())?;
+        if self.numeric_read()? {
+            // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
+            // word start stays made, as if it had been asked for) rather than part-way
+            self.admissible(tok, origin)?;
+        }
         let needs = n.needs_below(&self.doc.graph(), tok);
         let below = match needs {
             true => self.below_top()?,

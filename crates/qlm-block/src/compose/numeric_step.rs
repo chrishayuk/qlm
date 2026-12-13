@@ -12,14 +12,18 @@
 //!   are candidates, neither committed nor rejected. No reader of committed state returns them.
 //! - The offer lives as long as the expression it may be said as: to the next word's push; through a spelled
 //!   value, to the word's end; after the read's sign word, to the end of the magnitude's word.
-//!   [`NUMERIC_CONTINUES`] (a one-value row on the sign word's Token, the continuation's posterior weight) carries
-//!   it across the sign word, and [`NUMERIC_POSTERIOR`] (a one-value row on the Goal of the word being spelled:
+//!   [`NUMERIC_CONTINUES`] (a Boolean attribute of the sign word's Token; the continuation's posterior weight is
+//!   the weight of that Token's `numeric.offer` edge) carries it across the sign word, and [`NUMERIC_POSTERIOR`] (a one-value row on the Goal of the word being spelled:
 //!   the read's posterior weight, negative when the read has left the mixture) through a spelled value.
 //! - **Expiry** ([`NumericStep::settle`]): the candidates that were not committed are marked `status/expired` (not
 //!   rejected: no selector judged them), the Goal's `candidate` edges are cut back to the selected Result, and the
 //!   `numeric.offer` edge is removed. An expired offer leaves no edge to an expired Result.
-//! - [`NUMERIC_ANSWERED`], a one-value row on a Token: that word was a read's answer (the next position mixes
+//! - [`NUMERIC_ANSWERED`], a Boolean attribute of a Token: that word was a read's answer (the next position mixes
 //!   mass to the end token).
+//! - **A settlement cannot be refused part-way.** What a pushed word makes the read write is attributes (no
+//!   budget), edge removals, and edges: those on nodes that exist are checked before the push changes anything
+//!   ([`NumericStep::room`]); those on the word's own Token are inside the per-node budget the composition sizes.
+//!   It writes no dense value outside a region.
 //! - A said value is written as before (`said_value`, `length`, `responds_to`, `expresses`).
 //!
 //! Selection and normalisation are unchanged (the most probable derivation of the most probable said value).
@@ -34,6 +38,7 @@ use crate::quantity::{
     ValueReadConfig, ValueReadSession, ValueReadState,
 };
 use crate::slots::SlotView;
+use qlm_alu::Value;
 use qlm_alu::{Alu, Limits};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
@@ -99,6 +104,17 @@ struct Offer {
     goal: Option<NodeId>,
 }
 
+fn flag(g: &Graph, n: NodeId, name: &str) -> bool {
+    (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
+}
+
+/// The continuation's posterior weight, if Token `n` is a read's sign word: the weight of its offer edge.
+fn continues(g: &Graph, n: NodeId) -> Option<f64> {
+    let offer = g.types.get(NUMERIC_OFFER)?;
+    let e = g.edges(n, offer);
+    (flag(g, n, NUMERIC_CONTINUES)).then(|| e.first().map(|e| e.weight))?
+}
+
 fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     let t = g.types.get(name)?;
     g.dense(n, t).and_then(|r| r.first().copied())
@@ -158,10 +174,10 @@ impl NumericStep {
         &self.cfg
     }
 
-    /// Dense values and edges one Token may carry for the step: three one-value rows, the offer edge, and a
+    /// Dense values and edges one Token may carry for the step: the read's mark, the offer edge, and a
     /// saying (`responds_to`, and an `expresses` edge per committed Result of a derivation).
     pub fn token_room(&self) -> (usize, usize) {
-        (3, 2 + self.cfg.derive.depth)
+        (1, 2 + self.cfg.derive.depth)
     }
 
     /// The word stream, read from the document's Token nodes: a base word by its text, a spelled word assembled,
@@ -215,7 +231,7 @@ impl NumericStep {
             }));
         };
         let goal = self.offer_goal(g, newest);
-        if let Some(w) = one(g, newest, NUMERIC_CONTINUES) {
+        if let Some(w) = continues(g, newest) {
             let all = ValueRead {
                 lam: 1.0,
                 values: goal.map_or(Vec::new(), |n| self.values(g, n)),
@@ -237,6 +253,21 @@ impl NumericStep {
         }))
     }
 
+    /// Room for what one pushed id can make the read write on a node that exists: a saying's edges on the newest
+    /// Token (when the value follows its sign word). Checked before the push changes anything, so a refusal
+    /// leaves the graph and the session as they were. The rest of a settlement cannot be refused: attributes
+    /// and removals take no budget, it writes no dense value, and the pushed word's own Token takes at most
+    /// [`NumericStep::token_room`] edges, inside the per-node budget the composition sizes.
+    pub fn room(&self, g: &Graph) -> Result<(), String> {
+        let b = g.state_budgets().ok_or(NO_ROOM)?;
+        match g.token_nodes().last() {
+            Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
+                Err(format!("{NO_ROOM} (edges on the newest Token)"))
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Makes the read of the current word start, if it has not been made: the gate, and where it opens, the
     /// frame's derivations on the graph ([`offer_in_region`]). Writes [`NUMERIC_READ`] and, with an offer,
     /// [`NUMERIC_OFFER`] on the newest Token. Nothing inside a spelled word, after the read's sign word, or
@@ -249,13 +280,16 @@ impl NumericStep {
         let Some(&newest) = g.token_nodes().last() else {
             return Ok(false);
         };
-        if one(g, newest, NUMERIC_READ).is_some() || one(g, newest, NUMERIC_CONTINUES).is_some() {
+        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
             return Ok(false);
         }
         // the read is written on the document's Token nodes: not while the caller holds a region open
         if g.open_regions() > 0 {
             return Err("the numeric read while a region is open on the document graph".into());
         }
+        // room for the read's mark and its offer edge, before anything is derived or written
+        dense_room(g, 1)?;
+        g.room_for(0, &[(newest, 1)]).map_err(e)?;
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
         let offer = g.types.id(NUMERIC_OFFER);
         let words = self.words(g);
@@ -366,7 +400,7 @@ impl NumericStep {
             g.token(t).map(|x| x as u32) == sign
                 && sign.is_some()
                 && self.spell.token_word(g, t).is_none()
-                && !before.is_some_and(|b| one(g, b, NUMERIC_CONTINUES).is_some())
+                && !before.is_some_and(|b| flag(g, b, NUMERIC_CONTINUES))
         });
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
         let mut p = Pending::default();
@@ -527,8 +561,8 @@ impl NumericStep {
         let &token = nodes.last().ok_or("a pushed word has no Token node")?;
         let t = QuantityTypes::intern(g);
         let offer = g.types.id(NUMERIC_OFFER);
-        let answered = g.declare_dense(NUMERIC_ANSWERED, 1).map_err(e)?;
-        let continues = g.declare_dense(NUMERIC_CONTINUES, 1).map_err(e)?;
+        let answered = g.types.id(NUMERIC_ANSWERED);
+        let continues = g.types.id(NUMERIC_CONTINUES);
         let nodes = g.token_nodes();
         let first = match &p.said {
             Some(s) => Some(
@@ -545,7 +579,7 @@ impl NumericStep {
         }
         g.room_for(0, &edges).map_err(e)?;
         if p.answered {
-            g.set_dense(token, answered, &[1.0]).map_err(e)?;
+            g.set_attr(token, answered, Value::Bool(true)).map_err(e)?;
         }
         if let (Some(s), Some(f)) = (p.said, first) {
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
@@ -556,8 +590,8 @@ impl NumericStep {
             if let Some(b) = before {
                 g.remove_edges(b, offer).map_err(e)?;
             }
-            g.set_dense(token, continues, &[w]).map_err(e)?;
-            g.add_edge(token, offer, goal, 1.0).map_err(e)?;
+            g.set_attr(token, continues, Value::Bool(true)).map_err(e)?;
+            g.add_edge(token, offer, goal, w).map_err(e)?;
         }
         if let Some((goal, holder)) = p.expire {
             self.expire(g, &t, goal, holder).map_err(e)?;
@@ -587,6 +621,18 @@ impl NumericStep {
         }
         g.remove_edges(holder, offer)?;
         Ok(())
+    }
+}
+
+const NO_ROOM: &str = "numeric read refused: the document graph has no room for the read's state";
+
+/// Refuses, by name, unless the document graph can take `values` more dense values outside any region (the
+/// values of an open region count too: the check is conservative).
+fn dense_room(g: &Graph, values: usize) -> Result<(), String> {
+    let b = g.state_budgets().ok_or(NO_ROOM)?;
+    match g.dense_values().saturating_add(values) > b.max_dense_values {
+        true => Err(format!("{NO_ROOM} ({values} dense values)")),
+        false => Ok(()),
     }
 }
 
@@ -714,8 +760,8 @@ impl Operator for NumericStep {
             None => {
                 let answer = self.answer(g, &words)?;
                 let mut s = self.kernel.clone();
-                let answered = (g.token_nodes().last())
-                    .is_some_and(|&t| one(g, t, NUMERIC_ANSWERED).is_some());
+                let answered =
+                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
                 s.set_state(ValueReadState {
                     answered,
                     cont: o.cont.clone(),
