@@ -170,62 +170,57 @@ impl Builder<'_> {
     }
 }
 
-/// Enumerate, execute and score the derivations of `state`.
+/// Enumerate, execute and score the derivations of `state`, on a working graph of its own.
 ///
-/// Order (the reference's): records; then for each ordered pair (i, k), i ≠ k, each operation;
-/// then per level, for each beam item (best first), each unused record k ascending, each
-/// operation, the item first then the record first.
+/// There is one derivation path, [`super::graph::derive_on_graph`]: this writes the records and a
+/// goal into a graph it creates, derives there and drops the graph, for a caller that wants the
+/// set and has no graph to keep it in. That graph is bounded by the enumeration itself (the
+/// records, `cfg.depth` and `cfg.beam`), as every caller-stated bound of the derivation.
 pub fn derive(
     state: &QuantityState,
     policy: &mut dyn DerivationPolicy,
     cfg: &DeriveConfig,
     alu: &Alu,
 ) -> Result<Derivations, String> {
-    derive_with(state, policy, cfg, alu, &mut Records(&state.records))
+    use super::graph::{derive_on_graph, write_records, QuantityTypes};
+    use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+    cfg.check()?;
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: usize::MAX,
+        max_edges: usize::MAX,
+        max_dense_values: 0,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let records = write_records(state, &mut g, &t).map_err(e)?;
+    let goal = g
+        .add_node(
+            NodeKind::Goal,
+            Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: "question".into(),
+            },
+        )
+        .map_err(e)?;
+    Ok(derive_on_graph(state, policy, cfg, alu, &mut g, &t, &records, goal)?.0)
 }
 
-/// Where derivations read their operands and write their results: the records' values and
-/// sentences, and the value of every earlier item, are read from it; every new item is reported
-/// to it in enumeration order. [`Records`] is the state's own record list; the working graph's
-/// implementation ([`super::graph::GraphDerivation`]) reads every operand from node attributes
-/// and writes each result as a node as soon as it is derived, so later levels consume it there.
-pub trait DerivationState {
-    fn records(&self) -> usize;
-    /// Record `k`'s value and sentence.
-    fn record(&self, k: usize) -> Result<(Value, usize), String>;
-    /// The value of item `ix` (already reported by `wrote`).
-    fn item_value(&self, ix: usize, items: &[Derivation]) -> Result<Value, String>;
-    /// A new item, at index `ix`.
-    fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String>;
-}
-
-/// The records of a [`QuantityState`], with items held in memory.
-pub struct Records<'a>(pub &'a [super::Record]);
-
-impl DerivationState for Records<'_> {
-    fn records(&self) -> usize {
-        self.0.len()
-    }
-    fn record(&self, k: usize) -> Result<(Value, usize), String> {
-        let r = self.0.get(k).ok_or("no such record")?;
-        Ok((r.value.clone(), r.sentence))
-    }
-    fn item_value(&self, ix: usize, items: &[Derivation]) -> Result<Value, String> {
-        Ok(items.get(ix).ok_or("no such item")?.value.clone())
-    }
-    fn wrote(&mut self, _: usize, _: &Derivation) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-/// [`derive`], reading operands from and reporting results to `src` (same enumeration, same
-/// scores; the policy still sees `state` for its features).
-pub fn derive_with(
+/// The enumeration, over the working graph: the records' values and sentences, and the value of
+/// every earlier item, are read from node attributes, and every new item is written as a node in
+/// enumeration order, so later levels consume it there (the policy still sees `state` for its
+/// features).
+///
+/// Order (the reference's): records; then for each ordered pair (i, k), i ≠ k, each operation;
+/// then per level, for each beam item (best first), each unused record k ascending, each
+/// operation, the item first then the record first.
+pub(super) fn derive_with(
     state: &QuantityState,
     policy: &mut dyn DerivationPolicy,
     cfg: &DeriveConfig,
     alu: &Alu,
-    src: &mut dyn DerivationState,
+    src: &mut super::graph::GraphDerivation<'_>,
 ) -> Result<Derivations, String> {
     cfg.check()?;
     let n = src.records();
