@@ -454,3 +454,139 @@ fn the_memory_shares_the_documents_graph() {
         "a Result node's value is not a slot key"
     );
 }
+
+/// A whole dump of a memory: its entries, its clock, and its graph's Entity nodes and edges.
+fn whole(m: &SlotMemory) -> (Vec<(u32, Vec<(u32, u32, u64)>)>, u64, usize, usize) {
+    let g = m.graph();
+    let ents = g.nodes_of(qlm_wgraph::NodeKind::Entity);
+    let edges = ents.iter().map(|&n| g.out_edges(n).len()).sum();
+    (state_of(m), m.time(), ents.len(), edges)
+}
+
+/// A refused transition changes nothing: not the slots, their times, the clock or the graph. For
+/// every budget, a transition either is refused with the state as before, or succeeds with the
+/// state an unbounded memory reaches; the smallest budget that succeeds is exactly what the
+/// result holds; and the transition after a refused one takes the next clock value.
+#[test]
+fn a_refused_commit_leaves_the_memory_as_it_was() {
+    use qlm_wgraph::StateBudgets;
+    let c = cfg(10);
+    let b = |max_nodes, max_edges| StateBudgets {
+        max_nodes,
+        max_edges,
+        max_dense_values: 0,
+    };
+    // first: subject 0 gets 4 (slot 1) and 5 (slot 2). Second: subject 0 gets 7 (slot 1,
+    // overwrite), 2 (slot 2, addressable: linked back), 6 (slot 0), 1 (slot 1, linked back).
+    let (first, second): (&[u32], &[u32]) = (&[4, 5], &[7, 2, 6, 1]);
+    let mut free = SlotMemory::new(b(64, 16));
+    free.commit(0, first, &c).unwrap();
+    let before = whole(&free);
+    free.commit(0, second, &c).unwrap();
+    let after = whole(&free);
+    let (nodes, edges_of_subject) = (after.2, 3);
+
+    let run = |budgets| {
+        let mut m = SlotMemory::new(budgets);
+        m.commit(0, first, &c).unwrap();
+        assert_eq!(whole(&m), before);
+        let r = m.commit(0, second, &c);
+        (r.is_ok(), m)
+    };
+    // by nodes: refused before the first write, in the middle and at the last write of the span
+    let mut refused = 0;
+    for max_nodes in before.2..=nodes + 1 {
+        let (ok, mut m) = run(b(max_nodes, 16));
+        assert_eq!(ok, max_nodes >= nodes, "max_nodes {max_nodes}");
+        assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
+        if !ok {
+            refused += 1;
+            // the next transition that fits takes the next clock value, with no gap
+            m.commit(0, &[4], &c).unwrap();
+            assert_eq!(m.time(), before.1 + 1);
+            assert_eq!(m.slots(0).unwrap()[&1], Fact { value: 4, time: 2 });
+        }
+    }
+    assert_eq!(refused, nodes - before.2, "every short budget refuses");
+    // by edges: the subject holds slots 1 and 2 and needs slot 0 as well
+    for max_edges in 2..=edges_of_subject {
+        let (ok, m) = run(b(64, max_edges));
+        assert_eq!(ok, max_edges >= edges_of_subject, "max_edges {max_edges}");
+        assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
+    }
+}
+
+/// The shared conformance cases for refused commits (fixtures/slot_commit_refusals.jsonl, written by
+/// fixtures/slot_commit_refusals.py: a Python model of the store's contract, independent of this
+/// crate; the same file is read by the VINDEX side). The memory's state dump must equal the
+/// file's byte for byte: before and after a refused commit, and after the commit that follows.
+#[test]
+fn the_shared_refusal_cases_agree_byte_for_byte() {
+    fn dump(m: &SlotMemory) -> String {
+        let entries: Vec<String> = state_of(m)
+            .iter()
+            .filter(|(_, s)| !s.is_empty())
+            .map(|(k, s)| {
+                let slots: Vec<String> =
+                    (s.iter().map(|(c, v, t)| format!("[{c},{v},{t}]"))).collect();
+                format!("[{k},[{}]]", slots.join(","))
+            })
+            .collect();
+        format!(
+            "{{\"clock\":{},\"entries\":[{}]}}",
+            m.time(),
+            entries.join(",")
+        )
+    }
+    let text = |v: &Value| serde_json::to_string(v).unwrap();
+    let flags = |v: &Value| -> Vec<bool> { u32s(v).iter().map(|&x| x == 1).collect() };
+    let commit = |m: &mut SlotMemory, c: &Value, cfg: &SlotConfig| {
+        m.commit(
+            c["subject"].as_u64().unwrap() as u32,
+            &u32s(&c["span"]),
+            cfg,
+        )
+    };
+    let mut cases = 0;
+    for line in include_str!("fixtures/slot_commit_refusals.jsonl").lines() {
+        let c: Value = serde_json::from_str(line).unwrap();
+        let name = c["case"].as_str().unwrap();
+        let cfg = SlotConfig {
+            slot_of: u32s(&c["config"]["slot_of"]),
+            value: flags(&c["config"]["value"]),
+            addressable: flags(&c["config"]["addressable"]),
+            recency: 0.0,
+            rho: 0.0,
+            carry: false,
+            consume: false,
+        };
+        let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
+            max_nodes: c["budget"]["max_nodes"].as_u64().unwrap() as usize,
+            max_edges: c["budget"]["max_edges"].as_u64().unwrap() as usize,
+            max_dense_values: 0,
+        });
+        let commits = c["commits"].as_array().unwrap();
+        let (last, earlier) = match c["refused"].is_null() {
+            // the control: its last commit is the one that fits
+            true => commits.split_last().map(|(l, e)| (Some(l), e)).unwrap(),
+            false => (None, commits.as_slice()),
+        };
+        for x in earlier {
+            commit(&mut m, x, &cfg).unwrap();
+        }
+        assert_eq!(dump(&m), text(&c["before"]), "{name}: before");
+        match last {
+            Some(x) => commit(&mut m, x, &cfg).unwrap(),
+            None => assert!(commit(&mut m, &c["refused"], &cfg).is_err(), "{name}"),
+        }
+        assert_eq!(dump(&m), text(&c["after"]), "{name}: after");
+        commit(&mut m, &c["next"], &cfg).unwrap();
+        assert_eq!(
+            dump(&m),
+            text(&c["after_next"]),
+            "{name}: after the next commit"
+        );
+        cases += 1;
+    }
+    assert_eq!(cases, 5);
+}

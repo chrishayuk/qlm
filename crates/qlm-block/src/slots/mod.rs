@@ -33,7 +33,7 @@ use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// The memory's data and read parameters.
 #[derive(Clone, Debug, PartialEq)]
@@ -240,28 +240,70 @@ impl SlotMemory {
     /// later tokens of a slot overwrite earlier ones) into the subject's slots, then write the
     /// subject back into each addressable value's slot `slot_of[subject]`. Tokens outside the
     /// configuration are not values.
+    ///
+    /// All or nothing: the transition's writes are checked against the graph's budgets before the
+    /// first one, so a refused transition leaves the graph, the slots, their times and the clock
+    /// as they were.
     pub fn commit(&mut self, subject: u32, span: &[u32], cfg: &SlotConfig) -> Result<(), String> {
         let n = cfg.slot_of.len();
         if subject as usize >= n {
             return Err(format!("subject {subject} outside the vocabulary 0..{n}"));
         }
-        self.time += 1;
-        let t = self.time;
+        // (key, slot class, value), in the order written
+        let mut writes = Vec::new();
         let mut linked = Vec::new();
         for &w in span {
             if w == subject || !cfg.is(&cfg.value, w) {
                 continue;
             }
-            self.write(subject, cfg.slot_of[w as usize], w, t)?;
+            writes.push((subject, cfg.slot_of[w as usize], w));
             if cfg.is(&cfg.addressable, w) {
                 linked.push(w);
             }
         }
         let back = cfg.slot_of[subject as usize];
-        for o in linked {
-            self.write(o, back, subject, t)?;
+        writes.extend(linked.into_iter().map(|o| (o, back, subject)));
+        self.room(&writes)?;
+        self.time += 1;
+        let t = self.time;
+        for (key, class, value) in writes {
+            self.write(key, class, value, t)?;
         }
         Ok(())
+    }
+
+    /// Checks, without writing, that every one of `writes` (key, slot class, value) fits the
+    /// graph's budgets: the nodes for tokens not yet in the memory, and for each key the slots
+    /// it does not yet hold (a slot it holds is overwritten and takes no room).
+    fn room(&self, writes: &[(u32, u32, u32)]) -> Result<(), String> {
+        let g = self.g.borrow();
+        let max_edges = g.scope_budgets().map_err(|e| format!("{e:?}"))?.max_edges;
+        let mut new_nodes = BTreeSet::new();
+        let mut classes: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        for &(key, class, value) in writes {
+            for tok in [key, value] {
+                if self.node(&g, tok).is_none() {
+                    new_nodes.insert(tok);
+                }
+            }
+            classes.entry(key).or_default().insert(class);
+        }
+        let mut edges = Vec::new();
+        for (&key, cs) in &classes {
+            match self.node(&g, key) {
+                Some(n) => {
+                    let held = |c: &u32| {
+                        (g.types.get(&format!("slot/{c}")))
+                            .is_some_and(|r| g.out_edges(n).iter().any(|e| e.rel == r))
+                    };
+                    edges.push((n, cs.iter().filter(|c| !held(c)).count()));
+                }
+                None if cs.len() > max_edges => return Err("Budget(\"max_edges\")".into()),
+                None => {}
+            }
+        }
+        g.room_for(new_nodes.len(), &edges)
+            .map_err(|e| format!("{e:?}"))
     }
 
     /// Read weights of the values addressed by `focus` (see the module docs), sorted by value;
