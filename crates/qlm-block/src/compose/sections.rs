@@ -120,6 +120,7 @@ impl Composition {
                         symbols: spell.vocab.symbols.clone(),
                         fallback: spell.vocab.fallback,
                         params: spell.params,
+                        max_words: spell.max_words.map(|n| n as usize),
                     });
                     data.char_ngram = Some(Arc::new(spell.ngram.clone()));
                 }
@@ -246,6 +247,7 @@ impl Composition {
                 ngram: (**d.char_ngram.as_ref().expect("checked by new")).clone(),
                 params: sp.params,
                 text: text.into(),
+                max_words: sp.max_words.map(|n| n as u64),
             });
             s.composition.push(CompositionStage::Spell);
         }

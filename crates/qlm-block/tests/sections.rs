@@ -172,6 +172,7 @@ fn spell() -> SpellSection {
             max_len: 6,
         },
         text: "sentences/1".into(),
+        max_words: None,
     }
 }
 

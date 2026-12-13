@@ -57,6 +57,7 @@ fn spell_cfg() -> SpellStageConfig {
             beta: 5.0,
             max_len: 6,
         },
+        max_words: None,
     }
 }
 
@@ -237,7 +238,8 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
         StoryLimits { max_tokens: 100 },
     )
     .unwrap();
-    let spell = Arc::new(SpellStep::new(v.clone(), Arc::new(ngram()), spell_cfg().params).unwrap());
+    let spell =
+        Arc::new(SpellStep::new(v.clone(), Arc::new(ngram()), spell_cfg().params, None).unwrap());
     let mut s = ComposedSession::new(base, vec![step(log.clone())], Some(spell), 100).unwrap();
     let mut ids = vec![5u32];
     ids.extend(v.spell("cab"));
@@ -550,4 +552,37 @@ fn a_spelled_word_is_written_in_its_own_region() {
     assert_eq!(s.spell().unwrap().text(&g, goal), "a");
     assert_eq!((g.open_regions(), g.len()), (1, before + 2));
     assert_eq!(g.token_nodes().len(), 1);
+}
+
+/// A declared budget of spelled words refuses the SPELL that would pass it, by name, and changes nothing; the
+/// configuration and the checkpoint section carry it only when declared.
+#[test]
+fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
+    let m = model();
+    let mut cfg = config(&m, vec![], true);
+    let plain = cfg.to_json();
+    assert!(!plain.to_string().contains("max_words"));
+    cfg.spell.as_mut().unwrap().max_words = Some(1);
+    assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
+    let d = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        ..Default::default()
+    };
+    let c = Composition::new(cfg, d, m.v1()).unwrap();
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    for t in v.spell("ab") {
+        s.push_unscored(t).unwrap();
+    }
+    let state = |s: &mut ComposedSession<Arc<Model>>| {
+        let nodes = s.document().graph().len();
+        (s.pushed(), nodes, s.next_log_probs().unwrap())
+    };
+    let before = state(&mut s);
+    let e = s.push_unscored(v.spell_id()).unwrap_err();
+    assert!(e.contains("budget of 1 spelled words is spent"), "{e}");
+    assert!(!s.spelling() && !s.broken());
+    assert_eq!(state(&mut s), before);
+    // other words go on
+    s.push_unscored(5).unwrap();
 }

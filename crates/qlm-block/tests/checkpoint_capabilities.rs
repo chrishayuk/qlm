@@ -140,6 +140,7 @@ fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
                 beta: 5.0,
                 max_len: 6,
             },
+            max_words: None,
         }),
         top,
     }

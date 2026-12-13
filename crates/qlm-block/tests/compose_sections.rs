@@ -122,6 +122,7 @@ fn config(m: &Model) -> ComposeConfig {
                 beta: 5.0,
                 max_len: 6,
             },
+            max_words: None,
         }),
         top: numeric.top,
     }

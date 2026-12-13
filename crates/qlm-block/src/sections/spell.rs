@@ -26,6 +26,10 @@ pub struct SpellSection {
     pub params: SpellParams,
     /// The text layer's name (e.g. "sentences/1").
     pub text: String,
+    /// The most spelled words a document may remember (each keeps a key the width of the base vocabulary on
+    /// the working graph): the checkpoint's declared budget. `None`: bounded by the session's ids only. An
+    /// optional field (`max_words`), absent from checkpoints written before it existed.
+    pub max_words: Option<u64>,
 }
 
 pub(super) fn to_section(s: &SpellSection, out: &mut Out) -> Value {
@@ -54,10 +58,15 @@ pub(super) fn to_section(s: &SpellSection, out: &mut Out) -> Value {
         e.iter().flat_map(|(_, c)| c.iter().copied()).collect(),
     );
     let p = &s.params;
-    json!({"version": 1, "base": s.vocab.base, "unk": s.vocab.unk,
+    let mut v = json!({"version": 1, "base": s.vocab.base, "unk": s.vocab.unk,
            "alphabet": s.vocab.symbols.iter().collect::<String>(), "fallback": s.vocab.fallback,
            "order": order, "lam": dec(p.lam), "half": dec(p.half), "beta": dec(p.beta),
-           "max_len": p.max_len, "text": s.text})
+           "max_len": p.max_len, "text": s.text});
+    // written only when declared: a checkpoint without it is byte for byte what it was
+    if let Some(n) = s.max_words {
+        v["max_words"] = json!(n);
+    }
+    v
 }
 
 pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<SpellSection> {
@@ -65,8 +74,18 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Spel
         &format!("config.{NAME}"),
         v,
         &[
-            "version", "base", "unk", "alphabet", "fallback", "order", "lam", "half", "beta",
-            "max_len", "text",
+            "version",
+            "base",
+            "unk",
+            "alphabet",
+            "fallback",
+            "order",
+            "lam",
+            "half",
+            "beta",
+            "max_len",
+            "text",
+            "max_words",
         ],
     )?;
     let base = s.uint("base")? as usize;
@@ -131,5 +150,9 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Spel
         ngram,
         params,
         text: s.text("text")?.to_string(),
+        max_words: match s.opt("max_words") {
+            None => None,
+            Some(_) => Some(s.uint("max_words")?),
+        },
     })
 }

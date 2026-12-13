@@ -53,6 +53,8 @@ pub struct SpellStep {
     vocab: SpellVocab,
     ngram: Arc<CharNgram>,
     params: SpellParams,
+    /// The most spelled words a document may remember (the checkpoint's declared budget), if declared.
+    max_words: Option<usize>,
     id: Id,
 }
 
@@ -67,6 +69,7 @@ impl SpellStep {
         vocab: SpellVocab,
         ngram: Arc<CharNgram>,
         params: SpellParams,
+        max_words: Option<usize>,
     ) -> Result<Self, String> {
         kernel::check(&vocab, &ngram, &params)?;
         let mut h = ContentHasher::new(SPELL_STEP_SEMANTICS);
@@ -79,11 +82,19 @@ impl SpellStep {
             h.f64(x);
         }
         h.n(params.max_len as u64);
+        match max_words {
+            None => h.n(0),
+            Some(n) => {
+                h.n(1);
+                h.n(n as u64);
+            }
+        }
         ngram.content_into(&mut h);
         Ok(SpellStep {
             vocab,
             ngram,
             params,
+            max_words,
             id: h.finish(),
         })
     }
@@ -100,11 +111,33 @@ impl SpellStep {
 
     /// The room a document of at most `max_tokens` ids needs on its graph for the spelled words' rows: every
     /// spelled word takes at least three ids (SPELL, a character, EOW), keeps a key and its length, and all the
-    /// words' symbols together are fewer than the ids.
+    /// words' symbols together are fewer than the ids. A declared budget of words ([`SpellStep::max_words`])
+    /// lowers it.
     pub fn document_room(&self, max_tokens: usize) -> usize {
-        (max_tokens / 3)
+        let words = max_tokens / 3;
+        (self.max_words.map_or(words, |n| n.min(words)))
             .saturating_mul(self.vocab.base + 1)
             .saturating_add(max_tokens)
+    }
+
+    /// The declared budget of spelled words, if any.
+    pub fn max_words(&self) -> Option<usize> {
+        self.max_words
+    }
+
+    /// Whether the document may begin another spelled word: refused, with its cause, when the declared budget
+    /// of remembered words is spent.
+    pub fn room(&self, g: &Graph) -> Result<(), String> {
+        let Some(max) = self.max_words else {
+            return Ok(());
+        };
+        let held = (g.types.get(SPELL_LENGTH)).map_or(0, |t| g.dense_nodes(t).len());
+        match held < max {
+            true => Ok(()),
+            false => Err(format!(
+                "SPELL refused: the checkpoint's budget of {max} spelled words is spent"
+            )),
+        }
     }
 
     /// The Goal node of the word being spelled, if one is.

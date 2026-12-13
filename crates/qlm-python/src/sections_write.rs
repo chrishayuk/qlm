@@ -213,7 +213,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
 /// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `span_copy`
-/// a qlm.SpanCopySession; `spell` a qlm.SpellSession with `spell_text` the text layer's name.
+/// a qlm.SpanCopySession; `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
+/// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
 /// The model sections: `readout_refit` a refitted readout ((D + 1) x V1, replacing the base's),
@@ -237,7 +238,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -253,6 +254,7 @@ pub(crate) fn write_sections(
     span_copy: Option<PyRef<'_, PySpanCopySession>>,
     spell: Option<PyRef<'_, PySpellSession>>,
     spell_text: Option<String>,
+    spell_max_words: Option<u64>,
     readout_refit: Option<PyReadonlyArray2<'_, f64>>,
     story_read: Option<PyRef<'_, PyStoryRead>>,
     interaction: Option<PyRef<'_, PyInteraction>>,
@@ -325,6 +327,7 @@ pub(crate) fn write_sections(
             ngram: s.inner.ngram().clone(),
             params: s.inner.params(),
             text,
+            max_words: spell_max_words,
         }),
         _ => return Err(PyValueError::new_err("spell and spell_text come together")),
     };

@@ -341,7 +341,12 @@ impl Composition {
                 let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
                 let ng = data.char_ngram.as_ref().expect("checked above");
                 // validates the parameters and the n-gram against the alphabet
-                Some(Arc::new(SpellStep::new(v, ng.clone(), s.params)?))
+                Some(Arc::new(SpellStep::new(
+                    v,
+                    ng.clone(),
+                    s.params,
+                    s.max_words,
+                )?))
             }
             None => None,
         };

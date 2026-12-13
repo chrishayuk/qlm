@@ -72,6 +72,8 @@ pub struct SpellStageConfig {
     pub symbols: Vec<char>,
     pub fallback: usize,
     pub params: SpellParams,
+    /// The most spelled words a document may remember (`None`: bounded by the session's ids only).
+    pub max_words: Option<usize>,
 }
 
 /// One stage above the open vocabulary, in stack order.
@@ -177,9 +179,13 @@ impl ComposeConfig {
             })
             .collect();
         let spell = self.spell.as_ref().map(|s| {
-            json!({"symbols": s.symbols.iter().collect::<String>(), "fallback": s.fallback,
+            let mut v = json!({"symbols": s.symbols.iter().collect::<String>(), "fallback": s.fallback,
                 "lam": num(s.params.lam), "half": num(s.params.half),
-                "beta": num(s.params.beta), "max_len": s.params.max_len})
+                "beta": num(s.params.beta), "max_len": s.params.max_len});
+            if let Some(n) = s.max_words {
+                v["max_words"] = json!(n);
+            }
+            v
         });
         let top: Vec<Value> = self
             .top
@@ -253,6 +259,10 @@ impl ComposeConfig {
                         half: f(s, "half")?,
                         beta: f(s, "beta")?,
                         max_len: u(s, "max_len")? as usize,
+                    },
+                    max_words: match s.get("max_words") {
+                        None | Some(Value::Null) => None,
+                        Some(_) => Some(u(s, "max_words")? as usize),
                     },
                 })
             }

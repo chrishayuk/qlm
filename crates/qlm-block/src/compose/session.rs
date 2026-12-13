@@ -585,6 +585,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                             "SPELL while a region is open: a spelled word has its own".into()
                         );
                     }
+                    s.room(&self.doc.graph())?;
                     None
                 } else {
                     return Err(format!("token {tok} outside a spelled word"));
@@ -601,6 +602,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// limit, not valid in the current mode, or refused by the base story session: its limit, an
     /// open region on the document graph, a spent budget) changes nothing. A failure after those
     /// checks ends the session ([`ComposedSession::broken`]).
+    ///
+    /// **Spelled words and regions.** A word being spelled is state on the document's working graph, in a
+    /// region of its own from SPELL to its end. So every id of a spelled word (SPELL, a character, the end of
+    /// the word) is refused while the caller holds a region open on that graph: the cause named is the open
+    /// region. SPELL is also refused, by name, when the checkpoint's declared budget of spelled words is spent
+    /// ([`super::SpellStep::room`]).
     pub fn push_unscored(&mut self, tok: u32) -> Result<(), String> {
         self.append(tok, None)
     }
