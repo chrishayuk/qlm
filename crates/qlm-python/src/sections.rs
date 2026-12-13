@@ -340,7 +340,8 @@ impl PyCheckpointSections {
         let (s, v) = (self.s.clone(), &self.vocab);
         let c = py
             .detach(|| b::Composition::from_sections(s, v))
-            .map_err(PyValueError::new_err)?;
+            .map_err(PyValueError::new_err)?
+            .of_checkpoint(&self.id());
         Ok(PyComposition {
             inner: std::sync::Arc::new(c),
         })

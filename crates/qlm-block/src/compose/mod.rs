@@ -122,9 +122,19 @@ pub struct Composition {
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
+    /// The checkpoint it was read from, for a session's record.
+    checkpoint: Option<String>,
 }
 
 impl Composition {
+    /// Names the checkpoint this composition was read from, unchanged, for the record of its
+    /// sessions ([`ComposedSession::record`]). Whoever opened the checkpoint says so; nothing here
+    /// checks it.
+    pub fn of_checkpoint(mut self, id: &str) -> Self {
+        self.checkpoint = Some(id.to_string());
+        self
+    }
+
     /// Check the data against the configuration: every configured stage has its data, every
     /// table covers the same base vocabulary of V1 ids, and the special tokens are inside it.
     /// Data for a stage that is not configured is refused (it would be silently unused).
@@ -274,6 +284,7 @@ impl Composition {
             top,
             evidence,
             capabilities,
+            checkpoint: None,
         })
     }
 
@@ -422,6 +433,7 @@ impl Composition {
             )?),
             _ => None,
         };
+        let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;
         let mut top: Vec<Box<dyn TopStage>> = Vec::with_capacity(self.config.top.len());
         for c in &self.top {
@@ -452,10 +464,14 @@ impl Composition {
             })
             .next()
             .unwrap_or("\n");
-        ComposedSession::with_document(base, stages, spell, max_tokens, doc)?.with_top(
-            top,
-            self.data.words.clone(),
-            end_word,
+        let sources = session::Sources {
+            composition: self.checkpoint.clone(),
+            own_policy,
+        };
+        Ok(
+            ComposedSession::with_document(base, stages, spell, max_tokens, doc)?
+                .with_top(top, self.data.words.clone(), end_word)?
+                .with_sources(sources),
         )
     }
 }

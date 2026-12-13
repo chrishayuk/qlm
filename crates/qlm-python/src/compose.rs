@@ -172,6 +172,15 @@ pub struct PyComposedSession {
 
 #[pymethods]
 impl PyComposedSession {
+    /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
+    /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
+    /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
+    /// scorer, "none": no numeric read)}. The last three are "untracked" where the caller gave them, as a
+    /// registered read policy: the record then does not identify what ran.
+    fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::to_py_json(py, &self.inner.record())
+    }
+
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }

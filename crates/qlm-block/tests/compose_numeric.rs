@@ -650,6 +650,21 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     let mut b = given(&without, Box::new(TemplateScorer::new(scorer)));
     // a given policy still comes before the composition's own
     let mut flat = given(&own, Box::new(Flat { begun: 0 }));
+    // the record says whose policy it is: a caller's has no identity, whatever it computes
+    let policies = [&a, &b, &flat].map(|s| s.record()["read_policy"].clone());
+    assert_eq!(policies, ["composition", "untracked", "untracked"]);
+    assert_eq!(a.record()["composition"], "untracked");
+    let named = own
+        .clone()
+        .of_checkpoint("c1")
+        .session(m.clone(), Policy::Threshold, 8);
+    assert_eq!(named.unwrap().record()["composition"], "c1");
+    let no_read = Composition::new(config(&m, vec![]), data(&m, false), m.v1()).unwrap();
+    let r = no_read
+        .session(m.clone(), Policy::Threshold, 8)
+        .unwrap()
+        .record();
+    assert_eq!(r["read_policy"], "none");
     let mut differs = false;
     for t in ["question", ":", "3", "and", "4", "?", "answer", ":"].map(id) {
         let p = a.next_log_probs().unwrap();
