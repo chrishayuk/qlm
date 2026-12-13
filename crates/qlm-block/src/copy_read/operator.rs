@@ -4,7 +4,7 @@
 //! the gate and the place read when it acted) is written on Token nodes by the caller.
 
 use super::{address, mix, project, read, settle, CopyParams, Reading};
-use crate::cycle::{Operator, Output, Physical, Settlement};
+use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
@@ -170,12 +170,18 @@ impl Operator for CopyRead {
         let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
         let mut out = Settlement {
             rows: vec![(p.row("running"), running)],
-            edge: None,
+            writes: Vec::new(),
         };
         if let Some(r) = x.reading.filter(|r| r.gate > p.threshold) {
             let (place, weight) = r.best();
             out.rows.push((p.row("gate"), vec![r.gate]));
-            out.edge = Some((p.row("read"), g.token_nodes()[place + 1], weight));
+            out.writes.push(GraphWrite::Edge {
+                from: Place::Token,
+                relation: p.row("read"),
+                to: Place::Node(g.token_nodes()[place + 1]),
+                weight,
+                replace: false,
+            });
         }
         Ok(Some(out))
     }

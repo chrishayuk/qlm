@@ -1,0 +1,413 @@
+//! **The slot read as a step of the cycle.** The slot memory's learned read ([`crate::slots::ReadTables`]) under
+//! the decision rules ([`SlotRules`]), as the operator of a distribution step. It keeps no state: everything it
+//! reads is on the working graph.
+//!
+//! **What it reads.**
+//! - The words: the graph's Token nodes. The current span is the words after the last end word; the context key
+//!   is the last `context` words.
+//! - The memory: Entity nodes and slot edges ([`SlotView`]).
+//! - What was decided when earlier words were accepted, which cannot be recomputed later because the memory has
+//!   changed since. Each is an edge written at that word's settlement:
+//!   - `slots.read`, Token → Entity: the word was one of the values the memory offered there (weight: its read
+//!     weight);
+//!   - on an end word's Token: `slots.last` → the Token of the most recent subject (weight: the memory's clock
+//!     after this span), `slots.condition` → the Token of the condition the span set;
+//!   - `slots.focus`, Token → the end word's Token: the Token's word is in the focus the span carries into the
+//!     next one (one such edge per Token: a later span that carries the same Token replaces it).
+//!
+//! **What it writes** when a word is accepted ([`Operator::settle`]): those edges, and at an end word the
+//! memory's transition ([`SlotView::transition`]). All of it is one graph-write list
+//! ([`crate::cycle::GraphWrite`]), applied all or nothing by the shared routine. A slot write is an overwrite,
+//! not a new state version, and the rules that choose the subject, whether a span writes and its condition are
+//! compiled here over supplied token sets ([`SlotRules`]): both are recorded debt (the span commit as a versioned
+//! effect transform with its rules as model data).
+
+use super::config::SlotStageConfig;
+use super::rules::SlotRules;
+use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
+use crate::slots::{ReadTables, SlotConfig, SlotView};
+use qlm_program::capability::Id;
+use qlm_program::template::ContentHasher;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
+use std::sync::Arc;
+
+/// The version of what a slot step's content means. Part of its id.
+pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/1";
+
+/// The relations of the step's edges (see the module docs).
+pub const SLOT_READ: &str = "slots.read";
+pub const SLOT_LAST: &str = "slots.last";
+pub const SLOT_CONDITION: &str = "slots.condition";
+pub const SLOT_FOCUS: &str = "slots.focus";
+
+/// The slot read with its data, and the content id of all of it.
+#[derive(Clone, Debug)]
+pub struct SlotStep {
+    cfg: SlotConfig,
+    tables: Arc<ReadTables>,
+    rules: SlotRules,
+    end: u32,
+    id: Id,
+}
+
+/// What the graph holds for the position after its newest Token.
+#[derive(Debug)]
+struct Position {
+    /// The current span: its Token nodes and their words.
+    span_nodes: Vec<NodeId>,
+    span: Vec<u32>,
+    /// The context key's words (the last `context`), and those one word earlier.
+    recent: Vec<u32>,
+    before: Vec<u32>,
+    /// The span's words that were read from the memory.
+    used: Vec<u32>,
+    /// Whether the newest word was read from the memory.
+    newest_read: bool,
+    /// The most recent subject (its Token and word), the memory's clock, the condition and the carried focus.
+    last: Option<(NodeId, u32)>,
+    time: u64,
+    cond: Option<u32>,
+    carry: Vec<u32>,
+}
+
+fn hash_counts<K: Ord + std::hash::Hash, V>(
+    h: &mut ContentHasher,
+    m: &std::collections::HashMap<K, V>,
+    mut key: impl FnMut(&mut ContentHasher, &K),
+    mut value: impl FnMut(&mut ContentHasher, &V),
+) {
+    let mut keys: Vec<&K> = m.keys().collect();
+    keys.sort();
+    h.n(keys.len() as u64);
+    for k in keys {
+        key(h, k);
+        value(h, &m[k]);
+    }
+}
+
+impl SlotStep {
+    /// The step of slot data `slots` under a stage's settings (which replace the data's read parameters, as the
+    /// stage always did), with tables already checked.
+    pub fn new(
+        slots: SlotConfig,
+        tables: Arc<ReadTables>,
+        stage: &SlotStageConfig,
+        end: u32,
+    ) -> Result<Self, String> {
+        let cfg = SlotConfig {
+            recency: stage.recency,
+            rho: stage.rho,
+            carry: stage.carry,
+            consume: stage.consume,
+            ..slots
+        };
+        cfg.check()?;
+        if end as usize >= cfg.slot_of.len() {
+            return Err(format!("end token {end} outside the vocabulary"));
+        }
+        let mut h = ContentHasher::new(SLOT_STEP_SEMANTICS);
+        h.n(u64::from(end));
+        h.n(cfg.slot_of.len() as u64);
+        cfg.slot_of.iter().for_each(|&c| h.n(u64::from(c)));
+        cfg.value.iter().for_each(|&b| h.n(u64::from(b)));
+        cfg.addressable.iter().for_each(|&b| h.n(u64::from(b)));
+        h.f64(cfg.recency);
+        h.f64(cfg.rho);
+        h.n(u64::from(cfg.carry));
+        h.n(u64::from(cfg.consume));
+        let t = &*tables;
+        h.n(t.context as u64);
+        h.n(t.n_classes as u64);
+        for x in [t.a, t.b, t.post_k, t.beta] {
+            h.f64(x);
+        }
+        let key = |h: &mut ContentHasher, k: &Vec<i64>| k.iter().for_each(|&x| h.n(x as u64));
+        let counts = |h: &mut ContentHasher, c: &std::collections::BTreeMap<u32, f64>| {
+            h.n(c.len() as u64);
+            for (&k, &v) in c {
+                h.n(u64::from(k));
+                h.f64(v);
+            }
+        };
+        hash_counts(&mut h, &t.n, key, |h, &v| h.f64(v));
+        hash_counts(&mut h, &t.hit, key, |h, &v| h.f64(v));
+        hash_counts(&mut h, &t.lam, key, |h, &v| h.f64(v));
+        hash_counts(
+            &mut h,
+            &t.classes,
+            |h, (k, c)| {
+                key(h, k);
+                h.n(c.map_or(0, |c| u64::from(c) + 1));
+            },
+            counts,
+        );
+        hash_counts(&mut h, &t.post, key, counts);
+        let r = &stage.rules;
+        h.n(u64::from(r.topic));
+        h.n(r.pronouns.len() as u64);
+        r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
+        for o in [r.label, r.question] {
+            h.n(o.map_or(0, |x| u64::from(x) + 1));
+        }
+        Ok(SlotStep {
+            id: h.finish(),
+            cfg,
+            tables,
+            rules: SlotRules::new(stage.rules.clone()),
+            end,
+        })
+    }
+
+    pub fn config(&self) -> &SlotConfig {
+        &self.cfg
+    }
+
+    fn word(g: &Graph, n: NodeId) -> Result<u32, String> {
+        (g.token(n).and_then(|t| u32::try_from(t).ok()))
+            .ok_or_else(|| "slot step: a Token node without a word".to_string())
+    }
+
+    /// The Token an edge of `relation` out of `from` leads to, with its word and the edge's weight.
+    fn out(g: &Graph, from: NodeId, relation: &str) -> Result<Option<(NodeId, u32, f64)>, String> {
+        let Some(r) = g.types.get(relation) else {
+            return Ok(None);
+        };
+        match g.out_edges(from).iter().find(|e| e.rel == r) {
+            Some(e) => Ok(Some((e.dst, Self::word(g, e.dst)?, e.weight))),
+            None => Ok(None),
+        }
+    }
+
+    fn position(&self, g: &Graph) -> Result<Position, String> {
+        let nodes = g.token_nodes();
+        let context = self.tables.context;
+        let tail = |upto: usize| -> Result<Vec<u32>, String> {
+            (nodes[upto.saturating_sub(context)..upto].iter())
+                .map(|&n| Self::word(g, n))
+                .collect()
+        };
+        // the span: back from the newest Token to the last end word
+        let mut start = nodes.len();
+        while start > 0 && Self::word(g, nodes[start - 1])? != self.end {
+            start -= 1;
+        }
+        let span_nodes = nodes[start..].to_vec();
+        let span = (span_nodes.iter().map(|&n| Self::word(g, n))).collect::<Result<Vec<_>, _>>()?;
+        let read = g.types.get(SLOT_READ);
+        let was_read = |n: NodeId| read.is_some_and(|r| g.out_edges(n).iter().any(|e| e.rel == r));
+        let used = (span_nodes.iter().zip(&span))
+            .filter(|(&n, _)| was_read(n))
+            .map(|(_, &w)| w)
+            .collect();
+        let (mut last, mut time, mut cond, mut carry) = (None, 0, None, Vec::new());
+        if let Some(&end) = start.checked_sub(1).and_then(|i| nodes.get(i)) {
+            if let Some((n, w, t)) = Self::out(g, end, SLOT_LAST)? {
+                last = Some((n, w));
+                time = t as u64;
+            }
+            cond = Self::out(g, end, SLOT_CONDITION)?.map(|(_, w, _)| w);
+            if let Some(r) = g.types.get(SLOT_FOCUS) {
+                for n in g.incoming(end, r) {
+                    carry.push(Self::word(g, n)?);
+                }
+            }
+        }
+        Ok(Position {
+            recent: tail(nodes.len())?,
+            before: tail(nodes.len().saturating_sub(1))?,
+            newest_read: nodes.last().is_some_and(|&n| was_read(n)),
+            span_nodes,
+            span,
+            used,
+            last,
+            time,
+            cond,
+            carry,
+        })
+    }
+
+    /// The current span's focus under the rules, on `g`.
+    pub fn focus(&self, g: &Graph) -> Result<Vec<u32>, String> {
+        Ok(self.span_focus(&SlotView::of(g), &self.position(g)?))
+    }
+
+    /// The span's focus under the rules.
+    fn span_focus(&self, view: &SlotView<'_>, at: &Position) -> Vec<u32> {
+        let last = at.last.map(|l| l.1);
+        (self.rules).focus(&at.span, &self.cfg, |w| view.contains(w), last)
+    }
+
+    /// The memory's read weights at the position: for the span's focus, or the carried one when it has none.
+    fn weights(&self, view: &SlotView<'_>, at: &Position) -> Vec<(u32, f64)> {
+        let focus = self.span_focus(view, at);
+        let focus = if focus.is_empty() { &at.carry } else { &focus };
+        let exclude: &[u32] = if self.cfg.consume { &at.used } else { &[] };
+        view.weights(focus, &self.cfg, exclude)
+    }
+
+    /// The read applied to `lp` on `g` (the mixture with the memory's values at the context key and condition,
+    /// then the continuation after a value read).
+    pub fn read(&self, g: &Graph, lp: &[f64]) -> Result<Vec<f64>, String> {
+        let at = self.position(g)?;
+        let wt = self.weights(&SlotView::of(g), &at);
+        let t = &self.tables;
+        let out = match wt.is_empty() {
+            true => lp.to_vec(),
+            false => t.mix(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond),
+        };
+        Ok(match at.newest_read {
+            true => t.post(&out, &t.key(&at.before)),
+            false => out,
+        })
+    }
+
+    /// The graph writes of accepting `word` on `g` (see the module docs).
+    pub fn writes(&self, g: &Graph, word: u32) -> Result<Vec<GraphWrite>, String> {
+        if word as usize >= self.cfg.slot_of.len() {
+            return Err(format!("token {word} outside the vocabulary"));
+        }
+        let view = SlotView::of(g);
+        let at = self.position(g)?;
+        let edge = |from, relation: &str, to, weight, replace| GraphWrite::Edge {
+            from,
+            relation: relation.into(),
+            to,
+            weight,
+            replace,
+        };
+        let mut list = Vec::new();
+        if let Some(&(_, weight)) = self.weights(&view, &at).iter().find(|w| w.0 == word) {
+            list.push(edge(
+                Place::Token,
+                SLOT_READ,
+                Place::Entity(word),
+                weight,
+                false,
+            ));
+        }
+        if word != self.end {
+            return Ok(list);
+        }
+        // the span ends: its transition, then what the next span reads of it
+        let last = at.last.map(|l| l.1);
+        let write = self.rules.writes(&at.span);
+        let subject = match write {
+            true => self.rules.subject(&at.span, &self.cfg, last),
+            false => None,
+        };
+        // the Token a decided word stands on: in the span, or the last subject's
+        let token_of = |w: u32| -> Result<NodeId, String> {
+            (at.span
+                .iter()
+                .position(|&x| x == w)
+                .map(|j| at.span_nodes[j]))
+            .or(at.last.filter(|l| l.1 == w).map(|l| l.0))
+            .ok_or_else(|| format!("slot step: no Token holds the decided word {w}"))
+        };
+        let mut time = at.time;
+        let mut newest = at.last.map(|l| l.0);
+        if let Some(s) = subject {
+            time += 1;
+            list.extend(view.transition(s, &at.span, &self.cfg, time)?);
+            newest = Some(token_of(s)?);
+        }
+        if let Some(n) = newest {
+            list.push(edge(
+                Place::Token,
+                SLOT_LAST,
+                Place::Node(n),
+                time as f64,
+                false,
+            ));
+        }
+        if let Some(c) = self.rules.condition(&at.span) {
+            list.push(edge(
+                Place::Token,
+                SLOT_CONDITION,
+                Place::Node(token_of(c)?),
+                1.0,
+                false,
+            ));
+        }
+        if self.cfg.carry {
+            let mut carried: Vec<u32> = self.span_focus(&view, &at);
+            carried.sort_unstable();
+            carried.dedup();
+            for w in carried {
+                list.push(edge(
+                    Place::Node(token_of(w)?),
+                    SLOT_FOCUS,
+                    Place::Token,
+                    1.0,
+                    true,
+                ));
+            }
+        }
+        Ok(list)
+    }
+}
+
+impl Operator for SlotStep {
+    fn content(&self) -> Id {
+        self.id
+    }
+
+    fn apply(
+        &self,
+        g: &Graph,
+        _position: NodeId,
+        _newest: NodeId,
+        row: &[f64],
+    ) -> Result<Output, String> {
+        if row.len() != self.cfg.slot_of.len() {
+            return Err(format!(
+                "slot step: a row of {} for a vocabulary of {}",
+                row.len(),
+                self.cfg.slot_of.len()
+            ));
+        }
+        let bound = self.physical(g);
+        Ok(Output {
+            row: self.read(g, row)?,
+            // charged at its declared bounds: the read does not count its own operations
+            work: self.work(),
+            counted: bound,
+        })
+    }
+
+    /// Per word of the vocabulary: the mixture, the continuation and their normalisations.
+    fn work(&self) -> u64 {
+        4 * self.cfg.slot_of.len() as u64
+    }
+
+    /// At most every Token node (the span back to the last end word) and every Entity; the weights, the
+    /// mixture and the output row held.
+    fn physical(&self, g: &Graph) -> Physical {
+        let entities = g.nodes_of(qlm_wgraph::NodeKind::Entity).len() as u64;
+        let width = self.cfg.slot_of.len() as u64;
+        Physical {
+            nodes_read: g.token_nodes().len() as u64 + entities,
+            held: 3 * width,
+        }
+    }
+
+    fn settle(
+        &self,
+        g: &Graph,
+        _position: NodeId,
+        word: u32,
+    ) -> Result<Option<Settlement>, String> {
+        let writes = self.writes(g, word)?;
+        Ok((!writes.is_empty()).then_some(Settlement {
+            rows: Vec::new(),
+            writes,
+        }))
+    }
+
+    /// One read edge, and on an end word its last-subject and condition edges; a Token carried as focus holds
+    /// one focus edge.
+    fn token_room(&self) -> (usize, usize) {
+        (0, 4)
+    }
+}

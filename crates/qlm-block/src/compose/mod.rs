@@ -48,6 +48,7 @@ mod numeric_config;
 mod rules;
 mod sections;
 mod session;
+mod slot_step;
 mod stage;
 mod steps;
 mod top;
@@ -66,7 +67,10 @@ pub use numeric::{
 pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use session::Entry;
-pub use stage::{ComposeStage, Pushed, SlotStage};
+pub use slot_step::{
+    SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
+};
+pub use stage::{ComposeStage, Pushed};
 pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
@@ -128,6 +132,8 @@ pub struct Composition {
     evidence: Option<Arc<MaskEvidence>>,
     /// The exact memory with its mixture as a step's operator, built (and its content id taken) once.
     exact_mix: Option<Arc<crate::exact::ExactMixStep>>,
+    /// The slot read as a step's operator, built once.
+    slot_step: Option<Arc<SlotStep>>,
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
@@ -316,6 +322,16 @@ impl Composition {
                 ));
             }
         }
+        let slot_step = (config.stages.iter())
+            .find_map(|s| match s {
+                StageConfig::Slots(c) => Some(c),
+                _ => None,
+            })
+            .map(|c| {
+                let d = data.slots.as_ref().expect("checked above");
+                SlotStep::new(d.slots.clone(), d.tables.clone(), c, config.end).map(Arc::new)
+            })
+            .transpose()?;
         let vocab = match &config.spell {
             Some(s) => {
                 let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
@@ -350,6 +366,7 @@ impl Composition {
             top,
             evidence,
             exact_mix,
+            slot_step,
             capabilities,
             contracts: None,
             checkpoint: None,
@@ -435,6 +452,10 @@ impl Composition {
         budgets.max_dense_values =
             (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
         budgets.max_edges = budgets.max_edges.saturating_add(edges);
+        if let Some(s) = &self.slot_step {
+            let room = crate::cycle::Operator::token_room(&**s);
+            budgets.max_edges = budgets.max_edges.saturating_add(room.1);
+        }
         let graph = token_graph::model_graph(&model, budgets);
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
@@ -467,17 +488,17 @@ impl Composition {
                         op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
                     },
                 ),
-                StageConfig::Slots(c) => {
-                    let d = self.data.slots.clone().expect("checked");
-                    session::Entry::Stage(Box::new(SlotStage::on_graph(
-                        d.slots,
-                        d.tables,
-                        c,
-                        end,
-                        max_tokens,
-                        graph.clone(),
-                    )?))
-                }
+                StageConfig::Slots(_) => session::Entry::Step(
+                    s.kind(),
+                    PlacedStep {
+                        after: 0,
+                        reads: Vec::new(),
+                        name: s.kind().into(),
+                        from: format!("prediction/{}/below", s.kind()),
+                        to: format!("prediction/{}", s.kind()),
+                        op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
+                    },
+                ),
             });
         }
         let spell = match (&self.config.spell, &self.vocab) {

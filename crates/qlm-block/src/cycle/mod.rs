@@ -28,6 +28,7 @@ mod goal;
 mod invoke;
 mod template;
 mod types;
+mod writes;
 
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
@@ -44,6 +45,9 @@ pub use types::{
     GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
     Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
     Verdict, Version,
+};
+pub use writes::{
+    apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
 };
 
 use qlm_alu::Value;

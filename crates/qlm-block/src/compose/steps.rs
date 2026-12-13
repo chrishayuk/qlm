@@ -43,6 +43,7 @@ pub enum StepOperator {
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
     MaskEvidence(Arc<super::MaskEvidence>),
+    Slots(Arc<super::SlotStep>),
 }
 
 impl StepOperator {
@@ -52,6 +53,7 @@ impl StepOperator {
             StepOperator::CopyRead(r) => &**r,
             StepOperator::ExactMix(r) => &**r,
             StepOperator::MaskEvidence(r) => &**r,
+            StepOperator::Slots(r) => &**r,
         }
     }
 }
@@ -366,19 +368,19 @@ pub fn write(
     g: &mut Graph,
     token: NodeId,
     settlements: &[crate::cycle::Settlement],
-) -> Result<(), String> {
+) -> Result<crate::cycle::AppliedWrites, String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    let mut applied = crate::cycle::AppliedWrites::default();
     for s in settlements {
         for (name, row) in &s.rows {
             let t = g.declare_dense(name, row.len()).map_err(e)?;
             g.set_dense(token, t, row).map_err(e)?;
         }
-        if let Some((relation, to, weight)) = &s.edge {
-            let r = g.types.id(relation);
-            g.add_edge(token, r, *to, *weight).map_err(e)?;
-        }
+        let w = crate::cycle::apply_writes(g, Some(token), &s.writes).map_err(|e| e.to_string())?;
+        applied.entities.extend(w.entities);
+        applied.edges.extend(w.edges);
     }
-    Ok(())
+    Ok(applied)
 }
 
 /// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be

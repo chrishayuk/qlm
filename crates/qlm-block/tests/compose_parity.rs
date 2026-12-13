@@ -74,13 +74,6 @@ fn max_diff(a: &[f64], b: &[f64]) -> f64 {
         .fold(0.0, f64::max)
 }
 
-fn pushed(t: u32) -> Pushed<'static> {
-    Pushed {
-        token: t,
-        spelling: None,
-    }
-}
-
 #[test]
 fn mask_evidence_matches_the_reference() {
     let f = json(include_str!("fixtures/compose.json"));
@@ -179,7 +172,7 @@ fn slot_rules_make_the_reference_decisions() {
             let mut s = SlotSession::new(cfg.clone(), None, end, 10_000).unwrap();
             let (mut last, mut cond) = (None, None);
             for st in run["steps"].as_array().unwrap() {
-                let focus = rules.focus(s.span(), s.config(), s.memory(), last);
+                let focus = rules.focus(s.span(), s.config(), |w| s.memory().contains(w), last);
                 assert_eq!(focus, u32s(&st["focus"]), "{name}: focus");
                 assert_eq!(cond, opt(&st["cond"]), "{name}: condition");
                 let tok = st["tok"].as_u64().unwrap() as u32;
@@ -187,7 +180,7 @@ fn slot_rules_make_the_reference_decisions() {
                 if tok == end {
                     let span = s.span().to_vec();
                     let write = rules.writes(&span);
-                    let carry = rules.focus(&span, s.config(), s.memory(), last);
+                    let carry = rules.focus(&span, s.config(), |w| s.memory().contains(w), last);
                     let subject = if write {
                         rules.subject(&span, s.config(), last)
                     } else {
@@ -210,8 +203,9 @@ fn slot_rules_make_the_reference_decisions() {
     assert!(checked > 500);
 }
 
-fn state_of(m: &SlotMemory) -> Vec<Value> {
-    m.entries()
+fn state_of(entries: impl IntoIterator<Item = (u32, BTreeMap<u32, Fact>)>) -> Vec<Value> {
+    entries
+        .into_iter()
         .map(|(k, s)| {
             let slots: Vec<Value> = s
                 .iter()
@@ -223,7 +217,7 @@ fn state_of(m: &SlotMemory) -> Vec<Value> {
 }
 
 #[test]
-fn slot_stage_matches_the_reference() {
+fn the_slot_step_matches_the_reference() {
     let f = json(include_str!("fixtures/slot_state.json"));
     let v = f["vocab"].as_u64().unwrap() as usize;
     let end = f["end"].as_u64().unwrap() as u32;
@@ -239,25 +233,30 @@ fn slot_stage_matches_the_reference() {
         let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
         let mut worst = 0.0f64;
         for run in c["runs"].as_array().unwrap() {
-            let mut s =
-                SlotStage::new(slot_data(&f, c), Arc::new(tab.clone()), &sc, end, 10_000).unwrap();
+            let s = SlotStep::new(slot_data(&f, c), Arc::new(tab.clone()), &sc, end).unwrap();
             let mut d = Document::new(qlm_wgraph::StateBudgets {
                 max_nodes: 64,
                 max_edges: 64,
                 max_dense_values: 0,
             });
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
-                assert_eq!(s.focus(), u32s(&st["focus"]));
+                // everything the step reads is on the document's graph: its Token nodes, the memory, and the
+                // edges earlier settlements wrote
+                assert_eq!(s.focus(&d.graph()).unwrap(), u32s(&st["focus"]));
                 worst = worst.max(max_diff(
-                    &s.apply(&d, base_lp(pos, v)).unwrap(),
+                    &s.read(&d.graph(), &base_lp(pos, v)).unwrap(),
                     &f64s(&st["out"]),
                 ));
                 let t = st["tok"].as_u64().unwrap() as u32;
+                let writes = s.writes(&d.graph(), t).unwrap();
                 d.push(t, None).unwrap();
-                s.push(&d, &pushed(t)).unwrap();
+                let mut g = d.graph_mut();
+                let token = *g.token_nodes().last().unwrap();
+                qlm_block::cycle::apply_writes(&mut g, Some(token), &writes).unwrap();
             }
             let want: Vec<Value> = run["state"].as_array().unwrap().clone();
-            assert_eq!(state_of(s.session().memory()), want, "{name}: final state");
+            let got = state_of(SlotView::of(&d.graph()).entries());
+            assert_eq!(got, want, "{name}: final state");
         }
         assert!(worst < 1e-12, "{name}: max |diff| {worst:e}");
     }

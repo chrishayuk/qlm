@@ -173,7 +173,7 @@ pub use sections::{
     Sections, SlotRead, SlotSection, SpellSection,
 };
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
-pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession};
+pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession, SlotView};
 pub use span_copy::{
     Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
 };

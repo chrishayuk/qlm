@@ -12,7 +12,7 @@
 //! The rules (with `last` the most recent subject written, and "keys" the tokens the memory
 //! holds):
 //! - **focus(span):** in order, every token not followed by the label token that is an entity
-//!   or (with topic) a key of the memory; a pronoun contributes `last` (when there is one);
+//!   or (with topic) a key of the memory (`in_memory`); a pronoun contributes `last` (when there is one);
 //! - **subject(span):** with topic, the token after the last label (the first token if none):
 //!   `last` if it is a pronoun and there is a last subject, else itself if it is content;
 //!   otherwise the first token not followed by the label token that is an entity, or a pronoun
@@ -27,7 +27,7 @@
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._subject`, `_StS._focus`, `_StS._commit`).
 
 use super::config::SlotRulesConfig;
-use crate::slots::{SlotConfig, SlotMemory};
+use crate::slots::SlotConfig;
 
 /// The rules with their data (see the module docs).
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +66,7 @@ impl SlotRules {
         &self,
         span: &[u32],
         slots: &SlotConfig,
-        mem: &SlotMemory,
+        in_memory: impl Fn(u32) -> bool,
         last: Option<u32>,
     ) -> Vec<u32> {
         let mut q = Vec::new();
@@ -74,7 +74,7 @@ impl SlotRules {
             if self.labelled(span, j) {
                 continue;
             }
-            if is(&slots.addressable, w) || (self.cfg.topic && mem.contains(w)) {
+            if is(&slots.addressable, w) || (self.cfg.topic && in_memory(w)) {
                 q.push(w);
             } else if self.pronoun(w) {
                 if let Some(e) = last {

@@ -351,6 +351,8 @@ fn comparison_primitives() {
         max_dense_values: 0,
     });
     mem.commit(0, &[2], &cfg).unwrap();
+    let graph = mem.graph();
+    let mem = qlm_block::SlotView::of(&graph);
     assert_eq!(cmp.status_in(&[0, 2], &mem), Some(QuestionStatus::Match));
     assert_eq!(cmp.status_in(&[0, 3], &mem), Some(QuestionStatus::Mismatch));
     assert_eq!(cmp.status_in(&[0, 1], &mem), Some(QuestionStatus::Unknown));

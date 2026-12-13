@@ -2,8 +2,6 @@
 //! and read the **word stream** (base words by their text, spelled words assembled, the end
 //! token as its configured word), and the slot memory of the stage below that keeps one.
 
-use crate::slots::SlotMemory;
-
 /// What a stage above the open vocabulary reads at the current position.
 #[derive(Clone, Copy, Debug)]
 pub struct TopContext<'a> {
@@ -11,8 +9,8 @@ pub struct TopContext<'a> {
     pub doc: &'a super::Document,
     /// The words read so far (`doc.words()`).
     pub words: &'a [String],
-    /// The slot memory of the stack below, if a stage keeps one.
-    pub memory: Option<&'a SlotMemory>,
+    /// Whether the stack below keeps a slot memory (read from the document's graph: [`crate::slots::SlotView`]).
+    pub memory: bool,
 }
 
 /// One stage above the open vocabulary.

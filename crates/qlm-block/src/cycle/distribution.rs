@@ -98,12 +98,13 @@ pub trait Operator {
     }
 }
 
-/// What an operator writes on a new Token node ([`Operator::settle`]): dense rows (type name, values) and at
-/// most one edge from the Token (relation name, destination, weight).
+/// What an operator writes when a word is accepted ([`Operator::settle`]): dense rows (type name, values) on the
+/// word's Token node, and a list of graph writes ([`super::writes`]: Entity nodes and edges, applied all or
+/// nothing through the one shared routine).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Settlement {
     pub rows: Vec<(String, Vec<f64>)>,
-    pub edge: Option<(String, NodeId, f64)>,
+    pub writes: Vec<super::GraphWrite>,
 }
 
 /// One step of a sequence: operator `op` from dense type `from` to dense type `to`.
