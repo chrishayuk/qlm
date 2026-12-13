@@ -98,8 +98,9 @@ pub struct Pending {
     token: bool,
 }
 
-/// A said value awaiting its Token node: the Goal it responds to, the exact value, the committed Results that
-/// produced that value (with their probability in the read), and how many Token nodes the value spans.
+/// A said value awaiting its Token node: the Goal it responds to, the exact value, every Result on the graph that
+/// produced that value, committed or not (with its probability in the read), and how many Token nodes the value
+/// spans.
 #[derive(Debug)]
 struct Said {
     goal: NodeId,
@@ -190,8 +191,10 @@ impl NumericStep {
         &self.cfg
     }
 
-    /// Dense values and edges one Token may carry for the step: the read's mark, the offer edge, and a
-    /// saying (`responds_to`, and an `expresses` edge per committed Result of a derivation).
+    /// Dense values and edges one Token may carry for the step besides a saying's `expresses` edges: the read's
+    /// mark, the offer edge, and `responds_to`. A saying's `expresses` edges are at most the Results one read
+    /// keeps, inside the per-node edge budget the composition sizes from the read's node budget; the settlement
+    /// checks their room before it writes anything.
     pub fn token_room(&self) -> (usize, usize) {
         (1, 2 + self.cfg.derive.depth)
     }

@@ -498,11 +498,16 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
                 assert_eq!(answers, asked);
             }
         }
-        // an expired Result is reached by no edge of any node but what was derived from it
+        // an expired Result is reached by no edge of any node but what was derived from it, and the record of a
+        // saying (`expresses`, from a Token): that is provenance, not an offer
         for n in 0..g.len() {
             for e in g.out_edges(n) {
                 let dst_expired = flag(s, e.dst, "status/expired");
-                assert!(!dst_expired || e.rel == t.derived_from && flag(s, n, "status/expired"));
+                assert!(
+                    !dst_expired
+                        || e.rel == t.derived_from && flag(s, n, "status/expired")
+                        || e.rel == t.expresses && g.kind(n) == Some(qlm_wgraph::NodeKind::Token)
+                );
             }
         }
     };
@@ -511,6 +516,57 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     check(&s, false);
     s.push_unscored(id("how")).unwrap();
     check(&s, false);
+
+    // VINDEX's case: a saying expresses a Result that then expires. The value said is not the committed
+    // selection (-1, signed and spelled), so the Results it expresses are uncommitted candidates; the word's end
+    // expires them. Afterwards no reader of committed state returns them, and no reader of offers does.
+    let (mut s, _, m) = session(None);
+    let spell = m.v1() as u32;
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        s.push_unscored(t).unwrap();
+    }
+    s.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        s.push_unscored(t).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    check(&s, true);
+    for t in [id("-"), spell, spell + 2 + 1, spell + 1] {
+        s.push(t).unwrap();
+    }
+    assert_eq!(s.traces().last().unwrap().value, "-1");
+    check(&s, false);
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    let said = (g.token_nodes().iter().copied())
+        .find(|&n| g.attr(n, t.said_value).is_some())
+        .unwrap();
+    let expressed: Vec<_> = g.edges(said, t.expresses).iter().map(|e| e.dst).collect();
+    assert!(
+        !expressed.is_empty(),
+        "a saying expresses its supporting Results"
+    );
+    let committed = g.with_attr(t.committed, &qlm_alu::Value::Bool(true));
+    let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+    let offer = g.types.get(NUMERIC_OFFER).unwrap();
+    for &r in &expressed {
+        assert!(flag(&s, r, "status/expired"), "expired at the word's end");
+        assert!(!flag(&s, r, "rejected"), "expiry is not rejection");
+        assert!(!committed.contains(&r), "not committed state");
+        for &goal in &goals {
+            assert!(
+                !g.edges(goal, t.candidate).iter().any(|e| e.dst == r),
+                "not offered"
+            );
+            assert!(!answer_values(&g, goal, &t)
+                .iter()
+                .any(|a| Some(&a.0) == g.attr(r, t.value)));
+        }
+    }
+    assert!(
+        (0..g.len()).all(|n| g.edges(n, offer).is_empty()),
+        "no offer is active"
+    );
 }
 
 /// The numeric read's word index is derived: at every position of documents with a word, a sign word and a

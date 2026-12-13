@@ -796,6 +796,7 @@ fn said_on_graph(
     Vec<(String, f64, Option<qlm_alu::Value>)>,
     Vec<(String, usize)>,
     (bool, bool),
+    Vec<(bool, bool, bool)>,
 ) {
     let (mut a, _, m) = pair(0.0);
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
@@ -850,12 +851,13 @@ fn said_on_graph(
                 .into_iter()
                 .find(|r| ty(r) == e.rel)
                 .expect("a saying writes only these relations");
-            let dst = if rel == "responds_to" {
-                goal
+            if rel == "responds_to" {
+                assert_eq!(e.dst, goal);
             } else {
-                asked[0].dst
-            };
-            assert_eq!(e.dst, dst);
+                // an `expresses` edge reaches a Result that produced the said value, whatever its status
+                assert_eq!(g.kind(e.dst), Some(qlm_wgraph::NodeKind::Result));
+                assert_eq!(g.attr(e.dst, ty("value")), g.attr(token, ty("said_value")));
+            }
             (
                 rel.to_string(),
                 e.weight,
@@ -866,53 +868,75 @@ fn said_on_graph(
     let goal_out = ["candidate", "asked"]
         .map(|r| (r.to_string(), g.edges(goal, ty(r)).len()))
         .to_vec();
+    // each expressed Result's status after the saying: (committed, expired, rejected)
+    let expressed = (g.edges(token, ty("expresses")).iter())
+        .map(|e| {
+            (
+                is(e.dst, "status/committed"),
+                is(e.dst, "status/expired"),
+                is(e.dst, "rejected"),
+            )
+        })
+        .collect();
     (
         g.attr(token, ty("said_value")).unwrap().clone(),
         out,
         goal_out,
         status,
+        expressed,
     )
 }
 
-/// Saying the committed value: the said Token responds to the Goal and expresses the committed Result, weighted
-/// by that derivation's probability in the read.
+/// Saying the committed value. The read derived 7 twice (3 + 4 and 4 + 3); the selector committed one. The said
+/// Token responds to the Goal and expresses both Results that produced 7, each weighted by its own derivation's
+/// probability in the read: expression is not commitment, so the uncommitted one is linked too, and saying changes
+/// no status (it expires with the offer at the word's end; it is not rejected). The weights are the derivations'
+/// own: nothing is added up or raised.
 #[test]
-fn a_said_value_expresses_the_committed_result_that_produced_it() {
-    let (said, out, goal_out, status) = said_on_graph("7");
+fn a_said_value_expresses_every_result_that_produced_it() {
+    let (said, out, goal_out, status, expressed) = said_on_graph("7");
     assert_eq!(said, qlm_alu::Value::Int(7.into()));
     assert_eq!(status, (true, false));
     assert_eq!(
         goal_out,
         [("candidate".to_string(), 1), ("asked".to_string(), 1)]
     );
-    assert_eq!(out.len(), 2);
+    assert_eq!(out.len(), 3);
     assert_eq!(out[0].0, "responds_to");
-    assert_eq!(
-        (out[1].0.as_str(), &out[1].2),
-        ("expresses", &Some(qlm_alu::Value::Int(7.into())))
-    );
-    assert!(
-        out[1].1 > 0.0 && out[1].1 < 1.0,
-        "the derivation's probability, not a certainty"
-    );
+    for o in &out[1..] {
+        assert_eq!(
+            (o.0.as_str(), &o.2),
+            ("expresses", &Some(qlm_alu::Value::Int(7.into())))
+        );
+        assert!(
+            o.1 > 0.0 && o.1 < 1.0,
+            "the derivation's probability, not a certainty"
+        );
+    }
+    let mut e = expressed.clone();
+    e.sort();
+    assert_eq!(e, [(false, true, false), (true, false, false)]);
 }
 
-/// Saying another value the read offered. The numeric read keeps only the Result it chose (and what that was
-/// derived from) when its region commits, so no Result with the other value survives to support the saying: the
-/// Token carries what was said and responds to the Goal, and expresses nothing. This is about what survives, not
-/// about status: a surviving Result of any status would be linked (`expression_and_commitment_are_independent`
-/// in quantity_graph). The committed Result stays committed, and nothing is created to stand for the said value.
+/// Saying another value the read offered (12, spelled out). The read derived 12 twice (3 × 4 and 4 × 3) and
+/// committed neither: the said Token responds to the Goal and expresses both, uncommitted. Saying does not commit
+/// them; the offer ends at the word's end and they expire (not rejected). The committed 7 stays committed and the
+/// Goal still asks for it alone; nothing is created to stand for the said value.
 #[test]
-fn a_said_value_with_no_surviving_result_records_the_saying_and_expresses_nothing() {
-    let (said, out, goal_out, status) = said_on_graph("12");
+fn a_said_value_that_was_not_selected_expresses_its_uncommitted_results() {
+    let (said, out, goal_out, status, expressed) = said_on_graph("12");
     assert_eq!(said, qlm_alu::Value::Int(12.into()));
     assert_eq!(status, (true, false));
     assert_eq!(
         goal_out,
         [("candidate".to_string(), 1), ("asked".to_string(), 1)]
     );
-    assert_eq!(out.len(), 1);
+    assert_eq!(out.len(), 3);
     assert_eq!(out[0].0, "responds_to");
+    assert!(out[1..]
+        .iter()
+        .all(|o| o.0 == "expresses" && o.2 == Some(qlm_alu::Value::Int(12.into()))));
+    assert_eq!(expressed, [(false, true, false); 2]);
 }
 
 /// Saying a value that is one of the question's own records. The record (a Quantity, level 0, no operation) is
@@ -920,7 +944,8 @@ fn a_said_value_with_no_surviving_result_records_the_saying_and_expresses_nothin
 /// recorded and responds to the Goal, expresses nothing, and the push is not refused.
 #[test]
 fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
-    let (said, out, goal_out, status) = said_on_graph("3");
+    let (said, out, goal_out, status, expressed) = said_on_graph("3");
+    assert!(expressed.is_empty());
     assert_eq!(said, qlm_alu::Value::Int(3.into()));
     assert_eq!(status, (true, false));
     assert_eq!(

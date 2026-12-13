@@ -34,7 +34,6 @@ impl NumericStep {
             .collect();
         let (derivations, nodes) = derivations_of(g, goal, &t, &state, &caps)?;
         let support = trace::support(&derivations, &said, &self.cfg.expression);
-        let committed = |n: NodeId| g.attr(n, t.committed) == Some(&qlm_alu::Value::Bool(true));
         // what the selector kept: the selected Result and what it was derived from (records included)
         let mut retained: Vec<(usize, NodeId)> = Vec::new();
         let mut todo: Vec<NodeId> = g.edges(goal, t.asked).iter().map(|e| e.dst).collect();
@@ -50,8 +49,10 @@ impl NumericStep {
         let saying = support.first().map(|&first| Said {
             goal,
             value: derivations.items[first].value.clone(),
+            // every Result on the graph that produced the said value, whatever its status: expression is not
+            // commitment, and saying changes no status (the offer is still active here: nothing is expired yet)
             results: (support.iter())
-                .filter(|&&i| g.kind(nodes[i]) == Some(NodeKind::Result) && committed(nodes[i]))
+                .filter(|&&i| g.kind(nodes[i]) == Some(NodeKind::Result))
                 .map(|&i| (nodes[i], derivations.probs[i]))
                 .collect(),
             tokens,
