@@ -35,6 +35,7 @@ impl Composition {
             read_policy,
             read_templates,
             capabilities,
+            execution_contracts,
             composition,
             exact_prefix,
             slot_rules,
@@ -137,7 +138,11 @@ impl Composition {
             spell: cfg_spell,
             top,
         };
-        Composition::new_with(config, data, v1, capabilities.map(Arc::new))
+        let c = Composition::new_with(config, data, v1, capabilities.map(Arc::new))?;
+        match execution_contracts {
+            Some(x) => c.with_execution_contracts(x),
+            None => Ok(c),
+        }
     }
 
     /// The sections that persist this composition (no model sections), over a checkpoint
@@ -223,6 +228,7 @@ impl Composition {
             s.composition.push(CompositionStage::NumericRead);
         }
         s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());
+        s.execution_contracts = self.execution_contracts().map(|c| (**c).clone());
         s.check().map_err(|e| e.to_string())?;
         Ok(s)
     }

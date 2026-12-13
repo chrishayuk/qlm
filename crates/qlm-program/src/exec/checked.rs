@@ -218,6 +218,23 @@ pub struct Receipt {
     pub remembered: bool,
 }
 
+/// Bit limits a caller already runs under (`u64::MAX`: none of its own).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BitLimits {
+    pub result_bits: u64,
+    pub work_bits: u64,
+    pub store_bits: u64,
+}
+
+impl BitLimits {
+    /// No limits of the caller's own: the contract's apply.
+    pub const NONE: BitLimits = BitLimits {
+        result_bits: u64::MAX,
+        work_bits: u64::MAX,
+        store_bits: u64::MAX,
+    };
+}
+
 /// Calls `op` on `args` held to `plan` (made for `op`: [`Plan::new`]), with every nested call held to the
 /// contract its caller names, within what remains of `work`, reusing and adding to `memory`. There is no other
 /// way to a value: a call the contract does not cover has none.
@@ -228,8 +245,21 @@ pub fn call_checked(
     memory: &mut Remembered,
     work: &mut Work,
 ) -> Receipt {
+    call_checked_under(op, plan, args, BitLimits::NONE, memory, work)
+}
+
+/// [`call_checked`] for a caller that has bit limits of its own: the limits in force are the smaller of the
+/// contract's and `caller`'s, as for a nested call.
+pub fn call_checked_under(
+    op: &Operation,
+    plan: &Plan,
+    args: &[Value],
+    caller: BitLimits,
+    memory: &mut Remembered,
+    work: &mut Work,
+) -> Receipt {
     let c = &plan.contract;
-    let caller = (u64::MAX, u64::MAX, u64::MAX);
+    let caller = (caller.result_bits, caller.work_bits, caller.store_bits);
     let limits = in_force(&c.limits, caller, work);
     let (logical, executed) = (work.used, memory.executed);
     // the plan was made for this operation; an operation it was not made for is refused, not run

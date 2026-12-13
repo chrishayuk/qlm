@@ -69,6 +69,7 @@ pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
+use crate::execution_contracts::ExecutionContracts;
 use crate::mix::MaskTerm;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
@@ -124,6 +125,9 @@ pub struct Composition {
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
+    /// The execution contracts its capabilities are held to (a checkpoint's `execution_contracts` section).
+    /// `None`: the capabilities it offers run unchecked.
+    contracts: Option<Arc<ExecutionContracts>>,
     /// The checkpoint it was read from, for a session's record.
     checkpoint: Option<String>,
 }
@@ -135,6 +139,54 @@ impl Composition {
     pub fn of_checkpoint(mut self, id: &str) -> Self {
         self.checkpoint = Some(id.to_string());
         self
+    }
+
+    /// Holds every capability the numeric read offers to its execution contract in `contracts` (the checkpoint's
+    /// section, already checked against the library). With contracts there is no unchecked capability: one the
+    /// section gives no contract is refused here, never run on its declared domain instead.
+    pub fn with_execution_contracts(
+        mut self,
+        contracts: ExecutionContracts,
+    ) -> Result<Self, String> {
+        for TopStageConfig::Numeric(c) in &mut self.config.top {
+            for cap in &mut c.derive.capabilities {
+                let plan = contracts.plan(cap.id).ok_or_else(|| {
+                    format!(
+                        "capability {} ({}) has no execution contract: it cannot be offered",
+                        cap.id, cap.name
+                    )
+                })?;
+                cap.contract = Some(Arc::new(plan.clone()));
+                cap.check()?;
+            }
+        }
+        self.top = (self.config.top.iter())
+            .map(|t| match t {
+                TopStageConfig::Numeric(c) => Arc::new(c.clone()),
+            })
+            .collect();
+        self.contracts = Some(Arc::new(contracts));
+        Ok(self)
+    }
+
+    /// The execution contracts its capabilities are held to, if any.
+    pub fn execution_contracts(&self) -> Option<&Arc<ExecutionContracts>> {
+        self.contracts.as_ref()
+    }
+
+    /// How the capabilities its sessions offer are executed, for a session's record: `"none"` (it offers
+    /// none), `"checked"` (each under its execution contract) or `"unchecked"`.
+    pub fn acquired_execution(&self) -> &'static str {
+        let mut caps = (self.top.iter())
+            .flat_map(|c| &c.derive.capabilities)
+            .peekable();
+        if caps.peek().is_none() {
+            "none"
+        } else if caps.all(|c| c.contract.is_some()) {
+            "checked"
+        } else {
+            "unchecked"
+        }
     }
 
     /// Check the data against the configuration: every configured stage has its data, every
@@ -286,6 +338,7 @@ impl Composition {
             top,
             evidence,
             capabilities,
+            contracts: None,
             checkpoint: None,
         })
     }
@@ -469,6 +522,11 @@ impl Composition {
         let sources = session::Sources {
             composition: self.checkpoint.clone(),
             own_policy,
+            acquired_execution: self.acquired_execution(),
+            contracts: (self.top.iter())
+                .flat_map(|c| &c.derive.capabilities)
+                .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
+                .collect(),
         };
         Ok(
             ComposedSession::with_document(base, stages, spell, max_tokens, doc)?

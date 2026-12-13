@@ -65,6 +65,7 @@ pub fn capability_candidates(
             domain,
             work,
             store_bits,
+            contract: None,
         };
         match c.check() {
             Ok(()) => {
