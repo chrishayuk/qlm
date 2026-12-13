@@ -1,0 +1,242 @@
+//! What a pushed word makes the computation reads write: a said value's trace (rebuilt from the graph while the
+//! offer is active), the settlement on the word's Token, and the expiry of an offer that ended.
+
+use super::*;
+
+impl NumericStep {
+    /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:
+    /// built from the read's Goal on the graph. Returns the saying to write once the value's last Token exists.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn trace(
+        &self,
+        g: &Graph,
+        words: &[String],
+        at: usize,
+        said: String,
+        tokens: usize,
+        goal: Option<NodeId>,
+        traces: &mut Vec<ValueTrace>,
+    ) -> Result<Option<Said>, String> {
+        let (Some(goal), Some(t)) = (goal, QuantityTypes::lookup(g)) else {
+            return Ok(None);
+        };
+        let posterior = self.values(g, goal);
+        if !posterior.iter().any(|(v, _)| *v == said) {
+            return Ok(None);
+        }
+        let words = &words[..at.min(words.len())];
+        let r = frame(words, &self.data.lexicon);
+        let text = frame_text(&words[r], &self.cfg.end_word);
+        let state =
+            QuantityState::read(&self.cfg.tokens.split(&text), &self.data.lexicon, &self.alu)?;
+        let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
+            .map(|c| (c.id, c.name.clone()))
+            .collect();
+        let (derivations, nodes) = derivations_of(g, goal, &t, &state, &caps)?;
+        let support = trace::support(&derivations, &said, &self.cfg.expression);
+        let committed = |n: NodeId| g.attr(n, t.committed) == Some(&qlm_alu::Value::Bool(true));
+        // what the selector kept: the selected Result and what it was derived from (records included)
+        let mut retained: Vec<(usize, NodeId)> = Vec::new();
+        let mut todo: Vec<NodeId> = g.edges(goal, t.asked).iter().map(|e| e.dst).collect();
+        while let Some(x) = todo.pop() {
+            if let Some(i) = nodes.iter().position(|&m| m == x) {
+                if !retained.iter().any(|r| r.0 == i) {
+                    retained.push((i, x));
+                    todo.extend(g.edges(x, t.derived_from).iter().map(|e| e.dst));
+                }
+            }
+        }
+        retained.sort();
+        let saying = support.first().map(|&first| Said {
+            goal,
+            value: derivations.items[first].value.clone(),
+            results: (support.iter())
+                .filter(|&&i| g.kind(nodes[i]) == Some(NodeKind::Result) && committed(nodes[i]))
+                .map(|&i| (nodes[i], derivations.probs[i]))
+                .collect(),
+            tokens,
+        });
+        traces.push(ValueTrace {
+            position: at,
+            value: said,
+            lam: self.gate(words)?,
+            posterior,
+            read: Arc::new(ReadRecord {
+                frame: text,
+                state,
+                derivations,
+                goal: Some(goal),
+                retained,
+            }),
+            support,
+        });
+        Ok(saying)
+    }
+
+    /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
+    /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
+    /// first: a refusal writes nothing.
+    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
+        let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
+        if !p.token
+            || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
+        {
+            return Ok(());
+        }
+        let nodes = g.token_nodes();
+        let &token = nodes.last().ok_or("a pushed word has no Token node")?;
+        let t = QuantityTypes::intern(g);
+        let offer = g.types.id(NUMERIC_OFFER);
+        let answered = g.types.id(NUMERIC_ANSWERED);
+        let continues = g.types.id(NUMERIC_CONTINUES);
+        let nodes = g.token_nodes();
+        let first = match &p.said {
+            Some(s) => Some(
+                *(nodes.len().checked_sub(s.tokens))
+                    .and_then(|i| nodes.get(i))
+                    .ok_or("a said value spans more Token nodes than the document holds")?,
+            ),
+            None => None,
+        };
+        // room for everything, before anything is written
+        let mut edges = vec![(token, usize::from(p.continues.is_some()))];
+        if let (Some(s), Some(f)) = (&p.said, first) {
+            edges.push((f, 1 + s.results.len()));
+        }
+        g.room_for(0, &edges).map_err(e)?;
+        if p.answered {
+            g.set_attr(token, answered, Value::Bool(true)).map_err(e)?;
+        }
+        if let (Some(s), Some(f)) = (p.said, first) {
+            write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
+        }
+        if let Some((w, goal)) = p.continues {
+            // the offer moves to the sign word's Token
+            let before = nodes_before(g, token);
+            if let Some(b) = before {
+                g.remove_edges(b, offer).map_err(e)?;
+            }
+            g.set_attr(token, continues, Value::Bool(true)).map_err(e)?;
+            g.add_edge(token, offer, goal, w).map_err(e)?;
+        }
+        if let Some((goal, holder)) = p.expire {
+            self.expire(g, &t, goal, holder).map_err(e)?;
+        }
+        Ok(())
+    }
+
+    /// The offer of `goal` ends: its Results that were not committed are marked expired, the Goal's `candidate`
+    /// edges are cut back to the Result it asked for (as the selector left it), and the Token `holder` no longer
+    /// offers it.
+    fn expire(
+        &self,
+        g: &mut Graph,
+        t: &QuantityTypes,
+        goal: NodeId,
+        holder: NodeId,
+    ) -> Result<(), qlm_wgraph::StateError> {
+        let offer = g.types.id(NUMERIC_OFFER);
+        let asked: Vec<NodeId> = g.edges(goal, t.asked).iter().map(|e| e.dst).collect();
+        let candidates = g.edges(goal, t.candidate);
+        for c in &candidates {
+            expire_result(g, c.dst, t)?;
+        }
+        g.remove_edges(goal, t.candidate)?;
+        for c in candidates.iter().filter(|c| asked.contains(&c.dst)) {
+            g.add_edge(goal, t.candidate, c.dst, c.weight)?;
+        }
+        g.remove_edges(holder, offer)?;
+        Ok(())
+    }
+}
+
+/// A read's derivation set, rebuilt from its Goal while the offer is active: one item per `candidate` edge, in
+/// order (a Quantity node is its record; a Result its operation over the nodes it was derived from), with each
+/// item's node. The scores are not on the graph (the probabilities are): `scores` is empty, `refused` zero.
+fn derivations_of(
+    g: &Graph,
+    goal: NodeId,
+    t: &QuantityTypes,
+    state: &QuantityState,
+    caps: &[(Id, String)],
+) -> Result<(Derivations, Vec<NodeId>), String> {
+    let edges = g.edges(goal, t.candidate);
+    let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
+    let mut items: Vec<Derivation> = Vec::with_capacity(nodes.len());
+    let mut records = 0usize;
+    for &n in &nodes {
+        let value = (g.attr(n, t.value).cloned()).ok_or("a derivation's node has no value")?;
+        if g.kind(n) == Some(NodeKind::Quantity) {
+            let r = records;
+            records += 1;
+            let sentence = state.records.get(r).map_or(0, |x| x.sentence);
+            items.push(Derivation {
+                value,
+                level: 0,
+                op: None,
+                operands: vec![Operand::Record(r)],
+                used: vec![r],
+                last_sentence: sentence,
+            });
+            continue;
+        }
+        let prov = g
+            .provenance(n)
+            .ok_or("a derivation's node has no provenance")?;
+        let op = match &prov.by {
+            Some(by) => (caps.iter())
+                .find(|c| c.0.bytes() == by.0)
+                .map(|c| Transform::Capability {
+                    id: c.0,
+                    name: prov.op.clone(),
+                })
+                .ok_or("a Result of a capability the read does not offer")?,
+            None => Transform::Alu(prov.op.parse().map_err(|e| format!("{e:?}"))?),
+        };
+        let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
+            .map(|e| {
+                let i = (nodes.iter().position(|&m| m == e.dst))
+                    .ok_or("a derivation consumed a node outside its read")?;
+                Ok(match items[i].op {
+                    None => Operand::Record(items[i].used[0]),
+                    Some(_) => Operand::Derived(i),
+                })
+            })
+            .collect::<Result<_, String>>()?;
+        let mut used: Vec<usize> = Vec::new();
+        let mut last = 0;
+        for o in &operands {
+            let i = match *o {
+                Operand::Record(r) => r,
+                Operand::Derived(i) => i,
+            };
+            let (u, l) = match *o {
+                Operand::Record(r) => (vec![r], state.records.get(r).map_or(0, |x| x.sentence)),
+                Operand::Derived(_) => (items[i].used.clone(), items[i].last_sentence),
+            };
+            used.extend(u);
+            last = last.max(l);
+        }
+        used.sort_unstable();
+        used.dedup();
+        let level = match g.attr(n, t.level) {
+            Some(qlm_alu::Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).unwrap_or(0),
+            _ => 0,
+        };
+        items.push(Derivation {
+            value,
+            level,
+            op: Some(op),
+            operands,
+            used,
+            last_sentence: last,
+        });
+    }
+    let d = Derivations {
+        items,
+        scores: Vec::new(),
+        probs: edges.iter().map(|e| e.weight).collect(),
+        refused: 0,
+    };
+    Ok((d, nodes))
+}
