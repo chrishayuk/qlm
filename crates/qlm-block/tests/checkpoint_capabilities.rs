@@ -117,6 +117,7 @@ fn numeric(caps: Vec<invoke::Invocable>) -> NumericReadConfig {
             empty_as_none: true,
         },
         end_word: "\n".into(),
+        max_offered: None,
     }
 }
 

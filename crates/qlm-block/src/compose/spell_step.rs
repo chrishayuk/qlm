@@ -169,6 +169,14 @@ impl SpellStep {
         w.iter().map(|&k| self.vocab.symbols[k as usize]).collect()
     }
 
+    /// The spelled word Token `n` stands for, if it is one.
+    pub fn token_word(&self, g: &Graph, n: NodeId) -> Option<String> {
+        let len = g.types.get(SPELL_LENGTH)?;
+        let &[l] = <&[f64; 1]>::try_from(g.dense(n, len)?).ok()?;
+        let row = g.dense(n, g.types.get(&spell_word(l as usize))?)?;
+        Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
+    }
+
     /// The remembered spellings in first-seen order, each with its occurrences.
     fn remembered_nodes(&self, g: &Graph) -> Vec<Remembered> {
         let mut out: Vec<Remembered> = Vec::new();
@@ -245,7 +253,8 @@ impl SpellStep {
             .open_region(StateBudgets {
                 max_nodes: max_symbols + 1,
                 max_edges: 1,
-                max_dense_values: query.len() + weights.len() + 2 * max_symbols,
+                // one value more: a step above may keep one value on the word in progress
+                max_dense_values: query.len() + weights.len() + 2 * max_symbols + 1,
             })
             .map_err(e)?;
         let written = (|| {

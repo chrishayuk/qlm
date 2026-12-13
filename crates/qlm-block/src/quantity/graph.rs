@@ -49,6 +49,9 @@ pub struct QuantityTypes {
     pub committed: TypeId,
     /// Boolean attribute of a Result: the selector rejected it and it is still on the graph (the cycle's mark).
     pub rejected: TypeId,
+    /// Boolean attribute of a Result: it was offered for a saying and the offer ended (its expression was said
+    /// or passed over). Not a selector's judgement: a Result is never both expired and rejected by this mark.
+    pub expired: TypeId,
     /// Said Token → the Goal the saying responds to.
     pub responds_to: TypeId,
     /// Said Token → each Result the saying is known to communicate.
@@ -71,11 +74,35 @@ impl QuantityTypes {
             asked: g.types.id("asked"),
             committed: g.types.id("status/committed"),
             rejected: g.types.id(crate::cycle::REJECTED),
+            expired: g.types.id("status/expired"),
             responds_to: g.types.id("responds_to"),
             expresses: g.types.id("expresses"),
             said_value: g.types.id("said_value"),
             length: g.types.id("length"),
         }
+    }
+}
+
+impl QuantityTypes {
+    /// The types as the graph already names them (None before any quantity was written on it).
+    pub fn lookup(g: &Graph) -> Option<QuantityTypes> {
+        let t = |n: &str| g.types.get(n);
+        Some(QuantityTypes {
+            value: t("value")?,
+            sentence: t("sentence")?,
+            position: t("position")?,
+            level: t("level")?,
+            derived_from: t("derived_from")?,
+            candidate: t("candidate")?,
+            asked: t("asked")?,
+            committed: t("status/committed")?,
+            rejected: t(crate::cycle::REJECTED)?,
+            expired: t("status/expired")?,
+            responds_to: t("responds_to")?,
+            expresses: t("expresses")?,
+            said_value: t("said_value")?,
+            length: t("length")?,
+        })
     }
 }
 
@@ -194,6 +221,21 @@ pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), 
         return Err(StateError::Malformed("a committed Result is not rejected"));
     }
     g.set_attr(n, t.rejected, Value::Bool(true))
+}
+
+/// Marks Result `n` expired: an offer that ended without the selector committing it. A committed Result is left
+/// as it is (returns false); the mark says nothing of rejection.
+pub fn expire_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<bool, StateError> {
+    if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true)) {
+        return Ok(false);
+    }
+    g.set_attr(n, t.expired, Value::Bool(true))?;
+    Ok(true)
+}
+
+/// Whether Result `n` is an expired offer.
+pub fn result_expired(g: &Graph, n: NodeId, t: &QuantityTypes) -> bool {
+    g.attr(n, t.expired) == Some(&Value::Bool(true))
 }
 
 /// The status of Result `n`: (committed, rejected). Neither: a candidate.

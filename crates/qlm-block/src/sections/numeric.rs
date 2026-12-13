@@ -1,5 +1,5 @@
 //! `config.numeric_read` (version 1): the computation reads above the open vocabulary
-//! ([`crate::compose::NumericStage`]): their settings, the quantity lexicon, the value read's
+//! ([`crate::compose::NumericStep`]): their settings, the quantity lexicon, the value read's
 //! counted gate and, optionally, the Boolean read's gate, comparison and answer table.
 //!
 //! ```text
