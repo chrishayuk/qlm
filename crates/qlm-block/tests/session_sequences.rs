@@ -325,6 +325,7 @@ fn composition(m: &Model) -> Composition {
                 beta: 5.0,
                 max_len: 3,
             },
+            max_words: None,
         }),
         top: vec![],
     };
@@ -360,7 +361,7 @@ fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
         "{at}"
     );
     assert_eq!(s.words(), clean.words(), "{at}");
-    let spelt = |s: &Composed| s.spell().unwrap().remembered();
+    let spelt = |s: &Composed| s.remembered();
     assert_eq!(spelt(s), spelt(clean), "{at}");
     same_story(s.base(), clean.base(), at);
     let (a, b) = (s.next_log_probs().unwrap(), clean.next_log_probs().unwrap());
@@ -425,7 +426,10 @@ fn a_composed_session_is_its_accepted_ids() {
                         None if tok >= base && tok != spell => Some("only inside a word"),
                         Some(0) if tok == eow => Some("an empty word"),
                         Some(_) if tok != eow && !is_char(tok) => Some("only outside a word"),
-                        _ if to_base && region.is_some() => Some("region open"),
+                        // a word reaches the graph as it is spelled, so its ids too wait for the region
+                        _ if (to_base || tok == spell || word.is_some()) && region.is_some() => {
+                            Some("region open")
+                        }
                         _ => None,
                     };
                     let got = push_composed(&mut s, t);

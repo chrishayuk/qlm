@@ -10,8 +10,6 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::spell::SpellParams;
 use qlm_block::*;
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 const UNK: u32 = 3;
@@ -59,6 +57,7 @@ fn spell_cfg() -> SpellStageConfig {
             beta: 5.0,
             max_len: 6,
         },
+        max_words: None,
     }
 }
 
@@ -176,21 +175,54 @@ fn each_stage_is_its_mechanism_in_order() {
     }
 }
 
-/// A stage that records what it is pushed.
-struct Recorder(Rc<RefCell<Vec<(u32, Option<String>)>>>);
+/// A step that changes nothing and records the word each accepted Token is settled with.
+struct Recorder(std::sync::Mutex<Vec<u32>>);
 
-impl ComposeStage for Recorder {
-    fn kind(&self) -> &'static str {
-        "recorder"
+impl qlm_block::cycle::Operator for Recorder {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/recorder").finish()
     }
-    fn apply(&self, _: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        Ok(lp)
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
     }
-    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
-        self.0
-            .borrow_mut()
-            .push((tok.token, tok.spelling.map(str::to_string)));
-        Ok(())
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn settle(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        word: u32,
+    ) -> Result<Option<qlm_block::cycle::Settlement>, String> {
+        self.0.lock().unwrap().push(word);
+        Ok(None)
+    }
+    fn token_room(&self) -> (usize, usize) {
+        (0, 1)
+    }
+}
+
+fn step(op: Arc<dyn qlm_block::cycle::Operator + Send + Sync>) -> PlacedStep {
+    PlacedStep {
+        after: 0,
+        reads: Vec::new(),
+        name: "operator".into(),
+        from: "prediction/operator/below".into(),
+        to: "prediction/operator".into(),
+        op: StepOperator::Other(op),
     }
 }
 
@@ -199,21 +231,16 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     let m = model();
     let c = full(&m);
     let v = c.vocab().unwrap().clone();
-    let log = Rc::new(RefCell::new(Vec::new()));
+    let log = Arc::new(Recorder(Default::default()));
     let base = StorySession::new(
         m.clone(),
         Policy::Threshold,
         StoryLimits { max_tokens: 100 },
     )
     .unwrap();
-    let spell = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
-    let mut s = ComposedSession::new(
-        base,
-        vec![Box::new(Recorder(log.clone()))],
-        Some(spell),
-        100,
-    )
-    .unwrap();
+    let spell =
+        Arc::new(SpellStep::new(v.clone(), Arc::new(ngram()), spell_cfg().params, None).unwrap());
+    let mut s = ComposedSession::new(base, vec![step(log.clone())], Some(spell), 100).unwrap();
     let mut ids = vec![5u32];
     ids.extend(v.spell("cab"));
     ids.push(7);
@@ -227,15 +254,13 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert!(total.is_finite());
     assert!(!s.spelling());
     assert_eq!(s.base().state().tokens(), 4);
-    let got = log.borrow().clone();
-    let cab = Some("cab".to_string());
-    assert_eq!(
-        got,
-        vec![(5, None), (UNK, cab.clone()), (7, None), (UNK, cab)]
-    );
-    // the unknown token pushed directly is not a spelled word
+    // each word is settled once, a spelled word as the unknown word at its end; the same words are the
+    // document graph's Token nodes
+    assert_eq!(*log.0.lock().unwrap(), vec![5, UNK, 7, UNK]);
+    assert_eq!(s.document().tokens(), vec![5, UNK, 7, UNK]);
+    // the unknown token pushed directly is a word like any other
     s.push_unscored(UNK).unwrap();
-    assert_eq!(log.borrow().last().unwrap(), &(UNK, None));
+    assert_eq!(log.0.lock().unwrap().last(), Some(&UNK));
 }
 
 #[test]
@@ -418,4 +443,146 @@ fn doc_state() -> Document {
         max_edges: 64,
         max_dense_values: 0,
     })
+}
+
+/// The open vocabulary on the working graph gives, id for id and bit for bit, what the standalone spelling
+/// session gives from the same base distributions; and what it remembers is the spelled words' Token rows.
+#[test]
+fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
+    let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
+    let mut ids = vec![5u32];
+    for w in ["cab", "ab", "cab", "cabbac", "ab"] {
+        ids.extend(v.spell(w));
+        ids.push(7);
+    }
+    let nodes = |s: &ComposedSession<Arc<Model>>| s.document().graph().len();
+    let (mut words, mut in_word, mut at_spell) = (0, 0, 0);
+    for &t in &ids {
+        // the reference is given the stack's distribution in word mode, and nothing inside a word
+        let below = s.base_log_probs().unwrap();
+        let want = match s.spelling() {
+            true => r.next_log_probs(None).unwrap(),
+            false => r.next_log_probs(Some(&below)).unwrap(),
+        };
+        let got = s.next_log_probs().unwrap();
+        assert_eq!(got.len(), v.len());
+        let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&got), bits(&want), "before id {t}");
+        s.push_unscored(t).unwrap();
+        r.push(t, Some(&below)).unwrap();
+        // the word being spelled is a Goal and one node per symbol, in an open region; when it ends they go
+        if t == v.spell_id() {
+            (in_word, at_spell) = (0, nodes(&s));
+            assert_eq!(s.document().graph().open_regions(), 1);
+        } else if s.spelling() {
+            in_word += 1;
+            assert_eq!(nodes(&s), at_spell + in_word);
+        } else {
+            assert_eq!(s.document().graph().open_regions(), 0);
+            words += usize::from(t == v.eow_id());
+        }
+    }
+    assert_eq!(words, 5);
+    assert_eq!(s.remembered(), r.remembered());
+    assert_eq!(
+        s.remembered(),
+        vec![("cab".into(), 2), ("ab".into(), 2), ("cabbac".into(), 1)]
+    );
+    // the memory is rows on the spelled words' Token nodes: the symbols, their number and the key
+    let g = s.document().graph();
+    let row = |n, name: &str| {
+        g.types
+            .get(name)
+            .and_then(|t| g.dense(n, t).map(<[f64]>::to_vec))
+    };
+    let spelled: Vec<_> = (g.token_nodes().iter())
+        .filter_map(|&n| row(n, SPELL_LENGTH).map(|l| (n, l[0] as usize)))
+        .collect();
+    assert_eq!(
+        spelled.iter().map(|x| x.1).collect::<Vec<_>>(),
+        [3, 2, 3, 6, 2]
+    );
+    for &(n, len) in &spelled {
+        assert_eq!(g.token(n).map(|t| t as u32), Some(UNK));
+        assert_eq!(row(n, &spell_word(len)).unwrap().len(), len);
+        let key = row(n, SPELL_KEY).unwrap();
+        assert_eq!(key.len(), v.base);
+        // an f32 held exactly
+        assert!(key
+            .iter()
+            .all(|&x| (x as f32) as f64 == x && (0.0..=1.0).contains(&x)));
+    }
+    assert_eq!(row(spelled[0].0, &spell_word(3)).unwrap(), [2.0, 0.0, 1.0]);
+    // nothing of a word in progress outlives it
+    assert!(g
+        .types
+        .get(SPELL_QUERY)
+        .is_none_or(|t| g.dense_nodes(t).is_empty()));
+}
+
+/// A word that is begun and never finished leaves only its open region; SPELL waits for a caller's region.
+#[test]
+fn a_spelled_word_is_written_in_its_own_region() {
+    let m = model();
+    let c = full(&m);
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 100).unwrap();
+    s.push_unscored(5).unwrap();
+    let budgets = qlm_wgraph::StateBudgets {
+        max_nodes: 1,
+        max_edges: 1,
+        max_dense_values: 1,
+    };
+    let held = s.document().graph_mut().open_region(budgets).unwrap();
+    let before = s.document().graph().len();
+    let e = s.push_unscored(v.spell_id()).unwrap_err();
+    assert!(e.contains("region"), "{e}");
+    assert_eq!((s.spelling(), s.document().graph().len()), (false, before));
+    s.document().graph_mut().discard_region(&held).unwrap();
+    for t in [v.spell_id(), v.first_char_id()] {
+        s.push_unscored(t).unwrap();
+    }
+    let g = s.document().graph();
+    let goal = s.spell().unwrap().open(&g).unwrap();
+    assert_eq!(g.kind(goal), Some(qlm_wgraph::NodeKind::Goal));
+    assert_eq!(s.spell().unwrap().text(&g, goal), "a");
+    assert_eq!((g.open_regions(), g.len()), (1, before + 2));
+    assert_eq!(g.token_nodes().len(), 1);
+}
+
+/// A declared budget of spelled words refuses the SPELL that would pass it, by name, and changes nothing; the
+/// configuration and the checkpoint section carry it only when declared.
+#[test]
+fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
+    let m = model();
+    let mut cfg = config(&m, vec![], true);
+    let plain = cfg.to_json();
+    assert!(!plain.to_string().contains("max_words"));
+    cfg.spell.as_mut().unwrap().max_words = Some(1);
+    assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
+    let d = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        ..Default::default()
+    };
+    let c = Composition::new(cfg, d, m.v1()).unwrap();
+    let v = c.vocab().unwrap().clone();
+    let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
+    for t in v.spell("ab") {
+        s.push_unscored(t).unwrap();
+    }
+    let state = |s: &mut ComposedSession<Arc<Model>>| {
+        let nodes = s.document().graph().len();
+        (s.pushed(), nodes, s.next_log_probs().unwrap())
+    };
+    let before = state(&mut s);
+    let e = s.push_unscored(v.spell_id()).unwrap_err();
+    assert!(e.contains("budget of 1 spelled words is spent"), "{e}");
+    assert!(!s.spelling() && !s.broken());
+    assert_eq!(state(&mut s), before);
+    // other words go on
+    s.push_unscored(5).unwrap();
 }

@@ -285,12 +285,15 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     // a generated spelled word: inside it the step is silent and nothing of the copy's is written
     let v = s.spell().unwrap().vocab().clone();
     let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
-    for t in [v.spell_id(), ch('1'), ch('2')] {
+    for (i, t) in [v.spell_id(), ch('1'), ch('2')].into_iter().enumerate() {
         s.push_from(t, Mode::Statistical).unwrap();
         plain.push_from(t, Mode::Statistical).unwrap();
         assert!(s.spelling());
         assert_eq!(s.next_log_probs().unwrap(), plain.next_log_probs().unwrap());
-        assert_eq!(counts(&s), before);
+        // the graph grows only by the word being spelled: its Goal and one node per symbol, in its region
+        let now = counts(&s);
+        assert_eq!((now.0, now.1, now.2), (before.0, before.1, before.2));
+        assert_eq!(now.3, before.3 + 1 + i);
     }
     s.push_from(v.eow_id(), Mode::Statistical).unwrap();
     plain.push_from(v.eow_id(), Mode::Statistical).unwrap();
@@ -316,4 +319,46 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     assert_eq!(lp, copy_read::mix(&p, reading.as_ref(), &incoming).unwrap());
     let last = h.uses.len() - 1;
     assert!(reading.is_none_or(|r| r.places.iter().all(|&j| j + 1 != last)));
+}
+
+/// A spelled word pushed with no read in between (a prompt) on a composition that carries the copy read: the
+/// copy read's rows are written on the newest Token when the word ends, after the word's own region has gone.
+/// The document is then exactly the one a session that read at every id holds.
+#[test]
+fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
+    let m = model();
+    let c = composition(&m, params(&m, 6.0));
+    let (mut read, mut pushed) = (session(&c, &m), session(&c, &m));
+    let v = read.spell().unwrap().vocab().clone();
+    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    let mut ids: Vec<(u32, Mode)> = pushes(&m).into_iter().take(12).collect();
+    for word in [['1', '2'], ['2', '1'], ['1', '2']] {
+        ids.push((v.spell_id(), Mode::Observed));
+        ids.extend(word.map(|x| (ch(x), Mode::Observed)));
+        ids.push((v.eow_id(), Mode::Observed));
+        ids.extend(pushes(&m).into_iter().skip(3).take(2));
+    }
+    for &(t, origin) in &ids {
+        read.next_log_probs().unwrap();
+        read.push_from(t, origin).unwrap();
+        pushed.push_unscored_from(t, origin).unwrap();
+    }
+    assert_eq!(pushed.remembered(), read.remembered());
+    assert_eq!(pushed.remembered().iter().map(|r| r.1).sum::<usize>(), 3);
+    let rows = |s: &ComposedSession<Arc<Model>>| {
+        let g = s.document().graph();
+        let t = g.types.get("copy.running").unwrap();
+        (g.token_nodes().iter())
+            .map(|&n| {
+                g.dense(n, t)
+                    .map(|r| r.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(rows(&pushed), rows(&read));
+    let bits = |x: Vec<f64>| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(pushed.next_log_probs().unwrap()),
+        bits(read.next_log_probs().unwrap())
+    );
 }

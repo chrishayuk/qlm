@@ -139,7 +139,7 @@ pub mod token_graph;
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
 pub use compare::{AnswerTable, Comparison, QuestionStatus};
-pub use compose::{ComposeConfig, ComposeData, ComposeStage, ComposedSession, Composition};
+pub use compose::{ComposeConfig, ComposeData, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use counted_gate::{CountedGate, GateParams};
 pub use embed::Embeddings;

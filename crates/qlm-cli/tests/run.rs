@@ -16,6 +16,7 @@ fn composed(tag: &str) -> (Tmp, String, String) {
         .collect();
     let s = Sections {
         spell: Some(SpellSection {
+            max_words: None,
             ngram: CharNgram::count(&words, 3, vocab.n_sym()).unwrap(),
             vocab,
             params: SpellParams {

@@ -16,6 +16,7 @@
 //!
 //! Reference: `q-lm-arch/v6/openvocab.py` (`OVBackend`, `char_ngram`, `_OS`).
 
+pub mod kernel;
 mod ngram;
 mod session;
 mod text;

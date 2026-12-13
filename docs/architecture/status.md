@@ -111,15 +111,15 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
   - **Still to wrap as `Address`:**
     - counted gate (`counted_gate.rs`)
     - span overlap (`span_copy/mod.rs`)
-    - spell dot product (`spell/session.rs`)
+    - spell dot product (`spell/kernel.rs`: one implementation for the standalone session and the cycle step)
     - comparison cosine (`compare.rs`)
     - both question-frame finders
   - **Per-document memory still private to a stage:**
-    - `SlotSession` buffers and `SlotStage.last` / `cond`
+    - `SlotSession` buffers (the standalone session only: the composed path's slot step reads the graph)
     - `NumericStage.traces` and `cache`
     - `SpanCopySession` spans
-    - `SpellSession` occurrences (f32 keys)
-    - `Document` `seen` index and word stream (its token stream is now read from Token nodes)
+    - `SpellSession` occurrences (the standalone session only: the composed path keeps a spelled word's symbols and key as rows on its Token node, and the word in progress in a region)
+    - `Document` word stream (its token stream and the seen words are read from Token nodes)
     - `StoryState` / `StorySession`: tokens and sentences are on the graph; the first-pass states, the story read's
       candidates and the readout inputs are still per-session arrays
   - **Learned statistics fitted in research Python and only consumed by the engine:**
@@ -145,7 +145,7 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 
 - **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity and for `Model::run`. The contextual value, story-read candidates, role filters and the transform still read the token arrays. Retire the array path once generation research runs on the graph path. Composed sessions are graph-only: their array path is retired, their document keeps no word array (its tokens are the graph's Token nodes), and the exact-context memory is a distribution step of the cycle that reads its context from those nodes (`qlm_block::exact::ExactMixStep`; with mask evidence and the slot read, three of the five composed stages are steps; spelling and the numeric read are not). A step's writes on accepting a word are a graph-write list (`qlm_block::cycle::apply_writes`: ensure Entity, add or replace edge; all or nothing). Open: slot writes overwrite (no state versions), and the slot rules are compiled over supplied token sets; the span commit as a versioned effect transform with rules as model data is owed.
 - **Parallel streams.** `Document` keeps token, seen and word streams beside the Token nodes. They have one writer, and `Document::push` checks node counts, so they cannot silently diverge, but they are still a second copy.
-- **Composed stages off the cycle.** The slot, numeric, span-copy and spell stages call their mechanisms directly. Only invoke, effect and dense transforms run under `run_cycle`.
+- **Composed stages off the cycle.** Exact memory, mask evidence, the slot read and the open vocabulary (spelling) are steps of the cycle that read the working graph; the stage trait (`ComposeStage`) is gone. The numeric read (above the open vocabulary, `TopStage`) and the standalone span-copy session still call their mechanisms directly, and placed steps are still interleaved by `PlacedStep::after`.
 - **Cycle.**
   - An applied candidate runs twice, once when proposed and once when applied, and both runs are charged.
   - Unscoped `run_cycle` still lets sibling derivations commit versions of the same entity; this is documented, and `run_cycle_scoped` is the route that avoids it.

@@ -4,7 +4,7 @@
 //! ```text
 //!  base model          stages over the base vocabulary, in configured order         open vocabulary
 //!  StorySession   ->   exact_log_linear -> mask_evidence -> slots           ->   spell
-//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotSession +       (SpellSession:
+//!  (sentence block,    (ExactMemory,      (MaskEvidence:    (SlotStep +          (SpellStep:   
 //!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
 //!   story memory)                          over a mask)      learned read)         characters)
 //!
@@ -12,10 +12,10 @@
 //!                                        slot memory, the value read over the quantity state)
 //! ```
 //!
-//! - **Stages** ([`ComposeStage`]) transform the next-token log-probabilities over the base vocabulary
-//!   (V1: words and END) and observe every base token pushed. The open vocabulary sits on top:
-//!   it extends the vocabulary and pushes the base's unknown token at the end of a spelled word,
-//!   with the assembled spelling ([`Pushed::spelling`]) for stages that need the word stream.
+//! - **Stages** over the base vocabulary (V1: words and END) are steps of the cycle ([`steps`]): each transforms
+//!   the next-token log-probabilities reading the document's working graph, and writes there what it decides
+//!   when a word is accepted. The open vocabulary sits on top: it extends the vocabulary and pushes the base's
+//!   unknown token at the end of a spelled word.
 //! - **Stages above the open vocabulary** ([`TopStage`]) act on the extended vocabulary and
 //!   read the word stream (base words by their text, spelled words assembled) and the slot
 //!   memory below; their derivation policy is pluggable ([`ReadPolicy`]).
@@ -49,7 +49,7 @@ mod rules;
 mod sections;
 mod session;
 mod slot_step;
-mod stage;
+mod spell_step;
 mod steps;
 mod top;
 mod trace;
@@ -66,11 +66,13 @@ pub use numeric::{
 };
 pub use rules::SlotRules;
 pub use session::ComposedSession;
-pub use session::Entry;
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };
-pub use stage::{ComposeStage, Pushed};
+pub use spell_step::{
+    spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY, SPELL_STEP_SEMANTICS,
+    SPELL_SYMBOL,
+};
 pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
@@ -82,7 +84,7 @@ use crate::model_library::ModelLibrary;
 use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
-use crate::spell::{CharNgram, SpellSession, SpellVocab};
+use crate::spell::{CharNgram, SpellVocab};
 use crate::story::{StoryLimits, StorySession};
 use crate::token_graph;
 use std::collections::HashMap;
@@ -134,6 +136,8 @@ pub struct Composition {
     exact_mix: Option<Arc<crate::exact::ExactMixStep>>,
     /// The slot read as a step's operator, built once.
     slot_step: Option<Arc<SlotStep>>,
+    /// The open vocabulary as a step's operator, built once.
+    spell_step: Option<Arc<SpellStep>>,
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
@@ -332,16 +336,21 @@ impl Composition {
                 SlotStep::new(d.slots.clone(), d.tables.clone(), c, config.end).map(Arc::new)
             })
             .transpose()?;
-        let vocab = match &config.spell {
+        let spell_step = match &config.spell {
             Some(s) => {
                 let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
                 let ng = data.char_ngram.as_ref().expect("checked above");
                 // validates the parameters and the n-gram against the alphabet
-                SpellSession::shared(v.clone(), ng.clone(), s.params)?;
-                Some(v)
+                Some(Arc::new(SpellStep::new(
+                    v,
+                    ng.clone(),
+                    s.params,
+                    s.max_words,
+                )?))
             }
             None => None,
         };
+        let vocab = spell_step.as_ref().map(|s| s.vocab().clone());
         let end = config.end;
         let word_index = data.words.as_ref().map(|w| {
             Arc::new(
@@ -367,6 +376,7 @@ impl Composition {
             evidence,
             exact_mix,
             slot_step,
+            spell_step,
             capabilities,
             contracts: None,
             checkpoint: None,
@@ -456,59 +466,48 @@ impl Composition {
             let room = crate::cycle::Operator::token_room(&**s);
             budgets.max_edges = budgets.max_edges.saturating_add(room.1);
         }
+        // the spelled words' rows on their Token nodes
+        if let Some(s) = &self.spell_step {
+            budgets.max_dense_values =
+                (budgets.max_dense_values).saturating_add(s.document_room(max_tokens));
+        }
         let graph = token_graph::model_graph(&model, budgets);
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
         let base = StorySession::on_graph(model, policy, limits, graph.clone())?;
         let doc = Document::with_token_nodes(graph.clone());
-        let mut stages: Vec<session::Entry> = Vec::with_capacity(self.config.stages.len());
+        let mut stages: Vec<PlacedStep> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
                 // on the cycle: the operator reads its context from the graph's Token nodes
-                StageConfig::Exact(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
-                    },
-                ),
-                StageConfig::Evidence(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
-                    },
-                ),
-                StageConfig::Slots(_) => session::Entry::Step(
-                    s.kind(),
-                    PlacedStep {
-                        after: 0,
-                        reads: Vec::new(),
-                        name: s.kind().into(),
-                        from: format!("prediction/{}/below", s.kind()),
-                        to: format!("prediction/{}", s.kind()),
-                        op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
-                    },
-                ),
+                StageConfig::Exact(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
+                },
+                StageConfig::Evidence(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::MaskEvidence(self.evidence.clone().expect("checked")),
+                },
+                StageConfig::Slots(_) => PlacedStep {
+                    after: 0,
+                    reads: Vec::new(),
+                    name: s.kind().into(),
+                    from: format!("prediction/{}/below", s.kind()),
+                    to: format!("prediction/{}", s.kind()),
+                    op: StepOperator::Slots(self.slot_step.clone().expect("checked")),
+                },
             });
         }
-        let spell = match (&self.config.spell, &self.vocab) {
-            (Some(s), Some(v)) => Some(SpellSession::shared(
-                v.clone(),
-                self.data.char_ngram.clone().expect("checked"),
-                s.params,
-            )?),
-            _ => None,
-        };
+        let spell = self.spell_step.clone();
         let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;
         let mut top: Vec<Box<dyn TopStage>> = Vec::with_capacity(self.config.top.len());

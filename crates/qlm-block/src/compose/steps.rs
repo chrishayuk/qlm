@@ -4,9 +4,9 @@
 //! first row), runs the sequence on the cycle driver, reads the last row back, and discards the region: nothing
 //! of a position's prediction outlives it.
 //!
-//! This reader of the order exists only while the composed stages are a list ([`super::ComposeStage`]): each
-//! stage that becomes a step leaves the list, and when none is left the list and this interleaving go together
-//! (migration plan step 13).
+//! The order below the open vocabulary is a list of steps (the composition's stages, each a step of the cycle);
+//! a placed step's `after` counts the steps of that list before it. Folding the placed steps into the one list
+//! (so that `after` goes) is the remaining part of migration plan step 11b.
 
 use crate::cycle::{
     run_cycle, CycleConfig, CycleTypes, DenseBounds, DistributionStep, DistributionSteps,
@@ -37,16 +37,37 @@ pub struct PlacedStep {
 }
 
 /// The operator of a placed step: model data, shared by the sessions.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum StepOperator {
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
     MaskEvidence(Arc<super::MaskEvidence>),
     Slots(Arc<super::SlotStep>),
+    Spell(Arc<super::SpellStep>),
+    /// Any other operator of the cycle (the order is open to operators the engine does not name).
+    Other(Arc<dyn Operator + Send + Sync>),
+}
+
+impl std::fmt::Debug for StepOperator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "StepOperator({})", self.kind())
+    }
 }
 
 impl StepOperator {
+    /// The operator's kind, as a composition's configuration names it.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            StepOperator::EvidenceRead(_) => "evidence_read",
+            StepOperator::CopyRead(_) => "copy_read",
+            StepOperator::ExactMix(_) => "exact_log_linear",
+            StepOperator::MaskEvidence(_) => "mask_evidence",
+            StepOperator::Slots(_) => "slots",
+            StepOperator::Spell(_) => "spell",
+            StepOperator::Other(_) => "operator",
+        }
+    }
     fn operator(&self) -> &dyn Operator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,
@@ -54,6 +75,8 @@ impl StepOperator {
             StepOperator::ExactMix(r) => &**r,
             StepOperator::MaskEvidence(r) => &**r,
             StepOperator::Slots(r) => &**r,
+            StepOperator::Spell(r) => &**r,
+            StepOperator::Other(r) => &**r,
         }
     }
 }
@@ -223,11 +246,14 @@ fn run_chain(
         costs.held_bound_peak = costs.held_bound_peak.max(p.held);
     }
     prepare(g, &chain, rows)?;
-    let width = lp.len();
+    // each step's input type has the width of what reaches it, its output type the width its operator gives
+    let (mut width, mut widest, mut total) = (lp.len(), lp.len(), lp.len());
     for s in &chain {
-        for name in [s.from, s.to] {
-            g.declare_dense_log(name, width).map_err(e)?;
-        }
+        g.declare_dense_log(s.from, width).map_err(e)?;
+        width = s.op.out_width(width);
+        g.declare_dense_log(s.to, width).map_err(e)?;
+        widest = widest.max(width);
+        total += width;
     }
     for (name, row) in rows {
         declare(g, steps, name, row.len())?;
@@ -239,7 +265,7 @@ fn run_chain(
         .open_region(StateBudgets {
             max_nodes: chain.len() + 1,
             max_edges: 1,
-            max_dense_values: held + (chain.len() + 1) * width,
+            max_dense_values: held + total,
         })
         .map_err(e)?;
     let result = (|| {
@@ -261,7 +287,7 @@ fn run_chain(
             Some(_) => Verdict::Accept,
             None => Verdict::Continue,
         };
-        let cfg = bounds(&chain, width);
+        let cfg = bounds(&chain, widest);
         let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)?;
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];
