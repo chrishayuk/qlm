@@ -1,0 +1,2466 @@
+{
+ "calls": [
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "0"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "inside (0, 1)"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "200"
+    },
+    {
+     "integer": "200"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "inside (200, 200)"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "0"
+    },
+    {
+     "integer": "200"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "inside (0, 200)"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "200"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "inside (200, 1)"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "17"
+    },
+    {
+     "integer": "5"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "inside (17, 5)"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "-1"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "just below the first bound"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "201"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "just above the first bound"
+  },
+  {
+   "admit": {
+    "outside domain": 1
+   },
+   "args": [
+    {
+     "integer": "0"
+    },
+    {
+     "integer": "0"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "just below the second bound (a quotient by zero is kept out by the bounds)"
+  },
+  {
+   "admit": {
+    "outside domain": 1
+   },
+   "args": [
+    {
+     "integer": "0"
+    },
+    {
+     "integer": "201"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "just above the second bound"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "-1"
+    },
+    {
+     "integer": "0"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "both outside: the first is named"
+  },
+  {
+   "admit": {
+    "malformed call": "arity"
+   },
+   "args": [
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "too few arguments"
+  },
+  {
+   "admit": {
+    "malformed call": "arity"
+   },
+   "args": [
+    {
+     "integer": "1"
+    },
+    {
+     "integer": "1"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "too many arguments"
+  },
+  {
+   "admit": {
+    "malformed call": "arity"
+   },
+   "args": [],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "no arguments"
+  },
+  {
+   "admit": {
+    "malformed call": {
+     "not integer": 1
+    }
+   },
+   "args": [
+    {
+     "integer": "1"
+    },
+    {
+     "truth": true
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "a truth value where an integer is declared"
+  },
+  {
+   "admit": {
+    "malformed call": {
+     "not integer": 0
+    }
+   },
+   "args": [
+    {
+     "rational": [
+      "1",
+      "2"
+     ]
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "a rational where an integer is declared"
+  },
+  {
+   "admit": {
+    "malformed call": {
+     "not integer": 1
+    }
+   },
+   "args": [
+    {
+     "integer": "999"
+    },
+    {
+     "truth": true
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "a wrong type beside an integer outside its bounds: malformed, not outside"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "1"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "1",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "a8e82bc58061f65cde4e9303ea5584329e870a213e70f609ad736caa73e2b530",
+   "name": "a truth value as the integer 1"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "2"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "1",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "a8e82bc58061f65cde4e9303ea5584329e870a213e70f609ad736caa73e2b530",
+   "name": "2 where a truth value is declared"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "340282366920938463463374607431768211456"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "340282366920938463463374607431768211456",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "7c66a4b8191c0d25c3bc8d1efb6986f95ff456e1ca89e8f6227e2f04c5a402b4",
+   "name": "at a bound of 2^128"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "340282366920938463463374607431768211457"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "340282366920938463463374607431768211456",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "7c66a4b8191c0d25c3bc8d1efb6986f95ff456e1ca89e8f6227e2f04c5a402b4",
+   "name": "one above a bound of 2^128"
+  },
+  {
+   "admit": "ok",
+   "args": [
+    {
+     "integer": "9007199254740992"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "9007199254740992",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "58bcbabe276ebc0ae24ffe767dc17ab30bcaa3af2517fb7cdd1c42a9ea5fa2dc",
+   "name": "at a bound of 2^53"
+  },
+  {
+   "admit": {
+    "outside domain": 0
+   },
+   "args": [
+    {
+     "integer": "9007199254740993"
+    },
+    {
+     "integer": "1"
+    }
+   ],
+   "contract": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "9007199254740992",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "contract_id": "58bcbabe276ebc0ae24ffe767dc17ab30bcaa3af2517fb7cdd1c42a9ea5fa2dc",
+   "name": "one above a bound of 2^53 (a reader that rounds accepts it wrongly)"
+  }
+ ],
+ "format": "execution-contract-conformance/1",
+ "part": "A: reading, identity and the check of a call's arguments",
+ "records": [
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743",
+   "name": "the worked example",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"9007199254740993\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "2ef0b51440d274c3e840e11adaa27aeeca32be2caa9f9e857005eb67a197414b",
+   "name": "a bound of 2^53 + 1",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "9007199254740993",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"9007199254740992\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "58bcbabe276ebc0ae24ffe767dc17ab30bcaa3af2517fb7cdd1c42a9ea5fa2dc",
+   "name": "a bound of 2^53",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "9007199254740992",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"340282366920938463463374607431768211456\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "7c66a4b8191c0d25c3bc8d1efb6986f95ff456e1ca89e8f6227e2f04c5a402b4",
+   "name": "a bound of 2^128",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "340282366920938463463374607431768211456",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"-340282366920938463463374607431768211456\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "e018ff57f252eb044fe7ac24b6e398afd3b8afb8ca71d9b9dc4cd17d4e19e4e7",
+   "name": "a negative bound of -2^128",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "-340282366920938463463374607431768211456",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"200\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "aad07ff1836ee962303b624adb38fd233103153ceb78ce6189dd2cf79177ef19",
+   "name": "a single-point range",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "200",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"18446744073709551615\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "96f74aee48480671d3c17b70b7573970c9f59115a3bdf742f886c8d5f05ed297",
+   "name": "a limit of 2^64 - 1",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "18446744073709551615",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"0\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "022e3cbb445e8f12379701221b621946195f1312797582b108292f2c08bf0414",
+   "name": "a limit of 0",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "0",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{\"1111111111111111111111111111111111111111111111111111111111111111\":\"2222222222222222222222222222222222222222222222222222222222222222\"},\"format\":\"execution-contract/1\",\"inputs\":[{\"max\":\"200\",\"min\":\"0\",\"type\":\"integer\"},{\"max\":\"200\",\"min\":\"1\",\"type\":\"integer\"}],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "3c0a0bc37e4599c77565032d74289f6236af491a5f1e17352b6eaddebbf5258a",
+   "name": "a nested contract named",
+   "read": "ok",
+   "record": {
+    "calls": {
+     "1111111111111111111111111111111111111111111111111111111111111111": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "canonical": "{\"calls\":{},\"format\":\"execution-contract/1\",\"inputs\":[],\"limits\":{\"result_bits\":\"256\",\"store_bits\":\"4096\",\"total_steps\":\"16384\",\"work_bits\":\"1024\"},\"outputs\":[\"integer\"],\"program\":\"28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50\"}",
+   "id": "2ad548cefa11cadfc7049711fe35b6c715f10b3d2bc2230b06c5ceaee7d1b590",
+   "name": "no arguments",
+   "read": "ok",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   }
+  },
+  {
+   "name": "an unknown version",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/2",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "format"
+  },
+  {
+   "name": "an unknown field",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "note": "x",
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "unknown field"
+  },
+  {
+   "name": "an unknown field of an input",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "step": "2",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "unknown field"
+  },
+  {
+   "name": "an unknown limit",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "trace_bits": "1",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "unknown field"
+  },
+  {
+   "name": "no calls",
+   "read": "refused",
+   "record": {
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "no format",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "no inputs",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "no limits",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "no outputs",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "no program",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ]
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "an unbounded side",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "a missing limit",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "missing field"
+  },
+  {
+   "name": "a bound written '+1'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "+1",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '+1'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "+1",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '01'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "01",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '01'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "01",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '-0'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "-0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '-0'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "-0",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written ''",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written ''",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '-'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "-",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '-'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "-",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '1.0'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "1.0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '1.0'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "1.0",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '1e3'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "1e3",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '1e3'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "1e3",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written ' 1'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": " 1",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written ' 1'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": " 1",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound written '0x10'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0x10",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit written '0x10'",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "0x10",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a bound that is a JSON number",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": 0,
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit that is a JSON number",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": 1024
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a negative limit",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "-1"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "integer text"
+  },
+  {
+   "name": "a limit of 2^64",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "18446744073709551616",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "limit too large"
+  },
+  {
+   "name": "an unknown input type",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "rational"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "type"
+  },
+  {
+   "name": "an unknown output type",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "truth"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "type"
+  },
+  {
+   "name": "min above max",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "201",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "empty range"
+  },
+  {
+   "name": "a short program id",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e1"
+   },
+   "why": "id"
+  },
+  {
+   "name": "an upper-case program id",
+   "read": "refused",
+   "record": {
+    "calls": {},
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+   },
+   "why": "id"
+  },
+  {
+   "name": "a nested contract id that is not hexadecimal",
+   "read": "refused",
+   "record": {
+    "calls": {
+     "1111111111111111111111111111111111111111111111111111111111111111": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+    },
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "id"
+  },
+  {
+   "name": "a called program id that is not hexadecimal",
+   "read": "refused",
+   "record": {
+    "calls": {
+     "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "format": "execution-contract/1",
+    "inputs": [
+     {
+      "max": "200",
+      "min": "0",
+      "type": "integer"
+     },
+     {
+      "max": "200",
+      "min": "1",
+      "type": "integer"
+     }
+    ],
+    "limits": {
+     "result_bits": "256",
+     "store_bits": "4096",
+     "total_steps": "16384",
+     "work_bits": "1024"
+    },
+    "outputs": [
+     "integer"
+    ],
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50"
+   },
+   "why": "id"
+  },
+  {
+   "name": "a record that is a list",
+   "read": "refused",
+   "record": [],
+   "why": "shape"
+  }
+ ],
+ "rules": "DOMAIN-CONTRACT-DRAFT.md, sections 1 to 3 and 6. Ids are sha256 of json.dumps(record, sort_keys=True, separators=(',', ':')). A reader must give every listed verdict; 'why' is a hint, not a required message."
+}
