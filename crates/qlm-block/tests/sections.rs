@@ -233,6 +233,23 @@ fn library() -> ModelLibrary {
     promoted().0
 }
 
+/// One contract, for the library's add over two integers in 0..=9 (the execution_contracts section).
+fn contracts() -> qlm_block::execution_contracts::ExecutionContracts {
+    let add = store().1;
+    let c = json!({"format": "execution-contract/1", "program": add.to_string(),
+        "inputs": [{"type": "integer", "min": "0", "max": "9"}, {"type": "integer", "min": "0", "max": "9"}],
+        "outputs": ["integer"],
+        "limits": {"total_steps": "4096", "result_bits": "64", "work_bits": "256", "store_bits": "4096"},
+        "calls": {}});
+    let id = qlm_program::contract::json::contract(&c, 64)
+        .unwrap()
+        .id()
+        .to_string();
+    let v = json!({"version": 1, "policy": "execution-qualification/1", "top": {add.to_string(): id.clone()},
+        "contracts": {id: c}, "evidence": {}});
+    qlm_block::execution_contracts::ExecutionContracts::from_json(&v, &library()).unwrap()
+}
+
 /// A fitted capability address over the promoted capability (the capability_address section).
 fn address() -> capability_address::CapabilityAddress {
     let records = vec![capability_address::CapabilityRecord {
@@ -276,6 +293,7 @@ fn all(reverse: bool) -> Sections {
         span_copy: Some(span_copy()),
         spell: Some(spell()),
         numeric: Some(numeric()),
+        execution_contracts: Some(contracts()),
         read_policy: Some(ReadPolicySection {
             name: "test/1".into(),
             description: json!({"features": ["op", "op x word"], "dims": 3}),
@@ -398,6 +416,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("read_policy", s.read_policy.is_some()),
         ("read_templates", s.read_templates.is_some()),
         ("capabilities", s.capabilities.is_some()),
+        ("execution_contracts", s.execution_contracts.is_some()),
         ("capability_address", s.capability_address.is_some()),
     ] {
         if present {
