@@ -11,10 +11,12 @@ use crate::quantity::graph::{write_result, QuantityTypes};
 use crate::quantity::{Domain, Transform};
 use qlm_alu::{Alu, Value};
 use qlm_program::capability::Id;
-use qlm_program::exec::{call_one, Work};
+use qlm_program::contract::{ContractId, Limit, Outcome, Plan};
+use qlm_program::exec::{call_checked_under, call_one, BitLimits, Remembered, Work};
 use qlm_program::graph::Operation;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
+use std::sync::Arc;
 
 /// A capability offered to the cycle (and to the derivation enumeration, `crate::quantity::DeriveConfig`): its
 /// identity, program, declared domain and every bound, stated by the caller. It is applied only to arguments in its
@@ -31,6 +33,20 @@ pub struct Invocable {
     /// Steps one execution may use.
     pub work: u64,
     pub store_bits: u64,
+    /// The execution contract every application is held to (`qlm_program::contract`), resolved for this program.
+    /// `None`: unchecked, guarded by `domain` alone (research; a session's record says so).
+    pub contract: Option<Arc<Plan>>,
+}
+
+/// One application of a capability: its outcome, the steps it cost, and whether a contract was enforced.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Applied {
+    /// With a contract: the checked call's outcome. Without: success, "outside domain" (the declared
+    /// [`Domain`]; the first argument outside it), or the execution error's outcome.
+    pub outcome: Outcome,
+    pub steps: u64,
+    /// The contract enforced (`None`: unchecked).
+    pub contract: Option<ContractId>,
 }
 
 impl Invocable {
@@ -45,11 +61,19 @@ impl Invocable {
             return Err(format!("{}: reads memory", self.name));
         }
         match qlm_program::capability::id(&self.op) {
-            Ok(id) if id == self.id => Ok(()),
-            _ => Err(format!(
-                "{}: an id that is not the program's content id",
-                self.name
-            )),
+            Ok(id) if id == self.id => {}
+            _ => {
+                return Err(format!(
+                    "{}: an id that is not the program's content id",
+                    self.name
+                ))
+            }
+        }
+        match &self.contract {
+            Some(p) if p.contract.program != self.id => {
+                Err(format!("{}: a contract for another program", self.name))
+            }
+            _ => Ok(()),
         }
     }
     pub fn arity(&self) -> usize {
@@ -76,14 +100,69 @@ impl Invocable {
         alu: &Alu,
         allowance: u64,
     ) -> (Option<Value>, bool, u64) {
-        if !args.iter().all(|a| self.domain.admits(a)) {
-            return (None, false, 0);
-        }
+        let applied = self.apply_outcome(args, alu, allowance);
+        let limit = self.work.min(allowance);
+        let bound = match (&applied.outcome, applied.contract) {
+            (Outcome::Success(_), _) => false,
+            // unchecked, as before contracts: never outside the declared domain, else whether the bound was reached
+            (Outcome::OutsideDomain { .. }, None) => false,
+            (_, None) => applied.steps >= limit,
+            // checked: the outcome says whether the step budget stopped it
+            (o, Some(_)) => matches!(o, Outcome::Exhausted(Limit::TotalSteps)),
+        };
+        let value = match applied.outcome {
+            Outcome::Success(mut v) if v.len() == 1 => v.pop(),
+            _ => None,
+        };
+        (value, bound, applied.steps)
+    }
+
+    /// One application within `min(work, allowance)` steps, with its outcome told apart.
+    /// - **With a contract:** the checked executor ([`qlm_program::exec::call_checked_under`]): the arguments are
+    ///   checked against the contract before any step, nested calls are held to the contracts it names, and the
+    ///   limits in force are the smaller of the contract's and this capability's (`alu`, `store_bits`, the steps).
+    ///   The declared `domain` is not consulted: the contract is the domain.
+    /// - **Without:** the unchecked executor, guarded by `domain` (exactly what it did before contracts).
+    pub fn apply_outcome(&self, args: &[Value], alu: &Alu, allowance: u64) -> Applied {
         let limit = self.work.min(allowance);
         let mut w = Work::new(limit);
-        match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
-            Ok(v) => (Some(v), false, w.used),
-            Err(_) => (None, w.used >= limit, w.used),
+        if let Some(plan) = &self.contract {
+            let l = alu.limits();
+            let caller = BitLimits {
+                result_bits: l.result_bits().unwrap_or(u64::MAX),
+                work_bits: l.work_bits().unwrap_or(u64::MAX),
+                store_bits: self.store_bits,
+            };
+            // nothing is remembered between applications: a derivation's reuse is the caller's to arrange
+            let r = call_checked_under(
+                &self.op,
+                plan,
+                args,
+                caller,
+                &mut Remembered::new(0),
+                &mut w,
+            );
+            return Applied {
+                outcome: r.outcome,
+                steps: r.logical_steps,
+                contract: Some(r.contract),
+            };
+        }
+        if let Some(argument) = args.iter().position(|a| !self.domain.admits(a)) {
+            return Applied {
+                outcome: Outcome::OutsideDomain { argument },
+                steps: 0,
+                contract: None,
+            };
+        }
+        let outcome = match call_one(&self.op, args, alu, self.store_bits, None, &mut w) {
+            Ok(v) => Outcome::Success(vec![v]),
+            Err(e) => Outcome::of_error(&e),
+        };
+        Applied {
+            outcome,
+            steps: w.used,
+            contract: None,
         }
     }
 

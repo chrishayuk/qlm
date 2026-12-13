@@ -314,6 +314,7 @@ pub(crate) fn write_sections(
             read_policy,
             read_templates,
             capabilities: None,
+            execution_contracts: None,
             capability_address: None,
             composition: composition
                 .iter()

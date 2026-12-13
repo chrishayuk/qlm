@@ -47,6 +47,10 @@ pub(super) struct Sources {
     /// The numeric read's derivation policy: the composition's own (`true`), or the caller's;
     /// `None`: no numeric read.
     pub own_policy: Option<bool>,
+    /// How offered capabilities are executed: `"none"`, `"checked"` or `"unchecked"`.
+    pub acquired_execution: &'static str,
+    /// The execution contracts in force for the offered capabilities, in the order they are offered.
+    pub contracts: Vec<String>,
 }
 
 fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
@@ -146,6 +150,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             sources: Sources {
                 composition: None,
                 own_policy: None,
+                acquired_execution: "none",
+                contracts: Vec::new(),
             },
         })
     }
@@ -167,7 +173,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// does not cover: `composition`, the id of the checkpoint it was read from, and `read_policy`,
     /// what scores the numeric read's derivations (`"composition"`: its own scorer; `"none"`: there
     /// is no such read). Either is `"untracked"` if the caller gave it: the record then does not
-    /// identify the run.
+    /// identify the run. `acquired_execution` says how the capabilities the read offers are executed (`"none"`:
+    /// it offers none; `"checked"`: each under its execution contract, listed in `execution_contracts`;
+    /// `"unchecked"`: on their declared domains alone).
     pub fn record(&self) -> serde_json::Value {
         let mut r = self.base.record();
         let s = &self.sources;
@@ -179,6 +187,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => UNTRACKED,
         }
         .into();
+        r["acquired_execution"] = s.acquired_execution.into();
+        r["execution_contracts"] = s.contracts.clone().into();
         r
     }
 

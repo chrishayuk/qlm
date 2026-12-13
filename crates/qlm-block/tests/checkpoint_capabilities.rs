@@ -271,6 +271,9 @@ fn write(s: &sections::Sections, m: &Model, t: &Tmp) -> PathBuf {
     if s.capabilities.is_some() {
         names.push("capabilities");
     }
+    if s.execution_contracts.is_some() {
+        names.push("execution_contracts");
+    }
     let prov = (names.iter())
         .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
         .collect();
@@ -545,4 +548,125 @@ fn without_a_library_nothing_changes() {
         .requires()
         .unwrap()
         .contains(&"capabilities/1".to_string()));
+}
+
+/// A contract for `program` over two integers in `0..=max`, and its id.
+fn contract(program: Id, max: u64) -> (String, serde_json::Value) {
+    let v = json!({"format": "execution-contract/1", "program": program.to_string(),
+        "inputs": [{"type": "integer", "min": "0", "max": max.to_string()},
+                   {"type": "integer", "min": "0", "max": max.to_string()}],
+        "outputs": ["integer"],
+        "limits": {"total_steps": "4096", "result_bits": "64", "work_bits": "256", "store_bits": "4096"},
+        "calls": {}});
+    let id = qlm_program::contract::json::contract(&v, 64).unwrap().id();
+    (id.to_string(), v)
+}
+
+/// The section giving each of `programs` the contract over `0..=max`.
+fn contracts(
+    lib: &ModelLibrary,
+    programs: &[Id],
+    max: u64,
+) -> execution_contracts::ExecutionContracts {
+    let each: Vec<_> = programs.iter().map(|&p| (p, contract(p, max))).collect();
+    let top: serde_json::Map<_, _> = (each.iter())
+        .map(|(p, (id, _))| (p.to_string(), json!(id)))
+        .collect();
+    let all: serde_json::Map<_, _> = each.into_iter().map(|(_, (id, c))| (id, c)).collect();
+    let v = json!({"version": 1, "policy": "execution-qualification/1", "top": top, "contracts": all,
+        "evidence": {}});
+    execution_contracts::ExecutionContracts::from_json(&v, lib).unwrap()
+}
+
+#[test]
+fn a_composition_with_contracts_executes_its_capabilities_checked() {
+    use qlm_program::contract::Outcome;
+    let m = model();
+    let (c, lib, add) = composition(&m);
+    // without the section: unchecked, and the record says so
+    assert_eq!(c.acquired_execution(), "unchecked");
+    let r = session(&c, &m).record();
+    assert_eq!(
+        (
+            r["acquired_execution"].as_str(),
+            r["execution_contracts"].as_array().map(Vec::len)
+        ),
+        (Some("unchecked"), Some(0))
+    );
+
+    let x = contracts(&lib, &[add], 9);
+    let cid = x.top()[&add];
+    let c = c.with_execution_contracts(x).unwrap();
+    assert_eq!(c.acquired_execution(), "checked");
+    let r = session(&c, &m).record();
+    assert_eq!(r["acquired_execution"], "checked");
+    assert_eq!(r["execution_contracts"], json!([cid.to_string()]));
+
+    // the capability the read offers is held to the contract: inside it runs, outside it takes no step
+    let TopStageConfig::Numeric(n) = &c.config().top[0];
+    let cap = &n.derive.capabilities[0];
+    let alu = qlm_alu::Alu::new(qlm_alu::Limits::bounded(4096, 65536));
+    let int = |v: i64| Value::Int(v.into());
+    let inside = cap.apply_outcome(&[int(3), int(4)], &alu, u64::MAX);
+    assert_eq!(inside.outcome, Outcome::Success(vec![int(7)]));
+    assert_eq!(inside.contract, Some(cid));
+    assert!(inside.steps > 0);
+    let outside = cap.apply_outcome(&[int(3), int(10)], &alu, u64::MAX);
+    assert_eq!(
+        (outside.outcome, outside.steps),
+        (Outcome::OutsideDomain { argument: 1 }, 0)
+    );
+    // the declared domain would have admitted it: the contract decides, not the declaration
+    assert!(cap.domain.admits(&int(10)));
+    assert_eq!(
+        cap.apply_within(&[int(3), int(10)], &alu, u64::MAX),
+        (None, false, 0)
+    );
+    // the step budget in force is the smaller of the contract's and the caller's (this add costs one step)
+    let starved = cap.apply_outcome(&[int(3), int(4)], &alu, 0);
+    assert_eq!(starved.outcome.name(), "exhausted");
+    assert!(cap.apply_within(&[int(3), int(4)], &alu, 0).1);
+
+    // through a checkpoint: the section travels, and the loaded composition answers as before, checked
+    let t = tmp("checked");
+    let ck = Checkpoint::open(write(
+        &c.to_sections(&vocab(&m), "sentences/1").unwrap(),
+        &m,
+        &t,
+    ))
+    .unwrap();
+    let back =
+        Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    assert_eq!(back.acquired_execution(), "checked");
+    let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
+    let mut s = session(&back, &cm);
+    for tok in ["question", ":", "3", "and", "4", "?"]
+        .map(id)
+        .into_iter()
+        .chain([m.end() as u32])
+        .chain(["answer", ":"].map(id))
+    {
+        s.next_log_probs().unwrap();
+        s.push(tok).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    s.push(id("7")).unwrap();
+    let tr = s.traces();
+    assert_eq!((tr.len(), tr[0].value.as_str()), (1, "7"));
+    assert!(
+        matches!(tr[0].top().unwrap(), Node::Apply { op: Transform::Capability { id, .. }, .. } if id == add)
+    );
+}
+
+#[test]
+fn an_offered_capability_without_a_contract_is_refused_not_run_unchecked() {
+    let m = model();
+    let (c, lib, add) = composition(&m);
+    // the section gives a contract to the library's other program only
+    let other = lib.ids().find(|&i| i != add).unwrap();
+    let e = c
+        .with_execution_contracts(contracts(&lib, &[other], 9))
+        .err()
+        .unwrap();
+    assert!(e.contains("no execution contract"), "{e}");
 }

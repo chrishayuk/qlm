@@ -55,6 +55,7 @@ impl PyInvocable {
             domain: parse_domain(domain)?,
             work,
             store_bits,
+            contract: None,
         };
         inner.check().map_err(PyValueError::new_err)?;
         Ok(PyInvocable { inner })

@@ -22,6 +22,7 @@
 //! | `read_templates` | `read-templates/1` | the read policy's feature templates, which the engine executes ([`read_templates`]) |
 //! | `capabilities` | `capabilities/1` | the model's capability library, by content id, and optionally the promotion provenance of its promoted capabilities ([`crate::ModelLibrary`]; `sections/capabilities.rs`) |
 //! | `capability_address` | `capability-address/1` | a fitted [`crate::capability_address::CapabilityAddress`] (its JSON form, content id verified; `sections/capability_address.rs`) |
+//! | `execution_contracts` | `execution-contracts/1` | the execution contracts of the library's acquired programs, by content id, and their evidence ([`crate::execution_contracts`]; `sections/execution_contracts.rs`) |
 //! | `composition` | `composition/1` | the stages in order, innermost first; the exact memory's history prefix and the slot decision rules |
 //!
 //! `config.composition` is `{"version": 1, "stages": [...]}`, optionally with `"exact_prefix"`
@@ -54,6 +55,7 @@ mod capability_address;
 mod composition;
 mod dependency;
 pub mod exact;
+mod execution_contracts;
 mod fields;
 pub mod interaction;
 pub mod mixture;
@@ -82,6 +84,7 @@ pub use write::{replace, write};
 use crate::capability_address::CapabilityAddress;
 use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
+use crate::execution_contracts::ExecutionContracts;
 use crate::model_library::ModelLibrary;
 use crate::span_copy::SpanCopyConfig;
 use fields::{bad, Out};
@@ -101,6 +104,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     (read_templates::NAME, "read-templates/1"),
     (capabilities::NAME, "capabilities/1"),
     (capability_address::NAME, "capability-address/1"),
+    (execution_contracts::NAME, "execution-contracts/1"),
     (COMPOSITION, "composition/1"),
 ];
 
@@ -169,6 +173,9 @@ pub struct Sections {
     /// A fitted capability address over the library's capabilities (section `capability_address`), its content id
     /// verified.
     pub capability_address: Option<CapabilityAddress>,
+    /// The execution contracts of the library's acquired programs and their evidence (section
+    /// `execution_contracts`), checked against the library.
+    pub execution_contracts: Option<ExecutionContracts>,
     /// The stages in composition order, innermost (next to the base model) first; empty
     /// exactly when there are no composition sections.
     pub composition: Vec<CompositionStage>,
@@ -278,6 +285,17 @@ impl Sections {
                 ));
             }
         }
+        if self.execution_contracts.is_some() && self.capabilities.is_none() {
+            return bad("execution contracts without the capabilities section");
+        }
+        if let (Some(c), Some(l)) = (&self.execution_contracts, &self.capabilities) {
+            // the contracts were checked against a library: it must be this one
+            if let Some(p) = c.top().keys().find(|p| l.get(**p).is_none()) {
+                return bad(format!(
+                    "execution contracts name program {p}, which is not in the capabilities section"
+                ));
+            }
+        }
         if let Some(n) = &self.numeric {
             for c in &n.config.derive.capabilities {
                 if self
@@ -304,6 +322,9 @@ impl Sections {
         let get = |n: &str| ck.config(n);
         let capabilities = get(capabilities::NAME)
             .map(capabilities::from_section)
+            .transpose()?;
+        let execution_contracts = get(execution_contracts::NAME)
+            .map(|v| execution_contracts::from_section(v, capabilities.as_ref()))
             .transpose()?;
         let s = Sections {
             exact: get(exact::NAME)
@@ -334,6 +355,7 @@ impl Sections {
             capability_address: get(capability_address::NAME)
                 .map(capability_address::from_section)
                 .transpose()?,
+            execution_contracts,
             composition: Vec::new(),
             exact_prefix: Vec::new(),
             slot_rules: None,
@@ -373,6 +395,7 @@ impl Sections {
             read_templates,
             capabilities,
             capability_address,
+            execution_contracts,
             model.readout,
             model.story_read,
             model.interaction,
@@ -436,6 +459,12 @@ impl Sections {
         }
         if let Some(a) = &self.capability_address {
             secs.push((capability_address::NAME, capability_address::to_section(a)));
+        }
+        if let Some(c) = &self.execution_contracts {
+            secs.push((
+                execution_contracts::NAME,
+                execution_contracts::to_section(c),
+            ));
         }
         if !self.composition.is_empty() {
             secs.push((COMPOSITION, composition::write(self)));
