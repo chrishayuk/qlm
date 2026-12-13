@@ -17,11 +17,18 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::sync::Arc;
 
+/// The place of the steps that follow every stage, those above the open vocabulary included: they read and
+/// write the complete distribution, at a word start only.
+pub const END: usize = usize::MAX;
+
 /// One distribution step and where the order places it.
 #[derive(Clone, Debug)]
 pub struct PlacedStep {
-    /// How many composed stages come before it (0: directly above the base model).
+    /// How many composed stages come before it (0: directly above the base model), or [`END`].
     pub after: usize,
+    /// Earlier distributions of the same position it also reads: (after how many composed stages, the dense
+    /// row name it reads it under). The session keeps them for the position and offers them as rows.
+    pub reads: Vec<(usize, String)>,
     pub name: String,
     /// The dense types it reads and writes.
     pub from: String,
@@ -33,12 +40,14 @@ pub struct PlacedStep {
 #[derive(Clone, Debug)]
 pub enum StepOperator {
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
+    CopyRead(Arc<crate::copy_read::CopyRead>),
 }
 
 impl StepOperator {
     fn operator(&self) -> &dyn Operator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,
+            StepOperator::CopyRead(r) => &**r,
         }
     }
 }
@@ -58,7 +67,13 @@ fn chain(steps: &[PlacedStep], after: usize) -> Vec<DistributionStep<'_>> {
 /// Checks every placed sequence is a chain and no place is beyond the `stages` composed stages.
 pub fn check(steps: &[PlacedStep], stages: usize) -> Result<(), String> {
     for s in steps {
-        if s.after > stages {
+        if let Some(r) = s.reads.iter().find(|r| r.0 > stages || r.0 > s.after) {
+            return Err(format!(
+                "step '{}' reads the distribution after {} stages as {}: not a stage before it",
+                s.name, r.0, r.1
+            ));
+        }
+        if s.after != END && s.after > stages {
             return Err(format!(
                 "step '{}' is placed after {} stages, the composition has {stages}",
                 s.name, s.after
@@ -171,14 +186,15 @@ pub fn run(
         costs.nodes_read_bound += p.nodes_read;
         costs.held_bound_peak = costs.held_bound_peak.max(p.held);
     }
+    prepare(g, &chain, rows)?;
     let width = lp.len();
     for s in &chain {
         for name in [s.from, s.to] {
-            g.declare_dense(name, width).map_err(e)?;
+            g.declare_dense_log(name, width).map_err(e)?;
         }
     }
     for (name, row) in rows {
-        g.declare_dense(name, row.len()).map_err(e)?;
+        declare(g, steps, name, row.len())?;
     }
     let ty = |g: &Graph, name: &str| g.types.get(name).expect("declared above");
     let last = ty(g, last);
@@ -228,4 +244,118 @@ pub fn run(
     })();
     g.discard_region(&region).map_err(e)?;
     result
+}
+
+/// Writes on the document's newest Token node the rows the chain's operators need there ([`Operator::prepare`]).
+fn prepare(
+    g: &mut Graph,
+    chain: &[DistributionStep<'_>],
+    rows: &[(String, Vec<f64>)],
+) -> Result<(), String> {
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    for s in chain {
+        let new = s.op.prepare(g, rows)?;
+        let Some(&token) = g.token_nodes().last() else {
+            continue;
+        };
+        for (name, row) in new {
+            let t = g.declare_dense(&name, row.len()).map_err(e)?;
+            g.set_dense(token, t, &row).map_err(e)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether any step writes on Token nodes (so every word needs its position computed).
+pub fn settles(steps: &[PlacedStep]) -> bool {
+    steps.iter().any(|s| s.op.operator().token_room() != (0, 0))
+}
+
+/// The room one Token node needs for every step's rows and edges.
+pub fn token_room(steps: &[PlacedStep]) -> (usize, usize) {
+    (steps.iter().map(|s| s.op.operator().token_room())).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+}
+
+/// What the steps write on the Token of the next word, now known to be `word` ([`Operator::settle`]): computed
+/// from the graph as it stands (the word is not on it yet) and the pending position's rows, which are written
+/// on a position node in a region discarded before returning. The caller writes the result with [`write`]
+/// once the Token exists.
+pub fn settle(
+    g: &mut Graph,
+    steps: &[PlacedStep],
+    rows: &[(String, Vec<f64>)],
+    word: u32,
+) -> Result<Vec<crate::cycle::Settlement>, String> {
+    let all: Vec<DistributionStep<'_>> = (steps.iter())
+        .map(|s| DistributionStep {
+            name: &s.name,
+            from: &s.from,
+            to: &s.to,
+            op: s.op.operator(),
+        })
+        .collect();
+    prepare(g, &all, rows)?;
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    for (name, row) in rows {
+        declare(g, steps, name, row.len())?;
+    }
+    let region = g
+        .open_region(StateBudgets {
+            max_nodes: 1,
+            max_edges: 1,
+            max_dense_values: rows.iter().map(|r| r.1.len()).sum(),
+        })
+        .map_err(e)?;
+    let result = (|| {
+        let prov = Provenance {
+            mode: Mode::Statistical,
+            by: None,
+            op: "position".into(),
+        };
+        let pos = g.add_node(NodeKind::Result, prov).map_err(e)?;
+        for (name, row) in rows {
+            let t = g.types.get(name).expect("declared above");
+            g.set_dense(pos, t, row).map_err(e)?;
+        }
+        let mut out = Vec::new();
+        for s in &all {
+            out.extend(s.op.settle(g, pos, word)?);
+        }
+        Ok(out)
+    })();
+    g.discard_region(&region).map_err(e)?;
+    result
+}
+
+/// Writes settlements on Token node `token`.
+pub fn write(
+    g: &mut Graph,
+    token: NodeId,
+    settlements: &[crate::cycle::Settlement],
+) -> Result<(), String> {
+    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
+    for s in settlements {
+        for (name, row) in &s.rows {
+            let t = g.declare_dense(name, row.len()).map_err(e)?;
+            g.set_dense(token, t, row).map_err(e)?;
+        }
+        if let Some((relation, to, weight)) = &s.edge {
+            let r = g.types.id(relation);
+            g.add_edge(token, r, *to, *weight).map_err(e)?;
+        }
+    }
+    Ok(())
+}
+
+/// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be
+/// −∞) or one of the block's rows (finite).
+fn declare(g: &mut Graph, steps: &[PlacedStep], name: &str, width: usize) -> Result<(), String> {
+    let distribution = (steps.iter())
+        .any(|s| s.from == name || s.to == name || s.reads.iter().any(|r| r.1 == name));
+    match distribution {
+        true => g.declare_dense_log(name, width),
+        false => g.declare_dense(name, width),
+    }
+    .map(|_| ())
+    .map_err(|e| format!("row {name}: {e:?}"))
 }

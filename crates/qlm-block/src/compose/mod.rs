@@ -66,7 +66,7 @@ pub use numeric::{
 pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
-pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator};
+pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
 
@@ -447,6 +447,11 @@ impl Composition {
         if on_graph {
             let tokens = token_graph::budgets(max_tokens, token_graph::row_width(&model));
             budgets = token_graph::add_budgets(budgets, tokens);
+            // what the distribution steps keep on each Token node
+            let (values, edges) = steps::token_room(&self.data.steps);
+            budgets.max_dense_values =
+                (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
+            budgets.max_edges = budgets.max_edges.saturating_add(edges);
         }
         let graph = token_graph::model_graph(&model, budgets);
         if let Some(l) = &self.capabilities {

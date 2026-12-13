@@ -279,10 +279,11 @@ fn step() -> sections::StepSection {
         |n: usize, k: f64| -> Vec<f64> { (0..n).map(|i| k * (i as f64 + 1.0) / 8.0).collect() };
     sections::StepSection {
         name: "read".into(),
-        after: Some(St::MaskTerms),
+        after: sections::StepPlace::Stage(St::MaskTerms),
+        reads: Vec::new(),
         from: "prediction/below".into(),
         to: "prediction/read".into(),
-        read: EvidenceParams {
+        read: sections::StepRead::Evidence(Box::new(EvidenceParams {
             words: v,
             d,
             vectors: seq(v * d, 1.0),
@@ -323,7 +324,7 @@ fn step() -> sections::StepSection {
                 scale: vec![],
                 single: false,
             },
-        },
+        })),
     }
 }
 

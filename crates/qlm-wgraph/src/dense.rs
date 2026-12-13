@@ -19,7 +19,10 @@
 //! - inside an open region only the region's nodes can be written;
 //! - a region's discard releases its nodes' rows; a commit keeps the rows of kept nodes under their new ids and
 //!   releases the others;
-//! - a refused write changes nothing.
+//! - a refused write changes nothing;
+//! - values are finite. A type declared with [`Graph::declare_dense_log`] holds log-values, which may also be
+//!   −∞ (the log of zero): it can be stored and read back, but not summed ([`Graph::read_dense`]) or addressed
+//!   ([`crate::dense_address::DenseBilinear`]), where −∞ has no meaning.
 //!
 //! Dense features are never read by token prediction ([`Graph::run`], [`Graph::address`]): writing them on token
 //! nodes leaves every prediction unchanged.
@@ -37,6 +40,8 @@ use std::collections::HashMap;
 #[derive(Clone, Debug)]
 pub(crate) struct DenseStore {
     width: usize,
+    /// Log-values: −∞ is a value.
+    log: bool,
     data: Vec<f64>,
     /// Row → the node that holds it.
     owners: Vec<NodeId>,
@@ -135,13 +140,32 @@ impl Graph {
     /// Declares dense type `name` with `width` values per vector, and returns its id. Re-declaring it with the same
     /// width returns the same id; with another width, or a width of 0, it is refused.
     pub fn declare_dense(&mut self, name: &str, width: usize) -> Result<TypeId, StateError> {
+        self.declare(name, width, false)
+    }
+
+    /// As [`Graph::declare_dense`], for a type of log-values: a value may also be −∞ (never NaN or +∞). A type is
+    /// one or the other: re-declaring it the other way is refused.
+    pub fn declare_dense_log(&mut self, name: &str, width: usize) -> Result<TypeId, StateError> {
+        self.declare(name, width, true)
+    }
+
+    /// Whether dense type `t` was declared with [`Graph::declare_dense_log`].
+    pub fn dense_is_log(&self, t: TypeId) -> bool {
+        self.state.dense.stores.get(&t).is_some_and(|s| s.log)
+    }
+
+    fn declare(&mut self, name: &str, width: usize, log: bool) -> Result<TypeId, StateError> {
         if width == 0 {
             return Err(StateError::Malformed("a dense type of width 0"));
         }
         if let Some(t) = self.types.get(name) {
             if let Some(s) = self.state.dense.stores.get(&t) {
-                return if s.width == width {
+                return if s.width == width && s.log == log {
                     Ok(t)
+                } else if s.width == width {
+                    Err(StateError::Malformed(
+                        "a dense type re-declared with another value range",
+                    ))
                 } else {
                     Err(StateError::Malformed(
                         "a dense type re-declared with another width",
@@ -154,6 +178,7 @@ impl Graph {
             t,
             DenseStore {
                 width,
+                log,
                 data: Vec::new(),
                 owners: Vec::new(),
                 rows: HashMap::new(),
@@ -181,7 +206,7 @@ impl Graph {
                 "a dense vector whose length is not its type's width",
             ));
         }
-        if v.iter().any(|x| !x.is_finite()) {
+        if (v.iter()).any(|&x| !(x.is_finite() || (s.log && x == f64::NEG_INFINITY))) {
             return Err(StateError::Weight);
         }
         let new_row = !s.rows.contains_key(&n);
@@ -233,10 +258,13 @@ impl Graph {
 
     /// `Σ w_j x_j`: the weighted sum of the nodes' type-`t` vectors, summed in the order given (no weights: the zero
     /// vector). The weights are used as given; normalising them is a separate step ([`crate::normalise`]). Refused: an
-    /// undeclared type, a node without a vector of that type, a weight that is not finite.
+    /// undeclared type, a type of log-values, a node without a vector of that type, a weight that is not finite.
     pub fn read_dense(&self, weights: &[(NodeId, f64)], t: TypeId) -> Result<Vec<f64>, StateError> {
         let s = (self.state.dense.stores.get(&t))
             .ok_or(StateError::Malformed("an undeclared dense type"))?;
+        if s.log {
+            return Err(StateError::Malformed("a weighted sum of log-values"));
+        }
         let width = s.width;
         let mut out = vec![0.0; width];
         // nodes are often read in the order their rows were written (a sentence's tokens): the

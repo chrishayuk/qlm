@@ -621,12 +621,18 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
     let read = EvidenceRead::new(Arc::new(common::evidence::read_params(&m, true))).unwrap();
     let step = |after| PlacedStep {
         after,
+        reads: Vec::new(),
         name: "memory".into(),
         from: "prediction/below".into(),
         to: "prediction/memory".into(),
         op: StepOperator::EvidenceRead(Arc::new(read.clone())),
     };
-    for (after, stage) in [(0, None), (2, Some(St::MaskTerms)), (3, Some(St::Slots))] {
+    use qlm_block::sections::{StepPlace, StepRead};
+    for (after, stage) in [
+        (0, StepPlace::Base),
+        (2, StepPlace::Stage(St::MaskTerms)),
+        (3, StepPlace::Stage(St::Slots)),
+    ] {
         let d = ComposeData {
             steps: vec![step(after)],
             ..data(&m)
@@ -640,14 +646,19 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         let s = Sections::from_checkpoint(&ck).unwrap();
         assert_eq!(s.steps.len(), 1);
         assert_eq!(s.steps[0].after, stage);
-        assert_eq!(&s.steps[0].read, read.params());
+        assert_eq!(
+            s.steps[0].read,
+            StepRead::Evidence(Box::new(read.params().clone()))
+        );
         assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
         // following a stage the composition does not list: refused
         let mut bad = s.clone();
-        bad.steps[0].after = Some(St::SpanCopy);
+        bad.steps[0].after = StepPlace::Stage(St::SpanCopy);
         assert!(bad.check().is_err());
         let r = Composition::from_sections(s, &ck.vocab).unwrap();
-        let StepOperator::EvidenceRead(back) = &r.data().steps[0].op;
+        let StepOperator::EvidenceRead(back) = &r.data().steps[0].op else {
+            panic!("an evidence read came back as another operator")
+        };
         assert_eq!(back.content(), read.content());
         assert_eq!(r.data().steps[0].after, after);
         let session = |c: &Composition| {
@@ -672,3 +683,6 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         assert!(differs, "the step changes the predictions");
     }
 }
+
+#[path = "cases/compose_copy.rs"]
+mod copy_cases;

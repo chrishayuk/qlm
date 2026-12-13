@@ -98,6 +98,7 @@ pub mod bench_data;
 pub mod capability_address;
 pub mod compare;
 pub mod compose;
+pub mod copy_read;
 pub mod correct;
 pub mod counted_gate;
 pub mod cycle;

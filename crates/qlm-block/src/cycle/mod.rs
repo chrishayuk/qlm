@@ -31,7 +31,8 @@ mod types;
 
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
-    DistributionStep, DistributionSteps, Operator, Output, Physical, DISTRIBUTION_STEP_SEMANTICS,
+    DistributionStep, DistributionSteps, Operator, Output, Physical, Settlement,
+    DISTRIBUTION_STEP_SEMANTICS,
 };
 pub use driver::{run_cycle, run_cycle_scoped};
 pub use effect::EffectTransform;
