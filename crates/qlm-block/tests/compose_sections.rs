@@ -196,7 +196,7 @@ fn data(m: &Model) -> ComposeData {
             boolean: None,
         }),
         scorer: None,
-        steps: Vec::new(),
+        order: Vec::new(),
     }
 }
 
@@ -640,8 +640,8 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
     use qlm_block::evidence_read::EvidenceRead;
     let m = model();
     let read = EvidenceRead::new(Arc::new(common::evidence::read_params(&m, true))).unwrap();
-    let step = |after| PlacedStep {
-        after,
+    let step = || PlacedStep {
+        rows: true,
         reads: Vec::new(),
         name: "memory".into(),
         from: "prediction/below".into(),
@@ -655,7 +655,8 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         (3, StepPlace::Stage(St::Slots)),
     ] {
         let d = ComposeData {
-            steps: vec![step(after)],
+            order: qlm_block::compose::order_of(config(&m).stages.len(), [(Some(after), step())])
+                .unwrap(),
             ..data(&m)
         };
         let c = Composition::new(config(&m), d, m.v1()).unwrap();
@@ -676,12 +677,35 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         let mut bad = s.clone();
         bad.steps[0].after = StepPlace::Stage(St::SpanCopy);
         assert!(bad.check().is_err());
+        // a second step listed after it that stands below it: refused by name, nothing is reordered
+        if after > 0 {
+            let mut out_of_place = s.clone();
+            let mut lower = out_of_place.steps[0].clone();
+            lower.name = "lower".into();
+            lower.after = StepPlace::Base;
+            out_of_place.steps.push(lower);
+            let Err(e) = Composition::from_sections(out_of_place, &ck.vocab) else {
+                panic!("an out-of-place step was accepted")
+            };
+            assert!(
+                e.contains("\"lower\" is out of place") && e.contains("\"memory\""),
+                "{e}"
+            );
+        }
         let r = Composition::from_sections(s, &ck.vocab).unwrap();
-        let StepOperator::EvidenceRead(back) = &r.data().steps[0].op else {
+        // the step comes back in the order where it stood: after that many stages
+        let order = &r.data().order;
+        let at = (order.iter())
+            .position(|e| matches!(e, qlm_block::compose::Entry::Step(_)))
+            .unwrap();
+        let qlm_block::compose::Entry::Step(back) = &order[at] else {
+            unreachable!()
+        };
+        let StepOperator::EvidenceRead(back) = &back.op else {
             panic!("an evidence read came back as another operator")
         };
         assert_eq!(back.content(), read.content());
-        assert_eq!(r.data().steps[0].after, after);
+        assert_eq!(at, after);
         let session = |c: &Composition| {
             c.session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
                 .unwrap()

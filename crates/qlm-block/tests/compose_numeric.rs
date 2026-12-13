@@ -943,28 +943,28 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
     let m = model();
     let p = common::evidence::read_params(&m, false);
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
-    let step = |after| PlacedStep {
-        after,
+    let step = || PlacedStep {
+        rows: true,
         reads: Vec::new(),
         name: "read".into(),
         from: "prediction/below".into(),
         to: "prediction/read".into(),
         op: StepOperator::EvidenceRead(Arc::new(read.clone())),
     };
-    let with = |steps| {
+    let stages = config(&m, vec![]).stages.len();
+    let with = |after: Option<usize>| {
         let d = ComposeData {
-            steps,
+            order: qlm_block::compose::order_of(stages, after.map(|a| (Some(a), step())))?,
             ..data(&m, false)
         };
         Composition::new(config(&m, vec![]), d, m.v1())
     };
     // placed beyond the stages: refused when the composition is made
-    let stages = config(&m, vec![]).stages.len();
-    assert!(with(vec![step(stages + 1)]).is_err());
-    let mut a = (with(vec![step(stages)]).unwrap())
+    assert!(with(Some(stages + 1)).is_err());
+    let mut a = (with(Some(stages)).unwrap())
         .session(m.clone(), Policy::Threshold, 64)
         .unwrap();
-    let mut b = (with(vec![]).unwrap())
+    let mut b = (with(None).unwrap())
         .session(m.clone(), Policy::Threshold, 64)
         .unwrap();
     let end = m.end() as u32;
@@ -1047,14 +1047,21 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
     let stages = config(&m, vec![]).stages.len();
     let d = ComposeData {
-        steps: vec![PlacedStep {
-            after: stages,
-            reads: Vec::new(),
-            name: "read".into(),
-            from: "prediction/below".into(),
-            to: "prediction/read".into(),
-            op: StepOperator::EvidenceRead(Arc::new(read)),
-        }],
+        order: qlm_block::compose::order_of(
+            stages,
+            [(
+                Some(stages),
+                PlacedStep {
+                    rows: true,
+                    reads: Vec::new(),
+                    name: "read".into(),
+                    from: "prediction/below".into(),
+                    to: "prediction/read".into(),
+                    op: StepOperator::EvidenceRead(Arc::new(read)),
+                },
+            )],
+        )
+        .unwrap(),
         ..data(&m, false)
     };
     let mut a = (Composition::new(config(&m, vec![]), d, m.v1()).unwrap())

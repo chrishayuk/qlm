@@ -4,9 +4,11 @@
 //! first row), runs the sequence on the cycle driver, reads the last row back, and discards the region: nothing
 //! of a position's prediction outlives it.
 //!
-//! The order below the open vocabulary is a list of steps (the composition's stages, each a step of the cycle);
-//! a placed step's `after` counts the steps of that list before it. Folding the placed steps into the one list
-//! (so that `after` goes) is the remaining part of migration plan step 11b.
+//! **The order is one list** ([`Entry`] in a composition's data, [`PlacedStep`]s in a session): the stages
+//! below the open vocabulary, the open vocabulary, the computation reads, and the steps on the complete
+//! distribution, each a step of the cycle, in the order they are applied. A step that reads the position's rows
+//! says so ([`PlacedStep::rows`]); consecutive such steps run as one sequence of the cycle. A step that reads an
+//! earlier distribution of the position names the step that made it ([`PlacedStep::reads`]).
 
 use crate::cycle::{
     run_cycle, CycleConfig, CycleTypes, DenseBounds, DistributionStep, DistributionSteps,
@@ -17,18 +19,105 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
 use std::sync::Arc;
 
-/// The place of the steps that follow every stage, those above the open vocabulary included: they read and
-/// write the complete distribution, at a word start only.
-pub const END: usize = usize::MAX;
+/// The name of the base model's distribution, for a step that reads it ([`PlacedStep::reads`]).
+pub const BASE: &str = "prediction/base";
 
-/// One distribution step and where the order places it.
+/// One entry of a composition's order (model data): a stage of its configuration (by index, in the
+/// configuration's order), a distribution step, or the place of the open vocabulary and the reads above it.
+/// What follows [`Entry::OpenVocabulary`] applies to the complete distribution, at a word start only.
+#[derive(Clone, Debug)]
+pub enum Entry {
+    Stage(usize),
+    Step(PlacedStep),
+    OpenVocabulary,
+}
+
+/// The stages in their configured order with no step among them: the order of a composition that lists none.
+pub fn stages_only(stages: usize) -> Vec<Entry> {
+    (0..stages).map(Entry::Stage).collect()
+}
+
+/// The order of a composition with `stages` stages and `steps`, each standing after that many stages (`None`:
+/// on the complete distribution, above the open vocabulary). Steps at the same place keep the order given.
+pub fn order_of(
+    stages: usize,
+    steps: impl IntoIterator<Item = (Option<usize>, PlacedStep)>,
+) -> Result<Vec<Entry>, String> {
+    let mut at: Vec<Vec<PlacedStep>> = vec![Vec::new(); stages + 2];
+    for (after, step) in steps {
+        match after {
+            Some(n) if n > stages => {
+                return Err(format!(
+                    "step '{}' stands after {n} stages, the composition has {stages}",
+                    step.name
+                ))
+            }
+            Some(n) => at[n].push(step),
+            None => at[stages + 1].push(step),
+        }
+    }
+    let complete = at.pop().expect("sized above");
+    let mut order = Vec::new();
+    for (i, here) in at.into_iter().enumerate() {
+        if i > 0 {
+            order.push(Entry::Stage(i - 1));
+        }
+        order.extend(here.into_iter().map(Entry::Step));
+    }
+    if !complete.is_empty() {
+        order.push(Entry::OpenVocabulary);
+        order.extend(complete.into_iter().map(Entry::Step));
+    }
+    Ok(order)
+}
+
+/// The steps of an order, in order.
+pub fn steps_of(order: &[Entry]) -> impl Iterator<Item = &PlacedStep> {
+    order.iter().filter_map(|e| match e {
+        Entry::Step(s) => Some(s),
+        _ => None,
+    })
+}
+
+/// Checks an order of a composition with `stages` stages: every stage once, in the configuration's order; the
+/// open vocabulary's place at most once, after them.
+pub fn check_order(order: &[Entry], stages: usize) -> Result<(), String> {
+    let (mut next, mut open) = (0, false);
+    for e in order {
+        match e {
+            Entry::Stage(_) if open => {
+                return Err("the order lists a stage after the open vocabulary's place".into())
+            }
+            Entry::Stage(i) if *i == next => next += 1,
+            Entry::Stage(i) => {
+                return Err(format!(
+                    "the order lists stage {i} where stage {next} stands"
+                ))
+            }
+            Entry::OpenVocabulary if open => {
+                return Err("the order lists the open vocabulary's place twice".into())
+            }
+            Entry::OpenVocabulary => open = true,
+            Entry::Step(_) => {}
+        }
+    }
+    match next == stages {
+        true => Ok(()),
+        false => Err(format!(
+            "the order lists {next} of the composition's {stages} stages"
+        )),
+    }
+}
+
+/// One distribution step of a session's order.
 #[derive(Clone, Debug)]
 pub struct PlacedStep {
-    /// How many composed stages come before it (0: directly above the base model), or [`END`].
-    pub after: usize,
-    /// Earlier distributions of the same position it also reads: (after how many composed stages, the dense
-    /// row name it reads it under). The session keeps them for the position and offers them as rows.
-    pub reads: Vec<(usize, String)>,
+    /// Whether it reads the position's rows: the block's state rows and the distributions kept for it. Such
+    /// steps that follow one another run as one sequence. A step that reads the graph alone says false.
+    pub rows: bool,
+    /// Earlier distributions of the same position it also reads: (the `to` of the step that made it, or
+    /// [`BASE`]; the dense row name it reads it under). The session keeps them for the position.
+    pub reads: Vec<(String, String)>,
     pub name: String,
     /// The dense types it reads and writes.
     pub from: String,
@@ -84,9 +173,8 @@ impl StepOperator {
     }
 }
 
-/// The steps placed after `after` stages, as a checked chain (empty: none there).
-fn chain(steps: &[PlacedStep], after: usize) -> Vec<DistributionStep<'_>> {
-    (steps.iter().filter(|s| s.after == after))
+fn chain(steps: &[PlacedStep]) -> Vec<DistributionStep<'_>> {
+    (steps.iter())
         .map(|s| DistributionStep {
             name: &s.name,
             from: &s.from,
@@ -96,22 +184,37 @@ fn chain(steps: &[PlacedStep], after: usize) -> Vec<DistributionStep<'_>> {
         .collect()
 }
 
-/// Checks every placed sequence is a chain and no place is beyond the `stages` composed stages.
-pub fn check(steps: &[PlacedStep], stages: usize) -> Result<(), String> {
-    for s in steps {
-        if let Some(r) = s.reads.iter().find(|r| r.0 > stages || r.0 > s.after) {
-            return Err(format!(
-                "step '{}' reads the distribution after {} stages as {}: not a stage before it",
-                s.name, r.0, r.1
-            ));
+/// The end of the unit that starts at `i`: a step that reads the graph alone is a unit; steps that read the
+/// position's rows and follow one another are one.
+fn unit(order: &[PlacedStep], i: usize, end: usize) -> usize {
+    match order[i].rows {
+        false => i + 1,
+        true => (i..end).find(|&j| !order[j].rows).unwrap_or(end),
+    }
+}
+
+/// Checks a session's order: every sequence of row-reading steps is a chain, and a distribution a step reads
+/// by name is the base's or made by a unit before it. `bounds` are where the order is cut (a sequence does not
+/// run across the open vocabulary's place).
+pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
+    let mut made = vec![BASE];
+    let mut i = 0;
+    while i < order.len() {
+        let cut = (bounds.iter().copied())
+            .find(|&b| b > i)
+            .unwrap_or(order.len());
+        let j = unit(order, i, cut.min(order.len()));
+        for s in &order[i..j] {
+            if let Some(r) = s.reads.iter().find(|r| !made.contains(&r.0.as_str())) {
+                return Err(format!(
+                    "step '{}' reads the distribution {} as {}: no step before it makes it",
+                    s.name, r.0, r.1
+                ));
+            }
         }
-        if s.after != END && s.after > stages {
-            return Err(format!(
-                "step '{}' is placed after {} stages, the composition has {stages}",
-                s.name, s.after
-            ));
-        }
-        DistributionSteps::new(&chain(steps, s.after)).check()?;
+        DistributionSteps::new(&chain(&order[i..j])).check()?;
+        made.push(&order[j - 1].to);
+        i = j;
     }
     Ok(())
 }
@@ -138,9 +241,7 @@ pub struct StepLimits {
 
 /// Whether origin `origin` can be pushed: every step's operator must accept it.
 pub fn accepts(steps: &[PlacedStep], origin: Option<Mode>) -> Result<(), String> {
-    steps
-        .iter()
-        .try_for_each(|s| s.op.operator().accepts(origin))
+    (steps.iter().filter(|s| s.rows)).try_for_each(|s| s.op.operator().accepts(origin))
 }
 
 /// The cycle's bounds for a chain over rows of `width`: exactly its steps, one application each, the work its
@@ -187,37 +288,61 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
     }
 }
 
-/// Runs the steps placed after `after` stages on distribution `lp` (returned unchanged when none is placed
-/// there). `rows` are the position's dense rows (type name, values), written on the position node for the
-/// operators to read. Everything written is discarded before returning, on success and on refusal alike.
+/// The distributions of a position that a later step reads by name, as they stood when they were made.
+pub type Kept = Vec<(String, Vec<f64>)>;
+
+/// Keeps `lp` under each name a step of `order` reads distribution `made` by.
+pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
+    for r in order.iter().flat_map(|s| &s.reads) {
+        if r.0 == made && !kept.iter().any(|k| k.0 == r.1) {
+            kept.push((r.1.clone(), lp.to_vec()));
+        }
+    }
+}
+
+/// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
+/// values), written on the position node for the steps that read them, with the distributions kept so far when
+/// a step of the unit reads one. Everything written is discarded before returning, on success and on refusal
+/// alike.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     g: &mut Graph,
     t: &CycleTypes,
-    steps: &[PlacedStep],
-    after: usize,
+    order: &[PlacedStep],
+    range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
-    lp: Vec<f64>,
+    kept: &mut Kept,
+    mut lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
 ) -> Result<Vec<f64>, String> {
-    run_chain(g, t, steps, chain(steps, after), rows, lp, account)
-}
-
-/// One step that stands in the order where a stage stood (an existing stage moved onto the cycle): `lp` through
-/// its operator, as [`run`] runs a placed sequence. It reads the graph alone: the position offers it no rows.
-pub fn run_entry(
-    g: &mut Graph,
-    t: &CycleTypes,
-    step: &PlacedStep,
-    lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
-) -> Result<Vec<f64>, String> {
-    let chain = vec![DistributionStep {
-        name: &step.name,
-        from: &step.from,
-        to: &step.to,
-        op: step.op.operator(),
-    }];
-    run_chain(g, t, &[], chain, &[], lp, account)
+    let (limits, costs) = account;
+    let mut i = range.start;
+    while i < range.end {
+        let j = unit(order, i, range.end);
+        let steps = &order[i..j];
+        let with_kept;
+        let unit_rows: &[(String, Vec<f64>)] =
+            match (steps[0].rows, steps.iter().any(|s| !s.reads.is_empty())) {
+                (false, _) => &[],
+                (true, false) => rows,
+                (true, true) => {
+                    with_kept = [rows, kept.as_slice()].concat();
+                    &with_kept
+                }
+            };
+        lp = run_chain(
+            g,
+            t,
+            order,
+            chain(steps),
+            unit_rows,
+            lp,
+            (limits, &mut *costs),
+        )?;
+        keep(order, kept, &order[j - 1].to, &lp);
+        i = j;
+    }
+    Ok(lp)
 }
 
 fn run_chain(
@@ -332,13 +457,14 @@ fn prepare(
 }
 
 /// Whether any step writes on Token nodes (so every word needs its position computed).
-pub fn settles(steps: &[PlacedStep]) -> bool {
-    steps.iter().any(|s| s.op.operator().token_room() != (0, 0))
+pub fn settles(step: &PlacedStep) -> bool {
+    step.op.operator().token_room() != (0, 0)
 }
 
 /// The room one Token node needs for every step's rows and edges.
-pub fn token_room(steps: &[PlacedStep]) -> (usize, usize) {
-    (steps.iter().map(|s| s.op.operator().token_room())).fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+pub fn token_room<'a>(steps: impl IntoIterator<Item = &'a PlacedStep>) -> (usize, usize) {
+    (steps.into_iter().map(|s| s.op.operator().token_room()))
+        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
 }
 
 /// What the steps write on the Token of the next word, now known to be `word` ([`Operator::settle`]): computed
@@ -347,7 +473,8 @@ pub fn token_room(steps: &[PlacedStep]) -> (usize, usize) {
 /// once the Token exists.
 pub fn settle(
     g: &mut Graph,
-    steps: &[PlacedStep],
+    order: &[PlacedStep],
+    steps: &[&PlacedStep],
     rows: &[(String, Vec<f64>)],
     word: u32,
 ) -> Result<Vec<crate::cycle::Settlement>, String> {
@@ -362,7 +489,7 @@ pub fn settle(
     prepare(g, &all, rows)?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     for (name, row) in rows {
-        declare(g, steps, name, row.len())?;
+        declare(g, order, name, row.len())?;
     }
     let region = g
         .open_region(StateBudgets {
@@ -423,4 +550,131 @@ fn declare(g: &mut Graph, steps: &[PlacedStep], name: &str, width: usize) -> Res
     }
     .map(|_| ())
     .map_err(|e| format!("row {name}: {e:?}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn step(name: &str) -> PlacedStep {
+        struct Same;
+        impl Operator for Same {
+            fn content(&self) -> qlm_program::capability::Id {
+                qlm_program::template::ContentHasher::new("test/same").finish()
+            }
+            fn apply(
+                &self,
+                _: &Graph,
+                _: NodeId,
+                _: NodeId,
+                row: &[f64],
+            ) -> Result<crate::cycle::Output, String> {
+                Ok(crate::cycle::Output {
+                    row: row.to_vec(),
+                    work: 0,
+                    counted: Default::default(),
+                })
+            }
+            fn work(&self) -> u64 {
+                0
+            }
+            fn physical(&self, _: &Graph) -> crate::cycle::Physical {
+                Default::default()
+            }
+        }
+        PlacedStep {
+            rows: true,
+            reads: Vec::new(),
+            name: name.into(),
+            from: format!("{name}/below"),
+            to: name.into(),
+            op: StepOperator::Other(Arc::new(Same)),
+        }
+    }
+
+    fn shape(order: &[Entry]) -> String {
+        (order.iter())
+            .map(|e| match e {
+                Entry::Stage(i) => i.to_string(),
+                Entry::Step(s) => s.name.clone(),
+                Entry::OpenVocabulary => "|".into(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// An order lists every stage once, in the configuration's order, and the open vocabulary's place at most
+    /// once, after them; steps stand anywhere. `order_of` builds it from places, keeping the order given among
+    /// steps at one place.
+    #[test]
+    fn an_order_is_one_list_and_is_checked() {
+        let o = order_of(
+            2,
+            [
+                (None, step("e")),
+                (Some(1), step("b")),
+                (Some(0), step("a")),
+                (Some(1), step("c")),
+                (Some(2), step("d")),
+            ],
+        )
+        .unwrap();
+        assert_eq!(shape(&o), "a 0 b c 1 d | e");
+        check_order(&o, 2).unwrap();
+        assert_eq!(steps_of(&o).count(), 5);
+        assert_eq!(shape(&stages_only(3)), "0 1 2");
+        check_order(&stages_only(3), 3).unwrap();
+        assert!(order_of(2, [(Some(3), step("x"))]).is_err());
+        // no step at the end: no place for the open vocabulary is listed
+        assert_eq!(shape(&order_of(1, [(Some(1), step("a"))]).unwrap()), "0 a");
+        for (bad, why) in [
+            (
+                vec![Entry::Stage(1), Entry::Stage(0)],
+                "stage 1 where stage 0",
+            ),
+            (vec![Entry::Stage(0)], "1 of the composition's 2"),
+            (
+                vec![Entry::Stage(0), Entry::OpenVocabulary, Entry::Stage(1)],
+                "after the open vocabulary",
+            ),
+            (
+                vec![
+                    Entry::Stage(0),
+                    Entry::Stage(1),
+                    Entry::OpenVocabulary,
+                    Entry::OpenVocabulary,
+                ],
+                "twice",
+            ),
+        ] {
+            let e = check_order(&bad, 2).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    /// A step reads by name only a distribution made before it; consecutive row-reading steps are one chain.
+    #[test]
+    fn a_step_reads_only_what_is_made_before_it() {
+        let reading = |name: &str, made: &str| PlacedStep {
+            reads: vec![(made.into(), "kept".into())],
+            ..step(name)
+        };
+        let graph_only = |name: &str| PlacedStep {
+            rows: false,
+            ..step(name)
+        };
+        check(&[graph_only("s"), reading("a", BASE)], &[1]).unwrap();
+        check(&[graph_only("s"), reading("a", "s")], &[1]).unwrap();
+        let e = check(&[reading("a", "s"), graph_only("s")], &[2]).unwrap_err();
+        assert!(e.contains("no step before it makes it"), "{e}");
+        // two row-reading steps in a row must chain (the second reads what the first writes)
+        assert!(check(&[step("a"), step("b")], &[2]).is_err());
+        let chained = PlacedStep {
+            from: "a".into(),
+            ..step("b")
+        };
+        check(&[step("a"), chained.clone()], &[2]).unwrap();
+        // not across the open vocabulary's place: each side is its own sequence
+        check(&[step("a"), step("b")], &[1]).unwrap();
+    }
 }

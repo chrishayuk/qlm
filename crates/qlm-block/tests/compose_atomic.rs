@@ -285,7 +285,7 @@ fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<M
         panics,
     };
     let step = qlm_block::compose::PlacedStep {
-        after: 0,
+        rows: false,
         reads: Vec::new(),
         name: "faulty".into(),
         from: "prediction/faulty/below".into(),
