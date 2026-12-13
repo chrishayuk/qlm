@@ -18,11 +18,13 @@ This document mixes three things, now kept apart. Details are in `docs/stocktake
 
   Since then the convergence has connected them: a composed session's document state is one working graph (Token,
   Sentence, Entity and Capability nodes, the numeric read's regions), the capability library is a checkpoint section,
-  and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects and dense maps over the graph. What remains
-  transitional is in `architecture/status.md`.
+  and the bounded cycle (`qlm_block::cycle`) runs capabilities, effects, dense maps and the composed session's
+  distribution steps over the graph (13 December 2026: every composed mechanism is a step of one ordered list). What
+  remains transitional is in `architecture/status.md`.
 - **Transitional mechanisms.** These are kept until migrated, with parity:
-  - `compose`'s fixed stage list and its per-mechanism sessions (slots, span copy, spell, quantity, counted gate,
-    compare);
+  - the base story session's per-session arrays, and the token array read path;
+  - the standalone per-mechanism sessions (slots, span copy, spell), which the composed path no longer uses;
+  - the numeric read's own derivation enumeration, beam and scoring;
   - the Python wrapper layers of research candidates.
 - **Target architecture** (`stocktake/03`, under review). Graph-native QLM:
   - an immutable, content-addressed model graph;
