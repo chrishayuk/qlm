@@ -600,6 +600,11 @@ impl TopStage for NumericStage {
             return Err("a said value spans more Token nodes than the document holds".into());
         };
         let t = QuantityTypes::intern(&mut g);
+        // A record of the question (a Quantity read from its text, no operation) can carry the said value and be
+        // retained as an operand of the chosen Result. It is not a Result: the saying does not express it.
+        let results: Vec<(qlm_wgraph::basics::NodeId, f64)> = (said.results.iter().copied())
+            .filter(|r| g.kind(r.0) == Some(qlm_wgraph::NodeKind::Result))
+            .collect();
         write_said(
             &mut g,
             &t,
@@ -607,7 +612,7 @@ impl TopStage for NumericStage {
             said.tokens,
             said.value,
             said.goal,
-            &said.results,
+            &results,
         )
         .map_err(|e| format!("{e:?}"))
     }

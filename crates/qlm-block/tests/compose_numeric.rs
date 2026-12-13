@@ -812,3 +812,19 @@ fn a_said_value_with_no_surviving_result_records_the_saying_and_expresses_nothin
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].0, "responds_to");
 }
+
+/// Saying a value that is one of the question's own records. The record (a Quantity, level 0, no operation) is
+/// retained as an operand of the chosen Result and carries the said value, but it is not a Result: the saying is
+/// recorded and responds to the Goal, expresses nothing, and the push is not refused.
+#[test]
+fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
+    let (said, out, goal_out, status) = said_on_graph("3");
+    assert_eq!(said, qlm_alu::Value::Int(3.into()));
+    assert_eq!(status, (true, false));
+    assert_eq!(
+        goal_out,
+        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+    );
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].0, "responds_to");
+}
