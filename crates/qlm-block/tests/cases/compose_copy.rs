@@ -1,0 +1,319 @@
+//! The gated copy read ([`qlm_block::copy_read`]) as a distribution step at the end of a composed session's
+//! order: what it reads and keeps is on the document's graph, and nothing else.
+//! - the session's distribution equals the read's arithmetic applied to what the graph holds (Token words,
+//!   origins and address rows, the newest Token's running evidences) and the two distributions of the position;
+//! - every accepted word is settled exactly once: one running row per Token; a gate row and one edge to the word
+//!   read when the gate opened, neither when it did not;
+//! - reading a position twice changes nothing; no region stays open; a refused push changes nothing;
+//! - inside a spelled word the step is silent and writes nothing; the word is settled once, when it ends, as the
+//!   unknown word, with the read made at its start;
+//! - the step round-trips through a checkpoint with its content id.
+
+use super::*;
+use qlm_block::copy_read::{self, CopyParams, CopyRead};
+use qlm_block::cycle::Operator;
+use qlm_wgraph::Mode;
+
+/// Model data over `m`, from a fixed arithmetic sequence; the gate's bias is `bias`.
+fn params(m: &Model, bias: f64) -> CopyParams {
+    let (state, k, a) = (m.width(), 3, 2);
+    let mut x = 7u64;
+    let mut r = |n: usize| -> Vec<f64> {
+        (0..n)
+            .map(|_| {
+                x = x
+                    .wrapping_mul(6364136223846793005)
+                    .wrapping_add(1442695040888963407);
+                ((x >> 33) % 2001) as f64 / 1000.0 - 1.0
+            })
+            .collect()
+    };
+    CopyParams {
+        words: m.v1(),
+        unknown: UNK,
+        sources: vec![Mode::Observed],
+        state,
+        mean: r(state),
+        projection: r(state * k),
+        k,
+        address: r(2 * k * a),
+        a,
+        feature_mean: r(6),
+        feature_scale: vec![1.5; 6],
+        gate: [vec![bias], r(6).iter().map(|w| w / 8.0).collect()].concat(),
+        logit_clip: 30.0,
+        threshold: 0.5,
+        rates: vec![0.5, 0.9],
+        delta_clip: 10.0,
+        copy_floor: 1e-4,
+        entropy_floor: -700.0,
+        tiny: 1e-300,
+        max_words: 200,
+        state_row: "block.x".into(),
+        evidence_row: "prediction/below".into(),
+        label: "copy".into(),
+    }
+}
+
+fn composition(m: &Arc<Model>, p: CopyParams) -> Composition {
+    let d = ComposeData {
+        steps: vec![PlacedStep {
+            after: STEPS_END,
+            // the distribution below the open vocabulary: every stage of the stack applied
+            reads: vec![(config(m).stages.len(), "prediction/below".into())],
+            name: "copy".into(),
+            from: "prediction/complete".into(),
+            to: "prediction/copy".into(),
+            op: StepOperator::CopyRead(Arc::new(CopyRead::new(Arc::new(p)).unwrap())),
+        }],
+        ..data(m)
+    };
+    Composition::new(config(m), d, m.v1()).unwrap()
+}
+
+fn session(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
+    c.session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+        .unwrap()
+}
+
+/// What the graph holds for the read: the history, the address rows, the newest Token's running evidences.
+fn held(
+    s: &ComposedSession<Arc<Model>>,
+) -> (qlm_block::evidence_read::History, Vec<Vec<f64>>, Vec<f64>) {
+    let g = s.document().graph();
+    let row = |n, name: &str| (g.types.get(name)).and_then(|t| g.dense(n, t).map(<[f64]>::to_vec));
+    let nodes = g.token_nodes();
+    let q = (nodes.iter())
+        .map(|&n| row(n, "copy.address").unwrap_or_default())
+        .collect();
+    let running = (nodes.last())
+        .and_then(|&n| row(n, "copy.running"))
+        .unwrap_or(vec![0.0; 2]);
+    let h = qlm_block::evidence_read::history(&g, u32::MAX).unwrap();
+    (h, q, running)
+}
+
+/// The words pushed (a repeating pattern, the unknown word among them) and their origins.
+fn pushes(m: &Model) -> Vec<(u32, Mode)> {
+    let end = m.end() as u32;
+    let w = [
+        20, 5, 7, UNK, 20, 5, 7, 9, end, 20, 5, 7, 20, 5, 22, 20, 5, 7,
+    ];
+    (w.iter().enumerate())
+        .map(|(i, &t)| {
+            (
+                t,
+                if i < 12 {
+                    Mode::Observed
+                } else {
+                    Mode::Statistical
+                },
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn the_copy_read_at_the_end_reads_and_settles_on_the_graph() {
+    let m = model();
+    let plain_c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    for (bias, opens) in [(6.0, true), (-6.0, false)] {
+        let p = params(&m, bias);
+        let (mut s, mut plain) = (
+            session(&composition(&m, p.clone()), &m),
+            session(&plain_c, &m),
+        );
+        let (mut acted, mut read_any) = (0, 0);
+        for (i, (t, origin)) in pushes(&m).into_iter().enumerate() {
+            let lp = s.next_log_probs().unwrap();
+            let (nodes, values) = {
+                let g = s.document().graph();
+                assert_eq!(g.open_regions(), 0);
+                (g.len(), g.dense_values())
+            };
+            // a second read of the position: the same bits, and the graph as it was
+            assert_eq!(s.next_log_probs().unwrap(), lp);
+            {
+                let g = s.document().graph();
+                assert_eq!(
+                    (g.len(), g.dense_values(), g.open_regions()),
+                    (nodes, values, 0)
+                );
+            }
+            let (incoming, base) = (
+                plain.next_log_probs().unwrap(),
+                plain.base_log_probs().unwrap(),
+            );
+            let (h, q, running) = held(&s);
+            let reading = copy_read::read(&p, &h, &q, &base, &running).unwrap();
+            assert_eq!(
+                lp,
+                copy_read::mix(&p, reading.as_ref(), &incoming).unwrap(),
+                "position {i}"
+            );
+            let open = reading.as_ref().is_some_and(|r| r.gate > p.threshold);
+            assert_eq!(
+                lp != incoming,
+                open,
+                "the step changes the distribution exactly when the gate opens"
+            );
+            read_any += reading.is_some() as usize;
+            acted += open as usize;
+            let want = copy_read::settle(&p, reading.as_ref(), t, &base, &running).unwrap();
+            s.push_from(t, origin).unwrap();
+            plain.push_from(t, origin).unwrap();
+            // settled once, on the new Token; a gate row and one edge exactly when the gate opened
+            let g = s.document().graph();
+            let nodes = g.token_nodes();
+            let ty = |name: &str| g.types.get(name);
+            let newest = *nodes.last().unwrap();
+            assert_eq!(nodes.len(), i + 1);
+            assert_eq!(
+                g.dense(newest, ty("copy.running").unwrap()).unwrap(),
+                &want[..]
+            );
+            let carrying = |name: &str| ty(name).map_or(0, |t| g.dense_nodes(t).len());
+            assert_eq!(carrying("copy.running"), i + 1);
+            assert_eq!(carrying("copy.gate"), acted);
+            let edges = ty("copy.read").map_or(Vec::new(), |r| g.edges(newest, r));
+            match (open, reading) {
+                (true, Some(r)) => {
+                    let (place, weight) = r.best();
+                    assert_eq!(edges.len(), 1);
+                    assert_eq!((edges[0].dst, edges[0].weight), (nodes[place + 1], weight));
+                    let gate = g.dense(newest, ty("copy.gate").unwrap()).unwrap();
+                    assert_eq!(gate, &[r.gate]);
+                }
+                _ => assert!(edges.is_empty()),
+            }
+            assert_eq!(g.open_regions(), 0);
+        }
+        assert!(read_any > 4, "the history offers places to copy from");
+        assert_eq!(acted > 0, opens);
+    }
+}
+
+#[test]
+fn a_refused_push_leaves_the_graph_and_the_prediction_as_they_were() {
+    let m = model();
+    let mut s = session(&composition(&m, params(&m, 6.0)), &m);
+    for (t, origin) in pushes(&m).into_iter().take(8) {
+        s.push_from(t, origin).unwrap();
+    }
+    let lp = s.next_log_probs().unwrap();
+    let before = {
+        let g = s.document().graph();
+        (g.len(), g.dense_values(), g.token_nodes().len())
+    };
+    // a word without its origin, and an id outside the vocabulary
+    assert!(s.push_unscored(5).is_err());
+    assert!(s.push_from(s.n_vocab() as u32 + 7, Mode::Observed).is_err());
+    let g = s.document().graph();
+    assert_eq!((g.len(), g.dense_values(), g.token_nodes().len()), before);
+    assert_eq!(g.open_regions(), 0);
+    drop(g);
+    assert_eq!(s.next_log_probs().unwrap(), lp);
+}
+
+#[test]
+fn a_copy_step_round_trips_through_a_checkpoint() {
+    use qlm_block::sections::{StepPlace, StepRead};
+    let m = model();
+    let p = params(&m, 6.0);
+    let c = composition(&m, p.clone());
+    let (_t, path) = write(&c, &m, "copy-step");
+    let ck = Checkpoint::open(&path).unwrap();
+    let s = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(s.steps[0].after, StepPlace::End);
+    assert_eq!(
+        s.steps[0].reads,
+        vec![(StepPlace::Stage(St::Slots), "prediction/below".to_string())]
+    );
+    assert_eq!(s.steps[0].read, StepRead::Copy(Box::new(p.clone())));
+    assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
+    // a kept distribution must be one below the open vocabulary
+    let mut bad = s.clone();
+    bad.steps[0].reads[0].0 = StepPlace::End;
+    assert!(bad.check().is_err());
+    let r = Composition::from_sections(s, &ck.vocab).unwrap();
+    let StepOperator::CopyRead(back) = &r.data().steps[0].op else {
+        panic!("a copy read came back as another operator")
+    };
+    assert_eq!(
+        back.content(),
+        CopyRead::new(Arc::new(p)).unwrap().content()
+    );
+    let (mut a, mut b) = (session(&c, &m), session(&r, &m));
+    for (t, origin) in pushes(&m) {
+        assert_eq!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+        a.push_from(t, origin).unwrap();
+        b.push_from(t, origin).unwrap();
+    }
+}
+
+#[test]
+fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
+    let m = model();
+    let p = params(&m, 6.0);
+    let c = composition(&m, p.clone());
+    let plain_c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, mut plain) = (session(&c, &m), session(&plain_c, &m));
+    for (t, origin) in pushes(&m).into_iter().take(12) {
+        s.push_from(t, origin).unwrap();
+        plain.push_from(t, origin).unwrap();
+    }
+    // the read at the word's start, from what the graph holds
+    let below = s.position_row("prediction/below").unwrap().unwrap();
+    assert_eq!(below, plain.base_log_probs().unwrap());
+    assert_eq!(s.position_row("no such row").unwrap(), None);
+    s.next_log_probs().unwrap();
+    let (h, q, running) = held(&s);
+    let reading = copy_read::read(&p, &h, &q, &below, &running).unwrap();
+    assert!(reading.as_ref().is_some_and(|r| r.gate > p.threshold));
+    let want = copy_read::settle(&p, reading.as_ref(), UNK, &below, &running).unwrap();
+    let counts = |s: &ComposedSession<Arc<Model>>| {
+        let g = s.document().graph();
+        let n = |name: &str| g.types.get(name).map_or(0, |t| g.dense_nodes(t).len());
+        (
+            g.token_nodes().len(),
+            n("copy.running"),
+            n("copy.gate"),
+            g.len(),
+        )
+    };
+    let before = counts(&s);
+    // a generated spelled word: inside it the step is silent and nothing of the copy's is written
+    let v = s.spell().unwrap().vocab().clone();
+    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    for t in [v.spell_id(), ch('1'), ch('2')] {
+        s.push_from(t, Mode::Statistical).unwrap();
+        plain.push_from(t, Mode::Statistical).unwrap();
+        assert!(s.spelling());
+        assert_eq!(s.next_log_probs().unwrap(), plain.next_log_probs().unwrap());
+        assert_eq!(counts(&s), before);
+    }
+    s.push_from(v.eow_id(), Mode::Statistical).unwrap();
+    plain.push_from(v.eow_id(), Mode::Statistical).unwrap();
+    assert!(!s.spelling());
+    // settled once, as the unknown word, with the read made at the word's start; the gate had opened
+    let after = counts(&s);
+    assert_eq!(
+        (after.0, after.1, after.2),
+        (before.0 + 1, before.1 + 1, before.2 + 1)
+    );
+    let g = s.document().graph();
+    let newest = *g.token_nodes().last().unwrap();
+    let running_t = g.types.get("copy.running").unwrap();
+    assert_eq!(g.dense(newest, running_t).unwrap(), &want[..]);
+    assert_eq!(g.edges(newest, g.types.get("copy.read").unwrap()).len(), 1);
+    drop(g);
+    // the generated word is never a place to copy from: the next read still agrees with the graph
+    let lp = s.next_log_probs().unwrap();
+    let (h, q, running) = held(&s);
+    let below = s.position_row("prediction/below").unwrap().unwrap();
+    let reading = copy_read::read(&p, &h, &q, &below, &running).unwrap();
+    let incoming = plain.next_log_probs().unwrap();
+    assert_eq!(lp, copy_read::mix(&p, reading.as_ref(), &incoming).unwrap());
+    let last = h.uses.len() - 1;
+    assert!(reading.is_none_or(|r| r.places.iter().all(|&j| j + 1 != last)));
+}

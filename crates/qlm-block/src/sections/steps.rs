@@ -3,12 +3,16 @@
 //! names the stage it follows (`"base"`: directly above the base model) and the dense types it reads and writes;
 //! steps after the same stage form a chain by those types.
 //!
-//! One operator so far: `"evidence_read"`, the provenance-weighted evidence read
-//! ([`crate::evidence_read::EvidenceParams`]). Everything that changes what it computes is here: no bucket edge,
-//! window, fade, word id, origin or row name is the engine's.
+//! Two operators: `"evidence_read"`, the provenance-weighted evidence read
+//! ([`crate::evidence_read::EvidenceParams`]), and `"copy_read"`, the gated copy read (its format:
+//! `super::steps_copy`). Everything that changes what they compute is here: no bucket edge, window, fade, word
+//! id, origin or row name is the engine's.
+//!
+//! A step placed `"end"` follows every stage, those above the open vocabulary included. A step may also read
+//! earlier distributions of its position: `"reads": [{"after": "base" | STAGE, "as": TYPE}, ...]` (absent: none).
 //!
 //! ```text
-//! {"version": 1, "steps": [{"name": NAME, "after": "base" | STAGE, "from": TYPE, "to": TYPE,
+//! {"version": 1, "steps": [{"name": NAME, "after": "base" | STAGE | "end", "from": TYPE, "to": TYPE,
 //!    "operator": "evidence_read",
 //!    "read": {"words": V, "d": D, "state_width": S, "window": W, "end": END, "cleared": [id, ...],
 //!             "edges": [int, ...], "fades": [dec, ...], "scale": dec, "floor": dec | null,
@@ -34,21 +38,78 @@ use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "steps";
 
+/// Where a step stands in the order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepPlace {
+    /// Directly above the base model.
+    Base,
+    /// After this stage.
+    Stage(CompositionStage),
+    /// After every stage, those above the open vocabulary included.
+    End,
+}
+
+impl StepPlace {
+    fn name(&self) -> &'static str {
+        match self {
+            StepPlace::Base => "base",
+            StepPlace::Stage(s) => s.name(),
+            StepPlace::End => "end",
+        }
+    }
+    fn parse(s: &str) -> Result<StepPlace> {
+        Ok(match s {
+            "base" => StepPlace::Base,
+            "end" => StepPlace::End,
+            stage => StepPlace::Stage(CompositionStage::parse(stage)?),
+        })
+    }
+}
+
+/// A step's operator and its model data.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepRead {
+    Evidence(Box<EvidenceParams>),
+    Copy(Box<crate::copy_read::CopyParams>),
+}
+
 /// One step of the section.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StepSection {
     pub name: String,
-    /// The stage it follows (`None`: directly above the base model).
-    pub after: Option<CompositionStage>,
+    pub after: StepPlace,
+    /// Earlier distributions of the position it also reads: (after which place, under which dense type).
+    pub reads: Vec<(StepPlace, String)>,
     pub from: String,
     pub to: String,
-    pub read: EvidenceParams,
+    pub read: StepRead,
+}
+
+/// The fields every step has, as JSON (`reads` only when there are any: older sections stay byte-identical).
+fn common(s: &StepSection, operator: &str, read: Value) -> Value {
+    let mut v = json!({
+        "name": s.name, "after": s.after.name(), "from": s.from, "to": s.to,
+        "operator": operator, "read": read,
+    });
+    if !s.reads.is_empty() {
+        v["reads"] = (s.reads.iter())
+            .map(|r| json!({"after": r.0.name(), "as": r.1}))
+            .collect();
+    }
+    v
 }
 
 pub(super) fn to_section(steps: &[StepSection], out: &mut Out) -> Value {
     let mut list = Vec::new();
     for (i, s) in steps.iter().enumerate() {
-        let (p, b) = (&s.read, s.read.buckets());
+        let p = match &s.read {
+            StepRead::Evidence(p) => p,
+            StepRead::Copy(p) => {
+                list.push(common(s, "copy_read", super::steps_copy::write(p, i, out)));
+                continue;
+            }
+        };
+        let b = p.buckets();
         let (v, d, sw, f) = (p.words, p.d, p.state_width(), p.fades.len());
         let mut put = |k: &str, shape: Vec<usize>, data: &[f64]| {
             out.float(&format!("{NAME}_{i}_{k}"), shape, data.to_vec())
@@ -82,26 +143,20 @@ pub(super) fn to_section(steps: &[StepSection], out: &mut Out) -> Value {
             groups.push(json!({"row": g.row, "columns": g.columns, "width": k}));
         }
         put("group_scale", vec![p.state.scale.len()], &p.state.scale);
-        list.push(json!({
-            "name": s.name,
-            "after": s.after.map_or("base", |a| a.name()),
-            "from": s.from,
-            "to": s.to,
-            "operator": "evidence_read",
-            "read": {
-                "words": v, "d": d, "state_width": sw, "window": p.window, "end": p.end,
-                "cleared": p.cleared, "edges": p.edges,
-                "fades": p.fades.iter().map(|&x| dec(x)).collect::<Vec<_>>(),
-                "scale": dec(p.scale), "floor": p.floor.map(dec),
-                "origins": p.trust.iter().map(|t| t.0.name()).collect::<Vec<_>>(),
-                "state": {"leading": p.state.leading, "single": p.state.single, "groups": groups},
-            },
-        }));
+        let read = json!({
+            "words": v, "d": d, "state_width": sw, "window": p.window, "end": p.end,
+            "cleared": p.cleared, "edges": p.edges,
+            "fades": p.fades.iter().map(|&x| dec(x)).collect::<Vec<_>>(),
+            "scale": dec(p.scale), "floor": p.floor.map(dec),
+            "origins": p.trust.iter().map(|t| t.0.name()).collect::<Vec<_>>(),
+            "state": {"leading": p.state.leading, "single": p.state.single, "groups": groups},
+        });
+        list.push(common(s, "evidence_read", read));
     }
     json!({"version": 1, "steps": list})
 }
 
-fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
+pub(super) fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
     (s.get(k)?.as_array()).ok_or(Error::Format(format!("{}.{k} must be a list", s.name)))
 }
 
@@ -132,18 +187,42 @@ pub fn from_parts(
         let s = Sec::new(
             &name,
             item,
-            &["name", "after", "from", "to", "operator", "read"],
+            &["name", "after", "from", "to", "operator", "read", "reads"],
         )?;
-        if s.text("operator")? != "evidence_read" {
-            return bad(format!(
-                "{name}: unknown operator {:?}",
-                s.text("operator")?
-            ));
+        let after = StepPlace::parse(s.text("after")?)?;
+        let mut reads = Vec::new();
+        if s.opt("reads").is_some() {
+            for (j, r) in list(&s, "reads")?.iter().enumerate() {
+                let r = Sec::new(&format!("{name}.reads[{j}]"), r, &["after", "as"])?;
+                reads.push((
+                    StepPlace::parse(r.text("after")?)?,
+                    r.text("as")?.to_string(),
+                ));
+            }
+            if reads.is_empty() {
+                return bad(format!("{name}.reads: empty (leave the field out)"));
+            }
         }
-        let after = match s.text("after")? {
-            "base" => None,
-            stage => Some(CompositionStage::parse(stage)?),
+        let header = |read| StepSection {
+            name: s.text("name").map(str::to_string).unwrap_or_default(),
+            after,
+            reads: reads.clone(),
+            from: s.text("from").map(str::to_string).unwrap_or_default(),
+            to: s.text("to").map(str::to_string).unwrap_or_default(),
+            read,
         };
+        for k in ["name", "from", "to"] {
+            s.text(k)?;
+        }
+        match s.text("operator")? {
+            "evidence_read" => {}
+            "copy_read" => {
+                let p = super::steps_copy::read(&format!("{name}.read"), s.get("read")?, i, array)?;
+                steps.push(header(StepRead::Copy(Box::new(p))));
+                continue;
+            }
+            other => return bad(format!("{name}: unknown operator {other:?}")),
+        }
         let r = Sec::new(
             &format!("{name}.read"),
             s.get("read")?,
@@ -262,13 +341,7 @@ pub fn from_parts(
         };
         read.check()
             .map_err(|e| Error::Format(format!("{name}: {e}")))?;
-        steps.push(StepSection {
-            name: s.text("name")?.to_string(),
-            after,
-            from: s.text("from")?.to_string(),
-            to: s.text("to")?.to_string(),
-            read,
-        });
+        steps.push(header(StepRead::Evidence(Box::new(read))));
     }
     if steps.is_empty() {
         return bad(format!("config.{NAME}: a steps section with no step"));

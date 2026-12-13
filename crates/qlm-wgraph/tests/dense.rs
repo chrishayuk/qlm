@@ -553,3 +553,32 @@ fn dense_features_leave_token_prediction_unchanged() {
     assert_eq!(plain.len(), dense.len());
     assert_eq!(dense.dense_nodes(t).len(), s.len());
 }
+
+/// A type of log-values holds −∞ (the log of zero) and nothing else that is not finite; it is stored and read
+/// back, never summed; and a type is one kind or the other.
+#[test]
+fn a_log_valued_type_holds_negative_infinity_and_is_not_summed() {
+    let mut g = typed(budgets(4, 16));
+    let (plain, log) = (
+        g.declare_dense("plain", 2).unwrap(),
+        g.declare_dense_log("log", 2).unwrap(),
+    );
+    assert!(g.dense_is_log(log) && !g.dense_is_log(plain));
+    let n = g.add_node(NodeKind::Result, prov("t")).unwrap();
+    let row = [f64::NEG_INFINITY, -1.5];
+    assert_eq!(g.set_dense(n, plain, &row), Err(StateError::Weight));
+    assert!(g.dense(n, plain).is_none());
+    g.set_dense(n, log, &row).unwrap();
+    assert_eq!(g.dense(n, log).unwrap(), &row);
+    for bad in [f64::INFINITY, f64::NAN] {
+        assert_eq!(g.set_dense(n, log, &[bad, 0.0]), Err(StateError::Weight));
+        assert_eq!(g.dense(n, log).unwrap(), &row);
+    }
+    assert!(matches!(
+        g.read_dense(&[(n, 1.0)], log),
+        Err(StateError::Malformed(_))
+    ));
+    // one kind or the other; the same kind again is the same type
+    assert!(g.declare_dense("log", 2).is_err() && g.declare_dense_log("plain", 2).is_err());
+    assert_eq!(g.declare_dense_log("log", 2), Ok(log));
+}

@@ -69,6 +69,7 @@ pub mod slots;
 pub mod span_copy;
 pub mod spell;
 pub mod steps;
+mod steps_copy;
 pub mod story_params;
 pub mod story_read;
 mod write;
@@ -81,7 +82,7 @@ pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
-pub use steps::StepSection;
+pub use steps::{StepPlace, StepRead, StepSection};
 pub use write::{replace, write};
 
 use crate::capability_address::CapabilityAddress;
@@ -319,10 +320,17 @@ impl Sections {
         }
         for step in &self.steps {
             // a step follows the base model or a stage the composition lists below the open vocabulary
-            let below = (self.composition.iter())
-                .take_while(|&&c| c != CompositionStage::Spell)
-                .any(|&c| Some(c) == step.after);
-            if self.composition.is_empty() || (step.after.is_some() && !below) {
+            let below = |at: &StepPlace| match at {
+                StepPlace::Stage(a) => (self.composition.iter())
+                    .take_while(|&&c| c != CompositionStage::Spell)
+                    .any(|c| c == a),
+                StepPlace::Base => true,
+                StepPlace::End => false,
+            };
+            // a kept distribution is one below the open vocabulary; the step itself may also stand at the end
+            let placed = step.after == StepPlace::End || below(&step.after);
+            let reads = step.reads.iter().all(|r| below(&r.0));
+            if self.composition.is_empty() || !placed || !reads {
                 return bad(format!(
                     "step {:?} follows a stage the composition does not list below the open vocabulary",
                     step.name

@@ -138,19 +138,35 @@ impl Composition {
             }
         }
         for st in steps {
-            let after = match st.after {
-                None => 0,
-                Some(a) => (placed.iter().find(|p| p.0 == a).map(|p| p.1)).ok_or_else(|| {
-                    format!("step {:?} follows a stage that is not composed", st.name)
-                })?,
+            use crate::sections::{StepPlace, StepRead};
+            let place = |at: StepPlace| match at {
+                StepPlace::Base => Ok(0),
+                StepPlace::End => Ok(super::STEPS_END),
+                StepPlace::Stage(a) => {
+                    (placed.iter().find(|p| p.0 == a).map(|p| p.1)).ok_or_else(|| {
+                        format!("step {:?} follows a stage that is not composed", st.name)
+                    })
+                }
             };
-            let read = crate::evidence_read::EvidenceRead::new(Arc::new(st.read))?;
+            let after = place(st.after)?;
+            let reads = (st.reads.iter())
+                .map(|r| Ok((place(r.0)?, r.1.clone())))
+                .collect::<Result<Vec<_>, String>>()?;
+            let op = match st.read {
+                StepRead::Evidence(p) => StepOperator::EvidenceRead(Arc::new(
+                    crate::evidence_read::EvidenceRead::new(Arc::new(*p))?,
+                )),
+                StepRead::Copy(p) => {
+                    StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(Arc::new(*p))?))
+                }
+            };
             data.steps.push(PlacedStep {
                 after,
+                reads,
                 name: st.name,
                 from: st.from,
                 to: st.to,
-                op: StepOperator::EvidenceRead(Arc::new(read)),
+                op,
             });
         }
         let config = ComposeConfig {
@@ -250,11 +266,12 @@ impl Composition {
             s.composition.push(CompositionStage::NumericRead);
         }
         for st in &d.steps {
-            let StepOperator::EvidenceRead(read) = &st.op;
-            // the stage it follows: the one that made the composed stages `after` long
-            let after = match st.after {
-                0 => None,
-                n => Some(match &c.stages[n - 1] {
+            use crate::sections::{StepPlace, StepRead};
+            // the stage a place follows: the one that made the composed stages that long
+            let place = |n: usize| match n {
+                0 => StepPlace::Base,
+                super::STEPS_END => StepPlace::End,
+                n => StepPlace::Stage(match &c.stages[n - 1] {
                     StageConfig::Exact(_) => CompositionStage::ExactMemory,
                     StageConfig::Evidence(_) => CompositionStage::MaskTerms,
                     StageConfig::Slots(_) => CompositionStage::Slots,
@@ -262,10 +279,16 @@ impl Composition {
             };
             s.steps.push(crate::sections::StepSection {
                 name: st.name.clone(),
-                after,
+                after: place(st.after),
+                reads: st.reads.iter().map(|r| (place(r.0), r.1.clone())).collect(),
                 from: st.from.clone(),
                 to: st.to.clone(),
-                read: read.params().clone(),
+                read: match &st.op {
+                    StepOperator::EvidenceRead(r) => {
+                        StepRead::Evidence(Box::new(r.params().clone()))
+                    }
+                    StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
+                },
             });
         }
         s.capabilities = self.capabilities.as_ref().map(|l| (**l).clone());

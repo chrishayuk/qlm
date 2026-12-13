@@ -280,6 +280,36 @@ impl PyComposedSession {
     fn tokens(&self) -> Vec<u32> {
         self.inner.document().tokens().to_vec()
     }
+    /// Row `name` of the pending position, as the distribution steps read it: one of the block's rows ("block.x",
+    /// "block.base", "block.read.<source>") or a distribution a step reads by name. None: no such row. Read-only.
+    fn position_row(&mut self, name: &str) -> PyResult<Option<Vec<f64>>> {
+        self.inner.position_row(name).map_err(err)
+    }
+    /// Dense row `name` of each Token node of the document's working graph, in order (None where a Token has
+    /// none): what the session's mechanisms keep on the graph, read as it stands.
+    fn token_rows(&self, name: &str) -> Vec<Option<Vec<f64>>> {
+        let g = self.inner.document().graph();
+        let t = g.types.get(name);
+        (g.token_nodes().iter())
+            .map(|&n| t.and_then(|t| g.dense(n, t)).map(<[f64]>::to_vec))
+            .collect()
+    }
+    /// The `rel` edges out of each Token node, in order: [(index of the Token it points at, weight)]. An edge
+    /// to a node that is not a Token has index None.
+    fn token_edges(&self, rel: &str) -> Vec<Vec<(Option<usize>, f64)>> {
+        let g = self.inner.document().graph();
+        let nodes = g.token_nodes();
+        let Some(r) = g.types.get(rel) else {
+            return vec![Vec::new(); nodes.len()];
+        };
+        (nodes.iter())
+            .map(|&n| {
+                (g.edges(n, r).iter())
+                    .map(|e| (nodes.iter().position(|&m| m == e.dst), e.weight))
+                    .collect()
+            })
+            .collect()
+    }
     /// The accounts of the values the numeric read emitted (values scored or generated after
     /// `next_log_probs`), in order: a list of dicts with the value's `position` in `words`,
     /// `value`, the gate's `lam`, the read's `posterior` [(value, p)], `p_value` (its

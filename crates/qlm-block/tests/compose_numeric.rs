@@ -905,6 +905,7 @@ fn a_placed_evidence_read_runs_at_its_place_from_the_graph() {
     let read = EvidenceRead::new(Arc::new(p.clone())).unwrap();
     let step = |after| PlacedStep {
         after,
+        reads: Vec::new(),
         name: "read".into(),
         from: "prediction/below".into(),
         to: "prediction/read".into(),
@@ -1003,6 +1004,7 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     let d = ComposeData {
         steps: vec![PlacedStep {
             after: stages,
+            reads: Vec::new(),
             name: "read".into(),
             from: "prediction/below".into(),
             to: "prediction/read".into(),

@@ -1,0 +1,188 @@
+//! The copy read as the operator of a distribution step ([`crate::cycle::DistributionSteps`]): the input row is
+//! the complete distribution, the places and their address rows come from the graph's Token nodes, the evidence
+//! distribution from a named row of the position node, and what it keeps (address rows, the running evidences,
+//! the gate and the place read when it acted) is written on Token nodes by the caller.
+
+use super::{address, mix, project, read, settle, CopyParams, Reading};
+use crate::cycle::{Operator, Output, Physical, Settlement};
+use crate::evidence_read::{history, History};
+use qlm_program::capability::Id;
+use qlm_program::template::ContentHasher;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
+use std::sync::Arc;
+
+/// The version of what a copy read's content means. Part of its id.
+pub const COPY_READ_SEMANTICS: &str = "qlm-block/copy-read/1";
+
+/// A copy read with its content id (SHA-256 over [`COPY_READ_SEMANTICS`] and every item of its model data).
+#[derive(Clone, Debug)]
+pub struct CopyRead {
+    params: Arc<CopyParams>,
+    id: Id,
+}
+
+/// What a read gathered from the graph.
+struct Gathered {
+    history: History,
+    reading: Option<Reading>,
+    evidence: Vec<f64>,
+    running: Vec<f64>,
+}
+
+impl CopyRead {
+    /// Checks the model data and takes its content id.
+    pub fn new(params: Arc<CopyParams>) -> Result<CopyRead, String> {
+        params.check()?;
+        let mut h = ContentHasher::new(COPY_READ_SEMANTICS);
+        params.content_into(&mut h);
+        Ok(CopyRead {
+            id: h.finish(),
+            params,
+        })
+    }
+
+    pub fn params(&self) -> &CopyParams {
+        &self.params
+    }
+
+    fn dense<'g>(&self, g: &'g Graph, n: NodeId, name: &str) -> Option<&'g [f64]> {
+        g.types.get(name).and_then(|t| g.dense(n, t))
+    }
+
+    /// The read at the pending position: the words and origins, the address rows and the running evidences from
+    /// the Token nodes, the evidence distribution from the position node.
+    fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
+        let p = &*self.params;
+        let history = history(g, u32::MAX)?;
+        let nodes = g.token_nodes();
+        if nodes.len() > p.max_words {
+            return Err(format!(
+                "copy read: the document has {} words, the read is bounded at {}",
+                nodes.len(),
+                p.max_words
+            ));
+        }
+        let evidence = (self.dense(g, position, &p.evidence_row))
+            .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
+            .to_vec();
+        let name = p.row("address");
+        let q: Vec<Vec<f64>> = (nodes.iter())
+            .map(|&n| self.dense(g, n, &name).map_or(Vec::new(), <[f64]>::to_vec))
+            .collect();
+        let running = (nodes.last())
+            .and_then(|&n| self.dense(g, n, &p.row("running")))
+            .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
+        let reading = read(p, &history, &q, &evidence, &running)?;
+        Ok(Gathered {
+            history,
+            reading,
+            evidence,
+            running,
+        })
+    }
+}
+
+impl Operator for CopyRead {
+    fn content(&self) -> Id {
+        self.id
+    }
+
+    fn apply(
+        &self,
+        g: &Graph,
+        position: NodeId,
+        _newest: NodeId,
+        row: &[f64],
+    ) -> Result<Output, String> {
+        let p = &*self.params;
+        let x = self.gather(g, position)?;
+        let n = x.history.uses.len() as u64;
+        Ok(Output {
+            row: mix(p, x.reading.as_ref(), row)?,
+            // charged at its declared bound: the read does not count its own multiply-adds
+            work: self.work(),
+            // every Token node and the position; per word its use and address row, the evidence and the row
+            counted: Physical {
+                nodes_read: n + 1,
+                held: n * (p.a as u64 + 4) + p.words as u64 + row.len() as u64,
+            },
+        })
+    }
+
+    /// Every Token node once. Held: per word its use, address row and weight; the evidence distribution, its
+    /// entropy terms, and an input row of up to twice the words.
+    fn physical(&self, g: &Graph) -> Physical {
+        let p = &*self.params;
+        let n = g.token_nodes().len() as u64;
+        Physical {
+            nodes_read: n + 1,
+            held: n * (p.a as u64 + 6) + 4 * p.words as u64,
+        }
+    }
+
+    /// Multiply-adds of one application, at most: one squared distance per word, the entropy terms, the gate and
+    /// the mixture over a row of up to twice the words.
+    fn work(&self) -> u64 {
+        let p = &*self.params;
+        p.max_words as u64 * (p.a as u64 + 2) + 3 * p.words as u64 + p.features() as u64
+    }
+
+    /// The read admits places by origin: a word without one is refused before it is pushed.
+    fn accepts(&self, origin: Option<qlm_wgraph::Mode>) -> Result<(), String> {
+        (origin.map(|_| ())).ok_or_else(|| "copy read: a word needs its origin".to_string())
+    }
+
+    /// The newest Token's projection and address rows, from the position's state row (once).
+    fn prepare(
+        &self,
+        g: &Graph,
+        rows: &[(String, Vec<f64>)],
+    ) -> Result<Vec<(String, Vec<f64>)>, String> {
+        let p = &*self.params;
+        let nodes = g.token_nodes();
+        let Some(&newest) = nodes.last() else {
+            return Ok(Vec::new());
+        };
+        let name = p.row("projection");
+        if self.dense(g, newest, &name).is_some() {
+            return Ok(Vec::new());
+        }
+        let state = (rows.iter().find(|r| r.0 == p.state_row))
+            .ok_or_else(|| format!("copy read: the position offers no row {}", p.state_row))?;
+        let z = project(p, &state.1)?;
+        let mut out = Vec::with_capacity(2);
+        if let Some(&before) = nodes.len().checked_sub(2).and_then(|i| nodes.get(i)) {
+            let zb = (self.dense(g, before, &name)).ok_or(
+                "copy read: the word before has no projection row (a position was skipped)",
+            )?;
+            out.push((p.row("address"), address(p, &z, zb)?));
+        }
+        out.push((name, z));
+        Ok(out)
+    }
+
+    /// The running evidences after `word`, on its Token; and, when the gate opened, the gate and one edge to
+    /// the word read at the place with the largest weight.
+    fn settle(&self, g: &Graph, position: NodeId, word: u32) -> Result<Option<Settlement>, String> {
+        let p = &*self.params;
+        let x = self.gather(g, position)?;
+        let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
+        let mut out = Settlement {
+            rows: vec![(p.row("running"), running)],
+            edge: None,
+        };
+        if let Some(r) = x.reading.filter(|r| r.gate > p.threshold) {
+            let (place, weight) = r.best();
+            out.rows.push((p.row("gate"), vec![r.gate]));
+            out.edge = Some((p.row("read"), g.token_nodes()[place + 1], weight));
+        }
+        Ok(Some(out))
+    }
+
+    /// Per Token: the projection, the address, the running evidences and the gate; one edge.
+    fn token_room(&self) -> (usize, usize) {
+        let p = &*self.params;
+        (p.k + p.a + p.rates.len() + 1, 1)
+    }
+}

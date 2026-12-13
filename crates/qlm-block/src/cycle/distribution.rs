@@ -70,6 +70,40 @@ pub trait Operator {
     fn accepts(&self, _origin: Option<qlm_wgraph::Mode>) -> Result<(), String> {
         Ok(())
     }
+    /// Dense rows this operator needs on the document's newest Token node before it reads, derived from the
+    /// position's rows `rows` (type name, values): the caller writes them on that Token. Empty when it needs
+    /// none or they are already there. They are graph state that later positions address.
+    fn prepare(
+        &self,
+        _g: &Graph,
+        _rows: &[(String, Vec<f64>)],
+    ) -> Result<Vec<(String, Vec<f64>)>, String> {
+        Ok(Vec::new())
+    }
+    /// What this operator writes on the Token node of the next word once that word is known to be `word`: asked
+    /// before the word is pushed, with `position` the pending position's node, and written by the caller on the
+    /// new Token. `None`: nothing.
+    fn settle(
+        &self,
+        _g: &Graph,
+        _position: NodeId,
+        _word: u32,
+    ) -> Result<Option<Settlement>, String> {
+        Ok(None)
+    }
+    /// The room one Token node needs for what [`Operator::prepare`] and [`Operator::settle`] write on it:
+    /// (dense values, edges).
+    fn token_room(&self) -> (usize, usize) {
+        (0, 0)
+    }
+}
+
+/// What an operator writes on a new Token node ([`Operator::settle`]): dense rows (type name, values) and at
+/// most one edge from the Token (relation name, destination, weight).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Settlement {
+    pub rows: Vec<(String, Vec<f64>)>,
+    pub edge: Option<(String, NodeId, f64)>,
 }
 
 /// One step of a sequence: operator `op` from dense type `from` to dense type `to`.
