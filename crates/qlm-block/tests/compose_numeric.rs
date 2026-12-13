@@ -1,4 +1,4 @@
-//! The computation reads above the open vocabulary (compose::NumericStage) in a composition over
+//! The computation reads above the open vocabulary (compose::NumericStep) in a composition over
 //! a synthetic model whose vocabulary carries a few words as data:
 //! - the numeral tokeniser (against the reference regex's outputs) and the question span;
 //! - contracts: no read without records (the stack below unchanged), the value read's exact
@@ -94,6 +94,7 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
             empty_as_none: true,
         },
         end_word: "\n".into(),
+        max_offered: None,
     }
 }
 
@@ -499,10 +500,17 @@ fn errors_and_limits() {
     let mut s = c
         .session_with(m.clone(), Policy::Threshold, 8, Some(Box::new(Fails)))
         .unwrap();
-    for t in ["question", ":", "3", "?"].map(id) {
+    // (the read of a word start is made when the next id is pushed, if it was not asked for before: the error
+    // surfaces there, the id is refused and the session is not broken)
+    for t in ["question", ":", "3"].map(id) {
         s.push_unscored(t).unwrap();
     }
     assert!(s.next_log_probs().unwrap_err().contains("policy says no"));
+    assert!(s
+        .push_unscored(id("?"))
+        .unwrap_err()
+        .contains("policy says no"));
+    assert!(!s.broken());
     // the session limit holds with the stage on top
     let mut s = c
         .session_with(
@@ -545,11 +553,12 @@ fn prompt_pushes_equal_scored_pushes() {
     assert_eq!(a.words(), c.words());
 }
 
-/// The value read runs in a region of the document's working graph: after the read, the document holds the
-/// read's Goal linked to the selected derivation (the most probable derivation of the most probable said value)
-/// and what it was derived from; the other derivations were released, and no region is left open.
+/// The value read runs in a region of the document's working graph. While its offer is active the Goal reaches
+/// every derivation; once the word it could be said as is pushed, the Goal is linked to the selected derivation
+/// alone (the most probable derivation of the most probable said value) and what it was derived from, the other
+/// Results stay as expired nodes (not rejected), and no region is left open.
 #[test]
-fn a_read_keeps_only_its_selected_result_in_the_document_graph() {
+fn after_its_word_a_read_links_only_its_selected_result() {
     let (mut a, _, m) = pair(0.0);
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
         a.push_unscored(t).unwrap();
@@ -571,7 +580,7 @@ fn a_read_keeps_only_its_selected_result_in_the_document_graph() {
         g.types.get("candidate").unwrap(),
         g.types.get("derived_from").unwrap(),
     );
-    for &goal in &goals {
+    if let Some(&goal) = goals.last() {
         let e = g.edges(goal, candidate);
         assert_eq!(e.len(), 1, "one selected derivation per read");
         let r = e[0].dst;
@@ -585,20 +594,40 @@ fn a_read_keeps_only_its_selected_result_in_the_document_graph() {
             assert_eq!(g.kind(o), Some(qlm_wgraph::NodeKind::Quantity));
         }
     }
-    // Per read: the Goal, one Result and two records; the nine alternatives were released.
-    let typed = |k| g.nodes_of(k).len();
-    assert_eq!(typed(qlm_wgraph::NodeKind::Result), goals.len());
-    assert_eq!(typed(qlm_wgraph::NodeKind::Quantity), 2 * goals.len());
+    // every Result on the graph is committed (a read's selection) or an expired offer: never both, none
+    // rejected, and no offer is active once its word is pushed
+    let is = |n, a: &str| {
+        (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
+    };
+    let results = g.nodes_of(qlm_wgraph::NodeKind::Result);
+    assert!(results.len() > goals.len());
+    for &r in &results {
+        assert!(is(r, "status/committed") != is(r, "status/expired"));
+        assert!(!is(r, "rejected"));
+    }
+    let offer = g.types.get(NUMERIC_OFFER).unwrap();
+    assert!(g
+        .token_nodes()
+        .iter()
+        .all(|&n| g.edges(n, offer).is_empty()));
+    // V1: no edge of any Goal reaches an expired Result
+    for &goal in &goals {
+        assert!(g
+            .out_edges(goal)
+            .iter()
+            .all(|e| !is(e.dst, "status/expired")));
+    }
     assert_eq!(
         t.read.retained.iter().map(|r| r.0).collect::<Vec<_>>(),
         vec![0, 1, t.support[0]]
     );
 }
 
-/// A read whose commit is refused (here: an enclosing region with room for no node) releases its own region
-/// before it reports the refusal, so no region of the read is left open.
+/// The read of a word start is written on the document's Token nodes, so it is refused, by name, while the
+/// caller holds a region open on that graph: nothing is written, the policy is not called, and only the
+/// caller's region is open afterwards.
 #[test]
-fn a_refused_commit_releases_the_reads_region() {
+fn a_read_is_refused_while_the_caller_holds_a_region() {
     let (mut a, _, m) = pair(0.0);
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
         a.push_unscored(t).unwrap();
@@ -611,18 +640,24 @@ fn a_refused_commit_releases_the_reads_region() {
         .document()
         .graph_mut()
         .open_region(qlm_wgraph::StateBudgets {
-            max_nodes: 0,
-            max_edges: 0,
-            max_dense_values: 0,
+            max_nodes: 100,
+            max_edges: 100,
+            max_dense_values: 100,
         })
         .unwrap();
-    let len = a.document().graph().len();
+    let (len, reads) = (a.document().graph().len(), a.numeric_reads());
     let err = a.next_log_probs().unwrap_err();
-    assert!(err.contains("max_nodes"), "{err}");
-    let mut g = a.document().graph_mut();
-    assert_eq!(g.open_regions(), 1, "only the caller's region is open");
-    assert_eq!(g.len(), len);
-    g.discard_region(&outer).unwrap();
+    assert!(err.contains("while a region is open"), "{err}");
+    assert_eq!(a.numeric_reads(), reads);
+    {
+        let mut g = a.document().graph_mut();
+        assert_eq!(g.open_regions(), 1, "only the caller's region is open");
+        assert_eq!(g.len(), len);
+        g.discard_region(&outer).unwrap();
+    }
+    // and the read is made once the region is closed
+    a.next_log_probs().unwrap();
+    assert_eq!(a.numeric_reads(), reads + 1);
 }
 
 #[test]
@@ -713,23 +748,25 @@ fn the_kept_result_is_the_reads_selection_not_the_value_emitted() {
             g.types.get("value").unwrap(),
             g.types.get("candidate").unwrap(),
         );
-        (g.nodes_of(qlm_wgraph::NodeKind::Goal).iter())
-            .flat_map(|&goal| g.edges(goal, candidate))
+        (g.nodes_of(qlm_wgraph::NodeKind::Goal).last().iter())
+            .flat_map(|&&goal| g.edges(goal, candidate))
             .map(|e| match g.attr(e.dst, value) {
                 Some(qlm_alu::Value::Int(i)) => i.to_string(),
                 other => format!("{other:?}"),
             })
             .collect()
     };
+    // the committed Results the last read's Goal asked for
     let g_results = |a: &ComposedSession<Arc<Model>>| {
-        a.document()
-            .graph()
-            .nodes_of(qlm_wgraph::NodeKind::Result)
-            .len()
+        let g = a.document().graph();
+        let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+        g.edges(goal, g.types.get("asked").unwrap()).len()
     };
-    // selected before anything is emitted
+    // before anything is emitted the offer is active: the Goal reaches every derivation (two records, eight
+    // results), and has asked for one
     let a = ask();
-    assert_eq!(kept(&a), ["7"]);
+    assert_eq!(kept(&a).len(), 10);
+    assert_eq!(g_results(&a), 1);
     assert!(a.traces().is_empty());
 
     // another offered value is emitted: the trace says 3, the graph still holds 7
@@ -800,10 +837,12 @@ fn said_on_graph(
         is(asked[0].dst, "status/committed"),
         is(asked[0].dst, "rejected"),
     );
-    // no other Result is marked: with_attr addresses the committed ones
+    // with_attr addresses the committed Results: this read's is the one its Goal asked for (the earlier word
+    // starts' reads committed theirs)
     assert_eq!(
-        g.with_attr(ty("status/committed"), &qlm_alu::Value::Bool(true)),
-        vec![asked[0].dst]
+        g.with_attr(ty("status/committed"), &qlm_alu::Value::Bool(true))
+            .last(),
+        Some(&asked[0].dst)
     );
     let out = (g.out_edges(token).iter())
         .map(|e| {
@@ -1054,3 +1093,6 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     a.next_log_probs().unwrap();
     assert_eq!(a.step_costs().applications, before + 3 + 3);
 }
+
+#[path = "cases/numeric_offer.rs"]
+mod offer;

@@ -8,7 +8,7 @@
 //!   story read and      log-linear mix)    g_new / g_old     SlotRules: the        SPELL, EOW,
 //!   story memory)                          over a mask)      learned read)         characters)
 //!
-//!  stages above the open vocabulary:  -> numeric_read (NumericStage: the Boolean read over the
+//!  above the open vocabulary:         -> numeric_read (NumericStep: the Boolean read over the
 //!                                        slot memory, the value read over the quantity state)
 //! ```
 //!
@@ -16,9 +16,10 @@
 //!   the next-token log-probabilities reading the document's working graph, and writes there what it decides
 //!   when a word is accepted. The open vocabulary sits on top: it extends the vocabulary and pushes the base's
 //!   unknown token at the end of a spelled word.
-//! - **Stages above the open vocabulary** ([`TopStage`]) act on the extended vocabulary and
-//!   read the word stream (base words by their text, spelled words assembled) and the slot
-//!   memory below; their derivation policy is pluggable ([`ReadPolicy`]).
+//! - **The computation reads** ([`NumericStep`]) are a step above the open vocabulary: they act on the extended
+//!   vocabulary and read the word stream (from the Token nodes: base words by their text, spelled words
+//!   assembled) and the slot memory below; their offers and state are on the working graph, and their
+//!   derivation policy is pluggable ([`ReadPolicy`]).
 //! - **Configuration** ([`ComposeConfig`]): the stages' order, coefficients and rule settings,
 //!   a plain struct with a JSON form. **Data** ([`ComposeData`]): the tables and masks each
 //!   stage reads (the exact-context memory, the evidence mask, the slot classes and masks with
@@ -45,13 +46,14 @@ mod evidence;
 mod generate;
 mod numeric;
 mod numeric_config;
+mod numeric_step;
+mod question;
 mod rules;
 mod sections;
 mod session;
 mod slot_step;
 mod spell_step;
 mod steps;
-mod top;
 mod trace;
 
 pub use config::{
@@ -62,8 +64,14 @@ pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
 pub use generate::Stop;
 pub use numeric::{
-    BooleanData, NumericData, NumericReadConfig, NumericStage, QuestionKey, ReadPolicy,
+    kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
+    ReadPolicy, NUMERIC_KEPT,
 };
+pub use numeric_step::{
+    NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,
+    NUMERIC_READ, NUMERIC_STEP_SEMANTICS,
+};
+pub use question::QuestionSpan;
 pub use rules::SlotRules;
 pub use session::ComposedSession;
 pub use slot_step::{
@@ -74,7 +82,6 @@ pub use spell_step::{
     SPELL_SYMBOL,
 };
 pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
-pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
 
 use crate::exact::ExactMemory;
@@ -443,12 +450,21 @@ impl Composition {
         let limits = StoryLimits { max_tokens };
         let end = self.config.end;
         // The document's working graph, shared with the stages that write state into it.
-        // Each numeric read keeps at most `retained_per_read` nodes, and there is at most one read per pushed id.
+        // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
+        // Result stays as a node). The checkpoint's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
         for c in &self.top {
-            budgets.max_nodes = budgets
-                .max_nodes
-                .saturating_add(max_tokens.saturating_mul(numeric::retained_per_read(&c.derive)));
+            let widest = (self.data.numeric.as_ref()).map_or(0, |n| n.lexicon.frame_window);
+            let nodes = (c.max_offered)
+                .unwrap_or(max_tokens.saturating_mul(numeric::kept_per_read(&c.derive, widest)));
+            budgets.max_nodes = budgets.max_nodes.saturating_add(nodes);
+            // per node: its links from the Goal and to what it consumed; per Token: the step's rows and edges
+            let per_token = 2 + c.derive.depth + 1;
+            budgets.max_edges = (budgets.max_edges)
+                .saturating_add(nodes.saturating_mul(4))
+                .saturating_add(max_tokens.saturating_mul(per_token));
+            budgets.max_dense_values =
+                (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(5));
         }
         // One Capability node per library capability: the budget grows by exactly the library's size.
         if let Some(l) = &self.capabilities {
@@ -510,22 +526,24 @@ impl Composition {
         let spell = self.spell_step.clone();
         let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
         let mut read_policy = read_policy;
-        let mut top: Vec<Box<dyn TopStage>> = Vec::with_capacity(self.config.top.len());
+        let mut numeric = None;
         for c in &self.top {
-            let v = self.vocab.clone().expect("checked: top stages need spell");
             let base_words = self.word_index.clone().expect("checked");
             let own = || Some(Box::new(TemplateScorer::new(self.data.scorer.clone()?)) as _);
-            let p = (read_policy.take().or_else(own))
+            let p: Box<dyn ReadPolicy> = (read_policy.take().or_else(own))
                 .ok_or("the numeric read needs a derivation policy")?;
-            top.push(Box::new(NumericStage::new(
+            let step = NumericStep::new(
                 c.clone(),
                 self.data.numeric.clone().expect("checked"),
-                v,
+                spell
+                    .clone()
+                    .expect("checked: the numeric read needs spell"),
                 base_words,
+                self.data.words.clone().expect("checked"),
                 end,
-                p,
-                graph.clone(),
-            )?));
+                self.slot_step.is_some(),
+            )?;
+            numeric = Some((Arc::new(step), p));
         }
         if read_policy.is_some() {
             return Err("a derivation policy for a composition without a numeric read".into());
@@ -548,11 +566,15 @@ impl Composition {
                 .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
                 .collect(),
         };
-        Ok(
-            ComposedSession::with_order(base, stages, spell, max_tokens, doc)?
-                .with_steps(self.data.steps.clone())?
-                .with_top(top, self.data.words.clone(), end_word)?
-                .with_sources(sources),
-        )
+        let session = ComposedSession::with_order(base, stages, spell, max_tokens, doc)?
+            .with_steps(self.data.steps.clone())?;
+        let session = match numeric {
+            Some((step, p)) => {
+                let words = self.data.words.clone().expect("checked");
+                session.with_numeric(step, p, words, end_word)?
+            }
+            None => session,
+        };
+        Ok(session.with_sources(sources))
     }
 }

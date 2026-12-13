@@ -8,7 +8,7 @@
 //! written before it) the derivations use the ALU only, as before; an empty list is written as no field.
 
 use super::numeric::{NumericReadConfig, QuestionKey};
-use super::top::QuestionSpan;
+use super::question::QuestionSpan;
 use crate::invoke::Invocable;
 use crate::model_library::ModelLibrary;
 use crate::quantity::{DeriveConfig, Domain, Expression, NumeralTokens};
@@ -142,6 +142,10 @@ impl NumericReadConfig {
         if !d.capabilities.is_empty() {
             v["capabilities"] = d.capabilities.iter().map(capability_json).collect();
         }
+        // written only when declared: a checkpoint without the key keeps its bytes
+        if let Some(m) = self.max_offered {
+            v["max_offered"] = json!(m);
+        }
         v
     }
 
@@ -193,6 +197,10 @@ impl NumericReadConfig {
             value_key: key(o, "value_key")?,
             bool_key: key(o, "bool_key")?,
             end_word: s(o, "end_word")?,
+            max_offered: match o.get("max_offered") {
+                None | Some(Json::Null) => None,
+                Some(_) => Some(u(o, "max_offered")? as usize),
+            },
         };
         cfg.check()?;
         Ok(cfg)

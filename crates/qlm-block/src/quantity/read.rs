@@ -58,6 +58,20 @@ pub struct ValueReadSession {
     cont: Option<ValueRead>,
 }
 
+/// A [`ValueReadSession`]'s state between two ids, as plain data: what a caller that keeps the state elsewhere
+/// (the composed numeric step keeps it on the working graph) gives to and takes from the arithmetic.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ValueReadState {
+    /// Inside a spelled word: its characters so far.
+    pub spell: Option<String>,
+    /// Inside a spelled word: the read's posterior weight and its spelled values.
+    pub num: Option<(f64, Vec<(String, f64)>)>,
+    /// The last word was a read's answer.
+    pub answered: bool,
+    /// After the read's sign word: the read of the magnitude.
+    pub cont: Option<ValueRead>,
+}
+
 fn mix(lp: &[f64], w: f64, q: &[f64]) -> Vec<f64> {
     (lp.iter().zip(q))
         .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x).ln())
@@ -92,6 +106,91 @@ impl ValueReadSession {
             answered: false,
             cont: None,
         })
+    }
+
+    /// The state between two ids (the offered support is not part of it: [`ValueReadSession::set_support`]).
+    pub fn state(&self) -> ValueReadState {
+        ValueReadState {
+            spell: self.spell.clone(),
+            num: self.num.clone(),
+            answered: self.answered,
+            cont: self.cont.clone(),
+        }
+    }
+    /// Resumes from `state` (the offered support is emptied).
+    pub fn set_state(&mut self, state: ValueReadState) {
+        self.spell = state.spell;
+        self.num = state.num;
+        self.answered = state.answered;
+        self.cont = state.cont;
+        self.support_ids.clear();
+        self.support_values.clear();
+    }
+    /// What the reads offer at a word start: the ids and the spelled values a pushed word is compared with.
+    /// [`ValueReadSession::next_log_probs`] sets the same.
+    pub fn set_support(&mut self, answer: Option<&AnswerRead>, read: &ValueRead) {
+        self.support_ids.clear();
+        self.support_values.clear();
+        if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
+            for (w, _) in &a.answers {
+                if let Some(&i) = self.cfg.base_words.get(w) {
+                    self.support_ids.insert(i);
+                }
+            }
+        }
+        let r = self.read(read);
+        if r.lam < self.cfg.min_lam || r.values.is_empty() {
+            return;
+        }
+        for (s, _) in &r.values {
+            let w = if s.starts_with('-') {
+                &self.cfg.sign
+            } else {
+                s
+            };
+            match self.cfg.base_words.get(w) {
+                Some(&i) => {
+                    self.support_ids.insert(i);
+                }
+                None => {
+                    self.support_values.insert(s.clone());
+                }
+            }
+        }
+    }
+    /// Takes the offered support of `other` (a session resumed at the word's start).
+    pub fn take_support(&mut self, other: &ValueReadSession) {
+        self.support_ids = other.support_ids.clone();
+        self.support_values = other.support_values.clone();
+    }
+    /// The spelled values of the read in force for `given` (its values that are neither negative nor base
+    /// words), normalised, with their mass: what a spelled word's posterior runs over.
+    pub fn spelled_values(&self, given: &ValueRead) -> (ValueRead, Vec<(String, f64)>, f64) {
+        let r = self.read(given);
+        let spelled: Vec<(String, f64)> = (r.values.iter())
+            .filter(|(s, _)| !s.starts_with('-') && !self.cfg.base_words.contains_key(s))
+            .cloned()
+            .collect();
+        let m: f64 = spelled.iter().map(|x| x.1).sum();
+        let q = match m > 0.0 {
+            true => spelled.into_iter().map(|(s, p)| (s, p / m)).collect(),
+            false => Vec::new(),
+        };
+        (r, q, m)
+    }
+    /// The magnitudes of the negative values of the read in force for `given`, normalised, with their mass:
+    /// what the read offers after its sign word.
+    pub fn magnitudes(&self, given: &ValueRead) -> (ValueRead, Vec<(String, f64)>, f64) {
+        let r = self.read(given);
+        let neg: Vec<(String, f64)> = (r.values.iter())
+            .filter_map(|(s, p)| s.strip_prefix('-').map(|m| (m.to_string(), *p)))
+            .collect();
+        let m: f64 = neg.iter().map(|x| x.1).sum();
+        let q = match m > 0.0 {
+            true => neg.into_iter().map(|(s, p)| (s, p / m)).collect(),
+            false => Vec::new(),
+        };
+        (r, q, m)
     }
 
     pub fn config(&self) -> &ValueReadConfig {
@@ -230,19 +329,11 @@ impl ValueReadSession {
         }
         let p_tok = lp[tok as usize].exp();
         if self.spell.is_none() && tok == v.spell_id() {
-            let r = self.read(read);
+            let (r, q, m) = self.spelled_values(read);
             self.cont = None;
-            if r.lam >= self.cfg.min_lam && !r.values.is_empty() {
-                let spelled: Vec<(String, f64)> = (r.values.iter())
-                    .filter(|(s, _)| !s.starts_with('-') && !self.cfg.base_words.contains_key(s))
-                    .cloned()
-                    .collect();
-                let m: f64 = spelled.iter().map(|x| x.1).sum();
-                if m > 0.0 {
-                    let mix = (1.0 - r.lam) * p_tok + r.lam * m;
-                    let q = spelled.into_iter().map(|(s, p)| (s, p / m)).collect();
-                    self.num = Some((r.lam * m / mix, q));
-                }
+            if r.lam >= self.cfg.min_lam && !r.values.is_empty() && m > 0.0 {
+                let mix = (1.0 - r.lam) * p_tok + r.lam * m;
+                self.num = Some((r.lam * m / mix, q));
             }
             self.spell = Some(String::new());
             return Ok(());
@@ -285,16 +376,12 @@ impl ValueReadSession {
         }
         let mut cont = None;
         if Some(tok) == self.sign_id && self.support_ids.contains(&tok) {
-            let r = self.read(read);
-            let neg: Vec<(String, f64)> = (r.values.iter())
-                .filter_map(|(s, p)| s.strip_prefix('-').map(|m| (m.to_string(), *p)))
-                .collect();
-            let m: f64 = neg.iter().map(|x| x.1).sum();
+            let (r, q, m) = self.magnitudes(read);
             let mix = (1.0 - r.lam) * p_tok + r.lam * m;
             if m > 0.0 && mix > 0.0 {
                 cont = Some(ValueRead {
                     lam: r.lam * m / mix,
-                    values: neg.into_iter().map(|(s, p)| (s, p / m)).collect(),
+                    values: q,
                 });
             }
         }

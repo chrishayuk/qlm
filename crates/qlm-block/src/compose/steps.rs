@@ -45,6 +45,7 @@ pub enum StepOperator {
     MaskEvidence(Arc<super::MaskEvidence>),
     Slots(Arc<super::SlotStep>),
     Spell(Arc<super::SpellStep>),
+    Numeric(Arc<super::NumericStep>),
     /// Any other operator of the cycle (the order is open to operators the engine does not name).
     Other(Arc<dyn Operator + Send + Sync>),
 }
@@ -65,6 +66,7 @@ impl StepOperator {
             StepOperator::MaskEvidence(_) => "mask_evidence",
             StepOperator::Slots(_) => "slots",
             StepOperator::Spell(_) => "spell",
+            StepOperator::Numeric(_) => "numeric_read",
             StepOperator::Other(_) => "operator",
         }
     }
@@ -76,6 +78,7 @@ impl StepOperator {
             StepOperator::MaskEvidence(r) => &**r,
             StepOperator::Slots(r) => &**r,
             StepOperator::Spell(r) => &**r,
+            StepOperator::Numeric(r) => &**r,
             StepOperator::Other(r) => &**r,
         }
     }

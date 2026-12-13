@@ -2,8 +2,9 @@
 //! and the stages above it, behind one `next_log_probs` / `push` interface.
 
 use super::document::Document;
+use super::numeric::ReadPolicy;
+use super::numeric_step::{NumericStep, Pending};
 use super::steps::PlacedStep;
-use super::top::{TopContext, TopStage};
 use super::SpellStep;
 use crate::model::Model;
 use crate::story::{StoryAdmission, StorySession, UNTRACKED};
@@ -24,7 +25,13 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     spelling: Option<Spelling>,
     /// The distribution over the extended vocabulary at this position and prefix (until the next id).
     extended: Option<Vec<f64>>,
-    top: Vec<Box<dyn TopStage>>,
+    /// The computation reads above the open vocabulary: the step, and the step that runs it on the cycle. The
+    /// session holds the read's policy (the selector), and the accounts of the values said (a report).
+    numeric: Option<Arc<NumericStep>>,
+    numeric_placed: Option<PlacedStep>,
+    policy: Option<Box<dyn ReadPolicy>>,
+    traces: Vec<super::ValueTrace>,
+    reads: usize,
     max_tokens: usize,
     pushed: usize,
     /// The stack's distribution over the base vocabulary at the current position, once computed.
@@ -34,8 +41,6 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     kept: Vec<(String, Vec<f64>)>,
     /// The graph writes applied when the last word was accepted (for traces and replay).
     written: crate::cycle::AppliedWrites,
-    /// The inputs of the stages above the open vocabulary at the current position, once computed.
-    top_inputs: Option<Vec<Vec<f64>>>,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
     /// The base vocabulary's words (for the word stream).
@@ -167,13 +172,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             spell,
             spelling: None,
             extended: None,
-            top: Vec::new(),
+            numeric: None,
+            numeric_placed: None,
+            policy: None,
+            traces: Vec::new(),
+            reads: 0,
             max_tokens,
             pushed: 0,
             cache: None,
             kept: Vec::new(),
             written: Default::default(),
-            top_inputs: None,
             word_origin: None,
             base_words: None,
             doc,
@@ -248,7 +256,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         r["read_policy"] = match s.own_policy {
             Some(true) => "composition",
             Some(false) => UNTRACKED,
-            None if self.top.is_empty() => "none",
+            None if self.numeric.is_none() => "none",
             None => UNTRACKED,
         }
         .into();
@@ -257,32 +265,43 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         r
     }
 
-    /// With stages above the open vocabulary, reading the word stream of `base_words` (the
-    /// base vocabulary's words in id order; the end token reads as `end_word`).
-    pub fn with_top(
+    /// With the computation reads above the open vocabulary, reading the word stream of `base_words` (the base
+    /// vocabulary's words in id order; the end token reads as `end_word`), their derivations scored by `policy`.
+    pub fn with_numeric(
         mut self,
-        top: Vec<Box<dyn TopStage>>,
-        base_words: Option<Arc<Vec<String>>>,
+        step: Arc<NumericStep>,
+        policy: Box<dyn ReadPolicy>,
+        base_words: Arc<Vec<String>>,
         end_word: &str,
     ) -> Result<Self, String> {
-        if top.is_empty() {
-            return Ok(self);
-        }
         if self.spell.is_none() {
-            return Err("stages above the open vocabulary need it".into());
+            return Err("the computation reads need the open vocabulary below them".into());
         }
-        let w = base_words.ok_or("stages above the open vocabulary need the base words")?;
-        if w.len() != self.base.model().v1() {
+        if base_words.len() != self.base.model().v1() {
             return Err(format!(
                 "{} base words for {} ids",
-                w.len(),
+                base_words.len(),
                 self.base.model().v1()
             ));
         }
-        self.top = top;
-        self.base_words = Some(w);
+        self.numeric_placed = Some(PlacedStep {
+            after: 0,
+            reads: Vec::new(),
+            name: "numeric_read".into(),
+            from: "prediction/numeric_read/below".into(),
+            to: "prediction/numeric_read".into(),
+            op: super::steps::StepOperator::Numeric(step.clone()),
+        });
+        self.numeric = Some(step);
+        self.policy = Some(policy);
+        self.base_words = Some(base_words);
         self.end_word = end_word.to_string();
         Ok(self)
+    }
+
+    /// Value reads computed so far (derivations run), for diagnostics.
+    pub fn numeric_reads(&self) -> usize {
+        self.reads
     }
 
     /// Size of the vocabulary the session predicts (extended when spelling is on).
@@ -303,7 +322,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if self.spell.is_some() {
             k.push("spell");
         }
-        k.extend(self.top.iter().map(|s| s.kind()));
+        if self.numeric.is_some() {
+            k.push("numeric_read");
+        }
         k
     }
     pub fn base(&self) -> &StorySession<M> {
@@ -331,7 +352,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The word stream read so far (with stages above the open vocabulary).
     /// The traces of the values the stages above the open vocabulary emitted, in order.
     pub fn traces(&self) -> Vec<&super::ValueTrace> {
-        self.top.iter().flat_map(|t| t.traces()).collect()
+        self.traces.iter().collect()
     }
 
     pub fn words(&self) -> &[String] {
@@ -447,25 +468,40 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(out)
     }
 
+    /// Makes the computation read of the current word start, if it has not been made (once per word start: the
+    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing. True when
+    /// it wrote.
+    fn numeric_read(&mut self) -> Result<bool, String> {
+        let (Some(n), Some(policy)) = (&self.numeric, self.policy.as_mut()) else {
+            return Ok(false);
+        };
+        let before = self.doc.graph().dense_values();
+        let ran = n.read(&mut self.doc.graph_mut(), policy.as_mut())?;
+        self.reads += usize::from(ran);
+        Ok(self.doc.graph().dense_values() != before)
+    }
+
     /// The next id's log-probabilities over the session's vocabulary.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
-        let mut lp = self.below_top()?;
-        if self.top.is_empty() {
+        let lp = self.below_top()?;
+        if self.numeric_placed.is_none() {
             return self.at_end(lp);
         }
-        let ctx = TopContext {
-            doc: &self.doc,
-            words: self.doc.words(),
-            memory: self.has_slots(),
+        self.numeric_read()?;
+        let step = self.numeric_placed.as_ref().expect("checked");
+        let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
+        let limits = super::steps::StepLimits {
+            max_nodes_read: 2 * tokens + 2,
+            max_held: 8 * width,
         };
-        let mut inputs = Vec::with_capacity(self.top.len());
-        for t in &mut self.top {
-            inputs.push(lp.clone());
-            lp = t.apply(lp, &ctx)?;
-        }
-        self.top_inputs = Some(inputs);
-        self.at_end(lp)
+        let mut costs = self.step_costs.get();
+        let out = {
+            let g = &mut self.doc.graph_mut();
+            super::steps::run_entry(g, &self.cycle_types, step, lp, (limits, &mut costs))?
+        };
+        self.step_costs.set(costs);
+        self.at_end(out)
     }
 
     /// The steps placed after every stage ([`super::steps::END`]) on the complete distribution `lp`: at a word
@@ -621,18 +657,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.admissible(tok, origin)?;
-        if !self.top.is_empty() {
-            self.push_top(tok)?;
-        }
+        let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
         let ends_word = self.spelling();
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok, origin)?,
         };
+        // a spelled value begins: the read's posterior weight is kept on the word's Goal
+        if let (Some(w), Some(open)) = (pending.as_ref().and_then(|p| p.posterior), &self.spelling)
+        {
+            let mut g = self.doc.graph_mut();
+            let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+            let t = (g.types.get(super::numeric_step::NUMERIC_POSTERIOR))
+                .ok_or("the numeric read's posterior type is not declared")?;
+            g.set_dense(open.goal, t, &[w]).map_err(e)?;
+        }
         self.incomplete = true;
         self.pushed += 1;
-        self.top_inputs = None;
         self.word_origin = match (self.word_origin, origin) {
             (Some(w), None | Some(Mode::Observed)) => Some(w),
             (_, o) => o,
@@ -696,8 +738,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .ok_or("a pushed word has no Token node")?;
                 self.written = super::steps::write(&mut g, token, &settled)?;
             }
-            for t in &mut self.top {
-                t.written(&self.doc)?;
+            if let (Some(n), Some(p)) = (&self.numeric, pending) {
+                n.settle(&mut self.doc.graph_mut(), p)?;
             }
             self.cache = None;
             self.kept.clear();
@@ -706,40 +748,29 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(())
     }
 
-    /// The stages above the open vocabulary take `tok`, each with the distribution below it at
-    /// this position (the last `next_log_probs`'s, when there was one here).
-    fn push_top(&mut self, tok: u32) -> Result<(), String> {
-        let inputs = match self.top_inputs.take() {
-            Some(i) => i,
-            None if !self.top.iter().any(|t| t.needs_below(tok)) => {
-                vec![Vec::new(); self.top.len()]
-            }
-            None => {
-                let mut lp = self.below_top()?;
-                let ctx = TopContext {
-                    doc: &self.doc,
-                    words: self.doc.words(),
-                    memory: self.has_slots(),
-                };
-                let n = self.top.len();
-                let mut inputs = vec![lp.clone()];
-                for t in &mut self.top[..n - 1] {
-                    lp = t.apply(lp, &ctx)?;
-                    inputs.push(lp.clone());
-                }
-                inputs
-            }
+    /// The computation reads take `tok`: the read of this word start is made if it was not (so a document
+    /// pushed without reading holds the same reads as one that was read), then the read advances with the
+    /// distribution below it here, where the id reads it.
+    fn numeric_push(&mut self, tok: u32, origin: Option<Mode>) -> Result<Option<Pending>, String> {
+        let Some(n) = self.numeric.clone() else {
+            return Ok(None);
         };
-        let ctx = TopContext {
-            doc: &self.doc,
-            words: self.doc.words(),
-            memory: self.has_slots(),
+        // refused before anything changes: the read's state must fit, whatever the id turns out to end
+        n.room(&self.doc.graph())?;
+        if self.numeric_read()? {
+            // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
+            // word start stays made, as if it had been asked for) rather than part-way
+            self.admissible(tok, origin)?;
+        }
+        let needs = n.needs_below(&self.doc.graph(), tok);
+        let below = match needs {
+            true => self.below_top()?,
+            // not read for this id: any row of the right width
+            false => vec![0.0; self.n_vocab()],
         };
         self.incomplete = true;
-        for (t, below) in self.top.iter_mut().zip(&inputs) {
-            t.push(tok, below, &ctx)?;
-        }
-        Ok(())
+        let p = n.advance(&mut self.doc.graph_mut(), tok, &below, &mut self.traces)?;
+        Ok(Some(p))
     }
 
     /// The open vocabulary's push: the base token to push next, if any. SPELL opens the word's region on the

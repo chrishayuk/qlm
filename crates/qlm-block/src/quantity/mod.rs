@@ -37,7 +37,7 @@ mod transform;
 
 pub use derive::{derive, Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
-pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession};
+pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueReadState};
 pub use tokens::NumeralTokens;
 pub use transform::{Domain, Transform};
 

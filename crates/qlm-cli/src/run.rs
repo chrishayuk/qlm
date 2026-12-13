@@ -192,6 +192,10 @@ impl Loaded {
         for &t in &prompt_ids {
             s.push_unscored_from(t, Mode::Observed)?;
         }
+        // the reads reported are the answer's: a number of the prompt that a read of the prompt offered has its
+        // trace in the session too (a document pushed without reading holds the same reads as one that was
+        // read), but it was not printed
+        let answer_from = s.words().len();
         let stop = Stop {
             max_tokens: n,
             end: (ends > 0).then_some((end, ends)),
@@ -200,7 +204,10 @@ impl Loaded {
             None => s.generate_greedy(stop),
             Some((sampler, u)) => s.generate_sampled(stop, *sampler, u),
         };
-        let reads: Vec<Value> = (s.traces().iter()).map(|t| read(t, derivations)).collect();
+        let reads: Vec<Value> = (s.traces().iter())
+            .filter(|t| t.position >= answer_from)
+            .map(|t| read(t, derivations))
+            .collect();
         let mut out = json!({
             "prompt_ids": prompt_ids,
             "text": self.text.decode(&ids)?,
