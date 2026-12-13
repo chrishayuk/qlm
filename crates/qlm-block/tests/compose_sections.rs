@@ -441,35 +441,18 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     assert!(e.contains("at most one stage of each kind"), "{e}");
 }
 
-/// One graph per document: on the graph read path (the default) the base story's Token and
-/// Sentence nodes are in the document graph beside the stages' state, and every stage (exact
-/// memory, mask term, slots, open vocabulary, numeric read in its regions) gives the same
-/// distribution bit for bit as on the array path.
+/// One graph per document: the base story's Token and Sentence nodes are in the document graph beside the
+/// stages' state, and every stage (exact memory on the cycle, mask term, slots, open vocabulary, numeric read in
+/// its regions) reads that graph. A second session over the same composition gives the same bits.
 #[test]
-fn a_composed_session_is_equal_on_both_read_paths_in_one_document_graph() {
+fn a_composed_session_keeps_one_document_graph() {
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
-    let on = |path| {
-        c.session_on_path(
-            m.clone(),
-            Policy::Threshold,
-            200,
-            Some(Box::new(Flat)),
-            path,
-        )
-        .unwrap()
+    let on = || {
+        c.session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
+            .unwrap()
     };
-    let mut a = on(ReadPath::Array);
-    let mut g = on(ReadPath::Graph { max_tokens: 200 });
-    assert!(c
-        .session_on_path(
-            m.clone(),
-            Policy::Threshold,
-            200,
-            None,
-            ReadPath::Graph { max_tokens: 199 }
-        )
-        .is_err());
+    let (mut a, mut g) = (on(), on());
     let v = g.spell().unwrap().vocab().clone();
     let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
     let end = m.end() as u32;
@@ -492,20 +475,16 @@ fn a_composed_session_is_equal_on_both_read_paths_in_one_document_graph() {
     for &t in &doc {
         let (p, q) = (a.next_log_probs().unwrap(), g.next_log_probs().unwrap());
         assert_eq!(bits(&p), bits(&q));
-        let base = (a.base().readout_input(), g.base().readout_input());
-        assert_eq!(bits(&base.0), bits(&base.1));
         assert_eq!(a.push(t).unwrap().to_bits(), g.push(t).unwrap().to_bits());
     }
     // the document's tokens are the graph's Token nodes, one Sentence node per sentence and one
     assert_eq!(a.document().tokens(), g.document().tokens());
-    assert!(g.document().tokens_on_graph() && !a.document().tokens_on_graph());
     let dg = g.document().graph();
     let tg = g.base().token_graph_ref().unwrap();
     assert!(std::rc::Rc::ptr_eq(&tg.graph(), &g.document().shared()));
     assert_eq!(dg.token_nodes().len(), g.document().len());
     let ends = doc.iter().filter(|&&t| t == end).count();
     assert_eq!(dg.nodes_of(qlm_wgraph::NodeKind::Sentence).len(), ends + 1);
-    assert_eq!(a.document().graph().token_nodes().len(), 0);
     // the numeric read kept its derived nodes in the same graph (in regions between tokens)
     use qlm_wgraph::NodeKind::{Goal, Quantity, Result};
     let kept = |d: &Document| {

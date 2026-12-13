@@ -288,6 +288,10 @@ impl Composition {
                         StepRead::Evidence(Box::new(r.params().clone()))
                     }
                     StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
+                    StepOperator::ExactMix(_) => return Err(
+                        "the exact memory is a stage of the composition's order, not a placed step"
+                            .into(),
+                    ),
                 },
             });
         }

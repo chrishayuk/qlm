@@ -24,8 +24,10 @@
 //! floor = 0.01 and 14-bit keys). Parity: the tables are equal and `dist` agrees to 1e-12.
 
 mod build;
+mod operator;
 
 pub use build::count_rows;
+pub use operator::{ExactMixConfig, ExactMixStep, EXACT_MIX_SEMANTICS};
 
 /// The memory's parameters, all supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]

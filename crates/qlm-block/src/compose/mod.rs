@@ -65,7 +65,8 @@ pub use numeric::{
 };
 pub use rules::SlotRules;
 pub use session::ComposedSession;
-pub use stage::{ComposeStage, ExactStage, Pushed, SlotStage};
+pub use session::Entry;
+pub use stage::{ComposeStage, Pushed, SlotStage};
 pub use steps::{PlacedStep, StepCosts, StepLimits, StepOperator, END as STEPS_END};
 pub use top::{QuestionSpan, TopContext, TopStage};
 pub use trace::{Node, ReadRecord, ValueTrace};
@@ -80,7 +81,7 @@ use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellSession, SpellVocab};
 use crate::story::{StoryLimits, StorySession};
-use crate::token_graph::{self, ReadPath};
+use crate::token_graph;
 use std::collections::HashMap;
 use std::ops::Deref;
 use std::sync::Arc;
@@ -126,6 +127,8 @@ pub struct Composition {
     top: Vec<Arc<NumericReadConfig>>,
     /// The mask evidence term (configuration and mask), built once.
     evidence: Option<Arc<MaskTerm>>,
+    /// The exact memory with its mixture as a step's operator, built (and its content id taken) once.
+    exact_mix: Option<Arc<crate::exact::ExactMixStep>>,
     /// The model's capability library (a checkpoint's `capabilities` section): the numeric read's
     /// capabilities resolve in it, and every session writes its Capability nodes.
     capabilities: Option<Arc<ModelLibrary>>,
@@ -285,12 +288,17 @@ impl Composition {
                 mask_term(c, m.to_vec(), config.end).map(Arc::new)
             })
             .transpose()?;
+        let exact_mix = (config.stages.iter())
+            .find_map(|s| match s {
+                StageConfig::Exact(c) => Some(c),
+                _ => None,
+            })
+            .map(|c| {
+                let m = data.exact.clone().expect("checked above");
+                crate::exact::ExactMixStep::new(m, c.clone()).map(Arc::new)
+            })
+            .transpose()?;
         for s in &config.stages {
-            if let (StageConfig::Exact(c), Some(m)) = (s, &data.exact) {
-                if let Some(t) = c.prefix.iter().find(|&&t| t as usize >= m.vocab()) {
-                    return Err(format!("exact prefix token {t} outside the vocabulary"));
-                }
-            }
             if let StageConfig::Slots(c) = s {
                 let r = &c.rules;
                 let toks = r.pronouns.iter().chain(&r.label).chain(&r.question);
@@ -342,6 +350,7 @@ impl Composition {
             word_index,
             top,
             evidence,
+            exact_mix,
             capabilities,
             contracts: None,
             checkpoint: None,
@@ -391,29 +400,6 @@ impl Composition {
         max_tokens: usize,
         read_policy: Option<Box<dyn ReadPolicy>>,
     ) -> Result<ComposedSession<M>, String> {
-        let path = ReadPath::Graph { max_tokens };
-        self.session_on_path(model, policy, max_tokens, read_policy, path)
-    }
-
-    /// As [`Composition::session_with`], with the base story session's read path: on
-    /// [`ReadPath::Graph`] (whose `max_tokens` must cover the session's) its tokens are the
-    /// document graph's Token nodes; on [`ReadPath::Array`] (the parity reference) the base
-    /// session reads token arrays and the document keeps its own token array.
-    pub fn session_on_path<M: Deref<Target = Model> + Clone>(
-        &self,
-        model: M,
-        policy: Policy,
-        max_tokens: usize,
-        read_policy: Option<Box<dyn ReadPolicy>>,
-        path: ReadPath,
-    ) -> Result<ComposedSession<M>, String> {
-        if let ReadPath::Graph { max_tokens: n } = path {
-            if n < max_tokens {
-                return Err(format!(
-                    "a token graph of {n} tokens for a session of up to {max_tokens}"
-                ));
-            }
-        }
         if model.v1() != self.v1 {
             return Err(format!(
                 "the composition covers {} ids, the model {}",
@@ -443,50 +429,47 @@ impl Composition {
             budgets.max_nodes = budgets.max_nodes.saturating_add(l.len());
         }
         // The base story's Token and Sentence nodes and their rows.
-        let on_graph = matches!(path, ReadPath::Graph { .. });
-        if on_graph {
-            let tokens = token_graph::budgets(max_tokens, token_graph::row_width(&model));
-            budgets = token_graph::add_budgets(budgets, tokens);
-            // what the distribution steps keep on each Token node
-            let (values, edges) = steps::token_room(&self.data.steps);
-            budgets.max_dense_values =
-                (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
-            budgets.max_edges = budgets.max_edges.saturating_add(edges);
-        }
+        let tokens = token_graph::budgets(max_tokens, token_graph::row_width(&model));
+        budgets = token_graph::add_budgets(budgets, tokens);
+        // what the distribution steps keep on each Token node
+        let (values, edges) = steps::token_room(&self.data.steps);
+        budgets.max_dense_values =
+            (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
+        budgets.max_edges = budgets.max_edges.saturating_add(edges);
         let graph = token_graph::model_graph(&model, budgets);
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
-        let (base, doc) = match on_graph {
-            true => (
-                StorySession::on_graph(model, policy, limits, graph.clone())?,
-                Document::with_token_nodes(graph.clone()),
-            ),
-            false => (
-                StorySession::on_path(model, policy, limits, ReadPath::Array)?,
-                Document::on(graph.clone()),
-            ),
-        };
-        let mut stages: Vec<Box<dyn ComposeStage>> = Vec::with_capacity(self.config.stages.len());
+        let base = StorySession::on_graph(model, policy, limits, graph.clone())?;
+        let doc = Document::with_token_nodes(graph.clone());
+        let mut stages: Vec<session::Entry> = Vec::with_capacity(self.config.stages.len());
         for s in &self.config.stages {
             stages.push(match s {
-                StageConfig::Exact(c) => {
-                    let m = self.data.exact.clone().expect("checked");
-                    Box::new(ExactStage::new(m, c.clone())?)
-                }
-                StageConfig::Evidence(_) => {
-                    Box::new(MaskEvidence::of(self.evidence.clone().expect("checked")))
-                }
+                // on the cycle: the operator reads its context from the graph's Token nodes
+                StageConfig::Exact(_) => session::Entry::Step(
+                    s.kind(),
+                    PlacedStep {
+                        after: 0,
+                        reads: Vec::new(),
+                        name: s.kind().into(),
+                        from: format!("prediction/{}/below", s.kind()),
+                        to: format!("prediction/{}", s.kind()),
+                        op: StepOperator::ExactMix(self.exact_mix.clone().expect("checked")),
+                    },
+                ),
+                StageConfig::Evidence(_) => session::Entry::Stage(Box::new(MaskEvidence::of(
+                    self.evidence.clone().expect("checked"),
+                ))),
                 StageConfig::Slots(c) => {
                     let d = self.data.slots.clone().expect("checked");
-                    Box::new(SlotStage::on_graph(
+                    session::Entry::Stage(Box::new(SlotStage::on_graph(
                         d.slots,
                         d.tables,
                         c,
                         end,
                         max_tokens,
                         graph.clone(),
-                    )?)
+                    )?))
                 }
             });
         }
@@ -539,7 +522,7 @@ impl Composition {
                 .collect(),
         };
         Ok(
-            ComposedSession::with_document(base, stages, spell, max_tokens, doc)?
+            ComposedSession::with_order(base, stages, spell, max_tokens, doc)?
                 .with_steps(self.data.steps.clone())?
                 .with_top(top, self.data.words.clone(), end_word)?
                 .with_sources(sources),

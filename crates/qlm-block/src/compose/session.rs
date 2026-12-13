@@ -16,7 +16,8 @@ use std::sync::Arc;
 /// One document run through a composition (see the module docs of [`super`]).
 pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
-    stages: Vec<Box<dyn ComposeStage>>,
+    /// The order below the open vocabulary: stages not yet on the cycle, and steps of the cycle.
+    stages: Vec<Entry>,
     spell: Option<SpellSession>,
     top: Vec<Box<dyn TopStage>>,
     max_tokens: usize,
@@ -42,7 +43,7 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     incomplete: bool,
     /// Distribution steps placed in the order, and the cycle's types on the document's graph (with steps only).
     steps: Vec<PlacedStep>,
-    cycle_types: Option<crate::cycle::CycleTypes>,
+    cycle_types: crate::cycle::CycleTypes,
     step_costs: std::cell::Cell<super::steps::StepCosts>,
     /// For the record: where the composition and the numeric read's policy come from.
     sources: Sources,
@@ -61,8 +62,19 @@ pub(super) struct Sources {
     pub contracts: Vec<String>,
 }
 
-fn memory_of(stages: &[Box<dyn ComposeStage>]) -> Option<&SlotMemory> {
-    stages.iter().find_map(|s| s.slot_memory())
+/// One entry of a session's order below the open vocabulary.
+pub enum Entry {
+    /// A stage not yet on the cycle (transitional: [`ComposeStage`] is retired when the last one has moved).
+    Stage(Box<dyn ComposeStage>),
+    /// An existing stage that is now a step of the cycle, under its stage kind.
+    Step(&'static str, PlacedStep),
+}
+
+fn memory_of(stages: &[Entry]) -> Option<&SlotMemory> {
+    stages.iter().find_map(|s| match s {
+        Entry::Stage(s) => s.slot_memory(),
+        Entry::Step(..) => None,
+    })
 }
 
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
@@ -100,7 +112,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
                 Document::with_token_nodes(g)
             }
-            None => Document::new(document_budgets(max_tokens)),
+            None => {
+                return Err(
+                    "a composed session reads the working graph: its base story session must be on the graph path"
+                        .into(),
+                )
+            }
         };
         Self::with_document(base, stages, spell, max_tokens, doc)
     }
@@ -116,7 +133,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
-        if doc.tokens_on_graph() {
+        let order = stages.into_iter().map(Entry::Stage).collect();
+        Self::with_order(base, order, spell, max_tokens, doc)
+    }
+
+    /// As [`ComposedSession::with_document`], over an order of stages and cycle steps.
+    pub fn with_order(
+        base: StorySession<M>,
+        stages: Vec<Entry>,
+        spell: Option<SpellSession>,
+        max_tokens: usize,
+        doc: Document,
+    ) -> Result<Self, String> {
+        {
             let same = (base.token_graph_ref())
                 .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
             if !same {
@@ -140,6 +169,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 ));
             }
         }
+        let cycle_types = crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), 1);
         Ok(ComposedSession {
             base,
             stages,
@@ -157,7 +187,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             end_word: "\n".into(),
             incomplete: false,
             steps: Vec::new(),
-            cycle_types: None,
+            cycle_types,
             step_costs: Default::default(),
             sources: Sources {
                 composition: None,
@@ -175,14 +205,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(self);
         }
         super::steps::check(&steps, self.stages.len())?;
-        if !self.doc.tokens_on_graph() {
-            return Err(
-                "distribution steps read the working graph: the session must be on the graph path"
-                    .into(),
-            );
-        }
-        let t = crate::cycle::CycleTypes::intern(&mut self.doc.graph_mut(), 1);
-        self.cycle_types = Some(t);
         self.steps = steps;
         Ok(self)
     }
@@ -279,7 +301,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
     /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {
-        let mut k: Vec<&'static str> = self.stages.iter().map(|s| s.kind()).collect();
+        let mut k: Vec<&'static str> = (self.stages.iter())
+            .map(|s| match s {
+                Entry::Stage(s) => s.kind(),
+                Entry::Step(kind, _) => kind,
+            })
+            .collect();
         if self.spell.is_some() {
             k.push("spell");
         }
@@ -344,48 +371,50 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(c.clone());
         }
         let mut lp = self.base.next_log_probs();
-        match &self.cycle_types {
-            None => {
-                for s in &self.stages {
-                    lp = s.apply(&self.doc, lp)?;
+        let t = &self.cycle_types;
+        // the order interleaves entries and placed step sequences; the placed steps read the position's rows
+        // from the graph (none are computed when no step is placed)
+        let rows = match self.steps.is_empty() {
+            true => Vec::new(),
+            false => self.position_rows(),
+        };
+        // physical limits: at most the document's tokens (and the position node) traversed, and
+        // temporary values linear in the tokens, the rows and the distribution
+        let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
+        let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
+        let limits = super::steps::StepLimits {
+            max_nodes_read: tokens + 1,
+            max_held: 8 * tokens + 4 * held + 8 * width,
+        };
+        let mut costs = self.step_costs.get();
+        let mut kept = Vec::new();
+        // a distribution a later step reads by name is kept as it stands after that many entries
+        let mut keep = |lp: &Vec<f64>, after: usize| {
+            for r in self.steps.iter().flat_map(|s| &s.reads) {
+                if r.0 == after && !kept.iter().any(|k: &(String, Vec<f64>)| k.0 == r.1) {
+                    kept.push((r.1.clone(), lp.clone()));
                 }
             }
-            Some(t) => {
-                // the order interleaves stages and step sequences; the steps read the position from the graph
-                let rows = self.position_rows();
-                // physical limits: at most the document's tokens (and the position node) traversed, and
-                // temporary values linear in the tokens, the rows and the distribution
-                let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
-                let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
-                let limits = super::steps::StepLimits {
-                    max_nodes_read: tokens + 1,
-                    max_held: 8 * tokens + 4 * held + 8 * width,
-                };
-                let mut costs = self.step_costs.get();
-                let mut kept = Vec::new();
-                // a distribution a later step reads by name is kept as it stands after that many stages
-                let mut keep = |lp: &Vec<f64>, after: usize| {
-                    for r in self.steps.iter().flat_map(|s| &s.reads) {
-                        if r.0 == after && !kept.iter().any(|k: &(String, Vec<f64>)| k.0 == r.1) {
-                            kept.push((r.1.clone(), lp.clone()));
-                        }
-                    }
-                };
-                let mut placed = |lp, after| {
-                    let g = &mut self.doc.graph_mut();
-                    super::steps::run(g, t, &self.steps, after, &rows, lp, (limits, &mut costs))
-                };
-                keep(&lp, 0);
-                lp = placed(lp, 0)?;
-                for (i, s) in self.stages.iter().enumerate() {
-                    lp = s.apply(&self.doc, lp)?;
-                    keep(&lp, i + 1);
-                    lp = placed(lp, i + 1)?;
-                }
-                self.step_costs.set(costs);
-                self.kept = kept;
-            }
+        };
+        keep(&lp, 0);
+        {
+            let g = &mut self.doc.graph_mut();
+            lp = super::steps::run(g, t, &self.steps, 0, &rows, lp, (limits, &mut costs))?;
         }
+        for (i, e) in self.stages.iter().enumerate() {
+            lp = match e {
+                Entry::Stage(s) => s.apply(&self.doc, lp)?,
+                Entry::Step(_, step) => {
+                    let g = &mut self.doc.graph_mut();
+                    super::steps::run_entry(g, t, step, lp, (limits, &mut costs))?
+                }
+            };
+            keep(&lp, i + 1);
+            let g = &mut self.doc.graph_mut();
+            lp = super::steps::run(g, t, &self.steps, i + 1, &rows, lp, (limits, &mut costs))?;
+        }
+        self.step_costs.set(costs);
+        self.kept = kept;
         self.cache = Some(lp.clone());
         Ok(lp)
     }
@@ -426,9 +455,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The steps placed after every stage ([`super::steps::END`]) on the complete distribution `lp`: at a word
     /// start only (inside a spelled-out word they are silent).
     fn at_end(&mut self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        let Some(t) = &self.cycle_types else {
-            return Ok(lp);
-        };
+        let t = &self.cycle_types;
         if self.spelling() || !self.steps.iter().any(|s| s.after == super::steps::END) {
             return Ok(lp);
         }
@@ -612,7 +639,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 t.written(&self.doc)?;
             }
             for s in &mut self.stages {
-                s.push(&self.doc, &p)?;
+                if let Entry::Stage(s) = s {
+                    s.push(&self.doc, &p)?;
+                }
             }
             self.cache = None;
             self.kept.clear();

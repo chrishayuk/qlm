@@ -1,15 +1,14 @@
-//! The stage interface and the stages over the base vocabulary.
+//! The stage interface and the stages over the base vocabulary that are not yet steps of the cycle (the exact
+//! memory is one: [`crate::exact::ExactMixStep`]).
 //!
 //! A [`ComposeStage`] transforms the next-token log-probabilities over the base vocabulary at the
 //! current position and observes every base token pushed. A pushed token carries its spelling
 //! when it stands for a spelled word (the open vocabulary pushes the base's unknown token at the
 //! word's end), so a stage that needs the word stream reads the assembled word there.
 
-use super::config::{ExactMixConfig, SlotStageConfig};
+use super::config::SlotStageConfig;
 use super::document::Document;
 use super::rules::SlotRules;
-use crate::exact::ExactMemory;
-use crate::mix;
 use crate::slots::{ReadTables, SlotConfig, SlotMemory, SlotSession};
 use std::sync::Arc;
 
@@ -32,50 +31,6 @@ pub trait ComposeStage {
     /// The stage's slot memory, if it keeps one (read by stages above the open vocabulary).
     fn slot_memory(&self) -> Option<&SlotMemory> {
         None
-    }
-}
-
-/// The exact-context memory, mixed log-linearly ([`crate::mix::log_linear`]) with the
-/// distribution below. It reads the last `order - 1` tokens of the configured prefix followed by
-/// the document's tokens.
-pub struct ExactStage {
-    mem: Arc<ExactMemory>,
-    cfg: ExactMixConfig,
-}
-
-impl ExactStage {
-    pub fn new(mem: Arc<ExactMemory>, cfg: ExactMixConfig) -> Result<Self, String> {
-        if let Some(&t) = cfg.prefix.iter().find(|&&t| t as usize >= mem.vocab()) {
-            return Err(format!("prefix token {t} outside the memory's vocabulary"));
-        }
-        Ok(ExactStage { mem, cfg })
-    }
-
-    /// The context the memory reads in `doc`: the last `order - 1` tokens of prefix + document.
-    pub fn context(&self, doc: &Document) -> Vec<u32> {
-        let keep = self.mem.config().order.saturating_sub(1);
-        // the document's last tokens: its Token nodes' tokens when they are on the graph
-        let d = doc.last_tokens(keep);
-        let from_prefix = (keep - d.len()).min(self.cfg.prefix.len());
-        let mut c = self.cfg.prefix[self.cfg.prefix.len() - from_prefix..].to_vec();
-        c.extend_from_slice(&d);
-        c
-    }
-}
-
-impl ComposeStage for ExactStage {
-    fn kind(&self) -> &'static str {
-        "exact_log_linear"
-    }
-    fn apply(&self, doc: &Document, lp: Vec<f64>) -> Result<Vec<f64>, String> {
-        let p = self.mem.dist(&self.context(doc))?;
-        mix::log_linear(&lp, &p, self.cfg.k_base, self.cfg.w, self.cfg.floor)
-    }
-    fn push(&mut self, _: &Document, tok: &Pushed<'_>) -> Result<(), String> {
-        if tok.token as usize >= self.mem.vocab() {
-            return Err(format!("token {} outside the memory", tok.token));
-        }
-        Ok(())
     }
 }
 

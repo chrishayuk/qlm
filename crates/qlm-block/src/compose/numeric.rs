@@ -590,10 +590,6 @@ impl TopStage for NumericStage {
         let Some(said) = self.said.take() else {
             return Ok(());
         };
-        if !doc.tokens_on_graph() {
-            // the document's tokens are not graph nodes on this path: there is no Token to say it from
-            return Ok(());
-        }
         let mut g = doc.graph_mut();
         let nodes = g.token_nodes();
         let Some(&first) = (nodes.len().checked_sub(said.tokens)).and_then(|i| nodes.get(i)) else {

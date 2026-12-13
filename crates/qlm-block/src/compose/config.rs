@@ -11,17 +11,8 @@ use serde_json::{json, Map, Value};
 /// The JSON form's version.
 pub const VERSION: u64 = 1;
 
-/// The exact-context memory composed log-linearly with the distribution below it:
-/// log q = k_base · log p + w · log max(p_memory, floor) - log Z ([`crate::mix::log_linear`]).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ExactMixConfig {
-    pub k_base: f64,
-    pub w: f64,
-    pub floor: f64,
-    /// Tokens the memory's history starts with at the start of a document (e.g. the segment
-    /// end token, so a document starts as after a sentence).
-    pub prefix: Vec<u32>,
-}
+/// The exact-context memory's mixture ([`crate::exact::ExactMixStep`]).
+pub use crate::exact::ExactMixConfig;
 
 /// The mask evidence term ([`super::MaskEvidence`]).
 #[derive(Clone, Debug, PartialEq)]
