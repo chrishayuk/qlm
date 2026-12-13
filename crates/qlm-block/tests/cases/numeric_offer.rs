@@ -446,3 +446,69 @@ fn a_push_is_refused_whole_or_accepted_whole() {
     s.document().graph_mut().set_state_budgets(full);
     s.push_unscored(id("7")).unwrap();
 }
+
+/// No reader of committed quantity state returns an offered or an expired Result. The readers are the status
+/// index (`with_attr` on `status/committed`) and a Goal's answer distribution after its offer ended
+/// ([`qlm_block::quantity::graph::answer_values`]). While the offer is active the Goal's distribution is the
+/// offer's (every candidate); the status index holds the selection and what it consumed, never a candidate.
+#[test]
+fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
+    use qlm_block::quantity::graph::{answer_values, QuantityTypes};
+    let (mut s, _, m) = session(None);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        s.push_unscored(t).unwrap();
+    }
+    s.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        s.push_unscored(t).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    let check = |s: &ComposedSession<Arc<Model>>, active: bool| {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let committed = g.with_attr(t.committed, &qlm_alu::Value::Bool(true));
+        assert!(!committed.is_empty());
+        for &n in &committed {
+            assert!(
+                !flag(s, n, "status/expired"),
+                "a committed Result is not expired"
+            );
+            assert!(!flag(s, n, "rejected"));
+        }
+        let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
+        let offered: Vec<_> = (goals.iter())
+            .flat_map(|&goal| g.edges(goal, t.candidate))
+            .map(|e| e.dst)
+            .filter(|n| g.kind(*n) == Some(qlm_wgraph::NodeKind::Result) && !committed.contains(n))
+            .collect();
+        assert_eq!(
+            !offered.is_empty(),
+            active,
+            "uncommitted candidates only while an offer is active"
+        );
+        if !active {
+            // every Goal answers with its committed selection alone
+            for &goal in &goals {
+                let asked: Vec<_> = (g.edges(goal, t.asked).iter())
+                    .filter_map(|e| g.attr(e.dst, t.value).cloned())
+                    .collect();
+                let answers: Vec<_> = (answer_values(&g, goal, &t).into_iter())
+                    .map(|a| a.0)
+                    .collect();
+                assert_eq!(answers, asked);
+            }
+        }
+        // an expired Result is reached by no edge of any node but what was derived from it
+        for n in 0..g.len() {
+            for e in g.out_edges(n) {
+                let dst_expired = flag(s, e.dst, "status/expired");
+                assert!(!dst_expired || e.rel == t.derived_from && flag(s, n, "status/expired"));
+            }
+        }
+    };
+    check(&s, true);
+    s.push_unscored(id("7")).unwrap();
+    check(&s, false);
+    s.push_unscored(id("how")).unwrap();
+    check(&s, false);
+}
