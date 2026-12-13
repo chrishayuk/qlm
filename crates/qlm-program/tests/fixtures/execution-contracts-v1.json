@@ -1,0 +1,305 @@
+{
+ "source": "mid-training's draft records of 13 December 2026 (qlm-archive mid-math/domains/v1/records.json): contracts and the ids Python computed for them (sha256 of json.dumps(record, sort_keys=True, separators=(',', ':'))). Programs are those of qlm-synth's curriculum001-library.json.",
+ "records": [
+  {
+   "name": "multiply",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "e9cefbd0934cb1b536b389913053d8e2867f1c70e5ac4c0f9a5c713667321cbd",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "494e5fbb1114c163b1cd3947574fe4d22d3d7a82bb87e81ca7a9b5fbbbb1f9d0"
+  },
+  {
+   "name": "multiply",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "e9cefbd0934cb1b536b389913053d8e2867f1c70e5ac4c0f9a5c713667321cbd",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "1000000"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "1a8f2ff700c2771b8a7073a65d4e21f133154830cf4bfd3d98849770f9ab55e9"
+  },
+  {
+   "name": "quotient",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "28e135309c7965796b1a06b4e1665b5306530c6ea9e7719e9f9f3648c17bbe50",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "1",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "16384",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "49fc1486bd27f1bdf297da05081c3fca01c5dcf383b3d0c71f7a55b7c21c0743"
+  },
+  {
+   "name": "remainder",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "006286976fc0291123816a43c63ab6f6f6f8422459bfb1d38ddb8a5babf2a1e2",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "1",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "16384",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "cd2711e979767df1cddaee219b44765debcded509acfd8402952ab56b412f6c7"
+  },
+  {
+   "name": "abs_diff",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "8335ee1017af3cd926a20b89fcd813feb56dce47b090cb50e700ed53f0b9c416",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "76047116a639e34495e02d3ee7e5a63dea5b8cca748397733425f12aba3dee94"
+  },
+  {
+   "name": "abs_diff",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "8335ee1017af3cd926a20b89fcd813feb56dce47b090cb50e700ed53f0b9c416",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "7ee87fff1f093080e87cebf49f9e6e51b5eb65329e8aba0fedd9f906c623a0a8"
+  },
+  {
+   "name": "max2",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "7c28f2f5e4255487a2a58bff72d189475808618688d3935268fd0e6270ee3ac6",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "9dde14930b07e2a46390da8a183f56aba9850066cdc8f29c9679a009df867987"
+  },
+  {
+   "name": "max2",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "7c28f2f5e4255487a2a58bff72d189475808618688d3935268fd0e6270ee3ac6",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "b65494e10e7b8fed837021c96fd58056d6cd3ddf847cf900068de619a9be50f8"
+  },
+  {
+   "name": "min2",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "7def59da75b20960f6e7a645685a8c57ab8d0bed48b817d9691a3f7a100df6d9",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "200"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "32e44b5be1615cf9150844cda95d6c4696dba947c536e08583e92f0dde608982"
+  },
+  {
+   "name": "min2",
+   "contract": {
+    "format": "execution-contract/1",
+    "program": "7def59da75b20960f6e7a645685a8c57ab8d0bed48b817d9691a3f7a100df6d9",
+    "inputs": [
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     },
+     {
+      "type": "integer",
+      "min": "0",
+      "max": "4096"
+     }
+    ],
+    "outputs": [
+     "integer"
+    ],
+    "limits": {
+     "total_steps": "65536",
+     "result_bits": "256",
+     "work_bits": "1024",
+     "store_bits": "4096"
+    },
+    "calls": {}
+   },
+   "contract_id": "de1b3fe9500b20d582f088359c1ed8e2618dbcfbd4d9398fee768fafd4d042dd"
+  }
+ ]
+}
