@@ -677,6 +677,21 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         let mut bad = s.clone();
         bad.steps[0].after = StepPlace::Stage(St::SpanCopy);
         assert!(bad.check().is_err());
+        // a second step listed after it that stands below it: refused by name, nothing is reordered
+        if after > 0 {
+            let mut out_of_place = s.clone();
+            let mut lower = out_of_place.steps[0].clone();
+            lower.name = "lower".into();
+            lower.after = StepPlace::Base;
+            out_of_place.steps.push(lower);
+            let Err(e) = Composition::from_sections(out_of_place, &ck.vocab) else {
+                panic!("an out-of-place step was accepted")
+            };
+            assert!(
+                e.contains("\"lower\" is out of place") && e.contains("\"memory\""),
+                "{e}"
+            );
+        }
         let r = Composition::from_sections(s, &ck.vocab).unwrap();
         // the step comes back in the order where it stood: after that many stages
         let order = &r.data().order;

@@ -144,7 +144,7 @@ impl Composition {
             (placed.iter().find(|p| p.0 == a).map(|p| p.1 - 1))
                 .ok_or_else(|| format!("step {name:?} follows a stage that is not composed"))
         };
-        let mut listed = Vec::new();
+        let mut listed: Vec<(Option<usize>, PlacedStep)> = Vec::new();
         for st in steps {
             use crate::sections::{StepPlace, StepRead};
             let after = match st.after {
@@ -185,6 +185,18 @@ impl Composition {
                 to: st.to,
                 op,
             };
+            // The section lists its steps in the order they are applied: a step listed before one that stands
+            // below it is refused, by name (nothing is reordered behind the author's back, and the steps settle
+            // in the order declared).
+            let place = |a: Option<usize>| a.unwrap_or(usize::MAX);
+            if let Some((before, earlier)) = listed.last() {
+                if place(*before) > place(after) {
+                    return Err(format!(
+                        "step {:?} is out of place: the steps section lists it after step {:?}, which stands above it",
+                        step.name, earlier.name
+                    ));
+                }
+            }
             listed.push((after, step));
         }
         if !listed.is_empty() {
