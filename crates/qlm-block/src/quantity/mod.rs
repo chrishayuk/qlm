@@ -35,10 +35,7 @@ pub mod scorer;
 mod tokens;
 mod transform;
 
-pub use derive::{
-    derive, derive_with, Derivation, DerivationPolicy, DerivationState, Derivations, DeriveConfig,
-    Operand, Records,
-};
+pub use derive::{derive, Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession};
 pub use tokens::NumeralTokens;

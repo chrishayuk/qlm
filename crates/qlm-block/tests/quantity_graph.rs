@@ -246,7 +246,7 @@ fn typed_writes_respect_the_budgets() {
 }
 
 #[test]
-fn derivation_on_the_graph_equals_derivation_in_memory() {
+fn derivation_on_a_callers_graph_equals_derive_on_its_own_graph() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["derive"].as_array().unwrap() {
@@ -292,8 +292,11 @@ fn transformations_consume_the_graph_state() {
     assert!(vals.contains(&Value::int(32))); // 2 + 30, level 1
     assert!(vals.contains(&Value::int(36))); // (2 + 30) + 4, level 2 from the level-1 node
     assert!(!vals.contains(&Value::int(5))); // the parsed 3 is not used
-    let in_memory = derive(&st, &mut ByLevel, &cfg, &alu()).unwrap();
-    assert!(in_memory.items.iter().any(|x| x.value == Value::int(5)));
+    let from_the_state = derive(&st, &mut ByLevel, &cfg, &alu()).unwrap();
+    assert!(from_the_state
+        .items
+        .iter()
+        .any(|x| x.value == Value::int(5)));
     // Every derived value on the graph is the node's attribute.
     for (x, &n) in d.items.iter().zip(&nodes) {
         assert_eq!(g.attr(n, t.value), Some(&x.value));

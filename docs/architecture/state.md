@@ -65,7 +65,8 @@ and one set of semantics**, with different lifecycles.
    it, and the readout expresses it.
 
 **The graph is the substrate, not a record.** `quantity::graph::derive_on_graph` runs the derivation enumeration
-over a `DerivationState` backed by the graph: every operand value is read from a node's `value` attribute and every
+over the graph, and it is the only derivation path (the in-memory enumeration was removed on 2026-12-13;
+`quantity::derive` runs the same path on a graph of its own): every operand value is read from a node's `value` attribute and every
 result is written as a node before the next level reads it. A quantity changed on the graph is what every later
 transformation consumes (tested). The composed session's numeric read derives this way in a **region** of the
 document's graph (below) and reads its value distribution back from the goal's `candidate` edges. `qlm_block::invoke`
@@ -174,7 +175,8 @@ and the slot session keeps its own short `recent` and `span` buffers.
 
 Implemented for quantities in `qlm_block::quantity::graph`:
 - `write_records`;
-- `write_derivations`, where the goal's `candidate` edges carry the derivation probabilities;
+- `derive_on_graph`, where the goal's `candidate` edges carry the derivation probabilities;
+- `write_derivations`, which records a set already derived on another graph (the Python binding `write_quantities`);
 - `answer_values`, which equals the derivation set's own distribution exactly.
 
 ## Rules

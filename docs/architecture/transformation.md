@@ -20,7 +20,7 @@ A transformation applies an operation to what addressing read, and **writes its 
   - Outside its domain, an application is refused.
   - A failed or over-budget execution gives no derivation.
 - Derivations are scored by a learned `DerivationPolicy` (log-linear). The engine never scores by itself.
-- `quantity::graph::write_derivations` writes every derivation as a Result node with provenance. A depth-2 derivation's
+- `quantity::graph::derive_on_graph` writes every derivation as a Result node with provenance as it is derived. A depth-2 derivation's
   `derived_from` edge points at the depth-1 Result node it consumed.
 
 ## Capabilities over the graph (`qlm_block::invoke`)

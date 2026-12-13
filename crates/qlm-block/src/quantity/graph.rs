@@ -17,11 +17,9 @@
 //!
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
+use super::derive::derive_with;
 use super::transform::Transform;
-use super::{
-    derive_with, Derivation, DerivationPolicy, DerivationState, Derivations, DeriveConfig, Operand,
-    QuantityState,
-};
+use super::{Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand, QuantityState};
 use qlm_alu::Alu;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
@@ -141,7 +139,8 @@ pub fn write_result(
 
 /// Writes a derivation set computed elsewhere as Result nodes (level-0 items are the records' own
 /// nodes), links the goal to every item by its probability, and returns each item's node.
-/// [`derive_on_graph`] is the path where the graph is the substrate; this one records a set.
+/// [`derive_on_graph`] is the one derivation path; this records a set it returned on another graph (the
+/// Python binding `write_quantities`), and derives nothing.
 pub fn write_derivations(
     d: &Derivations,
     records: &[NodeId],
@@ -189,13 +188,11 @@ impl GraphDerivation<'_> {
             .cloned()
             .ok_or_else(|| format!("node {n} has no value"))
     }
-}
-
-impl DerivationState for GraphDerivation<'_> {
-    fn records(&self) -> usize {
+    pub(super) fn records(&self) -> usize {
         self.records.len()
     }
-    fn record(&self, k: usize) -> Result<(Value, usize), String> {
+    /// Record `k`'s value and sentence.
+    pub(super) fn record(&self, k: usize) -> Result<(Value, usize), String> {
         let n = *self.records.get(k).ok_or("no such record")?;
         let s = match self.g.attr(n, self.t.sentence) {
             Some(Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).ok_or("bad sentence")?,
@@ -203,10 +200,12 @@ impl DerivationState for GraphDerivation<'_> {
         };
         Ok((self.value(n)?, s))
     }
-    fn item_value(&self, ix: usize, _: &[Derivation]) -> Result<Value, String> {
+    /// The value of item `ix` (already written by `wrote`).
+    pub(super) fn item_value(&self, ix: usize, _: &[Derivation]) -> Result<Value, String> {
         self.value(*self.nodes.get(ix).ok_or("no such item node")?)
     }
-    fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String> {
+    /// A new item, at index `ix`: written as its node.
+    pub(super) fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String> {
         debug_assert_eq!(ix, self.nodes.len());
         let n = write_item(d, &self.records, &self.nodes, self.g, &self.t)
             .map_err(|e| format!("{e:?}"))?;
