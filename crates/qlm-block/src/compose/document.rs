@@ -1,8 +1,8 @@
 //! **The document.** The one per-document state of a composed session, shared by every stage:
-//! the base token stream, the word stream, and the document's working
-//! graph (typed state: entities, quantities, results). Stages read it; the session alone writes the
-//! token and word streams, before any stage observes the token. No stage keeps a private copy of
-//! the token stream.
+//! the base token stream and the document's working graph (typed state: entities, quantities,
+//! results). Stages read it; the session alone writes the token stream, before any stage observes
+//! the token. No stage keeps a private copy of the token stream, and the document keeps no word
+//! stream: a word is read from its Token node (the base word's text, a spelled word's symbols).
 //!
 //! **One graph per document.** The token stream *is* the graph's Token nodes: the document keeps no array of
 //! its own and reads token identity from the nodes. In a composed session the base story session writes them
@@ -18,7 +18,6 @@ pub struct Document {
     writes_tokens: bool,
     /// The Token nodes the document has accepted (each push must find, or make, exactly one more).
     accepted: usize,
-    words: Vec<String>,
     graph: SharedGraph,
 }
 
@@ -26,7 +25,6 @@ impl std::fmt::Debug for Document {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Document")
             .field("tokens", &self.accepted)
-            .field("words", &self.words.len())
             .finish()
     }
 }
@@ -37,7 +35,6 @@ impl Document {
         Document {
             writes_tokens: true,
             accepted: 0,
-            words: Vec::new(),
             graph: shared_graph(budgets),
         }
     }
@@ -52,7 +49,6 @@ impl Document {
         Document {
             writes_tokens: false,
             accepted,
-            words: Vec::new(),
             graph,
         }
     }
@@ -75,11 +71,6 @@ impl Document {
             .map(|&n| g.token(n).expect("a token node") as u32)
             .collect()
     }
-    /// The words read so far (base words by their text, spelled words assembled; empty when the
-    /// session reads no word stream).
-    pub fn words(&self) -> &[String] {
-        &self.words
-    }
     /// The document's working graph.
     pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
         self.graph.borrow()
@@ -91,11 +82,11 @@ impl Document {
     pub fn shared(&self) -> SharedGraph {
         self.graph.clone()
     }
-    /// Append a base token (and its word, when the session reads a word stream). `tok` must be the token of
+    /// Append a base token. `tok` must be the token of
     /// the graph's last Token node: exactly one Token node more than the document has accepted, holding `tok`
     /// (written by the base story session just before, or by the document itself when it writes its own).
     /// Refused otherwise, with nothing changed.
-    pub fn push(&mut self, tok: u32, word: Option<String>) -> Result<(), String> {
+    pub fn push(&mut self, tok: u32) -> Result<(), String> {
         if self.writes_tokens {
             self.graph.borrow_mut().add(tok as i64);
         }
@@ -117,9 +108,6 @@ impl Document {
             }
         }
         self.accepted += 1;
-        if let Some(w) = word {
-            self.words.push(w);
-        }
         Ok(())
     }
 }

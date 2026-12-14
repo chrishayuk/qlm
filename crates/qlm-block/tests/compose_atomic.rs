@@ -131,18 +131,17 @@ fn a_document_on_token_nodes_accepts_one_new_node_per_push() {
     // the node already there is the document's: a push finds no new one
     let mut d = Document::with_token_nodes(sg.clone());
     assert_eq!(d.len(), 1);
-    let e = d.push(5, Some("w".into())).unwrap_err();
+    let e = d.push(5).unwrap_err();
     assert!(e.contains("one new Token node"), "{e}");
     sg.borrow_mut().add(5);
-    d.push(5, Some("w".into())).unwrap();
+    d.push(5).unwrap();
     // the same node twice is refused, nothing changed
-    assert!(d.push(5, Some("w".into())).is_err());
-    assert_eq!((d.len(), d.words().len()), (2, 1));
+    assert!(d.push(5).is_err());
+    assert_eq!(d.len(), 2);
     // two new nodes at once are refused too
     sg.borrow_mut().add(6);
     sg.borrow_mut().add(7);
-    assert!(d.push(7, None).is_err());
-    assert_eq!(d.words().len(), 1);
+    assert!(d.push(7).is_err());
 }
 
 fn c_free(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {

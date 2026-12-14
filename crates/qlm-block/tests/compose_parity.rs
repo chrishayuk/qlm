@@ -98,7 +98,7 @@ fn mask_evidence_matches_the_reference() {
                 let out = s.apply_to(&d.graph(), &base_lp(pos, v)).unwrap();
                 assert!(max_diff(&out, &f64s(&st["out"])) < 1e-12, "position {pos}");
                 let t = st["tok"].as_u64().unwrap() as u32;
-                d.push(t, None).unwrap();
+                d.push(t).unwrap();
                 n += 1;
             }
         }
@@ -249,7 +249,7 @@ fn the_slot_step_matches_the_reference() {
                 ));
                 let t = st["tok"].as_u64().unwrap() as u32;
                 let writes = s.writes(&d.graph(), t).unwrap();
-                d.push(t, None).unwrap();
+                d.push(t).unwrap();
                 let mut g = d.graph_mut();
                 let token = *g.token_nodes().last().unwrap();
                 qlm_block::cycle::apply_writes(&mut g, Some(token), &writes).unwrap();
