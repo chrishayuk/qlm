@@ -271,6 +271,14 @@ impl Target {
     }
 }
 
+/// One readout term at a position ([`ReadoutRows::readings`]): the row it read (its parts concatenated in order)
+/// and what it adds to each outcome's logit, after its target filter and recency brake.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TermReading {
+    pub row: Vec<f64>,
+    pub contribution: Vec<f64>,
+}
+
 /// One term: its parts' rows concatenated in order, times `w` (`width x v1`, row-major), reaching the outcomes its
 /// `target` admits.
 #[derive(Clone, Debug, PartialEq)]
@@ -560,6 +568,17 @@ impl ReadoutRows {
         row
     }
 
+    fn check_inputs(&self, decay: &DecayState, filters: &Filters) {
+        for s in [filters.seen, filters.attested].into_iter().flatten() {
+            assert_eq!(s.len(), self.v1, "a flag per outcome");
+        }
+        assert_eq!(
+            decay.sums.len(),
+            self.decayed().count(),
+            "another model's sums"
+        );
+    }
+
     /// Every term's row at the next position, in list order (for inspection and parity).
     pub fn rows(&self, recent: &[usize], decay: &DecayState) -> Vec<Vec<f64>> {
         let mut k = 0;
@@ -576,51 +595,70 @@ impl ReadoutRows {
     /// is set to zero there before it is added.
     pub fn add_to(&self, z: &mut [f64], recent: &[usize], decay: &DecayState, filters: &Filters) {
         assert_eq!(z.len(), self.v1, "logits over v1 outcomes");
-        for s in [filters.seen, filters.attested].into_iter().flatten() {
-            assert_eq!(s.len(), self.v1, "a flag per outcome");
-        }
-        assert_eq!(
-            decay.sums.len(),
-            self.decayed().count(),
-            "another model's sums"
-        );
+        self.check_inputs(decay, filters);
         let mut acc = vec![0.0; self.v1];
         let mut k = 0;
         for term in &self.terms {
             let row = self.row(term, recent, decay, &mut k);
-            acc.iter_mut().for_each(|a| *a = 0.0);
-            for (j, &a) in row.iter().enumerate() {
-                let w = &term.w[j * self.v1..(j + 1) * self.v1];
-                acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
-            }
-            let zero = match term.target {
-                Target::All => None,
-                Target::UnseenInStory => {
-                    Some((filters.seen).expect("a filtered term needs the story's seen set"))
-                }
-                Target::UnattestedAfterPrev => Some(
-                    (filters.attested)
-                        .expect("a filtered term needs the ids attested after the previous token"),
-                ),
-            };
-            if let Some(zero) = zero {
-                (acc.iter_mut().zip(zero))
-                    .filter(|(_, &s)| s)
-                    .for_each(|(a, _)| *a = 0.0);
-            }
-            if term.exclude_recent > 0 {
-                let k = term.exclude_recent;
-                assert!(
-                    filters.last.len() >= k || filters.last.len() == filters.pushed,
-                    "a term excluding recent ids needs the last {k} pushed"
-                );
-                for &y in filters.last.iter().take(k) {
-                    if let Some(a) = acc.get_mut(y) {
-                        *a = 0.0;
-                    }
-                }
-            }
+            self.contribution(term, &row, filters, &mut acc);
             z.iter_mut().zip(&acc).for_each(|(s, &a)| *s += a);
+        }
+    }
+
+    /// Every term at the next position, in list order: its row and what it adds to the logits after its
+    /// filters, computed exactly as [`ReadoutRows::add_to`] adds it (the same code), so the logits before the terms
+    /// plus each contribution in order are the logits after them, bit for bit. For tracing and explanations.
+    pub fn readings(
+        &self,
+        recent: &[usize],
+        decay: &DecayState,
+        filters: &Filters,
+    ) -> Vec<TermReading> {
+        self.check_inputs(decay, filters);
+        let mut k = 0;
+        (self.terms.iter())
+            .map(|term| {
+                let row = self.row(term, recent, decay, &mut k);
+                let mut contribution = vec![0.0; self.v1];
+                self.contribution(term, &row, filters, &mut contribution);
+                TermReading { row, contribution }
+            })
+            .collect()
+    }
+
+    /// One term's product with its row, zeroed where its filters exclude the outcome: into `acc` (overwritten).
+    fn contribution(&self, term: &RowTerm, row: &[f64], filters: &Filters, acc: &mut [f64]) {
+        acc.iter_mut().for_each(|a| *a = 0.0);
+        for (j, &a) in row.iter().enumerate() {
+            let w = &term.w[j * self.v1..(j + 1) * self.v1];
+            acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
+        }
+        let zero = match term.target {
+            Target::All => None,
+            Target::UnseenInStory => {
+                Some((filters.seen).expect("a filtered term needs the story's seen set"))
+            }
+            Target::UnattestedAfterPrev => Some(
+                (filters.attested)
+                    .expect("a filtered term needs the ids attested after the previous token"),
+            ),
+        };
+        if let Some(zero) = zero {
+            (acc.iter_mut().zip(zero))
+                .filter(|(_, &s)| s)
+                .for_each(|(a, _)| *a = 0.0);
+        }
+        if term.exclude_recent > 0 {
+            let k = term.exclude_recent;
+            assert!(
+                filters.last.len() >= k || filters.last.len() == filters.pushed,
+                "a term excluding recent ids needs the last {k} pushed"
+            );
+            for &y in filters.last.iter().take(k) {
+                if let Some(a) = acc.get_mut(y) {
+                    *a = 0.0;
+                }
+            }
         }
     }
 }

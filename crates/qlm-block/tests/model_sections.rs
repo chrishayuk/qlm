@@ -1074,3 +1074,52 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// Readout terms are inspectable (requirement 32 inspectability): at every position, each term's reading has the
+/// row the term reads and its contribution after its filters, and the plain model's logits plus the contributions,
+/// added in list order, are the session's logits bit for bit (one implementation: `add_to` and `readings` share
+/// the per-term code). Covers a lookup term, a decayed mean, a term filtered to unseen outcomes, and an origin policy.
+#[test]
+fn readout_terms_are_read_out_and_add_up_to_the_logits_bit_for_bit() {
+    let m = base_model();
+    let mut both = decay_rows_from(
+        &m,
+        readout::rows::OriginWeights::only(&["observed"]).unwrap(),
+    );
+    both.terms[1].target = readout::rows::Target::UnseenInStory;
+    let both = {
+        let v1 = both.v1();
+        readout::rows::ReadoutRows::new(both.before, both.tables, both.terms, v1).unwrap()
+    };
+    let mut positions = 0;
+    for rr in [filtered_rows(&m), decay_rows(&m), both] {
+        let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
+        for story in stories(&m) {
+            let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+            let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+            assert!(b.readout_terms().is_empty());
+            for &y in story.iter().flatten() {
+                let terms = a.readout_terms();
+                assert_eq!(terms.len(), rr.terms.len());
+                let mut z = b.base_logits();
+                for (t, term) in terms.iter().zip(&rr.terms) {
+                    assert_eq!(term.w.len(), t.row.len() * z.len(), "row width");
+                    z.iter_mut()
+                        .zip(&t.contribution)
+                        .for_each(|(s, &c)| *s += c);
+                }
+                let got = a.base_logits();
+                assert_eq!(
+                    got.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                    z.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+                );
+                // reading changes nothing
+                assert_eq!(a.readout_terms(), terms);
+                a.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
+                b.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
+                positions += 1;
+            }
+        }
+    }
+    assert!(positions > 0);
+}
