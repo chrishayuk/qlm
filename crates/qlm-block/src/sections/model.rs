@@ -8,13 +8,14 @@
 //! | `story_read` | `story-read/1` | the story read ([`story_read`](super::story_read)) |
 //! | `interaction` | `interaction/1` | the interaction block ([`interaction`](super::interaction)) |
 //! | `story_params` | `story-params/1` | story-memory coefficients replacing `config.story.params` ([`story_params`](super::story_params)) |
+//! | `readout_rows` | `readout-rows/1` | readout terms over named rows ([`readout_rows`](super::readout_rows)) |
 //!
 //! Applied in that order: the model is the base model with each part replaced or added, exactly
 //! as `Model::with_story_read`, `Model::with_interaction` and `StoryMemory::with_params` do it in
 //! memory. A checkpoint without them loads as before.
 
 use super::fields::bad;
-use super::{interaction, readout_refit, story_params, story_read};
+use super::{interaction, readout_refit, readout_rows, story_params, story_read};
 use crate::interact::Interaction;
 use crate::readout::Readout;
 use crate::story::{StoryParams, StoryRead};
@@ -27,6 +28,7 @@ pub const MODEL_FEATURES: &[(&str, &str)] = &[
     (story_read::NAME, "story-read/1"),
     (interaction::NAME, "interaction/1"),
     (story_params::NAME, "story-params/1"),
+    (readout_rows::NAME, "readout-rows/1"),
 ];
 
 /// The model sections of a checkpoint (all optional).
@@ -36,6 +38,7 @@ pub struct ModelSections {
     pub story_read: Option<StoryRead>,
     pub interaction: Option<Interaction>,
     pub story_params: Option<StoryParams>,
+    pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
 
 /// A section and its feature in `config.requires` come together, for the `(name, feature)`s given.
@@ -76,6 +79,9 @@ impl ModelSections {
                 .transpose()?,
             story_params: get(story_params::NAME)
                 .map(story_params::from_section)
+                .transpose()?,
+            readout_rows: get(readout_rows::NAME)
+                .map(|v| readout_rows::from_section(ck, v, v1))
                 .transpose()?,
         })
     }
@@ -123,6 +129,11 @@ impl ModelSections {
                 ));
             };
             m.story = Some(story.with_params(p).map_err(e(story_params::NAME))?);
+        }
+        if self.readout_rows.is_some() {
+            m = m
+                .with_readout_rows(self.readout_rows)
+                .map_err(e(readout_rows::NAME))?;
         }
         Ok(m)
     }

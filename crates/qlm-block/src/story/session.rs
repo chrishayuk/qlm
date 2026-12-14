@@ -108,6 +108,9 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         tg: Option<TokenGraph>,
         shared: bool,
     ) -> Result<Self, String> {
+        if model.readout_rows.is_some() && tg.is_none() {
+            return Err("readout terms over named rows read the story's Token nodes: they run on the token graph".into());
+        }
         let state = StoryState::new(model.end(), limits)
             .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
         let sentence = Session::new(model.clone(), policy.clone())?
@@ -259,7 +262,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// The next token's log-probabilities over words and END, story corrections applied.
     pub fn next_log_probs(&self) -> Vec<f64> {
-        self.corrected(self.sentence.next_logits().0)
+        self.corrected(self.base_logits())
     }
 
     /// The story corrections applied to caller-supplied sentence logits `z` (one per word and
@@ -291,13 +294,21 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
     }
 
-    /// The block's own next-token logits (before the story corrections).
+    /// The block's own next-token logits (before the story corrections): the readout of the block state, plus
+    /// the model's readout terms over named rows if it has them ([`crate::readout::rows`]), read from the story's
+    /// last Token nodes.
     pub fn base_logits(&self) -> Vec<f64> {
-        self.sentence.next_logits().0
+        let mut z = self.sentence.next_logits().0;
+        if let Some(rr) = &self.model.readout_rows {
+            let tg = (self.sentence.token_graph())
+                .expect("readout rows run on the token graph (checked at the start)");
+            rr.add_to(&mut z, &tg.last_tokens(rr.reach()));
+        }
+        z
     }
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
-    /// multiplies to give [`StorySession::base_logits`], i.e. the block state with this story's read
+    /// multiplies to give [`StorySession::base_logits`] (before any readout terms over named rows), i.e. the block state with this story's read
     /// added and the interaction block applied. The story corrections (cache, opening prior) come
     /// after the readout and are not in it.
     pub fn readout_input(&self) -> Vec<f64> {
@@ -515,6 +526,8 @@ pub fn score_story(
     let mut st =
         StoryState::new(m.end(), limits).keeping(m.story_read.as_ref().map_or(0, |r| r.window()));
     let mut out = Vec::new();
+    // the story's tokens so far, for readout terms over named rows
+    let mut seen: Vec<usize> = Vec::new();
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
             return Err(StoryError::Token {
@@ -526,7 +539,12 @@ pub fn score_story(
         let pv = m.run_in_story(s, policy, m.story_context(st.recent()).as_ref());
         let v1 = m.v1();
         for (t, &y) in s.iter().enumerate() {
-            let z = pv.z[t * v1..(t + 1) * v1].to_vec();
+            let mut z = pv.z[t * v1..(t + 1) * v1].to_vec();
+            if let Some(rr) = &m.readout_rows {
+                let recent: Vec<usize> = seen.iter().rev().take(rr.reach()).copied().collect();
+                rr.add_to(&mut z, &recent);
+            }
+            seen.push(y);
             let lp = match (&m.story, &terms) {
                 (Some(mem), Some(tm)) => mem.log_probs(z, tm, &st)[y],
                 _ => z[y] - logsumexp(&z),

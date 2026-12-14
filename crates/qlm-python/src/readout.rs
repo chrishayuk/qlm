@@ -343,3 +343,70 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(linear_nll_grad_input, m)?)?;
     Ok(())
 }
+
+/// Readout terms over named rows (`qlm_block::readout::rows`) from
+/// {"before": token, "tables": {name: rows x width float64}, "terms": [{"parts": [(table, offset), ...],
+/// "w": width x V1 float64}]}: tables in the dict's order, terms in list order.
+pub(crate) fn readout_rows(
+    d: &Bound<'_, pyo3::types::PyDict>,
+    v1: usize,
+) -> PyResult<qlm_block::readout::rows::ReadoutRows> {
+    use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm};
+    for k in d.keys() {
+        let k: String = k.extract()?;
+        if !["before", "tables", "terms"].contains(&k.as_str()) {
+            return Err(PyValueError::new_err(format!(
+                "readout_rows: unknown key {k:?}"
+            )));
+        }
+    }
+    let get = |k: &str| {
+        d.get_item(k)?
+            .ok_or_else(|| PyValueError::new_err(format!("readout_rows: missing {k:?}")))
+    };
+    let before: usize = get("before")?.extract()?;
+    let mut tables = Vec::new();
+    let tabs = get("tables")?;
+    let tabs = (tabs.cast::<pyo3::types::PyDict>()).map_err(|_| {
+        PyValueError::new_err("readout_rows: \"tables\" is a dict of name to array")
+    })?;
+    for (name, a) in tabs.iter() {
+        let name: String = name.extract()?;
+        let a: PyReadonlyArray2<'_, f64> = a.extract()?;
+        let (rows, width) = a.as_array().dim();
+        let data = slice2(&a, &name)?.to_vec();
+        tables.push(RowTable {
+            name,
+            rows,
+            width,
+            data,
+        });
+    }
+    let mut terms = Vec::new();
+    for (i, t) in get("terms")?.try_iter()?.enumerate() {
+        let t = t?;
+        let t = (t.cast::<pyo3::types::PyDict>())
+            .map_err(|_| PyValueError::new_err(format!("readout_rows term {i}: a dict")))?;
+        let parts: Vec<(String, usize)> = (t.get_item("parts")?)
+            .ok_or_else(|| {
+                PyValueError::new_err(format!("readout_rows term {i}: missing \"parts\""))
+            })?
+            .extract()?;
+        let w: PyReadonlyArray2<'_, f64> = (t.get_item("w")?)
+            .ok_or_else(|| PyValueError::new_err(format!("readout_rows term {i}: missing \"w\"")))?
+            .extract()?;
+        let parts = (parts.into_iter())
+            .map(|(name, offset)| {
+                let table = (tables.iter().position(|t| t.name == name)).ok_or_else(|| {
+                    PyValueError::new_err(format!("readout_rows term {i}: no table {name:?}"))
+                })?;
+                Ok(RowPart::Lookup { table, offset })
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        terms.push(RowTerm {
+            parts,
+            w: slice2(&w, "w")?.to_vec(),
+        });
+    }
+    ReadoutRows::new(before, tables, terms, v1).map_err(err)
+}

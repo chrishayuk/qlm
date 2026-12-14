@@ -90,6 +90,9 @@ pub struct Model {
     /// recent sentences, added to the read columns in story execution. `None` for every
     /// checkpoint (set with [`Model::with_story_read`]).
     pub story_read: Option<crate::story::StoryRead>,
+    /// Readout terms over named rows ([`crate::readout::rows`]), added to the logits in story execution: `None`
+    /// for every checkpoint without `readout-rows/1` (set with [`Model::with_readout_rows`]).
+    pub readout_rows: Option<crate::readout::rows::ReadoutRows>,
 }
 
 impl Model {
@@ -254,6 +257,36 @@ impl Model {
         Ok(self)
     }
 
+    /// The same model with readout terms over named rows ([`crate::readout::rows`]), or without (`None`).
+    /// Refused: terms over another number of outcomes, or a table without a row for every word and END.
+    pub fn with_readout_rows(
+        mut self,
+        rows: Option<crate::readout::rows::ReadoutRows>,
+    ) -> Result<Self, String> {
+        if let Some(r) = &rows {
+            if r.v1() != self.v1() {
+                return Err(format!(
+                    "readout rows over {} outcomes; the model has {}",
+                    r.v1(),
+                    self.v1()
+                ));
+            }
+            // every token a story can push (words and END, `0..=end`) and every outcome needs a row: with this,
+            // no row read can fall outside a table
+            let need = self.v1().max(self.end() + 1);
+            if let Some(t) = r.tables.iter().find(|t| t.rows < need) {
+                return Err(format!(
+                    "table {} has {} rows; a story's tokens (words and END, 0..={}) need {need}",
+                    t.name,
+                    t.rows,
+                    self.end()
+                ));
+            }
+        }
+        self.readout_rows = rows;
+        Ok(self)
+    }
+
     /// The story read's candidates for a sentence that follows `recent` (completed sentences,
     /// oldest first, END excluded); `None` without a story read or without a word to read.
     pub fn story_context<'a, I>(&self, recent: I) -> Option<crate::story::StoryContext>
@@ -362,7 +395,10 @@ impl Model {
     /// Whether interventions and explanations cover this model: one read, decoded directly
     /// (no further heads, contextual values, story read or interaction block).
     pub(crate) fn single_read(&self) -> bool {
-        !self.second_pass() && self.interaction.is_none() && self.story_read.is_none()
+        !self.second_pass()
+            && self.interaction.is_none()
+            && self.story_read.is_none()
+            && self.readout_rows.is_none()
     }
 
     /// Whether reads go beyond one head over one value table (further heads or a contextual

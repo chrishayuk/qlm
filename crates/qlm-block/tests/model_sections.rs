@@ -76,6 +76,7 @@ fn parts(m: &Model) -> ModelSections {
             cache_content: 0.0,
             ..PARAMS
         }),
+        readout_rows: None,
     }
 }
 
@@ -87,6 +88,7 @@ fn prov(ms: &ModelSections) -> BTreeMap<String, Value> {
         ("story_read", ms.story_read.is_some()),
         ("interaction", ms.interaction.is_some()),
         ("story_params", ms.story_params.is_some()),
+        ("readout_rows", ms.readout_rows.is_some()),
     ] {
         if present {
             out.insert(n.to_string(), p.clone());
@@ -226,6 +228,173 @@ fn model_sections_round_trip_to_the_composed_model() {
             "{n}"
         );
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Readout terms over two offsets of one table and a third offset of another, `before` END.
+fn rows(m: &Model) -> readout::rows::ReadoutRows {
+    use readout::rows::{RowPart, RowTable, RowTerm};
+    let v1 = m.v1();
+    let tables = vec![
+        RowTable {
+            name: "ew".into(),
+            rows: v1,
+            width: 3,
+            data: rand(v1 * 3, 0.8, 31),
+        },
+        RowTable {
+            name: "f2".into(),
+            rows: v1 + 1,
+            width: 2,
+            data: rand((v1 + 1) * 2, 0.8, 32),
+        },
+    ];
+    let terms = vec![
+        RowTerm {
+            parts: vec![
+                RowPart::Lookup {
+                    table: 0,
+                    offset: 1,
+                },
+                RowPart::Lookup {
+                    table: 0,
+                    offset: 2,
+                },
+            ],
+            w: rand(6 * v1, 0.5, 33),
+        },
+        RowTerm {
+            parts: vec![RowPart::Lookup {
+                table: 1,
+                offset: 3,
+            }],
+            w: rand(2 * v1, 0.5, 34),
+        },
+    ];
+    readout::rows::ReadoutRows::new(m.end(), tables, terms, v1).unwrap()
+}
+
+/// The terms' sum written out: each term's row (its tables' rows for the story's tokens `offset` back, END
+/// before the story's start) times its weights, summed over the row in order, then added.
+fn by_hand(rr: &readout::rows::ReadoutRows, z: &mut [f64], seen: &[usize], end: usize) {
+    let v1 = rr.v1();
+    for term in &rr.terms {
+        let mut row = Vec::new();
+        for p in &term.parts {
+            let readout::rows::RowPart::Lookup { table, offset } = *p;
+            let tok = if seen.len() >= offset {
+                seen[seen.len() - offset]
+            } else {
+                end
+            };
+            let t = &rr.tables[table];
+            row.extend_from_slice(&t.data[tok * t.width..(tok + 1) * t.width]);
+        }
+        for (k, zk) in z.iter_mut().enumerate() {
+            *zk += row
+                .iter()
+                .enumerate()
+                .fold(0.0, |s, (j, a)| s + a * term.w[j * v1 + k]);
+        }
+    }
+}
+
+#[test]
+fn readout_rows_add_their_terms_in_story_execution_and_round_trip() {
+    let dir = tmp("readout-rows");
+    let m = base_model();
+    let rr = rows(&m);
+    let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
+    // the session's block logits are the plain model's plus the terms, bit for bit, at every position, across
+    // sentence ends; batch scoring gives the session's log-probabilities bit for bit
+    for story in stories(&m) {
+        let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+        let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+        let mut seen = Vec::new();
+        let mut lps = Vec::new();
+        for &y in story.iter().flatten() {
+            let mut z = b.base_logits();
+            by_hand(&rr, &mut z, &seen, m.end());
+            let got = a.base_logits();
+            assert_eq!(
+                got.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+                z.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+            );
+            assert_ne!(got, b.base_logits());
+            lps.push(a.push(y).unwrap());
+            b.push(y).unwrap();
+            seen.push(y);
+        }
+        assert_eq!(
+            score_story(&with, &story, &Policy::Threshold, LIMITS).unwrap(),
+            lps
+        );
+    }
+    // without terms the model is the plain one; the terms need the token graph
+    assert!(m
+        .clone()
+        .with_readout_rows(None)
+        .unwrap()
+        .readout_rows
+        .is_none());
+    assert!(StorySession::on_path(&with, Policy::Threshold, LIMITS, ReadPath::Array).is_err());
+    // the checkpoint round trip: the section reads back as written and the loaded model is the composed one
+    let bp = checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {});
+    let base = Checkpoint::open(&bp).unwrap();
+    let one = ModelSections {
+        readout_rows: Some(rr.clone()),
+        ..Default::default()
+    };
+    let (p, id) = write(&dir, "rows", &base, one.clone(), &[]).unwrap();
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_ne!(id, base.id);
+    assert_eq!(Sections::from_checkpoint(&ck).unwrap().model, one);
+    let got = Model::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.readout_rows.as_ref(), Some(&rr));
+    let story = &stories(&m)[2];
+    assert_eq!(
+        score_story(&got, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
+    );
+    // an in-memory change of the terms is a change of the model's identity
+    let derived = Model::from_checkpoint(&base)
+        .unwrap()
+        .with_readout_rows(Some(rr))
+        .unwrap();
+    let derived = derived.derived_from(&Model::from_checkpoint(&base).unwrap());
+    assert!(derived
+        .derivation
+        .as_ref()
+        .unwrap()
+        .change
+        .contains_key("readout_rows"));
+    // refusals: terms over another vocabulary, a table short of a row, a section without its feature
+    let mut short = rows(&m);
+    short.tables[0].rows -= 1;
+    let n = short.tables[0].rows * 3;
+    short.tables[0].data.truncate(n);
+    assert!(m.clone().with_readout_rows(Some(short.clone())).is_err());
+    // ... and from a checkpoint: a section whose table is short of the token vocabulary is refused at load (or
+    // when written), never a panic at the first read
+    let written = write(
+        &dir,
+        "short",
+        &base,
+        ModelSections {
+            readout_rows: Some(short),
+            ..Default::default()
+        },
+        &[],
+    );
+    if let Ok((sp, _)) = written {
+        let e = Model::from_checkpoint(&Checkpoint::open(&sp).unwrap()).unwrap_err();
+        assert!(format!("{e:?}").contains("rows"), "{e:?}");
+    }
+    edit(&p, |c| {
+        let r = c["config"]["requires"].as_array_mut().unwrap();
+        r.retain(|f| f != "readout-rows/1");
+    });
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
 
