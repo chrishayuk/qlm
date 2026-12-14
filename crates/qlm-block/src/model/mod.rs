@@ -271,12 +271,15 @@ impl Model {
                     self.v1()
                 ));
             }
-            if let Some(t) = r.tables.iter().find(|t| t.rows < self.v1()) {
+            // every token a story can push (words and END, `0..=end`) and every outcome needs a row: with this,
+            // no row read can fall outside a table
+            let need = self.v1().max(self.end() + 1);
+            if let Some(t) = r.tables.iter().find(|t| t.rows < need) {
                 return Err(format!(
-                    "table {} has {} rows; a story's tokens (words and END) need {}",
+                    "table {} has {} rows; a story's tokens (words and END, 0..={}) need {need}",
                     t.name,
                     t.rows,
-                    self.v1()
+                    self.end()
                 ));
             }
         }

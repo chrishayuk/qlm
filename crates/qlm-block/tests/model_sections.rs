@@ -373,7 +373,23 @@ fn readout_rows_add_their_terms_in_story_execution_and_round_trip() {
     short.tables[0].rows -= 1;
     let n = short.tables[0].rows * 3;
     short.tables[0].data.truncate(n);
-    assert!(m.clone().with_readout_rows(Some(short)).is_err());
+    assert!(m.clone().with_readout_rows(Some(short.clone())).is_err());
+    // ... and from a checkpoint: a section whose table is short of the token vocabulary is refused at load (or
+    // when written), never a panic at the first read
+    let written = write(
+        &dir,
+        "short",
+        &base,
+        ModelSections {
+            readout_rows: Some(short),
+            ..Default::default()
+        },
+        &[],
+    );
+    if let Ok((sp, _)) = written {
+        let e = Model::from_checkpoint(&Checkpoint::open(&sp).unwrap()).unwrap_err();
+        assert!(format!("{e:?}").contains("rows"), "{e:?}");
+    }
     edit(&p, |c| {
         let r = c["config"]["requires"].as_array_mut().unwrap();
         r.retain(|f| f != "readout-rows/1");
