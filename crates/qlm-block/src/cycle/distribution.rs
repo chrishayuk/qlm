@@ -139,6 +139,8 @@ impl DistributionStep<'_> {
 /// A sequence of distribution steps as a transform of the cycle.
 pub struct DistributionSteps<'a> {
     pub steps: &'a [DistributionStep<'a>],
+    /// Each step's content id ([`DistributionStep::id`]), taken once: a proposal names its step by it.
+    ids: Vec<Id>,
     /// Why a step of this sequence was last refused by its operator or for a broken cost contract. The cycle's
     /// outcome counts refusals; this keeps the reason, so the caller can report the fault and not only a count.
     fault: std::cell::RefCell<Option<String>>,
@@ -148,6 +150,7 @@ impl<'a> DistributionSteps<'a> {
     pub fn new(steps: &'a [DistributionStep<'a>]) -> Self {
         DistributionSteps {
             steps,
+            ids: steps.iter().map(DistributionStep::id).collect(),
             fault: Default::default(),
         }
     }
@@ -218,16 +221,16 @@ impl Transform for DistributionSteps<'_> {
         let Some((r, n)) = newest(at) else {
             return Ok(Proposed::free(Vec::new()));
         };
-        let next = self.steps.iter().find(|s| {
+        let next = (self.steps.iter().zip(&self.ids)).find(|(s, _)| {
             let from = g.types.get(s.from).filter(|&t| g.dense(n, t).is_some());
             let written = g.types.get(s.to).is_some_and(|t| has(g, at, t));
             from.is_some() && !written
         });
         Ok(Proposed::free(
             (next.iter())
-                .map(|s| Proposal {
+                .map(|&(_, &id)| Proposal {
                     kind: Kind::Dense,
-                    op: s.id(),
+                    op: id,
                     operands: vec![r],
                     log_prob: 0.0,
                 })
@@ -248,8 +251,9 @@ impl Transform for DistributionSteps<'_> {
             *self.fault.borrow_mut() = Some(e.to_string());
             StepRefusal::invalid(e)
         };
-        let step = (self.steps.iter())
-            .find(|s| s.id() == p.op)
+        let step = (self.steps.iter().zip(&self.ids))
+            .find(|(_, &id)| id == p.op)
+            .map(|(s, _)| s)
             .ok_or_else(|| invalid("no distribution step with the proposal's id"))?;
         let [r] = p.operands[..] else {
             return Err(invalid("a distribution step reads one operand"));
@@ -262,9 +266,9 @@ impl Transform for DistributionSteps<'_> {
             .zip(g.types.get(step.to))
             .filter(|&(_, to)| g.dense_width(to).is_some())
             .ok_or_else(|| invalid("the step's dense types are not declared"))?;
+        // the operand's row is read in place: the operator only reads the graph
         let row = (g.dense(src, from))
-            .ok_or_else(|| invalid("an operand without the step's input type"))?
-            .to_vec();
+            .ok_or_else(|| invalid("an operand without the step's input type"))?;
         if step.op.work() > allowance {
             return Err(StepRefusal::new(RefusalReason::Spent));
         }
@@ -273,7 +277,7 @@ impl Transform for DistributionSteps<'_> {
             row: out,
             work,
             counted,
-        } = (step.op.apply(g, position, src, &row)).map_err(|e| invalid(&e))?;
+        } = (step.op.apply(g, position, src, row)).map_err(|e| invalid(&e))?;
         // a broken cost contract is an error, never an adjusted figure: nothing has been written yet
         if work > step.op.work() || work > allowance {
             return Err(invalid(&format!(
