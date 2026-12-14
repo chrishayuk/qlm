@@ -849,7 +849,7 @@ fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
     let (p, _) = write(
         &dir,
         "list",
-        &Checkpoint::open(&checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {})).unwrap(),
+        &Checkpoint::open(checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {})).unwrap(),
         ModelSections {
             readout_rows: Some(decay_rows_from(
                 &m,
