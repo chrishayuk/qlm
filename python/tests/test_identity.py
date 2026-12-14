@@ -38,4 +38,5 @@ assert s.record() == {"model_id": a.id, "derivation": a.derivation, "engine_revi
                       "admission": {"story_read": {"observed": "all"}, "memory": None}, "routes": "model"}
 assert e.story_session(8).record() == {"model_id": e.id, "derivation": None, "engine_revision": qlm.ENGINE_REVISION,
                                        "admission": "off", "routes": "model"}
-print("PASS")
+# reached only after every assertion above held: the suite's verdict (scripts/qualify/run.py)
+print("PASS 0 failures")

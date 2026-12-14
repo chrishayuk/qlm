@@ -22,8 +22,8 @@ with a stated reason (its data is missing, or a check it needs failed); nothing 
 A perf regression beyond 5% (a metric, or a criterion benchmark) has status "flag", which blocks `qualified` unless
 waived explicitly: --waive perf:ID="reason" (IDs: story_greedy, composed_greedy, score, load, composed_load,
 peak_rss, criterion), recorded in the summary's `waivers` and on the record. `coverage` lists the required stages'
-states, every skipped check with its reason, the groups excluded, and the suites that exited 0 without printing a
-verdict (no ok/FAIL count, no "PASS n failures", no pytest summary): those passed on their exit code alone.
+states, every skipped check with its reason, and the groups excluded. A suite that exits 0 without printing a verdict
+(no ok/FAIL count, no "PASS n failures", no pytest summary) fails: exit 0 alone is not evidence that its checks ran.
 
 Environment: QLM_RESEARCH (default ../esoteric/q-lm), QLM_ARCH (../esoteric/q-lm-arch), QLM_BENCH (../qlm-bench),
 QUALIFY_REF_CKPT and QUALIFY_NR7_CKPT (the frozen reference checkpoints), QUALIFY_BASE_REF (default origin/main),
@@ -244,6 +244,9 @@ def parse_suite(out):
     if not (ok or fail_lines or "verdict" in n or "failures" in n or "pytest_passed" in n):
         n["no_verdict"] = True  # exit 0 is the only evidence (listed in the summary's coverage)
     override = ("fail", "FAIL lines: " + " | ".join(fail_lines[:5])) if fail_lines else None
+    if override is None and n.get("no_verdict"):
+        # exit 0 alone is not evidence that a suite's checks ran: each prints its checks or a closing verdict
+        override = ("fail", "no verdict: the suite printed no checks, no 'PASS n failures' and no pytest summary")
     if override is None and n.get("verdict") == "FAIL":
         override = ("fail", "the suite's verdict is FAIL")
     return n, override
