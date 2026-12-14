@@ -211,6 +211,11 @@ const PARTS: [(&str, Read); 10] = [
                 p.settings["target_filters"] =
                     json!(r.terms.iter().map(|t| t.target.name()).collect::<Vec<_>>());
             }
+            // the recency brake, one count per term (0: none); absent as before
+            if r.exclude_reach() > 0 {
+                p.settings["exclude_recent"] =
+                    json!(r.terms.iter().map(|t| t.exclude_recent).collect::<Vec<_>>());
+            }
             for t in &r.tables {
                 p.add(&format!("table_{}", t.name), &[t.rows, t.width], &t.data);
             }

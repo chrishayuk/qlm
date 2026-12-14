@@ -541,7 +541,13 @@ impl Composition {
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
-        let base = StorySession::on_graph(model, policy, limits, graph.clone())?;
+        let base = StorySession::on_graph_with(
+            model,
+            policy,
+            limits,
+            graph.clone(),
+            self.data.exact.clone(),
+        )?;
         let doc = Document::with_token_nodes(graph.clone());
         let (stages, complete) = self.order();
         let spell = self.spell_step.clone();

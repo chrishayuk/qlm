@@ -171,6 +171,28 @@ impl ExactMemory {
     pub fn tables(&self) -> &[OrderRows] {
         &self.orders
     }
+
+    /// Which of the ids `0..n` are attested after `prev`: an order-2 row (context `prev`, next id) with a count
+    /// above zero. With no `prev` (a story's start) every id counts as attested, so a term reaching only the
+    /// unattested ones reaches none (engine requirement 34, `unattested_after_prev`). A `prev` outside the
+    /// vocabulary has no rows: nothing is attested after it.
+    pub fn attested_after(&self, prev: Option<usize>, n: usize) -> Vec<bool> {
+        let Some(p) = prev else {
+            return vec![true; n];
+        };
+        let mut out = vec![false; n];
+        let key = u32::try_from(p).ok().and_then(|p| self.key(&[p], 1));
+        if let (Some(o2), Some(key)) = (self.orders.get(1), key) {
+            for i in o2.range(key) {
+                if o2.count[i] > 0 {
+                    if let Some(f) = out.get_mut(o2.next[i] as usize) {
+                        *f = true;
+                    }
+                }
+            }
+        }
+        out
+    }
     /// The smoothed unigram p_1.
     pub fn unigram(&self) -> &[f64] {
         &self.unigram

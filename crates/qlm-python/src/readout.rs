@@ -470,10 +470,23 @@ pub(crate) fn readout_rows(
             Some(f) => Target::of_name(&f.extract::<String>()?)
                 .map_err(|e| PyValueError::new_err(format!("readout_rows term {i}: {e}")))?,
         };
+        // the recency brake: the term adds nothing at the last k pushed ids
+        let exclude_recent = match t.get_item("exclude_recent")? {
+            None => 0,
+            Some(k) => match k.extract::<usize>()? {
+                0 => {
+                    return Err(PyValueError::new_err(format!(
+                        "readout_rows term {i}: exclude_recent must be a positive count"
+                    )))
+                }
+                k => k,
+            },
+        };
         terms.push(RowTerm {
             parts,
             w: slice2(&w, "w")?.to_vec(),
             target,
+            exclude_recent,
         });
     }
     ReadoutRows::new(before, tables, terms, v1).map_err(err)
