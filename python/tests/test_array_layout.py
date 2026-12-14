@@ -5,6 +5,8 @@ from one (`write_sections`, readout_rows) held other values, silently (pre-train
 
     python -m pytest python/tests/test_array_layout.py
 """
+import sys
+
 import numpy as np
 import pytest
 
@@ -23,3 +25,8 @@ def test_a_fortran_ordered_matrix_is_refused_and_its_c_ordered_copy_accepted():
     with pytest.raises(ValueError, match="C-contiguous"):
         qlm.Comparison(np.arange(12.0).reshape(3, 4).T, content, tau=0.4, normalize=False)
     qlm.Comparison(np.ascontiguousarray(f), content, tau=0.4, normalize=False)
+
+
+if __name__ == "__main__":
+    # run as a script (the qualification suite): pytest's own summary ("1 passed") is the verdict
+    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
