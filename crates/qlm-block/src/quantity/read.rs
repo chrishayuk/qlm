@@ -72,10 +72,15 @@ pub struct ValueReadState {
     pub cont: Option<ValueRead>,
 }
 
+/// (1 - w) p + w q over the outcomes both have, logged with no floor.
 fn mix(lp: &[f64], w: f64, q: &[f64]) -> Vec<f64> {
-    (lp.iter().zip(q))
-        .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x).ln())
-        .collect()
+    let n = lp.len().min(q.len());
+    crate::mix::linear_in_probability(
+        &lp[..n],
+        w,
+        q[..n].iter().enumerate().map(|(i, &x)| (i, w * x)),
+        crate::mix::Floor::None,
+    )
 }
 
 impl ValueReadSession {
@@ -314,9 +319,13 @@ impl ValueReadSession {
             return Ok(lp.to_vec());
         }
         let w = *w;
-        Ok((lp.iter().zip(&q))
-            .map(|(&l, &x)| ((1.0 - w) * l.exp() + w * x / tot).ln())
-            .collect())
+        let n = lp.len().min(q.len());
+        Ok(crate::mix::linear_in_probability(
+            &lp[..n],
+            w,
+            q[..n].iter().enumerate().map(|(i, &x)| (i, w * x / tot)),
+            crate::mix::Floor::None,
+        ))
     }
 
     /// Advance by `tok`; `lp` is the backend's log-probabilities at this position (as given to
