@@ -38,6 +38,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     traces: Vec<super::ValueTrace>,
     reads: usize,
     max_tokens: usize,
+    /// The coefficients of each application's physical limits (the caller's; see [`StepAllowance`]).
+    allowance: super::steps::StepAllowance,
     pushed: usize,
     /// The stack's distribution over the base vocabulary at the current position, once computed.
     cache: Option<Vec<f64>>,
@@ -186,6 +188,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             traces: Vec::new(),
             reads: 0,
             max_tokens,
+            allowance: super::steps::StepAllowance::STANDARD,
             pushed: 0,
             cache: None,
             kept: Vec::new(),
@@ -229,6 +232,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             rows.push((format!("block.read.{}", p.source), p.contribution));
         }
         rows
+    }
+
+    /// The session with step allowance `allowance` (see [`super::StepAllowance`]): the coefficients of the physical
+    /// limits every application is checked against before it writes. A larger allowance admits longer documents
+    /// and changes nothing computed for a document the smaller one admits.
+    pub fn with_allowance(mut self, allowance: super::StepAllowance) -> Self {
+        self.allowance = allowance;
+        self
+    }
+
+    /// The step allowance in force.
+    pub fn allowance(&self) -> super::StepAllowance {
+        self.allowance
     }
 
     /// The same (empty) session whose base model's story read and story memory see only the
@@ -426,10 +442,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // temporary values linear in the tokens, the rows and the distribution
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let held: u64 = rows.iter().map(|r| r.1.len() as u64).sum();
+        let al = self.allowance;
         let limits = super::steps::StepLimits {
             // every Token and the position; a slot read also the memory's Entity nodes (at most two per word)
-            max_nodes_read: 3 * tokens + 2,
-            max_held: 8 * tokens + 4 * held + 8 * width,
+            max_nodes_read: al.nodes_per_token * tokens + 2,
+            max_held: al.held_per_token * tokens
+                + al.held_per_row_value * held
+                + al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
         // a distribution a later step reads by name is kept as it stands when it is made
@@ -459,10 +478,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         let width = self.spell.as_ref().map_or(lp.len(), |s| s.vocab().len()) as u64;
         let tokens = self.max_tokens as u64;
+        let al = self.allowance;
         let limits = super::steps::StepLimits {
             // every Token, and the nodes of the word being spelled (fewer than the ids)
-            max_nodes_read: 2 * tokens + 2,
-            max_held: 8 * width,
+            max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
+            max_held: al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
@@ -504,9 +524,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         self.numeric_read()?;
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
+        let al = self.allowance;
         let limits = super::steps::StepLimits {
-            max_nodes_read: 2 * tokens + 2,
-            max_held: 8 * width,
+            max_nodes_read: al.nodes_per_token_in_word * tokens + 2,
+            max_held: al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
         let out = {
@@ -538,10 +559,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut kept = self.kept.clone();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let held: u64 = (rows.iter().chain(&kept)).map(|r| r.1.len() as u64).sum();
+        let al = self.allowance;
         let limits = super::steps::StepLimits {
             // every Token and the position; a slot read also the memory's Entity nodes (at most two per word)
-            max_nodes_read: 3 * tokens + 2,
-            max_held: 8 * tokens + 4 * held + 8 * width,
+            max_nodes_read: al.nodes_per_token * tokens + 2,
+            max_held: al.held_per_token * tokens
+                + al.held_per_row_value * held
+                + al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();

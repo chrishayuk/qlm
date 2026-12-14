@@ -232,6 +232,38 @@ pub struct StepCosts {
     pub held_bound_peak: u64,
 }
 
+/// The coefficients from which a composed session sets each application's physical limits
+/// ([`StepLimits`]): nodes read per document token, and values held per token, per value of the position's
+/// rows and per value of the distribution's width. A caller's budget, never a hidden constant: a session
+/// starts at [`StepAllowance::STANDARD`], reports it ([`super::ComposedSession::allowance`]) and takes another
+/// ([`super::ComposedSession::with_allowance`]). A larger allowance admits longer documents; it changes no
+/// value computed for a document the smaller one admits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepAllowance {
+    /// Nodes read per token by the steps at a word start (every Token, a slot read's Entity nodes).
+    pub nodes_per_token: u64,
+    /// Nodes read per token by the steps inside a spelled word and the numeric read.
+    pub nodes_per_token_in_word: u64,
+    /// Values held per document token.
+    pub held_per_token: u64,
+    /// Values held per value of the position's rows (and the distributions steps keep by name).
+    pub held_per_row_value: u64,
+    /// Values held per value of the distribution's width.
+    pub held_per_width: u64,
+}
+
+impl StepAllowance {
+    /// The allowance every composed session had before it was a caller's choice (14 Dec 2026): 3 nodes per token
+    /// at a word start (2 inside a word), and 8 values per token, 4 per row value and 8 per width value held.
+    pub const STANDARD: StepAllowance = StepAllowance {
+        nodes_per_token: 3,
+        nodes_per_token_in_word: 2,
+        held_per_token: 8,
+        held_per_row_value: 4,
+        held_per_width: 8,
+    };
+}
+
 /// The physical limits of one application: set by the session from its document's token budget and width.
 #[derive(Clone, Copy, Debug)]
 pub struct StepLimits {
