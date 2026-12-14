@@ -37,9 +37,7 @@ fn ids(a: &PyReadonlyArray1<'_, i64>, what: &str) -> PyResult<Vec<usize>> {
 
 fn mat(a: &PyReadonlyArray2<'_, f64>, what: &str) -> PyResult<(Vec<f64>, usize)> {
     let cols = a.as_array().dim().1;
-    let s = a
-        .as_slice()
-        .map_err(|_| verr(format!("{what} must be C-contiguous float64")))?;
+    let s = crate::args::slice2(a, what)?;
     Ok((s.to_vec(), cols))
 }
 
@@ -114,9 +112,7 @@ impl PyAttentionStep {
         if self.inner.tokens().iter().any(|&t| t >= v) {
             return Err(verr("a target is out of the readout's range"));
         }
-        let s = w
-            .as_slice()
-            .map_err(|_| verr("W must be C-contiguous float64"))?;
+        let s = crate::args::slice2(w, "W")?;
         Ok((s, v))
     }
 
@@ -267,9 +263,7 @@ impl PyAttentionStep {
                 gd.0, gd.1
             )));
         }
-        let gs = g
-            .as_slice()
-            .map_err(|_| verr("g must be C-contiguous float64"))?;
+        let gs = crate::args::slice2(&g, "g")?;
         Ok(py.detach(|| self.inner.grad(ps, gs)).into_pyarray(py))
     }
 
