@@ -144,6 +144,10 @@ impl Model {
         ck.check_requires(SUPPORTED)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;
+        // the addressing arrays are dq + 1 wide: a dq with no successor is refused, never wrapped or overflowed
+        if dq.checked_add(1).is_none() {
+            return Err(Error::Format(format!("config dq {dq} is out of range")));
+        }
         let flag = |k: &str| {
             ck.config(k)
                 .and_then(|v| v.as_bool())
