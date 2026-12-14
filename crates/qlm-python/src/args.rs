@@ -1,15 +1,26 @@
 //! Converting between Python values and the block's: arrays, policies, interventions and
 //! sequences in; the slot sweep's columns out.
 
-use numpy::{IntoPyArray, PyReadonlyArray1, PyReadonlyArray2};
+use numpy::{IntoPyArray, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 use qlm_block as b;
 
+/// A 2-D float64 array's values in row-major order, refused unless it is C-contiguous. numpy also calls a
+/// Fortran-ordered array contiguous, and `as_slice` would hand back its memory in column order: read as rows, that
+/// silently scrambles it (a checkpoint written from it would hold other values). Refused, never reordered: the
+/// caller passes `np.ascontiguousarray(a)`.
 pub(crate) fn slice2<'a>(a: &'a PyReadonlyArray2<'_, f64>, what: &str) -> PyResult<&'a [f64]> {
-    a.as_slice()
-        .map_err(|_| PyValueError::new_err(format!("{what} must be C-contiguous float64")))
+    let refuse = || {
+        PyValueError::new_err(format!(
+            "{what} must be C-contiguous float64 (np.ascontiguousarray); a Fortran-ordered or strided array is refused"
+        ))
+    };
+    if !a.is_c_contiguous() {
+        return Err(refuse());
+    }
+    a.as_slice().map_err(|_| refuse())
 }
 
 pub(crate) fn err(e: impl std::fmt::Display) -> PyErr {
