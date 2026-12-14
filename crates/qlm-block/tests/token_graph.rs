@@ -168,7 +168,7 @@ fn a_refused_token_changes_nothing() {
         s.try_push_unscored(7),
         Err(StateError::Budget("max_tokens"))
     );
-    assert_eq!(s.tokens(), &[5, 6]);
+    assert_eq!(&s.tokens()[..], &[5, 6]);
     assert_eq!(s.history().len(), 2);
     assert_eq!(s.next_logits_uncached(), z);
     assert_eq!(s.next_logits().1, r);

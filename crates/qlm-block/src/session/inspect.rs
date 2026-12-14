@@ -48,7 +48,8 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// scores are still the fitted addressing's, which set the slot weights. Story candidates
     /// carry no node here: [`crate::StorySession::inspect`] fills them.
     pub fn inspect(&self) -> Inspection {
-        let (m, seq) = (&*self.model, &self.tokens);
+        let seq = self.tokens();
+        let (m, seq) = (&*self.model, &seq[..]);
         let t = seq.len();
         let mut reads = ReadParts::default();
         let (x, first) = self.position_state(&self.route(), Some(&mut reads));
