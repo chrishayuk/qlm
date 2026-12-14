@@ -339,8 +339,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             let tg = (self.sentence.token_graph())
                 .expect("readout rows run on the token graph (checked at the start)");
             let recent = tg.last_tokens(rr.reach());
+            // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
+            let seen = rr.has_target_filter().then(|| tg.seen(z.len()));
+            let seen = seen.as_deref();
             match &self.decay {
-                None => rr.add_to(&mut z, &recent, &rr.decay_state()),
+                None => rr.add_to(&mut z, &recent, &rr.decay_state(), seen),
                 Some(d) => {
                     let d = &mut *d.borrow_mut();
                     if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
@@ -361,7 +364,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                         &d.tokens,
                         origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
                     ));
-                    rr.add_to(&mut z, &recent, &d.state);
+                    rr.add_to(&mut z, &recent, &d.state, seen);
                 }
             }
         }
@@ -636,6 +639,12 @@ pub fn score_story(
     // the story's tokens so far, for readout terms over named rows
     let mut seen: Vec<usize> = Vec::new();
     let mut decay = m.readout_rows.as_ref().map(|r| r.decay_state());
+    // the same tokens as flags over the outcomes, for terms filtered to the unseen ones (engine requirement 34)
+    let filtered = m
+        .readout_rows
+        .as_ref()
+        .is_some_and(|r| r.has_target_filter());
+    let mut seen_set = vec![false; if filtered { m.v1() } else { 0 }];
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
             return Err(StoryError::Token {
@@ -653,9 +662,12 @@ pub fn score_story(
                 let d = decay.as_mut().expect("made with the rows");
                 // token ids alone: observed text (an origin policy reads them as observed)
                 rr.advance(d, &seen, None);
-                rr.add_to(&mut z, &recent, d);
+                rr.add_to(&mut z, &recent, d, filtered.then_some(seen_set.as_slice()));
             }
             seen.push(y);
+            if let Some(f) = seen_set.get_mut(y) {
+                *f = true;
+            }
             let lp = match (&m.story, &terms) {
                 (Some(mem), Some(tm)) => mem.log_probs(z, tm, &st)[y],
                 _ => z[y] - logsumexp(&z),

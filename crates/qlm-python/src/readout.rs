@@ -346,12 +346,15 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 /// Readout terms over named rows (`qlm_block::readout::rows`) from
 /// {"before": token, "tables": {name: rows x width float64}, "terms": [{"parts": [(table, offset), ...],
-/// "w": width x V1 float64}]}: tables in the dict's order, terms in list order.
+/// "w": width x V1 float64, optionally "target_filter": "unseen_in_story"}]}: tables in the dict's order, terms
+/// in list order.
 pub(crate) fn readout_rows(
     d: &Bound<'_, pyo3::types::PyDict>,
     v1: usize,
 ) -> PyResult<qlm_block::readout::rows::ReadoutRows> {
-    use qlm_block::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm};
+    use qlm_block::readout::rows::{
+        OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target,
+    };
     for k in d.keys() {
         let k: String = k.extract()?;
         if !["before", "tables", "terms"].contains(&k.as_str()) {
@@ -461,9 +464,16 @@ pub(crate) fn readout_rows(
                 }
             })
             .collect::<PyResult<Vec<_>>>()?;
+        // engine requirement 34: a term reaching only the outcomes not yet in the story
+        let target = match t.get_item("target_filter")? {
+            None => Target::All,
+            Some(f) => Target::of_name(&f.extract::<String>()?)
+                .map_err(|e| PyValueError::new_err(format!("readout_rows term {i}: {e}")))?,
+        };
         terms.push(RowTerm {
             parts,
             w: slice2(&w, "w")?.to_vec(),
+            target,
         });
     }
     ReadoutRows::new(before, tables, terms, v1).map_err(err)

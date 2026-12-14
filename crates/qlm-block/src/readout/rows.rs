@@ -219,11 +219,44 @@ pub fn decayed_means_direct(
     out
 }
 
-/// One term: its parts' rows concatenated in order, times `w` (`width x v1`, row-major).
+/// Which outcomes a term's product reaches (engine requirement 34).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Target {
+    /// Every outcome (the term as it always was).
+    #[default]
+    All,
+    /// Only the outcomes not yet in the story: the product is zeroed at every token id already pushed, of any
+    /// origin, the opening and END included (the seen set mask terms read, [`crate::mix::seen_tokens`]).
+    UnseenInStory,
+}
+
+impl Target {
+    /// The name a checkpoint writes (`None` for [`Target::All`], which is written by leaving the option out).
+    pub fn name(self) -> Option<&'static str> {
+        match self {
+            Target::All => None,
+            Target::UnseenInStory => Some("unseen_in_story"),
+        }
+    }
+
+    /// The filter a name means; an unknown name is refused.
+    pub fn of_name(s: &str) -> Result<Target, String> {
+        match s {
+            "unseen_in_story" => Ok(Target::UnseenInStory),
+            _ => Err(format!(
+                "unknown target filter {s:?} (known: \"unseen_in_story\")"
+            )),
+        }
+    }
+}
+
+/// One term: its parts' rows concatenated in order, times `w` (`width x v1`, row-major), reaching the outcomes its
+/// `target` admits.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowTerm {
     pub parts: Vec<RowPart>,
     pub w: Vec<f64>,
+    pub target: Target,
 }
 
 /// The terms a model adds to its readout, and the tables they read.
@@ -384,6 +417,11 @@ impl ReadoutRows {
         self.decayed().any(|(.., o)| o.is_some())
     }
 
+    /// Whether any term is filtered by its target (so [`ReadoutRows::add_to`] needs the story's seen set).
+    pub fn has_target_filter(&self) -> bool {
+        self.terms.iter().any(|t| t.target != Target::All)
+    }
+
     /// Whether any part is a decayed mean (so [`ReadoutRows::add_to`] needs an advanced [`DecayState`]).
     pub fn has_decay(&self) -> bool {
         self.decayed().next().is_some()
@@ -494,9 +532,20 @@ impl ReadoutRows {
     /// Adds every term to the logits `z` (`v1`), in list order: each term's product `row W` summed in full over
     /// the row (in row order), then added. `recent`: the story's last tokens, most recent first (at least
     /// [`ReadoutRows::reach`] of them, or every token of a shorter story); `decay`: the decayed-mean sums,
-    /// advanced to the story ([`ReadoutRows::advance`]).
-    pub fn add_to(&self, z: &mut [f64], recent: &[usize], decay: &DecayState) {
+    /// advanced to the story ([`ReadoutRows::advance`]); `seen`: which outcomes are already in the story (`v1`
+    /// flags, [`crate::mix::seen_tokens`]), needed when a term is filtered ([`ReadoutRows::has_target_filter`]):
+    /// such a term's product is set to zero at every seen outcome before it is added.
+    pub fn add_to(
+        &self,
+        z: &mut [f64],
+        recent: &[usize],
+        decay: &DecayState,
+        seen: Option<&[bool]>,
+    ) {
         assert_eq!(z.len(), self.v1, "logits over v1 outcomes");
+        if let Some(s) = seen {
+            assert_eq!(s.len(), self.v1, "a seen flag per outcome");
+        }
         assert_eq!(
             decay.sums.len(),
             self.decayed().count(),
@@ -510,6 +559,12 @@ impl ReadoutRows {
             for (j, &a) in row.iter().enumerate() {
                 let w = &term.w[j * self.v1..(j + 1) * self.v1];
                 acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
+            }
+            if term.target == Target::UnseenInStory {
+                let seen = seen.expect("a filtered term needs the story's seen set");
+                (acc.iter_mut().zip(seen))
+                    .filter(|(_, &s)| s)
+                    .for_each(|(a, _)| *a = 0.0);
             }
             z.iter_mut().zip(&acc).for_each(|(s, &a)| *s += a);
         }
@@ -551,6 +606,7 @@ mod tests {
             vec![RowTerm {
                 parts,
                 w: w.clone(),
+                target: Target::All,
             }],
             v1,
         )
@@ -558,12 +614,52 @@ mod tests {
         assert_eq!(rr.reach(), 2);
         // one token so far: offset 1 is token 1, offset 2 is before (3)
         let mut z = vec![1.0, 2.0, 3.0];
-        rr.add_to(&mut z, &[1], &rr.decay_state());
+        rr.add_to(&mut z, &[1], &rr.decay_state(), None);
         let row: Vec<f64> = [&t.data[2..4], &t.data[6..8]].concat();
         for k in 0..v1 {
             let p: f64 = (0..4).fold(0.0, |s, j| s + row[j] * w[j * v1 + k]);
             assert_eq!(z[k], (k + 1) as f64 + p);
         }
+    }
+
+    #[test]
+    fn a_filtered_term_adds_nothing_at_seen_outcomes_and_its_full_product_elsewhere() {
+        let v1 = 4;
+        let t = table("ew", 5, 2);
+        let w: Vec<f64> = (0..2 * v1).map(|i| i as f64 * 0.3 - 1.0).collect();
+        let term = |target| RowTerm {
+            parts: vec![RowPart::Lookup {
+                table: 0,
+                offset: 1,
+            }],
+            w: w.clone(),
+            target,
+        };
+        let all = ReadoutRows::new(4, vec![t.clone()], vec![term(Target::All)], v1).unwrap();
+        let only = ReadoutRows::new(4, vec![t], vec![term(Target::UnseenInStory)], v1).unwrap();
+        assert!(!all.has_target_filter() && only.has_target_filter());
+        let seen = [false, true, false, true];
+        let base = [0.5, -1.0, 2.0, 0.25];
+        let (mut a, mut b) = (base, base);
+        all.add_to(&mut a, &[2], &all.decay_state(), None);
+        only.add_to(&mut b, &[2], &only.decay_state(), Some(&seen));
+        for k in 0..v1 {
+            // bit for bit: the unfiltered sum where unseen, the base where seen
+            assert_eq!(
+                b[k].to_bits(),
+                if seen[k] { base[k] } else { a[k] }.to_bits()
+            );
+        }
+        // an unfiltered term ignores the seen set
+        let mut c = base;
+        all.add_to(&mut c, &[2], &all.decay_state(), Some(&seen));
+        assert_eq!(c, a);
+        assert_eq!(
+            Target::of_name("unseen_in_story"),
+            Ok(Target::UnseenInStory)
+        );
+        assert!(Target::of_name("unseen").is_err());
+        assert_eq!(Target::All.name(), None);
     }
 
     #[test]
@@ -575,6 +671,7 @@ mod tests {
                 offset: 1,
             }],
             w: vec![0.0; 2 * v1],
+            target: Target::All,
         };
         assert!(ReadoutRows::new(0, vec![table("ew", 4, 2)], vec![ok()], v1).is_ok());
         assert!(ReadoutRows::new(4, vec![table("ew", 4, 2)], vec![ok()], v1).is_err());
@@ -600,7 +697,8 @@ mod tests {
             vec![table("ew", 4, 2)],
             vec![RowTerm {
                 parts: vec![],
-                w: vec![]
+                w: vec![],
+                target: Target::All,
             }],
             v1
         )
@@ -633,6 +731,7 @@ mod tests {
             vec![RowTerm {
                 parts: vec![part],
                 w,
+                target: Target::All,
             }],
             v1,
         )
@@ -669,7 +768,7 @@ mod tests {
         assert_eq!(st.seen(), 60);
         // the term adds its row's product
         let mut z = vec![0.5, -0.5];
-        rr.add_to(&mut z, &[], &st);
+        rr.add_to(&mut z, &[], &st, None);
         let row = &rr.rows(&[], &st)[0];
         for k in 0..2 {
             let p = (0..row.len()).fold(0.0, |s, j| s + row[j] * rr.terms[0].w[j * 2 + k]);
@@ -681,6 +780,7 @@ mod tests {
     fn malformed_decayed_means_are_refused() {
         let term = |min_offset, decays: Vec<f64>| RowTerm {
             w: vec![0.0; (decays.len() * 2 + 1) * 3],
+            target: Target::All,
             parts: vec![RowPart::DecayedMean {
                 table: 0,
                 min_offset,

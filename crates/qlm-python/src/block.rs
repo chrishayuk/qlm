@@ -398,6 +398,8 @@ impl PyBlockModel {
     /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
     /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for
     /// the story's token `offset` back (1: the last); before the story's first token, the row for `before`.
+    /// A term with `"target_filter": "unseen_in_story"` adds its logits only at outcomes not yet in the story (any
+    /// origin, the opening and END included; engine requirement 34).
     #[pyo3(signature = (rows=None))]
     fn with_readout_rows(&self, rows: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
         let rows = rows
