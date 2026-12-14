@@ -36,12 +36,14 @@
 //! explained. A section may be loaded without being qualified (research); what a delivered run does with an
 //! unqualified contract is the executor's rule, not this module's.
 
+use crate::invoke::Invocable;
 use crate::model_library::ModelLibrary;
 use qlm_program::capability::Id;
 use qlm_program::contract::json::{contract, contract_json};
 use qlm_program::contract::{ContractId, Contracts, Plan};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 /// The format of an evidence record.
 pub const EVIDENCE_FORMAT: &str = "execution-evidence/1";
@@ -196,6 +198,21 @@ impl ExecutionContracts {
     /// The contract a top-level call of `program` is held to, resolved; `None`: the program has no contract here.
     pub fn plan(&self, program: Id) -> Option<&Plan> {
         self.plans.get(&program)
+    }
+
+    /// Holds `cap` to its contract: every application then runs in the checked executor. With contracts there is no
+    /// unchecked capability: one the section gives no contract is refused, by name, never run on its declared
+    /// domain instead. This is the one place a capability is given its contract (the composition's offered
+    /// capabilities, the library's, and the Capability nodes' all come here).
+    pub fn hold(&self, cap: &mut Invocable) -> Result<(), String> {
+        let plan = self.plan(cap.id).ok_or_else(|| {
+            format!(
+                "capability {} ({}) has no execution contract: it cannot be offered",
+                cap.id, cap.name
+            )
+        })?;
+        cap.contract = Some(Arc::new(plan.clone()));
+        cap.check()
     }
 
     /// The programs with a contract, and the contract of each.

@@ -176,14 +176,7 @@ impl Composition {
     ) -> Result<Self, String> {
         for TopStageConfig::Numeric(c) in &mut self.config.top {
             for cap in &mut c.derive.capabilities {
-                let plan = contracts.plan(cap.id).ok_or_else(|| {
-                    format!(
-                        "capability {} ({}) has no execution contract: it cannot be offered",
-                        cap.id, cap.name
-                    )
-                })?;
-                cap.contract = Some(Arc::new(plan.clone()));
-                cap.check()?;
+                contracts.hold(cap)?;
             }
         }
         self.top = (self.config.top.iter())
