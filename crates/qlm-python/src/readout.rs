@@ -387,20 +387,48 @@ pub(crate) fn readout_rows(
         let t = t?;
         let t = (t.cast::<pyo3::types::PyDict>())
             .map_err(|_| PyValueError::new_err(format!("readout_rows term {i}: a dict")))?;
-        let parts: Vec<(String, usize)> = (t.get_item("parts")?)
-            .ok_or_else(|| {
-                PyValueError::new_err(format!("readout_rows term {i}: missing \"parts\""))
-            })?
-            .extract()?;
+        let parts = (t.get_item("parts")?).ok_or_else(|| {
+            PyValueError::new_err(format!("readout_rows term {i}: missing \"parts\""))
+        })?;
         let w: PyReadonlyArray2<'_, f64> = (t.get_item("w")?)
             .ok_or_else(|| PyValueError::new_err(format!("readout_rows term {i}: missing \"w\"")))?
             .extract()?;
-        let parts = (parts.into_iter())
-            .map(|(name, offset)| {
-                let table = (tables.iter().position(|t| t.name == name)).ok_or_else(|| {
-                    PyValueError::new_err(format!("readout_rows term {i}: no table {name:?}"))
-                })?;
-                Ok(RowPart::Lookup { table, offset })
+        let table_of = |name: &str| {
+            (tables.iter().position(|t| t.name == name)).ok_or_else(|| {
+                PyValueError::new_err(format!("readout_rows term {i}: no table {name:?}"))
+            })
+        };
+        // a part: (name, offset) for a lookup, or {"decayed_mean": name, "min_offset": k, "decays": [...]}
+        let parts = (parts.try_iter()?)
+            .map(|p| {
+                let p = p?;
+                if let Ok(d) = p.cast::<pyo3::types::PyDict>() {
+                    if let Some(k) = (d.keys().iter())
+                        .map(|k| k.extract::<String>().unwrap_or_default())
+                        .find(|k| !["decayed_mean", "min_offset", "decays"].contains(&k.as_str()))
+                    {
+                        return Err(PyValueError::new_err(format!(
+                            "readout_rows term {i}: unknown part key {k:?}"
+                        )));
+                    }
+                    let need = |k: &str| {
+                        d.get_item(k)?.ok_or_else(|| {
+                            PyValueError::new_err(format!("readout_rows term {i}: missing {k:?}"))
+                        })
+                    };
+                    let name: String = need("decayed_mean")?.extract()?;
+                    Ok(RowPart::DecayedMean {
+                        table: table_of(&name)?,
+                        min_offset: need("min_offset")?.extract()?,
+                        decays: need("decays")?.extract()?,
+                    })
+                } else {
+                    let (name, offset): (String, usize) = p.extract()?;
+                    Ok(RowPart::Lookup {
+                        table: table_of(&name)?,
+                        offset,
+                    })
+                }
             })
             .collect::<PyResult<Vec<_>>>()?;
         terms.push(RowTerm {

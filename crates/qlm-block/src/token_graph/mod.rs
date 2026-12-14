@@ -358,6 +358,24 @@ impl TokenGraph {
             .collect()
     }
 
+    /// Brings `known` (Token node ids, oldest first) and `tokens` (their tokens) up to the graph's Token nodes,
+    /// appending the new ones. When `known` is not a prefix of the graph's Token nodes, both start again from
+    /// the first; returns whether they did.
+    pub fn sync_tokens(&self, known: &mut Vec<NodeId>, tokens: &mut Vec<usize>) -> bool {
+        let g = self.graph.borrow();
+        let all = g.token_nodes();
+        let again = all.len() < known.len() || all[..known.len()] != known[..];
+        if again {
+            known.clear();
+            tokens.clear();
+        }
+        for &n in &all[known.len()..] {
+            tokens.push(g.token(n).expect("a token node") as usize);
+        }
+        known.extend_from_slice(&all[known.len()..]);
+        again
+    }
+
     /// The current sentence's tokens, read from its Token nodes in order.
     pub fn sentence_tokens(&self) -> Vec<usize> {
         let g = self.graph.borrow();

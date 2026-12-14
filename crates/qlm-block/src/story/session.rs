@@ -18,10 +18,12 @@ use super::{SentenceTerms, StoryAdmission, StoryContext, StoryError, StoryLimits
 use crate::model::Model;
 use crate::read_parts::ReadSource;
 use crate::readout::logsumexp;
+use crate::readout::rows::DecayState;
 use crate::route::Policy;
 use crate::session::{Inspection, Session};
 use crate::token_graph::{ReadPath, TokenGraph};
 use qlm_wgraph::{Mode, Provenance};
+use std::cell::RefCell;
 use std::ops::Deref;
 
 /// In a session's record: something the caller gave that has no identity here.
@@ -44,6 +46,16 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     /// The mode of the sentence in progress: of its last token that was not observed, else
     /// observed; unknown (`None`) if a token came without its origin and none was otherwise.
     mode: Option<Mode>,
+    /// The readout rows' decayed-mean sums over the story's Token nodes (derived, rebuilt when the nodes are
+    /// not an extension of those seen); `None` without decayed-mean parts.
+    decay: Option<RefCell<StoryDecay>>,
+}
+
+/// The decayed-mean sums of a story session, with the Token nodes and tokens they were advanced over.
+struct StoryDecay {
+    nodes: Vec<qlm_wgraph::basics::NodeId>,
+    tokens: Vec<usize>,
+    state: DecayState,
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -117,6 +129,15 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             .in_story(model.story_context(state.recent()))
             .with_token_graph(tg);
         let terms = terms_of(&model, &state);
+        let decay = (model.readout_rows.as_ref())
+            .filter(|r| r.has_decay())
+            .map(|r| {
+                RefCell::new(StoryDecay {
+                    nodes: Vec::new(),
+                    tokens: Vec::new(),
+                    state: r.decay_state(),
+                })
+            });
         Ok(StorySession {
             model,
             policy,
@@ -128,6 +149,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             shared,
             admitted: None,
             mode: Some(Mode::Observed),
+            decay,
         })
     }
 
@@ -302,7 +324,19 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if let Some(rr) = &self.model.readout_rows {
             let tg = (self.sentence.token_graph())
                 .expect("readout rows run on the token graph (checked at the start)");
-            rr.add_to(&mut z, &tg.last_tokens(rr.reach()));
+            let recent = tg.last_tokens(rr.reach());
+            match &self.decay {
+                None => rr.add_to(&mut z, &recent, &rr.decay_state()),
+                Some(d) => {
+                    let d = &mut *d.borrow_mut();
+                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
+                        d.state = rr.decay_state();
+                    }
+                    rr.advance(&mut d.state, &d.tokens);
+                    debug_assert!(decay_is_direct(rr, &d.state, &d.tokens));
+                    rr.add_to(&mut z, &recent, &d.state);
+                }
+            }
         }
         z
     }
@@ -515,6 +549,40 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 }
 
+/// Whether the sums give the direct sums' decayed means (within rounding): the debug check of the derived sums.
+fn decay_is_direct(
+    rr: &crate::readout::rows::ReadoutRows,
+    st: &DecayState,
+    story: &[usize],
+) -> bool {
+    use crate::readout::rows::{decayed_means_direct, RowPart};
+    let rows = rr.rows(&vec![rr.before; rr.reach()], st);
+    let mut at = rows.iter().flatten();
+    for t in &rr.terms {
+        for p in &t.parts {
+            match p {
+                RowPart::Lookup { table, .. } => {
+                    at.by_ref().take(rr.tables[*table].width).for_each(drop);
+                }
+                RowPart::DecayedMean {
+                    table,
+                    min_offset,
+                    decays,
+                } => {
+                    let want = decayed_means_direct(&rr.tables[*table], *min_offset, decays, story);
+                    for b in want {
+                        let a = *at.next().expect("a row as wide as its parts");
+                        if (a - b).abs() > 1e-9 * (1.0 + b.abs()) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Every token's log-probability (nats) in a story of sentences (each ending in END), by the
 /// full path: each sentence run whole, corrected from the story state before each token.
 pub fn score_story(
@@ -528,6 +596,7 @@ pub fn score_story(
     let mut out = Vec::new();
     // the story's tokens so far, for readout terms over named rows
     let mut seen: Vec<usize> = Vec::new();
+    let mut decay = m.readout_rows.as_ref().map(|r| r.decay_state());
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
             return Err(StoryError::Token {
@@ -542,7 +611,9 @@ pub fn score_story(
             let mut z = pv.z[t * v1..(t + 1) * v1].to_vec();
             if let Some(rr) = &m.readout_rows {
                 let recent: Vec<usize> = seen.iter().rev().take(rr.reach()).copied().collect();
-                rr.add_to(&mut z, &recent);
+                let d = decay.as_mut().expect("made with the rows");
+                rr.advance(d, &seen);
+                rr.add_to(&mut z, &recent, d);
             }
             seen.push(y);
             let lp = match (&m.story, &terms) {

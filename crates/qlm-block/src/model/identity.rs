@@ -173,12 +173,23 @@ const PARTS: [(&str, Read); 10] = [
         if let Some(r) = &m.readout_rows {
             use crate::readout::rows::RowPart;
             let tables: Vec<_> = r.tables.iter().map(|t| t.name.clone()).collect();
-            let terms: Vec<Vec<(String, usize)>> = (r.terms.iter())
+            // a lookup part as [name, offset] (as it always was); a decayed mean as an object, decays by bits
+            let terms: Vec<Vec<serde_json::Value>> = (r.terms.iter())
                 .map(|t| {
                     (t.parts.iter())
-                        .map(|p| {
-                            let RowPart::Lookup { table, offset } = *p;
-                            (r.tables[table].name.clone(), offset)
+                        .map(|p| match p {
+                            RowPart::Lookup { table, offset } => {
+                                json!([r.tables[*table].name, offset])
+                            }
+                            RowPart::DecayedMean {
+                                table,
+                                min_offset,
+                                decays,
+                            } => json!({
+                                "decayed_mean": r.tables[*table].name,
+                                "min_offset": min_offset,
+                                "decays": decays.iter().map(|l| l.to_bits()).collect::<Vec<_>>(),
+                            }),
                         })
                         .collect()
                 })
