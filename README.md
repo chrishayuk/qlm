@@ -74,7 +74,8 @@ Works* is in
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
 What it runs today:
-- **WG-001's token-occurrence graph (`qlm trace`; a closed experiment):** a node per token occurrence, typed sparse
+- **WG-001's token-occurrence graph (`qlm trace`, `qlm lift`; a closed experiment, kept as a historical
+  demonstration and separate from current-model inference, which is `qlm run`, `qlm story` and `qlm block`):** a node per token occurrence, typed sparse
   features, an inverted index, learned addressing (query and key types with lift tables), bounded writes, and
   read-outs. This is **not** the typed working graph of
   [`docs/architecture/state.md`](docs/architecture/state.md) (entities, quantities, results, regions, effects),
@@ -209,6 +210,7 @@ curl -LsSf https://github.com/chrishayuk/qlm/releases/latest/download/qlm-x86_64
 # Windows: qlm-x86_64-pc-windows-msvc.zip from the same release
 cargo install --git https://github.com/chrishayuk/qlm --tag v0.2.2 qlm-cli                                       # from source
 
+# historical demonstration (WG-001, closed; not the delivered model):
 qlm trace "a girl named lily saw a cat ." --read after
 qlm trace "a girl named lily saw a cat ." --read word --passes
 qlm lift . named

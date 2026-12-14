@@ -1,5 +1,9 @@
 //! `qlm`: Q-LM's working graph from the command line, with the WG-001 (w, w) model built in.
 //!
+//! **`trace` and `lift` are historical demonstrations** (the closed WG-001 experiment and its counted lift
+//! table, built into the binary). They are not the delivered QLM model and not its inference: a checkpoint's
+//! model runs through `qlm run`, `qlm story` and `qlm block`.
+//!
 //! ```text
 //! qlm trace "a girl named lily saw a cat ." --read after
 //! qlm trace "a girl named lily saw a cat ." --read word --passes
@@ -150,6 +154,7 @@ pub fn trace(m: &Model, text: &str, read: ValueKind) -> Result<Trace, String> {
 const USAGE: &str = "\
 qlm: Q-LM's working graph, with the WG-001 (w, w) model built in (300 TinyStories stories, counted)
 
+Historical demonstrations (the closed WG-001 experiment; not the delivered QLM model or its inference):
   qlm trace \"<text>\" [--read word|after] [--passes]
       Read the text into a graph, one node per word (a sentence end after . ! ?), and run the
       operation at every word. Prints what the last pass finds, its strength, what it reads, and
@@ -158,6 +163,8 @@ qlm: Q-LM's working graph, with the WG-001 (w, w) model built in (300 TinyStorie
   qlm lift <word> <earlier-word>
       The counted lift: at <word>, how much more often than usual the word that followed an earlier
       <earlier-word> was the next word. \".\" and END both mean a sentence end.
+
+A checkpoint's model (current inference):
   qlm block <inspect|predict|explain|probe|trace|generate|score|bench> CKPT ...
       An embedding-native block checkpoint, sentence by sentence (see crates/qlm-cli/src/block).
   qlm story <score|generate> CKPT ... --max-tokens N
