@@ -678,7 +678,7 @@ fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
 /// included, no reset at sentence ends; all pushed while fewer), composed by AND with its target filter. In
 /// composed sessions with `unattested_after_prev`, at every position the base logits are, bit for bit, the
 /// unfiltered term's where the id is unattested and not among the last 3, else the plain model's. A term with the
-/// brake alone runs on a bare story session and in batch scoring, which agree.
+/// brake alone runs on a bare story session and in batch scoring, which agree at every position.
 #[test]
 fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
     use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
@@ -743,28 +743,11 @@ fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
     // the brake alone: the bare story session against batch scoring, and against the direct reference
     let only = with(Some(rows(Target::All, 2)));
     let limits = StoryLimits { max_tokens: 64 };
+    // sentence() ends in END already: one more would be a sentence of its own, which batch scoring refuses
     let story: Vec<Vec<usize>> = (0..3)
-        .map(|k| {
-            let mut s = bench_data::sentence(4 + k, base.v, 40 + k as u64);
-            s.push(base.end());
-            s
-        })
+        .map(|k| bench_data::sentence(4 + k, base.v, 40 + k as u64))
         .collect();
     let batch = score_story(&only, &story, &Policy::Threshold, limits).unwrap();
-    // this synthetic model's batch and session paths already differ at a later sentence's first token without any
-    // readout term (the plain model): the brake must agree wherever the plain model does
-    let plain_batch = score_story(&plain, &story, &Policy::Threshold, limits).unwrap();
-    let mut ps = StorySession::new(plain.clone(), Policy::Threshold, limits).unwrap();
-    let plain_agrees: Vec<bool> = (story.iter().flatten())
-        .zip(&plain_batch)
-        .map(|(&y, b)| (ps.push(y).unwrap() - b).abs() < 1e-9)
-        .collect();
-    let agreed = plain_agrees.iter().filter(|&&a| a).count();
-    assert!(
-        2 * agreed > plain_agrees.len(),
-        "{agreed} of {}",
-        plain_agrees.len()
-    );
     let mut s = StorySession::new(only.clone(), Policy::Threshold, limits).unwrap();
     let mut r = StorySession::new(open.clone(), Policy::Threshold, limits).unwrap();
     let mut q = StorySession::new(plain.clone(), Policy::Threshold, limits).unwrap();
@@ -779,7 +762,7 @@ fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
             }
             let lp = s.push(y).unwrap();
             assert!(
-                !plain_agrees[i] || (lp - batch[i]).abs() < 1e-9,
+                (lp - batch[i]).abs() < 1e-9,
                 "position {i}: {lp} {}",
                 batch[i]
             );

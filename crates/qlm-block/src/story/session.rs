@@ -698,13 +698,25 @@ pub fn score_story(
     }
     let filtered = (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnseenInStory));
     let mut seen_set = vec![false; if filtered { m.v1() } else { 0 }];
-    for s in story {
+    // the story is checked whole first, so a refusal scores nothing
+    for (k, s) in story.iter().enumerate() {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
             return Err(StoryError::Token {
                 tok: y,
                 end: m.end(),
             });
         }
+        // END closes a sentence, as in a session and in story features: one inside a sentence is refused,
+        // not scored as a mid-sentence token
+        if let Some(position) = (s.iter().position(|&y| y == m.end())).filter(|&p| p + 1 < s.len())
+        {
+            return Err(StoryError::EndInside {
+                sentence: k,
+                position,
+            });
+        }
+    }
+    for s in story {
         let terms = terms_of(m, &st);
         let pv = m.run_in_story(s, policy, m.story_context(st.recent()).as_ref());
         let v1 = m.v1();

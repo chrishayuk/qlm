@@ -160,6 +160,21 @@ fn refusals_change_nothing_and_reset_restarts() {
     let mut bad = st.clone();
     bad[1][0] = m.v + 3;
     assert!(score_story(&m, &bad, &Policy::Threshold, LIMITS).is_err());
+    // and END before a sentence's last token: END closes a sentence (a session scores what follows from a new
+    // sentence's start), so batch scoring refuses it rather than score it mid-sentence; END last, or a sentence
+    // of END alone, is accepted
+    let mut inside = st.clone();
+    inside[1].insert(1, m.v);
+    assert_eq!(
+        score_story(&m, &inside, &Policy::Threshold, LIMITS),
+        Err(StoryError::EndInside {
+            sentence: 1,
+            position: 1
+        })
+    );
+    let mut alone = st.clone();
+    alone.insert(1, vec![m.v]);
+    assert!(score_story(&m, &alone, &Policy::Threshold, LIMITS).is_ok());
     assert!(StorySession::new(&m, Policy::Explicit(vec![]), LIMITS).is_err());
 }
 

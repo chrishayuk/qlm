@@ -25,6 +25,9 @@ pub enum StoryError {
     Graph(String),
     /// A request this model or policy cannot serve over a story.
     Unsupported(&'static str),
+    /// A sentence given whole holds END before its last token: END closes a sentence, so the tokens after it
+    /// belong to another (a session would score them from a new sentence's start).
+    EndInside { sentence: usize, position: usize },
 }
 
 impl fmt::Display for StoryError {
@@ -44,6 +47,10 @@ impl fmt::Display for StoryError {
             }
             StoryError::Graph(e) => write!(f, "the working graph refused the token: {e}"),
             StoryError::Unsupported(what) => write!(f, "not supported: {what}"),
+            StoryError::EndInside { sentence, position } => write!(
+                f,
+                "sentence {sentence} holds END at position {position}, before its last token: END closes a sentence"
+            ),
         }
     }
 }
