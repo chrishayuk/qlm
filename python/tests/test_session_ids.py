@@ -74,4 +74,5 @@ s.push_text("1 2")
 assert s.generate(5) == "7" and s.ids == s._s.held == [1, 2, 7]
 assert s.generate(2, stop_at_end=False) == "7 7" and s.ids == s._s.held == [1, 2, 7, 7, 7]
 assert s.generate(0) == "" and len(s.ids) == 5
-print("PASS")
+# reached only after every assertion above held: the suite's verdict (scripts/qualify/run.py)
+print("PASS 0 failures")

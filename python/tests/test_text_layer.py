@@ -281,7 +281,8 @@ def main():
     total_n, total_bad = total_n + rep.n, total_bad + rep.bad
     for what, a, b in total_bad[:20]:
         print(f"  MISMATCH {what}\n    engine:    {a!r}\n    reference: {b!r}")
-    print(f"{'PASS' if not total_bad else 'FAIL'}: {total_n} compared, {len(total_bad)} mismatches")
+    # the verdict in the qualification suite's form ("PASS n failures"), then the counts
+    print(f"{'PASS' if not total_bad else 'FAIL'} {len(total_bad)} failures: {total_n} compared, {len(total_bad)} mismatches")
     return 1 if total_bad else 0
 
 
