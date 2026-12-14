@@ -55,13 +55,33 @@ impl DenseStore {
         Some(&self.data[r * self.width..(r + 1) * self.width])
     }
 
+    /// The index of the first row of a node from `start` on: the rows of the nodes of a region opened at `start`
+    /// are the last ones, since nothing before a region can be written while it is open and its nodes did not exist
+    /// before it opened. Found from the end, so it visits the region's rows only.
+    fn region_rows(&self, start: NodeId) -> usize {
+        let cut = self.owners.len()
+            - self
+                .owners
+                .iter()
+                .rev()
+                .take_while(|&&o| o >= start)
+                .count();
+        debug_assert!(
+            self.owners[cut..].iter().all(|&o| o >= start)
+                && self.owners[..cut].iter().all(|&o| o < start),
+            "a region's rows are the last ones"
+        );
+        cut
+    }
+
     /// Releases the rows of nodes from `start` on that `remap` drops, and renames the kept ones. Rows of nodes from
     /// `start` on were all made after the region opened (nothing before it can be written while it is open), so only
     /// the rows from the first such row on are visited.
     fn close_region(&mut self, start: NodeId, remap: &Remap) {
-        let Some(cut) = self.owners.iter().position(|&o| o >= start) else {
+        let cut = self.region_rows(start);
+        if cut == self.owners.len() {
             return;
-        };
+        }
         let w = self.width;
         let owners: Vec<NodeId> = self.owners.drain(cut..).collect();
         let data: Vec<f64> = self.data.drain(cut * w..).collect();
@@ -121,9 +141,14 @@ pub(crate) struct DenseState {
 
 impl DenseState {
     /// Values stored on nodes `n` with `keep(n)`.
-    pub(crate) fn values_of(&self, keep: impl Fn(NodeId) -> bool) -> usize {
+    /// The values held by the rows of nodes from `start` on (a region's) that `keep` keeps. Visits those rows only
+    /// ([`DenseStore::region_rows`]).
+    pub(crate) fn values_of(&self, start: NodeId, keep: impl Fn(NodeId) -> bool) -> usize {
         (self.stores.values())
-            .map(|s| s.owners.iter().filter(|&&o| keep(o)).count() * s.width)
+            .map(|s| {
+                let cut = s.region_rows(start);
+                s.owners[cut..].iter().filter(|&&o| keep(o)).count() * s.width
+            })
             .sum()
     }
 
