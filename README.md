@@ -34,9 +34,9 @@ first-class objects.
     uses none of them.
   - The numeric read keeps its own derivation enumeration, beam and scoring (selection is research, R26).
   - Supplied rules remain (for example the slot read's `SlotRules`).
-- **Known defect (open).** On main, a said number's `expresses` edges reach only committed Results, which ties
-  expression to commitment against the agreed semantics ([`docs/architecture/status.md`](docs/architecture/status.md#open-defect-expression-tied-to-commitment)).
-  Answers and probabilities are not affected.
+- **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
+  or not; saying never commits. (Fixed by #128; DEL3-B2, frozen before it, links committed Results only:
+  [`docs/architecture/status.md`](docs/architecture/status.md#fixed-expression-was-tied-to-commitment-128).)
 - **Not yet safe to deliver.** Execution contracts are checked where the numeric read applies a checkpoint's
   acquired capabilities, but not on the cycle or `invoke` paths, and the supplied operations have no contracts; so
   no delivered model contains acquired programs ([`docs/architecture/capabilities.md`](docs/architecture/capabilities.md#validated-domains-built-in-part)).
