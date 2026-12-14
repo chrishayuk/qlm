@@ -45,7 +45,7 @@ use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const NUMERIC_STEP_SEMANTICS: &str = "qlm-block/numeric-step/1";
 pub const NUMERIC_READ: &str = "numeric.read";
@@ -54,7 +54,8 @@ pub const NUMERIC_CONTINUES: &str = "numeric.continues";
 pub const NUMERIC_POSTERIOR: &str = "numeric.posterior";
 pub const NUMERIC_ANSWERED: &str = "numeric.answered";
 
-/// The computation reads of a composition: configuration and tables, no document state.
+/// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
+/// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.
 pub struct NumericStep {
     cfg: Arc<NumericReadConfig>,
     data: NumericData,
@@ -68,6 +69,18 @@ pub struct NumericStep {
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
     id: Id,
+    /// The document's word stream as last read ([`NumericStep::words`]): a derived index, never authoritative.
+    index: Mutex<WordIndex>,
+}
+
+/// A derived index of the document's word stream: the Token nodes it was read from and their words. Rebuilt
+/// from the Token nodes whenever they are not its nodes; extended by the new ones. A Token's word is final once
+/// the push that added it is done (its settlement writes on it during that push), so only the newest is read
+/// again at every call.
+#[derive(Default)]
+struct WordIndex {
+    nodes: Vec<NodeId>,
+    words: Arc<Vec<String>>,
 }
 
 /// What a push leaves to be written once the pushed word's Token exists ([`NumericStep::settle`]).
@@ -169,6 +182,7 @@ impl NumericStep {
             end,
             memory,
             id: h.finish(),
+            index: Mutex::default(),
         })
     }
 
@@ -187,19 +201,49 @@ impl NumericStep {
         self.words.len()
     }
 
-    /// The word stream, read from the document's Token nodes: a base word by its text, a spelled word assembled,
-    /// the end token as its configured word.
-    pub fn words(&self, g: &Graph) -> Vec<String> {
+    /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
+    /// token as its configured word. Read through the step's derived index ([`WordIndex`]): the words of the
+    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same; the
+    /// newest is read again. Equal to [`NumericStep::words_rebuilt`] at every call (asserted in debug builds).
+    pub fn words(&self, g: &Graph) -> Arc<Vec<String>> {
+        let nodes = g.token_nodes();
+        let mut ix = self.index.lock().unwrap_or_else(|e| e.into_inner());
+        // the cached words to keep: those of nodes before the newest, where the node list still agrees
+        let keep = ix.nodes.len().min(nodes.len().saturating_sub(1));
+        let keep = if ix.nodes[..keep] == nodes[..keep] {
+            keep
+        } else {
+            0
+        };
+        ix.nodes.truncate(keep);
+        ix.nodes.extend_from_slice(&nodes[keep..]);
+        let words = Arc::make_mut(&mut ix.words);
+        words.truncate(keep);
+        words.extend(nodes[keep..].iter().map(|&n| self.word_of(g, n)));
+        debug_assert_eq!(
+            *ix.words,
+            self.words_rebuilt(g),
+            "the word index is the Token nodes' words"
+        );
+        ix.words.clone()
+    }
+
+    /// The word stream read from every Token node afresh: what [`NumericStep::words`] equals.
+    pub fn words_rebuilt(&self, g: &Graph) -> Vec<String> {
         (g.token_nodes().iter())
-            .map(|&n| match self.spell.token_word(g, n) {
-                Some(w) => w,
-                None => match g.token(n) {
-                    Some(t) if t as u32 == self.end => self.cfg.end_word.clone(),
-                    Some(t) => self.words[t as usize].clone(),
-                    None => String::new(),
-                },
-            })
+            .map(|&n| self.word_of(g, n))
             .collect()
+    }
+
+    fn word_of(&self, g: &Graph, n: NodeId) -> String {
+        match self.spell.token_word(g, n) {
+            Some(w) => w,
+            None => match g.token(n) {
+                Some(t) if t as u32 == self.end => self.cfg.end_word.clone(),
+                Some(t) => self.words[t as usize].clone(),
+                None => String::new(),
+            },
+        }
     }
 
     /// The said values a Goal offers, read from its `candidate` edges.

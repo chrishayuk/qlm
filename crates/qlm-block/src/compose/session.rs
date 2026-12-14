@@ -363,7 +363,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     pub fn words(&self) -> Vec<String> {
         match &self.numeric {
-            Some(n) => n.words(&self.doc.graph()),
+            Some(n) => n.words(&self.doc.graph()).to_vec(),
+            None => Vec::new(),
+        }
+    }
+
+    /// The word stream read afresh from every Token node, without the numeric read's derived index: what
+    /// [`ComposedSession::words`] equals (a check of the index).
+    pub fn words_rebuilt(&self) -> Vec<String> {
+        match &self.numeric {
+            Some(n) => n.words_rebuilt(&self.doc.graph()),
             None => Vec::new(),
         }
     }
