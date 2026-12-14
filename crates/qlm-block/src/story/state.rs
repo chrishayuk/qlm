@@ -104,6 +104,36 @@ impl StoryState {
         self
     }
 
+    /// The state an empty story keeping `keep` sentences reaches by taking `tokens` in order. Everything a story
+    /// state holds is a function of its tokens: an index of them, rebuilt here from scratch (on the graph path
+    /// from the story's Token nodes, [`crate::StorySession::check_indexes`]).
+    pub fn of_tokens(
+        end: usize,
+        limits: StoryLimits,
+        keep: usize,
+        tokens: impl IntoIterator<Item = usize>,
+    ) -> Result<StoryState, StoryError> {
+        let mut s = StoryState::new(end, limits).keeping(keep);
+        for t in tokens {
+            s.push(t)?;
+        }
+        Ok(s)
+    }
+
+    /// The same story as `other`: every count, order, sentence and kept sentence, all but the number of tokens
+    /// taken. That counter only bounds further pushes; a story memory counts the words of sentences it later
+    /// discards in it, which its sentences no longer show.
+    pub(crate) fn same_story(&self, other: &StoryState) -> bool {
+        let mut o = other.clone();
+        o.tokens = self.tokens;
+        &o == self
+    }
+
+    /// How many completed sentences' words it keeps ([`StoryState::keeping`]).
+    pub fn kept(&self) -> usize {
+        self.keep
+    }
+
     /// The kept completed sentences (END excluded), oldest first: at most the number given to
     /// [`StoryState::keeping`]. An empty sentence is a sentence.
     pub fn recent(&self) -> impl ExactSizeIterator<Item = &[usize]> {

@@ -132,7 +132,7 @@ pub struct StoryMemory {
 }
 
 /// The corrections fixed for a whole sentence (they change only at sentence boundaries).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SentenceTerms {
     /// Mean trigger row over the story's content words; `None` without any.
     pub trigger: Option<Evidence>,

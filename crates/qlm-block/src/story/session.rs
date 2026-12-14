@@ -192,6 +192,46 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
     }
 
+    /// Checks that what the story keeps beside its token graph is an index of it (graph path; on the array path
+    /// the arrays are the story and there is nothing to check). Rebuilt from the graph and compared whole:
+    /// - the story's counts, current sentence and kept sentences ([`StoryState`]), from the Token nodes in order;
+    /// - under an admission policy, the story memory, from the folded sentences' nodes and the current words;
+    /// - the sentence terms, from the memory;
+    /// - the sentence's story-read candidates, from the admitted or kept sentences.
+    ///
+    /// The error names the first that differs.
+    pub fn check_indexes(&self) -> Result<(), String> {
+        let Some(tg) = self.sentence.token_graph() else {
+            return Ok(());
+        };
+        {
+            let shared = tg.graph();
+            let g = shared.borrow();
+            let toks =
+                (g.token_nodes().iter()).map(|&n| g.token(n).expect("a token node") as usize);
+            let (limits, keep) = (self.state.limits(), self.state.kept());
+            let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
+                .map_err(|e| format!("the Token nodes are not a story: {e}"))?;
+            if state != self.state {
+                return Err("the story's counts are not its Token nodes'".into());
+            }
+            if let Some(a) = &self.admitted {
+                let memory = (a.rebuilt_memory(&g, self.state.current()))
+                    .map_err(|e| format!("the admitted sentences are not a story: {e}"))?;
+                if !memory.same_story(a.memory()) {
+                    return Err("the story memory is not its admitted sentences' nodes'".into());
+                }
+            }
+        }
+        if terms_of(&self.model, self.memory_state()) != self.terms {
+            return Err("the sentence terms are not the story memory's".into());
+        }
+        if self.story_context(Some(tg)).as_ref() != self.sentence.story_context() {
+            return Err("the story read's candidates are not the story's sentences'".into());
+        }
+        Ok(())
+    }
+
     /// The read path in use.
     pub fn read_path(&self) -> ReadPath {
         self.path
