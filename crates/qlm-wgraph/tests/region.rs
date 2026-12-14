@@ -350,3 +350,68 @@ fn a_released_id_is_reused_and_old_references_are_not_confused_with_it() {
     assert!(g.with_attr(value, &int(41)).is_empty());
     assert_eq!(g.attr(q, value), Some(&int(3)));
 }
+
+/// A region's dense rows are the last ones (what its commit and close rely on, visiting them from the end): a
+/// dense write to a node before the open region is refused, in an inner region to a node of the outer one too.
+/// A commit keeps exactly the kept nodes' rows, renamed, and every row before the region as it was; a discard
+/// releases the region's rows; the rows stay readable by node and in order.
+#[test]
+fn a_dense_write_before_the_open_region_is_refused_and_a_commit_keeps_exactly_the_kept_rows() {
+    let (mut g, e, q) = document();
+    let dense = |n| StateBudgets {
+        max_nodes: n,
+        max_edges: 4,
+        max_dense_values: 64,
+    };
+    g.set_state_budgets(dense(16));
+    let (t, u) = (
+        g.declare_dense("t", 2).unwrap(),
+        g.declare_dense("u", 1).unwrap(),
+    );
+    g.set_dense(q, t, &[1.0, 2.0]).unwrap();
+    g.set_dense(e, u, &[9.0]).unwrap();
+    let outside = Err(StateError::Malformed("a write outside the open region"));
+    let r = g.open_region(dense(8)).unwrap();
+    assert_eq!(g.set_dense(q, t, &[3.0, 4.0]), outside);
+    assert_eq!(g.set_dense(e, t, &[3.0, 4.0]), outside);
+    let node = |g: &mut Graph| {
+        g.add_node(NodeKind::Result, prov(Mode::Supplied, "x"))
+            .unwrap()
+    };
+    let (a, b, c) = (node(&mut g), node(&mut g), node(&mut g));
+    g.set_dense(a, t, &[5.0, 6.0]).unwrap();
+    g.set_dense(c, t, &[7.0, 8.0]).unwrap();
+    g.set_dense(b, u, &[1.5]).unwrap();
+    g.set_dense(c, u, &[2.5]).unwrap();
+    g.set_dense(a, t, &[5.5, 6.5]).unwrap();
+    // an inner region: the outer region's nodes are before it
+    let inner = g.open_region(dense(4)).unwrap();
+    assert_eq!(g.set_dense(a, t, &[0.0, 0.0]), outside);
+    let d = node(&mut g);
+    g.set_dense(d, t, &[3.5, 4.5]).unwrap();
+    g.discard_region(&inner).unwrap();
+    assert_eq!(g.dense(a, t), Some(&[5.5, 6.5][..]));
+    let remap = g.commit_region(&r, &[c]).unwrap();
+    let c2 = remap.get(c).unwrap();
+    assert_eq!(
+        (g.dense(c2, t), g.dense(c2, u)),
+        (Some(&[7.0, 8.0][..]), Some(&[2.5][..]))
+    );
+    assert_eq!(
+        (g.dense(q, t), g.dense(e, u)),
+        (Some(&[1.0, 2.0][..]), Some(&[9.0][..]))
+    );
+    let rows = g.dense_rows(t).unwrap();
+    assert_eq!(
+        (rows.len(), rows.row(0), rows.row(1)),
+        (2, &[1.0, 2.0][..], &[7.0, 8.0][..])
+    );
+    assert_eq!(g.dense_rows(u).unwrap().len(), 2);
+    // a second region after the commit reuses no row of the kept node
+    let r = g.open_region(dense(4)).unwrap();
+    let f = node(&mut g);
+    g.set_dense(f, t, &[0.5, 0.5]).unwrap();
+    g.discard_region(&r).unwrap();
+    assert_eq!(g.dense_rows(t).unwrap().len(), 2);
+    assert_eq!(g.dense(c2, t), Some(&[7.0, 8.0][..]));
+}

@@ -157,7 +157,7 @@ impl Graph {
         if outer.used.saturating_add(kept.len()) > outer.budgets.max_nodes {
             return Err(StateError::Budget("max_nodes"));
         }
-        let kept_dense = (self.state.dense).values_of(|n| n >= start && kept.contains(&n));
+        let kept_dense = (self.state.dense).values_of(start, |n| kept.contains(&n));
         if outer.dense_used.saturating_add(kept_dense) > outer.budgets.max_dense_values {
             return Err(StateError::Budget("max_dense_values"));
         }
