@@ -720,7 +720,14 @@ fn a_decayed_mean_row_is_the_direct_sum_in_story_execution_and_round_trips_as_ve
     if let readout::rows::RowPart::DecayedMean { decays, .. } = &mut other.terms[1].parts[1] {
         decays[3] = 0.99;
     }
-    let id = |r: readout::rows::ReadoutRows| m.clone().with_readout_rows(Some(r)).unwrap().id;
+    let id = |r: readout::rows::ReadoutRows| {
+        let d = m
+            .clone()
+            .with_readout_rows(Some(r))
+            .unwrap()
+            .derived_from(&m);
+        d.derivation.unwrap().change["readout_rows"].1.clone()
+    };
     assert_ne!(id(other), id(rr.clone()));
     // refusals: a decayed mean in a version 1 section
     edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(1));
