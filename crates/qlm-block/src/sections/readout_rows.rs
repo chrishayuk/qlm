@@ -20,7 +20,7 @@
 //! ```
 
 use super::fields::{bad, dec, floats, real, Out, Sec};
-use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target};
+use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Targets};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Value};
 
@@ -68,8 +68,8 @@ pub(super) fn to_section(r: &ReadoutRows, out: &mut Out) -> Value {
                 })
                 .collect();
             let mut v = json!({"parts": parts});
-            if let Some(f) = term.target.name() {
-                v["target_filter"] = json!(f);
+            if let Some(f) = term.target.to_json() {
+                v["target_filter"] = f;
             }
             if term.exclude_recent > 0 {
                 v["exclude_recent"] = json!(term.exclude_recent);
@@ -208,18 +208,15 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
             },
         };
         let target = match term.opt("target_filter") {
-            None => Target::All,
+            None => Targets::default(),
             Some(_) if version < 4 => {
                 return bad(format!(
                     "{}: a target filter in a version {version} section",
                     term.name
                 ))
             }
-            Some(f) => Target::of_name(f.as_str().ok_or(Error::Format(format!(
-                "{}.target_filter must be a name",
-                term.name
-            )))?)
-            .map_err(|e| Error::Format(format!("{}: {e}", term.name)))?,
+            Some(f) => Targets::of_json(f)
+                .map_err(|e| Error::Format(format!("{}.target_filter: {e}", term.name)))?,
         };
         let mut parts = Vec::new();
         let mut width = 0;

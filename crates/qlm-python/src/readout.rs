@@ -353,7 +353,7 @@ pub(crate) fn readout_rows(
     v1: usize,
 ) -> PyResult<qlm_block::readout::rows::ReadoutRows> {
     use qlm_block::readout::rows::{
-        OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target,
+        OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Targets,
     };
     for k in d.keys() {
         let k: String = k.extract()?;
@@ -466,9 +466,16 @@ pub(crate) fn readout_rows(
             .collect::<PyResult<Vec<_>>>()?;
         // engine requirement 34: a term reaching only the outcomes not yet in the story
         let target = match t.get_item("target_filter")? {
-            None => Target::All,
-            Some(f) => Target::of_name(&f.extract::<String>()?)
-                .map_err(|e| PyValueError::new_err(format!("readout_rows term {i}: {e}")))?,
+            None => Targets::default(),
+            Some(f) => {
+                // a name, or a list of names ANDed
+                let v = match f.extract::<String>() {
+                    Ok(n) => serde_json::json!(n),
+                    Err(_) => serde_json::json!(f.extract::<Vec<String>>()?),
+                };
+                Targets::of_json(&v)
+                    .map_err(|e| PyValueError::new_err(format!("readout_rows term {i}: {e}")))?
+            }
         };
         // the recency brake: the term adds nothing at the last k pushed ids
         let exclude_recent = match t.get_item("exclude_recent")? {

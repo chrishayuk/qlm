@@ -379,8 +379,9 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .expect("readout rows run on the token graph (checked at the start)");
             let recent = tg.last_tokens(rr.reach());
             // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
-            let seen = (rr.has_target(crate::readout::rows::Target::UnseenInStory))
-                .then(|| tg.seen(z.len()));
+            let seen = (rr.has_target(crate::readout::rows::Target::UnseenInStory)
+                || rr.has_target(crate::readout::rows::Target::SeenInStory))
+            .then(|| tg.seen(z.len()));
             // the ids attested after the previous pushed token (END included; none at the story's start)
             let attested = (self.exact.as_ref())
                 .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), z.len()));
@@ -696,7 +697,8 @@ pub fn score_story(
             "a readout term filtered to ids unattested after the previous token reads a composition's exact memory: score through a composed session",
         ));
     }
-    let filtered = (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnseenInStory));
+    let filtered = (m.readout_rows.as_ref())
+        .is_some_and(|r| r.has_target(Target::UnseenInStory) || r.has_target(Target::SeenInStory));
     let mut seen_set = vec![false; if filtered { m.v1() } else { 0 }];
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {

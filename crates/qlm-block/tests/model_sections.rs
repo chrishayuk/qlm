@@ -262,7 +262,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
                 },
             ],
             w: rand(6 * v1, 0.5, 33),
-            target: Target::All,
+            target: Target::All.into(),
             exclude_recent: 0,
         },
         RowTerm {
@@ -271,7 +271,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
                 offset: 3,
             }],
             w: rand(2 * v1, 0.5, 34),
-            target: Target::All,
+            target: Target::All.into(),
             exclude_recent: 0,
         },
     ];
@@ -328,7 +328,7 @@ fn by_hand_from(
             }
         }
         // a filtered term (requirement 34) by the direct test: no outcome already among the story's tokens
-        let filtered = term.target == readout::rows::Target::UnseenInStory;
+        let filtered = term.target.contains(readout::rows::Target::UnseenInStory);
         for (k, zk) in z.iter_mut().enumerate() {
             if filtered && seen.contains(&k) {
                 continue;
@@ -671,7 +671,7 @@ fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
                 },
             ],
             w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
-            target: Target::All,
+            target: Target::All.into(),
             exclude_recent: 0,
         },
     ];
@@ -896,7 +896,7 @@ fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
 /// is left unfiltered, so one model has both.
 fn filtered_rows(m: &Model) -> readout::rows::ReadoutRows {
     let mut r = decay_rows(m);
-    r.terms[1].target = readout::rows::Target::UnseenInStory;
+    r.terms[1].target = readout::rows::Target::UnseenInStory.into();
     let v1 = r.v1();
     r = readout::rows::ReadoutRows::new(r.before, r.tables, r.terms, v1).unwrap();
     assert!(r.has_target_filter());
@@ -941,7 +941,7 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
     assert!(masked > 0);
     // without the filter the same weights give other logits once a token is seen
     let mut open = rr.clone();
-    open.terms[1].target = readout::rows::Target::All;
+    open.terms[1].target = readout::rows::Target::All.into();
     let story = &stories(&m)[2];
     assert_ne!(
         score_story(&with, story, &Policy::Threshold, LIMITS).unwrap(),
@@ -993,7 +993,7 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
         &m,
         readout::rows::OriginWeights::only(&["observed"]).unwrap(),
     );
-    both.terms[1].target = readout::rows::Target::UnseenInStory;
+    both.terms[1].target = readout::rows::Target::UnseenInStory.into();
     let both = {
         let v1 = both.v1();
         readout::rows::ReadoutRows::new(both.before, both.tables, both.terms, v1).unwrap()
@@ -1056,6 +1056,40 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
         score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
     );
     assert_ne!(id(braked), id(rr.clone()));
+    // a conjunction (NC-008): written as a list in the fixed order, read back as written, in the identity
+    let mut conj = rr.clone();
+    conj.terms[1].target = readout::rows::Targets::of(&[
+        readout::rows::Target::UnattestedAfterPrev,
+        readout::rows::Target::SeenInStory,
+    ]);
+    let conj = {
+        let v1 = conj.v1();
+        readout::rows::ReadoutRows::new(conj.before, conj.tables, conj.terms, v1).unwrap()
+    };
+    let four = ModelSections {
+        readout_rows: Some(conj.clone()),
+        ..Default::default()
+    };
+    let (p4, _) = write(&dir, "conj", &base, four.clone(), &[]).unwrap();
+    let cfg4 = raw(&p4)["config"]["readout_rows"].clone();
+    assert_eq!(cfg4["version"].as_u64(), Some(4));
+    assert_eq!(
+        cfg4["terms"][1]["target_filter"],
+        json!(["seen_in_story", "unattested_after_prev"])
+    );
+    assert_eq!(
+        Sections::from_checkpoint(&Checkpoint::open(&p4).unwrap())
+            .unwrap()
+            .model,
+        four
+    );
+    assert_ne!(id(conj), id(rr.clone()));
+    // refused: a contradiction
+    edit(&p4, |c| {
+        c["config"]["readout_rows"]["terms"][1]["target_filter"] =
+            json!(["seen_in_story", "unseen_in_story"])
+    });
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p4).unwrap()).is_err());
     // refused: the brake in a version 3 section, or a count of 0
     edit(&p3, |c| c["config"]["readout_rows"]["version"] = json!(3));
     assert!(Model::from_checkpoint(&Checkpoint::open(&p3).unwrap()).is_err());

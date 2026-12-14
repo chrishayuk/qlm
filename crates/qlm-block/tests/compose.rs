@@ -606,14 +606,14 @@ fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
         data: (0..v1 * 2).map(|i| (i as f64 * 0.37).sin()).collect(),
     };
     let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.11).cos()).collect();
-    let rows_k = |target, exclude_recent| {
+    let rows_k = |target: Target, exclude_recent| {
         let term = RowTerm {
             parts: vec![RowPart::Lookup {
                 table: 0,
                 offset: 1,
             }],
             w: w.clone(),
-            target,
+            target: target.into(),
             exclude_recent,
         };
         ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
@@ -691,14 +691,14 @@ fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
         data: (0..v1 * 2).map(|i| (i as f64 * 0.29).sin()).collect(),
     };
     let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.13).cos()).collect();
-    let rows = |target, exclude_recent| {
+    let rows = |target: Target, exclude_recent| {
         let term = RowTerm {
             parts: vec![RowPart::Lookup {
                 table: 0,
                 offset: 1,
             }],
             w: w.clone(),
-            target,
+            target: target.into(),
             exclude_recent,
         };
         ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
@@ -790,4 +790,74 @@ fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
         }
     }
     assert_eq!(i, batch.len());
+}
+
+/// NC-008 (requirement 34): a term filtered to ["seen_in_story", "unattested_after_prev"] with exclude_recent 3, in
+/// composed sessions: at every position the base logits are, bit for bit, the unfiltered term's where the id was
+/// pushed earlier, is unattested after the previous token and is not among the last 3, else the plain model's.
+#[test]
+fn a_term_filtered_to_seen_and_unattested_ids_acts_only_on_their_conjunction() {
+    use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target, Targets};
+    let base = model();
+    let v1 = base.v1();
+    let table = RowTable {
+        name: "e".into(),
+        rows: v1,
+        width: 2,
+        data: (0..v1 * 2).map(|i| (i as f64 * 0.31).sin()).collect(),
+    };
+    let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.17).cos()).collect();
+    let rows = |target: Targets, exclude_recent| {
+        let term = RowTerm {
+            parts: vec![RowPart::Lookup {
+                table: 0,
+                offset: 1,
+            }],
+            w: w.clone(),
+            target,
+            exclude_recent,
+        };
+        ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
+    };
+    let with = |r: Option<ReadoutRows>| Arc::new((*base).clone().with_readout_rows(r).unwrap());
+    let both = Targets::of(&[Target::SeenInStory, Target::UnattestedAfterPrev]);
+    let (licensed, open, plain) = (
+        with(Some(rows(both, 3))),
+        with(Some(rows(Targets::default(), 0))),
+        with(None),
+    );
+    let c = full(&base);
+    let ex = exact(&base);
+    let mut a = c.session(licensed.clone(), Policy::Threshold, 64).unwrap();
+    let mut o = c.session(open.clone(), Policy::Threshold, 64).unwrap();
+    let mut p = c.session(plain.clone(), Policy::Threshold, 64).unwrap();
+    let mut pushed: Vec<usize> = Vec::new();
+    let mut acted = 0;
+    // two documents' ids in one story, so earlier words return
+    let ids: Vec<u32> = doc(&base, 11).into_iter().chain(doc(&base, 11)).collect();
+    for &t in ids.iter().take(60) {
+        let (za, zo, zp) = (
+            a.base().base_logits(),
+            o.base().base_logits(),
+            p.base().base_logits(),
+        );
+        let att = ex.attested_after(pushed.last().copied(), v1);
+        let recent: Vec<usize> = pushed.iter().rev().take(3).copied().collect();
+        for k in 0..v1 {
+            let acts = pushed.contains(&k) && !att[k] && !recent.contains(&k);
+            acted += usize::from(acts);
+            let want = if acts { zo[k] } else { zp[k] };
+            assert_eq!(
+                za[k].to_bits(),
+                want.to_bits(),
+                "id {k} at {}",
+                pushed.len()
+            );
+        }
+        a.push(t).unwrap();
+        o.push(t).unwrap();
+        p.push(t).unwrap();
+        pushed.push(t as usize);
+    }
+    assert!(acted > 0, "the conjunction acted somewhere");
 }

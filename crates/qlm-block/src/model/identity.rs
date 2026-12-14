@@ -208,8 +208,11 @@ const PARTS: [(&str, Read); 10] = [
             p.settings = json!({"before": r.before, "tables": tables, "terms": terms});
             // target filters (requirement 34), one per term (null: every outcome); absent as before
             if r.has_target_filter() {
-                p.settings["target_filters"] =
-                    json!(r.terms.iter().map(|t| t.target.name()).collect::<Vec<_>>());
+                p.settings["target_filters"] = json!(r
+                    .terms
+                    .iter()
+                    .map(|t| t.target.to_json())
+                    .collect::<Vec<_>>());
             }
             // the recency brake, one count per term (0: none); absent as before
             if r.exclude_reach() > 0 {

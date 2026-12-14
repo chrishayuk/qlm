@@ -247,6 +247,93 @@ pub enum Target {
     /// order-2 row after it in the composition's exact memory, and everywhere at a story's start
     /// ([`crate::exact::ExactMemory::attested_after`]).
     UnattestedAfterPrev,
+    /// Only the outcomes already in the story: the complement of [`Target::UnseenInStory`] (the product is zeroed
+    /// at every id not yet pushed).
+    SeenInStory,
+}
+
+/// The atoms a term's product must pass, ANDed (engine requirement 34): none is every outcome. A checkpoint writes
+/// one atom as its name and several as a list of names, in the fixed order [`Targets::atoms`] gives.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Targets(u8);
+
+impl From<Target> for Targets {
+    fn from(t: Target) -> Targets {
+        Targets(Targets::bit(t))
+    }
+}
+
+impl Targets {
+    const ORDER: [Target; 3] = [
+        Target::UnseenInStory,
+        Target::SeenInStory,
+        Target::UnattestedAfterPrev,
+    ];
+
+    fn bit(t: Target) -> u8 {
+        match t {
+            Target::All => 0,
+            Target::UnseenInStory => 1,
+            Target::SeenInStory => 2,
+            Target::UnattestedAfterPrev => 4,
+        }
+    }
+
+    /// The conjunction of `atoms` (each at most once; [`Target::All`] adds nothing).
+    pub fn of(atoms: &[Target]) -> Targets {
+        Targets(atoms.iter().fold(0, |b, &t| b | Targets::bit(t)))
+    }
+
+    /// Every outcome: no atom.
+    pub fn is_all(self) -> bool {
+        self.0 == 0
+    }
+
+    pub fn contains(self, t: Target) -> bool {
+        t != Target::All && self.0 & Targets::bit(t) != 0
+    }
+
+    /// The atoms, in their fixed order.
+    pub fn atoms(self) -> impl Iterator<Item = Target> {
+        Targets::ORDER
+            .into_iter()
+            .filter(move |&t| self.contains(t))
+    }
+
+    /// The JSON a checkpoint writes: absent for every outcome, a name for one atom, a list of names for several.
+    pub fn to_json(self) -> Option<serde_json::Value> {
+        let names: Vec<&str> = self.atoms().filter_map(Target::name).collect();
+        match names.len() {
+            0 => None,
+            1 => Some(serde_json::json!(names[0])),
+            _ => Some(serde_json::json!(names)),
+        }
+    }
+
+    /// From a name or a list of names (ANDed); unknown names, an empty list, a repeated atom and the contradiction
+    /// of seen and unseen are refused.
+    pub fn of_json(v: &serde_json::Value) -> Result<Targets, String> {
+        let names: Vec<&str> = match v {
+            serde_json::Value::String(s) => vec![s.as_str()],
+            serde_json::Value::Array(a) if !a.is_empty() => a
+                .iter()
+                .map(|x| x.as_str().ok_or("a target filter list holds names"))
+                .collect::<Result<_, _>>()?,
+            _ => return Err("a target filter is a name or a non-empty list of names".into()),
+        };
+        let mut t = Targets::default();
+        for n in names {
+            let a = Target::of_name(n)?;
+            if t.contains(a) {
+                return Err(format!("target filter {n:?} repeated"));
+            }
+            t = Targets(t.0 | Targets::bit(a));
+        }
+        if t.contains(Target::SeenInStory) && t.contains(Target::UnseenInStory) {
+            return Err("seen_in_story and unseen_in_story together reach no outcome".into());
+        }
+        Ok(t)
+    }
 }
 
 impl Target {
@@ -256,6 +343,7 @@ impl Target {
             Target::All => None,
             Target::UnseenInStory => Some("unseen_in_story"),
             Target::UnattestedAfterPrev => Some("unattested_after_prev"),
+            Target::SeenInStory => Some("seen_in_story"),
         }
     }
 
@@ -264,8 +352,9 @@ impl Target {
         match s {
             "unseen_in_story" => Ok(Target::UnseenInStory),
             "unattested_after_prev" => Ok(Target::UnattestedAfterPrev),
+            "seen_in_story" => Ok(Target::SeenInStory),
             _ => Err(format!(
-                "unknown target filter {s:?} (known: \"unseen_in_story\", \"unattested_after_prev\")"
+                "unknown target filter {s:?} (known: \"unseen_in_story\", \"seen_in_story\", \"unattested_after_prev\")"
             )),
         }
     }
@@ -277,7 +366,7 @@ impl Target {
 pub struct RowTerm {
     pub parts: Vec<RowPart>,
     pub w: Vec<f64>,
-    pub target: Target,
+    pub target: Targets,
     /// The term adds nothing at the last `exclude_recent` pushed ids (END included, no reset at sentence ends;
     /// every id pushed so far while fewer): composed by AND with `target` (engine requirement 34, recency brake).
     /// 0: none.
@@ -444,7 +533,7 @@ impl ReadoutRows {
 
     /// Whether any term is filtered by its target (so [`ReadoutRows::add_to`] needs a filter set).
     pub fn has_target_filter(&self) -> bool {
-        self.terms.iter().any(|t| t.target != Target::All)
+        self.terms.iter().any(|t| !t.target.is_all())
     }
 
     /// The most recent pushed ids any term excludes ([`RowTerm::exclude_recent`]); 0: none.
@@ -458,7 +547,7 @@ impl ReadoutRows {
 
     /// Whether any term is filtered by `target` (each filter needs its own set in [`Filters`]).
     pub fn has_target(&self, target: Target) -> bool {
-        self.terms.iter().any(|t| t.target == target)
+        self.terms.iter().any(|t| t.target.contains(target))
     }
 
     /// Whether any part is a decayed mean (so [`ReadoutRows::add_to`] needs an advanced [`DecayState`]).
@@ -593,19 +682,22 @@ impl ReadoutRows {
                 let w = &term.w[j * self.v1..(j + 1) * self.v1];
                 acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
             }
-            let zero = match term.target {
-                Target::All => None,
-                Target::UnseenInStory => {
-                    Some((filters.seen).expect("a filtered term needs the story's seen set"))
-                }
-                Target::UnattestedAfterPrev => Some(
-                    (filters.attested)
-                        .expect("a filtered term needs the ids attested after the previous token"),
-                ),
-            };
-            if let Some(zero) = zero {
-                (acc.iter_mut().zip(zero))
-                    .filter(|(_, &s)| s)
+            // each atom zeroes the outcomes it does not reach: the term acts only where every atom allows
+            for atom in term.target.atoms() {
+                let seen = || (filters.seen).expect("a filtered term needs the story's seen set");
+                let (set, zero_where) = match atom {
+                    Target::All => continue,
+                    Target::UnseenInStory => (seen(), true),
+                    Target::SeenInStory => (seen(), false),
+                    Target::UnattestedAfterPrev => (
+                        (filters.attested).expect(
+                            "a filtered term needs the ids attested after the previous token",
+                        ),
+                        true,
+                    ),
+                };
+                (acc.iter_mut().zip(set))
+                    .filter(|(_, &s)| s == zero_where)
                     .for_each(|(a, _)| *a = 0.0);
             }
             if term.exclude_recent > 0 {
@@ -628,6 +720,83 @@ impl ReadoutRows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_conjunction_of_atoms_reads_and_writes_as_a_name_or_a_list() {
+        use serde_json::json;
+        let one = Targets::of_json(&json!("unseen_in_story")).unwrap();
+        assert_eq!(one, Target::UnseenInStory.into());
+        assert_eq!(one.to_json(), Some(json!("unseen_in_story")));
+        let two = Targets::of_json(&json!(["unattested_after_prev", "seen_in_story"])).unwrap();
+        assert!(two.contains(Target::SeenInStory) && two.contains(Target::UnattestedAfterPrev));
+        assert!(!two.contains(Target::UnseenInStory) && !two.is_all());
+        // written in the fixed order, whatever order it was read in
+        assert_eq!(
+            two.to_json(),
+            Some(json!(["seen_in_story", "unattested_after_prev"]))
+        );
+        assert_eq!(Targets::of_json(&two.to_json().unwrap()), Ok(two));
+        assert_eq!(Targets::default().to_json(), None);
+        assert_eq!(Targets::from(Target::All), Targets::default());
+        for bad in [
+            json!([]),
+            json!(["seen_in_story", "seen_in_story"]),
+            json!(["seen_in_story", "unseen_in_story"]),
+            json!(["seen"]),
+            json!(3),
+            json!([1]),
+        ] {
+            assert!(Targets::of_json(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_term_acts_only_where_every_atom_allows() {
+        // four outcomes; a ones table at offset 1 and W = ones: the term adds 1 wherever it acts
+        let v1 = 4;
+        let t = RowTable {
+            name: "one".into(),
+            rows: v1,
+            width: 1,
+            data: vec![1.0; v1],
+        };
+        let rows = |target: Targets| {
+            let term = RowTerm {
+                parts: vec![RowPart::Lookup {
+                    table: 0,
+                    offset: 1,
+                }],
+                w: vec![1.0; v1],
+                target,
+                exclude_recent: 1,
+            };
+            ReadoutRows::new(3, vec![t.clone()], vec![term], v1).unwrap()
+        };
+        let seen = [true, true, false, true];
+        let attested = [false, true, false, false];
+        // last pushed: 3
+        let f = Filters {
+            seen: Some(&seen),
+            attested: Some(&attested),
+            last: &[3],
+            pushed: 1,
+        };
+        let acts = |target: Targets| {
+            let r = rows(target);
+            let mut z = vec![0.0; v1];
+            r.add_to(&mut z, &[3], &r.decay_state(), &f);
+            z.iter().map(|&x| x == 1.0).collect::<Vec<_>>()
+        };
+        let both = Targets::of(&[Target::SeenInStory, Target::UnattestedAfterPrev]);
+        // seen and unattested and not the last pushed: only id 0
+        assert_eq!(acts(both), [true, false, false, false]);
+        assert_eq!(acts(Target::SeenInStory.into()), [true, true, false, false]);
+        assert_eq!(
+            acts(Target::UnseenInStory.into()),
+            [false, false, true, false]
+        );
+        assert_eq!(acts(Targets::default()), [true, true, true, false]);
+    }
 
     fn table(name: &str, rows: usize, width: usize) -> RowTable {
         let data = (0..rows * width).map(|i| (i as f64 * 0.37).sin()).collect();
@@ -660,7 +829,7 @@ mod tests {
             vec![RowTerm {
                 parts,
                 w: w.clone(),
-                target: Target::All,
+                target: Target::All.into(),
                 exclude_recent: 0,
             }],
             v1,
@@ -682,13 +851,13 @@ mod tests {
         let v1 = 4;
         let t = table("ew", 5, 2);
         let w: Vec<f64> = (0..2 * v1).map(|i| i as f64 * 0.3 - 1.0).collect();
-        let term = |target| RowTerm {
+        let term = |target: Target| RowTerm {
             parts: vec![RowPart::Lookup {
                 table: 0,
                 offset: 1,
             }],
             w: w.clone(),
-            target,
+            target: target.into(),
             exclude_recent: 0,
         };
         let all = ReadoutRows::new(4, vec![t.clone()], vec![term(Target::All)], v1).unwrap();
@@ -772,7 +941,7 @@ mod tests {
                 offset: 1,
             }],
             w: vec![0.0; 2 * v1],
-            target: Target::All,
+            target: Target::All.into(),
             exclude_recent: 0,
         };
         assert!(ReadoutRows::new(0, vec![table("ew", 4, 2)], vec![ok()], v1).is_ok());
@@ -800,7 +969,7 @@ mod tests {
             vec![RowTerm {
                 parts: vec![],
                 w: vec![],
-                target: Target::All,
+                target: Target::All.into(),
                 exclude_recent: 0,
             }],
             v1
@@ -834,7 +1003,7 @@ mod tests {
             vec![RowTerm {
                 parts: vec![part],
                 w,
-                target: Target::All,
+                target: Target::All.into(),
                 exclude_recent: 0,
             }],
             v1,
@@ -884,7 +1053,7 @@ mod tests {
     fn malformed_decayed_means_are_refused() {
         let term = |min_offset, decays: Vec<f64>| RowTerm {
             w: vec![0.0; (decays.len() * 2 + 1) * 3],
-            target: Target::All,
+            target: Target::All.into(),
             exclude_recent: 0,
             parts: vec![RowPart::DecayedMean {
                 table: 0,
