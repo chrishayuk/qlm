@@ -147,6 +147,11 @@ impl<M: Deref<Target = Model>> Session<M> {
         &self.model
     }
 
+    /// The story read's candidates this sentence reads ([`Session::in_story`]).
+    pub(crate) fn story_context(&self) -> Option<&crate::story::StoryContext> {
+        self.story.as_ref()
+    }
+
     /// The role blocks' inputs u after the appended tokens, one vector per block: what the next
     /// position's occurrence blocks read (static and attended blocks keep no filter state, so
     /// theirs are empty).

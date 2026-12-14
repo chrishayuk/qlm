@@ -377,3 +377,40 @@ fn every_part_of_the_story_readers_counts_towards_a_changed_models_id() {
     assert_eq!(ids.len(), made.len() + 1);
     assert_eq!(read(&|_| ()).id, m.id);
 }
+
+/// On the graph path what a story keeps beside its graph is an index of it: after every push (and a reset, and
+/// a refused token) the counts, the admitted memory, the sentence terms and the story read's candidates rebuilt
+/// from the Token and Sentence nodes equal the session's ([`StorySession::check_indexes`]).
+#[test]
+fn a_storys_counts_and_memory_are_indexes_of_its_graph() {
+    let m = model();
+    let story = story(&m);
+    let mut policies: Vec<Option<StoryAdmission>> = policies().into_iter().map(Some).collect();
+    policies.push(None);
+    for policy in policies {
+        let s = StorySession::on_path(
+            &m,
+            Policy::Threshold,
+            LIMITS,
+            ReadPath::Graph { max_tokens: 400 },
+        );
+        let mut s = match &policy {
+            Some(p) => s.unwrap().with_admission(p.clone()),
+            None => s.unwrap(),
+        };
+        s.check_indexes().unwrap();
+        for _ in 0..2 {
+            for (toks, mode) in &story {
+                for &t in toks {
+                    s.push_unscored_from(t, *mode).unwrap();
+                    s.check_indexes()
+                        .unwrap_or_else(|e| panic!("{policy:?}: {e}"));
+                }
+            }
+            assert!(s.push_unscored_from(m.end() + 1, Mode::Observed).is_err());
+            s.check_indexes().unwrap();
+            s.reset().unwrap();
+            s.check_indexes().unwrap();
+        }
+    }
+}

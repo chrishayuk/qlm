@@ -18,7 +18,7 @@
 //! node, its mode that node's provenance and its words the Token nodes after it, read when a reader
 //! needs them. The array path has no graph and keeps its own record.
 
-use super::{StoryLimits, StoryState};
+use super::{StoryError, StoryLimits, StoryState};
 use crate::token_graph::TokenGraph;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Admission, Admit, Graph, Mode};
@@ -187,6 +187,24 @@ impl AdmittedStory {
             }
         }
         out
+    }
+
+    /// The memory's state rebuilt from the graph: the sentences folded into it, each from its nodes with its END,
+    /// then `current`, the words of the sentence in progress.
+    pub(super) fn rebuilt_memory(
+        &self,
+        g: &Graph,
+        current: &[usize],
+    ) -> Result<StoryState, StoryError> {
+        let (end, limits) = (self.memory.end(), self.memory.limits());
+        let folded = (self.folded.iter())
+            .flat_map(|&i| self.done[i].words(Some(g), end).into_iter().chain([end]));
+        StoryState::of_tokens(
+            end,
+            limits,
+            self.memory.kept(),
+            folded.chain(current.iter().copied()),
+        )
     }
 
     /// Takes a word of the sentence in progress, which the story has accepted.
