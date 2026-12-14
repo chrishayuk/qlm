@@ -89,6 +89,10 @@ pub const EMBED: &str = "block.embed";
 pub const HEAD_VALUE: &str = "block.value.head";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
+/// The prefix of the dense types of the role blocks' filter states: block `i`'s (an occurrence block, which
+/// keeps a filter) is `block.role{i}`, its prediction and its posterior after the node's token
+/// ([`crate::role::RoleFilter`]), on every token node; at a sentence start the filters are the model's start.
+pub const ROLE: &str = "block.role";
 /// The dense type of the first-pass states ([`crate::heads`]) of a model that keeps them
 /// ([`Model::second_pass`]): position p's state is a row on its query node (the sentence node for p = 0, else
 /// the token node at p - 1), written when position p's token is taken.
@@ -111,6 +115,8 @@ struct RowTypes {
     embed: Option<TypeId>,
     heads: Vec<TypeId>,
     first: Option<TypeId>,
+    /// Per role block: its filter's row type (occurrence blocks), or none.
+    roles: Vec<Option<TypeId>>,
 }
 
 /// The working graph of one session's tokens (see the module).
@@ -155,7 +161,17 @@ pub fn row_width(m: &Model) -> usize {
     } else {
         0
     };
-    m.address.q1 + tables * m.d() + first
+    m.address.q1 + tables * m.d() + first + role_rows(m).iter().flatten().sum::<usize>()
+}
+
+/// Per role block, the width of its filter's row (twice its states, for an occurrence block), or none.
+fn role_rows(m: &Model) -> Vec<Option<usize>> {
+    (m.roles.iter())
+        .map(|r| match (&r.hmm, r.kind) {
+            (Some(h), crate::role::RoleKind::Occurrence) => Some(2 * h.k),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The typed-state budgets of a token graph of `max_tokens` tokens whose nodes carry `width`
@@ -217,6 +233,12 @@ impl TokenGraph {
                     true => Some(g.declare_dense(FIRST, m.first_pass_width())?),
                     false => None,
                 },
+                roles: (role_rows(m).into_iter().enumerate())
+                    .map(|(i, w)| {
+                        w.map(|w| g.declare_dense(&format!("{ROLE}{i}"), w))
+                            .transpose()
+                    })
+                    .collect::<Result<_, _>>()?,
             };
             (rows, g.types.id(POSITION))
         };
@@ -324,6 +346,40 @@ impl TokenGraph {
         ))?;
         let n = self.query();
         self.graph.borrow_mut().set_dense(n, t, s)
+    }
+
+    /// The role blocks' filters after the current sentence's tokens: read from the last token's node, or the
+    /// model's start filters at the sentence's start ([`ROLE`]).
+    pub(crate) fn role_filters(&self, m: &Model) -> Vec<crate::role::RoleFilter> {
+        if self.len == 0 {
+            return m.role_filters();
+        }
+        let g = self.graph.borrow();
+        let n = *g.token_nodes().last().expect("a token");
+        (m.roles.iter().zip(&self.rows.roles))
+            .map(|(r, t)| match t {
+                Some(t) => crate::role::RoleFilter::from_row(
+                    g.dense(n, *t).expect("a filter row on every token node"),
+                ),
+                None => r.start(),
+            })
+            .collect()
+    }
+
+    /// Writes the role filters `fs` (after token node `n`'s token) on `n`. Refused (nothing written) inside an
+    /// open region or beyond the dense budget; the token's [`TokenGraph::check_token`] covers it.
+    pub(crate) fn set_role_filters(
+        &self,
+        n: NodeId,
+        fs: &[crate::role::RoleFilter],
+    ) -> Result<(), StateError> {
+        let mut g = self.graph.borrow_mut();
+        for (f, t) in fs.iter().zip(&self.rows.roles) {
+            if let Some(t) = t {
+                g.set_dense(n, *t, &f.to_row())?;
+            }
+        }
+        Ok(())
     }
 
     /// The first-pass states of the current sentence's positions so far, read from their nodes; a position's own

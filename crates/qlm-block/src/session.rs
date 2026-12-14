@@ -45,7 +45,8 @@ pub struct Session<M: Deref<Target = Model>> {
     /// The next position's logits, route and readout input (the vector the readout multiplies), cached until a
     /// token is pushed.
     pending: std::cell::RefCell<Option<(Vec<f64>, Route, Vec<f64>)>>,
-    /// The role blocks' filters after the appended tokens (empty without role blocks).
+    /// The role blocks' filters after the appended tokens (empty without role blocks), on the array path only:
+    /// on the graph path they are rows on the last Token node ([`crate::token_graph::ROLE`]).
     roles: Vec<RoleFilter>,
     /// First-pass states of the appended positions ([`crate::heads`]; empty for single-read
     /// models), on the array path only: on the graph path they are rows on their nodes
@@ -157,7 +158,18 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// position's occurrence blocks read (static and attended blocks keep no filter state, so
     /// theirs are empty).
     pub fn role_state(&self) -> Vec<Vec<f64>> {
-        self.roles.iter().map(|f| f.posterior().to_vec()).collect()
+        self.filters()
+            .iter()
+            .map(|f| f.posterior().to_vec())
+            .collect()
+    }
+
+    /// The role blocks' filters after the appended tokens: on the graph path read from the last Token node.
+    fn filters(&self) -> std::borrow::Cow<'_, [RoleFilter]> {
+        match &self.graph {
+            None => std::borrow::Cow::Borrowed(&self.roles),
+            Some(tg) => std::borrow::Cow::Owned(tg.role_filters(&self.model)),
+        }
     }
 
     pub fn tokens(&self) -> &[usize] {
@@ -207,7 +219,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let (m, story) = (&self.model, self.story.as_ref());
         let wants_s1 = story.is_some() && m.story_read.is_some();
-        let (tokens, roles) = (&self.tokens, &self.roles);
+        let filters = self.filters();
+        let (tokens, roles) = (&self.tokens, &filters[..]);
         let s1 = match &borrowed {
             // the array path (the parity reference): earlier states in the session's array; the position's own
             // state is kept only once its token is appended
@@ -326,10 +339,19 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// Records a taken token: the role filters, the token array and, on the graph path, its
     /// Token node.
     fn take(&mut self, tok: usize) {
-        self.advance_role(tok);
-        self.tokens.push(tok);
-        if let Some(g) = &mut self.graph {
-            g.push(&self.model, tok).expect("room checked");
+        match &mut self.graph {
+            None => {
+                self.model.advance_roles(&mut self.roles, tok);
+                self.tokens.push(tok);
+            }
+            // the filters advance from the last node's rows and are written on the new one
+            Some(g) => {
+                let mut fs = g.role_filters(&self.model);
+                self.model.advance_roles(&mut fs, tok);
+                self.tokens.push(tok);
+                let n = g.push(&self.model, tok).expect("room checked");
+                g.set_role_filters(n, &fs).expect("room checked");
+            }
         }
     }
 
@@ -340,7 +362,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         let t = self.tokens.len();
         let m = &self.model;
-        let cols = m.role_columns(&self.roles, &self.tokens, t, route);
+        let cols = m.role_columns(&self.filters(), &self.tokens, t, route);
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let reads = match &borrowed {
@@ -355,10 +377,6 @@ impl<M: Deref<Target = Model>> Session<M> {
             Some(tg) => tg.set_first(&s).expect("room checked"),
             None => self.first.get_mut().push(s),
         }
-    }
-
-    fn advance_role(&mut self, tok: usize) {
-        self.model.advance_roles(&mut self.roles, tok);
     }
 
     /// The next logits recomputed (bypassing the per-prefix cache), for benchmarks.
