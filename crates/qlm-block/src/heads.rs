@@ -57,22 +57,22 @@ impl ContextValue {
     /// Adds `(Σ_slots w s(node)) U` to `r`, with `first[n]` the first-pass state at position n
     /// (node j's at j + 1). START slots contribute nothing (START is not an occurrence).
     pub fn add_read(&self, route: &Route, first: &[Vec<f64>], r: &mut [f64]) {
-        if let Some(acc) = first_pass_read(route, first, self.din) {
+        if let Some(acc) = first_pass_read_rows(route, first, self.din) {
             self.add_aggregated(&acc, r);
         }
     }
 
     /// [`ContextValue::add_read`], the read also recorded in `parts` (zeros where every slot is
     /// START).
-    pub(crate) fn add_recorded(
+    pub(crate) fn add_recorded<F: FirstPassRows + ?Sized>(
         &self,
         source: ReadSource,
         route: &Route,
-        first: &[Vec<f64>],
+        first: &F,
         r: &mut [f64],
         parts: Option<&mut ReadParts>,
     ) {
-        let acc = first_pass_read(route, first, self.din);
+        let acc = first_pass_read_rows(route, first, self.din);
         if let Some(a) = &acc {
             self.add_aggregated(a, r);
         }
@@ -98,13 +98,59 @@ impl ContextValue {
 /// A route's first-pass read `Σ_slots w s(node)` (width `din`), with `first[n]` the first-pass
 /// state at position n (node j's at j + 1); `None` when every slot is START (no occurrence).
 pub fn first_pass_read(route: &Route, first: &[Vec<f64>], din: usize) -> Option<Vec<f64>> {
+    first_pass_read_rows(route, first, din)
+}
+
+/// First-pass states by sentence position (position p's is `row(p)`): an array (the parity reference and the
+/// fitting kernel), or rows on the nodes of a session's token graph ([`crate::token_graph::GraphFirst`]).
+pub(crate) trait FirstPassRows {
+    /// Positions with a state.
+    fn count(&self) -> usize;
+    fn row(&self, pos: usize) -> &[f64];
+}
+
+/// [`FirstPassRows`] that a position appends its own state to.
+pub(crate) trait FirstPassStore: FirstPassRows {
+    fn push_state(&mut self, s: Vec<f64>);
+}
+
+impl FirstPassRows for [Vec<f64>] {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn row(&self, pos: usize) -> &[f64] {
+        &self[pos]
+    }
+}
+
+impl FirstPassRows for Vec<Vec<f64>> {
+    fn count(&self) -> usize {
+        self.len()
+    }
+    fn row(&self, pos: usize) -> &[f64] {
+        &self[pos]
+    }
+}
+
+impl FirstPassStore for Vec<Vec<f64>> {
+    fn push_state(&mut self, s: Vec<f64>) {
+        self.push(s)
+    }
+}
+
+/// [`first_pass_read`] over any [`FirstPassRows`]: the same sum, in slot order, from zero.
+pub(crate) fn first_pass_read_rows<F: FirstPassRows + ?Sized>(
+    route: &Route,
+    first: &F,
+    din: usize,
+) -> Option<Vec<f64>> {
     let mut acc = vec![0.0; din];
     let mut any = false;
     for s in route {
         if s.node == START_NODE {
             continue;
         }
-        let st = &first[s.node + 1];
+        let st = first.row(s.node + 1);
         acc.iter_mut().zip(st).for_each(|(a, x)| *a += s.weight * x);
         any = true;
     }

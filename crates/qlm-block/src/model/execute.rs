@@ -2,6 +2,7 @@
 //! execution modes, and evaluation.
 
 use super::Model;
+use crate::heads::FirstPassStore;
 use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
 use crate::read_parts::{ReadParts, ReadSource};
@@ -43,14 +44,14 @@ impl Model {
     /// which must hold `seq`'s current sentence. Both give the same state bit for bit. Given
     /// `parts`, each read is also recorded there ([`crate::read_parts`]); the state is the same.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn position_from(
+    pub(crate) fn position_from<F: FirstPassStore + ?Sized>(
         &self,
         reads: Reads<'_>,
         seq: &[usize],
         t: usize,
         route: &Route,
         roles: &[RoleFilter],
-        first: &mut Vec<Vec<f64>>,
+        first: &mut F,
         x: &mut Vec<f64>,
         mut parts: Option<&mut ReadParts>,
     ) -> (Vec<f64>, Option<Activation>, Vec<f64>) {
@@ -63,14 +64,14 @@ impl Model {
         let g = self.role_columns(roles, seq, t, route);
         if self.second_pass() {
             debug_assert_eq!(
-                first.len(),
+                first.count(),
                 t,
                 "first-pass states of every earlier position"
             );
-            first.push(self.first_pass_state(reads, seq, route, &g, &rt));
+            first.push_state(self.first_pass_state(reads, seq, route, &g, &rt));
             if let Some(c) = &self.context {
                 let p = parts.as_deref_mut();
-                c.add_recorded(ReadSource::PrimaryContext, route, first, &mut rt, p);
+                c.add_recorded(ReadSource::PrimaryContext, route, &*first, &mut rt, p);
             }
             for (i, h) in self.heads.iter().enumerate() {
                 let hr = self.head_route_from(reads, h, seq, t);
@@ -81,7 +82,7 @@ impl Model {
                 }
                 if let Some(c) = &h.context {
                     let p = parts.as_deref_mut();
-                    c.add_recorded(ReadSource::HeadContext(i), &hr, first, &mut rt, p);
+                    c.add_recorded(ReadSource::HeadContext(i), &hr, &*first, &mut rt, p);
                 }
             }
         }

@@ -136,9 +136,15 @@ fn nodes_carry_the_rows_the_reads_sum() {
         assert_eq!(g.dense(n, embed).unwrap(), m.embed.row(y));
         assert_eq!(g.dense(n, head).unwrap(), m.heads[0].values.row(y));
     }
+    // a second-pass model's nodes also carry their first-pass state (written by the session as each token is
+    // taken, so not by these bare pushes)
     let w = token_graph::row_width(&m);
-    assert_eq!(w, m.address.q1 + 3 * m.d());
-    assert_eq!(g.dense_values(), (seq.len() + 1) * w);
+    assert!(m.second_pass());
+    assert_eq!(w, m.address.q1 + 3 * m.d() + m.first_pass_width());
+    assert_eq!(
+        g.dense_values(),
+        (seq.len() + 1) * (w - m.first_pass_width())
+    );
     // route positions name the sentence's nodes; START is the sentence node
     assert_eq!(tg.node_at(&g, START_NODE), Ok(s));
     assert_eq!(tg.node_at(&g, 2), Ok(g.token_nodes()[2]));
