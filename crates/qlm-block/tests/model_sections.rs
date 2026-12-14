@@ -281,14 +281,28 @@ fn by_hand(rr: &readout::rows::ReadoutRows, z: &mut [f64], seen: &[usize], end: 
     for term in &rr.terms {
         let mut row = Vec::new();
         for p in &term.parts {
-            let readout::rows::RowPart::Lookup { table, offset } = *p;
-            let tok = if seen.len() >= offset {
-                seen[seen.len() - offset]
-            } else {
-                end
-            };
-            let t = &rr.tables[table];
-            row.extend_from_slice(&t.data[tok * t.width..(tok + 1) * t.width]);
+            match p {
+                readout::rows::RowPart::Lookup { table, offset } => {
+                    let tok = if seen.len() >= *offset {
+                        seen[seen.len() - offset]
+                    } else {
+                        end
+                    };
+                    let t = &rr.tables[*table];
+                    row.extend_from_slice(&t.data[tok * t.width..(tok + 1) * t.width]);
+                }
+                // by the direct sum, not the session's running sums
+                readout::rows::RowPart::DecayedMean {
+                    table,
+                    min_offset,
+                    decays,
+                } => row.extend(readout::rows::decayed_means_direct(
+                    &rr.tables[*table],
+                    *min_offset,
+                    decays,
+                    seen,
+                )),
+            }
         }
         for (k, zk) in z.iter_mut().enumerate() {
             *zk += row
@@ -603,5 +617,113 @@ fn malformed_model_sections_are_refused() {
     for (_, f) in MODEL_FEATURES {
         assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
     }
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Readout rows with a decayed-mean part (engine requirement 32, part 2): a lookup term and a term of a lookup and
+/// the decayed means of a table over the tokens at least 4 back.
+fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
+    use readout::rows::{RowPart, RowTerm};
+    let mut r = rows(m);
+    let v1 = m.v1();
+    let decays = vec![0.7, 0.9, 0.97, 0.995];
+    let terms = vec![
+        r.terms[0].clone(),
+        RowTerm {
+            parts: vec![
+                RowPart::Lookup {
+                    table: 1,
+                    offset: 3,
+                },
+                RowPart::DecayedMean {
+                    table: 0,
+                    min_offset: 4,
+                    decays,
+                },
+            ],
+            w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
+        },
+    ];
+    r = readout::rows::ReadoutRows::new(m.end(), r.tables, terms, v1).unwrap();
+    assert!(r.has_decay());
+    r
+}
+
+#[test]
+fn a_decayed_mean_row_is_the_direct_sum_in_story_execution_and_round_trips_as_version_2() {
+    let dir = tmp("readout-decay");
+    let m = base_model();
+    let rr = decay_rows(&m);
+    let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
+    // the session's logits are the plain model's plus the terms with the direct sums' means, within rounding,
+    // at every position across sentence ends (the empty flag before the fourth token); batch scoring gives the
+    // session's log-probabilities bit for bit
+    for story in stories(&m) {
+        let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+        let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+        let mut seen = Vec::new();
+        let mut lps = Vec::new();
+        for &y in story.iter().flatten() {
+            let mut z = b.base_logits();
+            by_hand(&rr, &mut z, &seen, m.end());
+            let got = a.base_logits();
+            for (x, w) in got.iter().zip(&z) {
+                assert!((x - w).abs() <= 1e-9 * (1.0 + w.abs()), "{x} vs {w}");
+            }
+            // a second read at the same position is the same, bit for bit (the sums do not advance twice)
+            assert_eq!(a.base_logits(), got);
+            lps.push(a.push(y).unwrap());
+            b.push(y).unwrap();
+            seen.push(y);
+        }
+        assert_eq!(
+            score_story(&with, &story, &Policy::Threshold, LIMITS).unwrap(),
+            lps
+        );
+    }
+    // the checkpoint round trip: written as version 2, read back as written, scored the same
+    let bp = checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {});
+    let base = Checkpoint::open(&bp).unwrap();
+    let one = ModelSections {
+        readout_rows: Some(rr.clone()),
+        ..Default::default()
+    };
+    let (p, _) = write(&dir, "decay", &base, one.clone(), &[]).unwrap();
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_eq!(Sections::from_checkpoint(&ck).unwrap().model, one);
+    let got = Model::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.readout_rows.as_ref(), Some(&rr));
+    let story = &stories(&m)[2];
+    assert_eq!(
+        score_story(&got, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
+    );
+    // a lookup-only section stays version 1; another decay is another model
+    let lookups = rows(&m);
+    let (p1, _) = write(
+        &dir,
+        "lookups",
+        &base,
+        ModelSections {
+            readout_rows: Some(lookups.clone()),
+            ..Default::default()
+        },
+        &[],
+    )
+    .unwrap();
+    let raw = |p: &Path| -> Value {
+        serde_json::from_slice(&fs::read(p.join("manifest.json")).unwrap()).unwrap()
+    };
+    let version = |p: &Path| raw(p)["config"]["readout_rows"]["version"].as_u64();
+    assert_eq!((version(&p1), version(&p)), (Some(1), Some(2)));
+    let mut other = rr.clone();
+    if let readout::rows::RowPart::DecayedMean { decays, .. } = &mut other.terms[1].parts[1] {
+        decays[3] = 0.99;
+    }
+    let id = |r: readout::rows::ReadoutRows| m.clone().with_readout_rows(Some(r)).unwrap().id;
+    assert_ne!(id(other), id(rr.clone()));
+    // refusals: a decayed mean in a version 1 section
+    edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(1));
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
