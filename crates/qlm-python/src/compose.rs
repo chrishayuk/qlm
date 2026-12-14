@@ -140,7 +140,7 @@ impl PyComposition {
     /// returning `policy(level, items) -> scores` (as `qlm.derive`'s policy).
     /// `admission` (as `BlockModel.story_session`) says which earlier sentences the base model's
     /// story read and story memory see; the composed stages read the whole document.
-    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None, admission=None))]
+    #[pyo3(signature = (model, max_tokens, policy=None, read_policy=None, admission=None, allowance=None))]
     fn session(
         &self,
         model: &PyBlockModel,
@@ -148,13 +148,16 @@ impl PyComposition {
         policy: Option<&Bound<'_, PyAny>>,
         read_policy: Option<Py<PyAny>>,
         admission: Option<&Bound<'_, PyDict>>,
+        allowance: Option<&Bound<'_, PyDict>>,
     ) -> PyResult<PyComposedSession> {
+        let allowance = step_allowance(allowance)?;
         let pol = parse_policy(policy, model.inner.address.q1)?;
         let rp = read_policy.map(|f| Box::new(PyReadPolicy::new(f)) as Box<dyn ReadPolicy>);
         let admission = crate::story::admission(admission)?;
         let s = (self.inner)
             .session_with(model.inner.clone(), pol, max_tokens, rp)
             .map_err(err)?;
+        let s = s.with_allowance(allowance);
         Ok(PyComposedSession {
             inner: match admission {
                 None => s,
@@ -162,6 +165,33 @@ impl PyComposition {
             },
         })
     }
+}
+
+/// The step allowance a caller gives as a dict of [`b::compose::StepAllowance`]'s fields (`nodes_per_token`,
+/// `nodes_per_token_in_word`, `held_per_token`, `held_per_row_value`, `held_per_width`): each field given
+/// replaces the standard one; none given is the standard allowance. An unknown key is refused.
+fn step_allowance(d: Option<&Bound<'_, PyDict>>) -> PyResult<b::compose::StepAllowance> {
+    let mut a = b::compose::StepAllowance::STANDARD;
+    let Some(d) = d else {
+        return Ok(a);
+    };
+    for (k, v) in d.iter() {
+        let k: String = k.extract()?;
+        let v: u64 = v.extract()?;
+        match k.as_str() {
+            "nodes_per_token" => a.nodes_per_token = v,
+            "nodes_per_token_in_word" => a.nodes_per_token_in_word = v,
+            "held_per_token" => a.held_per_token = v,
+            "held_per_row_value" => a.held_per_row_value = v,
+            "held_per_width" => a.held_per_width = v,
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown step allowance field '{k}'"
+                )))
+            }
+        }
+    }
+    Ok(a)
 }
 
 /// One document through a composition: `next_log_probs` over the session's vocabulary,

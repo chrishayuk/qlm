@@ -28,7 +28,7 @@
 //! the program goes on, and ends with status 1.
 
 use crate::fail;
-use qlm_block::compose::{Composition, Stop, ValueTrace};
+use qlm_block::compose::{Composition, StepAllowance, Stop, ValueTrace};
 use qlm_block::sample::Sampler;
 use qlm_block::spell::TextLayer;
 use qlm_block::{Model, Operand, Policy, Sections, StoryAdmission};
@@ -179,8 +179,11 @@ impl Loaded {
             .map(StoryAdmission::from_json)
             .transpose()?;
 
-        let mut s =
-            (self.composition).session(self.model.clone(), Policy::Threshold, self.max_tokens)?;
+        // the command's step allowance is the standard one, named here: a document longer than it admits is
+        // refused before anything is written (see StepAllowance)
+        let mut s = (self.composition)
+            .session(self.model.clone(), Policy::Threshold, self.max_tokens)?
+            .with_allowance(StepAllowance::STANDARD);
         if let Some(a) = admission {
             s = s.with_admission(a);
         }

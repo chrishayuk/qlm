@@ -82,7 +82,8 @@ pub use spell_step::{
     SPELL_SYMBOL,
 };
 pub use steps::{
-    order_of, steps_of, Entry, PlacedStep, StepCosts, StepLimits, StepOperator, BASE as STEPS_BASE,
+    order_of, steps_of, Entry, PlacedStep, StepAllowance, StepCosts, StepLimits, StepOperator,
+    BASE as STEPS_BASE,
 };
 pub use trace::{Node, ReadRecord, ValueTrace};
 

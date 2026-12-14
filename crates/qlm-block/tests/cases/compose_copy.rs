@@ -380,3 +380,47 @@ fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
         bits(read.next_log_probs().unwrap())
     );
 }
+
+/// The step allowance is the caller's: the standard one by default, reported by the session. A smaller one refuses
+/// the copy step before it writes (the step's declared bound grows with the document); a larger one gives every
+/// distribution bit for bit as the standard one does. So the allowance moves only the refusal threshold.
+#[test]
+fn the_step_allowance_moves_only_the_refusal_threshold() {
+    use qlm_block::compose::StepAllowance;
+    let m = model();
+    let c = composition(&m, params(&m, 6.0));
+    let run = |a: Option<StepAllowance>| -> Result<Vec<Vec<u64>>, String> {
+        let s = session(&c, &m);
+        assert_eq!(s.allowance(), StepAllowance::STANDARD);
+        let mut s = match a {
+            Some(a) => s.with_allowance(a),
+            None => s,
+        };
+        let mut out = Vec::new();
+        for (t, origin) in pushes(&m) {
+            out.push(s.next_log_probs()?.iter().map(|x| x.to_bits()).collect());
+            s.push_from(t, origin)?;
+        }
+        Ok(out)
+    };
+    let standard = run(None).unwrap();
+    let larger = StepAllowance {
+        held_per_token: 1000,
+        held_per_row_value: 100,
+        held_per_width: 100,
+        nodes_per_token: 30,
+        nodes_per_token_in_word: 20,
+    };
+    assert_eq!(run(Some(larger)).unwrap(), standard);
+    let none = StepAllowance {
+        held_per_token: 0,
+        held_per_row_value: 0,
+        held_per_width: 0,
+        ..StepAllowance::STANDARD
+    };
+    let e = run(Some(none)).unwrap_err();
+    assert!(
+        e.contains("would read") && e.contains("the session allows"),
+        "{e}"
+    );
+}

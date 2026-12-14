@@ -54,9 +54,10 @@ class Session:
     """One document: ``push_text`` (a prompt, pushed unscored), ``generate`` (greedy), ``score_text`` (log-probability
     of a continuation), ``next_log_probs``, ``trace``. Ids are those of ``model.encode``."""
 
-    def __init__(self, model, composition, max_tokens, read_policy, admission=None):
+    def __init__(self, model, composition, max_tokens, read_policy, admission=None, allowance=None):
         self.model = model
-        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy, admission=admission)
+        self._s = composition.session(model.engine, max_tokens, read_policy=read_policy, admission=admission,
+                                      allowance=allowance)
         self.ids = []
 
     def push(self, tok, origin=None):
