@@ -439,15 +439,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     /// The next token by inverse-CDF sampling with a uniform draw u in [0, 1): the first token
     /// whose cumulative probability exceeds u (the last if rounding leaves u above the total).
     pub fn sample(&self, u: f64) -> usize {
-        let lp = self.next_log_probs();
-        let mut acc = 0.0;
-        for (i, l) in lp.iter().enumerate() {
-            acc += l.exp();
-            if u < acc {
-                return i;
-            }
-        }
-        lp.len() - 1
+        crate::sample::inverse_cdf(&self.next_log_probs(), u)
     }
 
     /// Begin a new story (the limits are kept), on a new token graph of the story's own.

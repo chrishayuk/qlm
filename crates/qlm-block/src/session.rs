@@ -336,14 +336,6 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// Sample the next token from the model's distribution with a uniform draw u in [0, 1).
     pub fn sample(&self, u: f64) -> usize {
-        let lp = self.next_log_probs();
-        let mut acc = 0.0;
-        for (i, l) in lp.iter().enumerate() {
-            acc += l.exp();
-            if u < acc {
-                return i;
-            }
-        }
-        lp.len() - 1
+        crate::sample::inverse_cdf(&self.next_log_probs(), u)
     }
 }
