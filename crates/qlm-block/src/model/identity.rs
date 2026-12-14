@@ -185,11 +185,22 @@ const PARTS: [(&str, Read); 10] = [
                                 table,
                                 min_offset,
                                 decays,
-                            } => json!({
-                                "decayed_mean": r.tables[*table].name,
-                                "min_offset": min_offset,
-                                "decays": decays.iter().map(|l| l.to_bits()).collect::<Vec<_>>(),
-                            }),
+                                origins,
+                            } => {
+                                let mut v = json!({
+                                    "decayed_mean": r.tables[*table].name,
+                                    "min_offset": min_offset,
+                                    "decays": decays.iter().map(|l| l.to_bits()).collect::<Vec<_>>(),
+                                });
+                                // an origin policy (requirement 33), every weight by bits; absent as before
+                                if let Some(o) = origins {
+                                    v["origin_weight"] = (o.named())
+                                        .map(|(n, x)| (n.to_string(), json!(x.to_bits())))
+                                        .collect::<serde_json::Map<_, _>>()
+                                        .into();
+                                }
+                                v
+                            }
                         })
                         .collect()
                 })

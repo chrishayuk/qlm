@@ -277,6 +277,17 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
 /// The terms' sum written out: each term's row (its tables' rows for the story's tokens `offset` back, END
 /// before the story's start) times its weights, summed over the row in order, then added.
 fn by_hand(rr: &readout::rows::ReadoutRows, z: &mut [f64], seen: &[usize], end: usize) {
+    by_hand_from(rr, z, seen, end, None)
+}
+
+/// [`by_hand`] with each seen token's recorded origin (`None`: observed text throughout), for origin policies.
+fn by_hand_from(
+    rr: &readout::rows::ReadoutRows,
+    z: &mut [f64],
+    seen: &[usize],
+    end: usize,
+    origins: Option<&[Option<qlm_wgraph::Mode>]>,
+) {
     let v1 = rr.v1();
     for term in &rr.terms {
         let mut row = Vec::new();
@@ -296,12 +307,20 @@ fn by_hand(rr: &readout::rows::ReadoutRows, z: &mut [f64], seen: &[usize], end: 
                     table,
                     min_offset,
                     decays,
-                } => row.extend(readout::rows::decayed_means_direct(
-                    &rr.tables[*table],
-                    *min_offset,
-                    decays,
-                    seen,
-                )),
+                    origins: policy,
+                } => {
+                    let wts: Option<Vec<f64>> = policy.as_ref().map(|p| match origins {
+                        Some(o) => o.iter().map(|&m| p.of(m)).collect(),
+                        None => vec![p.of(Some(qlm_wgraph::Mode::Observed)); seen.len()],
+                    });
+                    row.extend(readout::rows::decayed_means_direct(
+                        &rr.tables[*table],
+                        *min_offset,
+                        decays,
+                        seen,
+                        wts.as_deref(),
+                    ))
+                }
             }
         }
         for (k, zk) in z.iter_mut().enumerate() {
@@ -639,6 +658,7 @@ fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
                     table: 0,
                     min_offset: 4,
                     decays,
+                    origins: None,
                 },
             ],
             w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
@@ -731,6 +751,132 @@ fn a_decayed_mean_row_is_the_direct_sum_in_story_execution_and_round_trips_as_ve
     assert_ne!(id(other), id(rr.clone()));
     // refusals: a decayed mean in a version 1 section
     edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(1));
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `decay_rows` with an origin policy on its decayed mean.
+fn decay_rows_from(m: &Model, o: readout::rows::OriginWeights) -> readout::rows::ReadoutRows {
+    let mut r = decay_rows(m);
+    if let readout::rows::RowPart::DecayedMean { origins, .. } = &mut r.terms[1].parts[1] {
+        *origins = Some(o);
+    }
+    readout::rows::ReadoutRows::new(m.end(), r.tables, r.terms, m.v1()).unwrap()
+}
+
+/// Requirement 33: a decayed mean with an origin policy reads each token with its Token node's recorded origin's
+/// weight. In story execution, over tokens pushed as observed, as statistical and with no origin, the logits are
+/// the direct weighted sums' at every position; scoring token ids (no graph) is observed text, so it equals a
+/// session pushing every token as observed, bit for bit. Written as version 3 (an origin policy in a version 2
+/// section is refused), read back as written; the policy is part of the model's identity.
+#[test]
+fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
+    use qlm_wgraph::Mode;
+    use readout::rows::OriginWeights;
+    let dir = tmp("readout-origin");
+    let m = base_model();
+    let half: Vec<(&str, f64)> = Mode::ALL
+        .iter()
+        .map(|x| (x.name(), if *x == Mode::Observed { 1.0 } else { 0.5 }))
+        .chain([("unstated", 0.0)])
+        .collect();
+    for policy in [
+        OriginWeights::only(&["observed"]).unwrap(),
+        OriginWeights::weighted(&half).unwrap(),
+    ] {
+        let rr = decay_rows_from(&m, policy.clone());
+        let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
+        for story in stories(&m) {
+            let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+            let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+            let (mut seen, mut origins) = (Vec::new(), Vec::new());
+            for (i, &y) in story.iter().flatten().enumerate() {
+                let mut z = b.base_logits();
+                by_hand_from(&rr, &mut z, &seen, m.end(), Some(&origins));
+                let got = a.base_logits();
+                for (x, w) in got.iter().zip(&z) {
+                    assert!((x - w).abs() <= 1e-9 * (1.0 + w.abs()), "{i}: {x} vs {w}");
+                }
+                assert_eq!(a.base_logits(), got);
+                let origin = [Some(Mode::Observed), Some(Mode::Statistical), None][i % 3];
+                match origin {
+                    Some(o) => a.push_from(y, o).unwrap(),
+                    None => a.push(y).unwrap(),
+                };
+                b.push(y).unwrap();
+                seen.push(y);
+                origins.push(origin);
+            }
+            // every token observed: the session is token-id scoring, bit for bit
+            let mut c = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+            let lps: Vec<f64> = (story.iter().flatten())
+                .map(|&y| c.push_from(y, Mode::Observed).unwrap())
+                .collect();
+            assert_eq!(
+                score_story(&with, &story, &Policy::Threshold, LIMITS).unwrap(),
+                lps
+            );
+        }
+        // the round trip: version 3, read back as written
+        let bp = checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {});
+        let base = Checkpoint::open(&bp).unwrap();
+        let one = ModelSections {
+            readout_rows: Some(rr.clone()),
+            ..Default::default()
+        };
+        let tag = format!("origin{}", policy.of(Some(Mode::Statistical)));
+        let (p, _) = write(&dir, &tag, &base, one.clone(), &[]).unwrap();
+        let ck = Checkpoint::open(&p).unwrap();
+        assert_eq!(Sections::from_checkpoint(&ck).unwrap().model, one);
+        let raw: Value =
+            serde_json::from_slice(&fs::read(p.join("manifest.json")).unwrap()).unwrap();
+        assert_eq!(raw["config"]["readout_rows"]["version"].as_u64(), Some(3));
+        // the policy is identity: with and without it are different models
+        let id = |r: readout::rows::ReadoutRows| {
+            let d = m
+                .clone()
+                .with_readout_rows(Some(r))
+                .unwrap()
+                .derived_from(&m);
+            d.derivation.unwrap().change["readout_rows"].1.clone()
+        };
+        assert_ne!(id(rr.clone()), id(decay_rows(&m)));
+        // refusals: a policy in a version 2 section; an "origins" list naming no known origin
+        edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(2));
+        assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
+    }
+    // the "origins" list form is read as the weights it means
+    let (p, _) = write(
+        &dir,
+        "list",
+        &Checkpoint::open(checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {})).unwrap(),
+        ModelSections {
+            readout_rows: Some(decay_rows_from(
+                &m,
+                OriginWeights::only(&["observed"]).unwrap(),
+            )),
+            ..Default::default()
+        },
+        &[],
+    )
+    .unwrap();
+    fn part(c: &mut serde_json::Map<String, Value>) -> &mut Value {
+        &mut c["config"]["readout_rows"]["terms"][1]["parts"][1]
+    }
+    edit(&p, |c| {
+        let q = part(c);
+        q.as_object_mut().unwrap().remove("origin_weight");
+        q["origins"] = json!(["observed"]);
+    });
+    let got = Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).unwrap();
+    assert_eq!(
+        got.readout_rows,
+        Some(decay_rows_from(
+            &m,
+            OriginWeights::only(&["observed"]).unwrap()
+        ))
+    );
+    edit(&p, |c| part(c)["origins"] = json!(["seen"]));
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
 }
