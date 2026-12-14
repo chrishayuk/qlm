@@ -393,7 +393,18 @@ fn readout_rows_add_their_terms_in_story_execution_and_round_trip() {
     assert_eq!(Sections::from_checkpoint(&ck).unwrap().model, one);
     let got = Model::from_checkpoint(&ck).unwrap();
     assert_eq!(got.readout_rows.as_ref(), Some(&rr));
+    // the model sections read once with the others and moved in build the model that reading them again builds
+    let once =
+        Model::from_checkpoint_base_only_with(&ck, Sections::from_checkpoint(&ck).unwrap().model)
+            .unwrap();
+    let again = Model::from_checkpoint_base_only(&ck).unwrap();
+    assert_eq!(once.readout_rows, again.readout_rows);
+    assert_eq!(once.readout, again.readout);
     let story = &stories(&m)[2];
+    assert_eq!(
+        score_story(&once, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(&again, story, &Policy::Threshold, LIMITS).unwrap()
+    );
     assert_eq!(
         score_story(&got, story, &Policy::Threshold, LIMITS).unwrap(),
         score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
