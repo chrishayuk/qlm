@@ -151,11 +151,12 @@ pub fn mix(p: &CopyParams, r: Option<&Reading>, row: &[f64]) -> Result<Vec<f64>,
             p.words
         ));
     }
-    let mut pr: Vec<f64> = row.iter().map(|l| (1.0 - r.gate) * l.exp()).collect();
-    for &(w, v) in &r.copy {
-        pr[w as usize] += r.gate * v;
-    }
-    Ok(pr.iter().map(|x| (x + p.tiny).ln()).collect())
+    Ok(crate::mix::linear_in_probability(
+        row,
+        r.gate,
+        r.copy.iter().map(|&(w, v)| (w as usize, r.gate * v)),
+        crate::mix::Floor::Add(p.tiny),
+    ))
 }
 
 /// The running evidences after `word` is known, given the read made before it and the evidence distribution it

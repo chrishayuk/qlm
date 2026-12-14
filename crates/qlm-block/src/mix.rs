@@ -8,6 +8,11 @@
 //! - **linear:** q = (1 - λ) p_base + λ p_other, in the log domain (log-add-exp), with the other
 //!   source floored the same way. λ may depend on the context through a [`Gate`].
 //!
+//! - **linear in probability:** q = (1 - λ) p_base + Σ additions, summed in probability and then logged, with an
+//!   explicit floor ([`linear_in_probability`]). The slot read, the copy read and the value read use it; its
+//!   numbers differ from the log-domain form in the last bits, which is why both are kept: each is what its
+//!   checkpoints were qualified with.
+//!
 //! [`Gate`] is a context-dependent weight λ = σ(bias + Σ_i c_i x_i) on caller-supplied features
 //! x (e.g. log(1 + count) of a context's evidence in the memory).
 //!
@@ -295,5 +300,36 @@ impl MaskTerm {
             *x -= lz;
         }
         Ok(out)
+    }
+}
+
+/// How [`linear_in_probability`] keeps a probability away from zero before taking its logarithm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Floor {
+    /// None: `ln(p)` (a zero gives minus infinity).
+    None,
+    /// `ln(max(p, f))`.
+    Max(f64),
+    /// `ln(p + t)`.
+    Add(f64),
+}
+
+/// log q with q_i = (1 - λ) exp(base_lp_i), then each addition `(i, x)` added to q_i in the order given, then the
+/// floor. The caller computes each addition (its arithmetic is part of the model: λ q / s and λ (q / s) differ in
+/// the last bit). Panics if an addition's index is outside `base_lp`.
+pub fn linear_in_probability(
+    base_lp: &[f64],
+    lam: f64,
+    additions: impl IntoIterator<Item = (usize, f64)>,
+    floor: Floor,
+) -> Vec<f64> {
+    let mut p: Vec<f64> = base_lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
+    for (i, x) in additions {
+        p[i] += x;
+    }
+    match floor {
+        Floor::None => p.iter().map(|&x| x.ln()).collect(),
+        Floor::Max(f) => p.iter().map(|&x| x.max(f).ln()).collect(),
+        Floor::Add(t) => p.iter().map(|&x| (x + t).ln()).collect(),
     }
 }

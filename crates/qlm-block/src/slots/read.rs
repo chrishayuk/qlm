@@ -15,6 +15,7 @@
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._mix`, `_StS._post`; tables from `build_stats`,
 //! `lam_em` from `v6/state_em.py`, which stays in the research layer).
 
+use crate::mix::{self, Floor};
 use crate::select::finite_nonneg;
 use std::collections::{BTreeMap, HashMap};
 
@@ -162,11 +163,12 @@ impl ReadTables {
         if ps.is_empty() || s <= 0.0 {
             return lp.to_vec();
         }
-        let mut p: Vec<f64> = lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
-        for (&i, &q) in ids.iter().zip(&ps) {
-            p[i] += lam * (q / s);
-        }
-        p.iter().map(|&x| x.max(1e-300).ln()).collect()
+        mix::linear_in_probability(
+            lp,
+            lam,
+            ids.iter().zip(&ps).map(|(&i, &q)| (i, lam * (q / s))),
+            Floor::Max(1e-300),
+        )
     }
 
     /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
@@ -181,18 +183,19 @@ impl ReadTables {
         let n: f64 = pc.values().sum();
         let pmax = pc.values().cloned().fold(f64::NEG_INFINITY, f64::max) / n;
         let mu = n / (n + self.post_k) * pmax.powi(2);
-        let mut p: Vec<f64> = lp.iter().map(|&l| (1.0 - mu) * l.exp()).collect();
         let kept: f64 = pc
             .iter()
-            .filter(|(&t, _)| (t as usize) < p.len())
+            .filter(|(&t, _)| (t as usize) < lp.len())
             .map(|(_, &c)| c)
             .sum();
-        for (&t, &c) in pc {
-            if (t as usize) < p.len() {
-                p[t as usize] += mu * c / kept;
-            }
-        }
-        p.iter().map(|&x| x.max(1e-300).ln()).collect()
+        mix::linear_in_probability(
+            lp,
+            mu,
+            (pc.iter())
+                .filter(|(&t, _)| (t as usize) < lp.len())
+                .map(|(&t, &c)| (t as usize, mu * c / kept)),
+            Floor::Max(1e-300),
+        )
     }
 
     /// Approximate bytes of the tables (keys, values and map overhead not counted).
