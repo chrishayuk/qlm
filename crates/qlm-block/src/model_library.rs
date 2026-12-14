@@ -20,6 +20,7 @@
 //! **Addressing over Capability nodes**: [`crate::capability_address`] resolves the nodes into candidates and scores
 //! them with a fitted counted table (an `Address`, and the cycle's and `invoke_step`'s scorer).
 
+use crate::execution_contracts::ExecutionContracts;
 use crate::invoke::Invocable;
 use crate::quantity::Domain;
 use qlm_program::capability::{Id, Library};
@@ -28,6 +29,7 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The name a Capability node's provenance gives its source (the checkpoint section).
 pub const NODE_SOURCE: &str = "capabilities/1";
@@ -40,6 +42,10 @@ pub struct ModelLibrary {
     ops: BTreeMap<[u8; 32], Operation>,
     /// Promotion provenance, by content id (beside the store; never part of an identity).
     provenance: BTreeMap<Id, Value>,
+    /// The checkpoint's execution contracts for this library, if it has them: then every capability the library
+    /// offers ([`ModelLibrary::invocable`], [`crate::capability_address::capability_candidates`]) runs under its
+    /// contract, and one without a contract is refused.
+    contracts: Option<Arc<ExecutionContracts>>,
 }
 
 /// The `ModelRef` of a capability: its content id.
@@ -64,6 +70,7 @@ impl ModelLibrary {
             library,
             ops,
             provenance: BTreeMap::new(),
+            contracts: None,
         })
     }
 
@@ -90,6 +97,37 @@ impl ModelLibrary {
     /// The store.
     pub fn library(&self) -> &Library {
         &self.library
+    }
+
+    /// With the checkpoint's execution contracts, read against this library
+    /// ([`ExecutionContracts::from_json`]): from then on every capability this library offers is held to its
+    /// contract ([`ExecutionContracts::hold`]). Refused if a contract names a program this library does not hold.
+    pub fn with_execution_contracts(
+        mut self,
+        contracts: ExecutionContracts,
+    ) -> Result<ModelLibrary, String> {
+        if let Some(id) = contracts.top().keys().find(|id| self.get(**id).is_none()) {
+            return Err(format!(
+                "execution contracts: capability {id} is not in this library"
+            ));
+        }
+        self.contracts = Some(Arc::new(contracts));
+        Ok(self)
+    }
+
+    /// The execution contracts its capabilities are held to, if any (`None`: they run unchecked, on the domain
+    /// their caller declares).
+    pub fn execution_contracts(&self) -> Option<&Arc<ExecutionContracts>> {
+        self.contracts.as_ref()
+    }
+
+    /// `cap`, held to its contract when the library has contracts (refused without one); unchanged otherwise.
+    pub(crate) fn under_contracts(&self, mut cap: Invocable) -> Result<Invocable, String> {
+        match &self.contracts {
+            Some(c) => c.hold(&mut cap)?,
+            None => cap.check()?,
+        }
+        Ok(cap)
     }
 
     pub fn len(&self) -> usize {
@@ -148,7 +186,8 @@ impl ModelLibrary {
     }
 
     /// The capability `id` offered to a derivation or a cycle step, under the domain and bounds the caller
-    /// states (checked: [`Invocable::check`]).
+    /// states (checked: [`Invocable::check`]). With the library's execution contracts it is held to its contract,
+    /// and refused if it has none.
     pub fn invocable(
         &self,
         id: Id,
@@ -160,7 +199,7 @@ impl ModelLibrary {
         let op = self
             .get(id)
             .ok_or_else(|| format!("capability {id} is not in the checkpoint's library"))?;
-        let c = Invocable {
+        self.under_contracts(Invocable {
             id,
             name: name.into(),
             op: op.clone(),
@@ -168,9 +207,7 @@ impl ModelLibrary {
             work,
             store_bits,
             contract: None,
-        };
-        c.check()?;
-        Ok(c)
+        })
     }
 }
 

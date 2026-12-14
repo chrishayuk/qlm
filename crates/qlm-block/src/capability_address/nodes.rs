@@ -67,8 +67,9 @@ pub fn capability_candidates(
             store_bits,
             contract: None,
         };
-        match c.check() {
-            Ok(()) => {
+        // held to its contract when the library has contracts; a capability without one is not callable (named)
+        match library.under_contracts(c) {
+            Ok(c) => {
                 out.nodes.push(n);
                 out.caps.push(c);
             }

@@ -340,6 +340,20 @@ impl Sections {
         Ok(())
     }
 
+    /// The checkpoint's capability library as it is executed: held to the checkpoint's execution contracts when it
+    /// has them (every capability it offers then runs under its contract, and one without a contract is refused),
+    /// unchanged otherwise. This is the library to give the cycle, `invoke` or a derivation; `capabilities` alone
+    /// is the stored section.
+    pub fn library(&self) -> std::result::Result<Option<ModelLibrary>, String> {
+        let Some(l) = &self.capabilities else {
+            return Ok(None);
+        };
+        match &self.execution_contracts {
+            Some(c) => l.clone().with_execution_contracts(c.clone()).map(Some),
+            None => Ok(Some(l.clone())),
+        }
+    }
+
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
