@@ -18,7 +18,7 @@
 #
 # Environment: QLM_RESEARCH, QLM_ARCH, QLM_BENCH, QUALIFY_REF_CKPT, QUALIFY_NR7_CKPT, QUALIFY_BASE_REF,
 # QUALIFY_BASE_DIR, QUALIFY_REUSE_BASE, QUALIFY_KEEP_BASE, QUALIFY_TOKENS, QUALIFY_ROUNDS, QUALIFY_MAX_LOAD, QUALIFY_LOAD_WAIT (see run.py). PYTHON_BASE: the interpreter the
-# venv is created from when .venv is missing (default python3; it then needs maturin, numpy, scipy, scikit-learn and pytest installed).
+# venv is created from when .venv is missing (default python3; scripts/qualify/requirements.txt is installed into it).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -26,6 +26,6 @@ export HF_DATASETS_OFFLINE=1 QLM_OFFLINE=1
 if [ ! -x .venv/bin/python ]; then
     echo "creating .venv from ${PYTHON_BASE:-python3}"
     "${PYTHON_BASE:-python3}" -m venv .venv
-    .venv/bin/pip install -q maturin numpy scipy scikit-learn pytest
+    .venv/bin/pip install -q -r scripts/qualify/requirements.txt
 fi
 exec perl -e 'alarm shift; exec @ARGV' "${QUALIFY_TIMEOUT:-14400}" .venv/bin/python scripts/qualify/run.py "$@"
