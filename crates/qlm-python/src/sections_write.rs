@@ -308,7 +308,7 @@ pub(crate) fn write_sections(
         (Some(s), g) => {
             let s = &s.inner;
             let read = match (s.tables(), g) {
-                (Some(t), None) => b::SlotRead::Learned(Box::new(t.clone())),
+                (Some(t), None) => b::SlotRead::Learned(std::sync::Arc::new(t.clone())),
                 (None, Some(gamma)) => b::SlotRead::Boost { gamma },
                 _ => {
                     return Err(PyValueError::new_err(
@@ -328,7 +328,7 @@ pub(crate) fn write_sections(
         (None, Some(_)) if compose.is_some() => None,
         (Some(s), Some(text)) => Some(b::SpellSection {
             vocab: s.inner.vocab().clone(),
-            ngram: s.inner.ngram().clone(),
+            ngram: std::sync::Arc::new(s.inner.ngram().clone()),
             params: s.inner.params(),
             text,
             max_words: spell_max_words,
@@ -358,7 +358,7 @@ pub(crate) fn write_sections(
             s
         }
         None => b::Sections {
-            exact: exact.map(|e| (*e.inner).clone()),
+            exact: exact.map(|e| std::sync::Arc::clone(&e.inner)),
             mixture: mixture.map(self::mixture).transpose()?,
             slots,
             spell,

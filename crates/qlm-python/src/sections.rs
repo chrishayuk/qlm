@@ -166,12 +166,10 @@ impl PyCheckpointSections {
             .transpose()
     }
 
-    /// The exact memory (a copy of its tables).
+    /// The exact memory (its tables shared with the sections, not copied).
     fn exact_memory(&self) -> PyResult<PyExactMemory> {
         let m = self.s.exact.clone().ok_or_else(|| absent("exact_memory"))?;
-        Ok(PyExactMemory {
-            inner: std::sync::Arc::new(m),
-        })
+        Ok(PyExactMemory { inner: m })
     }
 
     /// The exact memory's composition with base log-probabilities after `history`.
@@ -292,7 +290,7 @@ impl PyCheckpointSections {
     fn char_ngram(&self) -> PyResult<PyCharNgram> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PyCharNgram {
-            inner: s.ngram.clone(),
+            inner: (*s.ngram).clone(),
             vocab: s.vocab.clone(),
         })
     }
@@ -340,7 +338,12 @@ impl PyCheckpointSections {
     fn spell_session(&self) -> PyResult<PySpellSession> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PySpellSession {
-            inner: b::SpellSession::new(s.vocab.clone(), s.ngram.clone(), s.params).map_err(err)?,
+            inner: b::SpellSession::shared(
+                s.vocab.clone(),
+                std::sync::Arc::clone(&s.ngram),
+                s.params,
+            )
+            .map_err(err)?,
         })
     }
 }

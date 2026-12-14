@@ -71,7 +71,7 @@ impl Composition {
                         prefix: exact_prefix.clone(),
                     }));
                     placed.push((CompositionStage::ExactMemory, stages.len()));
-                    data.exact = Some(Arc::new(exact.take().ok_or("no exact memory")?));
+                    data.exact = Some(exact.take().ok_or("no exact memory")?);
                 }
                 CompositionStage::MaskTerms => {
                     let terms = &mixture.as_ref().ok_or("no mixture")?.mask_terms;
@@ -109,7 +109,7 @@ impl Composition {
                     placed.push((CompositionStage::Slots, stages.len()));
                     data.slots = Some(SlotData {
                         slots: c.clone(),
-                        tables: Arc::new((**tables).clone()),
+                        tables: Arc::clone(tables),
                     });
                 }
                 CompositionStage::Spell => {
@@ -119,7 +119,7 @@ impl Composition {
                         params: spell.params,
                         max_words: spell.max_words.map(|n| n as usize),
                     });
-                    data.char_ngram = Some(Arc::new(spell.ngram.clone()));
+                    data.char_ngram = Some(Arc::clone(&spell.ngram));
                 }
                 CompositionStage::NumericRead => {
                     let n = numeric.take().ok_or("no numeric_read section")?;
@@ -168,10 +168,10 @@ impl Composition {
                 .collect::<Result<Vec<_>, String>>()?;
             let op = match st.read {
                 StepRead::Evidence(p) => StepOperator::EvidenceRead(Arc::new(
-                    crate::evidence_read::EvidenceRead::new(Arc::new(*p))?,
+                    crate::evidence_read::EvidenceRead::new(p)?,
                 )),
                 StepRead::Copy(p) => {
-                    StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(Arc::new(*p))?))
+                    StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(p)?))
                 }
             };
             let step = PlacedStep {
@@ -235,7 +235,7 @@ impl Composition {
             match st {
                 StageConfig::Exact(e) => {
                     let m = d.exact.as_ref().expect("checked by new");
-                    s.exact = Some((**m).clone());
+                    s.exact = Some(Arc::clone(m));
                     mixture.exact = Some(ExactMix::LogLinear {
                         k_base: e.k_base,
                         w: e.w,
@@ -260,7 +260,7 @@ impl Composition {
                             ..sd.slots.clone()
                         },
                         end: c.end,
-                        read: SlotRead::Learned(Box::new((*sd.tables).clone())),
+                        read: SlotRead::Learned(Arc::clone(&sd.tables)),
                     });
                     s.slot_rules = Some(sc.rules.clone());
                     s.composition.push(CompositionStage::Slots);
@@ -273,7 +273,7 @@ impl Composition {
         if let (Some(sp), Some(v)) = (&c.spell, &self.vocab) {
             s.spell = Some(SpellSection {
                 vocab: v.clone(),
-                ngram: (**d.char_ngram.as_ref().expect("checked by new")).clone(),
+                ngram: Arc::clone(d.char_ngram.as_ref().expect("checked by new")),
                 params: sp.params,
                 text: text.into(),
                 max_words: sp.max_words.map(|n| n as u64),
@@ -338,9 +338,9 @@ impl Composition {
                 to: st.to.clone(),
                 read: match &st.op {
                     StepOperator::EvidenceRead(r) => {
-                        StepRead::Evidence(Box::new(r.params().clone()))
+                        StepRead::Evidence(Arc::new(r.params().clone()))
                     }
-                    StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
+                    StepOperator::CopyRead(r) => StepRead::Copy(Arc::new(r.params().clone())),
                     StepOperator::ExactMix(_)
                     | StepOperator::MaskEvidence(_)
                     | StepOperator::Slots(_)

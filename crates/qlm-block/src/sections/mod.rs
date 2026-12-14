@@ -157,7 +157,8 @@ impl CompositionStage {
 /// The sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sections {
-    pub exact: Option<ExactMemory>,
+    /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
+    pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
     pub slots: Option<SlotSection>,
     pub spell: Option<SpellSection>,
@@ -360,7 +361,7 @@ impl Sections {
             .transpose()?;
         let s = Sections {
             exact: get(exact::NAME)
-                .map(|v| exact::from_section(ck, v, v1))
+                .map(|v| exact::from_section(ck, v, v1).map(std::sync::Arc::new))
                 .transpose()?,
             mixture: get(mixture::NAME)
                 .map(|v| mixture::from_section(ck, v, v1))

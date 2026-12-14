@@ -129,7 +129,7 @@ fn slots(reverse: bool) -> SlotSection {
             consume: false,
         },
         end: END,
-        read: SlotRead::Learned(Box::new(tables(reverse))),
+        read: SlotRead::Learned(std::sync::Arc::new(tables(reverse))),
     }
 }
 
@@ -140,7 +140,7 @@ fn spell() -> SpellSection {
         .map(|w| (w.chars().map(|c| vocab.symbol(c) as u16).collect(), 1.0))
         .collect();
     SpellSection {
-        ngram: CharNgram::count(&words, 3, vocab.n_sym()).unwrap(),
+        ngram: std::sync::Arc::new(CharNgram::count(&words, 3, vocab.n_sym()).unwrap()),
         vocab,
         params: SpellParams {
             lam: 0.9,
@@ -261,7 +261,7 @@ fn step() -> sections::StepSection {
         reads: Vec::new(),
         from: "prediction/below".into(),
         to: "prediction/read".into(),
-        read: sections::StepRead::Evidence(Box::new(EvidenceParams {
+        read: sections::StepRead::Evidence(std::sync::Arc::new(EvidenceParams {
             words: v,
             d,
             vectors: seq(v * d, 1.0),
@@ -309,7 +309,7 @@ fn step() -> sections::StepSection {
 fn all(reverse: bool) -> Sections {
     Sections {
         steps: vec![step()],
-        exact: Some(exact()),
+        exact: Some(std::sync::Arc::new(exact())),
         mixture: Some(Mixture {
             exact: Some(ExactMix::Linear {
                 floor: 1e-30,
