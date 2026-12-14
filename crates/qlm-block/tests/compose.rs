@@ -586,3 +586,88 @@ fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
     // other words go on
     s.push_unscored(5).unwrap();
 }
+
+/// Engine requirement 34, `unattested_after_prev`: a readout term filtered to the ids never attested after the
+/// previous pushed token reads the composition's own exact memory (bound into the base story session, not
+/// copied). At every position of a document, across sentence ends: the filtered model's base logits are, bit for
+/// bit, the unfiltered term's where the id is unattested after the previous token and the plain model's where it
+/// is attested (everywhere at the start, where there is no previous token). The attested set is the order-2 rows
+/// by a direct scan. Without a composition's exact memory the filter is refused: a bare story session and batch
+/// scoring of token ids.
+#[test]
+fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
+    use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
+    let base = model();
+    let v1 = base.v1();
+    let table = RowTable {
+        name: "e".into(),
+        rows: v1,
+        width: 2,
+        data: (0..v1 * 2).map(|i| (i as f64 * 0.37).sin()).collect(),
+    };
+    let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.11).cos()).collect();
+    let rows = |target| {
+        let term = RowTerm {
+            parts: vec![RowPart::Lookup {
+                table: 0,
+                offset: 1,
+            }],
+            w: w.clone(),
+            target,
+        };
+        ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
+    };
+    let with = |r: Option<ReadoutRows>| Arc::new((*base).clone().with_readout_rows(r).unwrap());
+    let (filtered, open, plain) = (
+        with(Some(rows(Target::UnattestedAfterPrev))),
+        with(Some(rows(Target::All))),
+        with(None),
+    );
+    let c = full(&base);
+    let ex = exact(&base);
+    // the attested set is the order-2 rows with a count, by a direct scan; everything at the start
+    let o2 = &ex.tables()[1];
+    for prev in 0..v1 {
+        let mut want = vec![false; v1];
+        for i in 0..o2.len() {
+            if o2.ctx[i] == prev as u64 && o2.count[i] > 0 {
+                want[o2.next[i] as usize] = true;
+            }
+        }
+        assert_eq!(ex.attested_after(Some(prev), v1), want, "after {prev}");
+    }
+    assert_eq!(ex.attested_after(None, v1), vec![true; v1]);
+    let mut a = c.session(filtered.clone(), Policy::Threshold, 64).unwrap();
+    let mut o = c.session(open.clone(), Policy::Threshold, 64).unwrap();
+    let mut p = c.session(plain.clone(), Policy::Threshold, 64).unwrap();
+    let (mut prev, mut acted, mut kept) = (None, 0, 0);
+    for &t in &doc(&base, 7) {
+        let (za, zo, zp) = (
+            a.base().base_logits(),
+            o.base().base_logits(),
+            p.base().base_logits(),
+        );
+        let att = ex.attested_after(prev, v1);
+        for k in 0..v1 {
+            let want = if att[k] { zp[k] } else { zo[k] };
+            assert_eq!(za[k].to_bits(), want.to_bits(), "id {k} after {prev:?}");
+        }
+        acted += att.iter().filter(|&&x| !x).count();
+        kept += att.iter().filter(|&&x| x).count();
+        a.push(t).unwrap();
+        o.push(t).unwrap();
+        p.push(t).unwrap();
+        prev = Some(t as usize);
+    }
+    assert!(
+        acted > 0 && kept > 0,
+        "both sides exercised: {acted} {kept}"
+    );
+    // refused without a composition's exact memory
+    let limits = StoryLimits { max_tokens: 64 };
+    assert!(StorySession::new(filtered.clone(), Policy::Threshold, limits).is_err());
+    let story = vec![vec![1, 2, base.end()]];
+    assert!(score_story(&filtered, &story, &Policy::Threshold, limits).is_err());
+    // the other filters' sessions are unaffected by the binding
+    assert!(StorySession::new(open.clone(), Policy::Threshold, limits).is_ok());
+}

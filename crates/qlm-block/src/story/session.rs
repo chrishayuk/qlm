@@ -49,6 +49,9 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     /// The readout rows' decayed-mean sums over the story's Token nodes (derived, rebuilt when the nodes are
     /// not an extension of those seen); `None` without decayed-mean parts.
     decay: Option<RefCell<StoryDecay>>,
+    /// The composition's exact memory, for readout terms filtered to the ids unattested after the previous token
+    /// ([`crate::readout::rows::Target::UnattestedAfterPrev`]): the composition's own tables, shared, not a copy.
+    exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
 }
 
 /// The decayed-mean sums of a story session, with the Token nodes and tokens they were advanced over, and, when a
@@ -104,7 +107,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             }
         }
         let tg = Self::token_graph(&model, path)?;
-        Self::with_graph(model, policy, limits, path, tg, false)
+        Self::with_graph(model, policy, limits, path, tg, false, None)
     }
 
     /// As [`StorySession::new`], writing the story's Token and Sentence nodes and their rows into
@@ -122,7 +125,23 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         let path = ReadPath::Graph {
             max_tokens: limits.max_tokens,
         };
-        Self::with_graph(model, policy, limits, path, Some(tg), true)
+        Self::with_graph(model, policy, limits, path, Some(tg), true, None)
+    }
+
+    /// As [`StorySession::on_graph`], with a composition's exact memory for readout terms filtered by what it
+    /// attests ([`crate::readout::rows::Target::UnattestedAfterPrev`]; [`crate::compose::Composition::session`]).
+    pub fn on_graph_with(
+        model: M,
+        policy: Policy,
+        limits: StoryLimits,
+        graph: qlm_wgraph::SharedGraph,
+        exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
+    ) -> Result<Self, String> {
+        let tg = TokenGraph::on(&model, graph, limits.max_tokens).map_err(|e| format!("{e:?}"))?;
+        let path = ReadPath::Graph {
+            max_tokens: limits.max_tokens,
+        };
+        Self::with_graph(model, policy, limits, path, Some(tg), true, exact)
     }
 
     fn with_graph(
@@ -132,10 +151,29 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         path: ReadPath,
         tg: Option<TokenGraph>,
         shared: bool,
+        exact: Option<std::sync::Arc<crate::exact::ExactMemory>>,
     ) -> Result<Self, String> {
         if model.readout_rows.is_some() && tg.is_none() {
             return Err("readout terms over named rows read the story's Token nodes: they run on the token graph".into());
         }
+        // a term filtered by exact memory's attestation reads a composition's exact memory: without one it is
+        // refused, never run unfiltered
+        let attests = (model.readout_rows.as_ref())
+            .is_some_and(|r| r.has_target(crate::readout::rows::Target::UnattestedAfterPrev));
+        match &exact {
+            None if attests => {
+                return Err("a readout term filtered to ids unattested after the previous token needs the composition's exact memory (a composed session)".into())
+            }
+            Some(e) if attests && e.vocab() != model.v1() => {
+                return Err(format!(
+                    "the exact memory covers {} ids, the model {}",
+                    e.vocab(),
+                    model.v1()
+                ))
+            }
+            _ => {}
+        }
+        let exact = exact.filter(|_| attests);
         let state = StoryState::new(model.end(), limits)
             .keeping(model.story_read.as_ref().map_or(0, |r| r.window()));
         let sentence = Session::new(model.clone(), policy.clone())?
@@ -164,6 +202,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             admitted: None,
             mode: Some(Mode::Observed),
             decay,
+            exact,
         })
     }
 
@@ -340,10 +379,17 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 .expect("readout rows run on the token graph (checked at the start)");
             let recent = tg.last_tokens(rr.reach());
             // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
-            let seen = rr.has_target_filter().then(|| tg.seen(z.len()));
-            let seen = seen.as_deref();
+            let seen = (rr.has_target(crate::readout::rows::Target::UnseenInStory))
+                .then(|| tg.seen(z.len()));
+            // the ids attested after the previous pushed token (END included; none at the story's start)
+            let attested = (self.exact.as_ref())
+                .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), z.len()));
+            let filters = crate::readout::rows::Filters {
+                seen: seen.as_deref(),
+                attested: attested.as_deref(),
+            };
             match &self.decay {
-                None => rr.add_to(&mut z, &recent, &rr.decay_state(), seen),
+                None => rr.add_to(&mut z, &recent, &rr.decay_state(), &filters),
                 Some(d) => {
                     let d = &mut *d.borrow_mut();
                     if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
@@ -364,7 +410,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                         &d.tokens,
                         origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
                     ));
-                    rr.add_to(&mut z, &recent, &d.state, seen);
+                    rr.add_to(&mut z, &recent, &d.state, &filters);
                 }
             }
         }
@@ -640,10 +686,13 @@ pub fn score_story(
     let mut seen: Vec<usize> = Vec::new();
     let mut decay = m.readout_rows.as_ref().map(|r| r.decay_state());
     // the same tokens as flags over the outcomes, for terms filtered to the unseen ones (engine requirement 34)
-    let filtered = m
-        .readout_rows
-        .as_ref()
-        .is_some_and(|r| r.has_target_filter());
+    use crate::readout::rows::Target;
+    if (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnattestedAfterPrev)) {
+        return Err(StoryError::Unsupported(
+            "a readout term filtered to ids unattested after the previous token reads a composition's exact memory: score through a composed session",
+        ));
+    }
+    let filtered = (m.readout_rows.as_ref()).is_some_and(|r| r.has_target(Target::UnseenInStory));
     let mut seen_set = vec![false; if filtered { m.v1() } else { 0 }];
     for s in story {
         if let Some(&y) = s.iter().find(|&&y| y > m.end()) {
@@ -662,7 +711,11 @@ pub fn score_story(
                 let d = decay.as_mut().expect("made with the rows");
                 // token ids alone: observed text (an origin policy reads them as observed)
                 rr.advance(d, &seen, None);
-                rr.add_to(&mut z, &recent, d, filtered.then_some(seen_set.as_slice()));
+                let f = crate::readout::rows::Filters {
+                    seen: filtered.then_some(seen_set.as_slice()),
+                    attested: None,
+                };
+                rr.add_to(&mut z, &recent, d, &f);
             }
             seen.push(y);
             if let Some(f) = seen_set.get_mut(y) {

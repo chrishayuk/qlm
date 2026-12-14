@@ -219,6 +219,16 @@ pub fn decayed_means_direct(
     out
 }
 
+/// The outcome sets filtered terms are zeroed on, at one position ([`ReadoutRows::add_to`]): `v1` flags each,
+/// `None` where no term needs it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Filters<'a> {
+    /// The outcomes already in the story ([`Target::UnseenInStory`]).
+    pub seen: Option<&'a [bool]>,
+    /// The outcomes attested after the previous token ([`Target::UnattestedAfterPrev`]).
+    pub attested: Option<&'a [bool]>,
+}
+
 /// Which outcomes a term's product reaches (engine requirement 34).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Target {
@@ -228,6 +238,10 @@ pub enum Target {
     /// Only the outcomes not yet in the story: the product is zeroed at every token id already pushed, of any
     /// origin, the opening and END included (the seen set mask terms read, [`crate::mix::seen_tokens`]).
     UnseenInStory,
+    /// Only the outcomes never attested after the previous pushed token: the product is zeroed at every id with an
+    /// order-2 row after it in the composition's exact memory, and everywhere at a story's start
+    /// ([`crate::exact::ExactMemory::attested_after`]).
+    UnattestedAfterPrev,
 }
 
 impl Target {
@@ -236,6 +250,7 @@ impl Target {
         match self {
             Target::All => None,
             Target::UnseenInStory => Some("unseen_in_story"),
+            Target::UnattestedAfterPrev => Some("unattested_after_prev"),
         }
     }
 
@@ -243,8 +258,9 @@ impl Target {
     pub fn of_name(s: &str) -> Result<Target, String> {
         match s {
             "unseen_in_story" => Ok(Target::UnseenInStory),
+            "unattested_after_prev" => Ok(Target::UnattestedAfterPrev),
             _ => Err(format!(
-                "unknown target filter {s:?} (known: \"unseen_in_story\")"
+                "unknown target filter {s:?} (known: \"unseen_in_story\", \"unattested_after_prev\")"
             )),
         }
     }
@@ -417,9 +433,14 @@ impl ReadoutRows {
         self.decayed().any(|(.., o)| o.is_some())
     }
 
-    /// Whether any term is filtered by its target (so [`ReadoutRows::add_to`] needs the story's seen set).
+    /// Whether any term is filtered by its target (so [`ReadoutRows::add_to`] needs a filter set).
     pub fn has_target_filter(&self) -> bool {
         self.terms.iter().any(|t| t.target != Target::All)
+    }
+
+    /// Whether any term is filtered by `target` (each filter needs its own set in [`Filters`]).
+    pub fn has_target(&self, target: Target) -> bool {
+        self.terms.iter().any(|t| t.target == target)
     }
 
     /// Whether any part is a decayed mean (so [`ReadoutRows::add_to`] needs an advanced [`DecayState`]).
@@ -532,19 +553,13 @@ impl ReadoutRows {
     /// Adds every term to the logits `z` (`v1`), in list order: each term's product `row W` summed in full over
     /// the row (in row order), then added. `recent`: the story's last tokens, most recent first (at least
     /// [`ReadoutRows::reach`] of them, or every token of a shorter story); `decay`: the decayed-mean sums,
-    /// advanced to the story ([`ReadoutRows::advance`]); `seen`: which outcomes are already in the story (`v1`
-    /// flags, [`crate::mix::seen_tokens`]), needed when a term is filtered ([`ReadoutRows::has_target_filter`]):
-    /// such a term's product is set to zero at every seen outcome before it is added.
-    pub fn add_to(
-        &self,
-        z: &mut [f64],
-        recent: &[usize],
-        decay: &DecayState,
-        seen: Option<&[bool]>,
-    ) {
+    /// advanced to the story ([`ReadoutRows::advance`]); `filters`: the outcome sets filtered terms are zeroed on
+    /// ([`Filters`]), each needed when a term has that filter ([`ReadoutRows::has_target`]): such a term's product
+    /// is set to zero there before it is added.
+    pub fn add_to(&self, z: &mut [f64], recent: &[usize], decay: &DecayState, filters: &Filters) {
         assert_eq!(z.len(), self.v1, "logits over v1 outcomes");
-        if let Some(s) = seen {
-            assert_eq!(s.len(), self.v1, "a seen flag per outcome");
+        for s in [filters.seen, filters.attested].into_iter().flatten() {
+            assert_eq!(s.len(), self.v1, "a flag per outcome");
         }
         assert_eq!(
             decay.sums.len(),
@@ -560,9 +575,18 @@ impl ReadoutRows {
                 let w = &term.w[j * self.v1..(j + 1) * self.v1];
                 acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
             }
-            if term.target == Target::UnseenInStory {
-                let seen = seen.expect("a filtered term needs the story's seen set");
-                (acc.iter_mut().zip(seen))
+            let zero = match term.target {
+                Target::All => None,
+                Target::UnseenInStory => {
+                    Some((filters.seen).expect("a filtered term needs the story's seen set"))
+                }
+                Target::UnattestedAfterPrev => Some(
+                    (filters.attested)
+                        .expect("a filtered term needs the ids attested after the previous token"),
+                ),
+            };
+            if let Some(zero) = zero {
+                (acc.iter_mut().zip(zero))
                     .filter(|(_, &s)| s)
                     .for_each(|(a, _)| *a = 0.0);
             }
@@ -614,7 +638,7 @@ mod tests {
         assert_eq!(rr.reach(), 2);
         // one token so far: offset 1 is token 1, offset 2 is before (3)
         let mut z = vec![1.0, 2.0, 3.0];
-        rr.add_to(&mut z, &[1], &rr.decay_state(), None);
+        rr.add_to(&mut z, &[1], &rr.decay_state(), &Filters::default());
         let row: Vec<f64> = [&t.data[2..4], &t.data[6..8]].concat();
         for k in 0..v1 {
             let p: f64 = (0..4).fold(0.0, |s, j| s + row[j] * w[j * v1 + k]);
@@ -641,8 +665,12 @@ mod tests {
         let seen = [false, true, false, true];
         let base = [0.5, -1.0, 2.0, 0.25];
         let (mut a, mut b) = (base, base);
-        all.add_to(&mut a, &[2], &all.decay_state(), None);
-        only.add_to(&mut b, &[2], &only.decay_state(), Some(&seen));
+        all.add_to(&mut a, &[2], &all.decay_state(), &Filters::default());
+        let f = Filters {
+            seen: Some(&seen),
+            attested: None,
+        };
+        only.add_to(&mut b, &[2], &only.decay_state(), &f);
         for k in 0..v1 {
             // bit for bit: the unfiltered sum where unseen, the base where seen
             assert_eq!(
@@ -652,8 +680,43 @@ mod tests {
         }
         // an unfiltered term ignores the seen set
         let mut c = base;
-        all.add_to(&mut c, &[2], &all.decay_state(), Some(&seen));
+        let both = Filters {
+            seen: Some(&seen),
+            attested: Some(&seen),
+        };
+        all.add_to(&mut c, &[2], &all.decay_state(), &both);
         assert_eq!(c, a);
+        // the second filter reads its own set, not the seen set
+        let att = [true, false, false, true];
+        let other = ReadoutRows::new(
+            4,
+            vec![table("ew", 5, 2)],
+            vec![term(Target::UnattestedAfterPrev)],
+            v1,
+        )
+        .unwrap();
+        let mut d = base;
+        let f = Filters {
+            seen: Some(&seen),
+            attested: Some(&att),
+        };
+        other.add_to(&mut d, &[2], &other.decay_state(), &f);
+        for k in 0..v1 {
+            assert_eq!(
+                d[k].to_bits(),
+                if att[k] { base[k] } else { a[k] }.to_bits()
+            );
+        }
+        assert!(other.has_target(Target::UnattestedAfterPrev));
+        assert!(!other.has_target(Target::UnseenInStory));
+        assert_eq!(
+            Target::of_name("unattested_after_prev"),
+            Ok(Target::UnattestedAfterPrev)
+        );
+        assert_eq!(
+            Target::UnattestedAfterPrev.name(),
+            Some("unattested_after_prev")
+        );
         assert_eq!(
             Target::of_name("unseen_in_story"),
             Ok(Target::UnseenInStory)
@@ -768,7 +831,7 @@ mod tests {
         assert_eq!(st.seen(), 60);
         // the term adds its row's product
         let mut z = vec![0.5, -0.5];
-        rr.add_to(&mut z, &[], &st, None);
+        rr.add_to(&mut z, &[], &st, &Filters::default());
         let row = &rr.rows(&[], &st)[0];
         for k in 0..2 {
             let p = (0..row.len()).fold(0.0, |s, j| s + row[j] * rr.terms[0].w[j * 2 + k]);
