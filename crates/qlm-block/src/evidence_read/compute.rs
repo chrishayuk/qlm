@@ -16,6 +16,28 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
     s
 }
 
+/// `v[w] += dot(row w of vectors, t)` for every word: the same left-to-right sum per word as [`dot`], taken for
+/// eight words at a time (eight independent sums, so the values are bit for bit those of one word at a time).
+pub(crate) fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64]) {
+    let mut rows = vectors.chunks_exact(d);
+    let (eights, rest) = v.as_chunks_mut::<8>();
+    for o in eights {
+        let r: [&[f64]; 8] = std::array::from_fn(|_| rows.next().expect("a vector per word"));
+        let mut s = [0.0f64; 8];
+        for (k, &x) in t.iter().enumerate() {
+            for j in 0..8 {
+                s[j] += r[j][k] * x;
+            }
+        }
+        for j in 0..8 {
+            o[j] += s[j];
+        }
+    }
+    for o in rest {
+        *o += dot(rows.next().expect("a vector per word"), t);
+    }
+}
+
 /// The state vector of a position: the read's [`crate::state_read::StateSpec`] over the position node's rows.
 pub fn state(p: &EvidenceParams, g: &Graph, position: NodeId) -> Result<Vec<f64>, String> {
     let out = p.state.read(g, position)?;
@@ -131,9 +153,7 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
         *s /= c;
     }
     let topic = vec_mat(&sums, &p.topic, d);
-    for (w, o) in v.iter_mut().enumerate() {
-        *o += dot(e(w as u32), &topic);
-    }
+    add_products(&mut v, &p.vectors, d, &topic);
     Ok(v)
 }
 
@@ -166,4 +186,37 @@ pub fn mix(p: &EvidenceParams, lp: &[f64], mut evidence: Vec<f64>) -> Result<Vec
         *x -= z;
     }
     Ok(q)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{add_products, dot};
+
+    /// The eight-word kernel gives every word's product bit for bit as one word at a time, for word counts that
+    /// are and are not a multiple of eight, values of mixed sign and scale.
+    #[test]
+    fn the_eight_word_products_are_bit_identical_to_one_word_at_a_time() {
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            ((x >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 10f64.powi((x % 7) as i32 - 3)
+        };
+        for (words, d) in [(1, 3), (8, 5), (17, 128), (64, 1), (203, 64)] {
+            let vectors: Vec<f64> = (0..words * d).map(|_| next()).collect();
+            let t: Vec<f64> = (0..d).map(|_| next()).collect();
+            let start: Vec<f64> = (0..words).map(|_| next()).collect();
+            let mut fast = start.clone();
+            add_products(&mut fast, &vectors, d, &t);
+            let slow: Vec<f64> = (start.iter().enumerate())
+                .map(|(w, s)| s + dot(&vectors[w * d..(w + 1) * d], &t))
+                .collect();
+            assert_eq!(
+                fast.iter().map(|f| f.to_bits()).collect::<Vec<_>>(),
+                slow.iter().map(|f| f.to_bits()).collect::<Vec<_>>(),
+                "{words} words of {d}"
+            );
+        }
+    }
 }
