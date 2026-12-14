@@ -607,10 +607,7 @@ fn an_engine_without_a_section_refuses_it() {
     let ck = Checkpoint::open(&p).unwrap();
     // an engine that knows story/1 only (the base's requirement) refuses slots/1
     let e = ck.check_requires(&["story/1"]).unwrap_err().to_string();
-    assert!(
-        e.contains("slots/1") && e.contains("composition/1"),
-        "{e}"
-    );
+    assert!(e.contains("slots/1") && e.contains("composition/1"), "{e}");
     assert!(ck.check_requires(qlm_block::model::SUPPORTED).is_ok());
 }
 
