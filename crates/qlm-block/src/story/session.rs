@@ -190,7 +190,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                     state: r.decay_state(),
                 })
             });
-        Ok(StorySession {
+        let s = StorySession {
             model,
             policy,
             state,
@@ -203,7 +203,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             mode: Some(Mode::Observed),
             decay,
             exact,
-        })
+        };
+        // the first position's rows (its sentence node's); the node's room covers them ([`TokenGraph`]'s row width)
+        s.write_readout();
+        Ok(s)
     }
 
     fn token_graph(model: &Model, path: ReadPath) -> Result<Option<TokenGraph>, String> {
@@ -375,80 +378,112 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     pub fn base_logits(&self) -> Vec<f64> {
         let mut z = self.sentence.next_logits().0;
         let v1 = z.len();
-        self.with_readout(v1, |rr, recent, decay, filters| {
-            rr.add_to(&mut z, recent, decay, filters)
-        });
+        if let Some(rows) = self.readout_rows() {
+            let rr = self.model.readout_rows.as_ref().expect("rows were read");
+            self.with_filters(v1, |filters| rr.add_rows_to(&mut z, &rows, filters));
+        }
         z
     }
 
     /// The model's readout terms over named rows at the next position, in list order: each term's row and what it
     /// adds to the logits ([`crate::readout::rows::ReadoutRows::readings`]). The block's readout plus these
     /// contributions, added in order, is [`StorySession::base_logits`] bit for bit. Empty without readout terms.
+    /// The rows are the ones on the position's node ([`crate::token_graph::READOUT_TERM`]).
     pub fn readout_terms(&self) -> Vec<crate::readout::rows::TermReading> {
+        let Some(rows) = self.readout_rows() else {
+            return Vec::new();
+        };
+        let rr = self.model.readout_rows.as_ref().expect("rows were read");
         let v1 = self.model.v1();
-        (self.with_readout(v1, |rr, recent, decay, filters| {
-            rr.readings(recent, decay, filters)
-        }))
-        .unwrap_or_default()
+        self.with_filters(v1, |filters| rr.readings_of(rows, filters))
     }
 
-    /// Runs `f` on the model's readout terms with their inputs at the next position (the story's last Token nodes,
-    /// the decayed sums brought up to date, the filters), for logits of length `v1`; None without readout terms.
-    fn with_readout<R>(
+    /// The readout terms' rows at the next position, as the readout reads them: from the position's query node
+    /// ([`crate::token_graph::READOUT_TERM`]). None without readout terms.
+    pub fn readout_rows(&self) -> Option<Vec<Vec<f64>>> {
+        self.model.readout_rows.as_ref()?;
+        let tg = (self.sentence.token_graph())
+            .expect("readout rows run on the token graph (checked at the start)");
+        Some(tg.readout().expect("written when the position was completed"))
+    }
+
+    /// An intervention: replaces the readout terms' rows at the next position on its query node (`rows[i]`: term
+    /// `i`'s), so the readout, the inspection and any read of the node see them. The position's later reads use
+    /// them; the next token's position is computed afresh from the story. Refused (nothing changes): a model
+    /// without readout terms, a count or width that is not the terms', a value that is not finite, or an open
+    /// region.
+    pub fn set_readout_rows(&mut self, rows: &[Vec<f64>]) -> Result<(), StoryError> {
+        if self.model.readout_rows.is_none() {
+            return Err(StoryError::Unsupported("a model without readout terms"));
+        }
+        let tg = (self.sentence.token_graph())
+            .expect("readout rows run on the token graph (checked at the start)");
+        tg.set_readout(rows)
+            .map_err(|e| StoryError::Graph(format!("{e:?}")))
+    }
+
+    /// Computes the readout terms' rows at the next position from the story (its last Token nodes and the decayed
+    /// sums brought up to date) and writes them on its query node: called once the position is complete (at the
+    /// start, after each token with its origin, and on a reset). Nothing without readout terms.
+    fn write_readout(&self) {
+        let Some(rr) = self.model.readout_rows.as_ref() else {
+            return;
+        };
+        let tg = (self.sentence.token_graph())
+            .expect("readout rows run on the token graph (checked at the start)");
+        let recent = tg.last_tokens(rr.reach());
+        let rows = match &self.decay {
+            None => rr.rows(&recent, &rr.decay_state()),
+            Some(d) => {
+                let d = &mut *d.borrow_mut();
+                if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
+                    d.state = rr.decay_state();
+                    d.origins.clear();
+                }
+                let origins = if rr.has_origin_policy() {
+                    let new = origins_of(tg, &d.nodes[d.origins.len()..]);
+                    d.origins.extend(new);
+                    Some(d.origins.as_slice())
+                } else {
+                    None
+                };
+                rr.advance(&mut d.state, &d.tokens, origins);
+                debug_assert!(decay_is_direct(
+                    rr,
+                    &d.state,
+                    &d.tokens,
+                    origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
+                ));
+                rr.rows(&recent, &d.state)
+            }
+        };
+        tg.set_readout(&rows)
+            .expect("the room was checked with the node; written outside regions");
+    }
+
+    /// Runs `f` on the outcome sets the readout terms' filters read at the next position, for logits of length
+    /// `v1`: the story's seen set, the ids attested after the previous token, the last pushed ids.
+    fn with_filters<R>(
         &self,
         v1: usize,
-        f: impl FnOnce(
-            &crate::readout::rows::ReadoutRows,
-            &[usize],
-            &crate::readout::rows::DecayState,
-            &crate::readout::rows::Filters,
-        ) -> R,
-    ) -> Option<R> {
-        let rr = self.model.readout_rows.as_ref()?;
-        {
-            let tg = (self.sentence.token_graph())
-                .expect("readout rows run on the token graph (checked at the start)");
-            let recent = tg.last_tokens(rr.reach());
-            // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
-            let seen =
-                (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
-            // the ids attested after the previous pushed token (END included; none at the story's start)
-            let attested = (self.exact.as_ref())
-                .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), v1));
-            // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
-            let last = tg.last_tokens(rr.exclude_reach());
-            let filters = crate::readout::rows::Filters {
-                seen: seen.as_deref(),
-                attested: attested.as_deref(),
-                last: &last,
-                pushed: last.len(),
-            };
-            match &self.decay {
-                None => Some(f(rr, &recent, &rr.decay_state(), &filters)),
-                Some(d) => {
-                    let d = &mut *d.borrow_mut();
-                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
-                        d.state = rr.decay_state();
-                        d.origins.clear();
-                    }
-                    let origins = if rr.has_origin_policy() {
-                        let new = origins_of(tg, &d.nodes[d.origins.len()..]);
-                        d.origins.extend(new);
-                        Some(d.origins.as_slice())
-                    } else {
-                        None
-                    };
-                    rr.advance(&mut d.state, &d.tokens, origins);
-                    debug_assert!(decay_is_direct(
-                        rr,
-                        &d.state,
-                        &d.tokens,
-                        origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
-                    ));
-                    Some(f(rr, &recent, &d.state, &filters))
-                }
-            }
-        }
+        f: impl FnOnce(&crate::readout::rows::Filters) -> R,
+    ) -> R {
+        let rr = self.model.readout_rows.as_ref().expect("readout terms");
+        let tg = (self.sentence.token_graph())
+            .expect("readout rows run on the token graph (checked at the start)");
+        // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
+        let seen = (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
+        // the ids attested after the previous pushed token (END included; none at the story's start)
+        let attested = (self.exact.as_ref())
+            .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), v1));
+        // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
+        let last = tg.last_tokens(rr.exclude_reach());
+        f(&crate::readout::rows::Filters {
+            seen: seen.as_deref(),
+            attested: attested.as_deref(),
+            last: &last,
+            pushed: last.len(),
+        })
     }
 
     /// The readout input at the next position (engine requirement 13): the vector the readout
@@ -548,6 +583,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             if let Some(a) = &mut self.admitted {
                 a.word(tok);
             }
+            self.write_readout();
             return Ok(());
         }
         let mut tg = self.sentence.take_token_graph();
@@ -568,6 +604,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if refold {
             self.terms = terms_of(&self.model, self.memory_state());
         }
+        self.write_readout();
         Ok(())
     }
 
@@ -655,6 +692,16 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.sentence = self.new_sentence(tg);
         self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
+        if let Some(d) = &self.decay {
+            let rr = self.model.readout_rows.as_ref().expect("decay comes with the rows");
+            *d.borrow_mut() = StoryDecay {
+                nodes: Vec::new(),
+                tokens: Vec::new(),
+                origins: Vec::new(),
+                state: rr.decay_state(),
+            };
+        }
+        self.write_readout();
         Ok(())
     }
 }
