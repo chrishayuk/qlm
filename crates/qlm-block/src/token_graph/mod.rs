@@ -89,6 +89,10 @@ pub const EMBED: &str = "block.embed";
 pub const HEAD_VALUE: &str = "block.value.head";
 /// The exact attribute holding a token node's position in its sentence.
 pub const POSITION: &str = "block.position";
+/// The dense type of the first-pass states ([`crate::heads`]) of a model that keeps them
+/// ([`Model::second_pass`]): position p's state is a row on its query node (the sentence node for p = 0, else
+/// the token node at p - 1), written when position p's token is taken.
+pub const FIRST: &str = "block.first";
 
 /// Where a session's attention is addressed: over token arrays (the parity reference) or over
 /// Token nodes of a working graph, which holds at most `max_tokens` tokens.
@@ -106,6 +110,7 @@ struct RowTypes {
     value: TypeId,
     embed: Option<TypeId>,
     heads: Vec<TypeId>,
+    first: Option<TypeId>,
 }
 
 /// The working graph of one session's tokens (see the module).
@@ -145,7 +150,12 @@ fn needs_embed(m: &Model) -> bool {
 /// reads them (d each).
 pub fn row_width(m: &Model) -> usize {
     let tables = 1 + usize::from(needs_embed(m)) + m.heads.len();
-    m.address.q1 + tables * m.d()
+    let first = if m.second_pass() {
+        m.first_pass_width()
+    } else {
+        0
+    };
+    m.address.q1 + tables * m.d() + first
 }
 
 /// The typed-state budgets of a token graph of `max_tokens` tokens whose nodes carry `width`
@@ -203,6 +213,10 @@ impl TokenGraph {
                 heads: (0..m.heads.len())
                     .map(|i| g.declare_dense(&format!("{HEAD_VALUE}{i}"), d))
                     .collect::<Result<_, _>>()?,
+                first: match m.second_pass() {
+                    true => Some(g.declare_dense(FIRST, m.first_pass_width())?),
+                    false => None,
+                },
             };
             (rows, g.types.id(POSITION))
         };
@@ -301,6 +315,29 @@ impl TokenGraph {
             .collect()
     }
 
+    /// Writes the next position's first-pass state `s` on its query node ([`TokenGraph::query`]), when its token
+    /// is taken. Refused (nothing written) on a graph that keeps no first-pass states, inside an open region or
+    /// beyond the dense budget; the token's [`TokenGraph::check_token`] covers it ([`row_width`] counts the row).
+    pub(crate) fn set_first(&self, s: &[f64]) -> Result<(), StateError> {
+        let t = (self.rows.first).ok_or(StateError::Malformed(
+            "a token graph that keeps no first-pass states",
+        ))?;
+        let n = self.query();
+        self.graph.borrow_mut().set_dense(n, t, s)
+    }
+
+    /// The first-pass states of the current sentence's positions so far, read from their nodes; a position's own
+    /// state, appended by [`crate::heads::FirstPassStore::push_state`] while it is read, is held until its token is
+    /// taken ([`TokenGraph::set_first`]).
+    pub(crate) fn first_rows<'a>(&'a self, g: &'a Graph) -> GraphFirst<'a> {
+        GraphFirst {
+            tg: self,
+            g,
+            count: self.len,
+            current: None,
+        }
+    }
+
     /// Whether one more token fits, without writing anything.
     pub fn check_token(&self) -> Result<(), StateError> {
         if self.tokens >= self.max_tokens {
@@ -387,5 +424,44 @@ impl TokenGraph {
         self.len += 1;
         self.tokens += 1;
         Ok(n)
+    }
+}
+
+/// The first-pass states of a sentence on its token graph ([`TokenGraph::first_rows`]): positions `0..count`
+/// from their nodes' [`FIRST`] rows, and the position being read (if appended) held here.
+pub(crate) struct GraphFirst<'a> {
+    tg: &'a TokenGraph,
+    g: &'a Graph,
+    count: usize,
+    current: Option<Vec<f64>>,
+}
+
+impl crate::heads::FirstPassRows for GraphFirst<'_> {
+    fn count(&self) -> usize {
+        self.count + usize::from(self.current.is_some())
+    }
+    fn row(&self, pos: usize) -> &[f64] {
+        if pos == self.count {
+            return self.current.as_deref().expect("the position's own state");
+        }
+        let t = self
+            .tg
+            .rows
+            .first
+            .expect("a graph keeping first-pass states");
+        let n = match pos {
+            0 => self.tg.sentence,
+            p => (self.tg.node_at(self.g, p - 1)).expect("a position of the sentence"),
+        };
+        self.g
+            .dense(n, t)
+            .expect("a first-pass state on each earlier position's node")
+    }
+}
+
+impl crate::heads::FirstPassStore for GraphFirst<'_> {
+    fn push_state(&mut self, s: Vec<f64>) {
+        assert!(self.current.is_none(), "one state per position");
+        self.current = Some(s);
     }
 }

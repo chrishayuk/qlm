@@ -293,6 +293,78 @@ fn routes_and_logits_are_equal_on_both_paths() {
     }
 }
 
+/// A second-pass model whose primary read and further head both add a contextual value: every position reads
+/// earlier first-pass states.
+fn context_model() -> Model {
+    let base = bench_data::model(Sizes::SMALL, false, 21);
+    let mut s = 7;
+    let mut r = |n: usize| -> Vec<f64> { (0..n).map(|_| 0.5 * bench_data::lcg(&mut s)).collect() };
+    let (rows, d) = (base.embed.rows(), base.d());
+    let mut m = base.clone().with_values(Embeddings::dense(d, r(rows * d)));
+    let din = m.first_pass_width();
+    let mut relevance = m.relevance.clone();
+    relevance.bb[1] += 3.0;
+    m.context = Some(qlm_block::heads::ContextValue::new(din, d, r(din * d)).unwrap());
+    m.heads = vec![Head {
+        relevance,
+        attention: AttentionConfig {
+            candidates: Candidates::default(),
+            selection: Selection::All,
+            weighting: Weighting::Softmax { temp: 1.0 },
+        },
+        values: Embeddings::dense(d, r(rows * d)),
+        context: Some(qlm_block::heads::ContextValue::new(din, d, r(din * d)).unwrap()),
+    }];
+    assert!(m.second_pass());
+    m
+}
+
+/// The first-pass states a contextual value reads are rows on the token graph's nodes (position p's on its query
+/// node: the sentence node, then the token before it), written as each token is taken, and read from there: the
+/// routes, logits and losses equal the array path's bit for bit.
+#[test]
+fn first_pass_states_are_rows_on_their_nodes_and_read_from_there() {
+    let m = context_model();
+    for seq in sentences(m.v) {
+        let a = trace(&m, &seq, &Policy::Threshold, ReadPath::Array);
+        assert_eq!(a, trace(&m, &seq, &Policy::Threshold, graph_path(64)));
+    }
+    let seq = &sentences(m.v)[0];
+    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
+    for &y in seq {
+        s.push(y);
+    }
+    let tg = s.token_graph().unwrap();
+    let g = tg.graph();
+    let g = g.borrow();
+    let first = g.types.get(qlm_block::token_graph::FIRST).unwrap();
+    let toks = g.token_nodes();
+    assert_eq!(toks.len(), seq.len());
+    // position 0's on the sentence node, position p's on token p - 1: every token but the last carries one
+    let nodes: Vec<_> = std::iter::once(tg.sentence())
+        .chain(toks[..toks.len() - 1].iter().copied())
+        .collect();
+    for n in nodes {
+        assert_eq!(
+            g.dense(n, first).map(|r| r.len()),
+            Some(m.first_pass_width()),
+            "node {n}"
+        );
+    }
+    assert!(g.dense(*toks.last().unwrap(), first).is_none());
+    // a model that keeps no first-pass states writes none
+    let plain = bench_data::model(Sizes::SMALL, false, 21);
+    assert!(!plain.second_pass());
+    let mut s = Session::on_path(&plain, Policy::Threshold, graph_path(64)).unwrap();
+    s.push(seq[0]);
+    let g = s.token_graph().unwrap().graph();
+    assert!(g
+        .borrow()
+        .types
+        .get(qlm_block::token_graph::FIRST)
+        .is_none());
+}
+
 #[test]
 fn second_pass_models_are_equal_on_both_paths() {
     // further heads still address the token array; the primary route is the graph's

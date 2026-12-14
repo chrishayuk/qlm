@@ -342,7 +342,7 @@ impl Model {
 
     /// [`Model::first_pass_at`] with its reads taken from `reads`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn first_pass_at_from(
+    pub(crate) fn first_pass_at_from<F: crate::heads::FirstPassRows + ?Sized>(
         &self,
         reads: crate::token_graph::Reads<'_>,
         seq: &[usize],
@@ -350,10 +350,10 @@ impl Model {
         route: &Route,
         rt: &[f64],
         x: &[f64],
-        first: &[Vec<f64>],
+        first: &F,
     ) -> Vec<f64> {
         if self.second_pass() {
-            first[t].clone()
+            first.row(t).to_vec()
         } else {
             self.first_pass_state(reads, seq, route, &x[2 * self.d()..], rt)
         }

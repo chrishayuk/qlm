@@ -48,7 +48,8 @@ pub struct Session<M: Deref<Target = Model>> {
     /// The role blocks' filters after the appended tokens (empty without role blocks).
     roles: Vec<RoleFilter>,
     /// First-pass states of the appended positions ([`crate::heads`]; empty for single-read
-    /// models).
+    /// models), on the array path only: on the graph path they are rows on their nodes
+    /// ([`crate::token_graph::FIRST`]).
     first: std::cell::RefCell<Vec<Vec<f64>>>,
     /// The story read's candidates for this sentence ([`crate::story::StoryRead`]); `None` for a
     /// sentence on its own.
@@ -202,33 +203,56 @@ impl<M: Deref<Target = Model>> Session<M> {
     ) -> (Vec<f64>, Vec<f64>) {
         let t = self.tokens.len();
         let mut x = Vec::with_capacity(self.model.width());
-        let mut first = self.first.borrow_mut();
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
-        let reads = match &borrowed {
-            None => Reads::Array,
-            Some((tg, g)) => Reads::Graph { tg, g },
-        };
         let (m, story) = (&self.model, self.story.as_ref());
-        let (rt, _, _) = m.position_from(
-            reads,
-            &self.tokens,
-            t,
-            route,
-            &self.roles,
-            &mut first,
-            &mut x,
-            parts.as_deref_mut(),
-        );
-        let s1 = if story.is_some() && m.story_read.is_some() {
-            m.first_pass_at_from(reads, &self.tokens, t, route, &rt, &x, &first)
-        } else {
-            Vec::new()
+        let wants_s1 = story.is_some() && m.story_read.is_some();
+        let (tokens, roles) = (&self.tokens, &self.roles);
+        let s1 = match &borrowed {
+            // the array path (the parity reference): earlier states in the session's array; the position's own
+            // state is kept only once its token is appended
+            None => {
+                let mut first = self.first.borrow_mut();
+                let (rt, _, _) = m.position_from(
+                    Reads::Array,
+                    tokens,
+                    t,
+                    route,
+                    roles,
+                    &mut *first,
+                    &mut x,
+                    parts.as_deref_mut(),
+                );
+                let s1 = match wants_s1 {
+                    true => m.first_pass_at_from(Reads::Array, tokens, t, route, &rt, &x, &*first),
+                    false => Vec::new(),
+                };
+                first.truncate(t);
+                s1
+            }
+            // the graph path: earlier states are rows on their nodes; the position's own is written when its
+            // token is taken ([`Session::keep_first_pass`])
+            Some((tg, g)) => {
+                let reads = Reads::Graph { tg, g };
+                let mut first = tg.first_rows(g);
+                let (rt, _, _) = m.position_from(
+                    reads,
+                    tokens,
+                    t,
+                    route,
+                    roles,
+                    &mut first,
+                    &mut x,
+                    parts.as_deref_mut(),
+                );
+                match wants_s1 {
+                    true => m.first_pass_at_from(reads, tokens, t, route, &rt, &x, &first),
+                    false => Vec::new(),
+                }
+            }
         };
         drop(borrowed);
         m.finish_recorded(&mut x, &s1, story, parts);
-        // the position's own first-pass state is kept only once its token is appended
-        first.truncate(t);
         (x, s1)
     }
 
@@ -326,7 +350,11 @@ impl<M: Deref<Target = Model>> Session<M> {
         let primary = m.read_from(reads, Table::Values, &self.tokens, route);
         let s = m.first_pass_state(reads, &self.tokens, route, &cols, &primary);
         drop(borrowed);
-        self.first.get_mut().push(s);
+        match &self.graph {
+            // on its node, the token graph's authority: the room was checked with the token's
+            Some(tg) => tg.set_first(&s).expect("room checked"),
+            None => self.first.get_mut().push(s),
+        }
     }
 
     fn advance_role(&mut self, tok: usize) {
