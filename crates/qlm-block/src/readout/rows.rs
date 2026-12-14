@@ -24,8 +24,13 @@
 //! Tables, weights, offsets, decays, origin policies and `before` are model data; the engine only addresses,
 //! sums and multiplies.
 //!
-//! Applied in story execution only ([`crate::story::StorySession`] on its token graph), as the story read is;
-//! a model with readout rows is not a single-read model, so interventions and explanations refuse it.
+//! Applied in story execution only ([`crate::story::StorySession`] on its token graph), as the story read is.
+//! Each term's row at a position is written on the position's query node as the dense row `readout.term{i}`
+//! ([`crate::token_graph::READOUT_TERM`]) once the position is complete, and the readout multiplies the row it
+//! reads there: replacing it ([`crate::story::StorySession::set_readout_rows`]) is an intervention, and
+//! [`crate::story::StorySession::readout_terms`] reports each term's row and contribution. A model with readout
+//! rows is not a single-read model, so the block's own interventions and explanations
+//! (`intervene`, `explain`) still refuse it.
 
 /// A model table that terms read rows of: `rows x width`, row-major.
 #[derive(Clone, Debug, PartialEq)]

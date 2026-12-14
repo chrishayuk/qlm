@@ -404,7 +404,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.model.readout_rows.as_ref()?;
         let tg = (self.sentence.token_graph())
             .expect("readout rows run on the token graph (checked at the start)");
-        Some(tg.readout().expect("written when the position was completed"))
+        Some(
+            tg.readout()
+                .expect("written when the position was completed"),
+        )
     }
 
     /// An intervention: replaces the readout terms' rows at the next position on its query node (`rows[i]`: term
@@ -463,19 +466,16 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// Runs `f` on the outcome sets the readout terms' filters read at the next position, for logits of length
     /// `v1`: the story's seen set, the ids attested after the previous token, the last pushed ids.
-    fn with_filters<R>(
-        &self,
-        v1: usize,
-        f: impl FnOnce(&crate::readout::rows::Filters) -> R,
-    ) -> R {
+    fn with_filters<R>(&self, v1: usize, f: impl FnOnce(&crate::readout::rows::Filters) -> R) -> R {
         let rr = self.model.readout_rows.as_ref().expect("readout terms");
         let tg = (self.sentence.token_graph())
             .expect("readout rows run on the token graph (checked at the start)");
         // the seen set, for terms filtered to the story's unseen outcomes (engine requirement 34)
-        let seen = (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
+        let seen =
+            (rr.has_target(crate::readout::rows::Target::UnseenInStory)).then(|| tg.seen(v1));
         // the ids attested after the previous pushed token (END included; none at the story's start)
-        let attested = (self.exact.as_ref())
-            .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), v1));
+        let attested =
+            (self.exact.as_ref()).map(|e| e.attested_after(tg.last_tokens(1).first().copied(), v1));
         // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
         let last = tg.last_tokens(rr.exclude_reach());
         f(&crate::readout::rows::Filters {
@@ -693,7 +693,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.terms = terms_of(&self.model, self.memory_state());
         self.history.clear();
         if let Some(d) = &self.decay {
-            let rr = self.model.readout_rows.as_ref().expect("decay comes with the rows");
+            let rr = self
+                .model
+                .readout_rows
+                .as_ref()
+                .expect("decay comes with the rows");
             *d.borrow_mut() = StoryDecay {
                 nodes: Vec::new(),
                 tokens: Vec::new(),

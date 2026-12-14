@@ -12,9 +12,9 @@
 
 mod common;
 
+use common::readout_terms::*;
 use common::story_ck::{checkpoint, tmp};
-use common::{memory, PARAMS};
-use qlm_block::bench_data::{self, lcg};
+use common::PARAMS;
 use qlm_block::sections::{self, Dependency, MODEL_FEATURES};
 use qlm_block::*;
 use qlm_format::Checkpoint;
@@ -22,17 +22,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-fn rand(n: usize, scale: f64, seed: u64) -> Vec<f64> {
-    let mut s = seed;
-    (0..n).map(|_| scale * lcg(&mut s)).collect()
-}
-
-fn base_model() -> Model {
-    let mut m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
-    m.story = Some(memory(m.v1(), PARAMS, 7));
-    m
-}
 
 fn parts(m: &Model) -> ModelSections {
     let (rows, d, din, w) = (m.embed.rows(), m.d(), m.first_pass_width(), 3);
@@ -119,22 +108,6 @@ fn write(
     let p = prov(&s.model);
     sections::write(base, &out, &s, &p, deps, "now").map(|id| (out, id))
 }
-
-fn stories(m: &Model) -> Vec<Vec<Vec<usize>>> {
-    (0..3)
-        .map(|k| {
-            (0..5)
-                .map(|i| {
-                    let mut s = bench_data::sentence(3 + (k + i) % 4, m.v, (10 * k + i) as u64);
-                    *s.last_mut().unwrap() = m.end();
-                    s
-                })
-                .collect()
-        })
-        .collect()
-}
-
-const LIMITS: StoryLimits = StoryLimits { max_tokens: 1000 };
 
 /// The base model composed in memory, as the research loader composes it.
 fn composed(m: &Model, ms: &ModelSections) -> Model {
@@ -229,53 +202,6 @@ fn model_sections_round_trip_to_the_composed_model() {
         );
     }
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// Readout terms over two offsets of one table and a third offset of another, `before` END.
-fn rows(m: &Model) -> readout::rows::ReadoutRows {
-    use readout::rows::{RowPart, RowTable, RowTerm, Target};
-    let v1 = m.v1();
-    let tables = vec![
-        RowTable {
-            name: "ew".into(),
-            rows: v1,
-            width: 3,
-            data: rand(v1 * 3, 0.8, 31),
-        },
-        RowTable {
-            name: "f2".into(),
-            rows: v1 + 1,
-            width: 2,
-            data: rand((v1 + 1) * 2, 0.8, 32),
-        },
-    ];
-    let terms = vec![
-        RowTerm {
-            parts: vec![
-                RowPart::Lookup {
-                    table: 0,
-                    offset: 1,
-                },
-                RowPart::Lookup {
-                    table: 0,
-                    offset: 2,
-                },
-            ],
-            w: rand(6 * v1, 0.5, 33),
-            target: Target::All,
-            exclude_recent: 0,
-        },
-        RowTerm {
-            parts: vec![RowPart::Lookup {
-                table: 1,
-                offset: 3,
-            }],
-            w: rand(2 * v1, 0.5, 34),
-            target: Target::All,
-            exclude_recent: 0,
-        },
-    ];
-    readout::rows::ReadoutRows::new(m.end(), tables, terms, v1).unwrap()
 }
 
 /// The terms' sum written out: each term's row (its tables' rows for the story's tokens `offset` back, END
@@ -648,38 +574,6 @@ fn malformed_model_sections_are_refused() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Readout rows with a decayed-mean part (engine requirement 32, part 2): a lookup term and a term of a lookup and
-/// the decayed means of a table over the tokens at least 4 back.
-fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
-    use readout::rows::{RowPart, RowTerm, Target};
-    let mut r = rows(m);
-    let v1 = m.v1();
-    let decays = vec![0.7, 0.9, 0.97, 0.995];
-    let terms = vec![
-        r.terms[0].clone(),
-        RowTerm {
-            parts: vec![
-                RowPart::Lookup {
-                    table: 1,
-                    offset: 3,
-                },
-                RowPart::DecayedMean {
-                    table: 0,
-                    min_offset: 4,
-                    decays,
-                    origins: None,
-                },
-            ],
-            w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
-            target: Target::All,
-            exclude_recent: 0,
-        },
-    ];
-    r = readout::rows::ReadoutRows::new(m.end(), r.tables, terms, v1).unwrap();
-    assert!(r.has_decay());
-    r
-}
-
 #[test]
 fn a_decayed_mean_row_is_the_direct_sum_in_story_execution_and_round_trips_as_version_2() {
     let dir = tmp("readout-decay");
@@ -764,15 +658,6 @@ fn a_decayed_mean_row_is_the_direct_sum_in_story_execution_and_round_trips_as_ve
     edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(1));
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// `decay_rows` with an origin policy on its decayed mean.
-fn decay_rows_from(m: &Model, o: readout::rows::OriginWeights) -> readout::rows::ReadoutRows {
-    let mut r = decay_rows(m);
-    if let readout::rows::RowPart::DecayedMean { origins, .. } = &mut r.terms[1].parts[1] {
-        *origins = Some(o);
-    }
-    readout::rows::ReadoutRows::new(m.end(), r.tables, r.terms, m.v1()).unwrap()
 }
 
 /// Requirement 33: a decayed mean with an origin policy reads each token with its Token node's recorded origin's
@@ -890,17 +775,6 @@ fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
     edit(&p, |c| part(c)["origins"] = json!(["seen"]));
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// [`decay_rows`] with its decayed-mean term filtered to the story's unseen outcomes (requirement 34); the lookup term
-/// is left unfiltered, so one model has both.
-fn filtered_rows(m: &Model) -> readout::rows::ReadoutRows {
-    let mut r = decay_rows(m);
-    r.terms[1].target = readout::rows::Target::UnseenInStory;
-    let v1 = r.v1();
-    r = readout::rows::ReadoutRows::new(r.before, r.tables, r.terms, v1).unwrap();
-    assert!(r.has_target_filter());
-    r
 }
 
 #[test]
@@ -1073,53 +947,4 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
     });
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
-}
-
-/// Readout terms are inspectable (requirement 32 inspectability): at every position, each term's reading has the
-/// row the term reads and its contribution after its filters, and the plain model's logits plus the contributions,
-/// added in list order, are the session's logits bit for bit (one implementation: `add_to` and `readings` share
-/// the per-term code). Covers a lookup term, a decayed mean, a term filtered to unseen outcomes, and an origin policy.
-#[test]
-fn readout_terms_are_read_out_and_add_up_to_the_logits_bit_for_bit() {
-    let m = base_model();
-    let mut both = decay_rows_from(
-        &m,
-        readout::rows::OriginWeights::only(&["observed"]).unwrap(),
-    );
-    both.terms[1].target = readout::rows::Target::UnseenInStory;
-    let both = {
-        let v1 = both.v1();
-        readout::rows::ReadoutRows::new(both.before, both.tables, both.terms, v1).unwrap()
-    };
-    let mut positions = 0;
-    for rr in [filtered_rows(&m), decay_rows(&m), both] {
-        let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
-        for story in stories(&m) {
-            let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
-            let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
-            assert!(b.readout_terms().is_empty());
-            for &y in story.iter().flatten() {
-                let terms = a.readout_terms();
-                assert_eq!(terms.len(), rr.terms.len());
-                let mut z = b.base_logits();
-                for (t, term) in terms.iter().zip(&rr.terms) {
-                    assert_eq!(term.w.len(), t.row.len() * z.len(), "row width");
-                    z.iter_mut()
-                        .zip(&t.contribution)
-                        .for_each(|(s, &c)| *s += c);
-                }
-                let got = a.base_logits();
-                assert_eq!(
-                    got.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
-                    z.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
-                );
-                // reading changes nothing
-                assert_eq!(a.readout_terms(), terms);
-                a.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
-                b.push_from(y, qlm_wgraph::Mode::Observed).unwrap();
-                positions += 1;
-            }
-        }
-    }
-    assert!(positions > 0);
 }
