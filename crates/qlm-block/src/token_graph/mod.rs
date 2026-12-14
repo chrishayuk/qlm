@@ -377,6 +377,17 @@ impl TokenGraph {
     }
 
     /// The current sentence's tokens, read from its Token nodes in order.
+    /// Whether `ids` are the current sentence's Token nodes' ids, by their number and the last one (`O(log n)`):
+    /// the check a derived copy of [`TokenGraph::sentence_tokens`] makes before it is trusted.
+    pub fn sentence_matches(&self, ids: &[usize]) -> bool {
+        let g = self.graph.borrow();
+        let toks = g.token_nodes();
+        let first = toks.partition_point(|&x| x < self.sentence);
+        toks.len() - first == ids.len()
+            && (toks.last().zip(ids.last()))
+                .is_none_or(|(&n, &t)| g.token(n).map(|x| x as usize) == Some(t))
+    }
+
     pub fn sentence_tokens(&self) -> Vec<usize> {
         let g = self.graph.borrow();
         let toks = g.token_nodes();

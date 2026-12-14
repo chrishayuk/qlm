@@ -604,3 +604,30 @@ fn role_filters_are_rows_on_token_nodes() {
     // the sentence node carries none: a sentence starts from the model's start filters
     assert!(g.dense(s.token_graph().unwrap().sentence(), occ).is_none());
 }
+
+/// The session's token list on the graph path is a derived index of its sentence's Token nodes: at every step of
+/// every model's sentences it equals the walk over the nodes (and the array path's list), and it borrows rather
+/// than rebuilding. A token graph carried out of the session takes the index with it: the session left on the
+/// array path holds no tokens.
+#[test]
+fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
+    for (name, m) in models() {
+        for s in sentences(m.v) {
+            let mut a = Session::new(&m, Policy::Threshold).unwrap();
+            let mut g = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
+            for &t in &s {
+                let walked = g.token_graph().unwrap().sentence_tokens();
+                let got = g.tokens();
+                assert!(matches!(got, std::borrow::Cow::Borrowed(_)), "{name}");
+                assert_eq!(&got[..], &walked[..], "{name}");
+                assert_eq!(&got[..], &a.tokens()[..], "{name}");
+                a.push_unscored(t);
+                g.push_unscored(t);
+            }
+            assert_eq!(g.tokens().len(), s.len());
+            let tg = g.take_token_graph().unwrap();
+            assert_eq!(tg.sentence_tokens(), s);
+            assert!(g.tokens().is_empty(), "{name}");
+        }
+    }
+}

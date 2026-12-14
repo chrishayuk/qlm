@@ -124,6 +124,10 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// the next sentence.
     pub fn take_token_graph(&mut self) -> Option<TokenGraph> {
         self.pending.borrow_mut().take();
+        // the derived index of the graph's ids leaves with the graph
+        if self.graph.is_some() {
+            self.tokens.clear();
+        }
         self.graph.take()
     }
 
@@ -173,10 +177,20 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    /// The appended tokens: on the graph path read from the sentence's Token nodes.
+    /// The appended tokens. On the graph path the sentence's Token nodes are authoritative: the session's own list
+    /// is a derived index of their ids (extended on push), used only while it matches them by number and last id,
+    /// else rebuilt by walking the nodes; debug builds check it against the full walk on every call.
     pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
         match &self.graph {
             None => std::borrow::Cow::Borrowed(&self.tokens),
+            Some(tg) if tg.sentence_matches(&self.tokens) => {
+                debug_assert_eq!(
+                    self.tokens,
+                    tg.sentence_tokens(),
+                    "the derived token index equals the Token nodes"
+                );
+                std::borrow::Cow::Borrowed(&self.tokens)
+            }
             Some(tg) => std::borrow::Cow::Owned(tg.sentence_tokens()),
         }
     }
@@ -356,6 +370,8 @@ impl<M: Deref<Target = Model>> Session<M> {
                 self.model.advance_roles(&mut fs, tok);
                 let n = g.push(&self.model, tok).expect("room checked");
                 g.set_role_filters(n, &fs).expect("room checked");
+                // the derived index of the Token nodes' ids ([`Session::tokens`])
+                self.tokens.push(tok);
             }
         }
     }
