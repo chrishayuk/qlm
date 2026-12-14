@@ -348,6 +348,16 @@ impl TokenGraph {
         self.graph.borrow_mut().set_dense(n, t, s)
     }
 
+    /// The current sentence's tokens, read from its Token nodes in order.
+    pub fn sentence_tokens(&self) -> Vec<usize> {
+        let g = self.graph.borrow();
+        let toks = g.token_nodes();
+        let first = toks.partition_point(|&x| x < self.sentence);
+        (toks[first..].iter())
+            .map(|&n| g.token(n).expect("a token node") as usize)
+            .collect()
+    }
+
     /// The role blocks' filters after the current sentence's tokens: read from the last token's node, or the
     /// model's start filters at the sentence's start ([`ROLE`]).
     pub(crate) fn role_filters(&self, m: &Model) -> Vec<crate::role::RoleFilter> {

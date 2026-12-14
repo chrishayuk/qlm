@@ -37,6 +37,7 @@ use std::ops::Deref;
 pub struct Session<M: Deref<Target = Model>> {
     model: M,
     policy: Policy,
+    /// The appended tokens, on the array path only: on the graph path they are the sentence's Token nodes.
     tokens: Vec<usize>,
     /// Per appended position: its route and the log-probability of the token appended there,
     /// or `None` where the token was appended unscored ([`Session::push_unscored`]).
@@ -96,7 +97,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// The same (empty) session addressing its attention on `graph` (whose current sentence
     /// must be empty), or on the token array (`None`).
     pub fn with_token_graph(mut self, graph: Option<TokenGraph>) -> Self {
-        assert!(self.tokens.is_empty(), "set before the sentence begins");
+        assert!(self.tokens().is_empty(), "set before the sentence begins");
         if let Some(g) = &graph {
             assert!(g.is_empty(), "a token graph at the start of a sentence");
         }
@@ -140,7 +141,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// The same (empty) session for a sentence inside a story: every position also reads the
     /// story read's candidates `story` ([`Model::story_context`]).
     pub fn in_story(mut self, story: Option<crate::story::StoryContext>) -> Self {
-        assert!(self.tokens.is_empty(), "set before the sentence begins");
+        assert!(self.tokens().is_empty(), "set before the sentence begins");
         self.story = story;
         self
     }
@@ -172,8 +173,12 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
     }
 
-    pub fn tokens(&self) -> &[usize] {
-        &self.tokens
+    /// The appended tokens: on the graph path read from the sentence's Token nodes.
+    pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
+        match &self.graph {
+            None => std::borrow::Cow::Borrowed(&self.tokens),
+            Some(tg) => std::borrow::Cow::Owned(tg.sentence_tokens()),
+        }
     }
 
     pub fn history(&self) -> &[Option<(Route, f64)>] {
@@ -213,14 +218,15 @@ impl<M: Deref<Target = Model>> Session<M> {
         route: &Route,
         mut parts: Option<&mut ReadParts>,
     ) -> (Vec<f64>, Vec<f64>) {
-        let t = self.tokens.len();
+        let seq = self.tokens();
+        let t = seq.len();
         let mut x = Vec::with_capacity(self.model.width());
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let (m, story) = (&self.model, self.story.as_ref());
         let wants_s1 = story.is_some() && m.story_read.is_some();
         let filters = self.filters();
-        let (tokens, roles) = (&self.tokens, &filters[..]);
+        let (tokens, roles) = (&seq[..], &filters[..]);
         let s1 = match &borrowed {
             // the array path (the parity reference): earlier states in the session's array; the position's own
             // state is kept only once its token is appended
@@ -348,7 +354,6 @@ impl<M: Deref<Target = Model>> Session<M> {
             Some(g) => {
                 let mut fs = g.role_filters(&self.model);
                 self.model.advance_roles(&mut fs, tok);
-                self.tokens.push(tok);
                 let n = g.push(&self.model, tok).expect("room checked");
                 g.set_role_filters(n, &fs).expect("room checked");
             }
@@ -360,17 +365,18 @@ impl<M: Deref<Target = Model>> Session<M> {
         if !self.model.second_pass() {
             return;
         }
-        let t = self.tokens.len();
+        let seq = self.tokens();
+        let t = seq.len();
         let m = &self.model;
-        let cols = m.role_columns(&self.filters(), &self.tokens, t, route);
+        let cols = m.role_columns(&self.filters(), &seq, t, route);
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let reads = match &borrowed {
             None => Reads::Array,
             Some((tg, g)) => Reads::Graph { tg, g },
         };
-        let primary = m.read_from(reads, Table::Values, &self.tokens, route);
-        let s = m.first_pass_state(reads, &self.tokens, route, &cols, &primary);
+        let primary = m.read_from(reads, Table::Values, &seq, route);
+        let s = m.first_pass_state(reads, &seq, route, &cols, &primary);
         drop(borrowed);
         match &self.graph {
             // on its node, the token graph's authority: the room was checked with the token's

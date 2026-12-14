@@ -83,7 +83,7 @@ fn long_context(c: &mut Criterion) {
             b.iter(|| black_box(s.next_logits_uncached()))
         });
         g.bench_function(format!("{n} stored nodes: addressing only"), |b| {
-            b.iter(|| black_box(m.route_at(s.tokens(), n, &Policy::Threshold)))
+            b.iter(|| black_box(m.route_at(&s.tokens(), n, &Policy::Threshold)))
         });
         let path = ReadPath::Graph { max_tokens: n };
         let mut sg = Session::on_path(&m, Policy::Threshold, path).unwrap();
