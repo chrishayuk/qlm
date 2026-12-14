@@ -672,3 +672,67 @@ fn an_offered_capability_without_a_contract_is_refused_not_run_unchecked() {
         .unwrap();
     assert!(e.contains("no execution contract"), "{e}");
 }
+
+/// Acquired-only execution: a numeric read offered no supplied operation (no ALU ops) and one checked
+/// capability. Every value it derives is the capability's (an Acquired Result carrying the capability's id); when
+/// the contract refuses the arguments, nothing is derived. There is no fallback to supplied arithmetic.
+#[test]
+fn an_acquired_only_read_derives_through_its_capability_or_not_at_all() {
+    let m = model();
+    let (lib, add) = library();
+    let cap = lib
+        .invocable(
+            add,
+            "arithmetic.add",
+            Domain::NonNegativeIntegers,
+            100_000,
+            1 << 16,
+        )
+        .unwrap();
+    let mut n = numeric(vec![cap]);
+    n.derive.ops = Vec::new();
+    let base = Composition::new_with(
+        config(&m, vec![TopStageConfig::Numeric(n)]),
+        data(&m),
+        m.v1(),
+        Some(Arc::new(lib.clone())),
+    )
+    .unwrap();
+    // the values the read's Results carry, with each Result's provenance
+    let derived = |max: u64| -> Vec<(Mode, Option<qlm_wgraph::ModelRef>, Value)> {
+        let c = base
+            .clone()
+            .with_execution_contracts(contracts(&lib, &[add], max))
+            .unwrap();
+        assert_eq!(c.acquired_execution(), "checked");
+        let mut s = session(&c, &m);
+        for tok in ["question", ":", "3", "and", "4", "?"]
+            .map(id)
+            .into_iter()
+            .chain([m.end() as u32])
+            .chain(["answer", ":"].map(id))
+        {
+            s.next_log_probs().unwrap();
+            s.push(tok).unwrap();
+        }
+        s.next_log_probs().unwrap();
+        let g = s.document().graph();
+        let value = g.types.get("value").unwrap();
+        (g.nodes_of(NodeKind::Result).into_iter())
+            .filter_map(|r| {
+                let v = g.attr(r, value)?.clone();
+                let p = g.provenance(r).unwrap();
+                Some((p.mode, p.by, v))
+            })
+            .collect()
+    };
+    // inside the contract: 7 = arithmetic.add(3, 4), and every derived value is the capability's
+    let inside = derived(9);
+    assert!(!inside.is_empty());
+    assert!(inside
+        .iter()
+        .all(|(mode, by, _)| *mode == Mode::Acquired && *by == Some(model_ref(add))));
+    assert!(inside.iter().any(|(_, _, v)| *v == Value::Int(7.into())));
+    // outside it (4 > 3): the capability takes no step, and no supplied operation stands in
+    assert_eq!(derived(3), Vec::new());
+}
