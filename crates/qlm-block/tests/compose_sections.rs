@@ -7,7 +7,7 @@
 //!   composition); the composed session loads it (its base model explicitly, and the sections)
 //!   with identical distributions;
 //! - refusals: a word stream that is not the checkpoint vocabulary, sections the composed
-//!   session cannot run (span copy, a linear exact mixture, two mask terms, the slot boost, the
+//!   session cannot run (a linear exact mixture, two mask terms, the slot boost, the
 //!   slot stage without its rules, no open vocabulary).
 
 mod common;
@@ -401,7 +401,6 @@ fn incomplete_or_unsupported_sections_are_refused() {
         },
         "log-linearly",
     );
-    refuse(&|x| x.composition.insert(2, St::SpanCopy), "span copy");
 }
 
 /// The slot memory of a composed session is the document's: its entities are nodes of
@@ -673,10 +672,11 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
             StepRead::Evidence(Box::new(read.params().clone()))
         );
         assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
-        // following a stage the composition does not list: refused
+        // following a stage the composition does not list below the open vocabulary: refused
         let mut bad = s.clone();
-        bad.steps[0].after = StepPlace::Stage(St::SpanCopy);
-        assert!(bad.check().is_err());
+        bad.steps[0].after = StepPlace::Stage(St::NumericRead);
+        let e = bad.check().unwrap_err().to_string();
+        assert!(e.contains("does not list below the open vocabulary"), "{e}");
         // a second step listed after it that stands below it: refused by name, nothing is reordered
         if after > 0 {
             let mut out_of_place = s.clone();

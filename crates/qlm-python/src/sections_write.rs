@@ -8,7 +8,6 @@ use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
 use crate::slots::PySlotSession;
-use crate::span_copy::PySpanCopySession;
 use crate::spell::PySpellSession;
 use crate::story_read::PyStoryRead;
 use numpy::{PyReadonlyArray1, PyReadonlyArray2};
@@ -23,7 +22,6 @@ fn stage(s: &str) -> PyResult<CompositionStage> {
         CompositionStage::ExactMemory,
         CompositionStage::MaskTerms,
         CompositionStage::Slots,
-        CompositionStage::SpanCopy,
         CompositionStage::Spell,
     ]
     .into_iter()
@@ -212,8 +210,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
 /// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
-/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `span_copy`
-/// a qlm.SpanCopySession; `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
+/// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
@@ -239,7 +236,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -252,7 +249,6 @@ pub(crate) fn write_sections(
     mixture: Option<&Bound<'_, PyDict>>,
     slots: Option<PyRef<'_, PySlotSession>>,
     slots_gamma: Option<f64>,
-    span_copy: Option<PyRef<'_, PySpanCopySession>>,
     spell: Option<PyRef<'_, PySpellSession>>,
     spell_text: Option<String>,
     spell_max_words: Option<u64>,
@@ -347,7 +343,6 @@ pub(crate) fn write_sections(
             let separate = exact.is_some()
                 || mixture.is_some()
                 || slots.is_some()
-                || span_copy.is_some()
                 || spell.is_some()
                 || !composition.is_empty();
             if separate {
@@ -366,7 +361,6 @@ pub(crate) fn write_sections(
             exact: exact.map(|e| (*e.inner).clone()),
             mixture: mixture.map(self::mixture).transpose()?,
             slots,
-            span_copy: span_copy.map(|c| c.inner.config().clone()),
             spell,
             numeric: None,
             read_policy,

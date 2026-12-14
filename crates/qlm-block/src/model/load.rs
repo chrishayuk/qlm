@@ -41,7 +41,6 @@ pub const SUPPORTED: &[&str] = &[
     "exact-memory/1",
     "mixture/1",
     "slots/1",
-    "span-copy/1",
     "spell/1",
     "numeric-read/1",
     "read-policy/1",

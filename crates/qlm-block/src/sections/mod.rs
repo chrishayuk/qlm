@@ -15,7 +15,6 @@
 //! | `exact_memory` | `exact-memory/1` | [`crate::ExactMemory`] tables and parameters ([`exact`]) |
 //! | `mixture` | `mixture/1` | [`crate::ExactMix`] and [`crate::MaskTerm`]s ([`mixture`]) |
 //! | `slots` | `slots/1` | [`crate::SlotConfig`] data and the read ([`slots`]) |
-//! | `span_copy` | `span-copy/1` | [`crate::SpanCopyConfig`] ([`span_copy`]) |
 //! | `spell` | `spell/1` | [`crate::SpellVocab`], [`crate::CharNgram`], [`crate::SpellParams`] ([`spell`]) |
 //! | `numeric_read` | `numeric-read/1` | the computation reads above the open vocabulary ([`numeric`]) |
 //! | `read_policy` | `read-policy/1` | a named derivation policy's parameters ([`policy`]) |
@@ -67,7 +66,6 @@ pub mod read_templates;
 pub mod readout_refit;
 pub mod readout_rows;
 pub mod slots;
-pub mod span_copy;
 pub mod spell;
 pub mod steps;
 mod steps_copy;
@@ -91,7 +89,6 @@ use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
 use crate::model_library::ModelLibrary;
-use crate::span_copy::SpanCopyConfig;
 use fields::{bad, Out};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::Value;
@@ -102,7 +99,6 @@ pub const FEATURES: &[(&str, &str)] = &[
     (exact::NAME, "exact-memory/1"),
     (mixture::NAME, "mixture/1"),
     (slots::NAME, "slots/1"),
-    (span_copy::NAME, "span-copy/1"),
     (spell::NAME, "spell/1"),
     (numeric::NAME, "numeric-read/1"),
     (policy::NAME, "read-policy/1"),
@@ -124,17 +120,15 @@ pub enum CompositionStage {
     /// The mixture section's mask terms, in order.
     MaskTerms,
     Slots,
-    SpanCopy,
     Spell,
     /// The computation reads above the open vocabulary (the numeric_read section).
     NumericRead,
 }
 
-const STAGES: [CompositionStage; 6] = [
+const STAGES: [CompositionStage; 5] = [
     CompositionStage::ExactMemory,
     CompositionStage::MaskTerms,
     CompositionStage::Slots,
-    CompositionStage::SpanCopy,
     CompositionStage::Spell,
     CompositionStage::NumericRead,
 ];
@@ -145,7 +139,6 @@ impl CompositionStage {
             CompositionStage::ExactMemory => "exact_memory",
             CompositionStage::MaskTerms => "mask_terms",
             CompositionStage::Slots => "slots",
-            CompositionStage::SpanCopy => "span_copy",
             CompositionStage::Spell => "spell",
             CompositionStage::NumericRead => "numeric_read",
         }
@@ -167,7 +160,6 @@ pub struct Sections {
     pub exact: Option<ExactMemory>,
     pub mixture: Option<Mixture>,
     pub slots: Option<SlotSection>,
-    pub span_copy: Option<SpanCopyConfig>,
     pub spell: Option<SpellSection>,
     pub numeric: Option<NumericSection>,
     pub read_policy: Option<ReadPolicySection>,
@@ -209,7 +201,6 @@ impl Sections {
                 .as_ref()
                 .is_some_and(|m| !m.mask_terms.is_empty()),
             CompositionStage::Slots => self.slots.is_some(),
-            CompositionStage::SpanCopy => self.span_copy.is_some(),
             CompositionStage::Spell => self.spell.is_some(),
             CompositionStage::NumericRead => self.numeric.is_some(),
         };
@@ -377,9 +368,6 @@ impl Sections {
             slots: get(slots::NAME)
                 .map(|v| slots::from_section(ck, v, v1))
                 .transpose()?,
-            span_copy: get(span_copy::NAME)
-                .map(|v| span_copy::from_section(ck, v, v1))
-                .transpose()?,
             spell: get(spell::NAME)
                 .map(|v| spell::from_section(ck, v, v1))
                 .transpose()?,
@@ -433,7 +421,6 @@ impl Sections {
             exact,
             mixture,
             slots,
-            span_copy,
             spell,
             numeric,
             read_policy,
@@ -490,9 +477,6 @@ impl Sections {
         }
         if let Some(s) = &self.slots {
             secs.push((slots::NAME, slots::to_section(s, &mut out)));
-        }
-        if let Some(c) = &self.span_copy {
-            secs.push((span_copy::NAME, span_copy::to_section(c, &mut out)));
         }
         if let Some(s) = &self.spell {
             secs.push((spell::NAME, spell::to_section(s, &mut out)));

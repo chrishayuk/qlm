@@ -36,9 +36,6 @@
 //!                               ReadTables (the learned read's statistics, as data),
 //!                               SlotSession (the memory along a document, composed with a
 //!                               model's distribution)
-//!                       span_copy/: SpanCopySession (a copy channel over earlier spans:
-//!                               configurable addressing, successive reads with a sharpness
-//!                               gate, zero-sum or log-linear application)
 //!                       spell/: open vocabulary (SpellVocab: SPELL, EOW and character ids
 //!                               after the base's; CharNgram: Witten-Bell tables as data;
 //!                               SpellSession: word and spelling mode, the copy memory of
@@ -130,7 +127,6 @@ pub mod sections;
 pub mod select;
 pub mod session;
 pub mod slots;
-pub mod span_copy;
 pub mod spell;
 pub mod state_read;
 pub mod story;
@@ -174,9 +170,6 @@ pub use sections::{
 };
 pub use session::{Addressed, InspectedCandidate, Inspection, Session};
 pub use slots::{Fact, ReadTables, SlotConfig, SlotMemory, SlotSession, SlotView};
-pub use span_copy::{
-    Apply, CopyScores, FirstGate, LaterReads, SpanCopyConfig, SpanCopySession, SpanReadConfig,
-};
 pub use spell::{CharNgram, Piece, SpellParams, SpellSession, SpellVocab, TextLayer, TextWord};
 pub use story::{
     score_story, story_features, DistanceParts, FeatureRow, Opening, StoryAdmission, StoryContext,

@@ -94,8 +94,6 @@ NEEDS = {
     "test_sections.py": [(A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-st-mix4em.json")],
     "test_slot_state.py": [(A, "docs/tables/explore/candidates/dv3-ro100k-engine.json"), (A, "runs/explore/arch033-qa-full.txt"),
                            (A, "runs/explore/arch035-stats.pkl"), (A, "runs/explore/arch038-stats-em.pkl")],
-    "test_span_copy.py": [(A, "data/ts/train.txt"), (A, "docs/tables/explore/candidates/stack5-h2g2.json"),
-                          (A, "docs/tables/explore/candidates/ekv-zs-sharp-h2g2.json"), (A, "docs/tables/explore/port-fixtures-2026-12-07.json")],
     "test_spell.py": [(A, "data/ts/train.txt"), (A, "data/ts/dev.txt.story"), (A, "docs/tables/explore/candidates/ov-engine.json")],
     "test_story.py": [CK_FR, (R, "v6/ckpt.py")],
     "test_story_read.py": [CK_FR],

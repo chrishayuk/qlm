@@ -10,35 +10,28 @@ use qlm_format::Checkpoint;
 use serde_json::json;
 use std::path::PathBuf;
 
-/// A synthetic base model checkpoint and the same with a span copy composition written onto it.
+/// A synthetic base model checkpoint and the same with a slot composition written onto it.
 fn checkpoints(tag: &str) -> (Tmp, PathBuf, PathBuf) {
     let (t, base, v, v1) = base(tag, &[]);
     let mask = |f: &dyn Fn(usize) -> bool| (0..v1).map(f).collect::<Vec<bool>>();
     let s = Sections {
-        span_copy: Some(SpanCopyConfig {
-            salience: (0..v1).map(|w| 0.1 + w as f64 / 3.0).collect(),
-            query: mask(&|w| w < v),
-            skip: mask(&|w| w == 6),
-            end: v as u32,
-            read: SpanReadConfig {
-                hops: 2,
+        slots: Some(sections::SlotSection {
+            config: SlotConfig {
+                slot_of: (0..v1 as u32).map(|w| w % 3).collect(),
+                value: mask(&|w| w % 2 == 1 && w < v),
+                addressable: mask(&|w| w == 2 || w == 4),
+                recency: 0.5,
                 rho: 0.5,
-                recency: 0.0,
-                gate: FirstGate::Sharpness {
-                    single: 1.0,
-                    later: LaterReads::Scaled,
-                },
+                carry: true,
+                consume: false,
             },
-            gamma: 2.0,
-            gamma_hi: Some(3.5),
-            exclude_prefix: true,
-            carry: false,
-            apply: Apply::ZeroSum,
+            end: v as u32,
+            read: sections::SlotRead::Boost { gamma: 2.0 },
         }),
-        composition: vec![CompositionStage::SpanCopy],
+        composition: vec![CompositionStage::Slots],
         ..Default::default()
     };
-    let prov = ["span_copy", "composition"]
+    let prov = ["slots", "composition"]
         .iter()
         .map(|n| (n.to_string(), json!({"writer": "test", "sources": []})))
         .collect();
@@ -74,7 +67,7 @@ fn a_composed_checkpoint_is_refused_not_run_without_its_composition() {
         let e = text(&out.stderr);
         assert!(
             e.contains(model::COMPOSED_REFUSED)
-                && e.contains("span-copy/1")
+                && e.contains("slots/1")
                 && e.contains("composition/1")
                 && e.contains("--base-only"),
             "{args:?}: {e}"
@@ -91,7 +84,7 @@ fn base_only_runs_the_base_model_and_says_so() {
     assert!(out.status.success(), "{}", text(&out.stderr));
     let e = text(&out.stderr);
     assert!(
-        e.contains("--base-only") && e.contains("is not run") && e.contains("span-copy/1"),
+        e.contains("--base-only") && e.contains("is not run") && e.contains("slots/1"),
         "{e}"
     );
     // exactly the base checkpoint's prediction

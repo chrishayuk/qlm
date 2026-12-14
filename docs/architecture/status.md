@@ -97,7 +97,7 @@ continues ([principles.md](principles.md) §2).
 | addressing | Lift, exact, relations; bilinear attention over Token nodes (`BlockAttention`, O); the counted capability address over Capability nodes (class A); story read (O); capability address scores (`invoke`); recency decay and successive-read weight, once each (`select::Decay`, `select::hop_weight`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | – |
 | transformation | ALU; capability transforms (`Transform::Capability`, `invoke::Invocable`); derivations on the graph; the bounded cycle over Invoke, Effect, Dense and distribution-valued transforms; the composed session's steps; H2x | the numeric read's own derivation enumeration, beam and scoring (R26) | – |
 | capabilities | exec, canonical library and its JSON store form (`qlm_program::capability::json`), the checkpoint sections `capabilities/1` (with promotion provenance) and `capability-address/1`, Capability nodes, promotion of cycle templates (functional test), import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |
-| readout | linear readout; KN5 and exact memory (O); spell (O); `select` estimators | the standalone slot, spelling and span-copy sessions' own state | – |
+| readout | linear readout; KN5 and exact memory (O); spell (O); `select` estimators | the standalone slot and spelling sessions' own state (the span-copy session was retired on 14 Dec 2026) | – |
 | learning | counting, EM, convex fits, program search | one-frozen-component credit (attention, values, reads, story read, INT's own fit): transitional | **class C in the reference lineage**: the dv3 story read was fitted with credit through INT and the readout ([credit-audit.md](credit-audit.md)); INT's upstream option |
 
 Retired from the addressing drift (2026-12-08, exact parity, every fixture unchanged):
@@ -124,7 +124,6 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
   that covers it.
   - **Still to wrap as `Address`:**
     - counted gate (`counted_gate.rs`)
-    - span overlap (`span_copy/mod.rs`)
     - spell dot product (`spell/kernel.rs`: one implementation for the standalone session and the cycle step)
     - comparison cosine (`compare.rs`)
     - both question-frame finders
@@ -132,7 +131,6 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
     - `SlotSession` buffers (the standalone session only: the composed path's slot step reads the graph)
     - the composed session's list of value traces (a report, rebuilt from the graph when a value is said) and the
       numeric read's policy object (the selector); the read's offers, marks and posterior are on the graph
-    - `SpanCopySession` spans
     - `SpellSession` occurrences (the standalone session only: the composed path keeps a spelled word's symbols and key as rows on its Token node, and the word in progress in a region)
     - `Document` word stream (its token stream and the seen words are read from Token nodes)
     - `StoryState` / `StorySession`: tokens and sentences are on the graph; the first-pass states, the story read's

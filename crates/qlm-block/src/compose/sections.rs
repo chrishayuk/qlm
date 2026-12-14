@@ -112,9 +112,6 @@ impl Composition {
                         tables: Arc::new((**tables).clone()),
                     });
                 }
-                CompositionStage::SpanCopy => {
-                    return Err("the composed session has no span copy stage".into())
-                }
                 CompositionStage::Spell => {
                     cfg_spell = Some(SpellStageConfig {
                         symbols: spell.vocab.symbols.clone(),
