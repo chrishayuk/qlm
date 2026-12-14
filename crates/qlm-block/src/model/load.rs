@@ -55,6 +55,7 @@ pub const SUPPORTED: &[&str] = &[
     "story-read/1",
     "interaction/1",
     "story-params/1",
+    "readout-rows/1",
 ];
 
 /// The start of [`Model::from_checkpoint`]'s refusal of a checkpoint with composition sections.
@@ -288,6 +289,7 @@ impl Model {
             interaction: None,
             derivation: None,
             story_read: None,
+            readout_rows: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
         let model = match (ck.array("values"), wants_values) {

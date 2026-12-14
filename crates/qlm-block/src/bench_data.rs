@@ -101,6 +101,7 @@ pub fn model(sz: Sizes, memory: bool, seed: u64) -> Model {
         interaction: None,
         derivation: None,
         story_read: None,
+        readout_rows: None,
     }
 }
 

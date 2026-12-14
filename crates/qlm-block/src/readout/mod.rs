@@ -3,6 +3,7 @@
 //! its fitting objective and gradients, for an external optimiser, are in [`linear`].
 
 pub mod linear;
+pub mod rows;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Readout {

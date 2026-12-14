@@ -394,6 +394,22 @@ impl PyBlockModel {
         self.derived(crate::story_read::with_story_read(&self.inner, read)?)
     }
 
+    /// The same model with readout terms over named rows (qlm_block::readout::rows), added to the logits in
+    /// story execution, or without them (None): {"before": token, "tables": {name: rows x width float64},
+    /// "terms": [{"parts": [(table, offset), ...], "w": width x V1 float64}]}. A part reads the table's row for
+    /// the story's token `offset` back (1: the last); before the story's first token, the row for `before`.
+    #[pyo3(signature = (rows=None))]
+    fn with_readout_rows(&self, rows: Option<&Bound<'_, pyo3::types::PyDict>>) -> PyResult<Self> {
+        let rows = rows
+            .map(|d| crate::readout::readout_rows(d, self.inner.v1()))
+            .transpose()?;
+        let m = (*self.inner)
+            .clone()
+            .with_readout_rows(rows)
+            .map_err(PyValueError::new_err)?;
+        self.derived(m)
+    }
+
     /// Every position's first-pass state (positions x first-pass width; threshold policy): the
     /// story read's queries.
     fn first_pass_states<'py>(

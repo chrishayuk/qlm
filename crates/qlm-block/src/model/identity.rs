@@ -11,7 +11,7 @@
 //! its dtype, shape and the sha256 of its `.npy` file (the hash a checkpoint's manifest gives).
 //!
 //! The parts are those a model can be given anew: the value table, attention, relevance, context
-//! map, further heads, interaction block, story read, readout, and the story memory's
+//! map, further heads, interaction block, story read, readout terms over named rows, readout, and the story memory's
 //! coefficients and sentence-opening operator. How a table is stored (sparse or dense) is no part.
 
 use super::Model;
@@ -109,7 +109,7 @@ fn num(x: f64) -> Value {
 
 type Read = for<'a> fn(&'a Model) -> Part<'a>;
 
-const PARTS: [(&str, Read); 9] = [
+const PARTS: [(&str, Read); 10] = [
     ("values", |m| {
         let mut p = Part::default();
         p.table("values", m.value_table());
@@ -164,6 +164,31 @@ const PARTS: [(&str, Read); 9] = [
                 p.add("value_maps", &[r.window, r.d, r.d], &d.value_maps);
                 p.add("query_bias", &[r.din, r.window], &d.query_bias);
                 p.add("bias", &[r.window], &d.bias);
+            }
+        }
+        p
+    }),
+    ("readout_rows", |m| {
+        let mut p = Part::default();
+        if let Some(r) = &m.readout_rows {
+            use crate::readout::rows::RowPart;
+            let tables: Vec<_> = r.tables.iter().map(|t| t.name.clone()).collect();
+            let terms: Vec<Vec<(String, usize)>> = (r.terms.iter())
+                .map(|t| {
+                    (t.parts.iter())
+                        .map(|p| {
+                            let RowPart::Lookup { table, offset } = *p;
+                            (r.tables[table].name.clone(), offset)
+                        })
+                        .collect()
+                })
+                .collect();
+            p.settings = json!({"before": r.before, "tables": tables, "terms": terms});
+            for t in &r.tables {
+                p.add(&format!("table_{}", t.name), &[t.rows, t.width], &t.data);
+            }
+            for (i, t) in r.terms.iter().enumerate() {
+                p.add(&format!("term_{i}"), &[t.w.len() / r.v1(), r.v1()], &t.w);
             }
         }
         p

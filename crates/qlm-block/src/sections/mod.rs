@@ -65,6 +65,7 @@ pub mod numeric;
 pub mod policy;
 pub mod read_templates;
 pub mod readout_refit;
+pub mod readout_rows;
 pub mod slots;
 pub mod span_copy;
 pub mod spell;
@@ -443,7 +444,8 @@ impl Sections {
             model.readout,
             model.story_read,
             model.interaction,
-            model.story_params
+            model.story_params,
+            model.readout_rows
         );
         if !new.steps.is_empty() {
             old.steps = std::mem::replace(&mut self.steps, new.steps.clone());
@@ -476,6 +478,9 @@ impl Sections {
         }
         if let Some(p) = &ms.story_params {
             secs.push((story_params::NAME, story_params::to_section(p)));
+        }
+        if let Some(r) = &ms.readout_rows {
+            secs.push((readout_rows::NAME, readout_rows::to_section(r, &mut out)));
         }
         if let Some(m) = &self.exact {
             secs.push((exact::NAME, exact::to_section(m, &mut out)));

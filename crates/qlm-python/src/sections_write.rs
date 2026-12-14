@@ -219,7 +219,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// {"writer": str, "sources": [{"path", "sha256"}], ...}. Returns the new checkpoint id.
 /// The model sections: `readout_refit` a refitted readout ((D + 1) x V1, replacing the base's),
 /// `story_read` a qlm.StoryRead, `interaction` a qlm.Interaction, `story_params` a dict of the
-/// five story coefficients (replacing the base's). `dependencies` ([{"path", "sha256"}]) is
+/// five story coefficients (replacing the base's), `readout_rows` readout terms over named rows as
+/// `BlockModel.with_readout_rows` takes them. `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
 /// made from (part of its id).
 /// `compose` (a qlm.Composition) persists a whole composition instead of the separate
@@ -238,7 +239,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, span_copy=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -259,6 +260,7 @@ pub(crate) fn write_sections(
     story_read: Option<PyRef<'_, PyStoryRead>>,
     interaction: Option<PyRef<'_, PyInteraction>>,
     story_params: Option<&Bound<'_, PyDict>>,
+    readout_rows: Option<&Bound<'_, PyDict>>,
     dependencies: Option<Vec<Bound<'_, PyDict>>>,
     compose: Option<PyRef<'_, PyComposition>>,
     read_policy: Option<&Bound<'_, PyDict>>,
@@ -286,6 +288,12 @@ pub(crate) fn write_sections(
         story_read: story_read.map(|r| r.inner.clone()),
         interaction: interaction.map(|x| x.inner.clone()),
         story_params: story_params.map(self::story_params).transpose()?,
+        readout_rows: readout_rows
+            .map(|d| {
+                let v1 = qlm_format::Checkpoint::open(base).map_err(err)?.vocab.len() + 1;
+                crate::readout::readout_rows(d, v1)
+            })
+            .transpose()?,
     };
     let deps = dependencies
         .unwrap_or_default()

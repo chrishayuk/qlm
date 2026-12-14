@@ -348,6 +348,16 @@ impl TokenGraph {
         self.graph.borrow_mut().set_dense(n, t, s)
     }
 
+    /// The last `k` tokens on the graph (every sentence's, END included), most recent first; fewer if there are
+    /// fewer.
+    pub fn last_tokens(&self, k: usize) -> Vec<usize> {
+        let g = self.graph.borrow();
+        let toks = g.token_nodes();
+        (toks.iter().rev().take(k))
+            .map(|&n| g.token(n).expect("a token node") as usize)
+            .collect()
+    }
+
     /// The current sentence's tokens, read from its Token nodes in order.
     pub fn sentence_tokens(&self) -> Vec<usize> {
         let g = self.graph.borrow();
