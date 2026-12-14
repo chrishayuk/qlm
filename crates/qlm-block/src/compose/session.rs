@@ -48,11 +48,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     written: crate::cycle::AppliedWrites,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
-    /// The base vocabulary's words (for the word stream).
-    base_words: Option<Arc<Vec<String>>>,
-    /// The document's shared state: tokens, words, working graph.
+    /// The document's shared state: tokens and working graph.
     doc: Document,
-    end_word: String,
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
     incomplete: bool,
@@ -194,9 +191,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             kept: Vec::new(),
             written: Default::default(),
             word_origin: None,
-            base_words: None,
             doc,
-            end_word: "\n".into(),
             incomplete: false,
             cycle_types,
             step_costs: Default::default(),
@@ -272,22 +267,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         r
     }
 
-    /// With the computation reads above the open vocabulary, reading the word stream of `base_words` (the base
-    /// vocabulary's words in id order; the end token reads as `end_word`), their derivations scored by `policy`.
+    /// With the computation reads above the open vocabulary, their derivations scored by `policy`. The word stream
+    /// they read is the step's, from the Token nodes ([`NumericStep::words`]).
     pub fn with_numeric(
         mut self,
         step: Arc<NumericStep>,
         policy: Box<dyn ReadPolicy>,
-        base_words: Arc<Vec<String>>,
-        end_word: &str,
     ) -> Result<Self, String> {
         if self.spell.is_none() {
             return Err("the computation reads need the open vocabulary below them".into());
         }
-        if base_words.len() != self.base.model().v1() {
+        if step.base_words() != self.base.model().v1() {
             return Err(format!(
                 "{} base words for {} ids",
-                base_words.len(),
+                step.base_words(),
                 self.base.model().v1()
             ));
         }
@@ -308,8 +301,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.complete += 1;
         self.numeric = Some(step);
         self.policy = Some(policy);
-        self.base_words = Some(base_words);
-        self.end_word = end_word.to_string();
         Ok(self)
     }
 
@@ -370,8 +361,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.traces.iter().collect()
     }
 
-    pub fn words(&self) -> &[String] {
-        self.doc.words()
+    pub fn words(&self) -> Vec<String> {
+        match &self.numeric {
+            Some(n) => n.words(&self.doc.graph()),
+            None => Vec::new(),
+        }
     }
     /// The document's shared state.
     pub fn document(&self) -> &Document {
@@ -681,7 +675,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.admissible(tok, origin)?;
         let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
-        let ends_word = self.spelling();
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok, origin)?,
@@ -703,10 +696,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         if let Some(b) = base_tok {
             let origin = self.word_origin.take();
-            let word = match (&self.spell, &self.spelling) {
-                (Some(s), Some(open)) => s.text(&self.doc.graph(), open.goal),
-                _ => String::new(),
-            };
             // A spelled word ends: its rows for its Token are taken and its region goes, before any other step
             // settles. The other steps write rows on the newest Token as they settle, and nothing outside a
             // region can be written while it is open.
@@ -744,16 +733,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 Some(m) => self.base.push_unscored_from(b as usize, m),
             }
             .map_err(|e| e.to_string())?;
-            let read = self.base_words.as_ref().map(|w| {
-                if ends_word {
-                    word.clone()
-                } else if b as usize == self.base.model().end() {
-                    self.end_word.clone()
-                } else {
-                    w[b as usize].clone()
-                }
-            });
-            self.doc.push(b, read)?;
+            self.doc.push(b)?;
             if !settled.is_empty() {
                 let mut g = self.doc.graph_mut();
                 let token = *g

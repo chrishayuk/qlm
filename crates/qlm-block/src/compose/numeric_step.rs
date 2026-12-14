@@ -182,6 +182,11 @@ impl NumericStep {
         (1, 2 + self.cfg.derive.depth)
     }
 
+    /// The base vocabulary's words it reads tokens as (the end token included).
+    pub fn base_words(&self) -> usize {
+        self.words.len()
+    }
+
     /// The word stream, read from the document's Token nodes: a base word by its text, a spelled word assembled,
     /// the end token as its configured word.
     pub fn words(&self, g: &Graph) -> Vec<String> {

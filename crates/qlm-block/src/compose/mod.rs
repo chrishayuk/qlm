@@ -568,15 +568,6 @@ impl Composition {
         if read_policy.is_some() {
             return Err("a derivation policy for a composition without a numeric read".into());
         }
-        let end_word = self
-            .config
-            .top
-            .iter()
-            .map(|t| match t {
-                TopStageConfig::Numeric(c) => c.end_word.as_str(),
-            })
-            .next()
-            .unwrap_or("\n");
         let sources = session::Sources {
             composition: self.checkpoint.clone(),
             own_policy,
@@ -588,10 +579,7 @@ impl Composition {
         };
         let session = ComposedSession::with_order(base, stages, spell, max_tokens, doc)?;
         let session = match numeric {
-            Some((step, p)) => {
-                let words = self.data.words.clone().expect("checked");
-                session.with_numeric(step, p, words, end_word)?
-            }
+            Some((step, p)) => session.with_numeric(step, p)?,
             None => session,
         };
         Ok(session.with_complete(complete)?.with_sources(sources))

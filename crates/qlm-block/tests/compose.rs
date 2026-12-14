@@ -170,7 +170,7 @@ fn each_stage_is_its_mechanism_in_order() {
         }
         s.push_unscored(t).unwrap();
         r.push_unscored(t as usize).unwrap();
-        d.push(t, None).unwrap();
+        d.push(t).unwrap();
         hist.push(t);
     }
 }
@@ -295,10 +295,10 @@ fn mask_evidence_waits_for_the_first_segment() {
     let e = MaskEvidence::new(cfg.clone(), mask.clone(), 3).unwrap();
     let mut d = doc_state();
     let lp = vec![(0.25f64).ln(); 4];
-    d.push(1, None).unwrap();
+    d.push(1).unwrap();
     assert!(!e.active(&d.graph()).unwrap());
     assert_eq!(e.apply_to(&d.graph(), &lp).unwrap(), lp);
-    d.push(3, None).unwrap();
+    d.push(3).unwrap();
     assert!(e.active(&d.graph()).unwrap());
     let out = e.apply_to(&d.graph(), &lp).unwrap();
     // token 1 seen (-2), token 2 unseen (+1), others unchanged; then normalised
@@ -309,7 +309,7 @@ fn mask_evidence_waits_for_the_first_segment() {
     }
     assert!(e.apply_to(&d.graph(), &[0.0; 3]).is_err());
     // a word outside the mask's vocabulary on a Token node is refused
-    d.push(4, None).unwrap();
+    d.push(4).unwrap();
     assert!(e.apply_to(&d.graph(), &lp).is_err());
     let bad = MaskEvidenceConfig {
         g_new: f64::NAN,
