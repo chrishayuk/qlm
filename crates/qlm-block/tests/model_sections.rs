@@ -263,6 +263,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
             ],
             w: rand(6 * v1, 0.5, 33),
             target: Target::All,
+            exclude_recent: 0,
         },
         RowTerm {
             parts: vec![RowPart::Lookup {
@@ -271,6 +272,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
             }],
             w: rand(2 * v1, 0.5, 34),
             target: Target::All,
+            exclude_recent: 0,
         },
     ];
     readout::rows::ReadoutRows::new(m.end(), tables, terms, v1).unwrap()
@@ -670,6 +672,7 @@ fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
             ],
             w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
             target: Target::All,
+            exclude_recent: 0,
         },
     ];
     r = readout::rows::ReadoutRows::new(m.end(), r.tables, terms, v1).unwrap();
@@ -1017,6 +1020,50 @@ fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_a
         )
         .unwrap()
     );
+    // the recency brake (requirement 34) with the filter on the same term, and alone on another: version 4, read
+    // back as written, in the identity, scored the same as the model it was written from
+    let mut braked = rr.clone();
+    braked.terms[1].exclude_recent = 3;
+    braked.terms[0].exclude_recent = 1;
+    let braked = {
+        let v1 = braked.v1();
+        readout::rows::ReadoutRows::new(braked.before, braked.tables, braked.terms, v1).unwrap()
+    };
+    let three = ModelSections {
+        readout_rows: Some(braked.clone()),
+        ..Default::default()
+    };
+    let (p3, _) = write(&dir, "brake", &base, three.clone(), &[]).unwrap();
+    let cfg3 = raw(&p3)["config"]["readout_rows"].clone();
+    assert_eq!(cfg3["version"].as_u64(), Some(4));
+    assert_eq!(cfg3["terms"][1]["exclude_recent"], json!(3));
+    assert_eq!(cfg3["terms"][0]["exclude_recent"], json!(1));
+    let ck3 = Checkpoint::open(&p3).unwrap();
+    assert_eq!(Sections::from_checkpoint(&ck3).unwrap().model, three);
+    let wr = Model::from_checkpoint(&ck3).unwrap();
+    assert_eq!(
+        score_story(&wr, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(
+            &m.clone().with_readout_rows(Some(braked.clone())).unwrap(),
+            story,
+            &Policy::Threshold,
+            LIMITS
+        )
+        .unwrap()
+    );
+    assert_ne!(
+        score_story(&wr, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
+    );
+    assert_ne!(id(braked), id(rr.clone()));
+    // refused: the brake in a version 3 section, or a count of 0
+    edit(&p3, |c| c["config"]["readout_rows"]["version"] = json!(3));
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p3).unwrap()).is_err());
+    edit(&p3, |c| {
+        c["config"]["readout_rows"]["version"] = json!(4);
+        c["config"]["readout_rows"]["terms"][0]["exclude_recent"] = json!(0);
+    });
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p3).unwrap()).is_err());
     // refusals: a filter in a version 3 section; an unknown filter name
     edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(3));
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());

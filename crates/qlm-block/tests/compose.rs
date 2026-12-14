@@ -606,7 +606,7 @@ fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
         data: (0..v1 * 2).map(|i| (i as f64 * 0.37).sin()).collect(),
     };
     let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.11).cos()).collect();
-    let rows = |target| {
+    let rows_k = |target, exclude_recent| {
         let term = RowTerm {
             parts: vec![RowPart::Lookup {
                 table: 0,
@@ -614,9 +614,11 @@ fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
             }],
             w: w.clone(),
             target,
+            exclude_recent,
         };
         ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
     };
+    let rows = |target| rows_k(target, 0);
     let with = |r: Option<ReadoutRows>| Arc::new((*base).clone().with_readout_rows(r).unwrap());
     let (filtered, open, plain) = (
         with(Some(rows(Target::UnattestedAfterPrev))),
@@ -670,4 +672,122 @@ fn a_term_filtered_to_unattested_ids_reads_the_compositions_exact_memory() {
     assert!(score_story(&filtered, &story, &Policy::Threshold, limits).is_err());
     // the other filters' sessions are unaffected by the binding
     assert!(StorySession::new(open.clone(), Policy::Threshold, limits).is_ok());
+}
+
+/// The recency brake (requirement 34, `exclude_recent`): a term adds nothing at the last k pushed ids (END
+/// included, no reset at sentence ends; all pushed while fewer), composed by AND with its target filter. In
+/// composed sessions with `unattested_after_prev`, at every position the base logits are, bit for bit, the
+/// unfiltered term's where the id is unattested and not among the last 3, else the plain model's. A term with the
+/// brake alone runs on a bare story session and in batch scoring, which agree.
+#[test]
+fn a_term_excluding_recent_ids_adds_nothing_at_the_last_k_pushed() {
+    use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
+    let base = model();
+    let v1 = base.v1();
+    let table = RowTable {
+        name: "e".into(),
+        rows: v1,
+        width: 2,
+        data: (0..v1 * 2).map(|i| (i as f64 * 0.29).sin()).collect(),
+    };
+    let w: Vec<f64> = (0..2 * v1).map(|i| (i as f64 * 0.13).cos()).collect();
+    let rows = |target, exclude_recent| {
+        let term = RowTerm {
+            parts: vec![RowPart::Lookup {
+                table: 0,
+                offset: 1,
+            }],
+            w: w.clone(),
+            target,
+            exclude_recent,
+        };
+        ReadoutRows::new(base.end(), vec![table.clone()], vec![term], v1).unwrap()
+    };
+    let with = |r: Option<ReadoutRows>| Arc::new((*base).clone().with_readout_rows(r).unwrap());
+    let (braked, open, plain) = (
+        with(Some(rows(Target::UnattestedAfterPrev, 3))),
+        with(Some(rows(Target::All, 0))),
+        with(None),
+    );
+    let c = full(&base);
+    let ex = exact(&base);
+    let mut a = c.session(braked.clone(), Policy::Threshold, 64).unwrap();
+    let mut o = c.session(open.clone(), Policy::Threshold, 64).unwrap();
+    let mut p = c.session(plain.clone(), Policy::Threshold, 64).unwrap();
+    let mut pushed: Vec<usize> = Vec::new();
+    let (mut braked_ids, mut acted) = (0, 0);
+    for &t in &doc(&base, 9) {
+        let (za, zo, zp) = (
+            a.base().base_logits(),
+            o.base().base_logits(),
+            p.base().base_logits(),
+        );
+        let att = ex.attested_after(pushed.last().copied(), v1);
+        let recent: Vec<usize> = pushed.iter().rev().take(3).copied().collect();
+        for k in 0..v1 {
+            let acts = !att[k] && !recent.contains(&k);
+            braked_ids += usize::from(!att[k] && recent.contains(&k));
+            acted += usize::from(acts);
+            let want = if acts { zo[k] } else { zp[k] };
+            assert_eq!(za[k].to_bits(), want.to_bits(), "id {k} after {recent:?}");
+        }
+        a.push(t).unwrap();
+        o.push(t).unwrap();
+        p.push(t).unwrap();
+        pushed.push(t as usize);
+    }
+    assert!(
+        braked_ids > 0 && acted > 0,
+        "both sides exercised: {braked_ids} {acted}"
+    );
+    // the brake alone: the bare story session against batch scoring, and against the direct reference
+    let only = with(Some(rows(Target::All, 2)));
+    let limits = StoryLimits { max_tokens: 64 };
+    let story: Vec<Vec<usize>> = (0..3)
+        .map(|k| {
+            let mut s = bench_data::sentence(4 + k, base.v, 40 + k as u64);
+            s.push(base.end());
+            s
+        })
+        .collect();
+    let batch = score_story(&only, &story, &Policy::Threshold, limits).unwrap();
+    // this synthetic model's batch and session paths already differ at a later sentence's first token without any
+    // readout term (the plain model): the brake must agree wherever the plain model does
+    let plain_batch = score_story(&plain, &story, &Policy::Threshold, limits).unwrap();
+    let mut ps = StorySession::new(plain.clone(), Policy::Threshold, limits).unwrap();
+    let plain_agrees: Vec<bool> = (story.iter().flatten())
+        .zip(&plain_batch)
+        .map(|(&y, b)| (ps.push(y).unwrap() - b).abs() < 1e-9)
+        .collect();
+    let agreed = plain_agrees.iter().filter(|&&a| a).count();
+    assert!(
+        2 * agreed > plain_agrees.len(),
+        "{agreed} of {}",
+        plain_agrees.len()
+    );
+    let mut s = StorySession::new(only.clone(), Policy::Threshold, limits).unwrap();
+    let mut r = StorySession::new(open.clone(), Policy::Threshold, limits).unwrap();
+    let mut q = StorySession::new(plain.clone(), Policy::Threshold, limits).unwrap();
+    let (mut i, mut hist) = (0, Vec::<usize>::new());
+    for sent in &story {
+        for &y in sent {
+            let (zs, zr, zq) = (s.base_logits(), r.base_logits(), q.base_logits());
+            let recent: Vec<usize> = hist.iter().rev().take(2).copied().collect();
+            for k in 0..v1 {
+                let want = if recent.contains(&k) { zq[k] } else { zr[k] };
+                assert_eq!(zs[k].to_bits(), want.to_bits(), "id {k} after {recent:?}");
+            }
+            let lp = s.push(y).unwrap();
+            assert!(
+                !plain_agrees[i] || (lp - batch[i]).abs() < 1e-9,
+                "position {i}: {lp} {}",
+                batch[i]
+            );
+            r.push(y).unwrap();
+            q.push(y).unwrap();
+            hist.push(y);
+            i += 1;
+        }
+    }
+    assert_eq!(i, batch.len());
 }

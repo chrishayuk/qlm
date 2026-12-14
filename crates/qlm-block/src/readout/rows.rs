@@ -227,6 +227,11 @@ pub struct Filters<'a> {
     pub seen: Option<&'a [bool]>,
     /// The outcomes attested after the previous token ([`Target::UnattestedAfterPrev`]).
     pub attested: Option<&'a [bool]>,
+    /// The last pushed ids, most recent first, at least [`ReadoutRows::exclude_reach`] of them (or all pushed
+    /// while fewer) ([`RowTerm::exclude_recent`]).
+    pub last: &'a [usize],
+    /// How many ids were pushed so far (`last` may hold them all).
+    pub pushed: usize,
 }
 
 /// Which outcomes a term's product reaches (engine requirement 34).
@@ -273,6 +278,10 @@ pub struct RowTerm {
     pub parts: Vec<RowPart>,
     pub w: Vec<f64>,
     pub target: Target,
+    /// The term adds nothing at the last `exclude_recent` pushed ids (END included, no reset at sentence ends;
+    /// every id pushed so far while fewer): composed by AND with `target` (engine requirement 34, recency brake).
+    /// 0: none.
+    pub exclude_recent: usize,
 }
 
 /// The terms a model adds to its readout, and the tables they read.
@@ -438,6 +447,15 @@ impl ReadoutRows {
         self.terms.iter().any(|t| t.target != Target::All)
     }
 
+    /// The most recent pushed ids any term excludes ([`RowTerm::exclude_recent`]); 0: none.
+    pub fn exclude_reach(&self) -> usize {
+        self.terms
+            .iter()
+            .map(|t| t.exclude_recent)
+            .max()
+            .unwrap_or(0)
+    }
+
     /// Whether any term is filtered by `target` (each filter needs its own set in [`Filters`]).
     pub fn has_target(&self, target: Target) -> bool {
         self.terms.iter().any(|t| t.target == target)
@@ -590,6 +608,18 @@ impl ReadoutRows {
                     .filter(|(_, &s)| s)
                     .for_each(|(a, _)| *a = 0.0);
             }
+            if term.exclude_recent > 0 {
+                let k = term.exclude_recent;
+                assert!(
+                    filters.last.len() >= k || filters.last.len() == filters.pushed,
+                    "a term excluding recent ids needs the last {k} pushed"
+                );
+                for &y in filters.last.iter().take(k) {
+                    if let Some(a) = acc.get_mut(y) {
+                        *a = 0.0;
+                    }
+                }
+            }
             z.iter_mut().zip(&acc).for_each(|(s, &a)| *s += a);
         }
     }
@@ -631,6 +661,7 @@ mod tests {
                 parts,
                 w: w.clone(),
                 target: Target::All,
+                exclude_recent: 0,
             }],
             v1,
         )
@@ -658,6 +689,7 @@ mod tests {
             }],
             w: w.clone(),
             target,
+            exclude_recent: 0,
         };
         let all = ReadoutRows::new(4, vec![t.clone()], vec![term(Target::All)], v1).unwrap();
         let only = ReadoutRows::new(4, vec![t], vec![term(Target::UnseenInStory)], v1).unwrap();
@@ -669,6 +701,8 @@ mod tests {
         let f = Filters {
             seen: Some(&seen),
             attested: None,
+            last: &[],
+            pushed: 0,
         };
         only.add_to(&mut b, &[2], &only.decay_state(), &f);
         for k in 0..v1 {
@@ -683,6 +717,8 @@ mod tests {
         let both = Filters {
             seen: Some(&seen),
             attested: Some(&seen),
+            last: &[],
+            pushed: 0,
         };
         all.add_to(&mut c, &[2], &all.decay_state(), &both);
         assert_eq!(c, a);
@@ -699,6 +735,8 @@ mod tests {
         let f = Filters {
             seen: Some(&seen),
             attested: Some(&att),
+            last: &[],
+            pushed: 0,
         };
         other.add_to(&mut d, &[2], &other.decay_state(), &f);
         for k in 0..v1 {
@@ -735,6 +773,7 @@ mod tests {
             }],
             w: vec![0.0; 2 * v1],
             target: Target::All,
+            exclude_recent: 0,
         };
         assert!(ReadoutRows::new(0, vec![table("ew", 4, 2)], vec![ok()], v1).is_ok());
         assert!(ReadoutRows::new(4, vec![table("ew", 4, 2)], vec![ok()], v1).is_err());
@@ -762,6 +801,7 @@ mod tests {
                 parts: vec![],
                 w: vec![],
                 target: Target::All,
+                exclude_recent: 0,
             }],
             v1
         )
@@ -795,6 +835,7 @@ mod tests {
                 parts: vec![part],
                 w,
                 target: Target::All,
+                exclude_recent: 0,
             }],
             v1,
         )
@@ -844,6 +885,7 @@ mod tests {
         let term = |min_offset, decays: Vec<f64>| RowTerm {
             w: vec![0.0; (decays.len() * 2 + 1) * 3],
             target: Target::All,
+            exclude_recent: 0,
             parts: vec![RowPart::DecayedMean {
                 table: 0,
                 min_offset,

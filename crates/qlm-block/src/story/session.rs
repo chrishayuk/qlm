@@ -384,9 +384,13 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             // the ids attested after the previous pushed token (END included; none at the story's start)
             let attested = (self.exact.as_ref())
                 .map(|e| e.attested_after(tg.last_tokens(1).first().copied(), z.len()));
+            // the last pushed ids, for terms excluding recent ids (END included, no reset at sentence ends)
+            let last = tg.last_tokens(rr.exclude_reach());
             let filters = crate::readout::rows::Filters {
                 seen: seen.as_deref(),
                 attested: attested.as_deref(),
+                last: &last,
+                pushed: last.len(),
             };
             match &self.decay {
                 None => rr.add_to(&mut z, &recent, &rr.decay_state(), &filters),
@@ -711,9 +715,17 @@ pub fn score_story(
                 let d = decay.as_mut().expect("made with the rows");
                 // token ids alone: observed text (an origin policy reads them as observed)
                 rr.advance(d, &seen, None);
+                let last: Vec<usize> = seen
+                    .iter()
+                    .rev()
+                    .take(rr.exclude_reach())
+                    .copied()
+                    .collect();
                 let f = crate::readout::rows::Filters {
                     seen: filtered.then_some(seen_set.as_slice()),
                     attested: None,
+                    last: &last,
+                    pushed: seen.len(),
                 };
                 rr.add_to(&mut z, &recent, d, &f);
             }

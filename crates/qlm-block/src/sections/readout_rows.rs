@@ -1,5 +1,5 @@
 //! `config.readout_rows` (version 1; 2 when a part is a decayed mean; 3 when a decayed mean has an origin
-//! policy; 4 when a term has a target filter): readout terms over named rows ([`crate::readout::rows`]).
+//! policy; 4 when a term has a target filter or excludes recent ids): readout terms over named rows ([`crate::readout::rows`]).
 //!
 //! ```text
 //! {"version": 1, "vocab": V1, "before": B,
@@ -11,7 +11,10 @@
 //!   the rest 0), or "origin_weight": {"observed": "1", "statistical": "0.25", ..., "unstated": "0"} (every
 //!   mode and "unstated", decimal strings)
 //! a term filtered to the story's unseen outcomes (version 4, engine requirement 34):
-//!   {"parts": [...], "target_filter": "unseen_in_story"}; absent: every outcome
+//!   {"parts": [...], "target_filter": "unseen_in_story"}; absent: every outcome;
+//!   or "unattested_after_prev" (ids with no order-2 row after the previous pushed id, a composition's exact memory)
+//! the recency brake (version 4): {"parts": [...], "exclude_recent": k}: nothing at the last k pushed ids (END
+//!   included, no reset at sentence ends), with the target filter by AND; absent: none
 //! readout_rows_table_<name>   <f8 [rows, width]     one per table
 //! readout_rows_term_<i>       <f8 [width, vocab]    one per term, i from 0; width = its parts' widths summed
 //! ```
@@ -68,12 +71,15 @@ pub(super) fn to_section(r: &ReadoutRows, out: &mut Out) -> Value {
             if let Some(f) = term.target.name() {
                 v["target_filter"] = json!(f);
             }
+            if term.exclude_recent > 0 {
+                v["exclude_recent"] = json!(term.exclude_recent);
+            }
             v
         })
         .collect();
     // each version only when it is needed: an engine without decayed means (or origin policies) refuses the
     // section rather than misreading it
-    let version = if r.has_target_filter() {
+    let version = if r.has_target_filter() || r.exclude_reach() > 0 {
         4
     } else if r.has_origin_policy() {
         3
@@ -180,8 +186,27 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
         let term = Sec::new(
             &format!("{}.terms[{i}]", s.name),
             term,
-            &["parts", "target_filter"],
+            &["parts", "target_filter", "exclude_recent"],
         )?;
+        // the recency brake (requirement 34): a count of the last pushed ids the term adds nothing at
+        let exclude_recent = match term.opt("exclude_recent") {
+            None => 0,
+            Some(_) if version < 4 => {
+                return bad(format!(
+                    "{}: exclude_recent in a version {version} section",
+                    term.name
+                ))
+            }
+            Some(k) => match k.as_u64() {
+                Some(k) if k > 0 => k as usize,
+                _ => {
+                    return bad(format!(
+                        "{}.exclude_recent must be a positive count",
+                        term.name
+                    ))
+                }
+            },
+        };
         let target = match term.opt("target_filter") {
             None => Target::All,
             Some(_) if version < 4 => {
@@ -253,7 +278,12 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
         let w = floats(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?
             .data
             .clone();
-        terms.push(RowTerm { parts, w, target });
+        terms.push(RowTerm {
+            parts,
+            w,
+            target,
+            exclude_recent,
+        });
     }
     ReadoutRows::new(s.uint("before")? as usize, tables, terms, v1)
         .map_err(|e| Error::Format(format!("{}: {e}", s.name)))
