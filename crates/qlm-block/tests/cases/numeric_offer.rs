@@ -512,3 +512,45 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     s.push_unscored(id("how")).unwrap();
     check(&s, false);
 }
+
+/// The numeric read's word index is derived: at every position of documents with a word, a sign word and a
+/// spelled value open across positions, the indexed word stream equals the one read afresh from every Token node,
+/// before and after each read, after a refused push, and in a session that reads only now and then.
+#[test]
+fn the_word_index_is_the_token_nodes_words_at_every_position() {
+    let m = model();
+    let spell = m.v1() as u32;
+    let mut lead: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    lead.push(m.end() as u32);
+    lead.extend(["answer", ":"].map(id));
+    let tails = [
+        vec![id("7"), id("how")],
+        vec![id("-"), id("7"), id("how")],
+        vec![
+            spell,
+            spell + 2 + 1,
+            spell + 2 + 2,
+            spell + 1,
+            id("how"),
+            spell,
+            spell + 2 + 3,
+            spell + 1,
+        ],
+    ];
+    for tail in &tails {
+        for every in [1, 3] {
+            let (mut s, _, _) = session(None);
+            for (i, &t) in lead.iter().chain(tail).enumerate() {
+                if i % every == 0 {
+                    s.next_log_probs().unwrap();
+                    assert_eq!(s.words(), s.words_rebuilt());
+                }
+                s.push_unscored(t).unwrap();
+                assert_eq!(s.words(), s.words_rebuilt());
+                // a refused id changes nothing, the index included
+                assert!(s.push_unscored(u32::MAX).is_err());
+                assert_eq!(s.words(), s.words_rebuilt());
+            }
+        }
+    }
+}
