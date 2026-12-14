@@ -64,6 +64,22 @@ impl Sampler {
     }
 }
 
+/// The token that the uniform number `u` in [0, 1) draws from log-probabilities `lp` by inverse CDF, with no
+/// renormalisation: the first whose running sum of probabilities exceeds `u`, the last if rounding leaves `u` above
+/// the total. The sessions' `sample` (the reference sampler of the fitted models). [`Sampler::draw`] is a different
+/// rule (temperature, top-k, renormalised, first whose sum reaches `u`): the two differ at boundaries, and which one
+/// a model samples with is the caller's choice.
+pub fn inverse_cdf(lp: &[f64], u: f64) -> usize {
+    let mut acc = 0.0;
+    for (i, l) in lp.iter().enumerate() {
+        acc += l.exp();
+        if u < acc {
+            return i;
+        }
+    }
+    lp.len() - 1
+}
+
 /// The most probable token, the lowest on ties.
 pub fn greedy(lp: &[f64]) -> usize {
     let mut best = 0;
