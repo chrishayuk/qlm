@@ -61,10 +61,10 @@ pub fn address(p: &CopyParams, z: &[f64], z_before: &[f64]) -> Result<Vec<f64>, 
 
 /// The read at the position after `h`'s last use. `q[j]` is the address row of place j (unused for j = 0);
 /// `evidence` is the evidence distribution's log-probabilities; `running` the running evidences, one per rate.
-pub fn read(
+pub fn read<R: AsRef<[f64]>>(
     p: &CopyParams,
     h: &History,
-    q: &[Vec<f64>],
+    q: &[R],
     evidence: &[f64],
     running: &[f64],
 ) -> Result<Option<Reading>, String> {
@@ -89,14 +89,17 @@ pub fn read(
     if places.is_empty() {
         return Ok(None);
     }
-    if (places.iter().chain([&t])).any(|&j| q[j].len() != p.a) {
+    if (places.iter().chain([&t])).any(|&j| q[j].as_ref().len() != p.a) {
         return Err("copy read: a place has no address row".into());
     }
+    // one buffer for every place's squared differences (the sum is the same pairwise sum over the same values)
+    let now = q[t].as_ref();
+    let mut sq = vec![0.0; p.a];
     let score: Vec<f64> = (places.iter())
         .map(|&j| {
-            let sq: Vec<f64> = (q[j].iter().zip(&q[t]))
-                .map(|(a, b)| (a - b) * (a - b))
-                .collect();
+            for ((o, a), b) in sq.iter_mut().zip(q[j].as_ref()).zip(now) {
+                *o = (a - b) * (a - b);
+            }
             -pairwise_sum(&sq)
         })
         .collect();
@@ -104,12 +107,18 @@ pub fn read(
     let mut weights: Vec<f64> = score.iter().map(|c| (c - best).exp()).collect();
     let total = pairwise_sum(&weights);
     weights.iter_mut().for_each(|w| *w /= total);
+    // the copy mass per word, words in order of their first place; `at` indexes it (the sums are taken in place
+    // order, as before)
     let mut copy: Vec<(u32, f64)> = Vec::new();
+    let mut at: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for (&j, &w) in places.iter().zip(&weights) {
         let word = y[j + 1].word;
-        match copy.iter_mut().find(|c| c.0 == word) {
-            Some(c) => c.1 += w,
-            None => copy.push((word, w)),
+        match at.get(&word) {
+            Some(&i) => copy[i].1 += w,
+            None => {
+                at.insert(word, copy.len());
+                copy.push((word, w));
+            }
         }
     }
     let largest = copy.iter().map(|c| c.1).fold(f64::NEG_INFINITY, f64::max);

@@ -67,8 +67,9 @@ impl CopyRead {
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
         let name = p.row("address");
-        let q: Vec<Vec<f64>> = (nodes.iter())
-            .map(|&n| self.dense(g, n, &name).map_or(Vec::new(), <[f64]>::to_vec))
+        // the address rows borrowed from the graph (a node without one reads as empty)
+        let q: Vec<&[f64]> = (nodes.iter())
+            .map(|&n| self.dense(g, n, &name).unwrap_or(&[]))
             .collect();
         let running = (nodes.last())
             .and_then(|&n| self.dense(g, n, &p.row("running")))
