@@ -152,7 +152,14 @@ class Model:
         self.vocab = self.text.vocab
         self.index = {w: i for i, w in enumerate(self.vocab)}
         self.END = self.engine.v
-        self._roles = self.engine.roles()
+        # only the role blocks' sizes are kept (their tables stay in the engine, not copied into numpy)
+        self._role_dims = [r["dim"] for r in self.engine.roles()]
+
+    @property
+    def _roles(self):
+        """The role blocks as ``engine.roles()`` gives them (numpy copies of their tables), made when asked and not
+        held by the model."""
+        return self.engine.roles()
 
     # --- the model's capabilities
     @property
@@ -202,7 +209,7 @@ class Model:
         if self.sections is not None:
             parts = list(self.sections.model_sections) + list(self.sections.composition)
             sec = f", sections {'+'.join(parts)}"
-        return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}, roles {len(self._roles)}{sec})"
+        return f"qlm.Model({self.name or self.path!r}, id {self.id[:12]}…, arm {self.engine.arm}, roles {len(self._role_dims)}{sec})"
 
     # --- text and ids: the engine's text layer (``self.text``)
     def words(self, text):
@@ -302,15 +309,15 @@ class Model:
         words = self.words(text)
         g = _engine.explain(self.engine, self.ids(words), self._route(words, attend))["roles"]
         out, at = [], 0
-        for r in self._roles:
-            out.append(np.asarray(g[at:at + r["dim"]]))
-            at += r["dim"]
+        for dim in self._role_dims:
+            out.append(np.asarray(g[at:at + dim]))
+            at += dim
         return out
 
     def state(self, current, read, roles=None):
         """The readout's input: [embedding of the current word; read; role blocks...]. A model with role blocks
         needs them given (``model.role_columns(text)``)."""
-        if self._roles and roles is None:
+        if self._role_dims and roles is None:
             raise ValueError("this model has role blocks: pass roles=model.role_columns(text)")
         return np.concatenate([self.embed(current), np.asarray(read)] + [np.asarray(g) for g in (roles or [])])
 
