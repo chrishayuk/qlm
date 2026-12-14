@@ -90,6 +90,20 @@ impl RoleFilter {
     pub fn posterior(&self) -> &[f64] {
         &self.post
     }
+
+    /// The filter's state as one row: its prediction, then its posterior (empty for kinds without a filter).
+    pub(crate) fn to_row(&self) -> Vec<f64> {
+        self.pred.iter().chain(&self.post).copied().collect()
+    }
+
+    /// The filter whose state is `row` ([`RoleFilter::to_row`]).
+    pub(crate) fn from_row(row: &[f64]) -> RoleFilter {
+        let (pred, post) = row.split_at(row.len() / 2);
+        RoleFilter {
+            pred: pred.to_vec(),
+            post: post.to_vec(),
+        }
+    }
 }
 
 impl Role {

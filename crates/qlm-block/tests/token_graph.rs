@@ -569,3 +569,38 @@ fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
     assert_eq!(g.document().tokens(), history[1..]);
     eprintln!("{name}: the exact step on the cycle equals the by-hand mixture for {n} tokens");
 }
+
+/// The role blocks' filters are rows on the Token nodes (an occurrence block's prediction and posterior after the
+/// node's token; an attended block keeps none), and the session reads them from there: its role state equals the
+/// array path's after every token.
+#[test]
+fn role_filters_are_rows_on_token_nodes() {
+    let m = with_roles(false, &[RoleKind::Occurrence, RoleKind::Attended], 4);
+    let k = m.roles[0].states();
+    let seq = &sentences(m.v)[0];
+    let mut a = Session::on_path(&m, Policy::Threshold, ReadPath::Array).unwrap();
+    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(64)).unwrap();
+    let state =
+        |s: &Session<&Model>| -> Vec<Vec<u64>> { s.role_state().iter().map(|r| bits(r)).collect() };
+    assert_eq!(state(&a), state(&s));
+    for &y in seq {
+        a.push(y);
+        s.push(y);
+        assert_eq!(state(&a), state(&s));
+    }
+    let g = s.token_graph().unwrap().graph();
+    let g = g.borrow();
+    let occ = g
+        .types
+        .get(&format!("{}0", qlm_block::token_graph::ROLE))
+        .unwrap();
+    assert!(g
+        .types
+        .get(&format!("{}1", qlm_block::token_graph::ROLE))
+        .is_none());
+    for &n in g.token_nodes() {
+        assert_eq!(g.dense(n, occ).map(|r| r.len()), Some(2 * k));
+    }
+    // the sentence node carries none: a sentence starts from the model's start filters
+    assert!(g.dense(s.token_graph().unwrap().sentence(), occ).is_none());
+}

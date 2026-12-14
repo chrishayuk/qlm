@@ -140,10 +140,16 @@ fn nodes_carry_the_rows_the_reads_sum() {
     // taken, so not by these bare pushes)
     let w = token_graph::row_width(&m);
     assert!(m.second_pass());
-    assert_eq!(w, m.address.q1 + 3 * m.d() + m.first_pass_width());
+    // and an occurrence role block's filter (its prediction and posterior) on each token node, also written by
+    // the session
+    let roles: usize = (m.roles.iter())
+        .filter(|r| r.kind == RoleKind::Occurrence && r.hmm.is_some())
+        .map(|r| 2 * r.states())
+        .sum();
+    assert_eq!(w, m.address.q1 + 3 * m.d() + m.first_pass_width() + roles);
     assert_eq!(
         g.dense_values(),
-        (seq.len() + 1) * (w - m.first_pass_width())
+        (seq.len() + 1) * (w - m.first_pass_width() - roles)
     );
     // route positions name the sentence's nodes; START is the sentence node
     assert_eq!(tg.node_at(&g, START_NODE), Ok(s));
