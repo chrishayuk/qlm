@@ -51,11 +51,24 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
     decay: Option<RefCell<StoryDecay>>,
 }
 
-/// The decayed-mean sums of a story session, with the Token nodes and tokens they were advanced over.
+/// The decayed-mean sums of a story session, with the Token nodes and tokens they were advanced over, and, when a
+/// part has an origin policy, each node's recorded origin (read once, when the node is first seen: a token's
+/// origin is recorded as it is pushed, and the debug check re-reads it from the graph).
 struct StoryDecay {
     nodes: Vec<qlm_wgraph::basics::NodeId>,
     tokens: Vec<usize>,
+    origins: Vec<Option<Mode>>,
     state: DecayState,
+}
+
+/// The recorded origins of Token nodes `nodes` (`None`: a node with no provenance).
+fn origins_of(tg: &TokenGraph, nodes: &[qlm_wgraph::basics::NodeId]) -> Vec<Option<Mode>> {
+    let g = tg.graph();
+    let g = g.borrow();
+    nodes
+        .iter()
+        .map(|&n| g.provenance(n).map(|p| p.mode))
+        .collect()
 }
 
 fn terms_of(m: &Model, st: &StoryState) -> Option<SentenceTerms> {
@@ -135,6 +148,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 RefCell::new(StoryDecay {
                     nodes: Vec::new(),
                     tokens: Vec::new(),
+                    origins: Vec::new(),
                     state: r.decay_state(),
                 })
             });
@@ -331,9 +345,22 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                     let d = &mut *d.borrow_mut();
                     if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
                         d.state = rr.decay_state();
+                        d.origins.clear();
                     }
-                    rr.advance(&mut d.state, &d.tokens);
-                    debug_assert!(decay_is_direct(rr, &d.state, &d.tokens));
+                    let origins = if rr.has_origin_policy() {
+                        let new = origins_of(tg, &d.nodes[d.origins.len()..]);
+                        d.origins.extend(new);
+                        Some(d.origins.as_slice())
+                    } else {
+                        None
+                    };
+                    rr.advance(&mut d.state, &d.tokens, origins);
+                    debug_assert!(decay_is_direct(
+                        rr,
+                        &d.state,
+                        &d.tokens,
+                        origins.map(|_| origins_of(tg, &d.nodes)).as_deref()
+                    ));
                     rr.add_to(&mut z, &recent, &d.state);
                 }
             }
@@ -554,6 +581,7 @@ fn decay_is_direct(
     rr: &crate::readout::rows::ReadoutRows,
     st: &DecayState,
     story: &[usize],
+    origins: Option<&[Option<Mode>]>,
 ) -> bool {
     use crate::readout::rows::{decayed_means_direct, RowPart};
     let rows = rr.rows(&vec![rr.before; rr.reach()], st);
@@ -568,8 +596,19 @@ fn decay_is_direct(
                     table,
                     min_offset,
                     decays,
+                    origins: policy,
                 } => {
-                    let want = decayed_means_direct(&rr.tables[*table], *min_offset, decays, story);
+                    let wts: Option<Vec<f64>> = policy.as_ref().map(|p| match origins {
+                        Some(o) => o.iter().map(|&m| p.of(m)).collect(),
+                        None => vec![p.of(Some(Mode::Observed)); story.len()],
+                    });
+                    let want = decayed_means_direct(
+                        &rr.tables[*table],
+                        *min_offset,
+                        decays,
+                        story,
+                        wts.as_deref(),
+                    );
                     for b in want {
                         let a = *at.next().expect("a row as wide as its parts");
                         if (a - b).abs() > 1e-9 * (1.0 + b.abs()) {
@@ -612,7 +651,8 @@ pub fn score_story(
             if let Some(rr) = &m.readout_rows {
                 let recent: Vec<usize> = seen.iter().rev().take(rr.reach()).copied().collect();
                 let d = decay.as_mut().expect("made with the rows");
-                rr.advance(d, &seen);
+                // token ids alone: observed text (an origin policy reads them as observed)
+                rr.advance(d, &seen, None);
                 rr.add_to(&mut z, &recent, d);
             }
             seen.push(y);

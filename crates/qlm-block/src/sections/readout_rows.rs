@@ -1,5 +1,5 @@
-//! `config.readout_rows` (version 1, or 2 when a part is a decayed mean): readout terms over named rows
-//! ([`crate::readout::rows`]).
+//! `config.readout_rows` (version 1; 2 when a part is a decayed mean; 3 when a decayed mean has an origin
+//! policy): readout terms over named rows ([`crate::readout::rows`]).
 //!
 //! ```text
 //! {"version": 1, "vocab": V1, "before": B,
@@ -7,12 +7,15 @@
 //!  "terms": [{"parts": [{"lookup": "ew", "offset": 1}, ...]}, ...]}
 //! a decayed-mean part (version 2): {"decayed_mean": "ew", "min_offset": 4, "decays": ["0.7", "0.9", ...]}
 //!   (decays as shortest round-trip decimals); width decays x the table's width + 1
+//! with an origin policy (version 3), one of: "origins": ["observed", ...] (mode names or "unstated": weight 1,
+//!   the rest 0), or "origin_weight": {"observed": "1", "statistical": "0.25", ..., "unstated": "0"} (every
+//!   mode and "unstated", decimal strings)
 //! readout_rows_table_<name>   <f8 [rows, width]     one per table
 //! readout_rows_term_<i>       <f8 [width, vocab]    one per term, i from 0; width = its parts' widths summed
 //! ```
 
 use super::fields::{bad, dec, floats, real, Out, Sec};
-use crate::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm};
+use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Value};
 
@@ -45,19 +48,74 @@ pub(super) fn to_section(r: &ReadoutRows, out: &mut Out) -> Value {
                         table,
                         min_offset,
                         decays,
-                    } => json!({
-                        "decayed_mean": r.tables[*table].name,
-                        "min_offset": min_offset,
-                        "decays": decays.iter().map(|&l| dec(l)).collect::<Vec<_>>(),
-                    }),
+                        origins,
+                    } => {
+                        let mut v = json!({
+                            "decayed_mean": r.tables[*table].name,
+                            "min_offset": min_offset,
+                            "decays": decays.iter().map(|&l| dec(l)).collect::<Vec<_>>(),
+                        });
+                        if let Some(o) = origins {
+                            v["origin_weight"] = origin_weight(o);
+                        }
+                        v
+                    }
                 })
                 .collect();
             json!({"parts": parts})
         })
         .collect();
-    // version 2 only when it is needed: an engine without decayed means refuses it rather than misreading it
-    let version = if r.has_decay() { 2 } else { 1 };
+    // each version only when it is needed: an engine without decayed means (or origin policies) refuses the
+    // section rather than misreading it
+    let version = if r.has_origin_policy() {
+        3
+    } else if r.has_decay() {
+        2
+    } else {
+        1
+    };
     json!({"version": version, "vocab": r.v1(), "before": r.before, "tables": tables, "terms": terms})
+}
+
+/// An origin policy as written: every origin's weight, by name (the canonical form; "origins" lists are read as
+/// the weights they mean).
+fn origin_weight(o: &OriginWeights) -> Value {
+    Value::Object(
+        o.named()
+            .map(|(n, x)| (n.to_string(), json!(dec(x))))
+            .collect(),
+    )
+}
+
+fn origins_of(p: &Sec<'_>) -> Result<Option<OriginWeights>> {
+    let e = |m: String| Error::Format(format!("{}: {m}", p.name));
+    match (p.opt("origins"), p.opt("origin_weight")) {
+        (None, None) => Ok(None),
+        (Some(_), Some(_)) => Err(e("both origins and origin_weight".into())),
+        (Some(v), None) => {
+            let names = (v
+                .as_array()
+                .ok_or(e("origins must be a list".into()))?
+                .iter())
+            .map(|x| x.as_str().ok_or(e("an origin must be a name".into())))
+            .collect::<Result<Vec<_>>>()?;
+            OriginWeights::only(&names).map(Some).map_err(e)
+        }
+        (None, Some(v)) => {
+            let m = v
+                .as_object()
+                .ok_or(e("origin_weight must be an object".into()))?;
+            let w = (m.iter())
+                .map(|(k, x)| {
+                    Ok((
+                        k.as_str(),
+                        real(x, &format!("{}.origin_weight.{k}", p.name))?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            OriginWeights::weighted(&w).map(Some).map_err(e)
+        }
+    }
 }
 
 fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
@@ -73,8 +131,8 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
         &["version", "vocab", "before", "tables", "terms"],
     )?;
     let version = s.uint("version")?;
-    if version != 1 && version != 2 {
-        return bad(format!("{}.version must be 1 or 2", s.name));
+    if !(1..=3).contains(&version) {
+        return bad(format!("{}.version must be 1, 2 or 3", s.name));
     }
     if s.uint("vocab")? as usize != v1 {
         return bad(format!(
@@ -121,7 +179,17 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
                 return bad(format!("{at}: a decayed mean in a version 1 section"));
             }
             let p = if decayed {
-                Sec::new(&at, p, &["decayed_mean", "min_offset", "decays"])?
+                Sec::new(
+                    &at,
+                    p,
+                    &[
+                        "decayed_mean",
+                        "min_offset",
+                        "decays",
+                        "origins",
+                        "origin_weight",
+                    ],
+                )?
             } else {
                 Sec::new(&at, p, &["lookup", "offset"])?
             };
@@ -132,10 +200,17 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
                 let decays = (list(&p, "decays")?.iter())
                     .map(|v| real(v, &format!("{}.decays", p.name)))
                     .collect::<Result<Vec<_>>>()?;
+                let origins = origins_of(&p)?;
+                if origins.is_some() && version < 3 {
+                    return bad(format!(
+                        "{at}: an origin policy in a version {version} section"
+                    ));
+                }
                 RowPart::DecayedMean {
                     table,
                     min_offset: p.uint("min_offset")? as usize,
                     decays,
+                    origins,
                 }
             } else {
                 RowPart::Lookup {

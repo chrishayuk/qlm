@@ -351,7 +351,7 @@ pub(crate) fn readout_rows(
     d: &Bound<'_, pyo3::types::PyDict>,
     v1: usize,
 ) -> PyResult<qlm_block::readout::rows::ReadoutRows> {
-    use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm};
+    use qlm_block::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm};
     for k in d.keys() {
         let k: String = k.extract()?;
         if !["before", "tables", "terms"].contains(&k.as_str()) {
@@ -398,14 +398,24 @@ pub(crate) fn readout_rows(
                 PyValueError::new_err(format!("readout_rows term {i}: no table {name:?}"))
             })
         };
-        // a part: (name, offset) for a lookup, or {"decayed_mean": name, "min_offset": k, "decays": [...]}
+        // a part: (name, offset) for a lookup, or {"decayed_mean": name, "min_offset": k, "decays": [...]}, with
+        // optionally "origins": [names] or "origin_weight": {name: weight} (every mode and "unstated")
         let parts = (parts.try_iter()?)
             .map(|p| {
                 let p = p?;
                 if let Ok(d) = p.cast::<pyo3::types::PyDict>() {
                     if let Some(k) = (d.keys().iter())
                         .map(|k| k.extract::<String>().unwrap_or_default())
-                        .find(|k| !["decayed_mean", "min_offset", "decays"].contains(&k.as_str()))
+                        .find(|k| {
+                            ![
+                                "decayed_mean",
+                                "min_offset",
+                                "decays",
+                                "origins",
+                                "origin_weight",
+                            ]
+                            .contains(&k.as_str())
+                        })
                     {
                         return Err(PyValueError::new_err(format!(
                             "readout_rows term {i}: unknown part key {k:?}"
@@ -417,10 +427,30 @@ pub(crate) fn readout_rows(
                         })
                     };
                     let name: String = need("decayed_mean")?.extract()?;
+                    let bad =
+                        |e: String| PyValueError::new_err(format!("readout_rows term {i}: {e}"));
+                    let origins = match (d.get_item("origins")?, d.get_item("origin_weight")?) {
+                        (None, None) => None,
+                        (Some(_), Some(_)) => {
+                            return Err(bad("both origins and origin_weight".into()))
+                        }
+                        (Some(o), None) => {
+                            let names: Vec<String> = o.extract()?;
+                            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                            Some(OriginWeights::only(&names).map_err(bad)?)
+                        }
+                        (None, Some(o)) => {
+                            let w: std::collections::BTreeMap<String, f64> = o.extract()?;
+                            let w: Vec<(&str, f64)> =
+                                w.iter().map(|(k, &x)| (k.as_str(), x)).collect();
+                            Some(OriginWeights::weighted(&w).map_err(bad)?)
+                        }
+                    };
                     Ok(RowPart::DecayedMean {
                         table: table_of(&name)?,
                         min_offset: need("min_offset")?.extract()?,
                         decays: need("decays")?.extract()?,
+                        origins,
                     })
                 } else {
                     let (name, offset): (String, usize) = p.extract()?;

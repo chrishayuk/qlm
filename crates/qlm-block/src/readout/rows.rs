@@ -17,7 +17,12 @@
 //!   advanced one token at a time and rebuilt from the story's tokens whenever they are not an extension of
 //!   what it has seen.
 //!
-//! Tables, weights, offsets, decays and `before` are model data; the engine only addresses, sums and multiplies.
+//!   A decayed mean may carry an origin policy (engine requirement 33, trust by provenance): each token enters
+//!   both sums with the weight of its Token node's origin ([`OriginWeights`]), so a model can read only what it
+//!   observed, or discount what it generated. Without a policy every weight is 1 (bit-identical to part 2).
+//!
+//! Tables, weights, offsets, decays, origin policies and `before` are model data; the engine only addresses,
+//! sums and multiplies.
 //!
 //! Applied in story execution only ([`crate::story::StorySession`] on its token graph), as the story read is;
 //! a model with readout rows is not a single-read model, so interventions and explanations refuse it.
@@ -31,6 +36,8 @@ pub struct RowTable {
     pub data: Vec<f64>,
 }
 
+use qlm_wgraph::Mode;
+
 /// Where one part of a term's row comes from.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowPart {
@@ -41,11 +48,107 @@ pub enum RowPart {
     /// offset `>= min_offset >= 1`, the token at offset o weighted `λ^(o − min_offset)`, divided by the weights'
     /// sum; the means concatenated in list order, then an empty flag (1 when there is no such token, every
     /// mean then 0). Width: `decays.len() x` the table's width, + 1.
+    /// With `origins`, each token's weight is also multiplied by its origin's ([`OriginWeights`]).
     DecayedMean {
         table: usize,
         min_offset: usize,
         decays: Vec<f64>,
+        origins: Option<OriginWeights>,
     },
+}
+
+/// The weight a decayed mean gives a token by its Token node's origin (engine requirement 33): one per mode, in
+/// [`Mode::ALL`] order, and `unstated` for a token whose node records no origin. Every weight is stated (no
+/// default), finite and `>= 0`. A token's weight multiplies its row in the numerator and its decay weight in the
+/// denominator.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OriginWeights {
+    pub modes: [f64; 6],
+    pub unstated: f64,
+}
+
+impl OriginWeights {
+    /// Weight 1 for the named origins (mode names, or `"unstated"`), 0 for the rest. Refused: an unknown or
+    /// repeated name, or no name.
+    pub fn only(names: &[&str]) -> Result<Self, String> {
+        let mut w = OriginWeights {
+            modes: [0.0; 6],
+            unstated: 0.0,
+        };
+        if names.is_empty() {
+            return Err("an origin list names no origin".into());
+        }
+        for (i, n) in names.iter().enumerate() {
+            if names[..i].contains(n) {
+                return Err(format!("origin {n:?} named twice"));
+            }
+            *w.slot(n)? = 1.0;
+        }
+        Ok(w)
+    }
+
+    /// Every origin's weight, by name: each mode's name and `"unstated"`, all of them. Refused: a missing,
+    /// unknown or repeated name, or a weight that is not finite and `>= 0`.
+    pub fn weighted(weights: &[(&str, f64)]) -> Result<Self, String> {
+        let mut w = OriginWeights {
+            modes: [f64::NAN; 6],
+            unstated: f64::NAN,
+        };
+        for (i, (n, x)) in weights.iter().enumerate() {
+            if weights[..i].iter().any(|(m, _)| m == n) {
+                return Err(format!("origin {n:?} weighted twice"));
+            }
+            *w.slot(n)? = *x;
+        }
+        w.check()?;
+        Ok(w)
+    }
+
+    fn slot(&mut self, n: &str) -> Result<&mut f64, String> {
+        if n == "unstated" {
+            return Ok(&mut self.unstated);
+        }
+        let m = Mode::from_name(n).ok_or(format!("no origin {n:?}"))?;
+        let i = Mode::ALL.iter().position(|&x| x == m).expect("every mode");
+        Ok(&mut self.modes[i])
+    }
+
+    /// Every weight stated, finite and `>= 0`.
+    pub fn check(&self) -> Result<(), String> {
+        for (n, x) in self.named() {
+            if x.is_nan() {
+                return Err(format!("no weight for origin {n:?}"));
+            }
+            if !(x.is_finite() && x >= 0.0) {
+                return Err(format!("origin {n:?}: weight {x} is not finite and >= 0"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Every origin's name and weight, the modes in [`Mode::ALL`] order, then `"unstated"`.
+    pub fn named(&self) -> impl Iterator<Item = (&'static str, f64)> + '_ {
+        (Mode::ALL.iter().zip(self.modes).map(|(m, x)| (m.name(), x)))
+            .chain(std::iter::once(("unstated", self.unstated)))
+    }
+
+    /// The weight of a token whose node records `origin` (`None`: no origin recorded).
+    pub fn of(&self, origin: Option<Mode>) -> f64 {
+        match origin {
+            None => self.unstated,
+            Some(m) => self.modes[Mode::ALL.iter().position(|&x| x == m).expect("every mode")],
+        }
+    }
+}
+
+/// The weight of story token `j` under a part's policy (`None`: 1). `origins` gives each token's recorded
+/// origin; `None` (a story of token ids alone, no graph) is observed text throughout.
+fn token_weight(policy: Option<&OriginWeights>, origins: Option<&[Option<Mode>]>, j: usize) -> f64 {
+    match (policy, origins) {
+        (None, _) => 1.0,
+        (Some(p), None) => p.of(Some(Mode::Observed)),
+        (Some(p), Some(o)) => p.of(o[j]),
+    }
 }
 
 /// The running sums of one decayed-mean part.
@@ -57,6 +160,8 @@ struct Sums {
     den: Vec<f64>,
     /// How many of the story's first tokens are summed.
     count: usize,
+    /// How many of them had a weight above 0 (none: the mean is empty).
+    weighted: usize,
 }
 
 /// The running sums of a model's decayed-mean parts over one story ([`ReadoutRows::decay_state`]): derived
@@ -78,30 +183,37 @@ impl DecayState {
 }
 
 /// The decayed means of `table`'s rows over `story` (oldest first) at the next position, by the direct sum (not
-/// the recursion): the reference [`RowPart::DecayedMean`] is tested against.
+/// the recursion): the reference [`RowPart::DecayedMean`] is tested against. `weights` is each story token's
+/// origin weight (`None`: every token 1): a token at offset o enters the numerator as `w λ^(o - min_offset) row`
+/// and the denominator as `w λ^(o - min_offset)`. Empty (every mean 0, the flag 1) when no summed token has a
+/// weight above 0; a decay whose weight sum is 0 (λ = 0 and a last summed token of weight 0) has mean 0.
 pub fn decayed_means_direct(
     table: &RowTable,
     min_offset: usize,
     decays: &[f64],
     story: &[usize],
+    weights: Option<&[f64]>,
 ) -> Vec<f64> {
     let w = table.width;
     let count = (story.len() + 1).saturating_sub(min_offset);
+    let wt_of = |j: usize| weights.map_or(1.0, |v| v[j]);
     let mut out = vec![0.0; decays.len() * w + 1];
-    if count == 0 {
+    if (0..count).all(|j| wt_of(j) <= 0.0) {
         out[decays.len() * w] = 1.0;
         return out;
     }
     for (i, &lam) in decays.iter().enumerate() {
         let (mut num, mut den) = (vec![0.0; w], 0.0);
         for (j, &tok) in story[..count].iter().enumerate() {
-            let wt = lam.powi((count - 1 - j) as i32);
+            let wt = wt_of(j) * lam.powi((count - 1 - j) as i32);
             let row = &table.data[tok * w..(tok + 1) * w];
             num.iter_mut().zip(row).for_each(|(a, &b)| *a += wt * b);
             den += wt;
         }
-        for (o, a) in out[i * w..(i + 1) * w].iter_mut().zip(&num) {
-            *o = a / den;
+        if den > 0.0 {
+            for (o, a) in out[i * w..(i + 1) * w].iter_mut().zip(&num) {
+                *o = a / den;
+            }
         }
     }
     out
@@ -197,8 +309,14 @@ impl ReadoutRows {
                         reach = reach.max(*offset);
                     }
                     RowPart::DecayedMean {
-                        min_offset, decays, ..
+                        min_offset,
+                        decays,
+                        origins,
+                        ..
                     } => {
+                        if let Some(o) = origins {
+                            o.check().map_err(|e| format!("term {i}: {e}"))?;
+                        }
                         if *min_offset == 0 {
                             return Err(format!(
                                 "term {i}: minimum offset 0 (1 is the last token)"
@@ -243,15 +361,27 @@ impl ReadoutRows {
     }
 
     /// The decayed-mean parts, in term then part order.
-    fn decayed(&self) -> impl Iterator<Item = (&RowTable, usize, &[f64])> {
+    #[allow(clippy::type_complexity)]
+    fn decayed(&self) -> impl Iterator<Item = (&RowTable, usize, &[f64], Option<&OriginWeights>)> {
         (self.terms.iter().flat_map(|t| t.parts.iter())).filter_map(|p| match p {
             RowPart::DecayedMean {
                 table,
                 min_offset,
                 decays,
-            } => Some((&self.tables[*table], *min_offset, decays.as_slice())),
+                origins,
+            } => Some((
+                &self.tables[*table],
+                *min_offset,
+                decays.as_slice(),
+                origins.as_ref(),
+            )),
             RowPart::Lookup { .. } => None,
         })
+    }
+
+    /// Whether any decayed-mean part has an origin policy (so its sums need each token's origin).
+    pub fn has_origin_policy(&self) -> bool {
+        self.decayed().any(|(.., o)| o.is_some())
     }
 
     /// Whether any part is a decayed mean (so [`ReadoutRows::add_to`] needs an advanced [`DecayState`]).
@@ -262,10 +392,11 @@ impl ReadoutRows {
     /// The sums of an empty story.
     pub fn decay_state(&self) -> DecayState {
         let sums = (self.decayed())
-            .map(|(t, _, decays)| Sums {
+            .map(|(t, _, decays, _)| Sums {
                 num: vec![0.0; decays.len() * t.width],
                 den: vec![0.0; decays.len()],
                 count: 0,
+                weighted: 0,
             })
             .collect();
         DecayState { sums, seen: 0 }
@@ -273,28 +404,37 @@ impl ReadoutRows {
 
     /// Brings `st` up to `story` (every token so far, oldest first; an extension of the tokens `st` has seen):
     /// each part sums the tokens at offset `>= min_offset` from the next position, one token at a time,
-    /// `num <- row + λ num` and `den <- 1 + λ den` (sequential in the token's position).
-    pub fn advance(&self, st: &mut DecayState, story: &[usize]) {
+    /// `num <- w row + λ num` and `den <- w + λ den` (sequential in the token's position), `w` the token's
+    /// origin weight under the part's policy (1 without one; `1 x` is exact, so a part without a policy sums as
+    /// part 2 did, bit for bit). `origins` gives each token's recorded origin, as long as `story`; `None` (token
+    /// ids alone, no graph) is observed text throughout.
+    pub fn advance(&self, st: &mut DecayState, story: &[usize], origins: Option<&[Option<Mode>]>) {
         assert!(
             story.len() >= st.seen,
             "a story shorter than the tokens seen"
         );
+        if let Some(o) = origins {
+            assert_eq!(o.len(), story.len(), "an origin for every token");
+        }
         assert_eq!(
             st.sums.len(),
             self.decayed().count(),
             "another model's sums"
         );
-        for ((t, min_offset, decays), s) in self.decayed().zip(&mut st.sums) {
+        for ((t, min_offset, decays, policy), s) in self.decayed().zip(&mut st.sums) {
             let w = t.width;
             let count = (story.len() + 1).saturating_sub(min_offset);
-            for &tok in &story[s.count.min(count)..count] {
+            let from = s.count.min(count);
+            for (j, &tok) in story.iter().enumerate().take(count).skip(from) {
                 assert!(tok < t.rows, "token {tok} outside table {}", t.name);
                 let row = &t.data[tok * w..(tok + 1) * w];
+                let wt = token_weight(policy, origins, j);
+                s.weighted += usize::from(wt > 0.0);
                 for (i, &lam) in decays.iter().enumerate() {
                     for (a, &b) in s.num[i * w..(i + 1) * w].iter_mut().zip(row) {
-                        *a = b + lam * *a;
+                        *a = wt * b + lam * *a;
                     }
-                    s.den[i] = 1.0 + lam * s.den[i];
+                    s.den[i] = wt + lam * s.den[i];
                 }
             }
             s.count = s.count.max(count);
@@ -322,12 +462,18 @@ impl ReadoutRows {
                 RowPart::DecayedMean { decays, table, .. } => {
                     let (s, w) = (&decay.sums[*k], self.tables[*table].width);
                     *k += 1;
-                    if s.count == 0 {
+                    if s.weighted == 0 {
                         row.extend(std::iter::repeat_n(0.0, decays.len() * w));
                         row.push(1.0);
                     } else {
                         for i in 0..decays.len() {
-                            row.extend(s.num[i * w..(i + 1) * w].iter().map(|a| a / s.den[i]));
+                            let d = s.den[i];
+                            let num = &s.num[i * w..(i + 1) * w];
+                            if d > 0.0 {
+                                row.extend(num.iter().map(|a| a / d));
+                            } else {
+                                row.extend(std::iter::repeat_n(0.0, w));
+                            }
                         }
                         row.push(0.0);
                     }
@@ -462,10 +608,21 @@ mod tests {
     }
 
     fn decayed(min_offset: usize, decays: Vec<f64>, width: usize, v1: usize) -> ReadoutRows {
+        decayed_by(min_offset, decays, width, v1, None)
+    }
+
+    fn decayed_by(
+        min_offset: usize,
+        decays: Vec<f64>,
+        width: usize,
+        v1: usize,
+        origins: Option<OriginWeights>,
+    ) -> ReadoutRows {
         let part = RowPart::DecayedMean {
             table: 0,
             min_offset,
             decays: decays.clone(),
+            origins,
         };
         let w = (0..(decays.len() * width + 1) * v1)
             .map(|i| (i as f64 * 0.11).cos())
@@ -491,9 +648,9 @@ mod tests {
         let story: Vec<usize> = (0..60).map(|i| (i * 7 + i / 5) % 9).collect();
         let mut st = rr.decay_state();
         for n in 0..=story.len() {
-            rr.advance(&mut st, &story[..n]);
+            rr.advance(&mut st, &story[..n], None);
             let got = &rr.rows(&[], &st)[0];
-            let want = decayed_means_direct(&rr.tables[0], 4, &decays, &story[..n]);
+            let want = decayed_means_direct(&rr.tables[0], 4, &decays, &story[..n], None);
             assert_eq!(got.len(), 4 * 3 + 1);
             assert_eq!(got[12], if n < 4 { 1.0 } else { 0.0 }, "empty flag at {n}");
             for (a, b) in got.iter().zip(&want) {
@@ -506,7 +663,7 @@ mod tests {
         // in jumps, and repeated advances to the same story, the same sums as one token at a time
         let mut jumps = rr.decay_state();
         for n in [0, 3, 3, 4, 17, 17, 60] {
-            rr.advance(&mut jumps, &story[..n]);
+            rr.advance(&mut jumps, &story[..n], None);
         }
         assert_eq!(jumps, st);
         assert_eq!(st.seen(), 60);
@@ -528,6 +685,7 @@ mod tests {
                 table: 0,
                 min_offset,
                 decays,
+                origins: None,
             }],
         };
         let new = |t| ReadoutRows::new(0, vec![table("ew", 4, 2)], vec![t], 3);
@@ -540,5 +698,129 @@ mod tests {
         let mut t = term(2, vec![0.5]);
         t.w.pop();
         assert!(new(t).is_err());
+        // an origin policy: every weight stated, finite and >= 0
+        let with = |o: OriginWeights| {
+            let mut t = term(2, vec![0.5]);
+            if let RowPart::DecayedMean { origins, .. } = &mut t.parts[0] {
+                *origins = Some(o);
+            }
+            new(t)
+        };
+        assert!(with(OriginWeights::only(&["observed"]).unwrap()).is_ok());
+        let mut o = OriginWeights::only(&["observed"]).unwrap();
+        o.modes[2] = -0.5;
+        assert!(with(o.clone()).is_err());
+        o.modes[2] = f64::INFINITY;
+        assert!(with(o).is_err());
+    }
+
+    /// Origin policies: the names, every weight stated (no default), and refusals.
+    #[test]
+    fn origin_weights_are_stated_for_every_origin() {
+        let o = OriginWeights::only(&["observed", "unstated"]).unwrap();
+        assert_eq!(o.of(Some(Mode::Observed)), 1.0);
+        assert_eq!(o.of(None), 1.0);
+        assert_eq!(o.of(Some(Mode::Statistical)), 0.0);
+        assert!(OriginWeights::only(&[]).is_err());
+        assert!(OriginWeights::only(&["observed", "observed"]).is_err());
+        assert!(OriginWeights::only(&["seen"]).is_err());
+        let all: Vec<(&str, f64)> = Mode::ALL
+            .iter()
+            .map(|m| (m.name(), if *m == Mode::Statistical { 0.25 } else { 1.0 }))
+            .chain([("unstated", 0.0)])
+            .collect();
+        let w = OriginWeights::weighted(&all).unwrap();
+        assert_eq!(w.of(Some(Mode::Statistical)), 0.25);
+        assert_eq!(w.of(None), 0.0);
+        let names: Vec<&str> = w.named().map(|(n, _)| n).collect();
+        assert_eq!(names.len(), 7);
+        assert!(
+            OriginWeights::weighted(&all[1..]).is_err(),
+            "a missing origin"
+        );
+        let mut twice = all.clone();
+        twice.push(("observed", 1.0));
+        assert!(OriginWeights::weighted(&twice).is_err());
+        let mut neg = all.clone();
+        neg[0].1 = -1.0;
+        assert!(OriginWeights::weighted(&neg).is_err());
+    }
+
+    /// With origins, the running sums are the direct per-token-weighted sums at every position; tokens of weight
+    /// 0 are not read (the mean is empty until a weighted token is far enough back); and a policy giving every
+    /// origin weight 1 sums bit for bit as no policy.
+    #[test]
+    fn origin_weighted_means_are_the_direct_weighted_sums() {
+        let decays = vec![0.0, 0.7, 0.97];
+        let story: Vec<usize> = (0..50).map(|i| (i * 5 + i / 3) % 9).collect();
+        let origins: Vec<Option<Mode>> = (0..50)
+            .map(|i| match i % 5 {
+                0 | 1 => Some(Mode::Observed),
+                2 => None,
+                3 => Some(Mode::Statistical),
+                _ => Some(Mode::Acquired),
+            })
+            .collect();
+        let half: Vec<(&str, f64)> = Mode::ALL
+            .iter()
+            .map(|m| (m.name(), if *m == Mode::Observed { 1.0 } else { 0.5 }))
+            .chain([("unstated", 0.0)])
+            .collect();
+        for policy in [
+            OriginWeights::only(&["observed"]).unwrap(),
+            OriginWeights::weighted(&half).unwrap(),
+            OriginWeights::only(&["statistical"]).unwrap(),
+        ] {
+            let rr = decayed_by(2, decays.clone(), 3, 2, Some(policy.clone()));
+            let mut st = rr.decay_state();
+            for n in 0..=story.len() {
+                rr.advance(&mut st, &story[..n], Some(&origins[..n]));
+                let got = &rr.rows(&[], &st)[0];
+                let wts: Vec<f64> = origins[..n].iter().map(|&m| policy.of(m)).collect();
+                let want = decayed_means_direct(&rr.tables[0], 2, &decays, &story[..n], Some(&wts));
+                for (a, b) in got.iter().zip(&want) {
+                    assert!((a - b).abs() <= 1e-12 * (1.0 + b.abs()), "{n}: {a} vs {b}");
+                }
+                // the flag: 1 until a token of weight above 0 is 2 or more back
+                let any = (0..(n + 1).saturating_sub(2)).any(|j| wts[j] > 0.0);
+                assert_eq!(got[9], if any { 0.0 } else { 1.0 }, "flag at {n}");
+            }
+        }
+        // statistical only: the first statistical token is at index 3, so the mean is empty through n = 4
+        let rr = decayed_by(
+            2,
+            decays.clone(),
+            3,
+            2,
+            OriginWeights::only(&["statistical"]).ok(),
+        );
+        let mut st = rr.decay_state();
+        rr.advance(&mut st, &story[..4], Some(&origins[..4]));
+        assert_eq!(rr.rows(&[], &st)[0][9], 1.0);
+        rr.advance(&mut st, &story[..5], Some(&origins[..5]));
+        assert_eq!(rr.rows(&[], &st)[0][9], 0.0);
+        // every origin weight 1: bit-identical to no policy
+        let ones: Vec<(&str, f64)> = Mode::ALL
+            .iter()
+            .map(|m| (m.name(), 1.0))
+            .chain([("unstated", 1.0)])
+            .collect();
+        let a = decayed_by(2, decays.clone(), 3, 2, None);
+        let b = decayed_by(2, decays.clone(), 3, 2, OriginWeights::weighted(&ones).ok());
+        let (mut sa, mut sb) = (a.decay_state(), b.decay_state());
+        a.advance(&mut sa, &story, None);
+        b.advance(&mut sb, &story, Some(&origins));
+        assert_eq!(a.rows(&[], &sa), b.rows(&[], &sb));
+        // a story of token ids alone (no graph) is observed text: under "observed only" it reads every token
+        let c = decayed_by(
+            2,
+            decays.clone(),
+            3,
+            2,
+            OriginWeights::only(&["observed"]).ok(),
+        );
+        let mut sc = c.decay_state();
+        c.advance(&mut sc, &story, None);
+        assert_eq!(a.rows(&[], &sa), c.rows(&[], &sc));
     }
 }
