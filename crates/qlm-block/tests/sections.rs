@@ -133,29 +133,6 @@ fn slots(reverse: bool) -> SlotSection {
     }
 }
 
-fn span_copy() -> SpanCopyConfig {
-    SpanCopyConfig {
-        salience: (0..V1).map(|w| 0.1 + w as f64 / 3.0).collect(),
-        query: mask(|w| w < V),
-        skip: mask(|w| w == 6),
-        end: END,
-        read: SpanReadConfig {
-            hops: 2,
-            rho: 0.5,
-            recency: 0.0,
-            gate: FirstGate::Sharpness {
-                single: 1.0,
-                later: LaterReads::Scaled,
-            },
-        },
-        gamma: 2.0,
-        gamma_hi: Some(3.5),
-        exclude_prefix: true,
-        carry: false,
-        apply: Apply::ZeroSum,
-    }
-}
-
 fn spell() -> SpellSection {
     let vocab = SpellVocab::new(V1, 1, "abc?".chars().collect(), 3).unwrap();
     let words: Vec<(Vec<u16>, f64)> = ["ab", "cab", "a", "bbc", "ca"]
@@ -350,7 +327,6 @@ fn all(reverse: bool) -> Sections {
             }],
         }),
         slots: Some(slots(reverse)),
-        span_copy: Some(span_copy()),
         spell: Some(spell()),
         numeric: Some(numeric()),
         execution_contracts: Some(contracts()),
@@ -371,7 +347,6 @@ fn all(reverse: bool) -> Sections {
         composition: vec![
             St::ExactMemory,
             St::MaskTerms,
-            St::SpanCopy,
             St::Slots,
             St::Spell,
             St::NumericRead,
@@ -470,7 +445,6 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("exact_memory", s.exact.is_some()),
         ("mixture", s.mixture.is_some()),
         ("slots", s.slots.is_some()),
-        ("span_copy", s.span_copy.is_some()),
         ("spell", s.spell.is_some()),
         ("numeric_read", s.numeric.is_some()),
         ("read_policy", s.read_policy.is_some()),
@@ -554,18 +528,13 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     };
     let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100).unwrap();
     let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100).unwrap();
-    let mut ca = SpanCopySession::new(want.span_copy.clone().unwrap(), 100).unwrap();
-    let mut cb = SpanCopySession::new(got.span_copy.clone().unwrap(), 100).unwrap();
     for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
         assert_eq!(
             ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),
             rb.next_log_probs(&lp(i), &[2], Some(4)).unwrap()
         );
-        assert_eq!(ca.next_log_probs(&lp(i)), cb.next_log_probs(&lp(i)));
         ra.push(tok, &[2]).unwrap();
         rb.push(tok, &[2]).unwrap();
-        ca.push(tok).unwrap();
-        cb.push(tok).unwrap();
         if tok == END {
             ra.commit(Some(2), true, &[2]).unwrap();
             rb.commit(Some(2), true, &[2]).unwrap();
@@ -600,10 +569,7 @@ fn the_id_depends_on_content_only() {
     assert_eq!(a, b, "creation time is not content");
     assert_eq!(a, c, "table insertion order is not content");
     let mut d = all(false);
-    d.span_copy.as_mut().unwrap().read.gate = FirstGate::Sharpness {
-        single: 1.0,
-        later: LaterReads::Renormalised,
-    };
+    d.slots.as_mut().unwrap().config.recency = 0.25;
     let (_, e) = write_all(&t, "d", &d, "now");
     assert_ne!(a, e);
 }
@@ -633,18 +599,15 @@ fn checkpoints_without_sections_are_unchanged() {
 fn an_engine_without_a_section_refuses_it() {
     let t = tmp("older");
     let s = Sections {
-        span_copy: Some(span_copy()),
-        composition: vec![St::SpanCopy],
+        slots: Some(slots(false)),
+        composition: vec![St::Slots],
         ..Default::default()
     };
     let (p, _) = write_all(&t, "ck", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    // an engine that knows story/1 only (the base's requirement) refuses span-copy/1
+    // an engine that knows story/1 only (the base's requirement) refuses slots/1
     let e = ck.check_requires(&["story/1"]).unwrap_err().to_string();
-    assert!(
-        e.contains("span-copy/1") && e.contains("composition/1"),
-        "{e}"
-    );
+    assert!(e.contains("slots/1") && e.contains("composition/1"), "{e}");
     assert!(ck.check_requires(qlm_block::model::SUPPORTED).is_ok());
 }
 
@@ -704,8 +667,8 @@ fn malformed_sections_are_refused() {
         ),
         (
             "version",
-            Box::new(|m| m["config"]["span_copy"]["version"] = 2.into()),
-            "config.span_copy.version must be 1",
+            Box::new(|m| m["config"]["slots"]["version"] = 2.into()),
+            "config.slots.version must be 1",
         ),
         (
             "field",
@@ -723,17 +686,12 @@ fn malformed_sections_are_refused() {
             "is not a number",
         ),
         (
-            "later",
-            Box::new(|m| m["config"]["span_copy"]["gate"]["later_reads"] = "maybe".into()),
-            "later_reads",
-        ),
-        (
             "stage",
             Box::new(|m| {
                 m["config"]["composition"]["stages"] =
-                    json!(["exact_memory", "mask_terms", "slots", "spell"])
+                    json!(["exact_memory", "mask_terms", "spell", "numeric_read"])
             }),
-            "\"span_copy\" 0 time(s)",
+            "\"slots\" 0 time(s)",
         ),
         (
             "outer",
@@ -742,7 +700,6 @@ fn malformed_sections_are_refused() {
                     "spell",
                     "exact_memory",
                     "mask_terms",
-                    "span_copy",
                     "slots",
                     "numeric_read"
                 ])
@@ -760,7 +717,6 @@ fn malformed_sections_are_refused() {
                 m["config"]["composition"]["stages"] = json!([
                     "exact_memory",
                     "mask_terms",
-                    "span_copy",
                     "slots",
                     "numeric_read",
                     "spell"
@@ -893,7 +849,7 @@ fn malformed_sections_are_refused() {
     let m = qlm_format::IntArray::vector(qlm_format::IntData::U1(
         (0..V1).map(|w| (w == 3) as u8 * 2).collect(),
     ));
-    replace(&p, "span_copy_query", qlm_format::npy_bytes_int(&m), "|u1");
+    replace(&p, "mixture_mask_0", qlm_format::npy_bytes_int(&m), "|u1");
     refused(&p, "a mask holds 0 or 1");
     let (p, _) = write_all(&t, "dtype", &all(false), "now");
     let f = Array::new(vec![V1], vec![0.0; V1]);
@@ -929,13 +885,13 @@ fn writes_need_provenance_and_a_fresh_base() {
     s2.mixture.as_mut().unwrap().exact = None;
     assert!(sections::write(&b, t.0.join("f"), &s2, &provenance(&s2), &[], "now").is_err());
     // a section over another vocabulary
-    let mut c = span_copy();
-    c.salience.push(0.0);
-    c.query.push(false);
-    c.skip.push(false);
+    let mut c = slots(false);
+    c.config.slot_of.push(0);
+    c.config.value.push(false);
+    c.config.addressable.push(false);
     let s3 = Sections {
-        span_copy: Some(c),
-        composition: vec![St::SpanCopy],
+        slots: Some(c),
+        composition: vec![St::Slots],
         ..Default::default()
     };
     let e = sections::write(&b, t.0.join("g"), &s3, &provenance(&s3), &[], "now").unwrap_err();

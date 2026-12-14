@@ -28,8 +28,6 @@
 //!   (`mix_log_linear`, `mix_linear`, `Gate`);
 //! - [`slots`]: the slot memory (`SlotSession`, `SlotTables`: a document's key -> slot
 //!   store and its learned read);
-//! - [`span_copy`]: the span copy channel (`SpanCopySession`: addressing earlier spans,
-//!   successive gated reads);
 //! - [`spell`]: the open vocabulary (`SpellVocab`, `CharNgram`, `SpellSession`);
 //! - [`compose`]: the native composition (`Composition`, `ComposedSession`: the story session,
 //!   the stages above and the open vocabulary as one session);
@@ -86,7 +84,6 @@ mod readout;
 mod sections;
 mod sections_write;
 mod slots;
-mod span_copy;
 mod spell;
 mod state;
 mod steps;
@@ -141,7 +138,6 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     story_read::register(m)?;
     exact::register(m)?;
     slots::register(m)?;
-    span_copy::register(m)?;
     spell::register(m)?;
     text::register(m)?;
     quantity::register(m)?;

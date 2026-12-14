@@ -11,7 +11,6 @@ use crate::compose::PyComposition;
 use crate::exact::PyExactMemory;
 use crate::interact::PyInteraction;
 use crate::slots::{PySlotSession, PySlotTables};
-use crate::span_copy::PySpanCopySession;
 use crate::spell::{PyCharNgram, PySpellSession, PySpellVocab};
 use crate::story_read::PyStoryRead;
 use crate::text::PyTextLayer;
@@ -278,40 +277,6 @@ impl PyCheckpointSections {
         };
         Ok(PySlotSession {
             inner: b::SlotSession::new(s.config.clone(), t, s.end, max_tokens).map_err(err)?,
-        })
-    }
-
-    /// The span copy channel's data: (salience, query, skip).
-    #[allow(clippy::type_complexity)]
-    fn span_copy_data<'py>(
-        &self,
-        py: Python<'py>,
-    ) -> PyResult<(
-        Bound<'py, PyArray1<f64>>,
-        Bound<'py, PyArray1<bool>>,
-        Bound<'py, PyArray1<bool>>,
-    )> {
-        let c = self
-            .s
-            .span_copy
-            .as_ref()
-            .ok_or_else(|| absent("span_copy"))?;
-        Ok((
-            c.salience.clone().into_pyarray(py),
-            c.query.clone().into_pyarray(py),
-            c.skip.clone().into_pyarray(py),
-        ))
-    }
-
-    /// A span copy session over at most `max_tokens` tokens.
-    fn span_copy_session(&self, max_tokens: usize) -> PyResult<PySpanCopySession> {
-        let c = self
-            .s
-            .span_copy
-            .clone()
-            .ok_or_else(|| absent("span_copy"))?;
-        Ok(PySpanCopySession {
-            inner: b::SpanCopySession::new(c, max_tokens).map_err(err)?,
         })
     }
 

@@ -87,6 +87,15 @@ def test_unknown_name_is_an_attribute_error():
     assert not hasattr(qlm, "no_such_name")
 
 
+def test_retired_names_say_what_replaced_them():
+    import qlm.transitional as t
+    for name, why in t.RETIRED.items():
+        with pytest.raises(AttributeError, match="retired") as e:
+            getattr(t, name)
+        assert why in str(e.value) and "archive/" in why
+        assert name not in t.__all__ and not hasattr(qlm._engine, name)
+
+
 def test_transitional_says_so():
     import qlm.transitional as t
     assert t.__doc__.startswith("TRANSITIONAL")

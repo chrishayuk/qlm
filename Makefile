@@ -22,7 +22,7 @@ test:             ## Rust unit tests
 #   test_native_state, test_story,           q-lm research code, data/ts and the research checkpoint
 #   test_story_read, test_interaction          ckpt/ctx100k-ro30000-H1@3+K4@3-coopFR (and runs/explore fits)
 #   test_exact_memory, test_slot_state,      the q-lm-arch research repository (candidate specs, fixtures, data;
-#   test_span_copy, test_spell, test_compose,  not public)
+#   test_spell, test_compose,                not public)
 #   test_compute, test_compose_nr7
 #   test_sections, test_compose_checkpoint   a checkpoint written from q-lm-arch (make sections / sections-nr7)
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
@@ -53,7 +53,6 @@ parity-block: build  ## the embedding-native block against q-lm/v6/fblock.py and
 parity-arch: build  ## the ported ARCH mechanisms against q-lm-arch (tables, fixtures, held-out bits)
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_exact_memory.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_slot_state.py
-	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_span_copy.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_spell.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compose.py
 	QLM_ARCH=$(ARCH_DIR) QEXP_LOG=- $(PY) python/tests/test_compute.py

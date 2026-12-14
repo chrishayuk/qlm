@@ -1,7 +1,7 @@
 # Checkpoint sections for the ported mechanisms
 
-The exact memory, its mixture, the slot memory, the span copy channel and the open vocabulary
-(`qlm-block` modules `exact`, `mix`, `slots`, `span_copy`, `spell`) are data plus parameters. This
+The exact memory, its mixture, the slot memory and the open vocabulary
+(`qlm-block` modules `exact`, `mix`, `slots`, `spell`) are data plus parameters. This
 note describes how a checkpoint carries them (`qlm_block::sections`, `qlm-format` version 2), and
 with them the numeric read and its policy, the composition, the capability library, a fitted
 capability address and the model sections.
@@ -61,14 +61,13 @@ All arrays cover the checkpoint's V + 1 outcomes (vocabulary and END), and the l
 | `exact_memory` | `exact-memory/1` | vocab, order N, key_bits, discount, floor | `exact_memory_{ctx,next,count}_{k}` (`<u8`, `<u4`, `<u4`), k = 1..N, sorted by (ctx, next) |
 | `mixture` | `mixture/1` | `exact`: `log_linear` (k_base, w, floor) or `linear` (floor, gate bias, coefficients, features `log_total:L` / `log_types:L`); `mask_terms`: g_unseen, g_seen, after_end | `mixture_mask_{i}` (`\|u1`) |
 | `slots` | `slots/1` | vocab, end, recency, rho, carry, consume; `read`: `learned` (context, a, b, n_classes, post_k, beta) or `boost` (gamma) | `slots_slot_of` (`<u4`), `slots_value`, `slots_addressable` (`\|u1`); learned: `slots_{n,hit,lam}_keys` (`<i8` [R, C]) with `slots_{n,hit,lam}` (`<f8`), `slots_class_keys` (`<i8` [R, C+1], last column the condition, -1 = none) with `slots_class` (`<u4`) and `slots_class_count`, `slots_post_keys` with `slots_post_next` (`<u4`) and `slots_post_count` |
-| `span_copy` | `span-copy/1` | vocab, end, hops, rho, recency, gate (`off` or `sharpness`: single, later_reads), gamma, gamma_hi, exclude_prefix, carry, apply | `span_copy_salience` (`<f8`), `span_copy_query`, `span_copy_skip` (`\|u1`) |
 | `spell` | `spell/1` | base (V + 1), unk, alphabet, fallback, order, lam, half, beta, max_len, text | `spell_context` (`<u2` [C, order-1], begin-of-word 65535, zero-padded), `spell_context_len` (`\|u1`), `spell_counts` (`<f8` [C, n_sym]) |
 | `numeric_read` | `numeric-read/1` | `read` (the numeric read's settings, `NumericReadConfig`'s JSON form), `lexicon` (number words, scales, delimiters, frame labels; values as qlm-alu text), `value_gate` and, optionally, `boolean`: `gate`, `comparison` (rows, dim, tau), `answers` (answers, statuses, smoothing). A gate: a, b, s, width, coarse_len, min_lam, `pool_base` (its word pool starts with that many checkpoint words) and `pool_extra` | `numeric_read_{value,bool}_gate_{keys,n,hit}` (`<u8`, `<u4`, `<u4`, fine counts; the coarse ones are summed on load), `numeric_read_comparison_rows` (`<f8` [R, D], as used), `numeric_read_comparison_content` (`\|u1`), `numeric_read_answer_counts` (`<f8` [statuses, answers]) |
 | `read_policy` | `read-policy/1` | `name` (the policy it is registered under), `description` (what the parameters mean: no reals), `params` [{name, shape}] | `read_policy_{name}` (`<f8`) |
 | `read_templates` | `read-templates/1` | `params` (which `read_policy` parameters hold the scorer's `theta`, `dense`, `word_classes`, `word_vectors`), `templates` (the feature templates, word lists and windows: `quantity::scorer::Templates`' JSON form) | none |
 | `capabilities` | `capabilities/1` | the model's capability library, the canonical store form of `qlm_program::capability::json`: `capabilities` {ID: {frame, nodes, dependencies, interface}} (no reals; part of the manifest, so of the checkpoint id); optionally `provenance` {ID: {mode, composed_from, template, constants, verification}}, the promotion provenance of promoted capabilities | none |
 | `capability_address` | `capability-address/1` | `address`: a fitted `CapabilityAddress` in its JSON form (version, semantics, families, smoothing as a decimal string, capabilities, counts, and its content `id`, required) | none |
-| `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `span_copy`, `spell`, `numeric_read`); optionally `exact_prefix` (ids the exact memory's history starts with) and `slot_rules` (topic, pronouns, label, question: the slot stage's decision rules) | none |
+| `composition` | `composition/1` | stages, innermost first (`exact_memory`, `mask_terms`, `slots`, `spell`, `numeric_read`); optionally `exact_prefix` (ids the exact memory's history starts with) and `slot_rules` (topic, pronouns, label, question: the slot stage's decision rules) | none |
 
 Rules checked on load and on write:
 - An exact memory section and `mixture.exact` come together.
@@ -171,7 +170,7 @@ without it.
   - `qlm.write_sections(...)` writes sections (model sections: `readout_refit=`, `story_read=`,
     `interaction=`, `story_params=`; `dependencies=[{"path", "sha256"}]`), and
     `qlm.CheckpointSections(path)` reads them and builds the mechanisms (`exact_memory`,
-    `exact_compose`, `mask_terms`, `slot_session`, `span_copy_session`, `spell_session`,
+    `exact_compose`, `mask_terms`, `slot_session`, `spell_session`,
     `story_read`, `interaction`, `readout_refit`, ...; `model_sections`, `dependencies`).
   - `qlm.load(path)` opens and verifies the checkpoint once (`qlm.open_checkpoint`): `model.engine`
     has the model sections applied, and `model.sections` is set when the checkpoint has any.
@@ -209,3 +208,7 @@ without it.
   `make parity-checkpoint` runs it from the checkpoint alone against the research-built
   composition (bit-identical distributions), then again under `python -I` in a sandbox where the
   research layer is unreadable except the registered policy module and the code it runs.
+
+
+The span copy section (`span_copy`, `span-copy/1`) was retired on 14 Dec 2026: no checkpoint used it, and an engine
+from then on refuses it as an unknown feature. The last engine that reads it is tagged `archive/span-copy-2026-12-14`.

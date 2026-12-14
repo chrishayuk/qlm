@@ -83,8 +83,8 @@ pub fn logsumexp(z: &[f64]) -> f64 {
 }
 
 /// Sum in numpy's order (pairwise, blocks of 8 below 128 terms), for parity with numpy
-/// references where the order matters (e.g. span_copy's gate, a rounding residue at uniform
-/// weights whose sign decides whether a second read happens under `LaterReads::Renormalised`).
+/// references where the order matters (the spelling kernel's normalisers, the comparison
+/// norms).
 pub fn pairwise_sum(a: &[f64]) -> f64 {
     let n = a.len();
     if n < 8 {

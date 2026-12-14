@@ -30,8 +30,8 @@ first-class objects.
 - **Still transitional.**
   - The base story session (token history, first-pass states, role filters, story context and counts) keeps its
     state in arrays beside the graph, and the token array read path remains.
-  - Standalone sessions (`SlotSession`, `SpellSession`, `SpanCopySession`) keep their own state; the composed path
-    uses none of them.
+  - Standalone sessions (`SlotSession`, `SpellSession`) keep their own state; the composed path uses neither of them.
+    `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
   - The numeric read keeps its own derivation enumeration, beam and scoring (selection is research, R26).
   - Supplied rules remain (for example the slot read's `SlotRules`).
 - **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
