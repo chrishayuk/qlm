@@ -348,6 +348,12 @@ impl TokenGraph {
         self.graph.borrow_mut().set_dense(n, t, s)
     }
 
+    /// Which of the token ids `0..n` are on the graph's Token nodes (every sentence's, END included): the story's
+    /// seen set ([`crate::mix::seen_tokens`]); an id outside `0..n` is left out.
+    pub fn seen(&self, n: usize) -> Vec<bool> {
+        crate::mix::seen_tokens(&self.graph.borrow(), n).0
+    }
+
     /// The last `k` tokens on the graph (every sentence's, END included), most recent first; fewer if there are
     /// fewer.
     pub fn last_tokens(&self, k: usize) -> Vec<usize> {

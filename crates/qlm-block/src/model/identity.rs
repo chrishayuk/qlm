@@ -206,6 +206,11 @@ const PARTS: [(&str, Read); 10] = [
                 })
                 .collect();
             p.settings = json!({"before": r.before, "tables": tables, "terms": terms});
+            // target filters (requirement 34), one per term (null: every outcome); absent as before
+            if r.has_target_filter() {
+                p.settings["target_filters"] =
+                    json!(r.terms.iter().map(|t| t.target.name()).collect::<Vec<_>>());
+            }
             for t in &r.tables {
                 p.add(&format!("table_{}", t.name), &[t.rows, t.width], &t.data);
             }

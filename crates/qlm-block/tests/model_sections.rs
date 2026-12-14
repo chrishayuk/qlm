@@ -233,7 +233,7 @@ fn model_sections_round_trip_to_the_composed_model() {
 
 /// Readout terms over two offsets of one table and a third offset of another, `before` END.
 fn rows(m: &Model) -> readout::rows::ReadoutRows {
-    use readout::rows::{RowPart, RowTable, RowTerm};
+    use readout::rows::{RowPart, RowTable, RowTerm, Target};
     let v1 = m.v1();
     let tables = vec![
         RowTable {
@@ -262,6 +262,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
                 },
             ],
             w: rand(6 * v1, 0.5, 33),
+            target: Target::All,
         },
         RowTerm {
             parts: vec![RowPart::Lookup {
@@ -269,6 +270,7 @@ fn rows(m: &Model) -> readout::rows::ReadoutRows {
                 offset: 3,
             }],
             w: rand(2 * v1, 0.5, 34),
+            target: Target::All,
         },
     ];
     readout::rows::ReadoutRows::new(m.end(), tables, terms, v1).unwrap()
@@ -323,7 +325,12 @@ fn by_hand_from(
                 }
             }
         }
+        // a filtered term (requirement 34) by the direct test: no outcome already among the story's tokens
+        let filtered = term.target == readout::rows::Target::UnseenInStory;
         for (k, zk) in z.iter_mut().enumerate() {
+            if filtered && seen.contains(&k) {
+                continue;
+            }
             *zk += row
                 .iter()
                 .enumerate()
@@ -642,7 +649,7 @@ fn malformed_model_sections_are_refused() {
 /// Readout rows with a decayed-mean part (engine requirement 32, part 2): a lookup term and a term of a lookup and
 /// the decayed means of a table over the tokens at least 4 back.
 fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
-    use readout::rows::{RowPart, RowTerm};
+    use readout::rows::{RowPart, RowTerm, Target};
     let mut r = rows(m);
     let v1 = m.v1();
     let decays = vec![0.7, 0.9, 0.97, 0.995];
@@ -662,6 +669,7 @@ fn decay_rows(m: &Model) -> readout::rows::ReadoutRows {
                 },
             ],
             w: rand((2 + 4 * 3 + 1) * v1, 0.5, 35),
+            target: Target::All,
         },
     ];
     r = readout::rows::ReadoutRows::new(m.end(), r.tables, terms, v1).unwrap();
@@ -877,6 +885,145 @@ fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
         ))
     );
     edit(&p, |c| part(c)["origins"] = json!(["seen"]));
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// [`decay_rows`] with its decayed-mean term filtered to the story's unseen outcomes (requirement 34); the lookup term
+/// is left unfiltered, so one model has both.
+fn filtered_rows(m: &Model) -> readout::rows::ReadoutRows {
+    let mut r = decay_rows(m);
+    r.terms[1].target = readout::rows::Target::UnseenInStory;
+    let v1 = r.v1();
+    r = readout::rows::ReadoutRows::new(r.before, r.tables, r.terms, v1).unwrap();
+    assert!(r.has_target_filter());
+    r
+}
+
+#[test]
+fn a_term_filtered_to_unseen_outcomes_is_the_direct_masked_sum_and_round_trips_as_version_4() {
+    let dir = tmp("readout-filter");
+    let m = base_model();
+    let rr = filtered_rows(&m);
+    let with = m.clone().with_readout_rows(Some(rr.clone())).unwrap();
+    // at every position across sentence ends: the session's logits are the plain model's plus the terms, the
+    // filtered one only at outcomes not yet in the story (the opening and END included), by the direct test;
+    // a second read is the same bit for bit; batch scoring gives the session's log-probabilities bit for bit
+    let mut masked = 0;
+    for story in stories(&m) {
+        let mut a = StorySession::new(&with, Policy::Threshold, LIMITS).unwrap();
+        let mut b = StorySession::new(&m, Policy::Threshold, LIMITS).unwrap();
+        let mut seen = Vec::new();
+        let mut lps = Vec::new();
+        for &y in story.iter().flatten() {
+            let mut z = b.base_logits();
+            by_hand(&rr, &mut z, &seen, m.end());
+            let got = a.base_logits();
+            for (x, w) in got.iter().zip(&z) {
+                assert!((x - w).abs() <= 1e-9 * (1.0 + w.abs()), "{x} vs {w}");
+            }
+            assert_eq!(a.base_logits(), got);
+            // the filter acted: at a seen outcome the filtered model differs from the plain one by the lookup
+            // term alone
+            masked += seen.len();
+            lps.push(a.push(y).unwrap());
+            b.push(y).unwrap();
+            seen.push(y);
+        }
+        assert_eq!(
+            score_story(&with, &story, &Policy::Threshold, LIMITS).unwrap(),
+            lps
+        );
+    }
+    assert!(masked > 0);
+    // without the filter the same weights give other logits once a token is seen
+    let mut open = rr.clone();
+    open.terms[1].target = readout::rows::Target::All;
+    let story = &stories(&m)[2];
+    assert_ne!(
+        score_story(&with, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(
+            &m.clone().with_readout_rows(Some(open.clone())).unwrap(),
+            story,
+            &Policy::Threshold,
+            LIMITS
+        )
+        .unwrap()
+    );
+    // the round trip: written as version 4, read back as written, scored the same
+    let bp = checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {});
+    let base = Checkpoint::open(&bp).unwrap();
+    let one = ModelSections {
+        readout_rows: Some(rr.clone()),
+        ..Default::default()
+    };
+    let (p, _) = write(&dir, "filter", &base, one.clone(), &[]).unwrap();
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_eq!(Sections::from_checkpoint(&ck).unwrap().model, one);
+    let got = Model::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.readout_rows.as_ref(), Some(&rr));
+    assert_eq!(
+        score_story(&got, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(&with, story, &Policy::Threshold, LIMITS).unwrap()
+    );
+    let raw = |p: &Path| -> Value {
+        serde_json::from_slice(&fs::read(p.join("manifest.json")).unwrap()).unwrap()
+    };
+    let cfg = raw(&p)["config"]["readout_rows"].clone();
+    assert_eq!(cfg["version"].as_u64(), Some(4));
+    assert_eq!(cfg["terms"][1]["target_filter"], json!("unseen_in_story"));
+    assert!(cfg["terms"][0].get("target_filter").is_none());
+    // the filter is part of the identity; an unfiltered model's identity is as before
+    let id = |r: readout::rows::ReadoutRows| {
+        let d = m
+            .clone()
+            .with_readout_rows(Some(r))
+            .unwrap()
+            .derived_from(&m);
+        d.derivation.unwrap().change["readout_rows"].1.clone()
+    };
+    assert_ne!(id(open.clone()), id(rr.clone()));
+    assert_eq!(id(open), id(decay_rows(&m)));
+    // an origin policy (requirement 33) and the filter on the same term: version 4, read back as written, scored
+    // the same as the model it was written from
+    let mut both = decay_rows_from(
+        &m,
+        readout::rows::OriginWeights::only(&["observed"]).unwrap(),
+    );
+    both.terms[1].target = readout::rows::Target::UnseenInStory;
+    let both = {
+        let v1 = both.v1();
+        readout::rows::ReadoutRows::new(both.before, both.tables, both.terms, v1).unwrap()
+    };
+    let two = ModelSections {
+        readout_rows: Some(both.clone()),
+        ..Default::default()
+    };
+    let (p2, _) = write(&dir, "both", &base, two.clone(), &[]).unwrap();
+    assert_eq!(
+        raw(&p2)["config"]["readout_rows"]["version"].as_u64(),
+        Some(4)
+    );
+    let ck2 = Checkpoint::open(&p2).unwrap();
+    assert_eq!(Sections::from_checkpoint(&ck2).unwrap().model, two);
+    let wb = Model::from_checkpoint(&ck2).unwrap();
+    assert_eq!(
+        score_story(&wb, story, &Policy::Threshold, LIMITS).unwrap(),
+        score_story(
+            &m.clone().with_readout_rows(Some(both)).unwrap(),
+            story,
+            &Policy::Threshold,
+            LIMITS
+        )
+        .unwrap()
+    );
+    // refusals: a filter in a version 3 section; an unknown filter name
+    edit(&p, |c| c["config"]["readout_rows"]["version"] = json!(3));
+    assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
+    edit(&p, |c| {
+        c["config"]["readout_rows"]["version"] = json!(4);
+        c["config"]["readout_rows"]["terms"][1]["target_filter"] = json!("unseen_in_sentence");
+    });
     assert!(Model::from_checkpoint(&Checkpoint::open(&p).unwrap()).is_err());
     let _ = fs::remove_dir_all(&dir);
 }

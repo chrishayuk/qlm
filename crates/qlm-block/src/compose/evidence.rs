@@ -111,20 +111,12 @@ impl MaskEvidence {
 
     /// Which words of the mask's vocabulary are on `g`'s Token nodes. A word outside it is refused.
     pub fn seen(&self, g: &Graph) -> Result<Vec<bool>, String> {
-        let mut seen = vec![false; self.term.mask.len()];
-        for &n in g.token_nodes() {
-            let t = g.token(n).and_then(|t| usize::try_from(t).ok());
-            match t.and_then(|t| seen.get_mut(t)) {
-                Some(s) => *s = true,
-                None => {
-                    return Err(format!(
-                        "mask evidence: a Token node holds {:?}, outside the mask's vocabulary",
-                        g.token(n)
-                    ))
-                }
-            }
+        match crate::mix::seen_tokens(g, self.term.mask.len()) {
+            (seen, None) => Ok(seen),
+            (_, Some(t)) => Err(format!(
+                "mask evidence: a Token node holds {t:?}, outside the mask's vocabulary"
+            )),
         }
-        Ok(seen)
     }
 
     /// Whether the term acts at the current position of `g`.

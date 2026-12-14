@@ -1,5 +1,5 @@
 //! `config.readout_rows` (version 1; 2 when a part is a decayed mean; 3 when a decayed mean has an origin
-//! policy): readout terms over named rows ([`crate::readout::rows`]).
+//! policy; 4 when a term has a target filter): readout terms over named rows ([`crate::readout::rows`]).
 //!
 //! ```text
 //! {"version": 1, "vocab": V1, "before": B,
@@ -10,12 +10,14 @@
 //! with an origin policy (version 3), one of: "origins": ["observed", ...] (mode names or "unstated": weight 1,
 //!   the rest 0), or "origin_weight": {"observed": "1", "statistical": "0.25", ..., "unstated": "0"} (every
 //!   mode and "unstated", decimal strings)
+//! a term filtered to the story's unseen outcomes (version 4, engine requirement 34):
+//!   {"parts": [...], "target_filter": "unseen_in_story"}; absent: every outcome
 //! readout_rows_table_<name>   <f8 [rows, width]     one per table
 //! readout_rows_term_<i>       <f8 [width, vocab]    one per term, i from 0; width = its parts' widths summed
 //! ```
 
 use super::fields::{bad, dec, floats, real, Out, Sec};
-use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm};
+use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target};
 use qlm_format::{Checkpoint, Error, Result};
 use serde_json::{json, Value};
 
@@ -62,12 +64,18 @@ pub(super) fn to_section(r: &ReadoutRows, out: &mut Out) -> Value {
                     }
                 })
                 .collect();
-            json!({"parts": parts})
+            let mut v = json!({"parts": parts});
+            if let Some(f) = term.target.name() {
+                v["target_filter"] = json!(f);
+            }
+            v
         })
         .collect();
     // each version only when it is needed: an engine without decayed means (or origin policies) refuses the
     // section rather than misreading it
-    let version = if r.has_origin_policy() {
+    let version = if r.has_target_filter() {
+        4
+    } else if r.has_origin_policy() {
         3
     } else if r.has_decay() {
         2
@@ -131,8 +139,8 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
         &["version", "vocab", "before", "tables", "terms"],
     )?;
     let version = s.uint("version")?;
-    if !(1..=3).contains(&version) {
-        return bad(format!("{}.version must be 1, 2 or 3", s.name));
+    if !(1..=4).contains(&version) {
+        return bad(format!("{}.version must be 1, 2, 3 or 4", s.name));
     }
     if s.uint("vocab")? as usize != v1 {
         return bad(format!(
@@ -169,7 +177,25 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
     }
     let mut terms = Vec::new();
     for (i, term) in list(&s, "terms")?.iter().enumerate() {
-        let term = Sec::new(&format!("{}.terms[{i}]", s.name), term, &["parts"])?;
+        let term = Sec::new(
+            &format!("{}.terms[{i}]", s.name),
+            term,
+            &["parts", "target_filter"],
+        )?;
+        let target = match term.opt("target_filter") {
+            None => Target::All,
+            Some(_) if version < 4 => {
+                return bad(format!(
+                    "{}: a target filter in a version {version} section",
+                    term.name
+                ))
+            }
+            Some(f) => Target::of_name(f.as_str().ok_or(Error::Format(format!(
+                "{}.target_filter must be a name",
+                term.name
+            )))?)
+            .map_err(|e| Error::Format(format!("{}: {e}", term.name)))?,
+        };
         let mut parts = Vec::new();
         let mut width = 0;
         for (j, p) in list(&term, "parts")?.iter().enumerate() {
@@ -227,7 +253,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
         let w = floats(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?
             .data
             .clone();
-        terms.push(RowTerm { parts, w });
+        terms.push(RowTerm { parts, w, target });
     }
     ReadoutRows::new(s.uint("before")? as usize, tables, terms, v1)
         .map_err(|e| Error::Format(format!("{}: {e}", s.name)))
