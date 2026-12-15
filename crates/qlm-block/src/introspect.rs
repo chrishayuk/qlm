@@ -6,6 +6,10 @@
 //! `values`, `roles.<prefix>`, `heads.<prefix>`, `context`, `story`, `story_opening`). An array read
 //! by several parts is owned by the first that read it (loading order) and shared by the others, so totals
 //! count it once.
+//!
+//! **Loaded is not used:** an array read at load can be replaced before inference (the base readout `w` by
+//! `readout_refit`); the code that makes the replacement records it, and the report lists such arrays as
+//! loaded and not used. `used` is the table inference reads.
 
 use crate::model::source::Source;
 use crate::{Model, Sections};
@@ -22,6 +26,16 @@ pub struct StoredArray {
     pub bytes: u64,
     /// The parts that read it, in loading order; empty: no part reads it.
     pub read_by: Vec<String>,
+    /// The part whose table replaces this array's before inference (read and checked at load, never used
+    /// by inference); None: inference uses what was read.
+    pub replaced_by: Option<String>,
+}
+
+impl StoredArray {
+    /// Read at load and not replaced: the table inference uses.
+    pub fn used(&self) -> bool {
+        !self.read_by.is_empty() && self.replaced_by.is_none()
+    }
 }
 
 fn int_size(d: &IntData) -> u64 {
@@ -40,6 +54,7 @@ pub fn stored_arrays(ck: &Checkpoint) -> Result<Vec<StoredArray>> {
     let src = Source::borrowed(ck);
     let sections = Sections::from_source(&src)?;
     Model::base_only(&src, || Ok(sections.model.clone()))?;
+    let replaced: BTreeMap<String, String> = src.replacements().into_iter().collect();
     let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (name, who) in src.reads() {
         by.entry(name).or_default().push(who);
@@ -51,6 +66,7 @@ pub fn stored_arrays(ck: &Checkpoint) -> Result<Vec<StoredArray>> {
             shape: a.shape.clone(),
             bytes: 8 * a.data.len() as u64,
             read_by: by.get(n).cloned().unwrap_or_default(),
+            replaced_by: replaced.get(n).cloned(),
         })
         .collect();
     out.extend(ck.ints.iter().map(|(n, a)| StoredArray {
@@ -59,6 +75,7 @@ pub fn stored_arrays(ck: &Checkpoint) -> Result<Vec<StoredArray>> {
         shape: a.shape.clone(),
         bytes: int_size(&a.data) * a.shape.iter().product::<usize>() as u64,
         read_by: by.get(n).cloned().unwrap_or_default(),
+        replaced_by: replaced.get(n).cloned(),
     }));
     out.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(out)
@@ -102,6 +119,11 @@ pub fn checkpoint_report(ck: &Checkpoint) -> Result<Value> {
         .filter(|a| a.read_by.is_empty())
         .map(|a| a.bytes)
         .sum();
+    let not_used: Vec<Value> = (arrays.iter())
+        .filter(|a| !a.read_by.is_empty() && !a.used())
+        .map(|a| json!({"name": a.name, "dtype": a.dtype, "shape": a.shape, "bytes": a.bytes, "replaced_by": a.replaced_by}))
+        .collect();
+    let used_bytes: u64 = arrays.iter().filter(|a| a.used()).map(|a| a.bytes).sum();
     let dt: Map<String, Value> = (by_dtype.into_iter())
         .map(|(k, (n, b))| (k.to_string(), json!({"arrays": n, "bytes": b})))
         .collect();
@@ -119,8 +141,11 @@ pub fn checkpoint_report(ck: &Checkpoint) -> Result<Value> {
             json!({"name": n, "arrays": k, "bytes": b, "shared_from_others": s})
         }).collect::<Vec<_>>(),
         "unread": {"arrays": unread.len(), "bytes": unread_bytes, "list": unread},
+        "loaded_not_used": {"arrays": not_used.len(), "bytes": total - unread_bytes - used_bytes, "list": not_used},
+        "used_bytes": used_bytes,
         "array_detail": arrays.iter().map(|a| {
-            json!({"name": a.name, "dtype": a.dtype, "shape": a.shape, "bytes": a.bytes, "read_by": a.read_by})
+            json!({"name": a.name, "dtype": a.dtype, "shape": a.shape, "bytes": a.bytes, "read_by": a.read_by,
+                "loaded": !a.read_by.is_empty(), "used": a.used(), "replaced_by": a.replaced_by})
         }).collect::<Vec<_>>(),
     }))
 }

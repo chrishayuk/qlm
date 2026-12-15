@@ -24,6 +24,8 @@ pub(crate) struct Source<'a> {
     /// the order first read: what `crate::introspect` reports, computed from the loaders themselves.
     reader: RefCell<String>,
     reads: RefCell<Vec<(String, String)>>,
+    /// Arrays a loader read whose table a later stage replaced before inference: (array, replaced by).
+    replaced: RefCell<Vec<(String, String)>>,
 }
 
 /// While held, the arrays read are recorded as `reader`'s; the previous reader is restored on drop.
@@ -75,6 +77,7 @@ impl<'a> Source<'a> {
             taken: RefCell::default(),
             reader: RefCell::new("base".into()),
             reads: RefCell::default(),
+            replaced: RefCell::default(),
         }
     }
 
@@ -109,6 +112,7 @@ impl<'a> Source<'a> {
             taken: RefCell::default(),
             reader: RefCell::new("base".into()),
             reads: RefCell::default(),
+            replaced: RefCell::default(),
         }
     }
 
@@ -174,6 +178,19 @@ impl<'a> Source<'a> {
         if !r.iter().any(|(n, w)| n == name && *w == who) {
             r.push((name.to_string(), who));
         }
+    }
+
+    /// Records that array `name`, read at load, is replaced by `by` before inference: it is loaded and
+    /// checked, and inference never uses it. Called where the replacement is made.
+    pub(crate) fn replaced(&self, name: &str, by: &str) {
+        self.replaced
+            .borrow_mut()
+            .push((name.to_string(), by.to_string()));
+    }
+
+    /// Every (array, replaced by) pair recorded by [`Source::replaced`].
+    pub(crate) fn replacements(&self) -> Vec<(String, String)> {
+        self.replaced.borrow().clone()
     }
 
     /// Every (array, reader) pair, in the order first read.

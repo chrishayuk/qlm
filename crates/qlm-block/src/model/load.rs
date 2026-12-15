@@ -359,7 +359,12 @@ impl Model {
             (Err(_), false) => model,
         };
         let model = model.with_heads_from(ck)?;
-        let model = model_sections()?.apply(model)?;
+        let sections = model_sections()?;
+        if sections.readout.is_some() {
+            // the base readout is read and checked above, then replaced: inference never uses it
+            ck.replaced("w", crate::sections::readout_refit::NAME);
+        }
+        let model = sections.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(

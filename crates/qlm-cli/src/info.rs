@@ -48,6 +48,21 @@ pub fn main(args: &[String]) {
             c["arrays"]
         );
     }
+    let n = &r["loaded_not_used"];
+    println!(
+        "used       {} by inference; loaded and not used {} in {} arrays",
+        mb(&r["used_bytes"]),
+        mb(&n["bytes"]),
+        n["arrays"]
+    );
+    for a in n["list"].as_array().into_iter().flatten() {
+        println!(
+            "  {:<24} {:>10} replaced by {}",
+            a["name"].as_str().unwrap_or(""),
+            mb(&a["bytes"]),
+            a["replaced_by"].as_str().unwrap_or("-")
+        );
+    }
     let u = &r["unread"];
     println!("unread     {} in {} arrays", mb(&u["bytes"]), u["arrays"]);
     for a in u["list"].as_array().into_iter().flatten() {
