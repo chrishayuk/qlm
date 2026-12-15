@@ -1,0 +1,9 @@
+# The qualification suite's Python environment (.venv, created by scripts/qualify.sh when missing).
+# A pin is recorded where a version is part of a check's evidence. pyarrow reads TinyStories for
+# python/tests/test_text_layer.py: without it that comparison cannot run, and the suite now fails rather than skips.
+maturin
+numpy
+scipy
+scikit-learn
+pytest
+pyarrow==26.0.1

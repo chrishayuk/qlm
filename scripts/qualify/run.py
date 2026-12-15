@@ -280,7 +280,8 @@ def build_python():
     if not os.path.exists(PY):
         return add("python extension build", "python", "make build", "fail",
                    reason=f"{PY} does not exist (scripts/qualify.sh creates it)")
-    mods = ["numpy", "scipy", "sklearn", "pytest"]  # what the research references the parity suites run import
+    # what the research references the parity suites run import, and pyarrow (test_text_layer.py reads TinyStories)
+    mods = ["numpy", "scipy", "sklearn", "pytest", "pyarrow"]
     code, out, _ = sh(f"{shlex.quote(PY)} -c " + shlex.quote(f"import importlib.util as u; print([m for m in {mods!r} if u.find_spec(m) is None])"),
                       log=os.path.join(LOGS, "python-env.log"))
     miss = out.strip().splitlines()[-1] if code == 0 else "?"

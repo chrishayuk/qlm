@@ -141,15 +141,18 @@ def smoke_texts():
 
 
 def tinystories():
+    # the comparison is part of the check: missing data or a missing reader fails the suite, never skips it
     files = sorted(glob.glob(os.path.join(TS, "*", "data", "validation-*.parquet")))
     if not files:
-        return []
+        sys.exit(f"FAIL: no TinyStories validation parquet under {TS} (the 3,000-text comparison cannot run)")
     try:
         import pyarrow.parquet as pq
     except ImportError:
-        print("  (pyarrow missing: TinyStories skipped)")
-        return []
-    return [t for t in pq.read_table(files[0], columns=["text"]).column("text").to_pylist()[:N_TS] if t is not None]
+        sys.exit("FAIL: pyarrow is missing (scripts/qualify/requirements.txt): the TinyStories comparison cannot run")
+    texts = [t for t in pq.read_table(files[0], columns=["text"]).column("text").to_pylist()[:N_TS] if t is not None]
+    if len(texts) < N_TS:
+        sys.exit(f"FAIL: {len(texts)} TinyStories texts read, {N_TS} expected")
+    return texts
 
 
 class _Sections:
