@@ -78,6 +78,8 @@ pub struct NumericStep {
     id: Id,
     /// The document's word stream as last read ([`NumericStep::words`]): a derived index, never authoritative.
     index: Mutex<WordIndex>,
+    /// The base ids read as numbers ([`NumericStep::number_ids`]), read once.
+    numbers: std::sync::OnceLock<Vec<u32>>,
 }
 
 /// A derived index of the document's word stream: the Token nodes it was read from and their words. Rebuilt
@@ -148,7 +150,7 @@ mod settle;
 
 pub use address::{AddressTable, Features, ADDRESS_FAMILIES, KINDS};
 
-pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
+pub use rows::{CandidateDerivation, InvokeCandidate, InvokeRead, InvokeRow};
 
 impl NumericStep {
     #[allow(clippy::too_many_arguments)]
@@ -213,6 +215,7 @@ impl NumericStep {
             memory,
             id: h.finish(),
             index: Mutex::default(),
+            numbers: std::sync::OnceLock::new(),
         })
     }
 
@@ -299,15 +302,25 @@ impl NumericStep {
         self.data.value_gate.lam(&key)
     }
 
-    /// The features of the word start after the newest Token (one implementation: the rows report them, and an
-    /// address table keys the reads' weights by them). Known before the read derives.
-    pub(crate) fn features(&self, g: &Graph, words: &[String]) -> Result<Features, String> {
+    /// The value read's frame at the word start after the newest word: its range in the word stream, the quantity
+    /// state read from it and each record's word (None: a record not placed in the word stream).
+    pub(crate) fn frame_state(
+        &self,
+        words: &[String],
+    ) -> Result<(std::ops::Range<usize>, QuantityState, Option<Vec<usize>>), String> {
         let lex = &self.data.lexicon;
         let r = frame(words, lex);
         let text = frame_text(&words[r.clone()], &self.cfg.end_word);
         let toks = self.cfg.tokens.split(&text);
         let state = QuantityState::read(&toks, lex, &self.alu)?;
         let placed = self.record_words(words, r.clone(), toks.len(), &state);
+        Ok((r, state, placed))
+    }
+
+    /// The features of the word start after the newest Token (one implementation: the rows report them, and an
+    /// address table keys the reads' weights by them). Known before the read derives.
+    pub(crate) fn features(&self, g: &Graph, words: &[String]) -> Result<Features, String> {
+        let (r, state, placed) = self.frame_state(words)?;
         let question = match self.cfg.question.find(words) {
             None => Some(0),
             Some((s, m)) => {

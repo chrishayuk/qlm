@@ -11,13 +11,39 @@ use super::*;
 use serde_json::{json, Value as Json};
 
 /// One candidate of a read: its Result node (None for a value read across a sign word), the value as said, its
-/// probability in the read and its result confidence (1 for an executed Result; refused ones are never written).
+/// probability in the read, its result confidence (1 for an executed Result; refused ones are never written) and,
+/// for a value read's candidate, the derivation it is (read from the graph).
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvokeCandidate {
     pub node: Option<NodeId>,
     pub value: String,
     pub q: f64,
     pub c_res: f64,
+    pub derivation: Option<CandidateDerivation>,
+}
+
+/// A candidate's derivation, read from the graph (the Result's operation, its `derived_from` edges in order and its
+/// level): the root operation (None: the candidate is a record), the expression ("6 - 2", "(6 - 2) * 3"), the
+/// records it consumed in order as their word indices in the word stream (`{"result": node}` for a record that is
+/// a bound Result (E7), null for a record not placed in the word stream), and its depth (0 for a record).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CandidateDerivation {
+    pub op: Option<String>,
+    pub expr: String,
+    pub operands: Vec<Json>,
+    pub depth: usize,
+}
+
+impl InvokeCandidate {
+    fn new(node: Option<NodeId>, value: String, q: f64, c_res: f64) -> InvokeCandidate {
+        InvokeCandidate {
+            node,
+            value,
+            q,
+            c_res,
+            derivation: None,
+        }
+    }
 }
 
 /// One read at a word start: its gate weight today, the target's probability under the read
@@ -53,7 +79,17 @@ impl InvokeRow {
     pub fn to_json(&self) -> Json {
         let read = |r: &InvokeRead| {
             let top: Vec<Json> = (r.top.iter())
-                .map(|c| json!({"node": c.node, "value": c.value, "q": c.q, "c_res": c.c_res}))
+                .map(|c| {
+                    let mut j =
+                        json!({"node": c.node, "value": c.value, "q": c.q, "c_res": c.c_res});
+                    if let Some(d) = &c.derivation {
+                        j["op"] = json!(d.op);
+                        j["expr"] = json!(d.expr);
+                        j["operands"] = json!(d.operands);
+                        j["depth"] = json!(d.depth);
+                    }
+                    j
+                })
                 .collect();
             json!({"lam": r.lam, "l": r.l, "count": r.count, "sayable": r.sayable, "top": top})
         };
@@ -68,6 +104,90 @@ impl NumericStep {
     /// The base vocabulary's word of id `y` (None for END and ids beyond the base).
     pub(crate) fn base_word(&self, y: u32) -> Option<String> {
         (y != self.end).then(|| self.words.get(y as usize).cloned())?
+    }
+
+    /// The base ids whose word the frame's record reader reads as a number (END excluded), in id order; read once.
+    pub(crate) fn number_ids(&self) -> Result<&[u32], String> {
+        if let Some(v) = self.numbers.get() {
+            return Ok(v);
+        }
+        let mut v = Vec::new();
+        for (i, w) in self.words.iter().enumerate() {
+            if i as u32 != self.end && self.is_number(w)? {
+                v.push(i as u32);
+            }
+        }
+        Ok(self.numbers.get_or_init(|| v))
+    }
+
+    /// N: the mass the distribution `lp` (log-probabilities) gives the base words read as numbers, summed in id order.
+    pub(crate) fn number_mass(&self, lp: &[f64]) -> Result<f64, String> {
+        let ids = self.number_ids()?;
+        Ok(ids
+            .iter()
+            .filter_map(|&y| lp.get(y as usize))
+            .map(|l| l.exp())
+            .sum())
+    }
+
+    /// The derivation candidate `n` is, read from the graph: records are the Goal's first candidates, in record order
+    /// (`records`: node → record index; `placed`: each record's word).
+    fn derivation_of(
+        &self,
+        g: &Graph,
+        t: &QuantityTypes,
+        n: NodeId,
+        records: &HashMap<NodeId, usize>,
+        placed: Option<&[usize]>,
+    ) -> Result<CandidateDerivation, String> {
+        let text = |n: NodeId| -> Result<String, String> {
+            let v = g
+                .attr(n, t.value)
+                .ok_or_else(|| format!("node {n} has no value"))?;
+            Ok(self.cfg.expression.text(v).unwrap_or_else(|| v.to_string()))
+        };
+        if let Some(&i) = records.get(&n) {
+            let operand = match g.kind(n) {
+                Some(NodeKind::Result) => json!({"result": n}),
+                _ => json!(placed.and_then(|p| p.get(i))),
+            };
+            return Ok(CandidateDerivation {
+                op: None,
+                expr: text(n)?,
+                operands: vec![operand],
+                depth: 0,
+            });
+        }
+        if g.kind(n) != Some(NodeKind::Result) {
+            return Err(format!("candidate {n} is neither a record nor a Result"));
+        }
+        let op = (g.provenance(n))
+            .map(|p| p.op.clone())
+            .ok_or("a Result without provenance")?;
+        let mut parts = Vec::new();
+        let (mut operands, mut depth) = (Vec::new(), 0);
+        for e in g.edges(n, t.derived_from) {
+            let d = self.derivation_of(g, t, e.dst, records, placed)?;
+            parts.push(match d.op {
+                Some(_) => format!("({})", d.expr),
+                None => d.expr,
+            });
+            operands.extend(d.operands);
+            depth = depth.max(d.depth + 1);
+        }
+        let sym = match op.as_str() {
+            "ADD" => "+",
+            "SUB" => "-",
+            "MUL" => "*",
+            "DIV" => "/",
+            o => o,
+        };
+        Ok(CandidateDerivation {
+            expr: parts.join(&format!(" {sym} ")),
+            op: Some(op),
+            operands,
+            depth,
+        })
     }
 
     /// Whether `word` is a number, as the frame's record reader reads one (the lexicon's data).
@@ -117,35 +237,33 @@ impl NumericStep {
                 .types
                 .get("candidate")
                 .ok_or("a Goal without candidate edges")?;
-            for e in g.edges(goal, candidate) {
+            // the records are the Goal's first candidates, in record order (every item is linked, in item order)
+            let (_, state, placed) = self.frame_state(&words)?;
+            let edges = g.edges(goal, candidate);
+            if edges.len() < state.records.len() {
+                return Err("a Goal with fewer candidates than the frame's records".into());
+            }
+            let records: HashMap<NodeId, usize> = (edges.iter().take(state.records.len()))
+                .enumerate()
+                .map(|(i, e)| (e.dst, i))
+                .collect();
+            for e in edges {
                 let Some(v) = g.attr(e.dst, t.value) else {
                     continue;
                 };
-                if let Some(s) = self.cfg.expression.text(v) {
-                    cands.push(InvokeCandidate {
-                        node: Some(e.dst),
-                        value: s,
-                        q: e.weight,
-                        c_res: 1.0,
-                    });
-                } else {
-                    cands.push(InvokeCandidate {
-                        node: Some(e.dst),
-                        value: v.to_string(),
-                        q: e.weight,
-                        c_res: 0.0,
-                    });
-                }
+                let (said, c_res) = match self.cfg.expression.text(v) {
+                    Some(s) => (s, 1.0),
+                    None => (v.to_string(), 0.0),
+                };
+                let mut c = InvokeCandidate::new(Some(e.dst), said, e.weight, c_res);
+                c.derivation =
+                    Some(self.derivation_of(g, &t, e.dst, &records, placed.as_deref())?);
+                cands.push(c);
             }
         } else {
             // across a sign word (or without a Goal): the said values the read gives, one candidate each
             for (s, p) in &given.values {
-                cands.push(InvokeCandidate {
-                    node: None,
-                    value: s.clone(),
-                    q: *p,
-                    c_res: 1.0,
-                });
+                cands.push(InvokeCandidate::new(None, s.clone(), *p, 1.0));
             }
         }
         let sayable: f64 = cands.iter().filter(|c| c.c_res > 0.0).map(|c| c.q).sum();
@@ -192,12 +310,7 @@ impl NumericStep {
                     .map(|a| a.1)
                     .sum();
                 let mut top: Vec<InvokeCandidate> = (answers.iter())
-                    .map(|a| InvokeCandidate {
-                        node: None,
-                        value: a.0.clone(),
-                        q: a.1,
-                        c_res: 1.0,
-                    })
+                    .map(|a| InvokeCandidate::new(None, a.0.clone(), a.1, 1.0))
                     .collect();
                 let count = top.len();
                 top.sort_by(|a, b| b.q.total_cmp(&a.q));
@@ -212,7 +325,8 @@ impl NumericStep {
             }
         };
         let mut features = json!({"R": f.records, "Q": f.question, "K": f.kind, "w1": w1, "w2": w2,
-                              "c1": class(&w1), "c2": class(&w2), "M": margin, "P": f.said});
+                              "c1": class(&w1), "c2": class(&w2), "M": margin, "P": f.said,
+                              "N": self.number_mass(lp)?});
         if let Some(k) = key {
             features["key"] = json!(k);
         }

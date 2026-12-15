@@ -1226,6 +1226,74 @@ fn invoke_rows_at_chosen_word_starts() {
         .contains("no computation reads"));
 }
 
+/// INVOKE-004: each row reports N, the mass below the reads on the base words read as numbers (END excluded), and
+/// each value-read candidate the derivation it is, read from the graph: its operation, expression, the word indices
+/// of the records it consumed and its depth.
+#[test]
+fn invoke_rows_report_number_mass_and_derivations() {
+    let (_, _, m) = pair(0.0);
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .chain(["answer", ":", "7"].map(id))
+        .collect();
+    let (mut a, mut below, _) = pair(0.0);
+    let cfg = InvokeRowsConfig {
+        top_k: 1000,
+        every: true,
+        positions: RowPositions::All,
+        classes: None,
+    };
+    let rows = a.invoke_rows(&ids, &cfg).unwrap();
+    // the lexicon reads a word with digits as a number ("x12" holds the numeral 12); END is excluded
+    let numbers: Vec<u32> = (words(&m).iter().enumerate())
+        .filter(|&(i, w)| i != m.end() && w.bytes().any(|b| b.is_ascii_digit()))
+        .map(|(i, _)| i as u32)
+        .collect();
+    assert!(numbers.contains(&id("7")) && !numbers.contains(&id("and")));
+    for (t, &y) in ids.iter().enumerate() {
+        let lp = below.next_log_probs().unwrap();
+        let n: f64 = numbers.iter().map(|&i| lp[i as usize].exp()).sum();
+        let got = rows[t].features["N"].as_f64().unwrap();
+        assert!((got - n).abs() < 1e-12, "t {t}: {got} {n}");
+        below.push_unscored(y).unwrap();
+    }
+    // the last word start: records 3 (word 2) and 4 (word 4)
+    let r = rows.last().unwrap();
+    let top = &r.value.top;
+    assert!(
+        top.windows(2).all(|w| w[0].q >= w[1].q),
+        "ordered by q as before"
+    );
+    let d = |value: &str, expr: &str| {
+        (top.iter())
+            .filter_map(|c| c.derivation.as_ref().filter(|_| c.value == value))
+            .find(|d| d.expr == expr)
+            .unwrap_or_else(|| panic!("no {expr} = {value}"))
+            .clone()
+    };
+    let add = d("7", "3 + 4");
+    assert_eq!((add.op.as_deref(), add.depth), (Some("ADD"), 1));
+    assert_eq!(add.operands, [serde_json::json!(2), serde_json::json!(4)]);
+    let mul = d("12", "4 * 3");
+    assert_eq!(
+        (mul.op.as_deref(), mul.operands.clone()),
+        (
+            Some("MUL"),
+            vec![serde_json::json!(4), serde_json::json!(2)]
+        )
+    );
+    let rec = d("3", "3");
+    assert_eq!(
+        (rec.op, rec.depth, rec.operands),
+        (None, 0, vec![serde_json::json!(2)])
+    );
+    let j = r.to_json();
+    let c = &j["value"]["top"][0];
+    for k in ["op", "expr", "operands", "depth"] {
+        assert!(c.get(k).is_some(), "{k} in {c}");
+    }
+}
+
 /// Scores a derivation by its level and value: the largest derived value is selected.
 struct Largest;
 impl ReadPolicy for Largest {
