@@ -1,7 +1,8 @@
 //! Reading and writing a section's fields: decimal strings for reals (hashed manifests hold no
 //! floats), integers, flags, and typed arrays with their shapes checked.
 
-use qlm_format::{Array, Checkpoint, Error, IntArray, IntData, Result};
+use crate::model::source::{Read, Source};
+use qlm_format::{Array, Error, IntArray, IntData, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -102,8 +103,10 @@ pub(super) fn real(v: &Value, what: &str) -> Result<f64> {
         .map_err(|_| Error::Format(format!("{what}: {s:?} is not a number")))
 }
 
-fn shaped<'a>(ck: &'a Checkpoint, name: &str, shape: &[Option<usize>]) -> Result<&'a IntArray> {
-    let a = ck.int_array(name)?;
+/// An integer array a section keeps or converts (moved out of the checkpoint when its integer arrays
+/// were taken), its shape checked.
+fn shaped(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<IntArray> {
+    let a = ck.take_int(name)?;
     let ok = a.shape.len() == shape.len()
         && a.shape
             .iter()
@@ -115,11 +118,7 @@ fn shaped<'a>(ck: &'a Checkpoint, name: &str, shape: &[Option<usize>]) -> Result
     Ok(a)
 }
 
-pub(super) fn floats<'a>(
-    ck: &'a Checkpoint,
-    name: &str,
-    shape: &[Option<usize>],
-) -> Result<&'a Array> {
+pub(super) fn floats<'a>(ck: &Source<'a>, name: &str, shape: &[Option<usize>]) -> Result<Read<'a>> {
     let a = ck.array(name)?;
     let ok = a.shape.len() == shape.len()
         && a.shape
@@ -132,7 +131,7 @@ pub(super) fn floats<'a>(
     Ok(a)
 }
 
-pub(super) fn mask(ck: &Checkpoint, name: &str, len: usize) -> Result<Vec<bool>> {
+pub(super) fn mask(ck: &Source, name: &str, len: usize) -> Result<Vec<bool>> {
     match &shaped(ck, name, &[Some(len)])?.data {
         IntData::U1(v) => v
             .iter()
@@ -146,49 +145,41 @@ pub(super) fn mask(ck: &Checkpoint, name: &str, len: usize) -> Result<Vec<bool>>
     }
 }
 
-pub(super) fn u2<'a>(
-    ck: &'a Checkpoint,
+pub(super) fn u2(
+    ck: &Source,
     name: &str,
     shape: &[Option<usize>],
-) -> Result<(&'a [u16], &'a [usize])> {
+) -> Result<(Vec<u16>, Vec<usize>)> {
     let a = shaped(ck, name, shape)?;
-    match &a.data {
-        IntData::U2(v) => Ok((v, &a.shape)),
+    match a.data {
+        IntData::U2(v) => Ok((v, a.shape)),
         d => bad(format!("{name}: dtype {}, expected <u2", d.descr())),
     }
 }
 
-pub(super) fn u4<'a>(ck: &'a Checkpoint, name: &str, shape: &[Option<usize>]) -> Result<&'a [u32]> {
-    match &shaped(ck, name, shape)?.data {
+pub(super) fn u4(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<Vec<u32>> {
+    match shaped(ck, name, shape)?.data {
         IntData::U4(v) => Ok(v),
         d => bad(format!("{name}: dtype {}, expected <u4", d.descr())),
     }
 }
 
-pub(super) fn u8s<'a>(
-    ck: &'a Checkpoint,
-    name: &str,
-    shape: &[Option<usize>],
-) -> Result<&'a [u64]> {
-    match &shaped(ck, name, shape)?.data {
+pub(super) fn u8s(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<Vec<u64>> {
+    match shaped(ck, name, shape)?.data {
         IntData::U8(v) => Ok(v),
         d => bad(format!("{name}: dtype {}, expected <u8", d.descr())),
     }
 }
 
-pub(super) fn i8s<'a>(
-    ck: &'a Checkpoint,
-    name: &str,
-    shape: &[Option<usize>],
-) -> Result<&'a [i64]> {
-    match &shaped(ck, name, shape)?.data {
+pub(super) fn i8s(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<Vec<i64>> {
+    match shaped(ck, name, shape)?.data {
         IntData::I8(v) => Ok(v),
         d => bad(format!("{name}: dtype {}, expected <i8", d.descr())),
     }
 }
 
-pub(super) fn u1s<'a>(ck: &'a Checkpoint, name: &str, shape: &[Option<usize>]) -> Result<&'a [u8]> {
-    match &shaped(ck, name, shape)?.data {
+pub(super) fn u1s(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<Vec<u8>> {
+    match shaped(ck, name, shape)?.data {
         IntData::U1(v) => Ok(v),
         d => bad(format!("{name}: dtype {}, expected |u1", d.descr())),
     }

@@ -20,8 +20,9 @@
 //! ```
 
 use super::fields::{bad, dec, floats, real, Out, Sec};
+use crate::model::source::Source;
 use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target};
-use qlm_format::{Checkpoint, Error, Result};
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "readout_rows";
@@ -138,7 +139,7 @@ fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
         .ok_or(Error::Format(format!("{}.{k} must be a list", s.name)))
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<ReadoutRows> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ReadoutRows> {
     let s = Sec::new(
         &format!("config.{NAME}"),
         v,

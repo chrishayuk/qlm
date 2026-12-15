@@ -120,7 +120,8 @@ pub fn main(args: &[String]) {
 /// The whole model and what the checkpoint says of itself.
 fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
     let mut ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
-    let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
+    // the sections move the integer tables they keep out of the checkpoint (the load peak)
+    let mut sections = Sections::from_checkpoint_moving(&mut ck).map_err(|e| e.to_string())?;
     let text = TextLayer::of_checkpoint(ck.vocab.clone(), sections.spell.as_ref())?;
     // the model sections, read once with the others, build the model (the composition does not read them)
     let model_sections = std::mem::take(&mut sections.model);

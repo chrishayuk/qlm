@@ -15,7 +15,8 @@
 
 use super::fields::{bad, dec, mask, real, Out, Sec};
 use crate::mix::{ExactMix, Gate, GateFeature, MaskTerm};
-use qlm_format::{Checkpoint, Error, Result};
+use crate::model::source::Source;
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "mixture";
@@ -98,7 +99,7 @@ fn exact_mix(v: &Value) -> Result<ExactMix> {
     Ok(m)
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Mixture> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<Mixture> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

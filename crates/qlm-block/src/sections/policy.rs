@@ -13,7 +13,8 @@
 //! (hashed manifests hold no floats).
 
 use super::fields::{bad, floats, Out, Sec};
-use qlm_format::{Array, Checkpoint, Error, Result};
+use crate::model::source::Source;
+use qlm_format::{Array, Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "read_policy";
@@ -77,7 +78,7 @@ pub(super) fn to_section(p: &ReadPolicySection, out: &mut Out) -> Value {
     json!({"version": 1, "name": p.name, "description": p.description, "params": params})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<ReadPolicySection> {
+pub(super) fn from_section(ck: &Source, v: &Value) -> Result<ReadPolicySection> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

@@ -12,8 +12,9 @@
 //! ```
 
 use super::fields::{bad, floats, Out, Sec};
+use crate::model::source::Source;
 use crate::story::{DistanceParts, StoryRead, StoryReadParts};
-use qlm_format::{Checkpoint, Error, Result};
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "story_read";
@@ -46,7 +47,7 @@ pub(super) fn to_section(r: &StoryRead, out: &mut Out) -> Value {
 }
 
 /// The read over a checkpoint whose embedding has `rows` rows (V + 2).
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, rows: usize) -> Result<StoryRead> {
+pub(super) fn from_section(ck: &Source, v: &Value, rows: usize) -> Result<StoryRead> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

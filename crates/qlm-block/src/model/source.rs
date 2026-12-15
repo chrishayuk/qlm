@@ -6,7 +6,7 @@
 //! Both read the same values in the same order; only who owns the buffers differs. In the moving form an array
 //! read after it was moved is an error, never an empty read, so a loader that reads one twice fails its tests.
 
-use qlm_format::{Array, Checkpoint, Error, Result};
+use qlm_format::{Array, Checkpoint, Error, IntArray, Result};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,6 +17,8 @@ pub(crate) struct Source<'a> {
     ck: &'a Checkpoint,
     /// The moving form: the checkpoint's float arrays, moved out of it when the source was made.
     moved: Option<RefCell<BTreeMap<String, Rc<Array>>>>,
+    /// The checkpoint's integer arrays, moved out of it (each is taken whole by the section that keeps it).
+    ints: Option<RefCell<BTreeMap<String, IntArray>>>,
     taken: RefCell<BTreeSet<String>>,
 }
 
@@ -53,6 +55,19 @@ impl<'a> Source<'a> {
         Source {
             ck,
             moved: None,
+            ints: None,
+            taken: RefCell::default(),
+        }
+    }
+
+    /// Takes `ck`'s integer arrays (it keeps its float arrays, which are read from it as from a
+    /// borrowed checkpoint): the sections that keep an integer table move it out.
+    pub(crate) fn moving_ints(ck: &'a mut Checkpoint) -> Self {
+        let ints = std::mem::take(&mut ck.ints);
+        Source {
+            ck,
+            moved: None,
+            ints: Some(RefCell::new(ints)),
             taken: RefCell::default(),
         }
     }
@@ -64,6 +79,7 @@ impl<'a> Source<'a> {
             moved: Some(RefCell::new(
                 arrays.into_iter().map(|(k, a)| (k, Rc::new(a))).collect(),
             )),
+            ints: None,
             ck,
             taken: RefCell::default(),
         }
@@ -87,6 +103,28 @@ impl<'a> Source<'a> {
 
     pub(crate) fn id(&self) -> &'a str {
         &self.ck.id
+    }
+
+    /// An integer array to keep or convert: a copy from a borrowed checkpoint; moved out when the
+    /// integer arrays were taken.
+    pub(crate) fn take_int(&self, name: &str) -> Result<IntArray> {
+        match &self.ints {
+            None => self.ck.int_array(name).cloned(),
+            Some(m) => {
+                let a = m.borrow_mut().remove(name);
+                match a {
+                    Some(a) => {
+                        self.taken.borrow_mut().insert(name.to_string());
+                        Ok(a)
+                    }
+                    None if self.taken.borrow().contains(name) => Err(moved_twice(name)),
+                    // the words of Checkpoint::int_array
+                    None => Err(Error::Format(format!(
+                        "checkpoint has no integer array {name:?}"
+                    ))),
+                }
+            }
+        }
     }
 
     /// Whether the checkpoint has the float array (moved or not).
@@ -192,6 +230,35 @@ mod tests {
         let c = ck();
         let b = Source::borrowed(&c);
         assert_eq!(b.take("a").unwrap(), b.take("a").unwrap());
+    }
+
+    #[test]
+    fn integer_arrays_are_taken_alike_and_once_when_moved() {
+        let mut c = ck();
+        c.ints.insert(
+            "n".to_string(),
+            IntArray::new(vec![2], qlm_format::IntData::U4(vec![7, 8])),
+        );
+        let b = c.clone();
+        let borrowed = Source::borrowed(&b);
+        let mut c2 = c.clone();
+        let moving = Source::moving_ints(&mut c2);
+        for s in [&borrowed, &moving] {
+            assert_eq!(s.take_int("n").unwrap(), c.ints["n"]);
+            assert_eq!(
+                s.take_int("m").unwrap_err().to_string(),
+                c.int_array("m").unwrap_err().to_string()
+            );
+            // the float arrays are read from the checkpoint in both
+            assert_eq!(s.array("a").unwrap().data, vec![1.0, 2.0]);
+        }
+        assert!(moving
+            .take_int("n")
+            .unwrap_err()
+            .to_string()
+            .contains("after the loader moved it"));
+        assert_eq!(borrowed.take_int("n").unwrap(), c.ints["n"]);
+        assert!(c2.ints.is_empty() && c2.arrays.len() == 2);
     }
 
     #[test]

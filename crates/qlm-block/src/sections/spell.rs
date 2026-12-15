@@ -12,8 +12,9 @@
 //! sentence ends) the ids were made with; the engine stores it, the text layer interprets it.
 
 use super::fields::{bad, dec, floats, u1s, u2, Out, Sec};
+use crate::model::source::Source;
 use crate::spell::{CharNgram, SpellParams, SpellVocab};
-use qlm_format::{Checkpoint, Error, IntData, Result};
+use qlm_format::{Error, IntData, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "spell";
@@ -70,7 +71,7 @@ pub(super) fn to_section(s: &SpellSection, out: &mut Out) -> Value {
     v
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<SpellSection> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<SpellSection> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

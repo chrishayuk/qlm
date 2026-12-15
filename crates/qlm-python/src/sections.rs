@@ -350,8 +350,18 @@ impl PyCheckpointSections {
 
 impl PyCheckpointSections {
     fn of(ck: &qlm_format::Checkpoint) -> qlm_format::Result<Self> {
+        Self::with(b::Sections::from_checkpoint(ck)?, ck)
+    }
+
+    /// As `of`, moving the integer tables the sections keep out of `ck` (which loses its integer arrays).
+    fn of_moving(ck: &mut qlm_format::Checkpoint) -> qlm_format::Result<Self> {
+        let s = b::Sections::from_checkpoint_moving(ck)?;
+        Self::with(s, ck)
+    }
+
+    fn with(s: b::Sections, ck: &qlm_format::Checkpoint) -> qlm_format::Result<Self> {
         Ok(PyCheckpointSections {
-            s: b::Sections::from_checkpoint(ck)?,
+            s,
             vocab: ck.vocab.clone(),
             id: ck.id.clone(),
             config: ck.manifest.get("config").cloned().unwrap_or_default(),
@@ -400,12 +410,12 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
     let (model, manifest, secs, text) = py
         .detach(|| -> qlm_format::Result<_> {
             let mut ck = qlm_format::Checkpoint::open(path)?;
-            let mut secs = PyCheckpointSections::of(&ck)?;
+            // the sections move the integer tables they keep out of the checkpoint (the load peak)
+            let mut secs = PyCheckpointSections::of_moving(&mut ck)?;
             let text = with_text
                 .then(|| b::TextLayer::of_checkpoint(ck.vocab.clone(), secs.s.spell.as_ref()))
                 .transpose()
                 .map_err(qlm_format::Error::Format)?;
-            ck.ints.clear();
             let empty = secs.s.is_empty();
             // the model sections, read once with the others, build the model. The readout terms move into it: the
             // sections' accessors never read them (`model_sections` lists the other four), so they are not held

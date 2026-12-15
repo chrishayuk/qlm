@@ -9,7 +9,8 @@
 
 use super::fields::{floats, Out, Sec};
 use crate::interact::{Interaction, InteractionParts};
-use qlm_format::{Checkpoint, Error, Result};
+use crate::model::source::Source;
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "interaction";
@@ -24,7 +25,7 @@ pub(super) fn to_section(b: &Interaction, out: &mut Out) -> Value {
     json!({"version": 1, "din": p.din, "rank": p.rank, "dout": p.dout, "at": p.at})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<Interaction> {
+pub(super) fn from_section(ck: &Source, v: &Value) -> Result<Interaction> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

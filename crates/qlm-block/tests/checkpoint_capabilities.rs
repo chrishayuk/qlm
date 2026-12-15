@@ -330,7 +330,7 @@ fn a_checkpoint_carries_its_library_and_every_id_is_verified() {
         .unwrap()
         .contains(&"capabilities/1".to_string()));
     assert_eq!(ck.manifest["config"]["capabilities"]["version"], 1);
-    let back = Sections::from_checkpoint(&ck).unwrap();
+    let back = read_both(&ck).unwrap();
     assert_eq!(back, s);
     let l = back.capabilities.as_ref().unwrap();
     assert_eq!(l.len(), 2);
@@ -355,7 +355,7 @@ fn a_checkpoint_carries_its_library_and_every_id_is_verified() {
         let e = &mut c["capabilities"]["capabilities"][add.to_string()];
         e["interface"]["steps"]["max"] = json!(16385);
     });
-    let e = Sections::from_checkpoint(&changed).unwrap_err().to_string();
+    let e = read_both(&changed).unwrap_err().to_string();
     assert!(e.contains("Mismatch"), "{e}");
     // an incomplete library (a dependency missing) or an empty one is refused
     let empty = rewrite(&ck, &t.0.join("empty"), |c| {
@@ -365,14 +365,14 @@ fn a_checkpoint_carries_its_library_and_every_id_is_verified() {
             .unwrap()
             .remove("capabilities");
     });
-    let e = Sections::from_checkpoint(&empty).unwrap_err().to_string();
+    let e = read_both(&empty).unwrap_err().to_string();
     assert!(e.contains("empty library"), "{e}");
     // the section and its feature come together
     let no_feature = rewrite(&ck, &t.0.join("nofeature"), |c| {
         let r = c["requires"].as_array_mut().unwrap();
         r.retain(|x| x != "capabilities/1");
     });
-    assert!(Sections::from_checkpoint(&no_feature).is_err());
+    assert!(read_both(&no_feature).is_err());
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
     let other = rewrite(&ck, &t.0.join("unknown"), |c| {
         c["numeric_read"]["read"]["capabilities"][0]["id"] = json!("ab".repeat(32));
     });
-    let e = Sections::from_checkpoint(&other).unwrap_err().to_string();
+    let e = read_both(&other).unwrap_err().to_string();
     assert!(e.contains("not in the checkpoint's library"), "{e}");
     // any id without a library
     let bare = rewrite(&ck, &t.0.join("bare"), |c| {
@@ -398,7 +398,7 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
         let r = c["requires"].as_array_mut().unwrap();
         r.retain(|x| x != "capabilities/1");
     });
-    let e = Sections::from_checkpoint(&bare).unwrap_err().to_string();
+    let e = read_both(&bare).unwrap_err().to_string();
     assert!(e.contains("no capabilities section"), "{e}");
     // a malformed entry: unknown domain, unknown field, an empty list
     for (k, v) in [
@@ -409,12 +409,12 @@ fn the_numeric_read_refuses_ids_it_cannot_resolve() {
         let bad = rewrite(&ck, &t.0.join(format!("bad-{k}")), |c| {
             c["numeric_read"]["read"]["capabilities"][0][k] = v.clone();
         });
-        assert!(Sections::from_checkpoint(&bad).is_err(), "{k}");
+        assert!(read_both(&bad).is_err(), "{k}");
     }
     let empty = rewrite(&ck, &t.0.join("emptylist"), |c| {
         c["numeric_read"]["read"]["capabilities"] = json!([]);
     });
-    assert!(Sections::from_checkpoint(&empty).is_err());
+    assert!(read_both(&empty).is_err());
     // in memory: a composition offering a capability its library does not hold, or with no library
     let (lib, _) = library();
     let cap = lib
@@ -451,7 +451,7 @@ fn a_checkpoint_loaded_session_executes_the_acquired_capability() {
         &t,
     ))
     .unwrap();
-    let r = Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let r = Composition::from_sections(read_both(&ck).unwrap(), &ck.vocab).unwrap();
     assert_eq!(r.config(), c.config());
     let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
     let (mut a, mut b) = (session(&c, &m), session(&r, &cm));
@@ -637,8 +637,7 @@ fn a_composition_with_contracts_executes_its_capabilities_checked() {
         &t,
     ))
     .unwrap();
-    let back =
-        Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let back = Composition::from_sections(read_both(&ck).unwrap(), &ck.vocab).unwrap();
     assert_eq!(back.acquired_execution(), "checked");
     let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
     let mut s = session(&back, &cm);
@@ -735,4 +734,22 @@ fn an_acquired_only_read_derives_through_its_capability_or_not_at_all() {
     assert!(inside.iter().any(|(_, _, v)| *v == Value::Int(7.into())));
     // outside it (4 > 3): the capability takes no step, and no supplied operation stands in
     assert_eq!(derived(3), Vec::new());
+}
+
+/// [`Sections::from_checkpoint`], checking on the way that the moving reader
+/// ([`Sections::from_checkpoint_moving`]) reads the same sections, or refuses with the same words, and
+/// leaves the checkpoint without its integer arrays.
+fn read_both(ck: &qlm_format::Checkpoint) -> qlm_format::Result<qlm_block::Sections> {
+    let got = qlm_block::Sections::from_checkpoint(ck);
+    let mut owned = ck.clone();
+    let moved = qlm_block::Sections::from_checkpoint_moving(&mut owned);
+    match (&got, &moved) {
+        (Ok(a), Ok(b)) => assert_eq!(a, b, "the moving read differs"),
+        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+        (a, b) => panic!("borrowed {:?} but moved {:?}", a.is_ok(), b.is_ok()),
+    }
+    if moved.is_ok() {
+        assert!(owned.ints.is_empty() && owned.arrays == ck.arrays);
+    }
+    got
 }

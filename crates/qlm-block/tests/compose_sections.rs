@@ -301,7 +301,7 @@ fn the_base_loader_refuses_a_composed_checkpoint_and_a_composed_session_loads_it
         .contains(&"composition/1".to_string()));
     // the composed session loads it: its base model, explicitly, and the composition
     let cm = Arc::new(Model::from_checkpoint_base_only(&ck).unwrap());
-    let r = Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    let r = Composition::from_sections(read_both(&ck).unwrap(), &ck.vocab).unwrap();
     let mut a = c
         .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
         .unwrap();
@@ -321,7 +321,7 @@ fn a_composition_round_trips_through_a_checkpoint() {
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let (_t, p) = write(&c, &m, "round");
     let ck = Checkpoint::open(&p).unwrap();
-    let s = Sections::from_checkpoint(&ck).unwrap();
+    let s = read_both(&ck).unwrap();
     assert_eq!(
         s.composition,
         [
@@ -664,7 +664,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         assert!(qlm_block::model::composition_features(&ck)
             .unwrap()
             .contains(&"steps/1".to_string()));
-        let s = Sections::from_checkpoint(&ck).unwrap();
+        let s = read_both(&ck).unwrap();
         assert_eq!(s.steps.len(), 1);
         assert_eq!(s.steps[0].after, stage);
         assert_eq!(
@@ -731,3 +731,21 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
 
 #[path = "cases/compose_copy.rs"]
 mod copy_cases;
+
+/// [`Sections::from_checkpoint`], checking on the way that the moving reader
+/// ([`Sections::from_checkpoint_moving`]) reads the same sections, or refuses with the same words, and
+/// leaves the checkpoint without its integer arrays.
+fn read_both(ck: &qlm_format::Checkpoint) -> qlm_format::Result<qlm_block::Sections> {
+    let got = qlm_block::Sections::from_checkpoint(ck);
+    let mut owned = ck.clone();
+    let moved = qlm_block::Sections::from_checkpoint_moving(&mut owned);
+    match (&got, &moved) {
+        (Ok(a), Ok(b)) => assert_eq!(a, b, "the moving read differs"),
+        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+        (a, b) => panic!("borrowed {:?} but moved {:?}", a.is_ok(), b.is_ok()),
+    }
+    if moved.is_ok() {
+        assert!(owned.ints.is_empty() && owned.arrays == ck.arrays);
+    }
+    got
+}

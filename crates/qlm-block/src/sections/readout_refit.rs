@@ -7,8 +7,9 @@
 //! ```
 
 use super::fields::{bad, floats, Out, Sec};
+use crate::model::source::Source;
 use crate::readout::Readout;
-use qlm_format::{Checkpoint, Result};
+use qlm_format::Result;
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "readout_refit";
@@ -18,7 +19,7 @@ pub(super) fn to_section(r: &Readout, out: &mut Out) -> Value {
     json!({"version": 1, "din": r.din, "vocab": r.v1})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Readout> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<Readout> {
     let s = Sec::versioned(&format!("config.{NAME}"), v, &["version", "din", "vocab"])?;
     let (din, vocab) = (s.uint("din")? as usize, s.uint("vocab")? as usize);
     if vocab != v1 {
