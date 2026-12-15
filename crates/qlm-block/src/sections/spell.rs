@@ -22,7 +22,8 @@ pub(super) const NAME: &str = "spell";
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpellSection {
     pub vocab: SpellVocab,
-    pub ngram: CharNgram,
+    /// Shared ([`std::sync::Arc`]): a composition built from these sections holds the same n-gram.
+    pub ngram: std::sync::Arc<CharNgram>,
     pub params: SpellParams,
     /// The text layer's name (e.g. "sentences/1").
     pub text: String,
@@ -147,7 +148,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Spel
     }
     Ok(SpellSection {
         vocab,
-        ngram,
+        ngram: std::sync::Arc::new(ngram),
         params,
         text: s.text("text")?.to_string(),
         max_words: match s.opt("max_words") {

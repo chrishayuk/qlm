@@ -244,7 +244,10 @@ fn a_copy_step_round_trips_through_a_checkpoint() {
         s.steps[0].reads,
         vec![(StepPlace::Stage(St::Slots), "prediction/below".to_string())]
     );
-    assert_eq!(s.steps[0].read, StepRead::Copy(Box::new(p.clone())));
+    assert_eq!(
+        s.steps[0].read,
+        StepRead::Copy(std::sync::Arc::new(p.clone()))
+    );
     assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
     // a kept distribution must be one below the open vocabulary
     let mut bad = s.clone();

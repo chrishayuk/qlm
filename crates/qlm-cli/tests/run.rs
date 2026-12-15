@@ -17,7 +17,7 @@ fn composed(tag: &str) -> (Tmp, String, String) {
     let s = Sections {
         spell: Some(SpellSection {
             max_words: None,
-            ngram: CharNgram::count(&words, 3, vocab.n_sym()).unwrap(),
+            ngram: std::sync::Arc::new(CharNgram::count(&words, 3, vocab.n_sym()).unwrap()),
             vocab,
             params: SpellParams {
                 lam: 0.9,

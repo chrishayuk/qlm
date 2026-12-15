@@ -669,7 +669,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         assert_eq!(s.steps[0].after, stage);
         assert_eq!(
             s.steps[0].read,
-            StepRead::Evidence(Box::new(read.params().clone()))
+            StepRead::Evidence(std::sync::Arc::new(read.params().clone()))
         );
         assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
         // following a stage the composition does not list below the open vocabulary: refused
