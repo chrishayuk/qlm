@@ -419,6 +419,7 @@ fn numeric() -> NumericSection {
     NumericSection {
         config: cfg,
         data: compose::NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(gate.clone()),
             boolean: Some(compose::BooleanData {
@@ -1142,4 +1143,66 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         ..Default::default()
     };
     refused(&stages, &["composition"], "composition");
+}
+
+/// The numeric read's address table (minimal native E3) is written only when present, and reads back equal.
+#[test]
+fn the_numeric_address_table_round_trips_and_is_absent_without_one() {
+    let t = tmp("address");
+    let plain = all(false);
+    let (p, _) = write_all(&t, "plain", &plain, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert!(ck.config("numeric_read").unwrap().get("address").is_none());
+    assert!(ck.int_array("numeric_read_address_classes").is_err());
+    let mut with = all(false);
+    let vocab: Vec<String> = (0..V).map(|i| format!("w{i}")).collect();
+    let p2 = GateParams {
+        a: 100.0,
+        b: 20000.0,
+        s: 2000.0,
+        width: 3,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    let entries = vec![
+        (vec![Some("2"), Some("1"), Some("c4")], 12000, 9500),
+        (vec![Some("2"), Some("N"), None], 3000, 10),
+        (vec![Some("0"), Some("0"), Some("")], 50000, 2),
+    ];
+    let value = CountedGate::from_counts(&vocab, entries.clone(), p2).unwrap();
+    let boolean = CountedGate::from_counts(&[], entries, p2).unwrap();
+    let mut classes = vec![0u32; V1];
+    classes[3] = 5;
+    with.numeric.as_mut().unwrap().data.address = Some(
+        compose::AddressTable::new(
+            ["R", "Q", "c1"].map(String::from).to_vec(),
+            vec![vec![0, 1, 2], vec![0, 1, 2], vec![]],
+            Arc::new(classes),
+            Arc::new(value),
+            Some(Arc::new(boolean)),
+            V1,
+        )
+        .unwrap(),
+    );
+    let (p, _) = write_all(&t, "with", &with, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.numeric, with.numeric);
+    assert_ne!(got.numeric, plain.numeric);
+    let a = got.numeric.unwrap().data.address.unwrap();
+    let key = |k: [Option<&str>; 3]| k.map(|x| x.map(String::from)).to_vec();
+    let l = a
+        .lam(&key([Some("2"), Some("1"), Some("c4")]), false)
+        .unwrap()
+        .unwrap();
+    // CountedGate's estimate: the coarse key (2, 1) holds only this cell
+    let lc = (9500.0 + 100.0) / (12000.0 + 100.0 + 20000.0);
+    assert!(
+        (l - (9500.0 + 2000.0 * lc) / (12000.0 + 2000.0)).abs() < 1e-12,
+        "{l}"
+    );
+    assert!(a
+        .lam(&key([Some("2"), Some("1"), Some("c4")]), true)
+        .unwrap()
+        .is_some());
 }

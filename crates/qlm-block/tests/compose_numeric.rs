@@ -164,6 +164,7 @@ fn data(m: &Model, numeric: bool) -> ComposeData {
         evidence_mask: Some(Arc::new((0..m.v1()).map(|i| i % 4 == 1).collect())),
         char_ngram: Some(Arc::new(ngram())),
         numeric: numeric.then(|| NumericData {
+            address: None,
             lexicon: Arc::new(lexicon()),
             value_gate: gate(&w),
             boolean: None,

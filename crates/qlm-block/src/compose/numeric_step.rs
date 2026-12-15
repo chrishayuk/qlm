@@ -54,6 +54,9 @@ pub const NUMERIC_OFFER: &str = "numeric.offer";
 pub const NUMERIC_CONTINUES: &str = "numeric.continues";
 pub const NUMERIC_POSTERIOR: &str = "numeric.posterior";
 pub const NUMERIC_ANSWERED: &str = "numeric.answered";
+/// With an address table: the Boolean read's weight and the key, as rows on the Token the read was made after.
+pub const NUMERIC_READ_BOOLEAN: &str = "numeric.read.boolean";
+pub const NUMERIC_READ_KEY: &str = "numeric.read.key";
 /// Boolean attribute of a saying Token (E7 only): the said word was stated in the input text (true) or produced by
 /// the session (false); absent when its origin was not given.
 pub const SAID_OBSERVED: &str = "said/observed";
@@ -138,9 +141,12 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+mod address;
 mod operands;
 mod rows;
 mod settle;
+
+pub use address::{AddressTable, Features, ADDRESS_FAMILIES, KINDS};
 
 pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
 
@@ -180,6 +186,21 @@ impl NumericStep {
         }
         h.n(end as u64);
         h.n(u64::from(memory));
+        // hashed only when present: a step without an address table keeps its id
+        if let Some(a) = &data.address {
+            h.text("address");
+            for (f, b) in a.families.iter().zip(&a.bins) {
+                h.text(f);
+                b.iter().for_each(|&e| h.n(e));
+            }
+            for t in std::iter::once(&a.value).chain(a.boolean.as_ref()) {
+                let p = t.params();
+                for x in [p.a, p.b, p.s, p.min_lam] {
+                    h.f64(x);
+                }
+                h.n(p.coarse_len as u64);
+            }
+        }
         h.id(spell.content());
         Ok(NumericStep {
             alu: Alu::new(Limits::bounded(cfg.result_bits, cfg.work_bits)),
@@ -278,11 +299,81 @@ impl NumericStep {
         self.data.value_gate.lam(&key)
     }
 
+    /// The features of the word start after the newest Token (one implementation: the rows report them, and an
+    /// address table keys the reads' weights by them). Known before the read derives.
+    pub(crate) fn features(&self, g: &Graph, words: &[String]) -> Result<Features, String> {
+        let lex = &self.data.lexicon;
+        let r = frame(words, lex);
+        let text = frame_text(&words[r.clone()], &self.cfg.end_word);
+        let toks = self.cfg.tokens.split(&text);
+        let state = QuantityState::read(&toks, lex, &self.alu)?;
+        let placed = self.record_words(words, r.clone(), toks.len(), &state);
+        let question = match self.cfg.question.find(words) {
+            None => Some(0),
+            Some((s, m)) => {
+                (placed.as_ref()).map(|w| w.iter().filter(|&&w| s <= w && w < m).count())
+            }
+        };
+        let newest = g.token_nodes().last().copied();
+        let kind = match newest {
+            None => "start",
+            Some(n) if g.token(n).is_some_and(|t| t as u32 == self.end) => "end",
+            Some(n) if self.spell.token_word(g, n).is_some() => "spelled",
+            Some(_) if self.is_number(&words[words.len() - 1])? => "number",
+            Some(_) => "word",
+        };
+        let said = (QuantityTypes::lookup(g)).map_or(0, |t| {
+            let nodes = g.token_nodes();
+            (r.clone().filter_map(|i| nodes.get(i)))
+                .filter(|&&n| g.attr(n, t.said_value).is_some())
+                .count()
+        });
+        let id = |w: &String| match *w == self.cfg.end_word {
+            true => Some(self.end),
+            false => self.kernel.config().base_words.get(w).copied(),
+        };
+        let back = |k: usize| words.len().checked_sub(k).map(|i| id(&words[i]));
+        Ok(Features {
+            records: state.records.len(),
+            question,
+            said,
+            kind,
+            w1: back(1),
+            w2: back(2),
+        })
+    }
+
+    /// The reads' weights and the key row at the word start after the newest Token, with an address table.
+    fn address_lams(
+        &self,
+        a: &AddressTable,
+        g: &Graph,
+        words: &[String],
+    ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
+        let row = a.row(&self.features(g, words)?);
+        let key = a.key_of_row(&row);
+        let v = a.lam(&key, false)?.unwrap_or(0.0);
+        Ok((v, a.lam(&key, true)?, row))
+    }
+
+    /// The value read's weight at the word start after the newest Token: the word-keyed gate, or with an address
+    /// table the weight the read wrote (computed before the first word).
+    fn value_lam(&self, g: &Graph, words: &[String]) -> Result<f64, String> {
+        match &self.data.address {
+            None => self.gate(words),
+            Some(a) => match g.token_nodes().last() {
+                Some(&n) => one(g, n, NUMERIC_READ)
+                    .ok_or_else(|| "the numeric read of this word start has not been made".into()),
+                None => Ok(self.address_lams(a, g, words)?.0),
+            },
+        }
+    }
+
     /// The read in force at the word start after the newest Token, if it was made.
     fn offer(&self, g: &Graph, words: &[String]) -> Result<Option<Offer>, String> {
         let Some(&newest) = g.token_nodes().last() else {
             // before the first word: no frame, so no value; nothing to keep
-            let lam = self.gate(words)?;
+            let lam = self.value_lam(g, words)?;
             return Ok(Some(Offer {
                 given: ValueRead {
                     lam,
@@ -366,7 +457,15 @@ impl NumericStep {
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
         let offer = g.types.id(NUMERIC_OFFER);
         let words = self.words(g);
-        let lam = self.gate(&words)?;
+        // with an address table: both reads' weights and the key, from the graph's features, written beside the read
+        let (lam, address) = match &self.data.address {
+            None => (self.gate(&words)?, None),
+            Some(a) => {
+                let (v, b, row) = self.address_lams(a, g, &words)?;
+                dense_room(g, 1 + row.len() + usize::from(b.is_some()))?;
+                (v, Some((b, row)))
+            }
+        };
         let mut ran = false;
         let mut goal = None;
         if every || lam >= self.cfg.min_lam {
@@ -388,6 +487,14 @@ impl NumericStep {
             }
         }
         g.set_dense(newest, read, &[lam]).map_err(e)?;
+        if let Some((b, row)) = address {
+            let k = g.declare_dense(NUMERIC_READ_KEY, row.len()).map_err(e)?;
+            g.set_dense(newest, k, &row).map_err(e)?;
+            if let Some(b) = b {
+                let t = g.declare_dense(NUMERIC_READ_BOOLEAN, 1).map_err(e)?;
+                g.set_dense(newest, t, &[b]).map_err(e)?;
+            }
+        }
         if let Some(goal) = goal {
             g.add_edge(newest, offer, goal, 1.0).map_err(e)?;
         }
@@ -396,7 +503,7 @@ impl NumericStep {
 
     /// The Boolean read at the current word start, if it applies.
     fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
-        let Some(lam) = self.answer_lam(words)? else {
+        let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
         if lam < self.cfg.min_lam {
@@ -408,10 +515,17 @@ impl NumericStep {
     }
 
     /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
-    fn answer_lam(&self, words: &[String]) -> Result<Option<f64>, String> {
+    fn answer_lam(&self, g: &Graph, words: &[String]) -> Result<Option<f64>, String> {
         let Some(b) = &self.data.boolean else {
             return Ok(None);
         };
+        // an address table with a Boolean read: the weight the read wrote (computed before the first word)
+        if let Some(a) = self.data.address.as_ref().filter(|a| a.boolean.is_some()) {
+            return match g.token_nodes().last() {
+                Some(&n) => Ok(one(g, n, NUMERIC_READ_BOOLEAN)),
+                None => Ok(self.address_lams(a, g, words)?.1),
+            };
+        }
         let key = gate_key(words, &self.cfg.question, self.cfg.bool_key);
         Ok(Some(b.gate.lam(&key)?))
     }

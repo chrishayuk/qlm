@@ -191,6 +191,7 @@ fn data(m: &Model) -> ComposeData {
         )),
         words: Some(Arc::new(w)),
         numeric: Some(NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(gate),
             boolean: None,

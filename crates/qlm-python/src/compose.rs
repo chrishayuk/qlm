@@ -117,6 +117,43 @@ impl PyComposition {
         })
     }
 
+    /// The same composition with the numeric read's address table (minimal native E3; model data): the value and
+    /// Boolean reads' weights keyed by graph features instead of words. `families` in key order (of "R", "Q", "P",
+    /// "K", "c1", "c2"), `bins` one list per family (edges strictly increasing from 0 for R, Q and P; empty for the
+    /// others), `classes` an acquired class per base id (-1: no class), `value_gate` and `boolean_gate` CountedGates
+    /// keyed by the families' strings (qlm_block::compose::AddressTable). Write it with `write_sections(compose=...)`.
+    #[pyo3(signature = (families, bins, classes, value_gate, boolean_gate=None))]
+    fn with_address(
+        &self,
+        families: Vec<String>,
+        bins: Vec<Vec<u64>>,
+        classes: Vec<i64>,
+        value_gate: PyRef<'_, PyCountedGate>,
+        boolean_gate: Option<PyRef<'_, PyCountedGate>>,
+    ) -> PyResult<PyComposition> {
+        let classes: Vec<u32> = (classes.iter())
+            .map(|&k| match k {
+                -1 => Ok(0),
+                k if (0..u32::MAX as i64 - 1).contains(&k) => Ok(k as u32 + 1),
+                k => Err(PyValueError::new_err(format!(
+                    "class {k}: -1 or a class index"
+                ))),
+            })
+            .collect::<PyResult<_>>()?;
+        let a = b::compose::AddressTable::new(
+            families,
+            bins,
+            Arc::new(classes),
+            Arc::new(value_gate.inner.clone()),
+            boolean_gate.map(|g| Arc::new(g.inner.clone())),
+            self.inner.v1(),
+        )
+        .map_err(err)?;
+        Ok(PyComposition {
+            inner: Arc::new(self.inner.with_address(Some(a)).map_err(err)?),
+        })
+    }
+
     /// The configuration (its JSON form).
     #[getter]
     fn config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
