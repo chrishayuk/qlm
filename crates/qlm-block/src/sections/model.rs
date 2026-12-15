@@ -122,13 +122,14 @@ impl ModelSections {
                 .map_err(e(interaction::NAME))?;
         }
         if let Some(p) = self.story_params {
-            let Some(story) = m.story.as_ref() else {
+            let Some(story) = m.story.take() else {
                 return bad(format!(
                     "config.{}: the model has no story memory",
                     story_params::NAME
                 ));
             };
-            m.story = Some(story.with_params(p).map_err(e(story_params::NAME))?);
+            // consumed, not copied (the model is returned only on success)
+            m.story = Some(story.into_params(p).map_err(e(story_params::NAME))?);
         }
         if self.readout_rows.is_some() {
             m = m

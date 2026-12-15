@@ -200,7 +200,8 @@ impl StoryMemory {
         let mem = StoryMemory::new(params, stop, classes, trigger, signed, status)
             .map_err(Error::Format)?;
         let opening = opening(ck, v1)?;
-        mem.with_opening(opening).map(Some).map_err(Error::Format)
+        // consumed, not copied: the loader holds one copy of the tables
+        mem.into_opening(opening).map(Some).map_err(Error::Format)
     }
 
     /// The checkpoint form of this memory: the `config.story` section and the arrays to add.
