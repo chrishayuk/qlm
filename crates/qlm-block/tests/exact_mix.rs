@@ -8,6 +8,7 @@
 use qlm_block::cycle::Operator;
 use qlm_block::exact::{ExactConfig, ExactMemory, ExactMixConfig, ExactMixStep};
 use qlm_block::mix;
+use qlm_block::mix::ExactMix;
 use qlm_wgraph::{Graph, Predict, StateBudgets};
 use std::sync::Arc;
 
@@ -24,12 +25,7 @@ fn memory(order: usize) -> Arc<ExactMemory> {
 }
 
 fn params(prefix: Vec<u32>) -> ExactMixConfig {
-    ExactMixConfig {
-        k_base: 0.7,
-        w: 0.3,
-        floor: 1e-30,
-        prefix,
-    }
+    ExactMixConfig::log_linear(0.7, 0.3, 1e-30, prefix)
 }
 
 fn graph(words: &[u32]) -> Graph {
@@ -92,9 +88,27 @@ fn the_content_id_covers_the_tables_and_the_mixture() {
     assert_ne!(base, id(memory(4), params(vec![6])));
     assert_ne!(base, id(memory(3), params(vec![5])));
     for change in [
-        |p: &mut ExactMixConfig| p.k_base = 0.8,
-        |p: &mut ExactMixConfig| p.w = 0.2,
-        |p: &mut ExactMixConfig| p.floor = 1e-20,
+        |p: &mut ExactMixConfig| {
+            p.mix = ExactMix::LogLinear {
+                k_base: 0.8,
+                w: 0.3,
+                floor: 1e-30,
+            }
+        },
+        |p: &mut ExactMixConfig| {
+            p.mix = ExactMix::LogLinear {
+                k_base: 0.7,
+                w: 0.2,
+                floor: 1e-30,
+            }
+        },
+        |p: &mut ExactMixConfig| {
+            p.mix = ExactMix::LogLinear {
+                k_base: 0.7,
+                w: 0.3,
+                floor: 1e-20,
+            }
+        },
     ] {
         let mut p = params(vec![6]);
         change(&mut p);
@@ -109,9 +123,21 @@ fn a_bad_mixture_or_prefix_is_refused() {
         f(&mut p);
         ExactMixStep::new(memory(3), p).is_err()
     };
-    assert!(bad(|p| p.k_base = f64::NAN));
-    assert!(bad(|p| p.w = f64::INFINITY));
-    assert!(bad(|p| p.floor = 0.0));
+    assert!(bad(|p| p.mix = ExactMix::LogLinear {
+        k_base: f64::NAN,
+        w: 0.3,
+        floor: 1e-30
+    }));
+    assert!(bad(|p| p.mix = ExactMix::LogLinear {
+        k_base: 0.7,
+        w: f64::INFINITY,
+        floor: 1e-30
+    }));
+    assert!(bad(|p| p.mix = ExactMix::LogLinear {
+        k_base: 0.7,
+        w: 0.3,
+        floor: 0.0
+    }));
     assert!(bad(|p| p.prefix = vec![V as u32]));
     // a row of another width than the memory's vocabulary
     let op = ExactMixStep::new(memory(3), params(vec![6])).unwrap();

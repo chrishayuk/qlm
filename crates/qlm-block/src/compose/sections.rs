@@ -9,7 +9,7 @@ use super::{
     ComposeConfig, ComposeData, Composition, Entry, ExactMixConfig, PlacedStep, SlotData,
     SlotStageConfig, SpellStageConfig, StageConfig, StepOperator, TopStageConfig,
 };
-use crate::mix::{ExactMix, MaskTerm};
+use crate::mix::MaskTerm;
 use crate::sections::{
     CompositionStage, Mixture, NumericSection, Sections, SlotRead, SlotSection, SpellSection,
 };
@@ -57,17 +57,11 @@ impl Composition {
         for st in &composition {
             match st {
                 CompositionStage::ExactMemory => {
-                    let Some(ExactMix::LogLinear { k_base, w, floor }) =
-                        mixture.as_ref().and_then(|m| m.exact.clone())
-                    else {
-                        return Err(
-                            "the composed session mixes the exact memory log-linearly".into()
-                        );
+                    let Some(mix) = mixture.as_ref().and_then(|m| m.exact.clone()) else {
+                        return Err("the exact memory's stage needs the mixture's exact mix".into());
                     };
                     stages.push(StageConfig::Exact(ExactMixConfig {
-                        k_base,
-                        w,
-                        floor,
+                        mix,
                         prefix: exact_prefix.clone(),
                     }));
                     placed.push((CompositionStage::ExactMemory, stages.len()));
@@ -236,11 +230,7 @@ impl Composition {
                 StageConfig::Exact(e) => {
                     let m = d.exact.as_ref().expect("checked by new");
                     s.exact = Some(Arc::clone(m));
-                    mixture.exact = Some(ExactMix::LogLinear {
-                        k_base: e.k_base,
-                        w: e.w,
-                        floor: e.floor,
-                    });
+                    mixture.exact = Some(e.mix.clone());
                     s.exact_prefix = e.prefix.clone();
                     s.composition.push(CompositionStage::ExactMemory);
                 }

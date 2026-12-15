@@ -9,6 +9,19 @@ use qlm_block as b;
 use qlm_block::mix;
 use std::sync::Arc;
 
+#[allow(clippy::type_complexity)]
+fn key_classes_of(
+    k: Option<(Vec<Option<usize>>, Vec<PyReadonlyArray1<'_, i64>>)>,
+) -> PyResult<Option<b::KeyClasses>> {
+    let Some((offsets, tables)) = k else {
+        return Ok(None);
+    };
+    let tables = (tables.iter())
+        .map(|t| ids(t.as_slice().map_err(err)?, "key_classes"))
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(Some(b::KeyClasses { offsets, tables }))
+}
+
 fn ids(v: &[i64], what: &str) -> PyResult<Vec<u32>> {
     v.iter()
         .map(|&t| {
@@ -35,7 +48,10 @@ pub struct PyExactMemory {
 #[pymethods]
 impl PyExactMemory {
     #[new]
-    #[pyo3(signature = (tokens, vocab, *, order, discount, floor))]
+    /// `key_classes`: (offsets, tables) for class keys: `offsets[i]` is the index of the class table read at context
+    /// offset i + 1 (1 = the token just before the predicted one) or None for the token itself; each table maps
+    /// every token id to a class id (model data). None: every offset lexical.
+    #[pyo3(signature = (tokens, vocab, *, order, discount, floor, key_classes=None))]
     fn new(
         py: Python<'_>,
         tokens: PyReadonlyArray1<'_, i64>,
@@ -43,6 +59,7 @@ impl PyExactMemory {
         order: usize,
         discount: f64,
         floor: f64,
+        key_classes: Option<(Vec<Option<usize>>, Vec<PyReadonlyArray1<'_, i64>>)>,
     ) -> PyResult<Self> {
         let t = ids(tokens.as_slice().map_err(err)?, "tokens")?;
         let config = b::ExactConfig {
@@ -50,8 +67,9 @@ impl PyExactMemory {
             discount,
             floor,
         };
+        let classes = key_classes_of(key_classes)?;
         let inner = py
-            .detach(|| b::ExactMemory::build(&t, vocab, config))
+            .detach(|| b::ExactMemory::build_keyed(&t, vocab, config, classes))
             .map_err(err)?;
         Ok(PyExactMemory {
             inner: Arc::new(inner),
@@ -62,7 +80,7 @@ impl PyExactMemory {
     /// int64) arrays sorted by (ctx, next); keys pack `bits_for(vocab)` bits per token, oldest
     /// token most significant (the layout of `tables()` and of q-lm-arch v6/ngram5.py's npz).
     #[staticmethod]
-    #[pyo3(signature = (vocab, tables, *, discount, floor))]
+    #[pyo3(signature = (vocab, tables, *, discount, floor, key_classes=None))]
     fn from_tables(
         vocab: usize,
         tables: Vec<(
@@ -72,7 +90,9 @@ impl PyExactMemory {
         )>,
         discount: f64,
         floor: f64,
+        key_classes: Option<(Vec<Option<usize>>, Vec<PyReadonlyArray1<'_, i64>>)>,
     ) -> PyResult<Self> {
+        let classes = key_classes_of(key_classes)?;
         let mut orders = Vec::with_capacity(tables.len());
         for (c, n, k) in &tables {
             orders.push(b::OrderRows {
@@ -87,8 +107,18 @@ impl PyExactMemory {
             floor,
         };
         Ok(PyExactMemory {
-            inner: Arc::new(b::ExactMemory::from_tables(vocab, config, orders).map_err(err)?),
+            inner: Arc::new(
+                b::ExactMemory::from_tables_keyed(vocab, config, orders, classes).map_err(err)?,
+            ),
         })
+    }
+
+    /// The class keys as (offsets, tables), or None when every offset is lexical.
+    #[allow(clippy::type_complexity)]
+    fn key_classes(&self) -> Option<(Vec<Option<usize>>, Vec<Vec<u32>>)> {
+        self.inner
+            .classes()
+            .map(|k| (k.offsets.clone(), k.tables.clone()))
     }
 
     /// Bits per token in the context keys for a vocabulary of `vocab` ids.

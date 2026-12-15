@@ -151,7 +151,7 @@ impl StepOperator {
         match self {
             StepOperator::EvidenceRead(_) => "evidence_read",
             StepOperator::CopyRead(_) => "copy_read",
-            StepOperator::ExactMix(_) => "exact_log_linear",
+            StepOperator::ExactMix(r) => r.params().kind(),
             StepOperator::MaskEvidence(_) => "mask_evidence",
             StepOperator::Slots(_) => "slots",
             StepOperator::Spell(_) => "spell",

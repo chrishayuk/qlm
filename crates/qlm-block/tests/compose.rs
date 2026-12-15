@@ -62,12 +62,7 @@ fn spell_cfg() -> SpellStageConfig {
 }
 
 fn exact_cfg(end: u32) -> ExactMixConfig {
-    ExactMixConfig {
-        k_base: 0.7,
-        w: 0.3,
-        floor: 1e-30,
-        prefix: vec![end],
-    }
+    ExactMixConfig::log_linear(0.7, 0.3, 1e-30, vec![end])
 }
 
 fn evidence_cfg() -> MaskEvidenceConfig {

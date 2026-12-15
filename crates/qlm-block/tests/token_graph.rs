@@ -529,12 +529,12 @@ fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
     let config = ComposeConfig {
         end,
         unk: 0,
-        stages: vec![StageConfig::Exact(ExactMixConfig {
+        stages: vec![StageConfig::Exact(ExactMixConfig::log_linear(
             k_base,
             w,
             floor,
-            prefix: vec![end],
-        })],
+            vec![end],
+        ))],
         spell: None,
         top: vec![],
     };

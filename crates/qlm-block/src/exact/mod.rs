@@ -20,6 +20,13 @@
 //! Context keys pack the context's tokens at [`ExactMemory::bits`] bits each, oldest token most
 //! significant, so (N - 1) · bits must fit in 64 bits.
 //!
+//! **Class keys** ([`KeyClasses`], optional model data): at a chosen offset of the context (1 = the token just before
+//! the predicted one) the key holds the token's class from a class table instead of the token, so a context can be
+//! a mixed lexical/class tuple (e.g. the word at offset 1, classes at offsets 2..4). The offset counts back from the
+//! predicted token, so the context of length L - 1 is the suffix of the context of length L at every order: the
+//! nested interpolation and the continuation counts read the same keys. Without class keys every offset is
+//! lexical, as before.
+//!
 //! Reference: `q-lm-arch/v6/ngram5.py` (`build` and `NGram5.dist`; there N = 5, D = 0.75,
 //! floor = 0.01 and 14-bit keys). Parity: the tables are equal and `dist` agrees to 1e-12.
 
@@ -27,7 +34,7 @@ mod build;
 mod operator;
 
 pub use build::count_rows;
-pub use operator::{ExactMixConfig, ExactMixStep, EXACT_MIX_SEMANTICS};
+pub use operator::{ExactMixConfig, ExactMixStep, EXACT_LINEAR_SEMANTICS, EXACT_MIX_SEMANTICS};
 
 /// The memory's parameters, all supplied by the caller.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +82,68 @@ pub struct ContextEvidence {
     pub total: u64,
 }
 
+/// Which offsets of a context key hold a class rather than the token: `offsets[i]` is the class table read at
+/// offset i + 1 (1 = the token just before the predicted one), None where the token itself is read. Each table maps
+/// every token id of the vocabulary to a class id that fits the key's bits per token. Model data: a class map
+/// acquired outside the engine, stored with the memory.
+#[derive(Clone, Debug, PartialEq)]
+pub struct KeyClasses {
+    pub offsets: Vec<Option<usize>>,
+    pub tables: Vec<Vec<u32>>,
+}
+
+impl KeyClasses {
+    /// The key's value of token `t` at `offset` (1 = newest).
+    fn at(&self, offset: usize, t: u32) -> u32 {
+        match self.offsets.get(offset - 1).copied().flatten() {
+            Some(j) => self.tables[j][t as usize],
+            None => t,
+        }
+    }
+
+    fn check(&self, order: usize, vocab: usize, bits: u32) -> Result<(), String> {
+        if self.offsets.len() != order.saturating_sub(1) {
+            return Err(format!(
+                "class keys: {} offsets for contexts of {} tokens",
+                self.offsets.len(),
+                order.saturating_sub(1)
+            ));
+        }
+        for (i, o) in self.offsets.iter().enumerate() {
+            if let Some(j) = *o {
+                if j >= self.tables.len() {
+                    return Err(format!(
+                        "class keys: offset {} reads table {j} of {}",
+                        i + 1,
+                        self.tables.len()
+                    ));
+                }
+            }
+        }
+        let used = self.offsets.iter().flatten().max().map_or(0, |&j| j + 1);
+        if used != self.tables.len() {
+            return Err(format!(
+                "class keys: {} tables, the offsets read {used}",
+                self.tables.len()
+            ));
+        }
+        for (j, t) in self.tables.iter().enumerate() {
+            if t.len() != vocab {
+                return Err(format!(
+                    "class keys: table {j} has {} entries for {vocab} tokens",
+                    t.len()
+                ));
+            }
+            if let Some(&c) = t.iter().find(|&&c| bits < 32 && c >> bits != 0) {
+                return Err(format!(
+                    "class keys: table {j}: class {c} does not fit {bits} bits"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Count tables of orders 1..=N and the smoothed unigram.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ExactMemory {
@@ -83,6 +152,7 @@ pub struct ExactMemory {
     bits: u32,
     orders: Vec<OrderRows>,
     unigram: Vec<f64>,
+    classes: Option<KeyClasses>,
 }
 
 /// Bits per token for a vocabulary of `vocab` ids (at least 1).
@@ -94,12 +164,30 @@ impl ExactMemory {
     /// Count tables from a token stream (every id below `vocab`). The stream is taken as one
     /// sequence: separators (e.g. END between sentences) are ordinary tokens the caller inserts.
     pub fn build(tokens: &[u32], vocab: usize, config: ExactConfig) -> Result<Self, String> {
+        Self::build_keyed(tokens, vocab, config, None)
+    }
+
+    /// [`ExactMemory::build`] with class keys (None: every offset lexical).
+    pub fn build_keyed(
+        tokens: &[u32],
+        vocab: usize,
+        config: ExactConfig,
+        classes: Option<KeyClasses>,
+    ) -> Result<Self, String> {
         check_config(&config, vocab)?;
         if let Some(&t) = tokens.iter().find(|&&t| t as usize >= vocab) {
             return Err(format!("token {t} outside the vocabulary 0..{vocab}"));
         }
-        let orders = count_rows(tokens, config.order, key_bits(vocab));
-        Self::from_tables(vocab, config, orders)
+        let bits = key_bits(vocab);
+        let classes = lexical_as_none(classes);
+        if let Some(c) = &classes {
+            c.check(config.order, vocab, bits)?;
+        }
+        let orders = match &classes {
+            None => count_rows(tokens, config.order, bits),
+            Some(c) => build::count_rows_keyed(tokens, config.order, bits, |o, t| c.at(o, t)),
+        };
+        Self::from_tables_keyed(vocab, config, orders, classes)
     }
 
     /// A memory from its tables (as [`ExactMemory::tables`] gives them, or from the reference's
@@ -110,7 +198,21 @@ impl ExactMemory {
         config: ExactConfig,
         orders: Vec<OrderRows>,
     ) -> Result<Self, String> {
+        Self::from_tables_keyed(vocab, config, orders, None)
+    }
+
+    /// [`ExactMemory::from_tables`] for tables counted with class keys (None: every offset lexical).
+    pub fn from_tables_keyed(
+        vocab: usize,
+        config: ExactConfig,
+        orders: Vec<OrderRows>,
+        classes: Option<KeyClasses>,
+    ) -> Result<Self, String> {
         check_config(&config, vocab)?;
+        let classes = lexical_as_none(classes);
+        if let Some(c) = &classes {
+            c.check(config.order, vocab, key_bits(vocab))?;
+        }
         if orders.len() != config.order {
             return Err(format!(
                 "{} order tables for order {}",
@@ -154,6 +256,7 @@ impl ExactMemory {
             bits,
             orders,
             unigram,
+            classes,
         })
     }
 
@@ -170,6 +273,10 @@ impl ExactMemory {
     /// The tables, order 1 first.
     pub fn tables(&self) -> &[OrderRows] {
         &self.orders
+    }
+    /// The class keys (None: every offset lexical).
+    pub fn classes(&self) -> Option<&KeyClasses> {
+        self.classes.as_ref()
     }
 
     /// Which of the ids `0..n` are attested after `prev`: an order-2 row (context `prev`, next id) with a count
@@ -199,7 +306,11 @@ impl ExactMemory {
     }
     /// Bytes held by the tables and the unigram (16 per row: key 8, next 4, count 4).
     pub fn nbytes(&self) -> usize {
-        self.orders.iter().map(|o| o.len() * 16).sum::<usize>() + self.vocab * 8
+        let classes = (self.classes.iter())
+            .flat_map(|c| &c.tables)
+            .map(|t| t.len() * 4)
+            .sum::<usize>();
+        self.orders.iter().map(|o| o.len() * 16).sum::<usize>() + self.vocab * 8 + classes
     }
 
     /// The key of the last `length` tokens of `history` (None if it is shorter or a token is
@@ -209,11 +320,15 @@ impl ExactMemory {
             return None;
         }
         let mut key = 0u64;
-        for &t in &history[history.len() - length..] {
+        for (i, &t) in history[history.len() - length..].iter().enumerate() {
             if t as usize >= self.vocab {
                 return None;
             }
-            key = (key << self.bits) | t as u64;
+            let v = match &self.classes {
+                None => t,
+                Some(c) => c.at(length - i, t),
+            };
+            key = (key << self.bits) | v as u64;
         }
         Some(key)
     }
@@ -267,6 +382,11 @@ impl ExactMemory {
         }
         Ok(p)
     }
+}
+
+/// Class keys that read the token at every offset are no class keys.
+fn lexical_as_none(classes: Option<KeyClasses>) -> Option<KeyClasses> {
+    classes.filter(|c| c.offsets.iter().any(Option::is_some))
 }
 
 fn check_config(c: &ExactConfig, vocab: usize) -> Result<(), String> {

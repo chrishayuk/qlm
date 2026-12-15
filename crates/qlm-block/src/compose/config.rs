@@ -13,6 +13,7 @@ pub const VERSION: u64 = 1;
 
 /// The exact-context memory's mixture ([`crate::exact::ExactMixStep`]).
 pub use crate::exact::ExactMixConfig;
+use crate::mix::{ExactMix, Gate, GateFeature};
 
 /// The mask evidence term ([`super::MaskEvidence`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -59,7 +60,7 @@ pub enum StageConfig {
 impl StageConfig {
     pub fn kind(&self) -> &'static str {
         match self {
-            StageConfig::Exact(_) => "exact_log_linear",
+            StageConfig::Exact(c) => c.kind(),
             StageConfig::Evidence(_) => "mask_evidence",
             StageConfig::Slots(_) => "slots",
         }
@@ -113,7 +114,12 @@ fn get<'a>(o: &'a Map<String, Value>, k: &str) -> Result<&'a Value, String> {
 }
 
 fn f(o: &Map<String, Value>, k: &str) -> Result<f64, String> {
-    match get(o, k)? {
+    num_of(get(o, k)?, k)
+}
+
+/// A number given as a decimal string or a JSON number.
+fn num_of(v: &Value, k: &str) -> Result<f64, String> {
+    match v {
         Value::String(s) => s
             .parse()
             .map_err(|_| format!("\"{k}\": {s:?} is not a number")),
@@ -168,8 +174,15 @@ impl ComposeConfig {
             .stages
             .iter()
             .map(|s| match s {
-                StageConfig::Exact(c) => json!({"kind": s.kind(), "k_base": num(c.k_base),
-                    "w": num(c.w), "floor": num(c.floor), "prefix": c.prefix}),
+                StageConfig::Exact(c) => match &c.mix {
+                    ExactMix::LogLinear { k_base, w, floor } => json!({"kind": s.kind(),
+                        "k_base": num(*k_base), "w": num(*w), "floor": num(*floor), "prefix": c.prefix}),
+                    ExactMix::Linear { floor, gate, features } => json!({"kind": s.kind(),
+                        "floor": num(*floor), "bias": num(gate.bias),
+                        "coef": gate.coef.iter().map(|&x| num(x)).collect::<Vec<_>>(),
+                        "features": features.iter().map(GateFeature::name).collect::<Vec<_>>(),
+                        "prefix": c.prefix}),
+                },
                 StageConfig::Evidence(c) => json!({"kind": s.kind(), "g_new": num(c.g_new),
                     "g_old": num(c.g_old), "after_segments": c.after_segments}),
                 StageConfig::Slots(c) => json!({"kind": s.kind(), "recency": num(c.recency),
@@ -217,12 +230,40 @@ impl ComposeConfig {
                 .as_str()
                 .ok_or("\"kind\" must be a string")?;
             stages.push(match kind {
-                "exact_log_linear" => StageConfig::Exact(ExactMixConfig {
-                    k_base: f(s, "k_base")?,
-                    w: f(s, "w")?,
-                    floor: f(s, "floor")?,
-                    prefix: ids(s, "prefix")?,
-                }),
+                "exact_log_linear" => StageConfig::Exact(ExactMixConfig::log_linear(
+                    f(s, "k_base")?,
+                    f(s, "w")?,
+                    f(s, "floor")?,
+                    ids(s, "prefix")?,
+                )),
+                "exact_linear" => {
+                    let list = |k: &str| {
+                        get(s, k)?
+                            .as_array()
+                            .ok_or(format!("exact_linear: \"{k}\" must be a list"))
+                    };
+                    let coef = (list("coef")?.iter())
+                        .map(|x| num_of(x, "coef"))
+                        .collect::<Result<Vec<_>, String>>()?;
+                    let features = (list("features")?.iter())
+                        .map(|x| {
+                            GateFeature::parse(
+                                x.as_str().ok_or("exact_linear: a feature must be a name")?,
+                            )
+                        })
+                        .collect::<Result<Vec<_>, String>>()?;
+                    StageConfig::Exact(ExactMixConfig {
+                        mix: ExactMix::Linear {
+                            floor: f(s, "floor")?,
+                            gate: Gate {
+                                bias: f(s, "bias")?,
+                                coef,
+                            },
+                            features,
+                        },
+                        prefix: ids(s, "prefix")?,
+                    })
+                }
                 "mask_evidence" => StageConfig::Evidence(MaskEvidenceConfig {
                     g_new: f(s, "g_new")?,
                     g_old: f(s, "g_old")?,
@@ -306,7 +347,12 @@ impl ComposeConfig {
                 TopStageConfig::Numeric(c) => c.check()?,
             }
         }
-        let mut kinds: Vec<&str> = self.stages.iter().map(|s| s.kind()).collect();
+        // one exact memory: its stage is log-linear or linear
+        let exact_kind = |s: &StageConfig| match s {
+            StageConfig::Exact(_) => "exact memory",
+            s => s.kind(),
+        };
+        let mut kinds: Vec<&str> = self.stages.iter().map(exact_kind).collect();
         kinds.extend(self.top.iter().map(|t| t.kind()));
         kinds.sort_unstable();
         if kinds.windows(2).any(|w| w[0] == w[1]) {
@@ -315,12 +361,7 @@ impl ComposeConfig {
         for s in &self.stages {
             match s {
                 StageConfig::Exact(c) => {
-                    if !(c.k_base.is_finite() && c.w.is_finite()) {
-                        return Err("exact_log_linear: weights must be finite".into());
-                    }
-                    if !(c.floor > 0.0 && c.floor.is_finite()) {
-                        return Err("exact_log_linear: floor must be finite and > 0".into());
-                    }
+                    c.mix.check().map_err(|e| format!("{}: {e}", c.kind()))?;
                 }
                 StageConfig::Evidence(c) => {
                     if !(c.g_new.is_finite() && c.g_old.is_finite()) {

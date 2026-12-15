@@ -676,6 +676,11 @@ fn malformed_sections_are_refused() {
             "unknown field \"smoothing\"",
         ),
         (
+            "classes",
+            Box::new(|m| m["config"]["exact_memory"]["key_classes"] = json!([null, 0])),
+            "exact_memory_classes_0",
+        ),
+        (
             "vocab",
             Box::new(|m| m["config"]["slots"]["vocab"] = 9.into()),
             "the checkpoint has 8 outcomes",
@@ -1142,4 +1147,42 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         ..Default::default()
     };
     refused(&stages, &["composition"], "composition");
+}
+
+/// Class keys round trip through the exact memory's section: equal memory, equal distributions; a memory without
+/// them writes no `key_classes` field (absent: today's section, read as before).
+#[test]
+fn class_keys_round_trip_and_are_absent_without_them() {
+    let t = tmp("keys");
+    let c = ExactConfig {
+        order: 3,
+        discount: 0.75,
+        floor: 0.01,
+    };
+    let k = qlm_block::KeyClasses {
+        offsets: vec![None, Some(0)],
+        tables: vec![(0..V1 as u32).map(|t| t % 3).collect()],
+    };
+    let keyed = ExactMemory::build_keyed(&stream(), V1, c, Some(k)).unwrap();
+    let mut want = all(false);
+    want.exact = Some(std::sync::Arc::new(keyed));
+    let (p, _) = write_all(&t, "keyed", &want, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert_eq!(
+        ck.config("exact_memory").unwrap()["key_classes"],
+        json!([null, 0])
+    );
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.exact, want.exact);
+    let (a, b) = (want.exact.as_ref().unwrap(), got.exact.as_ref().unwrap());
+    for h in [vec![], vec![3], vec![1, 2], vec![6, 0, 5]] {
+        assert_eq!(a.dist(&h).unwrap(), b.dist(&h).unwrap());
+    }
+    let (p, _) = write_all(&t, "plain", &all(false), "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert!(ck
+        .config("exact_memory")
+        .unwrap()
+        .get("key_classes")
+        .is_none());
 }

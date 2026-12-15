@@ -89,12 +89,7 @@ fn config(m: &Model) -> ComposeConfig {
         end,
         unk: UNK,
         stages: vec![
-            StageConfig::Exact(ExactMixConfig {
-                k_base: 0.7,
-                w: 0.3,
-                floor: 1e-30,
-                prefix: vec![end],
-            }),
+            StageConfig::Exact(ExactMixConfig::log_linear(0.7, 0.3, 1e-30, vec![end])),
             StageConfig::Evidence(MaskEvidenceConfig {
                 g_new: -1.5,
                 g_old: 0.4,
@@ -388,19 +383,23 @@ fn incomplete_or_unsupported_sections_are_refused() {
         &|x| x.slots.as_mut().unwrap().read = SlotRead::Boost { gamma: 1.0 },
         "learned read",
     );
-    refuse(
-        &|x| {
-            x.mixture.as_mut().unwrap().exact = Some(ExactMix::Linear {
-                floor: 1e-30,
-                gate: Gate {
-                    bias: 0.0,
-                    coef: vec![],
-                },
-                features: vec![],
-            })
+    refuse(&|x| x.mixture.as_mut().unwrap().exact = None, "exact mix");
+    // a linear exact mix is a composed stage too (it was refused before the linear stage existed): it loads, as
+    // the linear stage, and writes back the same mixture
+    let mut x = s.clone();
+    let lin = ExactMix::Linear {
+        floor: 1e-30,
+        gate: Gate {
+            bias: 0.0,
+            coef: vec![],
         },
-        "log-linearly",
-    );
+        features: vec![],
+    };
+    x.mixture.as_mut().unwrap().exact = Some(lin.clone());
+    let c2 = Composition::from_sections(x, &v).unwrap();
+    assert_eq!(c2.config().stages[0].kind(), "exact_linear");
+    let back = c2.to_sections(&v, "sentences/1").unwrap();
+    assert_eq!(back.mixture.unwrap().exact, Some(lin));
 }
 
 /// The slot memory of a composed session is the document's: its entities are nodes of

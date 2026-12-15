@@ -7,7 +7,21 @@ use super::OrderRows;
 /// contexts packed at `bits` bits per token. Order `order` holds raw counts; order k < `order`
 /// holds, for each k-gram, the number of distinct (k + 1)-grams that end in it.
 pub fn count_rows(tokens: &[u32], order: usize, bits: u32) -> Vec<OrderRows> {
-    let mut raw: Vec<OrderRows> = (1..=order).map(|k| ngram_rows(tokens, k, bits)).collect();
+    count_rows_keyed(tokens, order, bits, |_, t| t)
+}
+
+/// [`count_rows`] with each context token read through `key(offset, token)` (offset 1 = the token just before
+/// the predicted one): the class keys of [`super::KeyClasses`]. The offset counts back from the predicted token,
+/// so a context's suffix is the shorter context's key and the continuation counts stay suffix counts.
+pub(super) fn count_rows_keyed(
+    tokens: &[u32],
+    order: usize,
+    bits: u32,
+    key: impl Fn(usize, u32) -> u32 + Copy,
+) -> Vec<OrderRows> {
+    let mut raw: Vec<OrderRows> = (1..=order)
+        .map(|k| ngram_rows(tokens, k, bits, key))
+        .collect();
     for k in 1..order {
         let (lower, upper) = raw.split_at_mut(k);
         continuation(&mut lower[k - 1], &upper[0], k, bits);
@@ -16,14 +30,20 @@ pub fn count_rows(tokens: &[u32], order: usize, bits: u32) -> Vec<OrderRows> {
 }
 
 /// Distinct k-grams of the stream with their occurrence counts, sorted by (context, next).
-fn ngram_rows(tokens: &[u32], k: usize, bits: u32) -> OrderRows {
+fn ngram_rows(
+    tokens: &[u32],
+    k: usize,
+    bits: u32,
+    key_of: impl Fn(usize, u32) -> u32,
+) -> OrderRows {
     if tokens.len() < k {
         return OrderRows::default();
     }
     let mut pairs: Vec<(u64, u32)> = tokens
         .windows(k)
         .map(|g| {
-            let key = g[..k - 1].iter().fold(0u64, |a, &t| (a << bits) | t as u64);
+            let key = (g[..k - 1].iter().enumerate())
+                .fold(0u64, |a, (i, &t)| (a << bits) | key_of(k - 1 - i, t) as u64);
             (key, g[k - 1])
         })
         .collect();

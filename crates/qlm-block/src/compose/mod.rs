@@ -242,9 +242,13 @@ impl Composition {
                 config.end, config.unk
             ));
         }
-        let has = |k: &str| config.stages.iter().any(|s| s.kind() == k);
+        let has = |k: &str| {
+            (config.stages.iter()).any(|s| {
+                s.kind() == k || (k == "exact memory" && matches!(s, StageConfig::Exact(_)))
+            })
+        };
         let pairs = [
-            ("exact_log_linear", data.exact.is_some()),
+            ("exact memory", data.exact.is_some()),
             ("mask_evidence", data.evidence_mask.is_some()),
             ("slots", data.slots.is_some()),
             ("spell", data.char_ngram.is_some()),

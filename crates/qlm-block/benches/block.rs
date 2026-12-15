@@ -165,12 +165,7 @@ fn composed_step(c: &mut Criterion) {
         end,
         unk: 0,
         stages: vec![
-            StageConfig::Exact(ExactMixConfig {
-                k_base: 0.7,
-                w: 0.3,
-                floor: 1e-30,
-                prefix: vec![end],
-            }),
+            StageConfig::Exact(ExactMixConfig::log_linear(0.7, 0.3, 1e-30, vec![end])),
             StageConfig::Evidence(MaskEvidenceConfig {
                 g_new: -1.5,
                 g_old: 0.4,
