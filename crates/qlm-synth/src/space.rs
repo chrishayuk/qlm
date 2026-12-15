@@ -40,7 +40,7 @@
 //! Controls: `Always`, then every comparison of two registers that are not both constants
 //! (comparing two constants always gives the same cell, which `Always` already covers).
 
-use crate::eval::{apply, SUPPORTED};
+use crate::eval::{apply, unrunnable, Unrunnable, SUPPORTED};
 use crate::library::{blocks, Block, Entry};
 use crate::task::{InputError, Task};
 use qlm_alu::AluOp;
@@ -90,6 +90,14 @@ pub enum SpaceError {
     /// A supplied operation is malformed, takes no argument, reads memory in a task whose
     /// programs may not, or needs a form of call that is not offered ([`Offer`]).
     BadOperation(usize),
+    /// An operation (`operation`, by its position in the space's list) has a step the search's fast
+    /// evaluator cannot run, at `node` of its graph (refused, never left unfound: every call of it
+    /// would fail on every example).
+    Unrunnable {
+        operation: usize,
+        node: usize,
+        why: Unrunnable,
+    },
     /// The registers named for a window's length ([`WindowLen::Inputs`]) are not data registers
     /// in strictly ascending order.
     BadWindows,
@@ -325,6 +333,13 @@ impl Space {
             if op.inputs.is_empty() || !op.is_valid() || undeclared || not_offered {
                 return Err(SpaceError::BadOperation(j));
             }
+            if let Some((node, why)) = unrunnable(&op.graph) {
+                return Err(SpaceError::Unrunnable {
+                    operation: j,
+                    node,
+                    why,
+                });
+            }
             let (plain, windowed) = (
                 op.memory != Memory::Window,
                 offer.windows
@@ -377,6 +392,16 @@ impl Space {
         }
         let (placed, needed) = blocks(library, &task.frame, operations.len())?;
         space.blocks = placed;
+        // the operations the library's programs call run in search too
+        for (j, op) in needed.iter().enumerate() {
+            if let Some((node, why)) = unrunnable(&op.graph) {
+                return Err(SpaceError::Unrunnable {
+                    operation: operations.len() + j,
+                    node,
+                    why,
+                });
+            }
+        }
         space.operations = operations.iter().cloned().chain(needed).collect();
         Ok(space)
     }
