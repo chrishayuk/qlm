@@ -21,9 +21,10 @@
 //! data of the section: they stay with the caller.
 
 use super::fields::{bad, dec, floats, i8s, mask, u4, Out, Sec};
+use crate::model::source::Source;
 use crate::slots::read::Key;
 use crate::slots::{ReadTables, SlotConfig};
-use qlm_format::{Checkpoint, Error, IntData, Result};
+use qlm_format::{Error, IntData, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -137,7 +138,7 @@ pub(super) fn to_section(s: &SlotSection, out: &mut Out) -> Value {
            "rho": dec(c.rho), "carry": c.carry, "consume": c.consume, "read": read})
 }
 
-fn get_map(ck: &Checkpoint, name: &str, w: usize) -> Result<HashMap<Key, f64>> {
+fn get_map(ck: &Source, name: &str, w: usize) -> Result<HashMap<Key, f64>> {
     let v = &floats(ck, &format!("{NAME}_{name}"), &[None])?.data;
     let k = i8s(
         ck,
@@ -155,7 +156,7 @@ fn get_map(ck: &Checkpoint, name: &str, w: usize) -> Result<HashMap<Key, f64>> {
 
 type Nested = Vec<(Vec<i64>, u32, f64)>;
 
-fn get_nested(ck: &Checkpoint, name: &str, next: &str, w: usize) -> Result<Nested> {
+fn get_nested(ck: &Source, name: &str, next: &str, w: usize) -> Result<Nested> {
     let v = &floats(ck, &format!("{NAME}_{name}_count"), &[None])?.data;
     let n = v.len();
     let k = i8s(ck, &format!("{NAME}_{name}_keys"), &[Some(n), Some(w)])?;
@@ -165,7 +166,7 @@ fn get_nested(ck: &Checkpoint, name: &str, next: &str, w: usize) -> Result<Neste
         .collect())
 }
 
-fn learned(ck: &Checkpoint, v: &Value) -> Result<ReadTables> {
+fn learned(ck: &Source, v: &Value) -> Result<ReadTables> {
     let s = Sec::new(
         &format!("config.{NAME}.read"),
         v,
@@ -212,7 +213,7 @@ fn learned(ck: &Checkpoint, v: &Value) -> Result<ReadTables> {
     Ok(t)
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<SlotSection> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<SlotSection> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,
@@ -228,7 +229,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Slot
         ));
     }
     let config = SlotConfig {
-        slot_of: u4(ck, &format!("{NAME}_slot_of"), &[Some(v1)])?.to_vec(),
+        slot_of: u4(ck, &format!("{NAME}_slot_of"), &[Some(v1)])?,
         value: mask(ck, &format!("{NAME}_value"), v1)?,
         addressable: mask(ck, &format!("{NAME}_addressable"), v1)?,
         recency: s.real("recency")?,

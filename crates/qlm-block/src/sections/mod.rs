@@ -88,6 +88,7 @@ use crate::capability_address::CapabilityAddress;
 use crate::compose::SlotRulesConfig;
 use crate::exact::ExactMemory;
 use crate::execution_contracts::ExecutionContracts;
+use crate::model::source::Source;
 use crate::model_library::ModelLibrary;
 use fields::{bad, Out};
 use qlm_format::{Checkpoint, Error, Result};
@@ -350,8 +351,25 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
+        Self::from_source(&Source::borrowed(ck))
+    }
+
+    /// As [`Sections::from_checkpoint`], moving each table a section keeps (float or integer) out of `ck`
+    /// instead of copying it, so that no table and its copy coexist while the sections load (the load peak). The
+    /// same checks in the same order and the same sections; `ck` keeps its manifest, vocabulary and the float
+    /// arrays no section took (for the base model, which reads none a section takes), and loses its integer
+    /// arrays (the base model reads none). The arrays not taken go back to `ck` whether or not the load succeeds.
+    pub fn from_checkpoint_moving(ck: &mut Checkpoint) -> Result<Sections> {
+        let src = Source::moving_all(ck);
+        let s = Self::from_source(&src);
+        let rest = src.untaken();
+        ck.arrays = rest;
+        s
+    }
+
+    fn from_source(ck: &Source) -> Result<Sections> {
         model::check_features(ck, FEATURES)?;
-        let v1 = ck.vocab.len() + 1;
+        let v1 = ck.vocab().len() + 1;
         let get = |n: &str| ck.config(n);
         let capabilities = get(capabilities::NAME)
             .map(capabilities::from_section)
@@ -393,7 +411,7 @@ impl Sections {
                 .map(|v| steps::from_section(ck, v))
                 .transpose()?
                 .unwrap_or_default(),
-            model: ModelSections::from_checkpoint(ck)?,
+            model: ModelSections::from_source(ck)?,
         };
         let mut s = s;
         if let Some(v) = get(COMPOSITION) {

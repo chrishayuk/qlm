@@ -52,5 +52,28 @@ pub fn checkpoint(
 }
 
 pub fn load(p: std::path::PathBuf) -> qlm_format::Result<Model> {
-    Model::from_checkpoint(&Checkpoint::open(p).unwrap())
+    both(&Checkpoint::open(p).unwrap())
+}
+
+/// [`Model::from_checkpoint`], checking on the way that the moving loader
+/// ([`Model::from_checkpoint_base_only_moving`]) builds the same model bit for bit as the borrowing one, or
+/// refuses what it refuses (with the same words when the model sections read; the moving loader reads them
+/// first).
+pub fn both(ck: &Checkpoint) -> qlm_format::Result<Model> {
+    let borrowed = Model::from_checkpoint_base_only(ck);
+    let mut owned = ck.clone();
+    let sections = qlm_block::sections::ModelSections::from_checkpoint(ck);
+    let sections_read = sections.is_ok();
+    let moved = sections.and_then(|s| Model::from_checkpoint_base_only_moving(&mut owned, s));
+    match (&borrowed, &moved) {
+        (Ok(a), Ok(b)) => assert_eq!(
+            format!("{a:?}"),
+            format!("{b:?}"),
+            "the moving load differs"
+        ),
+        (Err(a), Err(b)) if sections_read => assert_eq!(a.to_string(), b.to_string()),
+        (Err(_), Err(_)) => {}
+        (a, b) => panic!("borrowed {:?} but moved {:?}", a.is_ok(), b.is_ok()),
+    }
+    Model::from_checkpoint(ck)
 }

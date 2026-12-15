@@ -399,6 +399,20 @@ fn readout_rows_add_their_terms_in_story_execution_and_round_trip() {
             .unwrap();
     let again = Model::from_checkpoint_base_only(&ck).unwrap();
     assert_eq!(once.readout_rows, again.readout_rows);
+    // moving the tables out of the checkpoint builds the same model, bit for bit; the checkpoint keeps its
+    // manifest, vocabulary and integer arrays and gives up its float arrays
+    let mut owned = ck.clone();
+    let moved = Model::from_checkpoint_base_only_moving(
+        &mut owned,
+        Sections::from_checkpoint(&ck).unwrap().model,
+    )
+    .unwrap();
+    assert_eq!(format!("{moved:?}"), format!("{once:?}"));
+    assert!(owned.arrays.is_empty() && !ck.arrays.is_empty());
+    assert_eq!(
+        (&owned.manifest, &owned.vocab, &owned.ints),
+        (&ck.manifest, &ck.vocab, &ck.ints)
+    );
     assert_eq!(once.readout, again.readout);
     let story = &stories(&m)[2];
     assert_eq!(

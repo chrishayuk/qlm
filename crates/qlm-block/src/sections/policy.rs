@@ -12,8 +12,9 @@
 //! the checkpoint documents the policy it needs; it holds strings, integers and flags only
 //! (hashed manifests hold no floats).
 
-use super::fields::{bad, floats, Out, Sec};
-use qlm_format::{Array, Checkpoint, Error, Result};
+use super::fields::{bad, floats_kept, Out, Sec};
+use crate::model::source::Source;
+use qlm_format::{Array, Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "read_policy";
@@ -77,7 +78,7 @@ pub(super) fn to_section(p: &ReadPolicySection, out: &mut Out) -> Value {
     json!({"version": 1, "name": p.name, "description": p.description, "params": params})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<ReadPolicySection> {
+pub(super) fn from_section(ck: &Source, v: &Value) -> Result<ReadPolicySection> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,
@@ -96,8 +97,8 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<ReadPolicySecti
             .map(|d| d.as_u64().map(|d| Some(d as usize)))
             .collect::<Option<_>>()
             .ok_or(Error::Format(format!("{}.shape: sizes", p.name)))?;
-        let a = floats(ck, &format!("{NAME}_{name}"), &shape)?;
-        params.push((name, a.clone()));
+        let a = floats_kept(ck, &format!("{NAME}_{name}"), &shape)?;
+        params.push((name, a));
     }
     let r = ReadPolicySection {
         name: s.text("name")?.into(),

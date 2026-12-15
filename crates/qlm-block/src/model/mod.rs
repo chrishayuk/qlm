@@ -14,6 +14,7 @@ mod intervene;
 mod load;
 mod load_heads;
 mod routing;
+pub(crate) mod source;
 
 pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
 

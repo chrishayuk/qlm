@@ -24,14 +24,15 @@
 //! followed by `pool_extra` (words its keys name that the vocabulary lacks). Values (number
 //! words, scales) are qlm-alu's canonical text.
 
-use super::fields::{bad, dec, floats, mask, u4, u8s, Out, Sec};
+use super::fields::{bad, dec, floats, floats_kept, mask, u4, u8s, Out, Sec};
 use crate::compare::{AnswerTable, Comparison, QuestionStatus};
 use crate::compose::{BooleanData, NumericData, NumericReadConfig};
 use crate::counted_gate::{CountedGate, GateParams};
+use crate::model::source::Source;
 use crate::model_library::ModelLibrary;
 use crate::quantity::QuantityLexicon;
 use qlm_alu::Value as Num;
-use qlm_format::{Checkpoint, Error, IntData, Result};
+use qlm_format::{Error, IntData, Result};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -205,7 +206,7 @@ fn lexicon(v: &Value) -> Result<QuantityLexicon> {
     })
 }
 
-fn gate(ck: &Checkpoint, v: &Value, what: &str, arrays: &str) -> Result<CountedGate> {
+fn gate(ck: &Source, v: &Value, what: &str, arrays: &str) -> Result<CountedGate> {
     let s = Sec::new(
         what,
         v,
@@ -221,10 +222,10 @@ fn gate(ck: &Checkpoint, v: &Value, what: &str, arrays: &str) -> Result<CountedG
         ],
     )?;
     let base = s.uint("pool_base")? as usize;
-    if base > ck.vocab.len() {
+    if base > ck.vocab().len() {
         return bad(format!("{what}.pool_base {base} exceeds the vocabulary"));
     }
-    let mut pool: Vec<String> = ck.vocab[..base].to_vec();
+    let mut pool: Vec<String> = ck.vocab()[..base].to_vec();
     pool.extend(strings(&s, "pool_extra")?);
     let params = GateParams {
         a: s.real("a")?,
@@ -234,15 +235,15 @@ fn gate(ck: &Checkpoint, v: &Value, what: &str, arrays: &str) -> Result<CountedG
         coarse_len: s.uint("coarse_len")? as usize,
         min_lam: s.real("min_lam")?,
     };
-    let keys = u8s(ck, &format!("{arrays}_keys"), &[None])?.to_vec();
+    let keys = u8s(ck, &format!("{arrays}_keys"), &[None])?;
     let k = keys.len();
-    let n = u4(ck, &format!("{arrays}_n"), &[Some(k)])?.to_vec();
-    let hit = u4(ck, &format!("{arrays}_hit"), &[Some(k)])?.to_vec();
+    let n = u4(ck, &format!("{arrays}_n"), &[Some(k)])?;
+    let hit = u4(ck, &format!("{arrays}_hit"), &[Some(k)])?;
     CountedGate::from_packed(&pool, keys, n, hit, params)
         .map_err(|e| Error::Format(format!("{what}: {e}")))
 }
 
-fn boolean(ck: &Checkpoint, v: &Value, v1: usize) -> Result<BooleanData> {
+fn boolean(ck: &Source, v: &Value, v1: usize) -> Result<BooleanData> {
     let name = format!("config.{NAME}.boolean");
     let s = Sec::new(&name, v, &["gate", "comparison", "answers"])?;
     let g = gate(
@@ -257,9 +258,9 @@ fn boolean(ck: &Checkpoint, v: &Value, v1: usize) -> Result<BooleanData> {
         &["rows", "dim", "tau"],
     )?;
     let (r, d) = (c.uint("rows")? as usize, c.uint("dim")? as usize);
-    let rows = floats(ck, &format!("{NAME}_comparison_rows"), &[Some(r), Some(d)])?;
+    let rows = floats_kept(ck, &format!("{NAME}_comparison_rows"), &[Some(r), Some(d)])?;
     let content = mask(ck, &format!("{NAME}_comparison_content"), v1)?;
-    let comparison = Comparison::new(rows.data.clone(), d, false, content, c.real("tau")?)
+    let comparison = Comparison::new(rows.data, d, false, content, c.real("tau")?)
         .map_err(|e| Error::Format(format!("{}: {e}", c.name)))?;
     let a = Sec::new(
         &format!("{name}.answers"),
@@ -300,7 +301,7 @@ fn boolean(ck: &Checkpoint, v: &Value, v1: usize) -> Result<BooleanData> {
 
 /// The section, its capability ids resolved in `library` (the checkpoint's `capabilities` section).
 pub(super) fn from_section(
-    ck: &Checkpoint,
+    ck: &Source,
     v: &Value,
     v1: usize,
     library: Option<&ModelLibrary>,

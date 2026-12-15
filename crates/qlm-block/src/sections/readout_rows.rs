@@ -19,9 +19,10 @@
 //! readout_rows_term_<i>       <f8 [width, vocab]    one per term, i from 0; width = its parts' widths summed
 //! ```
 
-use super::fields::{bad, dec, floats, real, Out, Sec};
+use super::fields::{bad, dec, floats_kept, real, Out, Sec};
+use crate::model::source::Source;
 use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target};
-use qlm_format::{Checkpoint, Error, Result};
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "readout_rows";
@@ -138,7 +139,7 @@ fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
         .ok_or(Error::Format(format!("{}.{k} must be a list", s.name)))
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<ReadoutRows> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ReadoutRows> {
     let s = Sec::new(
         &format!("config.{NAME}"),
         v,
@@ -167,13 +168,12 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
             t.uint("rows")? as usize,
             t.uint("width")? as usize,
         );
-        let data = floats(
+        let data = floats_kept(
             ck,
             &format!("{NAME}_table_{name}"),
             &[Some(rows), Some(width)],
         )?
-        .data
-        .clone();
+        .data;
         tables.push(RowTable {
             name: name.into(),
             rows,
@@ -275,9 +275,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Read
             };
             parts.push(part);
         }
-        let w = floats(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?
-            .data
-            .clone();
+        let w = floats_kept(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?.data;
         terms.push(RowTerm {
             parts,
             w,

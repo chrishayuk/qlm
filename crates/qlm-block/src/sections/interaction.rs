@@ -7,9 +7,10 @@
 //! interaction_o   <f8 [rank, dout]
 //! ```
 
-use super::fields::{floats, Out, Sec};
+use super::fields::{floats_kept, Out, Sec};
 use crate::interact::{Interaction, InteractionParts};
-use qlm_format::{Checkpoint, Error, Result};
+use crate::model::source::Source;
+use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "interaction";
@@ -24,7 +25,7 @@ pub(super) fn to_section(b: &Interaction, out: &mut Out) -> Value {
     json!({"version": 1, "din": p.din, "rank": p.rank, "dout": p.dout, "at": p.at})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<Interaction> {
+pub(super) fn from_section(ck: &Source, v: &Value) -> Result<Interaction> {
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,
@@ -34,7 +35,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value) -> Result<Interaction> {
     let (din, rank, dout) = (n("din")?, n("rank")?, n("dout")?);
     let f = |k: &str, shape: &[usize]| -> Result<Vec<f64>> {
         let shape: Vec<Option<usize>> = shape.iter().map(|&x| Some(x)).collect();
-        Ok(floats(ck, &format!("{NAME}_{k}"), &shape)?.data.clone())
+        Ok(floats_kept(ck, &format!("{NAME}_{k}"), &shape)?.data)
     };
     Interaction::new(InteractionParts {
         din,

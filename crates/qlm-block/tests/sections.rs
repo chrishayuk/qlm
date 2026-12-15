@@ -496,7 +496,7 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     let ck = Checkpoint::open(&p).unwrap();
     assert_eq!(ck.id, id);
     assert_eq!(ck.format_version(), 2);
-    let got = Sections::from_checkpoint(&ck).unwrap();
+    let got = read_both(&ck).unwrap();
     assert_eq!(got, want);
     // the base's content is kept, requirements appended, provenance recorded
     assert_eq!(ck.config("d"), Some(&json!(2)));
@@ -579,7 +579,7 @@ fn checkpoints_without_sections_are_unchanged() {
     let t = tmp("compat");
     let b = base(&t);
     assert_eq!(b.format_version(), 1);
-    assert!(Sections::from_checkpoint(&b).unwrap().is_empty());
+    assert!(read_both(&b).unwrap().is_empty());
     assert!(sections::write(
         &b,
         t.0.join("x"),
@@ -643,7 +643,7 @@ fn replace(ck: &Path, name: &str, bytes: Vec<u8>, dtype: &str) {
 
 fn refused(ck: &Path, want: &str) {
     let c = Checkpoint::open(ck).unwrap();
-    let e = Sections::from_checkpoint(&c).expect_err(want).to_string();
+    let e = read_both(&c).expect_err(want).to_string();
     assert!(e.contains(want), "{want}: {e}");
 }
 
@@ -928,7 +928,7 @@ fn promotion_provenance_and_the_capability_address_survive_save_and_load() {
     };
     let (p, _) = write_all(&t, "ck", &s, "now");
     let ck = Checkpoint::open(&p).unwrap();
-    let got = Sections::from_checkpoint(&ck).unwrap();
+    let got = read_both(&ck).unwrap();
     let l = got.capabilities.as_ref().unwrap();
     assert_eq!(l.provenance(id), lib.provenance(id));
     let rec = l.provenance(id).unwrap();
@@ -954,7 +954,7 @@ fn promotion_provenance_and_the_capability_address_survive_save_and_load() {
     let ck = Checkpoint::open(&p).unwrap();
     let c = ck.config("capabilities").unwrap().as_object().unwrap();
     assert_eq!(c.keys().collect::<Vec<_>>(), ["capabilities", "version"]);
-    let got = Sections::from_checkpoint(&ck).unwrap();
+    let got = read_both(&ck).unwrap();
     assert!(got.capabilities.unwrap().provenances().is_empty());
     assert!(got.capability_address.is_none());
 }
@@ -1080,7 +1080,7 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         read_templates: new.read_templates.clone(),
         ..first
     };
-    assert_eq!(Sections::from_checkpoint(&ck).unwrap(), want);
+    assert_eq!(read_both(&ck).unwrap(), want);
     // every other array has the parent's hash; the replaced section's are gone
     let (a, mut b) = (entries(&parent), entries(&ck));
     assert!(a.contains_key("read_policy_w") && !b.contains_key("read_policy_w"));
@@ -1142,4 +1142,32 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         ..Default::default()
     };
     refused(&stages, &["composition"], "composition");
+}
+
+/// [`Sections::from_checkpoint`], checking on the way that the moving reader
+/// ([`Sections::from_checkpoint_moving`]) reads the same sections, or refuses with the same words, and
+/// leaves the checkpoint without its integer arrays and without the float arrays its sections took.
+fn read_both(ck: &qlm_format::Checkpoint) -> qlm_format::Result<qlm_block::Sections> {
+    let got = qlm_block::Sections::from_checkpoint(ck);
+    let mut owned = ck.clone();
+    let moved = qlm_block::Sections::from_checkpoint_moving(&mut owned);
+    match (&got, &moved) {
+        (Ok(a), Ok(b)) => assert_eq!(a, b, "the moving read differs"),
+        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+        (a, b) => panic!("borrowed {:?} but moved {:?}", a.is_ok(), b.is_ok()),
+    }
+    if moved.is_ok() {
+        // the integer arrays are gone; of the float arrays, those a section took are gone (each a section's own)
+        // and the rest are untouched, for the base model
+        assert!(owned.ints.is_empty());
+        for (k, a) in &owned.arrays {
+            assert_eq!(Some(a), ck.arrays.get(k), "{k} changed");
+        }
+        for k in ck.arrays.keys().filter(|k| !owned.arrays.contains_key(*k)) {
+            let section = (ck.manifest["config"].as_object().unwrap().keys())
+                .find(|c| k.starts_with(&format!("{c}_")));
+            assert!(section.is_some(), "{k} was taken but is no section's");
+        }
+    }
+    got
 }

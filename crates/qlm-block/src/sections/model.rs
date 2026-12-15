@@ -17,6 +17,7 @@
 use super::fields::bad;
 use super::{interaction, readout_refit, readout_rows, story_params, story_read};
 use crate::interact::Interaction;
+use crate::model::source::Source;
 use crate::readout::Readout;
 use crate::story::{StoryParams, StoryRead};
 use crate::Model;
@@ -42,7 +43,7 @@ pub struct ModelSections {
 }
 
 /// A section and its feature in `config.requires` come together, for the `(name, feature)`s given.
-pub(super) fn check_features(ck: &Checkpoint, features: &[(&str, &str)]) -> Result<()> {
+pub(super) fn check_features(ck: &Source, features: &[(&str, &str)]) -> Result<()> {
     let req = ck.requires()?;
     for &(name, feature) in features {
         let (sec, wanted) = (ck.config(name).is_some(), req.iter().any(|r| r == feature));
@@ -64,8 +65,12 @@ impl ModelSections {
 
     /// The checkpoint's model sections; `ck.vocab.len() + 1` outcomes and `+ 2` embedding rows.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<ModelSections> {
+        Self::from_source(&Source::borrowed(ck))
+    }
+
+    pub(super) fn from_source(ck: &Source) -> Result<ModelSections> {
         check_features(ck, MODEL_FEATURES)?;
-        let v1 = ck.vocab.len() + 1;
+        let v1 = ck.vocab().len() + 1;
         let get = |n: &str| ck.config(n);
         Ok(ModelSections {
             readout: get(readout_refit::NAME)

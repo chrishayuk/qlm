@@ -10,7 +10,8 @@
 
 use super::fields::{bad, dec, u4, u8s, Out, Sec};
 use crate::exact::{key_bits, ExactConfig, ExactMemory, OrderRows};
-use qlm_format::{Checkpoint, IntData, Result};
+use crate::model::source::Source;
+use qlm_format::{IntData, Result};
 use serde_json::{json, Value};
 
 pub(super) const NAME: &str = "exact_memory";
@@ -41,7 +42,7 @@ pub(super) fn to_section(m: &ExactMemory, out: &mut Out) -> Value {
            "discount": dec(c.discount), "floor": dec(c.floor)})
 }
 
-pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<ExactMemory> {
+pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ExactMemory> {
     let s = Sec::versioned(&format!("config.{NAME}"), v, FIELDS)?;
     let vocab = s.uint("vocab")? as usize;
     if vocab != v1 {
@@ -68,9 +69,9 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Exac
         let ctx = u8s(ck, &format!("{NAME}_ctx_{k}"), &[None])?;
         let n = ctx.len();
         orders.push(OrderRows {
-            ctx: ctx.to_vec(),
-            next: u4(ck, &format!("{NAME}_next_{k}"), &[Some(n)])?.to_vec(),
-            count: u4(ck, &format!("{NAME}_count_{k}"), &[Some(n)])?.to_vec(),
+            ctx,
+            next: u4(ck, &format!("{NAME}_next_{k}"), &[Some(n)])?,
+            count: u4(ck, &format!("{NAME}_count_{k}"), &[Some(n)])?,
         });
     }
     ExactMemory::from_tables(vocab, config, orders)
