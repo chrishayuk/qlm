@@ -191,3 +191,61 @@ fn a_checkpoint_it_cannot_run_whole_is_refused() {
         text(&out.stderr)
     );
 }
+
+#[test]
+fn memory_is_measured_between_the_stages_qlm_run_loads_by_and_for_one_request() {
+    // qlm info --memory loads as qlm run loads (a composed checkpoint)
+    let (_t, ckpt, _) = composed("info-memory");
+    let p = ckpt.as_str();
+    let out = qlm(&["info", p, "--memory", "--json"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let m = &r["memory"];
+    assert_eq!(m["source"], "runtime");
+    let stages: Vec<&str> = (m["stages"].as_array().unwrap().iter())
+        .map(|s| s["stage"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        stages,
+        [
+            "checkpoint opened and verified",
+            "sections",
+            "text layer",
+            "composition",
+            "model"
+        ]
+    );
+    let stored = r["bytes"].as_u64().unwrap();
+    assert!(
+        m["stages"][0]["live_after"].as_u64().unwrap() >= stored,
+        "the opened checkpoint holds its arrays"
+    );
+    assert!(m["load_peak"].as_u64().unwrap() >= m["loaded_live"].as_u64().unwrap());
+    assert!(m.get("request").is_none());
+    let out = qlm(&[
+        "info",
+        p,
+        "--memory",
+        "--json",
+        "--prompt",
+        "wa wb",
+        "--max-tokens",
+        "3",
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert!(r["memory"]["request"]["prompt_ids"].as_u64().unwrap() > 0);
+    assert!(
+        r["memory"]["request"]["peak_above_loaded"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    let out = qlm(&["info", p, "--prompt", "ab"]);
+    assert!(
+        !out.status.success(),
+        "a prompt without --memory is refused"
+    );
+    let s = text(&qlm(&["info", p, "--memory"]).stdout);
+    assert!(s.contains("memory     heap bytes requested"), "{s}");
+}

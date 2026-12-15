@@ -17,6 +17,7 @@
 //! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
 mod block;
 mod info;
+mod meter;
 mod pull;
 mod run;
 
@@ -28,6 +29,9 @@ use std::process::exit;
 /// WG-001's (w, w) model: see data/NOTICE.md (TinyStories, CDLA-Sharing-1.0).
 const MODEL: &str = include_str!("../data/wg001-ww.json");
 const MAX_WORDS: usize = 256;
+
+#[global_allocator]
+static HEAP: meter::Counting = meter::Counting;
 
 pub struct Model {
     pub vocab: Vec<String>,

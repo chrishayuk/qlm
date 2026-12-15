@@ -46,7 +46,7 @@ use std::io::{BufRead, Write};
 use std::sync::Arc;
 use std::time::Instant;
 
-struct Loaded {
+pub(crate) struct Loaded {
     model: Arc<Model>,
     composition: Composition,
     text: TextLayer,
@@ -67,7 +67,7 @@ pub fn main(args: &[String]) {
     let timings = args.iter().any(|a| a == "--timings");
     let at = args.iter().position(|a| a == "--max-tokens");
     let max_tokens = match at.map(|i| args.get(i + 1).and_then(|n| n.parse().ok())) {
-        None => 4096,
+        None => SESSION_TOKENS,
         Some(Some(n)) => n,
         Some(None) => fail("--max-tokens takes a number"),
     };
@@ -117,18 +117,35 @@ pub fn main(args: &[String]) {
     }
 }
 
+/// A session's length when `--max-tokens` is not given.
+pub(crate) const SESSION_TOKENS: usize = 4096;
+
 /// The whole model and what the checkpoint says of itself.
 fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
+    load_staged(path, max_tokens, &mut |_| {})
+}
+
+/// [`load`], naming each stage to `stage` as it ends (`qlm info --memory` measures between them).
+pub(crate) fn load_staged(
+    path: &str,
+    max_tokens: usize,
+    stage: &mut dyn FnMut(&'static str),
+) -> Result<(Loaded, Value), String> {
     let mut ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
+    stage("checkpoint opened and verified");
     // the sections move the integer tables they keep out of the checkpoint (the load peak)
     let mut sections = Sections::from_checkpoint_moving(&mut ck).map_err(|e| e.to_string())?;
+    stage("sections");
     let text = TextLayer::of_checkpoint(ck.vocab.clone(), sections.spell.as_ref())?;
+    stage("text layer");
     // the model sections, read once with the others, build the model (the composition does not read them)
     let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
+    stage("composition");
     // read last: the model moves the tables it keeps out of the checkpoint instead of copying them (the load peak)
     let model = Model::from_checkpoint_base_only_moving(&mut ck, model_sections)
         .map_err(|e| e.to_string())?;
+    stage("model");
     let p = ck.provenance();
     let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
         .map(|(k, v)| (k.clone(), v["exposure"].clone()))
@@ -184,7 +201,7 @@ fn sampler(v: &Value) -> Option<(Sampler, Vec<f64>)> {
 }
 
 impl Loaded {
-    fn answer(&self, line: &str, timings: bool) -> Result<Value, String> {
+    pub(crate) fn answer(&self, line: &str, timings: bool) -> Result<Value, String> {
         let r: Value = serde_json::from_str(line).map_err(|e| format!("not a request: {e}"))?;
         let r = r.as_object().ok_or("a request is an object")?;
         if let Some(k) = r.keys().find(|k| !KEYS.contains(&k.as_str())) {
