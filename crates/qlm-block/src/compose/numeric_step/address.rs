@@ -1,0 +1,170 @@
+//! **Address table (minimal native E3 selection; opt-in model data).** The computation reads' gate weights keyed by
+//! features of the working graph instead of by words. A read's weight at a word start is CountedGate's own estimate
+//! (counted, class A), looked up under a key of named feature families. The families are read from the graph and the
+//! frame by one function ([`NumericStep::features`]), which `invoke_rows` reports too, so the rows a table is fitted
+//! on and the inference that reads it cannot disagree. Only families that are known before the read derives are
+//! allowed: the weight decides whether it derives.
+//!
+//! Families (each a key component, as a string, in declared order):
+//! - `R`: the records in the read's frame; `Q`: the records in the latest question span ("N" when a record is not
+//!   placed in the word stream); `P`: the said values in the frame. Each binned: the largest declared edge at or
+//!   below the count (edges strictly increasing from 0).
+//! - `K`: the kind of the newest word: "start", "end", "spelled", "number" or "word".
+//! - `c1`, `c2`: the acquired class of the word one or two back ("c<k>", "" for a word without a class; no
+//!   component before the start), from the table's class map (model data).
+//!
+//! Absent from a checkpoint: today's word-keyed gates, unchanged.
+
+use crate::CountedGate;
+use std::sync::Arc;
+
+/// The kinds of the newest word (family `K`), in row order.
+pub const KINDS: [&str; 5] = ["start", "end", "spelled", "number", "word"];
+
+/// The families a key may use, by name.
+pub const ADDRESS_FAMILIES: [&str; 6] = ["R", "Q", "P", "K", "c1", "c2"];
+
+/// The address table: its families, their bins, the class map and one counted table per read.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AddressTable {
+    pub families: Vec<String>,
+    /// Per family: the bin edges of a count family (R, Q, P), empty for the others.
+    pub bins: Vec<Vec<u64>>,
+    /// Per base id: 0 no class, k + 1 class k.
+    pub classes: Arc<Vec<u32>>,
+    pub value: Arc<CountedGate>,
+    pub boolean: Option<Arc<CountedGate>>,
+}
+
+/// The features of a word start, as the graph and the frame give them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Features {
+    pub records: usize,
+    /// Records in the latest question span; None when a record is not placed in the word stream.
+    pub question: Option<usize>,
+    pub said: usize,
+    pub kind: &'static str,
+    /// Base ids of the words one and two back (None: before the start, or a word outside the base vocabulary).
+    pub w1: Option<Option<u32>>,
+    pub w2: Option<Option<u32>>,
+}
+
+fn counted(f: &str) -> bool {
+    matches!(f, "R" | "Q" | "P")
+}
+
+impl AddressTable {
+    pub fn new(
+        families: Vec<String>,
+        bins: Vec<Vec<u64>>,
+        classes: Arc<Vec<u32>>,
+        value: Arc<CountedGate>,
+        boolean: Option<Arc<CountedGate>>,
+        v1: usize,
+    ) -> Result<Self, String> {
+        if families.is_empty() || bins.len() != families.len() {
+            return Err("an address table needs its families, each with its bins".into());
+        }
+        for (i, (f, b)) in families.iter().zip(&bins).enumerate() {
+            if !ADDRESS_FAMILIES.contains(&f.as_str()) {
+                return Err(format!("unknown address family {f:?}"));
+            }
+            if families[..i].contains(f) {
+                return Err(format!("address family {f:?} repeated"));
+            }
+            match counted(f) {
+                true if b.first() != Some(&0) || b.windows(2).any(|w| w[0] >= w[1]) => {
+                    return Err(format!(
+                        "address family {f:?}: bin edges strictly increasing from 0"
+                    ))
+                }
+                false if !b.is_empty() => return Err(format!("address family {f:?} has no bins")),
+                _ => {}
+            }
+        }
+        if classes.len() != v1 {
+            return Err(format!(
+                "address class map of {} ids; the vocabulary has {v1}",
+                classes.len()
+            ));
+        }
+        for (what, g) in [("value", Some(&value)), ("boolean", boolean.as_ref())] {
+            if let Some(g) = g {
+                if g.params().width != families.len() {
+                    return Err(format!(
+                        "the {what} address table keys {} components; {} families",
+                        g.params().width,
+                        families.len()
+                    ));
+                }
+            }
+        }
+        Ok(AddressTable {
+            families,
+            bins,
+            classes,
+            value,
+            boolean,
+        })
+    }
+
+    /// The key of `f` as a row of numbers, the form the read writes on the graph (one per family): a count's bin
+    /// edge, Q unplaced -2, a kind's index in [`KINDS`], a class k + 1 (0: a word without a class), no word -1.
+    pub fn row(&self, f: &Features) -> Vec<f64> {
+        let bin = |v: usize, b: &[u64]| {
+            b.iter()
+                .rev()
+                .find(|&&e| e <= v as u64)
+                .copied()
+                .unwrap_or(0) as f64
+        };
+        let class = |w: Option<Option<u32>>| match w {
+            None => -1.0,
+            Some(id) => id
+                .and_then(|i| self.classes.get(i as usize).copied())
+                .unwrap_or(0) as f64,
+        };
+        (self.families.iter().zip(&self.bins))
+            .map(|(name, b)| match name.as_str() {
+                "R" => bin(f.records, b),
+                "P" => bin(f.said, b),
+                "Q" => f.question.map_or(-2.0, |q| bin(q, b)),
+                "K" => KINDS.iter().position(|&k| k == f.kind).unwrap_or(0) as f64,
+                "c1" => class(f.w1),
+                _ => class(f.w2),
+            })
+            .collect()
+    }
+
+    /// The key a row stands for, one component per family (None: no word there).
+    pub fn key_of_row(&self, row: &[f64]) -> Vec<Option<String>> {
+        (self.families.iter().zip(row))
+            .map(|(name, &x)| match (name.as_str(), x) {
+                (_, -1.0) => None,
+                ("Q", -2.0) => Some("N".to_string()),
+                ("K", x) => Some(KINDS.get(x as usize).copied().unwrap_or("word").to_string()),
+                ("c1" | "c2", 0.0) => Some(String::new()),
+                ("c1" | "c2", x) => Some(format!("c{}", x as u64 - 1)),
+                (_, x) => Some((x as u64).to_string()),
+            })
+            .collect()
+    }
+
+    /// The key of `f`, one component per family (None: no word there).
+    pub fn key(&self, f: &Features) -> Vec<Option<String>> {
+        self.key_of_row(&self.row(f))
+    }
+
+    /// A read's weight under `key`: the value read's, or the Boolean read's (None: the table has no Boolean read).
+    pub fn lam(&self, key: &[Option<String>], boolean: bool) -> Result<Option<f64>, String> {
+        let g = match boolean {
+            false => &self.value,
+            true => match &self.boolean {
+                Some(b) => b,
+                None => return Ok(None),
+            },
+        };
+        let words: Vec<Option<&str>> = key.iter().map(|w| w.as_deref()).collect();
+        g.lam(&words).map(Some)
+    }
+}

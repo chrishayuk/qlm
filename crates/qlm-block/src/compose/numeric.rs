@@ -132,6 +132,9 @@ pub struct NumericData {
     pub lexicon: Arc<QuantityLexicon>,
     pub value_gate: Arc<CountedGate>,
     pub boolean: Option<BooleanData>,
+    /// The minimal native E3 selection (opt-in model data): the reads' weights keyed by graph features
+    /// ([`super::AddressTable`]) in place of the word-keyed gates. None: today's gates.
+    pub address: Option<super::AddressTable>,
 }
 
 pub(super) fn gate_key<'w>(
