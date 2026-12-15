@@ -400,22 +400,35 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
     let (model, manifest, secs, text) = py
         .detach(|| -> qlm_format::Result<_> {
             let mut ck = qlm_format::Checkpoint::open(path)?;
-            let secs = PyCheckpointSections::of(&ck)?;
+            let mut secs = PyCheckpointSections::of(&ck)?;
             let text = with_text
                 .then(|| b::TextLayer::of_checkpoint(ck.vocab.clone(), secs.s.spell.as_ref()))
                 .transpose()
                 .map_err(qlm_format::Error::Format)?;
             ck.ints.clear();
+            let empty = secs.s.is_empty();
+            // the model sections, read once with the others, build the model. The readout terms move into it: the
+            // sections' accessors never read them (`model_sections` lists the other four), so they are not held
+            // twice. The other model sections stay readable through the sections' accessors.
+            let rows = secs.s.model.readout_rows.take();
+            let ms = b::sections::ModelSections {
+                readout_rows: rows,
+                ..secs.s.model.clone()
+            };
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
-            let mut m = b::Model::from_checkpoint_base_only(&ck)?;
+            let mut m = b::Model::from_checkpoint_base_only_with(&ck, ms)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }
-            Ok((m, std::mem::take(&mut ck.manifest), secs, text))
+            Ok((
+                m,
+                std::mem::take(&mut ck.manifest),
+                (!empty).then_some(secs),
+                text,
+            ))
         })
         .map_err(err)?;
-    let secs = (!secs.s.is_empty()).then_some(secs);
     Ok((PyBlockModel::of(model, manifest), secs, text))
 }
 

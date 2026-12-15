@@ -140,6 +140,24 @@ impl Model {
     /// wants the base model alone. Every other requirement is checked as by
     /// [`Model::from_checkpoint`].
     pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
+        Self::base_only(ck, || crate::sections::ModelSections::from_checkpoint(ck))
+    }
+
+    /// As [`Model::from_checkpoint_base_only`], with the checkpoint's model sections already read
+    /// ([`crate::sections::ModelSections::from_checkpoint`] of the same checkpoint, as
+    /// [`crate::Sections::from_checkpoint`] reads them): a caller that has read the sections moves them in, so
+    /// they are neither read nor held twice. The checks and their order are [`Model::from_checkpoint_base_only`]'s.
+    pub fn from_checkpoint_base_only_with(
+        ck: &Checkpoint,
+        sections: crate::sections::ModelSections,
+    ) -> Result<Self> {
+        Self::base_only(ck, || Ok(sections))
+    }
+
+    fn base_only(
+        ck: &Checkpoint,
+        model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
+    ) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;
@@ -321,7 +339,7 @@ impl Model {
             (Err(_), false) => model,
         };
         let model = model.with_heads_from(ck)?;
-        let model = crate::sections::ModelSections::from_checkpoint(ck)?.apply(model)?;
+        let model = model_sections()?.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(
