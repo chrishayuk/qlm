@@ -150,7 +150,7 @@ impl StoryMemory {
     }
 
     /// As [`StoryMemory::with_params`], consuming the memory (no copy of its tables): what a loader uses.
-    pub fn into_params(mut self, params: StoryParams) -> Result<Self, String> {
+    pub(crate) fn into_params(mut self, params: StoryParams) -> Result<Self, String> {
         if let Some(x) = params.as_array().iter().find(|x| !x.is_finite()) {
             return Err(format!("story coefficients must be finite (got {x})"));
         }
@@ -205,7 +205,7 @@ impl StoryMemory {
     }
 
     /// As [`StoryMemory::with_opening`], consuming the memory (no copy of its tables): what a loader uses.
-    pub fn into_opening(mut self, opening: Option<Opening>) -> Result<Self, String> {
+    pub(crate) fn into_opening(mut self, opening: Option<Opening>) -> Result<Self, String> {
         if let Some(o) = &opening {
             if o.delta.len() != self.v1() {
                 return Err(format!(
