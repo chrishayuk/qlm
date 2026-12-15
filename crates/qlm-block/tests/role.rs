@@ -801,3 +801,36 @@ fn the_value_objective_refuses_a_model_with_role_blocks() {
     let e = ReadGraph::build(&m, &seqs, &Policy::Threshold).err();
     assert!(e.unwrap().contains("role blocks"));
 }
+
+/// Found by COMPRESSION-001's precision analysis (15 Dec): B2Y's role emissions rounded to f16 leave 1,229 words
+/// with zero emission in every state, and `qlm run` panics in `Session::take` (`expect("room checked")`) when
+/// the token graph refuses the non-finite filter weight. A session must refuse, never panic. This test is
+/// expected to FAIL until that is fixed (the fix changes `Session::push`, so it is the owner's).
+#[test]
+fn a_word_no_state_emits_is_refused_never_a_panic() {
+    let mut m = with_role(false, RoleKind::Occurrence, 11);
+    let (v1, w) = (m.v + 1, 3usize);
+    let hmm = m.roles[0].hmm.as_mut().unwrap();
+    for k in 0..K {
+        hmm.e[k * v1 + w] = 0.0;
+    }
+    let mut faults = Vec::new();
+    for path in [ReadPath::Array, ReadPath::Graph { max_tokens: 64 }] {
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut s = Session::on_path(&m, Policy::Threshold, path).unwrap();
+            s.push(1);
+            s.push(w);
+            s.next_logits().0.iter().all(|x| x.is_finite())
+        }));
+        match r {
+            Err(_) => faults.push(format!(
+                "{path:?}: pushing a word no state emits panics the session"
+            )),
+            Ok(false) => faults.push(format!(
+                "{path:?}: a word no state emits gives non-finite logits, unrefused"
+            )),
+            Ok(true) => {}
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
