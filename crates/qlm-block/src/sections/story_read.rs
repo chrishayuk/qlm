@@ -11,7 +11,7 @@
 //! story_read_bias         <f8 [window]        (beta)
 //! ```
 
-use super::fields::{bad, floats, Out, Sec};
+use super::fields::{bad, floats_kept, Out, Sec};
 use crate::model::source::Source;
 use crate::story::{DistanceParts, StoryRead, StoryReadParts};
 use qlm_format::{Error, Result};
@@ -64,7 +64,7 @@ pub(super) fn from_section(ck: &Source, v: &Value, rows: usize) -> Result<StoryR
     }
     let f = |k: &str, shape: &[usize]| -> Result<Vec<f64>> {
         let shape: Vec<Option<usize>> = shape.iter().map(|&x| Some(x)).collect();
-        Ok(floats(ck, &format!("{NAME}_{k}"), &shape)?.data.clone())
+        Ok(floats_kept(ck, &format!("{NAME}_{k}"), &shape)?.data)
     };
     let distance = if s.flag("distance")? {
         Some(DistanceParts {

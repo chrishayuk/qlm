@@ -12,7 +12,7 @@
 //! the checkpoint documents the policy it needs; it holds strings, integers and flags only
 //! (hashed manifests hold no floats).
 
-use super::fields::{bad, floats, Out, Sec};
+use super::fields::{bad, floats_kept, Out, Sec};
 use crate::model::source::Source;
 use qlm_format::{Array, Error, Result};
 use serde_json::{json, Value};
@@ -97,8 +97,8 @@ pub(super) fn from_section(ck: &Source, v: &Value) -> Result<ReadPolicySection> 
             .map(|d| d.as_u64().map(|d| Some(d as usize)))
             .collect::<Option<_>>()
             .ok_or(Error::Format(format!("{}.shape: sizes", p.name)))?;
-        let a = floats(ck, &format!("{NAME}_{name}"), &shape)?;
-        params.push((name, a.clone()));
+        let a = floats_kept(ck, &format!("{NAME}_{name}"), &shape)?;
+        params.push((name, a));
     }
     let r = ReadPolicySection {
         name: s.text("name")?.into(),

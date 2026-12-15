@@ -24,7 +24,7 @@
 //! followed by `pool_extra` (words its keys name that the vocabulary lacks). Values (number
 //! words, scales) are qlm-alu's canonical text.
 
-use super::fields::{bad, dec, floats, mask, u4, u8s, Out, Sec};
+use super::fields::{bad, dec, floats, floats_kept, mask, u4, u8s, Out, Sec};
 use crate::compare::{AnswerTable, Comparison, QuestionStatus};
 use crate::compose::{BooleanData, NumericData, NumericReadConfig};
 use crate::counted_gate::{CountedGate, GateParams};
@@ -258,9 +258,9 @@ fn boolean(ck: &Source, v: &Value, v1: usize) -> Result<BooleanData> {
         &["rows", "dim", "tau"],
     )?;
     let (r, d) = (c.uint("rows")? as usize, c.uint("dim")? as usize);
-    let rows = floats(ck, &format!("{NAME}_comparison_rows"), &[Some(r), Some(d)])?;
+    let rows = floats_kept(ck, &format!("{NAME}_comparison_rows"), &[Some(r), Some(d)])?;
     let content = mask(ck, &format!("{NAME}_comparison_content"), v1)?;
-    let comparison = Comparison::new(rows.data.clone(), d, false, content, c.real("tau")?)
+    let comparison = Comparison::new(rows.data, d, false, content, c.real("tau")?)
         .map_err(|e| Error::Format(format!("{}: {e}", c.name)))?;
     let a = Sec::new(
         &format!("{name}.answers"),

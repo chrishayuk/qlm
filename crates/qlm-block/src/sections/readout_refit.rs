@@ -6,7 +6,7 @@
 //! readout_refit_w   <f8 [din + 1, vocab]   the last row the bias
 //! ```
 
-use super::fields::{bad, floats, Out, Sec};
+use super::fields::{bad, floats_kept, Out, Sec};
 use crate::model::source::Source;
 use crate::readout::Readout;
 use qlm_format::Result;
@@ -28,13 +28,9 @@ pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<Readout>
             s.name
         ));
     }
-    let w = &floats(ck, &format!("{NAME}_w"), &[Some(din + 1), Some(v1)])?.data;
+    let w = floats_kept(ck, &format!("{NAME}_w"), &[Some(din + 1), Some(v1)])?.data;
     if let Some(i) = w.iter().position(|x| !x.is_finite()) {
         return bad(format!("{NAME}_w has a non-finite entry at {i}"));
     }
-    Ok(Readout {
-        din,
-        v1,
-        w: w.clone(),
-    })
+    Ok(Readout { din, v1, w })
 }

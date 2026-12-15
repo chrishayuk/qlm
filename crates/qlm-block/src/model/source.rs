@@ -60,15 +60,22 @@ impl<'a> Source<'a> {
         }
     }
 
-    /// Takes `ck`'s integer arrays (it keeps its float arrays, which are read from it as from a
-    /// borrowed checkpoint): the sections that keep an integer table move it out.
-    pub(crate) fn moving_ints(ck: &'a mut Checkpoint) -> Self {
+    /// Takes `ck`'s float and integer arrays; what the loader does not take goes back with [`Source::untaken`].
+    pub(crate) fn moving_all(ck: &'a mut Checkpoint) -> Self {
         let ints = std::mem::take(&mut ck.ints);
-        Source {
-            ck,
-            moved: None,
-            ints: Some(RefCell::new(ints)),
-            taken: RefCell::default(),
+        let mut s = Source::moving(ck);
+        s.ints = Some(RefCell::new(ints));
+        s
+    }
+
+    /// The float arrays the loader did not take (none in the borrowed form), for the next loader of the same
+    /// checkpoint. An array only read is returned whole (its last handle is this source's).
+    pub(crate) fn untaken(self) -> BTreeMap<String, Array> {
+        match self.moved {
+            None => BTreeMap::new(),
+            Some(m) => (m.into_inner().into_iter())
+                .map(|(k, a)| (k, Rc::try_unwrap(a).unwrap_or_else(|a| (*a).clone())))
+                .collect(),
         }
     }
 
@@ -198,6 +205,20 @@ mod tests {
     }
 
     #[test]
+    fn what_a_loader_does_not_take_goes_back_whole() {
+        let mut c = ck();
+        let s = Source::moving_all(&mut c);
+        assert_eq!(s.take("a").unwrap().data, [1.0, 2.0]);
+        assert_eq!(s.array("b").unwrap().data, [3.0]);
+        let rest = s.untaken();
+        assert_eq!(rest.keys().collect::<Vec<_>>(), ["b"]);
+        assert_eq!(rest["b"].data, [3.0]);
+        c.arrays = rest;
+        assert!(c.array("a").is_err());
+        assert!(Source::borrowed(&ck()).untaken().is_empty());
+    }
+
+    #[test]
     fn both_forms_read_and_take_the_same_values() {
         let c = ck();
         let b = Source::borrowed(&c);
@@ -242,14 +263,14 @@ mod tests {
         let b = c.clone();
         let borrowed = Source::borrowed(&b);
         let mut c2 = c.clone();
-        let moving = Source::moving_ints(&mut c2);
+        let moving = Source::moving_all(&mut c2);
         for s in [&borrowed, &moving] {
             assert_eq!(s.take_int("n").unwrap(), c.ints["n"]);
             assert_eq!(
                 s.take_int("m").unwrap_err().to_string(),
                 c.int_array("m").unwrap_err().to_string()
             );
-            // the float arrays are read from the checkpoint in both
+            // the float arrays are read alike in both
             assert_eq!(s.array("a").unwrap().data, vec![1.0, 2.0]);
         }
         assert!(moving
@@ -258,7 +279,10 @@ mod tests {
             .to_string()
             .contains("after the loader moved it"));
         assert_eq!(borrowed.take_int("n").unwrap(), c.ints["n"]);
-        assert!(c2.ints.is_empty() && c2.arrays.len() == 2);
+        // the float arrays only read go back whole; the integer arrays do not
+        let rest = moving.untaken();
+        assert_eq!(rest, c.arrays);
+        assert!(c2.ints.is_empty() && c2.arrays.is_empty());
     }
 
     #[test]

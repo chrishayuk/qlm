@@ -354,12 +354,17 @@ impl Sections {
         Self::from_source(&Source::borrowed(ck))
     }
 
-    /// As [`Sections::from_checkpoint`], moving each integer table a section keeps out of `ck` instead
-    /// of copying it, so that no table and its copy coexist while the sections load (the load peak). The
-    /// same checks in the same order and the same sections; `ck` keeps its manifest, vocabulary and float
-    /// arrays and loses its integer arrays (the base model reads none).
+    /// As [`Sections::from_checkpoint`], moving each table a section keeps (float or integer) out of `ck`
+    /// instead of copying it, so that no table and its copy coexist while the sections load (the load peak). The
+    /// same checks in the same order and the same sections; `ck` keeps its manifest, vocabulary and the float
+    /// arrays no section took (for the base model, which reads none a section takes), and loses its integer
+    /// arrays (the base model reads none). The arrays not taken go back to `ck` whether or not the load succeeds.
     pub fn from_checkpoint_moving(ck: &mut Checkpoint) -> Result<Sections> {
-        Self::from_source(&Source::moving_ints(ck))
+        let src = Source::moving_all(ck);
+        let s = Self::from_source(&src);
+        let rest = src.untaken();
+        ck.arrays = rest;
+        s
     }
 
     fn from_source(ck: &Source) -> Result<Sections> {

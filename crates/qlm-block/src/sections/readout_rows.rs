@@ -19,7 +19,7 @@
 //! readout_rows_term_<i>       <f8 [width, vocab]    one per term, i from 0; width = its parts' widths summed
 //! ```
 
-use super::fields::{bad, dec, floats, real, Out, Sec};
+use super::fields::{bad, dec, floats_kept, real, Out, Sec};
 use crate::model::source::Source;
 use crate::readout::rows::{OriginWeights, ReadoutRows, RowPart, RowTable, RowTerm, Target};
 use qlm_format::{Error, Result};
@@ -168,13 +168,12 @@ pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ReadoutR
             t.uint("rows")? as usize,
             t.uint("width")? as usize,
         );
-        let data = floats(
+        let data = floats_kept(
             ck,
             &format!("{NAME}_table_{name}"),
             &[Some(rows), Some(width)],
         )?
-        .data
-        .clone();
+        .data;
         tables.push(RowTable {
             name: name.into(),
             rows,
@@ -276,9 +275,7 @@ pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ReadoutR
             };
             parts.push(part);
         }
-        let w = floats(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?
-            .data
-            .clone();
+        let w = floats_kept(ck, &format!("{NAME}_term_{i}"), &[Some(width), Some(v1)])?.data;
         terms.push(RowTerm {
             parts,
             w,

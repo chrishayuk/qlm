@@ -131,6 +131,13 @@ pub(super) fn floats<'a>(ck: &Source<'a>, name: &str, shape: &[Option<usize>]) -
     Ok(a)
 }
 
+/// [`floats`] for a table the section keeps whole: taken out of the checkpoint (moved in the moving form,
+/// copied in the borrowed one), after the same shape check.
+pub(super) fn floats_kept(ck: &Source, name: &str, shape: &[Option<usize>]) -> Result<Array> {
+    drop(floats(ck, name, shape)?);
+    ck.take(name)
+}
+
 pub(super) fn mask(ck: &Source, name: &str, len: usize) -> Result<Vec<bool>> {
     match &shaped(ck, name, &[Some(len)])?.data {
         IntData::U1(v) => v

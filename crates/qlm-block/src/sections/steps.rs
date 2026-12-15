@@ -28,7 +28,7 @@
 //!   group{j}_mean <f8 [K]  group{j}_matrix <f8 [K, K]  group_scale <f8 [sum of K]
 //! ```
 
-use super::fields::{bad, dec, floats, real, Out, Sec};
+use super::fields::{bad, dec, floats_kept, real, Out, Sec};
 use super::CompositionStage;
 use crate::evidence_read::{EvidenceParams, Trust};
 use crate::model::source::Source;
@@ -172,7 +172,7 @@ fn counts(s: &Sec<'_>, k: &str) -> Result<Vec<u64>> {
 pub(super) fn from_section(ck: &Source, v: &Value) -> Result<Vec<StepSection>> {
     from_parts(v, &|name, shape| {
         let shape: Vec<Option<usize>> = shape.iter().map(|&x| Some(x)).collect();
-        Ok(floats(ck, name, &shape)?.data.clone())
+        Ok(floats_kept(ck, name, &shape)?.data)
     })
 }
 

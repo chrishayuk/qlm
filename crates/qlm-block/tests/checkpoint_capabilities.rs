@@ -738,7 +738,7 @@ fn an_acquired_only_read_derives_through_its_capability_or_not_at_all() {
 
 /// [`Sections::from_checkpoint`], checking on the way that the moving reader
 /// ([`Sections::from_checkpoint_moving`]) reads the same sections, or refuses with the same words, and
-/// leaves the checkpoint without its integer arrays.
+/// leaves the checkpoint without its integer arrays and without the float arrays its sections took.
 fn read_both(ck: &qlm_format::Checkpoint) -> qlm_format::Result<qlm_block::Sections> {
     let got = qlm_block::Sections::from_checkpoint(ck);
     let mut owned = ck.clone();
@@ -749,7 +749,17 @@ fn read_both(ck: &qlm_format::Checkpoint) -> qlm_format::Result<qlm_block::Secti
         (a, b) => panic!("borrowed {:?} but moved {:?}", a.is_ok(), b.is_ok()),
     }
     if moved.is_ok() {
-        assert!(owned.ints.is_empty() && owned.arrays == ck.arrays);
+        // the integer arrays are gone; of the float arrays, those a section took are gone (each a section's own)
+        // and the rest are untouched, for the base model
+        assert!(owned.ints.is_empty());
+        for (k, a) in &owned.arrays {
+            assert_eq!(Some(a), ck.arrays.get(k), "{k} changed");
+        }
+        for k in ck.arrays.keys().filter(|k| !owned.arrays.contains_key(*k)) {
+            let section = (ck.manifest["config"].as_object().unwrap().keys())
+                .find(|c| k.starts_with(&format!("{c}_")));
+            assert!(section.is_some(), "{k} was taken but is no section's");
+        }
     }
     got
 }
