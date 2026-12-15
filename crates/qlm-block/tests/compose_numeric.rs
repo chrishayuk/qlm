@@ -95,6 +95,7 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
         },
         end_word: "\n".into(),
         max_offered: None,
+        bind_said_results: false,
     }
 }
 
@@ -1222,4 +1223,164 @@ fn invoke_rows_at_chosen_word_starts() {
         .invoke_rows(&ids, &cfg)
         .unwrap_err()
         .contains("no computation reads"));
+}
+
+/// Scores a derivation by its level and value: the largest derived value is selected.
+struct Largest;
+impl ReadPolicy for Largest {
+    fn begin(&mut self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        items: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok((items[new].iter())
+            .map(|d| match &d.value {
+                Value::Int(i) => {
+                    4.0 * d.level as f64 + num_traits::ToPrimitive::to_f64(i).unwrap_or(0.0) / 10.0
+                }
+                _ => -50.0,
+            })
+            .collect())
+    }
+}
+
+/// A session over the numeric fixture with E7's field set as given and the policy `largest` or flat.
+fn bound_session(bind: bool, largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
+    let m = model();
+    let mut n = numeric_cfg(0.0);
+    n.bind_said_results = bind;
+    let top = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(n)]),
+        data(&m, true),
+        m.v1(),
+    )
+    .unwrap();
+    let pol: Box<dyn ReadPolicy> = if largest {
+        Box::new(Largest)
+    } else {
+        Box::new(Flat { begun: 0 })
+    };
+    (
+        top.session_with(m.clone(), Policy::Threshold, 128, Some(pol))
+            .unwrap(),
+        m,
+    )
+}
+
+/// The records of the newest read, as its Goal's first candidates (one per record, in record order), and whether
+/// each is committed.
+fn newest_records(
+    s: &ComposedSession<Arc<Model>>,
+    n: usize,
+) -> Vec<(qlm_wgraph::NodeKind, Value, bool)> {
+    let g = s.document().graph();
+    let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
+    let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+    let c = g.types.get("candidate").unwrap();
+    (g.edges(goal, c).iter().take(n))
+        .map(|e| {
+            let committed = g.attr(e.dst, t.committed) == Some(&Value::Bool(true));
+            (
+                g.kind(e.dst).unwrap(),
+                g.attr(e.dst, t.value).unwrap().clone(),
+                committed,
+            )
+        })
+        .collect()
+}
+
+/// Pushes `ids` through the same session with and without E7, checking every distribution is the same; returns
+/// the newest read's records of each.
+#[allow(clippy::type_complexity)]
+fn both(ids: &[u32], largest: bool, n: usize) -> [Vec<(qlm_wgraph::NodeKind, Value, bool)>; 2] {
+    let (mut on, _) = bound_session(true, largest);
+    let (mut off, _) = bound_session(false, largest);
+    for (i, &y) in ids.iter().enumerate() {
+        assert_eq!(
+            on.next_log_probs().unwrap(),
+            off.next_log_probs().unwrap(),
+            "position {i}"
+        );
+        on.push_unscored(y).unwrap();
+        off.push_unscored(y).unwrap();
+    }
+    assert_eq!(on.next_log_probs().unwrap(), off.next_log_probs().unwrap());
+    assert_eq!(on.words(), off.words());
+    [newest_records(&on, n), newest_records(&off, n)]
+}
+
+/// E7: with `bind_said_results`, a frame record whose word lies in a span that said the same value, where the
+/// span expresses a committed Result, is that Result (not a new Quantity node): in digit form (a base word) and in
+/// spelled form; a record whose said span's committed Result has another value, or that no read said, stays a new
+/// Quantity; and every distribution is the same as without the field (behaviour-preserving in output; only graph
+/// identity changes). The field is written only when set, and an unknown numeric_read field is refused.
+#[test]
+fn said_results_are_bound_as_operands_when_asked() {
+    use qlm_wgraph::NodeKind::{Quantity, Result};
+    let (_, _, m) = pair(0.0);
+    let end = m.end() as u32;
+    let spell = m.v1() as u32;
+    let (c0, eow) = (spell + 2, spell + 1);
+    let v = |i: i64| Value::Int(i.into());
+    // digit form: read 1 (flat) commits 3 + 4 and "7" says it; read 2's frame holds 3, 4, the said 7, and 4
+    let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    ids.push(end);
+    ids.extend(["answer", ":", "7"].map(id));
+    ids.push(end);
+    ids.extend(["and", "4", "?"].map(id));
+    ids.push(end);
+    ids.extend(["answer", ":"].map(id));
+    let [on, off] = both(&ids, false, 4);
+    assert!(off.iter().all(|r| r.0 == Quantity));
+    assert_eq!(
+        off.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        [3, 4, 7, 4].map(v)
+    );
+    assert_eq!(
+        (on[2].0, on[2].1.clone(), on[2].2),
+        (Result, v(7), true),
+        "the said 7 is read 1's Result"
+    );
+    for i in [0, 1, 3] {
+        assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
+    }
+    // spelled form: read 1 (largest) commits 3 * 4 and SPELL 1 2 EOW says it
+    let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    ids.push(end);
+    ids.extend(["answer", ":"].map(id));
+    ids.extend([spell, c0 + 1, c0 + 2, eow]);
+    ids.push(end);
+    ids.extend(["and", "3", "?"].map(id));
+    ids.push(end);
+    ids.extend(["answer", ":"].map(id));
+    let [on, off] = both(&ids, true, 4);
+    assert_eq!(
+        off.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        [3, 4, 12, 3].map(v)
+    );
+    assert!(off.iter().all(|r| r.0 == Quantity));
+    assert_eq!(
+        (on[2].0, on[2].1.clone(), on[2].2),
+        (Result, v(12), true),
+        "the spelled 12 is read 1's Result"
+    );
+    for i in [0, 1, 3] {
+        assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
+    }
+    // the configuration: written only when set; an unknown field is refused
+    let mut n = numeric_cfg(0.0);
+    assert!(n.to_json().get("bind_said_results").is_none());
+    n.bind_said_results = true;
+    let j = n.to_json();
+    assert_eq!(j["bind_said_results"], true);
+    assert_eq!(NumericReadConfig::from_json(&j).unwrap(), n);
+    let mut bad = j.clone();
+    bad["bind_said_result"] = true.into();
+    assert!(NumericReadConfig::from_json(&bad)
+        .unwrap_err()
+        .contains("unknown field"));
 }

@@ -164,12 +164,12 @@ fn derivations_of(
     let edges = g.edges(goal, t.candidate);
     let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
     let mut items: Vec<Derivation> = Vec::with_capacity(nodes.len());
-    let mut records = 0usize;
-    for &n in &nodes {
+    // the first candidates are the records, in order (a record is a Quantity node, or with E7 a bound Result)
+    let records = state.records.len();
+    for (i, &n) in nodes.iter().enumerate() {
         let value = (g.attr(n, t.value).cloned()).ok_or("a derivation's node has no value")?;
-        if g.kind(n) == Some(NodeKind::Quantity) {
-            let r = records;
-            records += 1;
+        if i < records {
+            let r = i;
             let sentence = state.records.get(r).map_or(0, |x| x.sentence);
             items.push(Derivation {
                 value,

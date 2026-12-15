@@ -134,6 +134,7 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+mod operands;
 mod rows;
 mod settle;
 
@@ -366,13 +367,20 @@ impl NumericStep {
         let mut goal = None;
         if every || lam >= self.cfg.min_lam {
             let r = frame(&words, &self.data.lexicon);
-            let text = frame_text(&words[r], &self.cfg.end_word);
+            let text = frame_text(&words[r.clone()], &self.cfg.end_word);
             let toks = self.cfg.tokens.split(&text);
             let state = QuantityState::read(&toks, &self.data.lexicon, &self.alu)?;
             if !state.records.is_empty() {
+                // E7 (opt-in): records that say a committed Result are that Result
+                let bound = match self.cfg.bind_said_results {
+                    false => Vec::new(),
+                    true => (self.record_words(&words, r, toks.len(), &state))
+                        .map(|w| self.said_operands(g, &w, &state))
+                        .unwrap_or_default(),
+                };
                 policy.begin(&text)?;
                 ran = true;
-                goal = offer_in_region(g, &state, policy, &self.cfg, &self.alu)?;
+                goal = offer_in_region(g, &state, policy, &self.cfg, &self.alu, &bound)?;
             }
         }
         g.set_dense(newest, read, &[lam]).map_err(e)?;

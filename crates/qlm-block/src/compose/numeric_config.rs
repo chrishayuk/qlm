@@ -15,6 +15,35 @@ use crate::quantity::{DeriveConfig, Domain, Expression, NumeralTokens};
 use qlm_alu::{AluOp, Value};
 use serde_json::{json, Map, Value as Json};
 
+/// The keys a numeric_read configuration may have.
+const NUMERIC_READ_KEYS: &[&str] = &[
+    "kind",
+    "ops",
+    "depth",
+    "beam",
+    "max_abs",
+    "bound_from",
+    "result_bits",
+    "work_bits",
+    "said_max_abs",
+    "said_max_places",
+    "min_lam",
+    "post_n",
+    "sign",
+    "prefixes",
+    "group_sep",
+    "group_len",
+    "decimal_sep",
+    "question_delimiters",
+    "question_mark",
+    "value_key",
+    "bool_key",
+    "end_word",
+    "capabilities",
+    "max_offered",
+    "bind_said_results",
+];
+
 fn num(x: f64) -> Json {
     Json::String(format!("{x:?}"))
 }
@@ -146,6 +175,9 @@ impl NumericReadConfig {
         if let Some(m) = self.max_offered {
             v["max_offered"] = json!(m);
         }
+        if self.bind_said_results {
+            v["bind_said_results"] = json!(true);
+        }
         v
     }
 
@@ -157,6 +189,11 @@ impl NumericReadConfig {
     /// The configuration of `v`, its capabilities resolved in `library` (the checkpoint's).
     pub fn from_json_with(v: &Json, library: Option<&ModelLibrary>) -> Result<Self, String> {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
+        // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
+        // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
+        if let Some(k) = o.keys().find(|k| !NUMERIC_READ_KEYS.contains(&k.as_str())) {
+            return Err(format!("numeric_read: unknown field {k:?}"));
+        }
         let ops = strs(o, "ops")?
             .iter()
             .map(|t| t.parse::<AluOp>().map_err(|e| format!("op {t:?}: {e}")))
@@ -200,6 +237,11 @@ impl NumericReadConfig {
             max_offered: match o.get("max_offered") {
                 None | Some(Json::Null) => None,
                 Some(_) => Some(u(o, "max_offered")? as usize),
+            },
+            bind_said_results: match o.get("bind_said_results") {
+                None | Some(Json::Null) => false,
+                Some(Json::Bool(b)) => *b,
+                Some(v) => return Err(format!("bind_said_results: {v} is not a boolean")),
             },
         };
         cfg.check()?;
