@@ -133,6 +133,11 @@ fn timings_are_added_only_when_asked_and_change_nothing_else() {
                 json!(p["prompt_ids"].as_array().unwrap().len())
             );
             assert_eq!(tm["text_bytes"], json!(p["text"].as_str().unwrap().len()));
+            // the session's own account: one push per prompt id and generated id
+            let pushes =
+                p["prompt_ids"].as_array().unwrap().len() + p["ids"].as_array().unwrap().len();
+            assert_eq!(tm["profile"]["phases"]["push"]["calls"], json!(pushes));
+            assert!(tm["profile"]["graph"]["nodes"].as_u64().unwrap() > 0);
         }
     }
 }
