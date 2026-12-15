@@ -137,6 +137,22 @@ impl Role {
             .filter_step(&mut f.pred, &mut f.post, y);
     }
 
+    /// Whether the filter can read token `y`: some state it predicts emits `y` (the posterior's
+    /// normaliser is positive and finite). Kinds without a filter read every token.
+    pub(crate) fn reads(&self, f: &RoleFilter, y: usize) -> bool {
+        if self.kind != RoleKind::Occurrence {
+            return true;
+        }
+        let h = self.hmm.as_ref().expect("an occurrence role has an HMM");
+        let z: f64 = f
+            .pred
+            .iter()
+            .enumerate()
+            .map(|(s, &p)| p * h.emit(s, y))
+            .sum();
+        z > 0.0 && z.is_finite()
+    }
+
     /// Whether the block's columns depend on the route (a changed route changes them).
     pub fn reads_route(&self) -> bool {
         self.kind == RoleKind::Attended

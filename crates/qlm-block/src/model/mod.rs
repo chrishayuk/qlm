@@ -151,6 +151,11 @@ impl Model {
         }
     }
 
+    /// Whether every role filter can read `tok` ([`Role::reads`]).
+    pub(crate) fn roles_read(&self, fs: &[RoleFilter], tok: usize) -> bool {
+        self.roles.iter().zip(fs).all(|(r, f)| r.reads(f, tok))
+    }
+
     /// Position t's role columns g = [g_1; ...; g_n] given the filters (advanced over
     /// `seq[..t]`) and the position's route.
     pub(crate) fn role_columns(

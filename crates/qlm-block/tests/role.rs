@@ -509,6 +509,17 @@ fn the_role_section_round_trips_and_is_validated() {
     // the attended kind is only declared in the list
     assert!(err(&|c, _| c["role"]["kind"] = json!("attended")).contains("config.roles"));
     assert!(err(&|c, _| c["role"]["dim"] = json!(0)).contains("at least 1"));
+    // a word no state emits would make the filter's posterior 0/0 when read: refused at load
+    let v1 = m.v + 1;
+    assert!(err(&|_, a| {
+        let e = a.get_mut("role_e").unwrap();
+        for s in 0..K {
+            e.data[s * v1 + 3] = 0.0;
+        }
+    })
+    .contains("role_e: word 3 is emitted by no state"));
+    assert!(err(&|_, a| a.get_mut("role_a").unwrap().data[0] = -0.1)
+        .contains("role_a has a negative probability"));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -800,4 +811,38 @@ fn the_value_objective_refuses_a_model_with_role_blocks() {
     let seqs = vec![bench_data::sentence(6, m.v, 1)];
     let e = ReadGraph::build(&m, &seqs, &Policy::Threshold).err();
     assert!(e.unwrap().contains("role blocks"));
+}
+
+/// Found by COMPRESSION-001's precision analysis (15 Dec): B2Y's role emissions rounded to f16 leave 1,229 words
+/// with zero emission in every state. Reading such a word made the filter's posterior 0/0: NaN logits on the
+/// array path, and a panic on the graph path when the token graph refused the non-finite weight. It is now refused
+/// before anything changes, on both paths.
+#[test]
+fn a_word_no_predicted_role_state_emits_is_refused_and_nothing_changes() {
+    let mut m = with_role(false, RoleKind::Occurrence, 11);
+    let (v1, w) = (m.v + 1, 3usize);
+    let hmm = m.roles[0].hmm.as_mut().unwrap();
+    for k in 0..K {
+        hmm.e[k * v1 + w] = 0.0;
+    }
+    for path in [ReadPath::Array, ReadPath::Graph { max_tokens: 64 }] {
+        let mut s = Session::on_path(&m, Policy::Threshold, path).unwrap();
+        s.try_push(1).unwrap();
+        let before = s.next_logits().0;
+        assert_eq!(
+            s.try_push(w),
+            Err(qlm_wgraph::StateError::Weight),
+            "{path:?}"
+        );
+        assert_eq!(
+            s.try_push_unscored(w),
+            Err(qlm_wgraph::StateError::Weight),
+            "{path:?}"
+        );
+        // nothing changed: the same prefix, the same finite prediction, and the session goes on
+        assert_eq!(s.tokens(), vec![1], "{path:?}");
+        assert_eq!(s.next_logits().0, before, "{path:?}");
+        assert!(before.iter().all(|x| x.is_finite()), "{path:?}");
+        assert!(s.try_push(2).unwrap().is_finite(), "{path:?}");
+    }
 }
