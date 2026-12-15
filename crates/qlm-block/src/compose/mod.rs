@@ -67,13 +67,14 @@ pub use numeric::{
     kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
     ReadPolicy, NUMERIC_KEPT,
 };
+pub use numeric_step::{InvokeCandidate, InvokeRead, InvokeRow};
 pub use numeric_step::{
     NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,
     NUMERIC_READ, NUMERIC_STEP_SEMANTICS,
 };
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
-pub use session::ComposedSession;
+pub use session::{ComposedSession, InvokeRowsConfig, RowPositions};
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };

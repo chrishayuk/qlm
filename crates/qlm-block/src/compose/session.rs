@@ -11,6 +11,9 @@ use crate::story::{StoryAdmission, StorySession, UNTRACKED};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
+
+mod invoke_rows;
+pub use invoke_rows::{InvokeRowsConfig, RowPositions};
 use std::sync::Arc;
 
 /// One document run through a composition (see the module docs of [`super`]).
@@ -55,6 +58,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
     incomplete: bool,
+    /// The computation reads run their derivations at every word start, whatever the gate (rows only:
+    /// [`ComposedSession::invoke_rows`]); false otherwise.
+    derive_every: bool,
     /// The cycle's types on the document's graph.
     cycle_types: crate::cycle::CycleTypes,
     step_costs: std::cell::Cell<super::steps::StepCosts>,
@@ -196,6 +202,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             word_origin: None,
             doc,
             incomplete: false,
+            derive_every: false,
             cycle_types,
             step_costs: Default::default(),
             sources: Sources {
@@ -510,7 +517,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(false);
         };
         let before = self.doc.graph().dense_values();
-        let ran = n.read(&mut self.doc.graph_mut(), policy.as_mut())?;
+        let ran = n.read_with(
+            &mut self.doc.graph_mut(),
+            policy.as_mut(),
+            self.derive_every,
+        )?;
         self.reads += usize::from(ran);
         Ok(self.doc.graph().dense_values() != before)
     }
