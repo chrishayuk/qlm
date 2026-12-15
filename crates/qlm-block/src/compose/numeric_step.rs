@@ -43,6 +43,7 @@ use qlm_alu::{Alu, Limits};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Mode;
 use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -53,6 +54,9 @@ pub const NUMERIC_OFFER: &str = "numeric.offer";
 pub const NUMERIC_CONTINUES: &str = "numeric.continues";
 pub const NUMERIC_POSTERIOR: &str = "numeric.posterior";
 pub const NUMERIC_ANSWERED: &str = "numeric.answered";
+/// Boolean attribute of a saying Token (E7 only): the said word was stated in the input text (true) or produced by
+/// the session (false); absent when its origin was not given.
+pub const SAID_OBSERVED: &str = "said/observed";
 
 /// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
 /// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.

@@ -76,8 +76,11 @@ impl NumericStep {
 
     /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
     /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
-    /// first: a refusal writes nothing.
-    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
+    /// first: a refusal writes nothing. With E7 (`bind_said_results`), a saying also records who wrote the word,
+    /// `origin` (the session knows it at push time): `said/observed` is true for a word stated in the input text,
+    /// false for one the session produced, and absent when the caller gave no origin. A said value spread over a
+    /// sign word and its number takes the number's word's origin.
+    pub fn settle(&self, g: &mut Graph, p: Pending, origin: Option<Mode>) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
         if !p.token
             || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
@@ -110,6 +113,11 @@ impl NumericStep {
         }
         if let (Some(s), Some(f)) = (p.said, first) {
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
+            if let (true, Some(m)) = (self.cfg.bind_said_results, origin) {
+                let observed = g.types.id(SAID_OBSERVED);
+                g.set_attr(f, observed, Value::Bool(m == Mode::Observed))
+                    .map_err(e)?;
+            }
         }
         if let Some((w, goal)) = p.continues {
             // the offer moves to the sign word's Token

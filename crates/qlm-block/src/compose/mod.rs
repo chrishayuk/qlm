@@ -70,7 +70,7 @@ pub use numeric::{
 pub use numeric_step::{InvokeCandidate, InvokeRead, InvokeRow};
 pub use numeric_step::{
     NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,
-    NUMERIC_READ, NUMERIC_STEP_SEMANTICS,
+    NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SAID_OBSERVED,
 };
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
