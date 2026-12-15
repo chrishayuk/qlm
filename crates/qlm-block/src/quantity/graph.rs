@@ -124,8 +124,28 @@ pub fn write_records(
     g: &mut Graph,
     t: &QuantityTypes,
 ) -> Result<Vec<NodeId>, StateError> {
+    write_records_bound(state, g, t, &[])
+}
+
+/// [`write_records`], except that record i is node `bound[i]` where that is given (an existing node carrying the
+/// record's value: E7's said Result); `bound` shorter than the records leaves the rest new.
+pub fn write_records_bound(
+    state: &QuantityState,
+    g: &mut Graph,
+    t: &QuantityTypes,
+    bound: &[Option<NodeId>],
+) -> Result<Vec<NodeId>, StateError> {
     let mut out = Vec::with_capacity(state.records.len());
-    for r in &state.records {
+    for (i, r) in state.records.iter().enumerate() {
+        if let Some(&Some(n)) = bound.get(i) {
+            if g.attr(n, t.value) != Some(&r.value) {
+                return Err(StateError::Malformed(
+                    "a bound operand without its record's value",
+                ));
+            }
+            out.push(n);
+            continue;
+        }
         let n = g.add_node(NodeKind::Quantity, prov(Mode::Observed, "record", None))?;
         g.set_attr(n, t.value, r.value.clone())?;
         g.set_attr(n, t.sentence, int(r.sentence))?;
@@ -319,6 +339,8 @@ pub struct GraphDerivation<'g> {
     pub g: &'g mut Graph,
     pub t: QuantityTypes,
     pub records: Vec<NodeId>,
+    /// Each record's sentence in the frame: read where a record's node has none (a bound Result).
+    pub sentences: Vec<usize>,
     /// Each item's node, in item order.
     pub nodes: Vec<NodeId>,
 }
@@ -338,6 +360,10 @@ impl GraphDerivation<'_> {
         let n = *self.records.get(k).ok_or("no such record")?;
         let s = match self.g.attr(n, self.t.sentence) {
             Some(Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).ok_or("bad sentence")?,
+            _ if self.g.kind(n) == Some(NodeKind::Result) => *self
+                .sentences
+                .get(k)
+                .ok_or("no sentence for a bound record")?,
             _ => return Err(format!("record node {n} has no sentence")),
         };
         Ok((self.value(n)?, s))
@@ -375,6 +401,7 @@ pub fn derive_on_graph(
         g,
         t: *t,
         records: records.to_vec(),
+        sentences: state.records.iter().map(|r| r.sentence).collect(),
         nodes: Vec::new(),
     };
     let d = derive_with(state, policy, cfg, alu, &mut src)?;
