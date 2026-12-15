@@ -26,6 +26,7 @@ pub(super) fn to_section(b: &Interaction, out: &mut Out) -> Value {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value) -> Result<Interaction> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

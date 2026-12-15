@@ -170,6 +170,7 @@ fn counts(s: &Sec<'_>, k: &str) -> Result<Vec<u64>> {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value) -> Result<Vec<StepSection>> {
+    let _r = ck.reading(NAME);
     from_parts(v, &|name, shape| {
         let shape: Vec<Option<usize>> = shape.iter().map(|&x| Some(x)).collect();
         Ok(floats_kept(ck, name, &shape)?.data)

@@ -732,6 +732,48 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
 #[path = "cases/compose_copy.rs"]
 mod copy_cases;
 
+#[test]
+fn every_array_of_a_composed_checkpoint_is_read_and_attributed_to_its_section() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (_t, p) = write(&c, &m, "introspect");
+    let ck = Checkpoint::open(&p).unwrap();
+    let arrays = qlm_block::introspect::stored_arrays(&ck).unwrap();
+    assert_eq!(arrays.len(), ck.arrays.len() + ck.ints.len());
+    let mut readers = std::collections::BTreeSet::new();
+    for a in &arrays {
+        assert!(
+            !a.read_by.is_empty(),
+            "{} is stored but no part reads it",
+            a.name
+        );
+        for w in &a.read_by {
+            assert!(
+                w == "base" || ck.config(w).is_some(),
+                "{} read by {w}, neither the base model nor a section of the checkpoint",
+                a.name
+            );
+            readers.insert(w.clone());
+        }
+    }
+    for s in ["exact_memory", "slots", "spell", "numeric_read"] {
+        assert!(
+            readers.contains(s),
+            "no array attributed to {s}: {readers:?}"
+        );
+    }
+    let r = qlm_block::introspect::checkpoint_report(&ck).unwrap();
+    let owned: u64 = (r["components"].as_array().unwrap().iter())
+        .map(|c| c["bytes"].as_u64().unwrap())
+        .sum();
+    assert_eq!(
+        owned,
+        r["bytes"].as_u64().unwrap(),
+        "each array counted once"
+    );
+    assert_eq!(r["unread"]["arrays"], 0);
+}
+
 /// [`Sections::from_checkpoint`], checking on the way that the moving reader
 /// ([`Sections::from_checkpoint_moving`]) reads the same sections, or refuses with the same words, and
 /// leaves the checkpoint without its integer arrays and without the float arrays its sections took.

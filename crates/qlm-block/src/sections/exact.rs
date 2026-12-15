@@ -43,6 +43,7 @@ pub(super) fn to_section(m: &ExactMemory, out: &mut Out) -> Value {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ExactMemory> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(&format!("config.{NAME}"), v, FIELDS)?;
     let vocab = s.uint("vocab")? as usize;
     if vocab != v1 {

@@ -367,7 +367,7 @@ impl Sections {
         s
     }
 
-    fn from_source(ck: &Source) -> Result<Sections> {
+    pub(crate) fn from_source(ck: &Source) -> Result<Sections> {
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab().len() + 1;
         let get = |n: &str| ck.config(n);

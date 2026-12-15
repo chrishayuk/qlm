@@ -72,6 +72,7 @@ pub(super) fn to_section(s: &SpellSection, out: &mut Out) -> Value {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<SpellSection> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

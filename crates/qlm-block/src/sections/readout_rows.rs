@@ -140,6 +140,7 @@ fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<ReadoutRows> {
+    let _r = ck.reading(NAME);
     let s = Sec::new(
         &format!("config.{NAME}"),
         v,

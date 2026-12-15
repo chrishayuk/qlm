@@ -20,6 +20,24 @@ pub(crate) struct Source<'a> {
     /// The checkpoint's integer arrays, moved out of it (each is taken whole by the section that keeps it).
     ints: Option<RefCell<BTreeMap<String, IntArray>>>,
     taken: RefCell<BTreeSet<String>>,
+    /// Who is reading now (a section or a part of the base model), and every array each reader read or took, in
+    /// the order first read: what `crate::introspect` reports, computed from the loaders themselves.
+    reader: RefCell<String>,
+    reads: RefCell<Vec<(String, String)>>,
+    /// Arrays a loader read whose table a later stage replaced before inference: (array, replaced by).
+    replaced: RefCell<Vec<(String, String)>>,
+}
+
+/// While held, the arrays read are recorded as `reader`'s; the previous reader is restored on drop.
+pub(crate) struct Reading<'s, 'a> {
+    src: &'s Source<'a>,
+    prev: String,
+}
+
+impl Drop for Reading<'_, '_> {
+    fn drop(&mut self) {
+        *self.src.reader.borrow_mut() = std::mem::take(&mut self.prev);
+    }
 }
 
 /// An array read (not taken): a reference into a borrowed checkpoint, or a shared handle in the
@@ -57,6 +75,9 @@ impl<'a> Source<'a> {
             moved: None,
             ints: None,
             taken: RefCell::default(),
+            reader: RefCell::new("base".into()),
+            reads: RefCell::default(),
+            replaced: RefCell::default(),
         }
     }
 
@@ -89,6 +110,9 @@ impl<'a> Source<'a> {
             ints: None,
             ck,
             taken: RefCell::default(),
+            reader: RefCell::new("base".into()),
+            reads: RefCell::default(),
+            replaced: RefCell::default(),
         }
     }
 
@@ -115,6 +139,14 @@ impl<'a> Source<'a> {
     /// An integer array to keep or convert: a copy from a borrowed checkpoint; moved out when the
     /// integer arrays were taken.
     pub(crate) fn take_int(&self, name: &str) -> Result<IntArray> {
+        let got = self.take_int_unrecorded(name);
+        if got.is_ok() {
+            self.record(name);
+        }
+        got
+    }
+
+    fn take_int_unrecorded(&self, name: &str) -> Result<IntArray> {
         match &self.ints {
             None => self.ck.int_array(name).cloned(),
             Some(m) => {
@@ -132,6 +164,38 @@ impl<'a> Source<'a> {
                 }
             }
         }
+    }
+
+    /// Records the arrays read from now until the guard drops as `who`'s.
+    pub(crate) fn reading(&self, who: impl Into<String>) -> Reading<'_, 'a> {
+        let prev = std::mem::replace(&mut *self.reader.borrow_mut(), who.into());
+        Reading { src: self, prev }
+    }
+
+    fn record(&self, name: &str) {
+        let who = self.reader.borrow().clone();
+        let mut r = self.reads.borrow_mut();
+        if !r.iter().any(|(n, w)| n == name && *w == who) {
+            r.push((name.to_string(), who));
+        }
+    }
+
+    /// Records that array `name`, read at load, is replaced by `by` before inference: it is loaded and
+    /// checked, and inference never uses it. Called where the replacement is made.
+    pub(crate) fn replaced(&self, name: &str, by: &str) {
+        self.replaced
+            .borrow_mut()
+            .push((name.to_string(), by.to_string()));
+    }
+
+    /// Every (array, replaced by) pair recorded by [`Source::replaced`].
+    pub(crate) fn replacements(&self) -> Vec<(String, String)> {
+        self.replaced.borrow().clone()
+    }
+
+    /// Every (array, reader) pair, in the order first read.
+    pub(crate) fn reads(&self) -> Vec<(String, String)> {
+        self.reads.borrow().clone()
     }
 
     /// Whether the checkpoint has the float array (moved or not).
@@ -156,6 +220,14 @@ impl<'a> Source<'a> {
 
     /// An array to look at (its shape, a check), not to keep.
     pub(crate) fn array(&self, name: &str) -> Result<Read<'a>> {
+        let got = self.array_unrecorded(name);
+        if got.is_ok() {
+            self.record(name);
+        }
+        got
+    }
+
+    fn array_unrecorded(&self, name: &str) -> Result<Read<'a>> {
         match &self.moved {
             None => self.ck.array(name).map(Read::Ref),
             Some(m) => match m.borrow().get(name) {
@@ -169,6 +241,14 @@ impl<'a> Source<'a> {
     /// An array to keep: a copy from a borrowed checkpoint; moved out of a taken one (copied
     /// only while a [`Read`] of it is still held).
     pub(crate) fn take(&self, name: &str) -> Result<Array> {
+        let got = self.take_unrecorded(name);
+        if got.is_ok() {
+            self.record(name);
+        }
+        got
+    }
+
+    fn take_unrecorded(&self, name: &str) -> Result<Array> {
         match &self.moved {
             None => self.ck.array(name).cloned(),
             Some(m) => {
@@ -283,6 +363,35 @@ mod tests {
         let rest = moving.untaken();
         assert_eq!(rest, c.arrays);
         assert!(c2.ints.is_empty() && c2.arrays.is_empty());
+    }
+
+    #[test]
+    fn reads_are_recorded_under_their_reader_in_order() {
+        let c = ck();
+        let s = Source::borrowed(&c);
+        s.array("b").unwrap();
+        {
+            let _r = s.reading("one");
+            s.take("a").unwrap();
+            s.array("b").unwrap();
+            assert!(s.array("zz").is_err());
+            {
+                let _r = s.reading("two");
+                s.take("a").unwrap();
+            }
+            s.take("a").unwrap();
+        }
+        s.array("b").unwrap();
+        let pair = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(
+            s.reads(),
+            vec![
+                pair("b", "base"),
+                pair("a", "one"),
+                pair("b", "one"),
+                pair("a", "two")
+            ]
+        );
     }
 
     #[test]

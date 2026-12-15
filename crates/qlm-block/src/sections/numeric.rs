@@ -306,6 +306,7 @@ pub(super) fn from_section(
     v1: usize,
     library: Option<&ModelLibrary>,
 ) -> Result<NumericSection> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

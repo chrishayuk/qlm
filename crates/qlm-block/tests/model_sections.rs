@@ -154,6 +154,42 @@ fn composed(m: &Model, ms: &ModelSections) -> Model {
 }
 
 #[test]
+fn a_replaced_base_readout_is_reported_as_loaded_and_not_used() {
+    let dir = tmp("model-sections-introspect");
+    let m = base_model();
+    let bp = checkpoint(&dir, &m, m.story.as_ref().unwrap(), |_, _| {});
+    let base = Checkpoint::open(&bp).unwrap();
+    let find = |ck: &Checkpoint, n: &str| {
+        (qlm_block::introspect::stored_arrays(ck)
+            .unwrap()
+            .into_iter())
+        .find(|a| a.name == n)
+        .unwrap()
+    };
+    let w = find(&base, "w");
+    assert!(w.used() && w.replaced_by.is_none(), "{w:?}");
+    let mut ms = parts(&m);
+    assert!(ms.readout.is_some());
+    let (p, _) = write(&dir, "refit", &base, ms.clone(), &[]).unwrap();
+    let ck = Checkpoint::open(&p).unwrap();
+    let w = find(&ck, "w");
+    assert_eq!(w.read_by, ["base"]);
+    assert_eq!(w.replaced_by.as_deref(), Some("readout_refit"));
+    assert!(!w.used());
+    let r = qlm_block::introspect::checkpoint_report(&ck).unwrap();
+    assert_eq!(r["loaded_not_used"]["list"][0]["name"], "w");
+    assert_eq!(r["loaded_not_used"]["bytes"], w.bytes);
+    assert_eq!(
+        r["used_bytes"].as_u64().unwrap() + w.bytes + r["unread"]["bytes"].as_u64().unwrap(),
+        r["bytes"].as_u64().unwrap()
+    );
+    // without the refit, the base readout is used again
+    ms.readout = None;
+    let (p, _) = write(&dir, "no-refit", &base, ms, &[]).unwrap();
+    assert!(find(&Checkpoint::open(&p).unwrap(), "w").used());
+}
+
+#[test]
 fn model_sections_round_trip_to_the_composed_model() {
     let dir = tmp("model-sections");
     let m = base_model();

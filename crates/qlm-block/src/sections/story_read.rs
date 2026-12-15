@@ -48,6 +48,7 @@ pub(super) fn to_section(r: &StoryRead, out: &mut Out) -> Value {
 
 /// The read over a checkpoint whose embedding has `rows` rows (V + 2).
 pub(super) fn from_section(ck: &Source, v: &Value, rows: usize) -> Result<StoryRead> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

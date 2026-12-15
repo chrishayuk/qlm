@@ -109,6 +109,7 @@ pub mod fit;
 pub mod heads;
 pub mod hmm;
 pub mod interact;
+pub mod introspect;
 pub mod invoke;
 pub mod labelled;
 pub mod memory;

@@ -12,7 +12,7 @@ use crate::readout::Readout;
 use qlm_format::Result;
 use serde_json::{json, Value};
 
-pub(super) const NAME: &str = "readout_refit";
+pub(crate) const NAME: &str = "readout_refit";
 
 pub(super) fn to_section(r: &Readout, out: &mut Out) -> Value {
     out.float(&format!("{NAME}_w"), vec![r.din + 1, r.v1], r.w.clone());
@@ -20,6 +20,7 @@ pub(super) fn to_section(r: &Readout, out: &mut Out) -> Value {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<Readout> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(&format!("config.{NAME}"), v, &["version", "din", "vocab"])?;
     let (din, vocab) = (s.uint("din")? as usize, s.uint("vocab")? as usize);
     if vocab != v1 {
