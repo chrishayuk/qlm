@@ -80,6 +80,7 @@ impl Model {
             );
         }
         if want_ctx {
+            let _r = ck.reading("context");
             self.context = Some(context_of(ck, "context", &self)?);
         }
         if let Some(list) = list {
@@ -104,6 +105,7 @@ impl Model {
                 {
                     return bad(format!("head prefix {p} repeats or nests"));
                 }
+                let _r = ck.reading(format!("heads.{p}"));
                 let attention = match it.get("attention") {
                     Some(v) => AttentionConfig::from_json(v).map_err(Error::Format)?,
                     None => return bad(format!("head {p} has no attention section")),

@@ -79,6 +79,7 @@ pub(super) fn to_section(p: &ReadPolicySection, out: &mut Out) -> Value {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value) -> Result<ReadPolicySection> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

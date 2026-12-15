@@ -16,6 +16,7 @@
 //! lift for a query word and an earlier word. No neural network and no gradients are involved:
 //! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
 mod block;
+mod info;
 mod pull;
 mod run;
 
@@ -172,6 +173,9 @@ A checkpoint's model (current inference):
   qlm run CKPT [FILE] [--max-tokens N]
       A checkpoint's whole model answering requests, one JSON object per line, from the checkpoint
       alone (crates/qlm-cli/src/run.rs).
+  qlm info CKPT [--json]
+      What the checkpoint stores and which part of the engine reads each array, recorded by the loaders
+      themselves; arrays no part reads are listed (crates/qlm-cli/src/info.rs).
   qlm pull <name> [--dir DIR] [--registry URL-OR-FILE]
       Download a published checkpoint (checkpoints.json), check the archive's sha256, unpack it
       into DIR (default ./<name>) and verify every file and the checkpoint id (src/pull.rs).
@@ -190,6 +194,7 @@ fn main() {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
         Some("run") => run::main(&args[1..]),
+        Some("info") => info::main(&args[1..]),
         Some("pull") => pull::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {

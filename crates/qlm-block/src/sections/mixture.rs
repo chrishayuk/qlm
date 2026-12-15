@@ -100,6 +100,7 @@ fn exact_mix(v: &Value) -> Result<ExactMix> {
 }
 
 pub(super) fn from_section(ck: &Source, v: &Value, v1: usize) -> Result<Mixture> {
+    let _r = ck.reading(NAME);
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,

@@ -66,6 +66,7 @@ fn table(ck: &Source, name: &str, v1: usize) -> Result<SparseRows> {
 /// with the `story_opening` array (V1); it and `story-opening/1` in `config.requires` come
 /// together.
 fn opening(ck: &Source, v1: usize) -> Result<Option<Opening>> {
+    let _r = ck.reading("story_opening");
     let required = ck.requires()?.iter().any(|r| r == OPENING_FEATURE);
     let Some(sec) = ck.config("story_opening") else {
         if required {
@@ -127,6 +128,7 @@ impl StoryMemory {
 
     /// [`StoryMemory::from_checkpoint`] over a loader's source (borrowed or moving).
     pub(crate) fn from_source(ck: &Source, v1: usize) -> Result<Option<Self>> {
+        let _r = ck.reading("story");
         let required = ck.requires()?.iter().any(|r| r == FEATURE);
         let Some(sec) = ck.config("story") else {
             if required {

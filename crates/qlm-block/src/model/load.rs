@@ -169,7 +169,7 @@ impl Model {
         Self::base_only(&Source::moving(ck), || Ok(sections))
     }
 
-    fn base_only(
+    pub(crate) fn base_only(
         ck: &Source,
         model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
     ) -> Result<Self> {
@@ -329,7 +329,11 @@ impl Model {
             readout_rows: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
-        let model = match (ck.take("values"), wants_values) {
+        let values = {
+            let _r = ck.reading("values");
+            ck.take("values")
+        };
+        let model = match (values, wants_values) {
             (Ok(a), true) => {
                 if a.shape != ein.shape {
                     return bad(format!(
@@ -542,6 +546,7 @@ fn role_block(
     prefix: &str,
     with_hmm: bool,
 ) -> Result<Role> {
+    let _r = ck.reading(format!("roles.{prefix}"));
     let arr = |name: &str, shape: Vec<usize>| -> Result<Vec<f64>> {
         let name = format!("{prefix}_{name}");
         let a = ck.take(&name)?;
