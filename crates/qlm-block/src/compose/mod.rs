@@ -47,6 +47,7 @@ mod generate;
 mod numeric;
 mod numeric_config;
 mod numeric_step;
+mod profile;
 mod question;
 mod rules;
 mod sections;
@@ -72,6 +73,7 @@ pub use numeric_step::{
     NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,
     NUMERIC_READ, NUMERIC_STEP_SEMANTICS,
 };
+pub use profile::{Profile, PHASES};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
 pub use session::{ComposedSession, InvokeRowsConfig, RowPositions};

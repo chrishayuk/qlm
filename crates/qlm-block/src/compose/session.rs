@@ -64,6 +64,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     /// The cycle's types on the document's graph.
     cycle_types: crate::cycle::CycleTypes,
     step_costs: std::cell::Cell<super::steps::StepCosts>,
+    /// Wall-clock time per phase (instrumentation only: nothing reads it back).
+    profile: super::Profile,
     /// For the record: where the composition and the numeric read's policy come from.
     sources: Sources,
 }
@@ -205,6 +207,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             derive_every: false,
             cycle_types,
             step_costs: Default::default(),
+            profile: Default::default(),
             sources: Sources {
                 composition: None,
                 own_policy: None,
@@ -437,7 +440,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if let Some(c) = &self.cache {
             return Ok(c.clone());
         }
+        let t0 = std::time::Instant::now();
         let mut lp = self.base.next_log_probs();
+        self.profile.add("base", t0.elapsed());
+        let t0 = std::time::Instant::now();
         let t = &self.cycle_types;
         // the steps that read the position's rows read them from the graph (none are computed when no step
         // reads them)
@@ -469,6 +475,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         self.step_costs.set(costs);
         self.kept = kept;
+        self.profile.add("below", t0.elapsed());
         self.cache = Some(lp.clone());
         Ok(lp)
     }
@@ -483,6 +490,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let Some(at) = self.spell_at else {
             return Ok(lp);
         };
+        let t0 = std::time::Instant::now();
         let width = self.spell.as_ref().map_or(lp.len(), |s| s.vocab().len()) as u64;
         let tokens = self.max_tokens as u64;
         let al = self.allowance;
@@ -505,6 +513,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             account,
         )?;
         self.step_costs.set(costs);
+        self.profile.add("spell", t0.elapsed());
         self.extended = Some(out.clone());
         Ok(out)
     }
@@ -533,7 +542,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let Some(at) = self.numeric_at else {
             return self.at_end(lp);
         };
+        let t0 = std::time::Instant::now();
         self.numeric_read()?;
+        self.profile.add("numeric_read", t0.elapsed());
+        let t0 = std::time::Instant::now();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let al = self.allowance;
         let limits = super::steps::StepLimits {
@@ -556,7 +568,23 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             )?
         };
         self.step_costs.set(costs);
+        self.profile.add("numeric_mix", t0.elapsed());
         self.at_end(out)
+    }
+
+    /// Wall-clock time and calls per phase so far, and the document graph's size (instrumentation: measured,
+    /// never read back). Phases: `base` (the base model), `below` (the steps below the open vocabulary),
+    /// `spell` (the open vocabulary), `numeric_read` (the computation reads' derivations), `numeric_mix` (their
+    /// mixture), `end` (the steps on the complete distribution), `push` (accepting an id).
+    pub fn profile(&self) -> serde_json::Value {
+        let g = self.doc.graph();
+        serde_json::json!({"phases": self.profile.to_json(), "graph": {"nodes": g.len(),
+            "tokens": g.token_nodes().len(), "dense_values": g.dense_values()}})
+    }
+
+    /// The phases' calls and seconds ([`ComposedSession::profile`]).
+    pub fn profile_phases(&self) -> &super::Profile {
+        &self.profile
     }
 
     /// The steps at the end of the order, on the complete distribution `lp`: at a word start only (inside a
@@ -566,6 +594,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if self.spelling() || self.complete == self.order.len() {
             return Ok(lp);
         }
+        let t0 = std::time::Instant::now();
         let rows = self.position_rows();
         let mut kept = self.kept.clone();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
@@ -584,6 +613,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let account = (limits, &mut costs);
         let out = super::steps::run(g, t, &self.order, end, &rows, &mut kept, lp, account);
         self.step_costs.set(costs);
+        self.profile.add("end", t0.elapsed());
         out
     }
 
@@ -716,6 +746,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+        let t0 = std::time::Instant::now();
+        let out = self.append_timed(tok, origin);
+        self.profile.add("push", t0.elapsed());
+        out
+    }
+
+    fn append_timed(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.admissible(tok, origin)?;
         let pending = self.numeric_push(tok, origin)?;
         self.extended = None;

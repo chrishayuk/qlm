@@ -212,6 +212,12 @@ impl PyComposedSession {
         crate::to_py_json(py, &self.inner.record())
     }
 
+    /// Instrumentation (measured, never read back): {"phases": {phase: {"calls", "s", "mean_us"}}, "graph":
+    /// {"nodes", "tokens", "dense_values"}}, the wall-clock time per phase so far and the document graph's size.
+    fn profile(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::to_py_json(py, &self.inner.profile())
+    }
+
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }

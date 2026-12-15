@@ -30,8 +30,9 @@
 //! `--timings` adds wall-clock times measured inside the process, for comparing runners like for like:
 //! the header gets `"timings": {"load_s"}` (open, verify and build everything), and each answer
 //! `"timings": {"session_s", "prompt_s", "generate_s", "prompt_ids", "ids", "text_bytes",
-//! "ids_per_s"}` (making the session; encoding and observing the prompt; generating; `ids_per_s` is
-//! generated ids over `generate_s`). Times vary from run to run, so without the flag nothing printed
+//! "ids_per_s", "profile"}` (making the session; encoding and observing the prompt; generating; `ids_per_s` is
+//! generated ids over `generate_s`; `profile` is `{"phases": {phase: {"calls", "s", "mean_us"}}, "graph": {"nodes",
+//! "tokens", "dense_values"}}`, the session's own account per phase (`ComposedSession::profile`). Times vary from run to run, so without the flag nothing printed
 //! changes and the output stays comparable line for line.
 
 use crate::fail;
@@ -258,6 +259,8 @@ impl Loaded {
                 "text_bytes": out["text"].as_str().map_or(0, str::len),
                 "ids_per_s": if generate_s > 0.0 { n_ids as f64 / generate_s } else { 0.0 },
             });
+            // per phase of the session (prompt and generation together) and the document graph's size
+            out["timings"]["profile"] = s.profile();
         }
         Ok(out)
     }
