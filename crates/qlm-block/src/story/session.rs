@@ -524,6 +524,14 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             };
             room.map_err(|e| StoryError::Graph(format!("{e:?}")))?;
         }
+        // END closes the sentence and is not read by the sentence's role filters
+        if tok != self.model.end() {
+            self.sentence.check_token(tok).map_err(|_| {
+                StoryError::Graph(format!(
+                    "token {tok} cannot be read: no role state the filter predicts emits it"
+                ))
+            })?;
+        }
         Ok(())
     }
 

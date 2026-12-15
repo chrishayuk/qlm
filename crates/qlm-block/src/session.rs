@@ -321,7 +321,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// range.
     pub fn try_push(&mut self, tok: usize) -> Result<f64, StateError> {
         assert!(tok <= self.model.v, "token {tok} out of range");
-        self.check_room()?;
+        self.check_token(tok)?;
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
@@ -341,7 +341,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     /// As [`Session::try_push`], without computing the token's probability.
     pub fn try_push_unscored(&mut self, tok: usize) -> Result<(), StateError> {
         assert!(tok <= self.model.v, "token {tok} out of range");
-        self.check_room()?;
+        self.check_token(tok)?;
         self.pending.borrow_mut().take();
         if self.model.second_pass() {
             let route = self.route();
@@ -354,6 +354,22 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     fn check_room(&self) -> Result<(), StateError> {
         self.graph.as_ref().map_or(Ok(()), TokenGraph::check_token)
+    }
+
+    /// Whether `tok` can be appended: room on the token graph (graph path), and every role filter
+    /// can read it ([`crate::role::Role::reads`]). A token no predicted role state emits would make
+    /// the filter's posterior 0/0, so it is refused (`StateError::Weight`), with nothing changed.
+    pub(crate) fn check_token(&self, tok: usize) -> Result<(), StateError> {
+        self.check_room()?;
+        let read = match &self.graph {
+            None => self.model.roles_read(&self.roles, tok),
+            Some(g) => self.model.roles_read(&g.role_filters(&self.model), tok),
+        };
+        if read {
+            Ok(())
+        } else {
+            Err(StateError::Weight)
+        }
     }
 
     /// Records a taken token: the role filters, the token array and, on the graph path, its
