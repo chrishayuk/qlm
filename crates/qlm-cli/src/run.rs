@@ -14,12 +14,19 @@
 //!           "derivations": false}       every derivation of every number read
 //! header   {"checkpoint_id", "engine_revision", "label", "exposure": {section: ...}}
 //! answer   {"prompt_ids", "ids", "text", "record", "reads": [{"value", "p", "expression", "printed",
-//!           "most_probable", "gate", "records"?, "derivations"?}], "error"?}
+//!           "most_probable", "gate", "records"?, "derivations"?, "graph"?}], "error"?}
 //! ```
 //! A read's `value` is the number printed, `p` its probability over all its derivations, and
 //! `printed` the most probable of those, which `expression` shows. `most_probable` is the read's most
 //! probable derivation whatever its value: it can give another number, so it explains no answer.
 //! Both are indices into `derivations`.
+//!
+//! With `"derivations": true` a read also has `graph`: what it left in the document's working graph, read after
+//! generation (nothing is computed). `goal` is the read's Goal node; `results` are the Result nodes it kept, each
+//! with its index in `derivations`, its status and its `derived_from` edges (`kind` "quantity" or "result"; a
+//! quantity's value, sentence and position as the node holds them); `said` are the Token nodes that said a value in
+//! response to the Goal (`responds_to`), with the span length and the Results they express. Node ids are the
+//! document graph's and stay valid for the whole request.
 //!
 //! `record` says what produced the answer (`ComposedSession::record`): nothing here comes from the
 //! caller, so no part of it is untracked.
@@ -230,10 +237,18 @@ impl Loaded {
             Some((sampler, u)) => s.generate_sampled(stop, *sampler, u),
         };
         let t3 = Instant::now();
+        let doc = s.document().graph();
         let reads: Vec<Value> = (s.traces().iter())
             .filter(|t| t.position >= answer_from)
-            .map(|t| read(t, derivations))
+            .map(|t| {
+                let mut v = read(t, derivations);
+                if derivations {
+                    v["graph"] = t.graph_account(&doc);
+                }
+                v
+            })
             .collect();
+        drop(doc);
         let n_prompt = prompt_ids.len();
         let mut out = json!({
             "prompt_ids": prompt_ids,
