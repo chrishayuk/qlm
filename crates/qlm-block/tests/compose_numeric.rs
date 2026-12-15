@@ -623,6 +623,69 @@ fn after_its_word_a_read_links_only_its_selected_result() {
     );
 }
 
+/// A read's graph account reports what the read left in the working graph, read from it alone: the Goal, the
+/// committed Result with its `derived_from` edges to the Quantity records it consumed (with their values), and the
+/// Token node that said the value in response to the Goal, expressing that Result.
+#[test]
+fn a_reads_graph_account_is_what_it_left_in_the_working_graph() {
+    let (mut a, _, m) = pair(0.0);
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.push_unscored(m.end() as u32).unwrap();
+    for t in ["answer", ":"].map(id) {
+        a.push_unscored(t).unwrap();
+    }
+    a.next_log_probs().unwrap();
+    a.push(id("7")).unwrap();
+    let t = a.traces()[0].clone();
+    let g = a.document().graph();
+    let acc = t.graph_account(&g);
+    assert_eq!(acc["goal"], serde_json::json!(t.read.goal.unwrap()));
+    let results = acc["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "{acc}");
+    let r = &results[0];
+    assert_eq!(r["committed"], true);
+    assert_eq!(r["expired"], false);
+    assert_eq!(r["rejected"], false);
+    assert_eq!(r["derivation"], t.support[0]);
+    let from = r["derived_from"].as_array().unwrap();
+    let values: Vec<_> = from
+        .iter()
+        .map(|x| (x["kind"].clone(), x["value"].clone()))
+        .collect();
+    assert_eq!(
+        values,
+        vec![
+            (serde_json::json!("quantity"), serde_json::json!(3)),
+            (serde_json::json!("quantity"), serde_json::json!(4))
+        ]
+    );
+    let said = acc["said"].as_array().unwrap();
+    assert_eq!(said.len(), 1, "{acc}");
+    let s = &said[0];
+    let last = *g.token_nodes().last().unwrap();
+    assert_eq!(s["token"], serde_json::json!(last));
+    assert_eq!(s["value"], "7");
+    assert_eq!(s["length"], 1);
+    assert_eq!(s["responds_to"], acc["goal"]);
+    assert!(s["expresses"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["node"] == r["node"]));
+    // a trace without a Goal reports none
+    let mut none = t.clone();
+    none.read = std::sync::Arc::new(ReadRecord {
+        goal: None,
+        ..(*t.read).clone()
+    });
+    assert_eq!(
+        none.graph_account(&g),
+        serde_json::json!({"goal": null, "results": [], "said": []})
+    );
+}
+
 /// The read of a word start is written on the document's Token nodes, so it is refused, by name, while the
 /// caller holds a region open on that graph: nothing is written, the policy is not called, and only the
 /// caller's region is open afterwards.

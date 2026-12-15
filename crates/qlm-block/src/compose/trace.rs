@@ -8,6 +8,11 @@ use crate::quantity::{Derivation, Derivations, Expression, Operand, QuantityStat
 use qlm_alu::AluOp;
 use std::sync::Arc;
 
+use crate::quantity::graph::QuantityTypes;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, NodeKind};
+use serde_json::{json, Value as Json};
+
 /// One value read: its frame and derivations (shared by the traces of the values it offers).
 #[derive(Clone, Debug)]
 pub struct ReadRecord {
@@ -147,4 +152,64 @@ pub(super) fn support(d: &Derivations, said: &str, expr: &Expression) -> Vec<usi
         .collect();
     s.sort_by(|&a, &b| d.probs[b].total_cmp(&d.probs[a]).then(a.cmp(&b)));
     s
+}
+
+impl ValueTrace {
+    /// What this read left in the document's working graph `g`, as JSON: its Goal, the Result nodes it kept (each
+    /// with its index into the derivations, its status and its `derived_from` edges, `kind` "quantity" or
+    /// "result", a quantity's value, sentence and position as the node holds them), and the Token nodes that said a
+    /// value in response to the Goal (`responds_to`, with the span length and the Results they express). Read
+    /// only: nothing is computed or written. Node ids are `g`'s; a read's region keeps its nodes by compacting
+    /// them once, when it closes, so they stay valid for the document.
+    pub fn graph_account(&self, g: &Graph) -> Json {
+        let (Some(goal), Some(q)) = (self.read.goal, QuantityTypes::lookup(g)) else {
+            return json!({"goal": null, "results": [], "said": []});
+        };
+        let flag = |n: NodeId, a| g.attr(n, a) == Some(&qlm_alu::Value::Bool(true));
+        let results: Vec<Json> = (self.read.retained.iter())
+            .filter(|(_, n)| g.kind(*n) == Some(NodeKind::Result))
+            .map(|&(i, n)| {
+                let from: Vec<Json> = (g.edges(n, q.derived_from).iter())
+                    .map(|e| {
+                        let mut x = json!({"node": e.dst, "kind": kind_name(g, e.dst)});
+                        if g.kind(e.dst) == Some(NodeKind::Quantity) {
+                            let attrs = [("value", q.value), ("sentence", q.sentence), ("position", q.position)];
+                            for (k, a) in attrs {
+                                if let Some(v) = g.attr(e.dst, a) {
+                                    x[k] = exact_json(v);
+                                }
+                            }
+                        }
+                        x
+                    })
+                    .collect();
+                json!({"node": n, "derivation": i, "committed": flag(n, q.committed),
+                       "rejected": flag(n, q.rejected), "expired": flag(n, q.expired), "derived_from": from})
+            })
+            .collect();
+        let said: Vec<Json> = (g.incoming(goal, q.responds_to).into_iter())
+            .filter(|&f| g.kind(f) == Some(NodeKind::Token))
+            .map(|f| {
+                let expresses: Vec<Json> = (g.edges(f, q.expresses).iter())
+                    .map(|e| json!({"node": e.dst, "weight": e.weight}))
+                    .collect();
+                json!({"token": f, "length": g.attr(f, q.length).map(exact_json),
+                       "value": g.attr(f, q.said_value).map(|v| v.to_string()), "responds_to": goal,
+                       "expresses": expresses})
+            })
+            .collect();
+        json!({"goal": goal, "results": results, "said": said})
+    }
+}
+
+/// A node's kind, lower-cased ("quantity", "result", ...).
+fn kind_name(g: &Graph, n: NodeId) -> Json {
+    g.kind(n)
+        .map_or(Json::Null, |k| format!("{k:?}").to_lowercase().into())
+}
+
+/// An exact attribute as JSON: an integer is a number, anything else its canonical text.
+fn exact_json(v: &qlm_alu::Value) -> Json {
+    let s = v.to_string();
+    s.parse::<i64>().map_or_else(|_| s.into(), Json::from)
 }
