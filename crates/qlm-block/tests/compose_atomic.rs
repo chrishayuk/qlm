@@ -38,6 +38,7 @@ fn spelled(m: &Model) -> Composition {
                 max_len: 6,
             },
             max_words: None,
+            open_symbols: false,
         }),
         top: vec![],
     };

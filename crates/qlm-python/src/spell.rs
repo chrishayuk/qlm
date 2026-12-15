@@ -19,16 +19,39 @@ pub struct PySpellVocab {
 #[pymethods]
 impl PySpellVocab {
     #[new]
-    fn new(base: usize, unk: u32, symbols: &str, fallback: usize) -> PyResult<Self> {
+    #[pyo3(signature = (base, unk, symbols, fallback, open_symbols=false))]
+    fn new(
+        base: usize,
+        unk: u32,
+        symbols: &str,
+        fallback: usize,
+        open_symbols: bool,
+    ) -> PyResult<Self> {
         if symbols.contains('^') {
             return Err(PyValueError::new_err(
                 "'^' marks the start of a word in n-gram contexts; it cannot be a symbol",
             ));
         }
+        let v = b::SpellVocab::new(base, unk, symbols.chars().collect(), fallback).map_err(err)?;
         Ok(PySpellVocab {
-            inner: b::SpellVocab::new(base, unk, symbols.chars().collect(), fallback)
-                .map_err(err)?,
+            inner: match open_symbols {
+                true => v.with_open_symbols().map_err(err)?,
+                false => v,
+            },
         })
+    }
+    /// Whether characters outside the alphabet keep their identity (reserved ids past the extended vocabulary).
+    #[getter]
+    fn open_symbols(&self) -> bool {
+        self.inner.open
+    }
+    /// The id prediction reads for an id (a reserved id: its fallback symbol's).
+    fn predicted(&self, id: u32) -> u32 {
+        self.inner.predicted(id)
+    }
+    /// The character a reserved id keeps, if it is one.
+    fn literal(&self, id: u32) -> Option<char> {
+        self.inner.literal(id)
     }
     /// [SPELL, c1, ..., ck, EOW] for a word.
     fn spell(&self, word: &str) -> Vec<u32> {

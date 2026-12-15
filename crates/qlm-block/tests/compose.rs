@@ -58,6 +58,7 @@ fn spell_cfg() -> SpellStageConfig {
             max_len: 6,
         },
         max_words: None,
+        open_symbols: false,
     }
 }
 

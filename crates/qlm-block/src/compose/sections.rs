@@ -118,6 +118,7 @@ impl Composition {
                         fallback: spell.vocab.fallback,
                         params: spell.params,
                         max_words: spell.max_words.map(|n| n as usize),
+                        open_symbols: spell.vocab.open,
                     });
                     data.char_ngram = Some(Arc::clone(&spell.ngram));
                 }

@@ -326,6 +326,7 @@ fn composition(m: &Model) -> Composition {
                 max_len: 3,
             },
             max_words: None,
+            open_symbols: false,
         }),
         top: vec![],
     };

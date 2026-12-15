@@ -43,6 +43,12 @@ pub fn spell_word(n: usize) -> String {
     format!("spell.word.{n}")
 }
 
+/// The dense type of the characters of a spelled word of `n` characters that keeps one outside the alphabet (open
+/// symbols only): every character's code point, the word as it was written.
+pub fn spell_literal(n: usize) -> String {
+    format!("spell.literal.{n}")
+}
+
 fn spell_weights(m: usize) -> String {
     format!("spell.weights.{m}")
 }
@@ -89,6 +95,10 @@ impl SpellStep {
                 h.n(n as u64);
             }
         }
+        // hashed only when on: a step without open symbols keeps its id
+        if vocab.open {
+            h.n(2);
+        }
         ngram.content_into(&mut h);
         Ok(SpellStep {
             vocab,
@@ -115,9 +125,11 @@ impl SpellStep {
     /// lowers it.
     pub fn document_room(&self, max_tokens: usize) -> usize {
         let words = max_tokens / 3;
+        // open symbols: a word that keeps a character outside the alphabet also keeps its characters as written
+        let symbols = max_tokens * (1 + self.vocab.open as usize);
         (self.max_words.map_or(words, |n| n.min(words)))
             .saturating_mul(self.vocab.base + 1)
-            .saturating_add(max_tokens)
+            .saturating_add(symbols)
     }
 
     /// The declared budget of spelled words, if any.
@@ -157,22 +169,53 @@ impl SpellStep {
             let Some(&[k, l]) = g.dense(at, sym).and_then(|r| <&[f64; 2]>::try_from(r).ok()) else {
                 break;
             };
-            word.push(k as u16);
+            // a character outside the alphabet (open symbols) is kept as -(code point + 1); prediction reads its fallback
+            word.push(if k < 0.0 {
+                self.vocab.fallback as u16
+            } else {
+                k as u16
+            });
             log_n = l;
         }
         (word, log_n)
     }
 
+    /// The characters of the word being spelled, as written (open symbols keep the ones outside the alphabet).
+    fn prefix_chars(&self, g: &Graph, goal: NodeId) -> Vec<char> {
+        let (mut out, mut at) = (Vec::new(), goal);
+        let (Some(next), Some(sym)) = (g.types.get(SPELL_NEXT), g.types.get(SPELL_SYMBOL)) else {
+            return out;
+        };
+        while let Some(e) = g.out_edges(at).iter().find(|e| e.rel == next) {
+            at = e.dst;
+            let Some(&[k, _]) = g.dense(at, sym).and_then(|r| <&[f64; 2]>::try_from(r).ok()) else {
+                break;
+            };
+            out.push(match k < 0.0 {
+                true => char::from_u32((-k - 1.0) as u32)
+                    .unwrap_or(self.vocab.symbols[self.vocab.fallback]),
+                false => self.vocab.symbols[k as usize],
+            });
+        }
+        out
+    }
+
     /// The word being spelled, as text.
     pub fn text(&self, g: &Graph, goal: NodeId) -> String {
-        let (w, _) = self.prefix(g, goal);
-        w.iter().map(|&k| self.vocab.symbols[k as usize]).collect()
+        self.prefix_chars(g, goal).into_iter().collect()
     }
 
     /// The spelled word Token `n` stands for, if it is one.
     pub fn token_word(&self, g: &Graph, n: NodeId) -> Option<String> {
         let len = g.types.get(SPELL_LENGTH)?;
         let &[l] = <&[f64; 1]>::try_from(g.dense(n, len)?).ok()?;
+        if let Some(lit) = (g.types.get(&spell_literal(l as usize))).and_then(|t| g.dense(n, t)) {
+            return Some(
+                lit.iter()
+                    .filter_map(|&c| char::from_u32(c as u32))
+                    .collect(),
+            );
+        }
         let row = g.dense(n, g.types.get(&spell_word(l as usize))?)?;
         Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
     }
@@ -288,6 +331,7 @@ impl SpellStep {
         goal: NodeId,
         tok: u32,
         origin: Option<Mode>,
+        literal: Option<char>,
     ) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
         let k = (self.vocab.char_symbol(tok)).ok_or_else(|| {
@@ -308,7 +352,8 @@ impl SpellStep {
             op: "spell.symbol".into(),
         };
         let n = g.add_node(NodeKind::Result, prov).map_err(e)?;
-        g.set_dense(n, sym, &[k as f64, log_n + ng[k].ln()])
+        let kept = literal.map_or(k as f64, |c| -(c as u32 as f64) - 1.0);
+        g.set_dense(n, sym, &[kept, log_n + ng[k].ln()])
             .map_err(e)?;
         g.add_edge(last, next, n, 1.0).map_err(e)
     }
@@ -378,15 +423,28 @@ impl Operator for SpellStep {
         if symbols.is_empty() {
             return Err("an empty spelled word".into());
         }
-        Ok(Some(Settlement {
-            rows: vec![
+        // the word as written, only when it keeps a character outside the alphabet (open symbols)
+        let chars = self.prefix_chars(g, goal);
+        let literal = (chars.iter().zip(&symbols))
+            .any(|(&c, &k)| self.vocab.symbols[k as usize] != c)
+            .then(|| {
                 (
-                    spell_word(symbols.len()),
-                    symbols.iter().map(|&k| k as f64).collect(),
-                ),
-                (SPELL_LENGTH.to_string(), vec![symbols.len() as f64]),
-                (SPELL_KEY.to_string(), query.to_vec()),
-            ],
+                    spell_literal(chars.len()),
+                    chars.iter().map(|&c| c as u32 as f64).collect(),
+                )
+            });
+        Ok(Some(Settlement {
+            rows: literal
+                .into_iter()
+                .chain([
+                    (
+                        spell_word(symbols.len()),
+                        symbols.iter().map(|&k| k as f64).collect(),
+                    ),
+                    (SPELL_LENGTH.to_string(), vec![symbols.len() as f64]),
+                    (SPELL_KEY.to_string(), query.to_vec()),
+                ])
+                .collect(),
             writes: Vec::new(),
         }))
     }
