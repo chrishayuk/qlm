@@ -417,7 +417,8 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
             };
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
-            let mut m = b::Model::from_checkpoint_base_only_with(&ck, ms)?;
+            // read last: the model moves the tables it keeps out of the checkpoint instead of copying them
+            let mut m = b::Model::from_checkpoint_base_only_moving(&mut ck, ms)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }

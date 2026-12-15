@@ -464,7 +464,7 @@ fn tmp(tag: &str) -> std::path::PathBuf {
 }
 
 fn load(p: std::path::PathBuf) -> qlm_format::Result<Model> {
-    Model::from_checkpoint(&Checkpoint::open(p).unwrap())
+    common::story_ck::both(&Checkpoint::open(p).unwrap())
 }
 
 #[test]

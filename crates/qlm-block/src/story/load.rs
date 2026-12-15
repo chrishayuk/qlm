@@ -2,6 +2,7 @@
 
 use super::{Opening, SparseRows, StoryMemory, StoryParams, FEATURE, OPENING_FEATURE};
 use crate::correct::Classes;
+use crate::model::source::Source;
 use qlm_format::{Array, Checkpoint, Error, Result};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -32,8 +33,9 @@ fn ids(a: &Array, what: &str, limit: usize) -> Result<Vec<usize>> {
         .collect()
 }
 
-fn vector<'a>(ck: &'a Checkpoint, name: &str, len: Option<usize>) -> Result<&'a Array> {
-    let a = ck.array(name)?;
+/// A vector the memory keeps or converts (moved out of a taken checkpoint).
+fn vector(ck: &Source, name: &str, len: Option<usize>) -> Result<Array> {
+    let a = ck.take(name)?;
     if a.shape.len() != 1 || len.is_some_and(|n| a.shape[0] != n) {
         return bad(format!(
             "{name} has shape {:?}, expected a vector{}",
@@ -44,20 +46,18 @@ fn vector<'a>(ck: &'a Checkpoint, name: &str, len: Option<usize>) -> Result<&'a 
     Ok(a)
 }
 
-fn table(ck: &Checkpoint, name: &str, v1: usize) -> Result<SparseRows> {
+fn table(ck: &Source, name: &str, v1: usize) -> Result<SparseRows> {
     let indptr = ids(
-        vector(ck, &format!("story_{name}_indptr"), Some(v1 + 1))?,
+        &vector(ck, &format!("story_{name}_indptr"), Some(v1 + 1))?,
         &format!("story_{name}_indptr"),
         usize::MAX,
     )?;
     let ix = vector(ck, &format!("story_{name}_indices"), None)?;
-    let indices = ids(ix, &format!("story_{name}_indices"), v1)?
+    let indices = ids(&ix, &format!("story_{name}_indices"), v1)?
         .into_iter()
         .map(|c| c as u32)
         .collect();
-    let data = vector(ck, &format!("story_{name}_data"), None)?
-        .data
-        .clone();
+    let data = vector(ck, &format!("story_{name}_data"), None)?.data;
     SparseRows::new(v1, v1, indptr, indices, data)
         .map_err(|e| Error::Format(format!("story {name} table: {e}")))
 }
@@ -65,7 +65,7 @@ fn table(ck: &Checkpoint, name: &str, v1: usize) -> Result<SparseRows> {
 /// The `config.story_opening` section (`{"version": 1, "weight": "<decimal>", "source": "..."}`)
 /// with the `story_opening` array (V1); it and `story-opening/1` in `config.requires` come
 /// together.
-fn opening(ck: &Checkpoint, v1: usize) -> Result<Option<Opening>> {
+fn opening(ck: &Source, v1: usize) -> Result<Option<Opening>> {
     let required = ck.requires()?.iter().any(|r| r == OPENING_FEATURE);
     let Some(sec) = ck.config("story_opening") else {
         if required {
@@ -99,7 +99,7 @@ fn opening(ck: &Checkpoint, v1: usize) -> Result<Option<Opening>> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_string();
-    let delta = vector(ck, "story_opening", Some(v1))?.data.clone();
+    let delta = vector(ck, "story_opening", Some(v1))?.data;
     Ok(Some(Opening {
         delta,
         weight,
@@ -122,6 +122,11 @@ impl StoryMemory {
     /// The checkpoint's story memory over `v1` outcomes, if it has a story section. A section
     /// and the `story/1` requirement come together: either without the other is an error.
     pub fn from_checkpoint(ck: &Checkpoint, v1: usize) -> Result<Option<Self>> {
+        Self::from_source(&Source::borrowed(ck), v1)
+    }
+
+    /// [`StoryMemory::from_checkpoint`] over a loader's source (borrowed or moving).
+    pub(crate) fn from_source(ck: &Source, v1: usize) -> Result<Option<Self>> {
         let required = ck.requires()?.iter().any(|r| r == FEATURE);
         let Some(sec) = ck.config("story") else {
             if required {
@@ -189,7 +194,7 @@ impl StoryMemory {
             })
             .collect::<Result<Vec<bool>>>()?;
         let of = ids(
-            vector(ck, "story_classes", Some(v1))?,
+            &vector(ck, "story_classes", Some(v1))?,
             "story_classes",
             count,
         )?;

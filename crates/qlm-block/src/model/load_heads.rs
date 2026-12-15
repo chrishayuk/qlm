@@ -12,12 +12,13 @@
 //! or non-finite arrays; unknown `<prefix>_` arrays; repeated or nested prefixes; a model with
 //! the memory stage or without attention.
 
+use super::source::Source;
 use super::Model;
 use crate::address::Relevance;
 use crate::attention::AttentionConfig;
 use crate::embed::Embeddings;
 use crate::heads::{ContextValue, Head};
-use qlm_format::{Array, Checkpoint, Error, Result};
+use qlm_format::{Array, Error, Result};
 
 pub const HEADS_FEATURE: &str = "heads/1";
 pub const CONTEXT_FEATURE: &str = "context-value/1";
@@ -33,30 +34,32 @@ pub(super) fn finite(a: &Array, name: &str) -> Result<()> {
     }
 }
 
-fn shaped<'a>(ck: &'a Checkpoint, name: &str, shape: &[usize]) -> Result<&'a Array> {
-    let a = ck
-        .array(name)
-        .map_err(|_| Error::Format(format!("{name} is missing")))?;
+/// An array the model keeps (moved out of a taken checkpoint), checked for shape and finiteness.
+fn shaped(ck: &Source, name: &str, shape: &[usize]) -> Result<Array> {
+    if !ck.contains(name) {
+        return bad(format!("{name} is missing"));
+    }
+    let a = ck.take(name)?;
     if a.shape != shape {
         return bad(format!("{name} is {:?}, expected {shape:?}", a.shape));
     }
-    finite(a, name)?;
+    finite(&a, name)?;
     Ok(a)
 }
 
-fn context_of(ck: &Checkpoint, name: &str, m: &Model) -> Result<ContextValue> {
+fn context_of(ck: &Source, name: &str, m: &Model) -> Result<ContextValue> {
     let (din, d) = (m.first_pass_width(), m.d());
     let a = shaped(ck, name, &[din, d])?;
-    ContextValue::new(din, d, a.data.clone()).map_err(Error::Format)
+    ContextValue::new(din, d, a.data).map_err(Error::Format)
 }
 
 impl Model {
     /// Adds the checkpoint's contextual value and further heads (if any) to a loaded model.
-    pub(super) fn with_heads_from(mut self, ck: &Checkpoint) -> Result<Self> {
+    pub(super) fn with_heads_from(mut self, ck: &Source) -> Result<Self> {
         let req = ck.requires()?;
         let wants = |f: &str| req.iter().any(|r| r == f);
         let (want_ctx, want_heads) = (wants(CONTEXT_FEATURE), wants(HEADS_FEATURE));
-        let has_ctx = ck.arrays.contains_key("context");
+        let has_ctx = ck.contains("context");
         let list = ck.config("heads");
         if has_ctx != want_ctx {
             return bad(format!(
@@ -107,19 +110,20 @@ impl Model {
                 };
                 let m = shaped(ck, &format!("{p}_m"), &[q1, q1])?;
                 let bb = shaped(ck, &format!("{p}_bb"), &[4])?;
-                let qb = match ck.array(&format!("{p}_qb")) {
-                    Ok(_) => Some(shaped(ck, &format!("{p}_qb"), &[4, q1])?.data.clone()),
-                    Err(_) => None,
+                let qb = if ck.contains(&format!("{p}_qb")) {
+                    Some(shaped(ck, &format!("{p}_qb"), &[4, q1])?.data)
+                } else {
+                    None
                 };
                 let e = &self.embed;
                 let vals = shaped(ck, &format!("{p}_values"), &[e.rows(), e.d()])?;
-                let context = if ck.arrays.contains_key(&format!("{p}_context")) {
+                let context = if ck.contains(&format!("{p}_context")) {
                     Some(context_of(ck, &format!("{p}_context"), &self)?)
                 } else {
                     None
                 };
                 let known = ["m", "bb", "qb", "values", "context"];
-                if let Some(x) = ck.arrays.keys().find(|k| {
+                if let Some(x) = ck.names().into_iter().find(|k| {
                     k.strip_prefix(&format!("{p}_"))
                         .is_some_and(|rest| !known.contains(&rest))
                 }) {
@@ -127,12 +131,12 @@ impl Model {
                 }
                 self.heads.push(Head {
                     relevance: Relevance {
-                        m: m.data.clone(),
+                        m: m.data,
                         bb: [bb.data[0], bb.data[1], bb.data[2], bb.data[3]],
                         qb,
                     },
                     attention,
-                    values: Embeddings::dense(self.d(), vals.data.clone()),
+                    values: Embeddings::dense(self.d(), vals.data),
                     context,
                 });
                 prefixes.push(p.to_string());

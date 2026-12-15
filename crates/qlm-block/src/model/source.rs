@@ -1,0 +1,205 @@
+//! Where a loader's arrays come from: a borrowed checkpoint (each table a loader keeps is copied,
+//! as always) or a checkpoint the loader takes the float arrays of, moving each kept table out
+//! instead of copying it, so that a table and its copy never coexist while a model loads
+//! (COMPRESSION-001, the load peak).
+//!
+//! Both read the same values in the same order; only who owns the buffers differs. In the moving form an array
+//! read after it was moved is an error, never an empty read, so a loader that reads one twice fails its tests.
+
+use qlm_format::{Array, Checkpoint, Error, Result};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Deref;
+use std::rc::Rc;
+
+pub(crate) struct Source<'a> {
+    ck: &'a Checkpoint,
+    /// The moving form: the checkpoint's float arrays, moved out of it when the source was made.
+    moved: Option<RefCell<BTreeMap<String, Rc<Array>>>>,
+    taken: RefCell<BTreeSet<String>>,
+}
+
+/// An array read (not taken): a reference into a borrowed checkpoint, or a shared handle in the
+/// moving form.
+pub(crate) enum Read<'a> {
+    Ref(&'a Array),
+    Shared(Rc<Array>),
+}
+
+impl Deref for Read<'_> {
+    type Target = Array;
+    fn deref(&self) -> &Array {
+        match self {
+            Read::Ref(a) => a,
+            Read::Shared(a) => a,
+        }
+    }
+}
+
+fn missing(name: &str) -> Error {
+    // the words of Checkpoint::array, so both forms refuse alike
+    Error::Format(format!("checkpoint has no array {name:?}"))
+}
+
+fn moved_twice(name: &str) -> Error {
+    Error::Format(format!(
+        "{name} was read after the loader moved it out of the checkpoint (a loader defect)"
+    ))
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn borrowed(ck: &'a Checkpoint) -> Self {
+        Source {
+            ck,
+            moved: None,
+            taken: RefCell::default(),
+        }
+    }
+
+    /// Takes `ck`'s float arrays (it keeps its manifest, vocabulary and integer arrays).
+    pub(crate) fn moving(ck: &'a mut Checkpoint) -> Self {
+        let arrays = std::mem::take(&mut ck.arrays);
+        Source {
+            moved: Some(RefCell::new(
+                arrays.into_iter().map(|(k, a)| (k, Rc::new(a))).collect(),
+            )),
+            ck,
+            taken: RefCell::default(),
+        }
+    }
+
+    pub(crate) fn config(&self, key: &str) -> Option<&'a Value> {
+        self.ck.config(key)
+    }
+
+    pub(crate) fn requires(&self) -> Result<Vec<String>> {
+        self.ck.requires()
+    }
+
+    pub(crate) fn check_requires(&self, supported: &[&str]) -> Result<()> {
+        self.ck.check_requires(supported)
+    }
+
+    pub(crate) fn vocab(&self) -> &'a [String] {
+        &self.ck.vocab
+    }
+
+    pub(crate) fn id(&self) -> &'a str {
+        &self.ck.id
+    }
+
+    /// Whether the checkpoint has the float array (moved or not).
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        match &self.moved {
+            None => self.ck.arrays.contains_key(name),
+            Some(m) => m.borrow().contains_key(name) || self.taken.borrow().contains(name),
+        }
+    }
+
+    /// The names of the checkpoint's float arrays (moved or not), in order.
+    pub(crate) fn names(&self) -> Vec<String> {
+        match &self.moved {
+            None => self.ck.arrays.keys().cloned().collect(),
+            Some(m) => {
+                let mut n: BTreeSet<String> = m.borrow().keys().cloned().collect();
+                n.extend(self.taken.borrow().iter().cloned());
+                n.into_iter().collect()
+            }
+        }
+    }
+
+    /// An array to look at (its shape, a check), not to keep.
+    pub(crate) fn array(&self, name: &str) -> Result<Read<'a>> {
+        match &self.moved {
+            None => self.ck.array(name).map(Read::Ref),
+            Some(m) => match m.borrow().get(name) {
+                Some(a) => Ok(Read::Shared(Rc::clone(a))),
+                None if self.taken.borrow().contains(name) => Err(moved_twice(name)),
+                None => Err(missing(name)),
+            },
+        }
+    }
+
+    /// An array to keep: a copy from a borrowed checkpoint; moved out of a taken one (copied
+    /// only while a [`Read`] of it is still held).
+    pub(crate) fn take(&self, name: &str) -> Result<Array> {
+        match &self.moved {
+            None => self.ck.array(name).cloned(),
+            Some(m) => {
+                let a = m.borrow_mut().remove(name);
+                match a {
+                    Some(a) => {
+                        self.taken.borrow_mut().insert(name.to_string());
+                        Ok(Rc::try_unwrap(a).unwrap_or_else(|a| (*a).clone()))
+                    }
+                    None if self.taken.borrow().contains(name) => Err(moved_twice(name)),
+                    None => Err(missing(name)),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ck() -> Checkpoint {
+        let mut arrays = BTreeMap::new();
+        arrays.insert("a".to_string(), Array::new(vec![2], vec![1.0, 2.0]));
+        arrays.insert("b".to_string(), Array::new(vec![1], vec![3.0]));
+        Checkpoint {
+            path: "x".into(),
+            id: "id".into(),
+            manifest: serde_json::json!({}),
+            vocab: vec![],
+            arrays,
+            ints: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn both_forms_read_and_take_the_same_values() {
+        let c = ck();
+        let b = Source::borrowed(&c);
+        let mut c2 = ck();
+        let m = Source::moving(&mut c2);
+        for s in [&b, &m] {
+            assert_eq!(s.array("a").unwrap().data, vec![1.0, 2.0]);
+            assert_eq!(s.take("a").unwrap(), Array::new(vec![2], vec![1.0, 2.0]));
+            assert!(s.contains("a") && s.contains("b") && !s.contains("c"));
+            assert_eq!(s.names(), vec!["a".to_string(), "b".to_string()]);
+            assert_eq!(
+                s.take("c").unwrap_err().to_string(),
+                c.array("c").unwrap_err().to_string()
+            );
+        }
+        // the borrowed checkpoint is unchanged; the moving one gave up its float arrays
+        assert_eq!(c.arrays.len(), 2);
+        assert!(c2.arrays.is_empty());
+    }
+
+    #[test]
+    fn a_moved_array_cannot_be_read_again() {
+        let mut c = ck();
+        let m = Source::moving(&mut c);
+        m.take("a").unwrap();
+        for e in [m.take("a").unwrap_err(), m.array("a").err().unwrap()] {
+            assert!(e.to_string().contains("after the loader moved it"), "{e}");
+        }
+        // a borrowed source copies: it can be taken again
+        let c = ck();
+        let b = Source::borrowed(&c);
+        assert_eq!(b.take("a").unwrap(), b.take("a").unwrap());
+    }
+
+    #[test]
+    fn a_take_while_read_copies_and_the_read_stays_valid() {
+        let mut c = ck();
+        let m = Source::moving(&mut c);
+        let r = m.array("b").unwrap();
+        let t = m.take("b").unwrap();
+        assert_eq!(r.data, t.data);
+    }
+}

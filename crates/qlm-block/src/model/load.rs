@@ -2,6 +2,7 @@
 //! Role blocks come from the legacy single `config.role` section (every older checkpoint, loaded
 //! exactly as before) or the `config.roles` list of prefixed blocks; see `Model::roles_from`.
 
+use super::source::Source;
 use super::{Arm, Model};
 use crate::address::{Addressing, Relevance};
 use crate::attention::AttentionConfig;
@@ -12,7 +13,7 @@ use crate::readout::Readout;
 use crate::role::{Role, RoleKind};
 use qlm_format::{Checkpoint, Error, Result};
 
-fn cfg_usize(ck: &Checkpoint, k: &str) -> Result<usize> {
+fn cfg_usize(ck: &Source, k: &str) -> Result<usize> {
     ck.config(k)
         .and_then(|v| v.as_u64())
         .map(|x| x as usize)
@@ -92,7 +93,7 @@ const BASE_ARRAYS: [&str; 10] = [
 /// Whether the model uses the key-value memory (F2/F3). The flag's legacy name is `use_ffn` (every
 /// checkpoint so far; the stage is an associative memory, not a feed-forward network); `use_memory`
 /// is its current name. Either may be given; both must then agree.
-fn memory_flag(ck: &Checkpoint) -> Result<bool> {
+fn memory_flag(ck: &Source) -> Result<bool> {
     let get = |k: &str| -> Result<Option<bool>> {
         match ck.config(k) {
             None => Ok(None),
@@ -140,7 +141,9 @@ impl Model {
     /// wants the base model alone. Every other requirement is checked as by
     /// [`Model::from_checkpoint`].
     pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
-        Self::base_only(ck, || crate::sections::ModelSections::from_checkpoint(ck))
+        Self::base_only(&Source::borrowed(ck), || {
+            crate::sections::ModelSections::from_checkpoint(ck)
+        })
     }
 
     /// As [`Model::from_checkpoint_base_only`], with the checkpoint's model sections already read
@@ -151,11 +154,23 @@ impl Model {
         ck: &Checkpoint,
         sections: crate::sections::ModelSections,
     ) -> Result<Self> {
-        Self::base_only(ck, || Ok(sections))
+        Self::base_only(&Source::borrowed(ck), || Ok(sections))
+    }
+
+    /// As [`Model::from_checkpoint_base_only_with`], moving each table the model keeps out of `ck`
+    /// instead of copying it, so that no table and its copy coexist while the model loads (the load
+    /// peak). The same checks in the same order and the same model; `ck` keeps its manifest,
+    /// vocabulary and integer arrays and loses its float arrays: a caller that has read what else
+    /// it needs from the checkpoint (its sections) passes it here last.
+    pub fn from_checkpoint_base_only_moving(
+        ck: &mut Checkpoint,
+        sections: crate::sections::ModelSections,
+    ) -> Result<Self> {
+        Self::base_only(&Source::moving(ck), || Ok(sections))
     }
 
     fn base_only(
-        ck: &Checkpoint,
+        ck: &Source,
         model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
     ) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
@@ -183,11 +198,12 @@ impl Model {
             return bad("config.bands must have 3 entries, whole numbers".into());
         }
         for name in BASE_ARRAYS {
-            if let Some(a) = ck.arrays.get(name) {
-                super::load_heads::finite(a, name)?;
+            if ck.contains(name) {
+                let a = ck.array(name)?;
+                super::load_heads::finite(&a, name)?;
             }
         }
-        let ein = ck.array("ein")?;
+        let ein = ck.take("ein")?;
         if ein.shape.len() != 2 || ein.rows() < 2 {
             return bad(format!(
                 "ein is {:?}; it needs a row per word, END and START",
@@ -195,20 +211,20 @@ impl Model {
             ));
         }
         let v = ein.rows() - 2;
-        if ein.cols() != d || ck.vocab.len() != v {
+        if ein.cols() != d || ck.vocab().len() != v {
             return bad(format!(
                 "ein is {:?}; d {d}, vocabulary {}",
                 ein.shape,
-                ck.vocab.len()
+                ck.vocab().len()
             ));
         }
-        let (eq1, m, bb) = (ck.array("eq1")?, ck.array("m")?, ck.array("bb")?);
+        let (eq1, m, bb) = (ck.take("eq1")?, ck.take("m")?, ck.take("bb")?);
         if eq1.shape != vec![v + 2, dq + 1] || m.shape != vec![dq + 1, dq + 1] || bb.data.len() != 4
         {
             return bad("addressing arrays have the wrong shapes".into());
         }
         let memory = if arm.memory {
-            let (keys, vals) = (ck.array("keys")?, ck.array("vals")?);
+            let (keys, vals) = (ck.take("keys")?, ck.take("vals")?);
             let din = if arm.attention { 2 * d } else { d };
             if keys.cols() != din || vals.cols() != d || keys.rows() != vals.rows() {
                 return bad("memory arrays have the wrong shapes".into());
@@ -220,8 +236,8 @@ impl Model {
             let mem = Memory::new(
                 din,
                 d,
-                keys.data.clone(),
-                vals.data.clone(),
+                keys.data,
+                vals.data,
                 tau.data[0],
                 cfg_usize(ck, "soft")?,
             );
@@ -262,7 +278,7 @@ impl Model {
             None
         };
         let roles = Self::roles_from(ck, v, arm)?;
-        let w = ck.array("w")?;
+        let w = ck.take("w")?;
         let din = d * arm.blocks() + roles.iter().map(|r| r.dim).sum::<usize>();
         if w.shape != vec![din + 1, v + 1] {
             return bad(format!(
@@ -273,21 +289,21 @@ impl Model {
             ));
         }
         let model = Model {
-            id: ck.id.clone(),
+            id: ck.id().to_string(),
             arm,
             v,
-            embed: Embeddings::dense(d, ein.data.clone()),
+            embed: Embeddings::dense(d, ein.data),
             values: None,
             address: Addressing {
                 q1: dq + 1,
-                eq1: eq1.data.clone(),
+                eq1: eq1.data,
                 bands: [b[0], b[1], b[2]],
             },
             relevance: Relevance {
-                m: m.data.clone(),
+                m: m.data,
                 bb: [bb.data[0], bb.data[1], bb.data[2], bb.data[3]],
-                qb: match ck.array("qb") {
-                    Ok(a) if a.shape == vec![4, dq + 1] => Some(a.data.clone()),
+                qb: match ck.take("qb") {
+                    Ok(a) if a.shape == vec![4, dq + 1] => Some(a.data),
                     Ok(a) => return bad(format!("qb must be 4 x {}, not {:?}", dq + 1, a.shape)),
                     Err(_) => None,
                 },
@@ -302,9 +318,9 @@ impl Model {
             readout: Readout {
                 din,
                 v1: v + 1,
-                w: w.data.clone(),
+                w: w.data,
             },
-            story: crate::story::StoryMemory::from_checkpoint(ck, v + 1)?,
+            story: crate::story::StoryMemory::from_source(ck, v + 1)?,
             context: None,
             heads: Vec::new(),
             interaction: None,
@@ -313,7 +329,7 @@ impl Model {
             readout_rows: None,
         };
         let wants_values = ck.requires()?.iter().any(|r| r == VALUES_FEATURE);
-        let model = match (ck.array("values"), wants_values) {
+        let model = match (ck.take("values"), wants_values) {
             (Ok(a), true) => {
                 if a.shape != ein.shape {
                     return bad(format!(
@@ -324,7 +340,7 @@ impl Model {
                 if a.data.iter().any(|x| !x.is_finite()) {
                     return bad("values must be finite".to_string());
                 }
-                model.with_values(Embeddings::dense(d, a.data.clone()))
+                model.with_values(Embeddings::dense(d, a.data))
             }
             (Ok(_), false) => {
                 return bad(format!(
@@ -367,7 +383,7 @@ impl Model {
     /// another's `<prefix>_`); an array under a block's prefix that its kind does not use;
     /// `role_*` arrays that no section claims; an attended block on a model without
     /// attention, or one whose table's START row is not zero (a START read slot reads it).
-    pub(super) fn roles_from(ck: &Checkpoint, v: usize, arm: Arm) -> Result<Vec<Role>> {
+    pub(super) fn roles_from(ck: &Source, v: usize, arm: Arm) -> Result<Vec<Role>> {
         let (legacy, list) = (ck.config("role"), ck.config("roles"));
         let roles = match (legacy, list) {
             (Some(_), Some(_)) => {
@@ -448,7 +464,7 @@ impl Model {
                     }
                     let used = block_arrays(kind, with_hmm);
                     let under = format!("{prefix}_");
-                    for name in ck.arrays.keys() {
+                    for name in ck.names() {
                         if let Some(rest) = name.strip_prefix(&under) {
                             if !used.contains(&rest) {
                                 return bad(format!(
@@ -466,7 +482,7 @@ impl Model {
         };
         if legacy.is_none() {
             let claimed = prefixes_of(list);
-            if let Some(name) = ck.arrays.keys().find(|k| {
+            if let Some(name) = ck.names().into_iter().find(|k| {
                 k.starts_with("role_") && !claimed.iter().any(|p| k.starts_with(&format!("{p}_")))
             }) {
                 return bad(format!(
@@ -518,7 +534,7 @@ fn prefixes_of(list: Option<&serde_json::Value>) -> Vec<&str> {
 /// One role block from arrays `<prefix>_<name>`, each checked for shape and finiteness.
 /// `with_hmm`: the block stores an HMM (occurrence blocks, and every legacy block).
 fn role_block(
-    ck: &Checkpoint,
+    ck: &Source,
     v: usize,
     kind: RoleKind,
     dim: usize,
@@ -528,14 +544,14 @@ fn role_block(
 ) -> Result<Role> {
     let arr = |name: &str, shape: Vec<usize>| -> Result<Vec<f64>> {
         let name = format!("{prefix}_{name}");
-        let a = ck.array(&name)?;
+        let a = ck.take(&name)?;
         if a.shape != shape {
             return bad(format!("{name} is {:?}, expected {shape:?}", a.shape));
         }
         if a.data.iter().any(|x| !x.is_finite()) {
             return bad(format!("{name} is not finite"));
         }
-        Ok(a.data.clone())
+        Ok(a.data)
     };
     let scl = arr("scl", vec![1])?[0];
     let hmm = if with_hmm {

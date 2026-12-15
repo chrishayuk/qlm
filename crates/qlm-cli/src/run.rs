@@ -119,14 +119,15 @@ pub fn main(args: &[String]) {
 
 /// The whole model and what the checkpoint says of itself.
 fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
-    let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
+    let mut ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
     let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
     let text = TextLayer::of_checkpoint(ck.vocab.clone(), sections.spell.as_ref())?;
     // the model sections, read once with the others, build the model (the composition does not read them)
     let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
-    let model =
-        Model::from_checkpoint_base_only_with(&ck, model_sections).map_err(|e| e.to_string())?;
+    // read last: the model moves the tables it keeps out of the checkpoint instead of copying them (the load peak)
+    let model = Model::from_checkpoint_base_only_moving(&mut ck, model_sections)
+        .map_err(|e| e.to_string())?;
     let p = ck.provenance();
     let exposure: Map<String, Value> = (p["sections"].as_object().into_iter().flatten())
         .map(|(k, v)| (k.clone(), v["exposure"].clone()))
