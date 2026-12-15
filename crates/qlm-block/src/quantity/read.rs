@@ -244,6 +244,20 @@ impl ValueReadSession {
         Ok(())
     }
 
+    /// The id a said value `s` begins with at a word start, and whether it is a base word: the sign word for a
+    /// negative value, the value's own word when the base vocabulary has it, else SPELL (it is spelled out).
+    pub fn said_first_id(&self, s: &str) -> (u32, bool) {
+        let w = if s.starts_with('-') {
+            &self.cfg.sign
+        } else {
+            s
+        };
+        match self.cfg.base_words.get(w) {
+            Some(&i) => (i, true),
+            None => (self.cfg.vocab.spell_id(), false),
+        }
+    }
+
     fn char_id(&self, c: char) -> usize {
         self.cfg.vocab.first_char_id() as usize + self.cfg.vocab.symbol(c)
     }
@@ -282,18 +296,13 @@ impl ValueReadSession {
             }
             let mut q = vec![0.0; n];
             for (s, p) in &r.values {
-                let w = if s.starts_with('-') {
-                    &self.cfg.sign
-                } else {
-                    s
-                };
-                match self.cfg.base_words.get(w) {
-                    Some(&i) => {
+                match self.said_first_id(s) {
+                    (i, true) => {
                         q[i as usize] += p;
                         self.support_ids.insert(i);
                     }
-                    None => {
-                        q[self.cfg.vocab.spell_id() as usize] += p;
+                    (i, false) => {
+                        q[i as usize] += p;
                         self.support_values.insert(s.clone());
                     }
                 }

@@ -361,6 +361,47 @@ impl PyComposedSession {
     fn stages(&self) -> Vec<&'static str> {
         self.inner.stage_kinds()
     }
+
+    /// The computation reads' rows over `ids` (pushed as observed text), for fitting outside the engine
+    /// (INVOKE-001 §2): one dict per chosen word start, the engine's own computation (see
+    /// `qlm_block::compose::InvokeRow`): `t`, `word`, `y`, raw `features` (R, Q, K, w1, w2, c1, c2, M, P),
+    /// `log_p_lang` (below the reads), `log_p_v1` (today's composition), `answered`, `continues`, `min_lam`, and
+    /// per read (`value`, `boolean`) its `lam`, `l` (the target's probability under the read), `count`,
+    /// `sayable` and `top` [{node, value, q, c_res}]. `positions`: "all", "numbers" (target word is a number) or
+    /// a list of word indices. `every`: run the derivations at every word start, whatever today's gate.
+    /// `classes`: an acquired word-class table (model data). No defaults hide a bound: all but `classes` are given.
+    #[pyo3(signature = (ids, top_k, every, positions, classes=None))]
+    fn invoke_rows(
+        &mut self,
+        py: Python<'_>,
+        ids: Vec<i64>,
+        top_k: usize,
+        every: bool,
+        positions: &Bound<'_, PyAny>,
+        classes: Option<std::collections::HashMap<String, String>>,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        let ids = self::ids(&ids, "invoke_rows")?;
+        let positions = match positions.extract::<String>() {
+            Ok(s) if s == "all" => b::compose::RowPositions::All,
+            Ok(s) if s == "numbers" => b::compose::RowPositions::Numbers,
+            Ok(s) => {
+                return Err(PyValueError::new_err(format!(
+                    "positions '{s}': \"all\", \"numbers\" or word indices"
+                )))
+            }
+            Err(_) => b::compose::RowPositions::Words(positions.extract()?),
+        };
+        let cfg = b::compose::InvokeRowsConfig {
+            top_k,
+            every,
+            positions,
+            classes,
+        };
+        let rows = self.inner.invoke_rows(&ids, &cfg).map_err(err)?;
+        rows.iter()
+            .map(|r| crate::to_py_json(py, &r.to_json()))
+            .collect()
+    }
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {

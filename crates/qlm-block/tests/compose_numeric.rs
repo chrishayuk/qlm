@@ -1128,3 +1128,98 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
 
 #[path = "cases/numeric_offer.rs"]
 mod offer;
+
+/// The rows for fitting (INVOKE-001 §2) are the session's own reads: at every word start the row's v1
+/// log-probability is the one an independent session gives the same id, with the derivations run where the gate
+/// opens or at every word start (a read below min_lam enters no mixture); below the reads it is the stack's own
+/// distribution; and where the value read applies, today's distribution at the target is exactly
+/// (1 − λ)·p_lang + λ·l.
+#[test]
+fn invoke_rows_are_the_sessions_own_reads() {
+    let (_, _, m) = pair(0.0);
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .chain(["answer", ":", "7"].map(id))
+        .collect();
+    for every in [false, true] {
+        let (mut a, mut below, _) = pair(0.0);
+        let (mut c, _, _) = pair(0.0);
+        let cfg = InvokeRowsConfig {
+            top_k: 3,
+            every,
+            positions: RowPositions::All,
+            classes: None,
+        };
+        let rows = a.invoke_rows(&ids, &cfg).unwrap();
+        assert_eq!(rows.len(), ids.len(), "one row per word start");
+        for (t, &y) in ids.iter().enumerate() {
+            let r = &rows[t];
+            assert_eq!((r.t, r.y, r.word), (t, y, t));
+            let p_lang = below.next_log_probs().unwrap()[y as usize];
+            assert!(
+                close(r.log_p_lang, p_lang),
+                "every {every} t {t}: below the reads"
+            );
+            below.push_unscored(y).unwrap();
+            assert_eq!(
+                r.log_p_v1,
+                c.push(y).unwrap(),
+                "every {every} t {t}: today's composition"
+            );
+        }
+        let r = rows.last().unwrap();
+        assert!(r.value.lam >= r.min_lam && r.value.count > 0 && !r.continues && !r.answered);
+        assert!(r.value.top.len() <= 3 && r.value.l > 0.0);
+        let mixed = ((1.0 - r.value.lam) * r.log_p_lang.exp() + r.value.lam * r.value.l).ln();
+        assert!(close(mixed, r.log_p_v1), "{mixed} {}", r.log_p_v1);
+        assert_eq!(r.features["R"], 2);
+        assert_eq!(r.features["K"], "word");
+        assert_eq!(r.features["w1"], ":");
+        assert!(r.features["Q"].as_u64().is_some_and(|q| q <= 2));
+        assert_eq!(r.features["c1"], serde_json::Value::Null);
+        let _ = r.to_json();
+    }
+}
+
+/// Rows can be asked for only where the target word is a number, or at chosen word starts; the class table, when
+/// given, is reported for the previous words.
+#[test]
+fn invoke_rows_at_chosen_word_starts() {
+    let (_, _, m) = pair(0.0);
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .chain(["answer", ":", "7"].map(id))
+        .collect();
+    let classes: std::collections::HashMap<String, String> =
+        [(":".to_string(), "SEP".to_string())].into();
+    let (mut a, _, _) = pair(0.0);
+    let cfg = InvokeRowsConfig {
+        top_k: 1,
+        every: true,
+        positions: RowPositions::Numbers,
+        classes: Some(classes),
+    };
+    let rows = a.invoke_rows(&ids, &cfg).unwrap();
+    assert_eq!(
+        rows.iter().map(|r| r.y).collect::<Vec<_>>(),
+        ["3", "4", "7"].map(id).to_vec()
+    );
+    assert_eq!(rows[0].features["c1"], "SEP");
+    assert_eq!(rows[1].features["c1"], "");
+    let (mut a, _, _) = pair(0.0);
+    let cfg = InvokeRowsConfig {
+        top_k: 1,
+        every: false,
+        positions: RowPositions::Words(vec![9]),
+        classes: None,
+    };
+    let rows = a.invoke_rows(&ids, &cfg).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].y, id("7"));
+    // without computation reads: refused
+    let (_, mut below, _) = pair(0.0);
+    assert!(below
+        .invoke_rows(&ids, &cfg)
+        .unwrap_err()
+        .contains("no computation reads"));
+}

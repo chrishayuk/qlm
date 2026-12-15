@@ -134,7 +134,10 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+mod rows;
 mod settle;
+
+pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
 
 impl NumericStep {
     #[allow(clippy::too_many_arguments)]
@@ -327,6 +330,17 @@ impl NumericStep {
     /// [`NUMERIC_OFFER`] on the newest Token. Nothing inside a spelled word, after the read's sign word, or
     /// before the first word. Returns whether derivations were run. A refusal writes nothing.
     pub fn read(&self, g: &mut Graph, policy: &mut dyn ReadPolicy) -> Result<bool, String> {
+        self.read_with(g, policy, false)
+    }
+
+    /// [`NumericStep::read`]; with `every`, the frame's derivations run whatever the gate's weight (for rows: a
+    /// read below `min_lam` still enters no mixture, so the distribution is unchanged).
+    pub(crate) fn read_with(
+        &self,
+        g: &mut Graph,
+        policy: &mut dyn ReadPolicy,
+        every: bool,
+    ) -> Result<bool, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
             return Ok(false);
@@ -350,7 +364,7 @@ impl NumericStep {
         let lam = self.gate(&words)?;
         let mut ran = false;
         let mut goal = None;
-        if lam >= self.cfg.min_lam {
+        if every || lam >= self.cfg.min_lam {
             let r = frame(&words, &self.data.lexicon);
             let text = frame_text(&words[r], &self.cfg.end_word);
             let toks = self.cfg.tokens.split(&text);
@@ -370,15 +384,36 @@ impl NumericStep {
 
     /// The Boolean read at the current word start, if it applies.
     fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
-        let Some(b) = &self.data.boolean else {
+        let Some(lam) = self.answer_lam(words)? else {
             return Ok(None);
         };
-        let lam = b
-            .gate
-            .lam(&gate_key(words, &self.cfg.question, self.cfg.bool_key))?;
         if lam < self.cfg.min_lam {
             return Ok(None);
         }
+        Ok(self
+            .answer_dist(g, words)?
+            .map(|answers| AnswerRead { lam, answers }))
+    }
+
+    /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
+    fn answer_lam(&self, words: &[String]) -> Result<Option<f64>, String> {
+        let Some(b) = &self.data.boolean else {
+            return Ok(None);
+        };
+        let key = gate_key(words, &self.cfg.question, self.cfg.bool_key);
+        Ok(Some(b.gate.lam(&key)?))
+    }
+
+    /// The Boolean read's answer distribution at this word start, whatever its gate weight (None: no Boolean
+    /// read, or no status to answer).
+    fn answer_dist(
+        &self,
+        g: &Graph,
+        words: &[String],
+    ) -> Result<Option<Vec<(String, f64)>>, String> {
+        let Some(b) = &self.data.boolean else {
+            return Ok(None);
+        };
         if !self.memory {
             return Err("the Boolean read needs a slot memory below it".into());
         }
@@ -387,11 +422,9 @@ impl NumericStep {
         let q: Vec<u32> = (self.cfg.question.words(words).iter())
             .filter_map(|w| index.get(w).copied())
             .collect();
-        let dist = b
-            .comparison
+        Ok(b.comparison
             .status_in(&q, &mem)
-            .and_then(|s| b.table.distribution(s));
-        Ok(dist.map(|answers| AnswerRead { lam, answers }))
+            .and_then(|s| b.table.distribution(s)))
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
