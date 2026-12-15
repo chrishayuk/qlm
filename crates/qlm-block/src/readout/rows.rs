@@ -627,12 +627,12 @@ impl ReadoutRows {
     }
 
     /// One term's product with its row, zeroed where its filters exclude the outcome: into `acc` (overwritten).
+    ///
+    /// The product is computed over blocks of [`OUTCOME_BLOCK`] outcomes in parallel: each outcome's sum is taken
+    /// over the row in row order, exactly as one pass over all outcomes takes it, so the result is the same bit for
+    /// bit whatever the blocks or threads ([`product_in_one_pass`], the parity reference).
     fn contribution(&self, term: &RowTerm, row: &[f64], filters: &Filters, acc: &mut [f64]) {
-        acc.iter_mut().for_each(|a| *a = 0.0);
-        for (j, &a) in row.iter().enumerate() {
-            let w = &term.w[j * self.v1..(j + 1) * self.v1];
-            acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
-        }
+        product_by_blocks(row, &term.w, self.v1, acc);
         let zero = match term.target {
             Target::All => None,
             Target::UnseenInStory => {
@@ -663,9 +663,77 @@ impl ReadoutRows {
     }
 }
 
+/// Outcomes per parallel block of a term's product (8 KB of f64 per row slice).
+const OUTCOME_BLOCK: usize = 1024;
+
+/// `acc[i] = Σ_j row[j] · w[j][i]` (`w`: `row.len()` rows of `v1`), each sum in row order, blocks of outcomes in
+/// parallel.
+fn product_by_blocks(row: &[f64], w: &[f64], v1: usize, acc: &mut [f64]) {
+    use rayon::prelude::*;
+    debug_assert_eq!(acc.len(), v1);
+    debug_assert_eq!(w.len(), row.len() * v1);
+    (acc.par_chunks_mut(OUTCOME_BLOCK).enumerate()).for_each(|(b, out)| {
+        let c0 = b * OUTCOME_BLOCK;
+        out.iter_mut().for_each(|a| *a = 0.0);
+        for (j, &a) in row.iter().enumerate() {
+            let w = &w[j * v1 + c0..j * v1 + c0 + out.len()];
+            out.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
+        }
+    });
+}
+
+/// The parity reference for [`product_by_blocks`]: one pass over all outcomes per row.
+#[cfg(test)]
+fn product_in_one_pass(row: &[f64], w: &[f64], v1: usize, acc: &mut [f64]) {
+    acc.iter_mut().for_each(|a| *a = 0.0);
+    for (j, &a) in row.iter().enumerate() {
+        let w = &w[j * v1..(j + 1) * v1];
+        acc.iter_mut().zip(w).for_each(|(s, &b)| *s += a * b);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Blocks of outcomes in parallel give every outcome bit for bit as one pass: outcome counts below, at and
+    /// across the block size (not multiples of it), rows of mixed sign and scale, zeros, signed zeros and
+    /// subnormals.
+    #[test]
+    fn the_blocked_product_is_bit_identical_to_one_pass() {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            match x % 11 {
+                0 => 0.0,
+                1 => -0.0,
+                2 => f64::MIN_POSITIVE / 3.0,
+                _ => {
+                    ((x >> 11) as f64 / (1u64 << 53) as f64 - 0.5) * 10f64.powi((x % 9) as i32 - 4)
+                }
+            }
+        };
+        for (k, v1) in [
+            (1, 1),
+            (3, 7),
+            (5, 1023),
+            (4, 1024),
+            (6, 1025),
+            (129, 3000),
+            (17, 8527),
+        ] {
+            let row: Vec<f64> = (0..k).map(|_| next()).collect();
+            let w: Vec<f64> = (0..k * v1).map(|_| next()).collect();
+            let (mut a, mut b) = (vec![f64::NAN; v1], vec![f64::NAN; v1]);
+            product_in_one_pass(&row, &w, v1, &mut a);
+            product_by_blocks(&row, &w, v1, &mut b);
+            for (i, (p, q)) in a.iter().zip(&b).enumerate() {
+                assert_eq!(p.to_bits(), q.to_bits(), "k {k} v1 {v1} outcome {i}");
+            }
+        }
+    }
 
     fn table(name: &str, rows: usize, width: usize) -> RowTable {
         let data = (0..rows * width).map(|i| (i as f64 * 0.37).sin()).collect();
