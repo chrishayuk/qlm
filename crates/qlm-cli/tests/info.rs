@@ -66,3 +66,78 @@ fn a_missing_checkpoint_or_extra_argument_is_refused() {
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("qlm info CKPT"));
 }
+
+#[test]
+fn the_registered_name_comes_from_the_registry_matched_by_checkpoint_id() {
+    let (t, base, _, _) = base("info-registry", &[]);
+    let id = Checkpoint::open(&base).unwrap().id;
+    let reg = t.0.join("registry");
+    std::fs::create_dir_all(reg.join("models")).unwrap();
+    let entry =
+        format!("[model]\nstate = \"research\"\n[checkpoint]\nid = \"{id}\"\npath = \"x\"\n");
+    std::fs::write(reg.join("models/MY-MODEL.toml"), &entry).unwrap();
+    std::fs::write(
+        reg.join("models/OTHER.toml"),
+        "[checkpoint]\nid = \"0123\"\n",
+    )
+    .unwrap();
+    std::fs::write(reg.join("models/notes.txt"), "not an entry").unwrap();
+    let out = qlm(&[
+        "info",
+        base.to_str().unwrap(),
+        "--registry",
+        reg.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let r: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(r["model"]["name"], "MY-MODEL");
+    assert_eq!(r["model"]["name_source"], "registry");
+    assert_eq!(r["registry"]["source"], "registry");
+    assert_eq!(r["registry"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(r["registry"]["entries"][0]["file"], "models/MY-MODEL.toml");
+    assert_eq!(
+        r["registry"]["entries"][0]["entry"]["model"]["state"],
+        "research"
+    );
+    assert_eq!(
+        r["registry"]["entries"][0]["entry"]["checkpoint"]["id"],
+        id.as_str()
+    );
+    let s = text(
+        &qlm(&[
+            "info",
+            base.to_str().unwrap(),
+            "--registry",
+            reg.to_str().unwrap(),
+        ])
+        .stdout,
+    );
+    assert!(s.starts_with("model      MY-MODEL  (registry)"), "{s}");
+    // without a registry: no name, and nothing from a registry
+    let r = info(&base);
+    assert!(r["model"]["name"].is_null());
+    assert!(r.get("registry").is_none());
+    // a registry entry that cannot be read is refused, not skipped
+    std::fs::write(reg.join("models/BROKEN.toml"), "[checkpoint\nid = ").unwrap();
+    let out = qlm(&[
+        "info",
+        base.to_str().unwrap(),
+        "--registry",
+        reg.to_str().unwrap(),
+    ]);
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("BROKEN.toml"),
+        "{}",
+        text(&out.stderr)
+    );
+    // a folder that is not a registry is refused
+    let out = qlm(&[
+        "info",
+        base.to_str().unwrap(),
+        "--registry",
+        t.0.to_str().unwrap(),
+    ]);
+    assert!(!out.status.success());
+}

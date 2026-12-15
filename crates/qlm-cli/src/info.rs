@@ -2,9 +2,54 @@
 //! (INTROSPECT-001, the checkpoint source). The checkpoint is opened and verified, then loaded as a composed
 //! session loads it, and each loader records the arrays it reads; an array no part reads is listed as unread.
 //! `--json` prints the whole report (schema `qlm.introspect/1`); without it, a summary.
+//!
+//! `--registry DIR` (or `QLM_REGISTRY`): the registry's entries for this checkpoint, matched by checkpoint id
+//! (`DIR/models/<name>.toml`, `[checkpoint] id`), passed through unchanged under `"source": "registry"`; the
+//! model's name is the registered name. Only the CLI reads the registry, and it never computes a registry fact.
 
 use crate::fail;
 use qlm_format::Checkpoint;
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// The registry's entries for checkpoint `id`: (name, file, entry), by name. An unreadable registry or entry is
+/// refused, never skipped.
+fn registered(dir: &Path, id: &str) -> Result<Vec<(String, String, Value)>, String> {
+    let models = dir.join("models");
+    let mut files: Vec<_> = std::fs::read_dir(&models)
+        .map_err(|e| format!("registry {}: {e}", models.display()))?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "toml"))
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for f in files {
+        let text = std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let entry: toml::Table = text.parse().map_err(|e| format!("{}: {e}", f.display()))?;
+        let matches = (entry.get("checkpoint"))
+            .and_then(|c| c.get("id"))
+            .and_then(|x| x.as_str())
+            == Some(id);
+        if matches {
+            let name = f
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let entry =
+                serde_json::to_value(&entry).map_err(|e| format!("{}: {e}", f.display()))?;
+            out.push((
+                name,
+                format!(
+                    "models/{}",
+                    f.file_name().unwrap_or_default().to_string_lossy()
+                ),
+                entry,
+            ));
+        }
+    }
+    Ok(out)
+}
 
 fn mb(b: &serde_json::Value) -> String {
     format!("{:.1} MB", b.as_f64().unwrap_or(0.0) / 1e6)
@@ -12,18 +57,65 @@ fn mb(b: &serde_json::Value) -> String {
 
 pub fn main(args: &[String]) {
     let json = args.iter().any(|a| a == "--json");
-    let files: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    let mut files: Vec<&String> = Vec::new();
+    let mut registry: Option<String> = std::env::var("QLM_REGISTRY").ok().filter(|s| !s.is_empty());
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--json" => {}
+            "--registry" => {
+                registry = Some(
+                    it.next()
+                        .cloned()
+                        .unwrap_or_else(|| fail("--registry needs a folder")),
+                )
+            }
+            s if s.starts_with("--") => fail(&format!(
+                "unknown option {s}: qlm info CKPT [--json] [--registry DIR]"
+            )),
+            _ => files.push(a),
+        }
+    }
     let [path] = files[..] else {
-        fail("qlm info CKPT [--json]")
+        fail("qlm info CKPT [--json] [--registry DIR]")
     };
     let ck = Checkpoint::open(path).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
-    let r = qlm_block::introspect::checkpoint_report(&ck)
+    let mut r = qlm_block::introspect::checkpoint_report(&ck)
         .unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let entries = match &registry {
+        Some(dir) => registered(Path::new(dir), &ck.id).unwrap_or_else(|e| fail(&e)),
+        None => Vec::new(),
+    };
+    let names: Vec<&str> = entries.iter().map(|(n, _, _)| n.as_str()).collect();
+    r["model"] = json!({
+        "name": names.first(),
+        "name_source": if names.is_empty() { Value::Null } else { "registry".into() },
+        "registered_as": names,
+        "build_label": ck.provenance().get("label"),
+    });
+    if let Some(dir) = &registry {
+        r["registry"] = json!({
+            "source": "registry",
+            "path": dir,
+            "entries": entries.iter().map(|(n, f, e)| json!({"name": n, "file": f, "entry": e})).collect::<Vec<_>>(),
+        });
+    }
     if json {
         println!("{r}");
         return;
     }
-    println!("checkpoint {}  label {}", r["checkpoint_id"], r["label"]);
+    match (registry.is_some(), names.is_empty()) {
+        (true, false) => println!("model      {}  (registry)", names.join(", ")),
+        (true, true) => println!(
+            "model      not registered in {}",
+            registry.as_deref().unwrap_or("")
+        ),
+        (false, _) => println!("model      (no registry given: --registry DIR or QLM_REGISTRY)"),
+    }
+    println!(
+        "checkpoint {}  build label {}",
+        r["checkpoint_id"], r["label"]
+    );
     println!(
         "stored     {} in {} arrays ({} numbers)",
         mb(&r["bytes"]),
