@@ -48,10 +48,17 @@ fn composed(tag: &str) -> (Tmp, String, String) {
 
 /// The lines `qlm run` prints for `requests`, and its exit code.
 fn run(t: &Tmp, ckpt: &str, requests: &[Value]) -> (Vec<Value>, Option<i32>) {
+    run_with(t, ckpt, requests, &[])
+}
+
+/// As [`run`], with further arguments.
+fn run_with(t: &Tmp, ckpt: &str, requests: &[Value], more: &[&str]) -> (Vec<Value>, Option<i32>) {
     let f = t.0.join("requests.jsonl");
     let lines: Vec<String> = requests.iter().map(|r| r.to_string()).collect();
     std::fs::write(&f, lines.join("\n")).unwrap();
-    let out = qlm(&["run", ckpt, f.to_str().unwrap(), "--max-tokens", "40"]);
+    let mut args = vec!["run", ckpt, f.to_str().unwrap(), "--max-tokens", "40"];
+    args.extend_from_slice(more);
+    let out = qlm(&args);
     let lines = text(&out.stdout);
     let parse = |l| serde_json::from_str(l).unwrap();
     (lines.lines().map(parse).collect(), out.status.code())
@@ -96,6 +103,38 @@ fn it_says_what_answers_and_answers_each_request_alone() {
         out[4]["record"]["admission"]["story_read"]["statistical"],
         1
     );
+}
+
+#[test]
+fn timings_are_added_only_when_asked_and_change_nothing_else() {
+    let (t, ckpt, _) = composed("timings");
+    let req = [
+        json!({"prompt": "wb wc cab", "max_tokens": 5, "ends": 0}),
+        json!({"prompt": "wb wc", "max_tokens": 3, "ends": 0}),
+    ];
+    let (plain, code) = run(&t, &ckpt, &req);
+    assert_eq!(code, Some(0));
+    assert!(plain.iter().all(|l| l.get("timings").is_none()));
+    // the flag may come anywhere among the arguments
+    let (timed, code) = run_with(&t, &ckpt, &req, &["--timings"]);
+    assert_eq!((timed.len(), code), (3, Some(0)));
+    assert!(timed[0]["timings"]["load_s"].as_f64().unwrap() >= 0.0);
+    for (p, x) in plain.iter().zip(&timed) {
+        let mut x = x.clone();
+        let tm = x.as_object_mut().unwrap().remove("timings").unwrap();
+        assert_eq!(p, &x, "the timed run answers the same");
+        if p.get("ids").is_some() {
+            for k in ["session_s", "prompt_s", "generate_s", "ids_per_s"] {
+                assert!(tm[k].as_f64().unwrap() >= 0.0, "{k}");
+            }
+            assert_eq!(tm["ids"], json!(p["ids"].as_array().unwrap().len()));
+            assert_eq!(
+                tm["prompt_ids"],
+                json!(p["prompt_ids"].as_array().unwrap().len())
+            );
+            assert_eq!(tm["text_bytes"], json!(p["text"].as_str().unwrap().len()));
+        }
+    }
 }
 
 #[test]

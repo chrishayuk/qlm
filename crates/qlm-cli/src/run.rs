@@ -26,6 +26,13 @@
 //!
 //! A request that cannot be run is answered with its `error` and what was generated before it;
 //! the program goes on, and ends with status 1.
+//!
+//! `--timings` adds wall-clock times measured inside the process, for comparing runners like for like:
+//! the header gets `"timings": {"load_s"}` (open, verify and build everything), and each answer
+//! `"timings": {"session_s", "prompt_s", "generate_s", "prompt_ids", "ids", "text_bytes",
+//! "ids_per_s"}` (making the session; encoding and observing the prompt; generating; `ids_per_s` is
+//! generated ids over `generate_s`). Times vary from run to run, so without the flag nothing printed
+//! changes and the output stays comparable line for line.
 
 use crate::fail;
 use qlm_block::compose::{Composition, StepAllowance, Stop, ValueTrace};
@@ -37,6 +44,7 @@ use qlm_wgraph::Mode;
 use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 use std::sync::Arc;
+use std::time::Instant;
 
 struct Loaded {
     model: Arc<Model>,
@@ -56,6 +64,7 @@ const KEYS: [&str; 7] = [
 ];
 
 pub fn main(args: &[String]) {
+    let timings = args.iter().any(|a| a == "--timings");
     let at = args.iter().position(|a| a == "--max-tokens");
     let max_tokens = match at.map(|i| args.get(i + 1).and_then(|n| n.parse().ok())) {
         None => 4096,
@@ -65,13 +74,18 @@ pub fn main(args: &[String]) {
     let files: Vec<&String> = (args.iter().enumerate())
         .filter(|(i, _)| at.is_none_or(|a| *i != a && *i != a + 1))
         .map(|(_, a)| a)
+        .filter(|a| *a != "--timings")
         .collect();
     let (path, requests) = match files[..] {
         [c] if !c.starts_with("--") => (c, None),
         [c, f] if !c.starts_with("--") && !f.starts_with("--") => (c, Some(f)),
-        _ => fail("qlm run CKPT [FILE] [--max-tokens N]"),
+        _ => fail("qlm run CKPT [FILE] [--max-tokens N] [--timings]"),
     };
-    let (l, header) = load(path, max_tokens).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    let start = Instant::now();
+    let (l, mut header) = load(path, max_tokens).unwrap_or_else(|e| fail(&format!("{path}: {e}")));
+    if timings {
+        header["timings"] = json!({"load_s": start.elapsed().as_secs_f64()});
+    }
     let input: Box<dyn BufRead> = match requests {
         None => Box::new(std::io::stdin().lock()),
         Some(f) => match std::fs::File::open(f) {
@@ -92,7 +106,9 @@ pub fn main(args: &[String]) {
         if line.trim().is_empty() {
             continue;
         }
-        let answer = l.answer(&line).unwrap_or_else(|e| json!({"error": e}));
+        let answer = l
+            .answer(&line, timings)
+            .unwrap_or_else(|e| json!({"error": e}));
         failed |= answer.get("error").is_some();
         put(&answer);
     }
@@ -166,7 +182,7 @@ fn sampler(v: &Value) -> Option<(Sampler, Vec<f64>)> {
 }
 
 impl Loaded {
-    fn answer(&self, line: &str) -> Result<Value, String> {
+    fn answer(&self, line: &str, timings: bool) -> Result<Value, String> {
         let r: Value = serde_json::from_str(line).map_err(|e| format!("not a request: {e}"))?;
         let r = r.as_object().ok_or("a request is an object")?;
         if let Some(k) = r.keys().find(|k| !KEYS.contains(&k.as_str())) {
@@ -184,12 +200,14 @@ impl Loaded {
 
         // the command's step allowance is the standard one, named here: a document longer than it admits is
         // refused before anything is written (see StepAllowance)
+        let t0 = Instant::now();
         let mut s = (self.composition)
             .session(self.model.clone(), Policy::Threshold, self.max_tokens)?
             .with_allowance(StepAllowance::STANDARD);
         if let Some(a) = admission {
             s = s.with_admission(a);
         }
+        let t1 = Instant::now();
         let end = self.text.end();
         let mut prompt_ids = self.text.encode(&prompt)?;
         if close && prompt_ids.last() != Some(&end) {
@@ -202,6 +220,7 @@ impl Loaded {
         // trace in the session too (a document pushed without reading holds the same reads as one that was
         // read), but it was not printed
         let answer_from = s.words().len();
+        let t2 = Instant::now();
         let stop = Stop {
             max_tokens: n,
             end: (ends > 0).then_some((end, ends)),
@@ -210,10 +229,12 @@ impl Loaded {
             None => s.generate_greedy(stop),
             Some((sampler, u)) => s.generate_sampled(stop, *sampler, u),
         };
+        let t3 = Instant::now();
         let reads: Vec<Value> = (s.traces().iter())
             .filter(|t| t.position >= answer_from)
             .map(|t| read(t, derivations))
             .collect();
+        let n_prompt = prompt_ids.len();
         let mut out = json!({
             "prompt_ids": prompt_ids,
             "text": self.text.decode(&ids)?,
@@ -223,6 +244,20 @@ impl Loaded {
         });
         if let Err(e) = ended {
             out["error"] = e.into();
+        }
+        if timings {
+            let secs = |a: Instant, b: Instant| (b - a).as_secs_f64();
+            let generate_s = secs(t2, t3);
+            let n_ids = out["ids"].as_array().map_or(0, Vec::len);
+            out["timings"] = json!({
+                "session_s": secs(t0, t1),
+                "prompt_s": secs(t1, t2),
+                "generate_s": generate_s,
+                "prompt_ids": n_prompt,
+                "ids": n_ids,
+                "text_bytes": out["text"].as_str().map_or(0, str::len),
+                "ids_per_s": if generate_s > 0.0 { n_ids as f64 / generate_s } else { 0.0 },
+            });
         }
         Ok(out)
     }
