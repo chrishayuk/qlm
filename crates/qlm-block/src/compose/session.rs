@@ -787,7 +787,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.written = super::steps::write(&mut g, token, &settled)?;
             }
             if let (Some(n), Some(p)) = (&self.numeric, pending) {
-                n.settle(&mut self.doc.graph_mut(), p)?;
+                n.settle(&mut self.doc.graph_mut(), p, origin)?;
             }
             self.cache = None;
             self.kept.clear();

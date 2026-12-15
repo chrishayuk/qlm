@@ -1368,11 +1368,36 @@ fn both(ids: &[u32], largest: bool, n: usize) -> [Vec<(qlm_wgraph::NodeKind, Val
             off.next_log_probs().unwrap(),
             "position {i}"
         );
-        on.push_unscored(y).unwrap();
+        // E7 records who wrote a said word: here every word is observed text
+        on.push_unscored_from(y, qlm_wgraph::Mode::Observed)
+            .unwrap();
         off.push_unscored(y).unwrap();
     }
     assert_eq!(on.next_log_probs().unwrap(), off.next_log_probs().unwrap());
     assert_eq!(on.words(), off.words());
+    let (g_on, g_off) = (on.document().graph(), off.document().graph());
+    let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g_on).unwrap();
+    let said = |g: &qlm_wgraph::Graph| -> Vec<usize> {
+        (g.token_nodes().iter().enumerate())
+            .filter(|(_, &n)| g.attr(n, t.said_value).is_some())
+            .map(|(i, _)| i)
+            .collect()
+    };
+    assert_eq!(said(&g_on), said(&g_off), "the same words are said");
+    assert!(!said(&g_on).is_empty());
+    let obs = g_on.types.get(SAID_OBSERVED).unwrap();
+    for i in said(&g_on) {
+        assert_eq!(
+            g_on.attr(g_on.token_nodes()[i], obs),
+            Some(&Value::Bool(true)),
+            "word {i} was stated"
+        );
+    }
+    assert!(
+        g_off.types.get(SAID_OBSERVED).is_none(),
+        "without E7 nothing new is written"
+    );
+    drop((g_on, g_off));
     [newest_records(&on, n), newest_records(&off, n)]
 }
 
