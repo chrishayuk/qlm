@@ -95,7 +95,6 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
         },
         end_word: "\n".into(),
         max_offered: None,
-        bind_said_results: false,
     }
 }
 
@@ -1194,6 +1193,9 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
 #[path = "cases/numeric_offer.rs"]
 mod offer;
 
+#[path = "cases/numeric_identity.rs"]
+mod identity;
+
 /// The rows for fitting (INVOKE-001 §2) are the session's own reads: at every word start the row's v1
 /// log-probability is the one an independent session gives the same id, with the derivations run where the gate
 /// opens or at every word start (a read below min_lam enters no mixture); below the reads it is the stack's own
@@ -1312,13 +1314,11 @@ impl ReadPolicy for Largest {
     }
 }
 
-/// A session over the numeric fixture with E7's field set as given and the policy `largest` or flat.
-fn bound_session(bind: bool, largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
+/// A session over the numeric fixture with the policy `largest` or flat.
+fn bound_session(largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
     let m = model();
-    let mut n = numeric_cfg(0.0);
-    n.bind_said_results = bind;
     let top = Composition::new(
-        config(&m, vec![TopStageConfig::Numeric(n)]),
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
         data(&m, true),
         m.v1(),
     )
@@ -1357,58 +1357,27 @@ fn newest_records(
         .collect()
 }
 
-/// Pushes `ids` through the same session with and without E7, checking every distribution is the same; returns
-/// the newest read's records of each.
-#[allow(clippy::type_complexity)]
-fn both(ids: &[u32], largest: bool, n: usize) -> [Vec<(qlm_wgraph::NodeKind, Value, bool)>; 2] {
-    let (mut on, _) = bound_session(true, largest);
-    let (mut off, _) = bound_session(false, largest);
-    for (i, &y) in ids.iter().enumerate() {
-        assert_eq!(
-            on.next_log_probs().unwrap(),
-            off.next_log_probs().unwrap(),
-            "position {i}"
-        );
-        // E7 records who wrote a said word: here every word is observed text
-        on.push_unscored_from(y, qlm_wgraph::Mode::Observed)
-            .unwrap();
-        off.push_unscored(y).unwrap();
+/// Pushes `ids` (scoring each position) and returns the newest read's first `n` records.
+fn pushed_records(
+    ids: &[u32],
+    largest: bool,
+    n: usize,
+) -> Vec<(qlm_wgraph::NodeKind, Value, bool)> {
+    let (mut s, _) = bound_session(largest);
+    for &y in ids {
+        s.next_log_probs().unwrap();
+        s.push_unscored(y).unwrap();
     }
-    assert_eq!(on.next_log_probs().unwrap(), off.next_log_probs().unwrap());
-    assert_eq!(on.words(), off.words());
-    let (g_on, g_off) = (on.document().graph(), off.document().graph());
-    let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g_on).unwrap();
-    let said = |g: &qlm_wgraph::Graph| -> Vec<usize> {
-        (g.token_nodes().iter().enumerate())
-            .filter(|(_, &n)| g.attr(n, t.said_value).is_some())
-            .map(|(i, _)| i)
-            .collect()
-    };
-    assert_eq!(said(&g_on), said(&g_off), "the same words are said");
-    assert!(!said(&g_on).is_empty());
-    let obs = g_on.types.get(SAID_OBSERVED).unwrap();
-    for i in said(&g_on) {
-        assert_eq!(
-            g_on.attr(g_on.token_nodes()[i], obs),
-            Some(&Value::Bool(true)),
-            "word {i} was stated"
-        );
-    }
-    assert!(
-        g_off.types.get(SAID_OBSERVED).is_none(),
-        "without E7 nothing new is written"
-    );
-    drop((g_on, g_off));
-    [newest_records(&on, n), newest_records(&off, n)]
+    s.next_log_probs().unwrap();
+    newest_records(&s, n)
 }
 
-/// E7: with `bind_said_results`, a frame record whose word lies in a span that said the same value, where the
-/// span expresses a committed Result, is that Result (not a new Quantity node): in digit form (a base word) and in
-/// spelled form; a record whose said span's committed Result has another value, or that no read said, stays a new
-/// Quantity; and every distribution is the same as without the field (behaviour-preserving in output; only graph
-/// identity changes). The field is written only when set, and an unknown numeric_read field is refused.
+/// T3 (identity, replacing E7's match by value): a mention whose words say a committed Result is that Result, so a
+/// later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
+/// that said nothing committed is a Quantity node. The retired `bind_said_results` key of a frozen checkpoint is
+/// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
-fn said_results_are_bound_as_operands_when_asked() {
+fn a_mention_that_says_a_committed_result_is_that_result() {
     use qlm_wgraph::NodeKind::{Quantity, Result};
     let (_, _, m) = pair(0.0);
     let end = m.end() as u32;
@@ -1423,15 +1392,14 @@ fn said_results_are_bound_as_operands_when_asked() {
     ids.extend(["and", "4", "?"].map(id));
     ids.push(end);
     ids.extend(["answer", ":"].map(id));
-    let [on, off] = both(&ids, false, 4);
-    assert!(off.iter().all(|r| r.0 == Quantity));
+    let on = pushed_records(&ids, false, 4);
     assert_eq!(
-        off.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        on.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
         [3, 4, 7, 4].map(v)
     );
     assert_eq!(
-        (on[2].0, on[2].1.clone(), on[2].2),
-        (Result, v(7), true),
+        (on[2].0, on[2].2),
+        (Result, true),
         "the said 7 is read 1's Result"
     );
     for i in [0, 1, 3] {
@@ -1446,28 +1414,32 @@ fn said_results_are_bound_as_operands_when_asked() {
     ids.extend(["and", "3", "?"].map(id));
     ids.push(end);
     ids.extend(["answer", ":"].map(id));
-    let [on, off] = both(&ids, true, 4);
+    let on = pushed_records(&ids, true, 4);
     assert_eq!(
-        off.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        on.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
         [3, 4, 12, 3].map(v)
     );
-    assert!(off.iter().all(|r| r.0 == Quantity));
     assert_eq!(
-        (on[2].0, on[2].1.clone(), on[2].2),
-        (Result, v(12), true),
+        (on[2].0, on[2].2),
+        (Result, true),
         "the spelled 12 is read 1's Result"
     );
     for i in [0, 1, 3] {
         assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
     }
-    // the configuration: written only when set; an unknown field is refused
-    let mut n = numeric_cfg(0.0);
-    assert!(n.to_json().get("bind_said_results").is_none());
-    n.bind_said_results = true;
-    let j = n.to_json();
-    assert_eq!(j["bind_said_results"], true);
-    assert_eq!(NumericReadConfig::from_json(&j).unwrap(), n);
-    let mut bad = j.clone();
+    // the retired key: accepted and ignored when boolean, never written, refused otherwise
+    let n = numeric_cfg(0.0);
+    let mut j = n.to_json();
+    assert!(j.get("bind_said_results").is_none());
+    for b in [true, false] {
+        j["bind_said_results"] = b.into();
+        assert_eq!(NumericReadConfig::from_json(&j).unwrap(), n);
+    }
+    j["bind_said_results"] = 1.into();
+    assert!(NumericReadConfig::from_json(&j)
+        .unwrap_err()
+        .contains("not a boolean"));
+    let mut bad = n.to_json();
     bad["bind_said_result"] = true.into();
     assert!(NumericReadConfig::from_json(&bad)
         .unwrap_err()

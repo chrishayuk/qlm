@@ -1,0 +1,57 @@
+//! The Boolean read at a word start: its weight and its answer distribution.
+
+use super::*;
+
+impl NumericStep {
+    /// The Boolean read at the current word start, if it applies.
+    pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
+        let Some(lam) = self.answer_lam(g, words)? else {
+            return Ok(None);
+        };
+        if lam < self.cfg.min_lam {
+            return Ok(None);
+        }
+        Ok(self
+            .answer_dist(g, words)?
+            .map(|answers| AnswerRead { lam, answers }))
+    }
+
+    /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
+    pub(super) fn answer_lam(&self, g: &Graph, words: &[String]) -> Result<Option<f64>, String> {
+        let Some(b) = &self.data.boolean else {
+            return Ok(None);
+        };
+        // an address table with a Boolean read: the weight the read wrote (computed before the first word)
+        if let Some(a) = self.data.address.as_ref().filter(|a| a.boolean.is_some()) {
+            return match g.token_nodes().last() {
+                Some(&n) => Ok(one(g, n, NUMERIC_READ_BOOLEAN)),
+                None => Ok(self.address_lams(a, g, words)?.1),
+            };
+        }
+        let key = gate_key(words, &self.cfg.question, self.cfg.bool_key);
+        Ok(Some(b.gate.lam(&key)?))
+    }
+
+    /// The Boolean read's answer distribution at this word start, whatever its gate weight (None: no Boolean
+    /// read, or no status to answer).
+    pub(super) fn answer_dist(
+        &self,
+        g: &Graph,
+        words: &[String],
+    ) -> Result<Option<Vec<(String, f64)>>, String> {
+        let Some(b) = &self.data.boolean else {
+            return Ok(None);
+        };
+        if !self.memory {
+            return Err("the Boolean read needs a slot memory below it".into());
+        }
+        let mem = SlotView::of(g);
+        let index = &self.kernel.config().base_words;
+        let q: Vec<u32> = (self.cfg.question.words(words).iter())
+            .filter_map(|w| index.get(w).copied())
+            .collect();
+        Ok(b.comparison
+            .status_in(&q, &mem)
+            .and_then(|s| b.table.distribution(s)))
+    }
+}

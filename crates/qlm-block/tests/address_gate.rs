@@ -86,7 +86,6 @@ fn numeric_cfg() -> NumericReadConfig {
         },
         end_word: "\n".into(),
         max_offered: None,
-        bind_said_results: false,
     }
 }
 

@@ -41,8 +41,12 @@ const NUMERIC_READ_KEYS: &[&str] = &[
     "end_word",
     "capabilities",
     "max_offered",
-    "bind_said_results",
 ];
+
+/// Keys a frozen checkpoint may carry that no longer configure anything: accepted (each checked to be well formed)
+/// and ignored, a load-time translation. `bind_said_results` (E7): since T3 a mention that says a committed Result
+/// is that Result whatever the key says.
+const RETIRED_NUMERIC_READ_KEYS: &[&str] = &["bind_said_results"];
 
 fn num(x: f64) -> Json {
     Json::String(format!("{x:?}"))
@@ -175,9 +179,6 @@ impl NumericReadConfig {
         if let Some(m) = self.max_offered {
             v["max_offered"] = json!(m);
         }
-        if self.bind_said_results {
-            v["bind_said_results"] = json!(true);
-        }
         v
     }
 
@@ -191,8 +192,18 @@ impl NumericReadConfig {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
         // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
         // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
-        if let Some(k) = o.keys().find(|k| !NUMERIC_READ_KEYS.contains(&k.as_str())) {
+        let known =
+            |k: &str| NUMERIC_READ_KEYS.contains(&k) || RETIRED_NUMERIC_READ_KEYS.contains(&k);
+        if let Some(k) = o.keys().find(|k| !known(k.as_str())) {
             return Err(format!("numeric_read: unknown field {k:?}"));
+        }
+        for k in RETIRED_NUMERIC_READ_KEYS {
+            if let Some(v) = o
+                .get(*k)
+                .filter(|v| !matches!(v, Json::Null | Json::Bool(_)))
+            {
+                return Err(format!("{k}: {v} is not a boolean"));
+            }
         }
         let ops = strs(o, "ops")?
             .iter()
@@ -237,11 +248,6 @@ impl NumericReadConfig {
             max_offered: match o.get("max_offered") {
                 None | Some(Json::Null) => None,
                 Some(_) => Some(u(o, "max_offered")? as usize),
-            },
-            bind_said_results: match o.get("bind_said_results") {
-                None | Some(Json::Null) => false,
-                Some(Json::Bool(b)) => *b,
-                Some(v) => return Err(format!("bind_said_results: {v} is not a boolean")),
             },
         };
         cfg.check()?;

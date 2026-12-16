@@ -34,6 +34,32 @@ use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
 
+/// What wrote a quantity node: the provenance `op` of the nodes the quantity state writes (one name each).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuantityOp {
+    /// A record written for one read (a frame's quantity parsed for that read only).
+    Record,
+    /// A read's Goal (the question it answers).
+    Question,
+    /// A quantity mention, written once when a read first needs its segment, and addressed thereafter.
+    Mention,
+}
+
+impl QuantityOp {
+    pub fn name(self) -> &'static str {
+        match self {
+            QuantityOp::Record => "record",
+            QuantityOp::Question => "question",
+            QuantityOp::Mention => "mention",
+        }
+    }
+
+    /// The provenance of a node this op writes from the text (observed).
+    pub fn observed(self) -> Provenance {
+        prov(Mode::Observed, self.name(), None)
+    }
+}
+
 /// The attribute and relation types the quantity state uses (interned in the graph).
 #[derive(Clone, Copy, Debug)]
 pub struct QuantityTypes {
@@ -146,7 +172,7 @@ pub fn write_records_bound(
             out.push(n);
             continue;
         }
-        let n = g.add_node(NodeKind::Quantity, prov(Mode::Observed, "record", None))?;
+        let n = g.add_node(NodeKind::Quantity, QuantityOp::Record.observed())?;
         g.set_attr(n, t.value, r.value.clone())?;
         g.set_attr(n, t.sentence, int(r.sentence))?;
         g.set_attr(n, t.position, int(r.position))?;
@@ -360,11 +386,11 @@ impl GraphDerivation<'_> {
         let n = *self.records.get(k).ok_or("no such record")?;
         let s = match self.g.attr(n, self.t.sentence) {
             Some(Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).ok_or("bad sentence")?,
-            _ if self.g.kind(n) == Some(NodeKind::Result) => *self
+            // an addressed record (a mention, or the Result a mention is) has its sentence in this frame only
+            _ => *self
                 .sentences
                 .get(k)
-                .ok_or("no sentence for a bound record")?,
-            _ => return Err(format!("record node {n} has no sentence")),
+                .ok_or_else(|| format!("record node {n} has no sentence"))?,
         };
         Ok((self.value(n)?, s))
     }

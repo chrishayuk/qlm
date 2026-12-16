@@ -30,6 +30,7 @@
 mod derive;
 mod express;
 pub mod graph;
+pub mod mention;
 mod read;
 pub mod scorer;
 pub mod supplied;

@@ -83,10 +83,15 @@ pub(super) struct Sources {
 
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
+/// Graph nodes a pushed token may bring with it (its Token, and the reads, Results and mentions it can start).
+pub const NODES_PER_TOKEN: usize = 4;
+/// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
+pub const DOCUMENT_SPARE: usize = 16;
+
 pub fn document_budgets(max_tokens: usize) -> StateBudgets {
     StateBudgets {
-        max_nodes: max_tokens.saturating_mul(4).saturating_add(16),
-        max_edges: max_tokens.saturating_add(16),
+        max_nodes: (max_tokens.saturating_mul(NODES_PER_TOKEN)).saturating_add(DOCUMENT_SPARE),
+        max_edges: max_tokens.saturating_add(DOCUMENT_SPARE),
         max_dense_values: 0,
     }
 }
@@ -787,7 +792,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.written = super::steps::write(&mut g, token, &settled)?;
             }
             if let (Some(n), Some(p)) = (&self.numeric, pending) {
-                n.settle(&mut self.doc.graph_mut(), p, origin)?;
+                n.settle(&mut self.doc.graph_mut(), p)?;
             }
             self.cache = None;
             self.kept.clear();

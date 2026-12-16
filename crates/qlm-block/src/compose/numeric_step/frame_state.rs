@@ -1,0 +1,406 @@
+//! The frame's records, addressed on the graph (T3): a quantity is written once, as a **mention** node, the first time a
+//! read needs the closed segment that holds it, and every later read addresses that node. Nothing parses a closed
+//! segment twice. A segment's mentions are its quantities in order. Each mention is a Quantity node: its value, whether
+//! it is a number word, whether the question filter leaves it out, and its token offset in its word. A `mentions` edge
+//! from the Token of the word that says it reaches it. A mention whose words are a span that says a committed Result
+//! has an `is` edge to that Result, and the read's operand is the Result: identity, not a match by value.
+//!
+//! **Text-authoritative, still** (named and counted):
+//! - the trailing segment of a frame, not yet closed, is parsed for each read and not written;
+//! - the truncated first segment of a frame that has no label (a window), likewise;
+//! - the tokens around a record, which the scorer's templates read (until T2).
+//!
+//! A frame whose words do not split into its tokens one by one is parsed whole, as before.
+//!
+//! **Assumption (T4 removes it):** segments end at a sentence end or at a frame label pair (`label sep`), the QA
+//! frame's own boundary, so that a labelled frame starts on a segment boundary.
+//!
+//! The frame's records equal [`QuantityState::read`] of the frame's tokens (same records, same order), shown over
+//! every prefix of the gate texts (tests/t3_segments.rs). Edits to the graph take effect at the next read: a word
+//! start is read once.
+
+use super::*;
+use crate::quantity::graph::QuantityOp;
+use crate::quantity::mention::{frame_records, parse_segment, question, FrameSegment, Mention};
+use crate::quantity::{QuantityLexicon, Record};
+use qlm_wgraph::basics::TypeId;
+use std::ops::Range;
+
+/// Edge: Token → each quantity mention its word says.
+pub const MENTIONS: &str = "numeric.mentions";
+/// Edge: a mention → the committed Result its words say (identity).
+pub const MENTION_IS: &str = "numeric.is";
+/// Boolean attribute of a mention: written as a number word.
+pub const MENTION_WORD: &str = "mention/word";
+/// Boolean attribute of a mention: left out when its segment is the frame's question.
+pub const MENTION_SKIP: &str = "mention/skip_in_question";
+/// Integer attribute of a mention: its token's offset in its word.
+pub const MENTION_OFFSET: &str = "mention/offset";
+/// Row on a segment's last Token: the segment's mentions are written. [first word, first offset, last word, last
+/// offset] (word indices in the document, token offsets in those words).
+pub const SEGMENT: &str = "numeric.segment";
+const SEGMENT_WIDTH: usize = 4;
+
+/// The mention types, interned once (names declared above, nowhere else).
+#[derive(Clone, Copy, Debug)]
+pub struct MentionTypes {
+    pub mentions: TypeId,
+    pub is: TypeId,
+    pub word: TypeId,
+    pub skip: TypeId,
+    pub offset: TypeId,
+}
+
+impl MentionTypes {
+    pub fn intern(g: &mut Graph) -> MentionTypes {
+        MentionTypes {
+            mentions: g.types.id(MENTIONS),
+            is: g.types.id(MENTION_IS),
+            word: g.types.id(MENTION_WORD),
+            skip: g.types.id(MENTION_SKIP),
+            offset: g.types.id(MENTION_OFFSET),
+        }
+    }
+    pub fn lookup(g: &Graph) -> Option<MentionTypes> {
+        let t = |n: &str| g.types.get(n);
+        Some(MentionTypes {
+            mentions: t(MENTIONS)?,
+            is: t(MENTION_IS)?,
+            word: t(MENTION_WORD)?,
+            skip: t(MENTION_SKIP)?,
+            offset: t(MENTION_OFFSET)?,
+        })
+    }
+}
+
+/// A token of the frame: its word (index in the document) and its offset in that word.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct At {
+    word: usize,
+    offset: usize,
+}
+
+impl At {
+    fn row(first: At, last: At) -> [f64; SEGMENT_WIDTH] {
+        [first.word, first.offset, last.word, last.offset].map(|x| x as f64)
+    }
+}
+
+/// Where a segment's mentions come from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Source {
+    /// Written on the graph: read from the mention nodes.
+    Graph,
+    /// Closed but not yet written: parsed here, written by [`NumericStep::write_mentions`].
+    Pending,
+    /// Not closed (the trailing segment, or a window's truncated first one): parsed for this read only.
+    Text,
+}
+
+struct Segment {
+    range: Range<usize>,
+    source: Source,
+    mentions: Vec<Mention>,
+    /// Each mention's node (Source::Graph: the mention or the Result it is; otherwise none yet).
+    nodes: Vec<Option<NodeId>>,
+}
+
+/// A frame's state as a read takes it: the frame's words, its text and tokens, its records, and each record's node on
+/// the graph (None: parsed for this read; [`write_records_bound`] writes it in the read's region).
+pub(crate) struct FrameState {
+    pub range: Range<usize>,
+    pub text: String,
+    pub state: QuantityState,
+    pub nodes: Vec<Option<NodeId>>,
+    /// Each record's word in the document (None when the frame's words do not split into its tokens).
+    pub words: Option<Vec<usize>>,
+    tokens_at: Vec<At>,
+    segments: Vec<Segment>,
+    /// Each record's (segment, mention).
+    from: Vec<(usize, usize)>,
+}
+
+impl NumericStep {
+    /// The frame of `words` (the document's, to the word start read) and its records, addressed on `g` where its
+    /// segments' mentions are written. Reads the graph only.
+    pub(crate) fn frame_state(&self, g: &Graph, words: &[String]) -> Result<FrameState, String> {
+        let lex: &QuantityLexicon = &self.data.lexicon;
+        let range = frame(words, lex);
+        let text = frame_text(&words[range.clone()], &self.cfg.end_word);
+        let tokens = self.cfg.tokens.split(&text);
+        let Some(tokens_at) = self.tokens_at(words, range.clone(), &tokens) else {
+            // the words do not split into the frame's tokens one by one: parsed whole, placed nowhere
+            let state = QuantityState::read(&tokens, lex, &self.alu)?;
+            let n = state.records.len();
+            return Ok(FrameState {
+                range,
+                text,
+                state,
+                nodes: vec![None; n],
+                words: None,
+                tokens_at: Vec::new(),
+                segments: Vec::new(),
+                from: Vec::new(),
+            });
+        };
+        let types = MentionTypes::lookup(g);
+        let sentences = crate::quantity::mention::sentences(&tokens, lex);
+        let mut segments = Vec::with_capacity(sentences.len());
+        for s in sentences {
+            let closed = lex.sentence_end.contains(&tokens[s.end - 1])
+                && (s.start > 0 || self.starts_segment(words, range.start));
+            let written = closed
+                && types.is_some()
+                && self.segment_written(g, tokens_at[s.start], tokens_at[s.end - 1]);
+            let seg = match (closed, written) {
+                (true, true) => {
+                    let t = types.expect("looked up");
+                    let found = self.mentions_of(g, &t, &tokens_at, s.clone())?;
+                    let (mentions, nodes) = found.into_iter().unzip();
+                    Segment {
+                        range: s,
+                        source: Source::Graph,
+                        mentions,
+                        nodes,
+                    }
+                }
+                (closed, _) => {
+                    let mentions = parse_segment(&tokens[s.clone()], lex, &self.alu);
+                    let nodes = vec![None; mentions.len()];
+                    let source = if closed {
+                        Source::Pending
+                    } else {
+                        Source::Text
+                    };
+                    Segment {
+                        range: s,
+                        source,
+                        mentions,
+                        nodes,
+                    }
+                }
+            };
+            segments.push(seg);
+        }
+        let views: Vec<FrameSegment> = (segments.iter())
+            .map(|s| FrameSegment {
+                tokens: &tokens[s.range.clone()],
+                mentions: &s.mentions,
+            })
+            .collect();
+        let q = question(&views, lex);
+        let recs = frame_records(&views, lex);
+        let from: Vec<(usize, usize)> = recs.iter().map(|r| (r.segment, r.mention)).collect();
+        let nodes = from.iter().map(|&(s, m)| segments[s].nodes[m]).collect();
+        let record_words = (recs.iter())
+            .map(|r| tokens_at[segments[r.segment].range.start + r.record.position].word)
+            .collect();
+        let state = QuantityState {
+            sentences: segments.iter().map(|s| s.range.clone()).collect(),
+            question: q,
+            records: recs.into_iter().map(|r| r.record).collect::<Vec<Record>>(),
+            tokens,
+        };
+        Ok(FrameState {
+            range,
+            text,
+            state,
+            nodes,
+            words: Some(record_words),
+            tokens_at,
+            segments,
+            from,
+        })
+    }
+
+    /// Writes the mentions of the frame's closed segments that are not yet written (once: each segment's last Token
+    /// is then marked), and gives their records those nodes. A segment the graph has no room for stays parsed for
+    /// this read (nothing of it is written). Outside any region: the caller has checked that none is open.
+    pub(crate) fn write_mentions(&self, g: &mut Graph, f: &mut FrameState) -> Result<(), String> {
+        let e = |e: qlm_wgraph::StateError| format!("the quantity mentions: {e:?}");
+        if !f.segments.iter().any(|s| s.source == Source::Pending) {
+            return Ok(());
+        }
+        let qt = QuantityTypes::intern(g);
+        let mt = MentionTypes::intern(g);
+        let seg_t = g.declare_dense(SEGMENT, SEGMENT_WIDTH).map_err(e)?;
+        let nodes = g.token_nodes().to_vec();
+        for si in 0..f.segments.len() {
+            if f.segments[si].source != Source::Pending {
+                continue;
+            }
+            let s = &f.segments[si];
+            let last = f.tokens_at[s.range.end - 1];
+            let anchors: Vec<At> = (s.mentions.iter())
+                .map(|m| f.tokens_at[s.range.start + m.position])
+                .collect();
+            // room: one node per mention (and an identity edge at most each), a mentions edge on each anchor's Token,
+            // and the mark's row
+            let per_token: Vec<(NodeId, usize)> =
+                anchors.iter().map(|a| (nodes[a.word], 1)).collect();
+            let room = g.room_for(s.mentions.len(), &per_token).is_ok()
+                && super::dense_room(g, SEGMENT_WIDTH).is_ok()
+                && anchors.iter().all(|a| a.word < nodes.len());
+            if !room {
+                f.segments[si].source = Source::Text;
+                continue;
+            }
+            let mut used: Vec<NodeId> = Vec::new();
+            let mut written = Vec::with_capacity(anchors.len());
+            for (m, a) in s.mentions.iter().zip(&anchors) {
+                let n = g
+                    .add_node(NodeKind::Quantity, QuantityOp::Mention.observed())
+                    .map_err(e)?;
+                g.set_attr(n, qt.value, m.value.clone()).map_err(e)?;
+                g.set_attr(n, mt.word, Value::Bool(m.word)).map_err(e)?;
+                g.set_attr(n, mt.skip, Value::Bool(m.skip_in_question))
+                    .map_err(e)?;
+                g.set_attr(n, mt.offset, Value::int(a.offset as i64))
+                    .map_err(e)?;
+                g.add_edge(nodes[a.word], mt.mentions, n, 1.0).map_err(e)?;
+                let said = self.said_result(g, &qt, a.word, &m.value, &used);
+                if let Some(r) = said {
+                    used.push(r);
+                    g.add_edge(n, mt.is, r, 1.0).map_err(e)?;
+                }
+                written.push(Some(said.unwrap_or(n)));
+            }
+            let first = f.tokens_at[s.range.start];
+            g.set_dense(nodes[last.word], seg_t, &At::row(first, last))
+                .map_err(e)?;
+            let seg = &mut f.segments[si];
+            seg.source = Source::Graph;
+            seg.nodes = written;
+        }
+        for (i, &(s, m)) in f.from.iter().enumerate() {
+            f.nodes[i] = f.segments[s].nodes[m];
+        }
+        Ok(())
+    }
+
+    /// The token of each of the frame's tokens: its word and offset, when the frame's words split into exactly its
+    /// tokens (None otherwise).
+    fn tokens_at(&self, words: &[String], r: Range<usize>, tokens: &[String]) -> Option<Vec<At>> {
+        let mut at = Vec::with_capacity(tokens.len());
+        for i in r.filter(|&i| words[i] != self.cfg.end_word) {
+            for (offset, t) in self.cfg.tokens.split(&words[i]).into_iter().enumerate() {
+                if tokens.get(at.len()) != Some(&t) {
+                    return None;
+                }
+                at.push(At { word: i, offset });
+            }
+        }
+        (at.len() == tokens.len()).then_some(at)
+    }
+
+    /// Whether the frame starting at word `start` starts a segment: at the document's start, after a frame label
+    /// pair, or after a sentence end (the last token of the nearest earlier word that has tokens).
+    fn starts_segment(&self, words: &[String], start: usize) -> bool {
+        let lex = &self.data.lexicon;
+        if start == 0 {
+            return true;
+        }
+        if start >= 2
+            && lex.frame_labels.contains(&words[start - 2])
+            && words[start - 1] == lex.label_sep
+        {
+            return true;
+        }
+        let earlier = (words[..start].iter().rev())
+            .filter(|w| **w != self.cfg.end_word)
+            .map(|w| self.cfg.tokens.split(w))
+            .find(|t| !t.is_empty());
+        earlier.is_some_and(|t| t.last().is_some_and(|x| lex.sentence_end.contains(x)))
+    }
+
+    /// Whether the segment from `first` to `last` has its mentions written (its last Token carries their mark).
+    fn segment_written(&self, g: &Graph, first: At, last: At) -> bool {
+        let (Some(t), Some(&n)) = (g.types.get(SEGMENT), g.token_nodes().get(last.word)) else {
+            return false;
+        };
+        g.dense(n, t)
+            .is_some_and(|r| r == At::row(first, last).as_slice())
+    }
+
+    /// A written segment's mentions, in order, read from the graph (values from the nodes: what the graph holds is
+    /// what is read), each with its node (the Result it is, when it has an `is` edge).
+    fn mentions_of(
+        &self,
+        g: &Graph,
+        t: &MentionTypes,
+        tokens_at: &[At],
+        s: Range<usize>,
+    ) -> Result<Vec<(Mention, Option<NodeId>)>, String> {
+        let qt = QuantityTypes::lookup(g).ok_or("mentions without quantity types")?;
+        let nodes = g.token_nodes();
+        let (first, last) = (tokens_at[s.start].word, tokens_at[s.end - 1].word);
+        let mut out: Vec<(usize, Mention, Option<NodeId>)> = Vec::new();
+        for w in first..=last {
+            for e in g.edges(nodes[w], t.mentions) {
+                let m = e.dst;
+                let offset = match g.attr(m, t.offset) {
+                    Some(Value::Int(o)) => {
+                        num_traits::ToPrimitive::to_usize(o).ok_or("a bad mention offset")?
+                    }
+                    _ => return Err("a mention without its offset".into()),
+                };
+                let at = At { word: w, offset };
+                let Some(k) = s.clone().find(|&k| tokens_at[k] == at) else {
+                    continue; // a mention of another segment of this word
+                };
+                let node = g.edges(m, t.is).first().map_or(m, |x| x.dst);
+                let value = g
+                    .attr(node, qt.value)
+                    .cloned()
+                    .ok_or("a mention without a value")?;
+                let flag = |ty| g.attr(m, ty) == Some(&Value::Bool(true));
+                let mention = Mention {
+                    value,
+                    position: k - s.start,
+                    word: flag(t.word),
+                    skip_in_question: flag(t.skip),
+                };
+                out.push((k, mention, Some(node)));
+            }
+        }
+        out.sort_by_key(|x| x.0);
+        Ok(out.into_iter().map(|(_, m, n)| (m, n)).collect())
+    }
+
+    /// The committed Result the words at `word` say with `value`, if they do: `word` lies in a said span whose
+    /// saying has that value and expresses a committed, unrejected, unexpired Result with it (several: the highest
+    /// weight, then the lowest id). One not already `used` by an earlier mention of the segment.
+    fn said_result(
+        &self,
+        g: &Graph,
+        t: &QuantityTypes,
+        word: usize,
+        value: &Value,
+        used: &[NodeId],
+    ) -> Option<NodeId> {
+        let nodes = g.token_nodes();
+        let yes = Some(&Value::Bool(true));
+        let saying = (0..=word).rev().find_map(|i| {
+            let n = nodes[i];
+            g.attr(n, t.said_value)?;
+            let len = match g.attr(n, t.length) {
+                Some(Value::Int(l)) => num_traits::ToPrimitive::to_usize(l)?,
+                _ => return None,
+            };
+            (word < i + len && g.attr(n, t.said_value) == Some(value)).then_some(n)
+        })?;
+        (g.edges(saying, t.expresses).into_iter())
+            .filter(|e| {
+                g.attr(e.dst, t.committed) == yes
+                    && g.attr(e.dst, t.rejected) != yes
+                    && g.attr(e.dst, t.expired) != yes
+                    && g.attr(e.dst, t.value) == Some(value)
+                    && !used.contains(&e.dst)
+            })
+            .fold(None::<(f64, NodeId)>, |b, e| match b {
+                Some((bw, bn)) if bw > e.weight || (bw == e.weight && bn < e.dst) => Some((bw, bn)),
+                _ => Some((e.weight, e.dst)),
+            })
+            .map(|x| x.1)
+    }
+}

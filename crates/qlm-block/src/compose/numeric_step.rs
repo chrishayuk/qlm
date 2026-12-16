@@ -43,7 +43,6 @@ use qlm_alu::{Alu, Limits};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Mode;
 use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -57,9 +56,6 @@ pub const NUMERIC_ANSWERED: &str = "numeric.answered";
 /// With an address table: the Boolean read's weight and the key, as rows on the Token the read was made after.
 pub const NUMERIC_READ_BOOLEAN: &str = "numeric.read.boolean";
 pub const NUMERIC_READ_KEY: &str = "numeric.read.key";
-/// Boolean attribute of a saying Token (E7 only): the said word was stated in the input text (true) or produced by
-/// the session (false); absent when its origin was not given.
-pub const SAID_OBSERVED: &str = "said/observed";
 
 /// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
 /// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.
@@ -142,7 +138,12 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
 }
 
 mod address;
-mod operands;
+mod boolean;
+mod features;
+mod frame_state;
+mod offer;
+use frame_state::FrameState;
+pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SEGMENT};
 mod rows;
 mod settle;
 #[cfg(test)]
@@ -278,281 +279,6 @@ impl NumericStep {
                 None => String::new(),
             },
         }
-    }
-
-    /// The said values a Goal offers, read from its `candidate` edges.
-    fn values(&self, g: &Graph, goal: NodeId) -> Vec<(String, f64)> {
-        match QuantityTypes::lookup(g) {
-            Some(t) => self
-                .cfg
-                .expression
-                .distribution(&answer_values(g, goal, &t)),
-            None => Vec::new(),
-        }
-    }
-
-    fn offer_goal(&self, g: &Graph, token: NodeId) -> Option<NodeId> {
-        let t = g.types.get(NUMERIC_OFFER)?;
-        g.edges(token, t).first().map(|e| e.dst)
-    }
-
-    fn gate(&self, words: &[String]) -> Result<f64, String> {
-        let key = gate_key(words, &self.cfg.question, self.cfg.value_key);
-        self.data.value_gate.lam(&key)
-    }
-
-    /// The features of the word start after the newest Token (one implementation: the rows report them, and an
-    /// address table keys the reads' weights by them). Known before the read derives.
-    pub(crate) fn features(&self, g: &Graph, words: &[String]) -> Result<Features, String> {
-        let lex = &self.data.lexicon;
-        let r = frame(words, lex);
-        let text = frame_text(&words[r.clone()], &self.cfg.end_word);
-        let toks = self.cfg.tokens.split(&text);
-        let state = QuantityState::read(&toks, lex, &self.alu)?;
-        let placed = self.record_words(words, r.clone(), toks.len(), &state);
-        let question = match self.cfg.question.find(words) {
-            None => Some(0),
-            Some((s, m)) => {
-                (placed.as_ref()).map(|w| w.iter().filter(|&&w| s <= w && w < m).count())
-            }
-        };
-        let newest = g.token_nodes().last().copied();
-        let kind = match newest {
-            None => "start",
-            Some(n) if g.token(n).is_some_and(|t| t as u32 == self.end) => "end",
-            Some(n) if self.spell.token_word(g, n).is_some() => "spelled",
-            Some(_) if self.is_number(&words[words.len() - 1])? => "number",
-            Some(_) => "word",
-        };
-        let said = (QuantityTypes::lookup(g)).map_or(0, |t| {
-            let nodes = g.token_nodes();
-            (r.clone().filter_map(|i| nodes.get(i)))
-                .filter(|&&n| g.attr(n, t.said_value).is_some())
-                .count()
-        });
-        let id = |w: &String| match *w == self.cfg.end_word {
-            true => Some(self.end),
-            false => self.kernel.config().base_words.get(w).copied(),
-        };
-        let back = |k: usize| words.len().checked_sub(k).map(|i| id(&words[i]));
-        Ok(Features {
-            records: state.records.len(),
-            question,
-            said,
-            kind,
-            w1: back(1),
-            w2: back(2),
-        })
-    }
-
-    /// The reads' weights and the key row at the word start after the newest Token, with an address table.
-    fn address_lams(
-        &self,
-        a: &AddressTable,
-        g: &Graph,
-        words: &[String],
-    ) -> Result<(f64, Option<f64>, Vec<f64>), String> {
-        let row = a.row(&self.features(g, words)?);
-        let key = a.key_of_row(&row);
-        let v = a.lam(&key, false)?.unwrap_or(0.0);
-        Ok((v, a.lam(&key, true)?, row))
-    }
-
-    /// The value read's weight at the word start after the newest Token: the word-keyed gate, or with an address
-    /// table the weight the read wrote (computed before the first word).
-    fn value_lam(&self, g: &Graph, words: &[String]) -> Result<f64, String> {
-        match &self.data.address {
-            None => self.gate(words),
-            Some(a) => match g.token_nodes().last() {
-                Some(&n) => one(g, n, NUMERIC_READ)
-                    .ok_or_else(|| "the numeric read of this word start has not been made".into()),
-                None => Ok(self.address_lams(a, g, words)?.0),
-            },
-        }
-    }
-
-    /// The read in force at the word start after the newest Token, if it was made.
-    fn offer(&self, g: &Graph, words: &[String]) -> Result<Option<Offer>, String> {
-        let Some(&newest) = g.token_nodes().last() else {
-            // before the first word: no frame, so no value; nothing to keep
-            let lam = self.value_lam(g, words)?;
-            return Ok(Some(Offer {
-                given: ValueRead {
-                    lam,
-                    values: Vec::new(),
-                },
-                cont: None,
-                goal: None,
-            }));
-        };
-        let goal = self.offer_goal(g, newest);
-        if let Some(w) = continues(g, newest) {
-            let all = ValueRead {
-                lam: 1.0,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            };
-            let (_, values, _) = self.kernel.magnitudes(&all);
-            return Ok(Some(Offer {
-                given: ValueRead::default(),
-                cont: Some(ValueRead { lam: w, values }),
-                goal,
-            }));
-        }
-        Ok(one(g, newest, NUMERIC_READ).map(|lam| Offer {
-            given: ValueRead {
-                lam,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            },
-            cont: None,
-            goal,
-        }))
-    }
-
-    /// Room for what one pushed id can make the read write on a node that exists: a saying's edges on the newest
-    /// Token (when the value follows its sign word). Checked before the push changes anything, so a refusal
-    /// leaves the graph and the session as they were. The rest of a settlement cannot be refused: attributes
-    /// and removals take no budget, it writes no dense value, and the pushed word's own Token takes at most
-    /// [`NumericStep::token_room`] edges, inside the per-node budget the composition sizes.
-    pub fn room(&self, g: &Graph) -> Result<(), String> {
-        let b = g.state_budgets().ok_or(NO_ROOM)?;
-        match g.token_nodes().last() {
-            Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
-                Err(format!("{NO_ROOM} (edges on the newest Token)"))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// Makes the read of the current word start, if it has not been made: the gate, and where it opens, the
-    /// frame's derivations on the graph ([`offer_in_region`]). Writes [`NUMERIC_READ`] and, with an offer,
-    /// [`NUMERIC_OFFER`] on the newest Token. Nothing inside a spelled word, after the read's sign word, or
-    /// before the first word. Returns whether derivations were run. A refusal writes nothing.
-    pub fn read(&self, g: &mut Graph, policy: &mut dyn ReadPolicy) -> Result<bool, String> {
-        self.read_with(g, policy, false)
-    }
-
-    /// [`NumericStep::read`]; with `every`, the frame's derivations run whatever the gate's weight (for rows: a
-    /// read below `min_lam` still enters no mixture, so the distribution is unchanged).
-    pub(crate) fn read_with(
-        &self,
-        g: &mut Graph,
-        policy: &mut dyn ReadPolicy,
-        every: bool,
-    ) -> Result<bool, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
-        if self.spell.open(g).is_some() {
-            return Ok(false);
-        }
-        let Some(&newest) = g.token_nodes().last() else {
-            return Ok(false);
-        };
-        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
-            return Ok(false);
-        }
-        // the read is written on the document's Token nodes: not while the caller holds a region open
-        if g.open_regions() > 0 {
-            return Err("the numeric read while a region is open on the document graph".into());
-        }
-        // room for the read's mark and its offer edge, before anything is derived or written
-        dense_room(g, 1)?;
-        g.room_for(0, &[(newest, 1)]).map_err(e)?;
-        let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
-        let offer = g.types.id(NUMERIC_OFFER);
-        let words = self.words(g);
-        // with an address table: both reads' weights and the key, from the graph's features, written beside the read
-        let (lam, address) = match &self.data.address {
-            None => (self.gate(&words)?, None),
-            Some(a) => {
-                let (v, b, row) = self.address_lams(a, g, &words)?;
-                dense_room(g, 1 + row.len() + usize::from(b.is_some()))?;
-                (v, Some((b, row)))
-            }
-        };
-        let mut ran = false;
-        let mut goal = None;
-        if every || lam >= self.cfg.min_lam {
-            let r = frame(&words, &self.data.lexicon);
-            let text = frame_text(&words[r.clone()], &self.cfg.end_word);
-            let toks = self.cfg.tokens.split(&text);
-            let state = QuantityState::read(&toks, &self.data.lexicon, &self.alu)?;
-            if !state.records.is_empty() {
-                // E7 (opt-in): records that say a committed Result are that Result
-                let bound = match self.cfg.bind_said_results {
-                    false => Vec::new(),
-                    true => (self.record_words(&words, r, toks.len(), &state))
-                        .map(|w| self.said_operands(g, &w, &state))
-                        .unwrap_or_default(),
-                };
-                policy.begin(&text)?;
-                ran = true;
-                goal = offer_in_region(g, &state, policy, &self.cfg, &self.alu, &bound)?;
-            }
-        }
-        g.set_dense(newest, read, &[lam]).map_err(e)?;
-        if let Some((b, row)) = address {
-            let k = g.declare_dense(NUMERIC_READ_KEY, row.len()).map_err(e)?;
-            g.set_dense(newest, k, &row).map_err(e)?;
-            if let Some(b) = b {
-                let t = g.declare_dense(NUMERIC_READ_BOOLEAN, 1).map_err(e)?;
-                g.set_dense(newest, t, &[b]).map_err(e)?;
-            }
-        }
-        if let Some(goal) = goal {
-            g.add_edge(newest, offer, goal, 1.0).map_err(e)?;
-        }
-        Ok(ran)
-    }
-
-    /// The Boolean read at the current word start, if it applies.
-    fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
-        let Some(lam) = self.answer_lam(g, words)? else {
-            return Ok(None);
-        };
-        if lam < self.cfg.min_lam {
-            return Ok(None);
-        }
-        Ok(self
-            .answer_dist(g, words)?
-            .map(|answers| AnswerRead { lam, answers }))
-    }
-
-    /// The Boolean read's gate weight at this word start (None: the composition has no Boolean read).
-    fn answer_lam(&self, g: &Graph, words: &[String]) -> Result<Option<f64>, String> {
-        let Some(b) = &self.data.boolean else {
-            return Ok(None);
-        };
-        // an address table with a Boolean read: the weight the read wrote (computed before the first word)
-        if let Some(a) = self.data.address.as_ref().filter(|a| a.boolean.is_some()) {
-            return match g.token_nodes().last() {
-                Some(&n) => Ok(one(g, n, NUMERIC_READ_BOOLEAN)),
-                None => Ok(self.address_lams(a, g, words)?.1),
-            };
-        }
-        let key = gate_key(words, &self.cfg.question, self.cfg.bool_key);
-        Ok(Some(b.gate.lam(&key)?))
-    }
-
-    /// The Boolean read's answer distribution at this word start, whatever its gate weight (None: no Boolean
-    /// read, or no status to answer).
-    fn answer_dist(
-        &self,
-        g: &Graph,
-        words: &[String],
-    ) -> Result<Option<Vec<(String, f64)>>, String> {
-        let Some(b) = &self.data.boolean else {
-            return Ok(None);
-        };
-        if !self.memory {
-            return Err("the Boolean read needs a slot memory below it".into());
-        }
-        let mem = SlotView::of(g);
-        let index = &self.kernel.config().base_words;
-        let q: Vec<u32> = (self.cfg.question.words(words).iter())
-            .filter_map(|w| index.get(w).copied())
-            .collect();
-        Ok(b.comparison
-            .status_in(&q, &mem)
-            .and_then(|s| b.table.distribution(s)))
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
