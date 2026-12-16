@@ -4,29 +4,50 @@
 //! marked, the session's caches at the position dropped), refused with a typed [`GraphEditError`] that leaves the
 //! graph, the caches and the edit log as they were.
 //!
-//! A Token edit ([`GraphEditRequest::TokenSet`]) is the first request through it. It is a test enabler: it adds no
-//! path to prediction (prediction reads the Token nodes as it always has). The mention and slot edits move onto this
-//! entry point on 17 Dec 2026 and their own methods are then deleted (set_mention_value, repoint_mention, set_slot,
-//! move_slot, clear_slot); their refusals become variants of [`GraphEditError`] then.
+//! Every graph edit is a request of this entry point: a Token's word ([`GraphEditRequest::TokenSet`]), a mention's
+//! value or identity ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]: [`super::graph_edit`])
+//! and a slot of the slot memory ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
+//! [`GraphEditRequest::SlotClear`]: [`super::slot_edit`]). Each family's refusals are typed variants of
+//! [`GraphEditError`] (the Token edit's own, [`GraphEditError::Mention`], [`GraphEditError::Slot`]), and the route's
+//! own refusals, whatever the edit, are [`GraphEditError::Route`].
+//!
+//! A Token edit is a test enabler: it adds no path to prediction (prediction reads the Token nodes as it always has).
 //!
 //! What a Token edit does NOT change, deliberately: the story's own copies of its tokens (StoryState's counts and
 //! kept sentences, the story-memory decay's token copy, which re-syncs on node ids and not on token values, the exact
 //! memory). Those are the stores whose authority the StoryState intervention measures; the migration to an index
 //! rebuilt from the Token nodes is its own change.
-use super::graph_edit::{token_held, EditFailure, GraphEdit, OpenRead};
+use super::edit_route::EditRouteError;
+use super::graph_edit::{
+    repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
+};
 use super::numeric_step::MentionTypes;
+use super::slot_edit::{clear_slot, move_slot, set_slot, SlotEditError};
+use qlm_alu::Value;
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
 use qlm_wgraph::{Graph, RetokenError, TokenEditCapability};
 
 /// A graph edit, as a caller asks for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphEditRequest {
     /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
     TokenSet { node: NodeId, token: u32 },
+    /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
+    MentionValue { mention: NodeId, value: Value },
+    /// Mention `mention` is identified with the earlier committed Result `to` ([`repoint`]).
+    MentionRepoint { mention: NodeId, to: NodeId },
+    /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
+    SlotSet { key: u32, class: u32, value: u32 },
+    /// The value in slot `class` of entity `key` moves to the same slot of entity `to_key`, keeping its write time
+    /// ([`move_slot`]).
+    SlotMove { key: u32, class: u32, to_key: u32 },
+    /// Slot `class` of entity `key` is emptied ([`clear_slot`]).
+    SlotClear { key: u32, class: u32 },
 }
 
-/// Why a graph edit was refused. Nothing was changed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Why a graph edit was refused. Nothing was changed, except where [`GraphEditError::graph_changed`] says so (the
+/// session then ends).
+#[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditError {
     /// The node is not a Token node.
     NotAToken(NodeId),
@@ -61,10 +82,28 @@ pub enum GraphEditError {
     /// after a Token edit's checks: it keeps the number of Tokens and their sentences (END is refused) and writes a
     /// word of the vocabulary, so the nodes stay a story the session's limits accept.
     Reindex(crate::story::IndexMismatch),
-    /// The session refused before the edit was checked (after a failed push, during a push or a read, a graph
-    /// without budgets): the edit route's own refusals, text until 17 Dec 2026, when the mention and slot edits move
-    /// onto this entry point and the route's refusals become typed variants with theirs (NEW_NODE_IN_REGION).
-    Session(String),
+    /// A mention edit's refusal ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]).
+    Mention(MentionEditError),
+    /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
+    /// [`GraphEditRequest::SlotClear`]).
+    Slot(SlotEditError),
+    /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
+    /// budgets; or an applied edit that could not be marked).
+    Route(EditRouteError),
+}
+
+impl GraphEditError {
+    /// Whether the graph was changed anyway: a slot move whose undo failed ([`SlotEditError::graph_changed`]). The
+    /// session then ends: its graph no longer says what its log does.
+    pub fn graph_changed(&self) -> bool {
+        matches!(self, GraphEditError::Slot(e) if e.graph_changed())
+    }
+}
+
+impl From<EditRouteError> for GraphEditError {
+    fn from(e: EditRouteError) -> Self {
+        GraphEditError::Route(e)
+    }
 }
 
 impl std::fmt::Display for GraphEditError {
@@ -106,7 +145,9 @@ impl std::fmt::Display for GraphEditError {
             }
             GraphEditError::Unavailable => TokenEditUnavailable.fmt(f),
             GraphEditError::Reindex(e) => write!(f, "the story's stores after the edit: {e}"),
-            GraphEditError::Session(m) => f.write_str(m),
+            GraphEditError::Mention(e) => e.fmt(f),
+            GraphEditError::Slot(e) => e.fmt(f),
+            GraphEditError::Route(e) => e.fmt(f),
         }
     }
 }
@@ -231,30 +272,41 @@ fn write_rows(g: &mut Graph, node: NodeId, rows: &TokenRows) -> Result<(), qlm_w
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed.
     pub fn apply_graph_edit(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+        use GraphEditError::{Mention, Slot};
         match edit {
-            GraphEditRequest::TokenSet { node, token } => {
-                let bounds = self
-                    .token_edit_bounds()
-                    .ok_or(GraphEditError::NoTokenGraph)?;
-                bounds.word(token)?;
-                let rows = self.token_rows(token).ok_or(GraphEditError::NoTokenGraph)?;
-                let mut typed = None;
-                let out = self.edit_graph(|g| {
-                    token_set(g, bounds, node, token, &rows).map_err(|e| {
-                        let f = EditFailure::from(e.to_string());
-                        typed = Some(e);
-                        f
-                    })
-                });
-                match out {
-                    // the story's stores and the numeric step's word index are indexes of the words
-                    Ok(()) => self
-                        .reindex_after_token_edit()
-                        .map_err(GraphEditError::Reindex),
-                    Err(m) => Err(typed.unwrap_or(GraphEditError::Session(m))),
-                }
+            GraphEditRequest::TokenSet { node, token } => self.apply_token_set(node, token),
+            GraphEditRequest::MentionValue { mention, value } => {
+                self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
+            }
+            GraphEditRequest::MentionRepoint { mention, to } => {
+                self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
+            }
+            GraphEditRequest::SlotSet { key, class, value } => {
+                let cfg = self.slots_to_edit()?;
+                self.edit_graph(|g| set_slot(g, &cfg, key, class, value).map_err(Slot))
+            }
+            GraphEditRequest::SlotMove { key, class, to_key } => {
+                let cfg = self.slots_to_edit()?;
+                self.edit_graph(|g| move_slot(g, &cfg, key, class, to_key).map_err(Slot))
+            }
+            GraphEditRequest::SlotClear { key, class } => {
+                let cfg = self.slots_to_edit()?;
+                self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
             }
         }
+    }
+
+    /// A Token edit ([`token_set`]); the story's stores and the numeric step's word index are rebuilt after it (they
+    /// are indexes of the words).
+    fn apply_token_set(&mut self, node: NodeId, token: u32) -> Result<(), GraphEditError> {
+        let bounds = self
+            .token_edit_bounds()
+            .ok_or(GraphEditError::NoTokenGraph)?;
+        bounds.word(token)?;
+        let rows = self.token_rows(token).ok_or(GraphEditError::NoTokenGraph)?;
+        self.edit_graph(|g| token_set(g, bounds, node, token, &rows))?;
+        self.reindex_after_token_edit()
+            .map_err(GraphEditError::Reindex)
     }
 }
 

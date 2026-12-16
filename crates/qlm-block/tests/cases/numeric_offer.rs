@@ -273,6 +273,7 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
 /// accepted.
 #[test]
 fn a_held_mention_is_editable_once_its_offer_expires() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
     use qlm_block::compose::graph_edit::{MentionEditError, OpenRead};
     let (mut s, _, m) = session(None);
     let (spell, end) = (m.v1() as u32, m.end() as u32);
@@ -297,8 +298,11 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     // the sign word: the offer continues, and its position is not read
     let (mut held, mut free) = (Vec::new(), Vec::new());
     for x in s.mentions() {
-        match s.set_mention_value(x.node, "5".parse().unwrap()) {
-            Err(MentionEditError::Held(h)) => {
+        match s.apply_graph_edit(R::MentionValue {
+            mention: x.node,
+            value: "5".parse().unwrap(),
+        }) {
+            Err(GraphEditError::Mention(MentionEditError::Held(h))) => {
                 assert!(matches!(h.by, OpenRead::Offer { .. }), "{h}");
                 held.push(x.node);
             }
@@ -316,14 +320,21 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     s.push(spell).unwrap();
     s.push(spell + 2 + 1).unwrap();
     assert!(matches!(
-        s.set_mention_value(held[0], "5".parse().unwrap()),
-        Err(MentionEditError::Held(_))
+        s.apply_graph_edit(R::MentionValue {
+            mention: held[0],
+            value: "5".parse().unwrap()
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Held(_)))
     ));
     s.push(spell + 1).unwrap();
     // the word ended, the value was said, and the offer expired: the same edits are accepted
     assert_eq!(s.traces().len(), said + 1);
     for &x in &held {
-        s.set_mention_value(x, "5".parse().unwrap()).unwrap();
+        s.apply_graph_edit(R::MentionValue {
+            mention: x,
+            value: "5".parse().unwrap(),
+        })
+        .unwrap();
     }
     assert_eq!(s.graph_edits().len(), free.len() + held.len());
     s.next_log_probs().unwrap();

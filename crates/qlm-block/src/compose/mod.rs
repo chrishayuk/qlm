@@ -44,6 +44,7 @@ mod build;
 mod config;
 mod document;
 pub mod edit_request;
+pub mod edit_route;
 mod evidence;
 mod generate;
 pub mod graph_edit;

@@ -1,5 +1,6 @@
 //! Graph edits: typed edits of a composed session's working graph between pushes, made by a caller (an experiment
-//! or an acceptance test), never by the model. They let a causal test hold the text constant and change the graph
+//! or an acceptance test, as requests of the one entry point [`super::ComposedSession::apply_graph_edit`]), never by
+//! the model. They let a causal test hold the text constant and change the graph
 //! state the reads compute from: an operand mention's value, which Result a mention is, or a slot of the slot memory
 //! (entity -> slot class -> value: [`super::slot_edit`]).
 //!
@@ -73,24 +74,6 @@ pub mod keys {
         ("node", NODE),
         ("token_set", TOKEN_SET),
     ];
-}
-
-/// Why an edit was refused, and whether the graph was changed anyway (only when undoing a partial write failed, which
-/// ends the session: its graph no longer says what its log does).
-#[derive(Clone, Debug, PartialEq)]
-pub struct EditFailure {
-    pub message: String,
-    pub graph_changed: bool,
-}
-
-impl From<String> for EditFailure {
-    /// A refusal before anything was written.
-    fn from(message: String) -> Self {
-        EditFailure {
-            message,
-            graph_changed: false,
-        }
-    }
 }
 
 /// One edit of the working graph by a caller.
@@ -247,14 +230,14 @@ impl std::fmt::Display for HeldByOpenRead {
     }
 }
 
-/// Why a mention edit was refused: typed, so a caller matches the variant, not the text.
-#[derive(Clone, Debug, PartialEq)]
+/// Why a mention edit was refused (wrapped in [`super::edit_request::GraphEditError::Mention`]): typed, so a caller
+/// matches the variant, not the text. The edit route's own refusals are [`super::edit_route::EditRouteError`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MentionEditError {
     /// A read depends on the mention.
     Held(HeldByOpenRead),
-    /// Any other refusal (not a mention, not a number, a bad target, the budget): nothing was written. Text until a
-    /// follow-up (dated 16 Dec 2026: typed variants for these refusals, with the slot edits' NEW_NODE_IN_REGION, on
-    /// 17 Dec).
+    /// Any other refusal of the mention edit itself (not a mention, not a number, a bad target, the budget): nothing
+    /// was written. Text: typed variants for these refusals are a follow-up of their own.
     Refused(String),
 }
 
@@ -450,117 +433,7 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
     out
 }
 
-/// Whether marks can be written to `g` at all: it has budgets (every write needs them). Each mark goes to a node the
-/// edit itself has just written under the same checks (`scope`, `writable`), so once an edit succeeds its marks can be
-/// written.
-fn markable(g: &Graph) -> Result<(), String> {
-    match g.state_budgets() {
-        Some(_) => Ok(()),
-        None => Err("a graph edit on a graph without budgets".into()),
-    }
-}
-
-/// Marks `nodes` with the index of their edit.
-fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), String> {
-    let (t, v) = (g.types.id(NODE_MARK), Value::int(index as i64));
-    for &n in nodes {
-        g.set_attr(n, t, v.clone())
-            .map_err(|e| format!("marking edited node {n}: {e:?}"))?;
-    }
-    Ok(())
-}
-
-/// Logs an applied edit, then marks its nodes with `mark`: the edit is in the log before anything else can fail, so an
-/// applied edit is never unlogged (and the session, having edits, makes no fitting rows). A marking failure is an
-/// error naming the logged edit.
-fn log_and_mark(
-    log: &mut Vec<GraphEdit>,
-    g: &mut Graph,
-    done: GraphEdit,
-    mark: impl FnOnce(&mut Graph, &[NodeId], usize) -> Result<(), String>,
-) -> Result<(), String> {
-    let (index, nodes) = (log.len(), done.nodes());
-    log.push(done);
-    mark(g, &nodes, index)
-        .map_err(|e| format!("graph edit {index} applied and logged, but not marked: {e}"))
-}
-
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Refused after a failed push (the session's parts may disagree).
-    pub(super) fn editable(&self) -> Result<(), String> {
-        match self.broken() {
-            true => Err("a graph edit after a failed push".into()),
-            false => Ok(()),
-        }
-    }
-
-    /// Applies one edit to the document's graph, logs it, then marks the nodes it edited ([`NODE_MARK`]). Refused
-    /// after a failed push, while the graph is borrowed (a push or a read in progress), and on a graph without budgets
-    /// (checked before anything is written). Every node marked was written by the edit under the same checks, so the
-    /// mark cannot fail after the edit; if it did, the edit stays logged (an applied edit is never unlogged) and the
-    /// session ends ([`log_and_mark`]).
-    pub(super) fn edit_graph(
-        &mut self,
-        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, EditFailure>,
-    ) -> Result<(), String> {
-        self.editable()?;
-        let shared = self.document().shared();
-        let mut g = (shared.try_borrow_mut())
-            .map_err(|_| "a graph edit during a push or a read".to_string())?;
-        markable(&g)?;
-        let done = match edit(&mut g) {
-            Ok(done) => done,
-            Err(f) => {
-                if f.graph_changed {
-                    self.incomplete = true;
-                    self.forget_position();
-                }
-                return Err(f.message);
-            }
-        };
-        // the edit is on the graph: the distributions already read at this position are not (they are read again)
-        self.forget_position();
-        let out = log_and_mark(&mut self.graph_edits, &mut g, done, mark);
-        if out.is_err() {
-            self.incomplete = true;
-        }
-        out
-    }
-
-    /// Sets mention `mention`'s value ([`set_mention_value`]), logged as a graph edit.
-    pub fn set_mention_value(
-        &mut self,
-        mention: NodeId,
-        value: Value,
-    ) -> Result<(), MentionEditError> {
-        self.edit_mention(|g| set_mention_value(g, mention, value))
-    }
-
-    /// Identifies mention `mention` with the committed Result `to` ([`repoint`]), logged as a graph edit.
-    pub fn repoint_mention(&mut self, mention: NodeId, to: NodeId) -> Result<(), MentionEditError> {
-        self.edit_mention(|g| repoint(g, mention, to))
-    }
-
-    /// [`Self::edit_graph`] of a mention edit, keeping its typed refusal.
-    fn edit_mention(
-        &mut self,
-        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, MentionEditError>,
-    ) -> Result<(), MentionEditError> {
-        let mut held = None;
-        let out = self.edit_graph(|g| {
-            edit(g).map_err(|e| {
-                if let MentionEditError::Held(h) = e {
-                    held = Some(h);
-                }
-                EditFailure::from(e.to_string())
-            })
-        });
-        out.map_err(|e| match held {
-            Some(h) => MentionEditError::Held(h),
-            None => MentionEditError::Refused(e),
-        })
-    }
-
     /// The graph edits made, in order.
     pub fn graph_edits(&self) -> &[GraphEdit] {
         &self.graph_edits
@@ -579,38 +452,6 @@ mod tests {
 
     fn bare() -> Graph {
         Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final)
-    }
-
-    fn graph() -> Graph {
-        let mut g = bare();
-        g.set_state_budgets(StateBudgets {
-            max_nodes: 8,
-            max_edges: 8,
-            max_dense_values: 0,
-        });
-        g
-    }
-
-    /// An injected marking failure: the edit stays logged (never unlogged), and the error names it.
-    #[test]
-    fn a_failed_mark_leaves_the_edit_logged() {
-        let mut g = graph();
-        let mut log = Vec::new();
-        let edit = GraphEdit::SlotClear {
-            key: 1,
-            class: 0,
-            old: 2,
-            node: 0,
-        };
-        let e = log_and_mark(&mut log, &mut g, edit.clone(), |_, _, _| {
-            Err("injected".into())
-        })
-        .unwrap_err();
-        assert!(
-            e.contains("applied and logged") && e.contains("injected"),
-            "{e}"
-        );
-        assert_eq!(log, [edit]);
     }
 
     /// Two Tokens, a mention on each (the second identified with a Result), and a Goal: (graph, mentions, the Result,
@@ -720,11 +561,5 @@ mod tests {
         let e = set_mention_value(&mut g, a, Value::int(9)).unwrap_err();
         assert_eq!(e, MentionEditError::Held(HeldByOpenRead { mention: a, by }));
         assert!(e.to_string().contains(HELD_BY_OPEN_READ));
-    }
-
-    #[test]
-    fn marks_need_budgets() {
-        assert!(markable(&bare()).unwrap_err().contains("without budgets"));
-        assert!(markable(&graph()).is_ok());
     }
 }
