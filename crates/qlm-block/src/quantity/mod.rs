@@ -32,6 +32,7 @@ mod express;
 pub mod graph;
 mod read;
 pub mod scorer;
+pub mod supplied;
 mod tokens;
 mod transform;
 

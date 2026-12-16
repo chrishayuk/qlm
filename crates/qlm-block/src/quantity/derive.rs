@@ -4,7 +4,7 @@ use super::transform::Transform;
 use super::QuantityState;
 use crate::invoke::Invocable;
 use crate::readout::pairwise_sum;
-use qlm_alu::{Alu, AluOp, ErrorClass, Value};
+use qlm_alu::{Alu, AluOp, Value};
 use std::ops::Range;
 
 /// An operand of a derivation: a record of the state, or an earlier derivation.
@@ -124,6 +124,8 @@ fn too_large(v: &Value, max: &Option<Value>) -> bool {
 struct Builder<'a> {
     alu: &'a Alu,
     cfg: &'a DeriveConfig,
+    /// cfg.ops as programs, in the same order (executed by the one program executor).
+    supplied: Vec<Invocable>,
     refused: usize,
 }
 
@@ -144,29 +146,21 @@ impl Builder<'_> {
         b: &Value,
         level: usize,
     ) -> Option<Value> {
-        let op = match t {
-            (Transform::Alu(op), _) => *op,
+        // one executor: a supplied operation is a program as an acquired capability is (quantity::supplied)
+        let (v, resource) = match t {
+            (Transform::Alu(op), _) => {
+                let i = (self.cfg.ops.iter().position(|o| o == op)).expect("an offered operation");
+                super::supplied::apply(&self.supplied[i], a, b, self.alu)
+            }
             (Transform::Capability { .. }, Some(i)) => {
-                let (v, resource) =
-                    self.cfg.capabilities[*i].apply(&[a.clone(), b.clone()], self.alu);
-                if resource {
-                    self.refused += 1;
-                }
-                return v
-                    .filter(|v| level < self.cfg.bound_from || !too_large(v, &self.cfg.max_abs));
+                self.cfg.capabilities[*i].apply(&[a.clone(), b.clone()], self.alu)
             }
             (Transform::Capability { .. }, None) => unreachable!("capabilities carry their index"),
         };
-        match self.alu.apply(op, &[a.clone(), b.clone()]) {
-            Ok(v) if level >= self.cfg.bound_from && too_large(&v, &self.cfg.max_abs) => None,
-            Ok(v) => Some(v),
-            Err(e) => {
-                if e.class() == ErrorClass::Resource {
-                    self.refused += 1;
-                }
-                None
-            }
+        if resource {
+            self.refused += 1;
         }
+        v.filter(|v| level < self.cfg.bound_from || !too_large(v, &self.cfg.max_abs))
     }
 }
 
@@ -239,9 +233,13 @@ pub(super) fn derive_with(
         items.push(d);
     }
     let mut scores = Vec::new();
+    let supplied = (cfg.ops.iter())
+        .map(|&op| super::supplied::supplied(op))
+        .collect::<Result<Vec<_>, String>>()?;
     let mut b = Builder {
         alu,
         cfg,
+        supplied,
         refused: 0,
     };
     let transforms = b.transforms();
