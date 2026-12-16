@@ -566,7 +566,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// The steps' read phase at the current word start, outside a distribution (a push): the step chain's own
-    /// [`super::steps::make_reads`] over the whole order, the same phase [`ComposedSession::next_log_probs`] runs
+    /// [`super::steps::make_reads`] over [`Self::read_range`], the same phase [`ComposedSession::next_log_probs`] runs
     /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
     /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
     fn make_reads(&mut self) -> Result<bool, String> {
@@ -586,7 +586,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         wrote
     }
 
-    /// Counts `made` reads and logs the read they kept.
     /// The steps whose read phase the session makes: the numeric step's (none without one). The one range both the
     /// chain's run (next_log_probs, whose transform covers the same step) and a read at push use, so the two make the
     /// same reads; [`super::steps::make_reads`] checks that no step outside it has a read phase.
@@ -594,6 +593,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.numeric_at.map_or(0..0, |at| at..at + 1)
     }
 
+    /// Counts `made` reads and logs the read they kept.
     fn count_reads(&mut self, made: usize) {
         self.reads += made;
         if made > 0 {

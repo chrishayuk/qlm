@@ -318,7 +318,7 @@ impl NumericStep {
 
     /// Advances by `tok` (before it is on the graph): `below` is the distribution below the step here (any row
     /// of the right width when [`NumericStep::needs_below`] says it is not read). The read of this word start
-    /// must have been made ([`NumericStep::read`]). Inside a spelled word the posterior on the word's Goal is
+    /// must have been made (the step chain's read phase, `StepOperator::make_read`). Inside a spelled word the posterior on the word's Goal is
     /// updated; everything else is returned for [`NumericStep::settle`]. A value said by this id is added to
     /// `traces`.
     pub fn advance(
@@ -454,7 +454,7 @@ impl Operator for NumericStep {
         self.id
     }
     /// The distribution at the graph's position: the row below mixed with the reads in force there. Reads the
-    /// graph alone; the read of the word start must have been made ([`NumericStep::read`]).
+    /// graph alone; the read of the word start must have been made (the step chain's read phase).
     fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
         let words = self.words(g);
         let o = (self.offer(g, &words)?)
