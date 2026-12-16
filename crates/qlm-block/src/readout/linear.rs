@@ -137,10 +137,10 @@ fn group_stats(
         }
         if let Mode::Input(o, c0, c1) = &mut mode {
             // o[rows] = e (m x v) . W[c0..c1]^T (v x nc)
+            assert!(*c0 <= *c1 && *c1 <= dd + 1 && w.len() == (dd + 1) * v);
             let nc = *c1 - *c0;
             if nc > 0 {
                 let out = &mut o[(r0 - lo) * nc..(r0 - lo + m) * nc];
-                assert!(*c1 <= dd + 1 && w.len() == (dd + 1) * v);
                 // SAFETY: sm is m x v (row stride v): sm.len() = m * v by its slice. The second operand is W's rows
                 // c0..c1 read transposed (v x nc, row stride 1, column stride v): the largest index read is
                 // c0 * v + (v - 1) + (nc - 1) * v = c1 * v - 1 < (dd + 1) * v = w.len(), asserted above. out is

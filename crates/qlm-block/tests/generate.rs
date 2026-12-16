@@ -111,16 +111,23 @@ fn a_choosers_error_ends_generation_with_the_ids_so_far() {
     );
     assert_eq!(r.unwrap_err(), "stop here");
     assert_eq!(ids.len(), 3);
-    // an id outside the vocabulary is refused by the push, and ends it the same way
-    let (ids, r) = s.generate(
-        Stop {
-            max_tokens: 10,
-            end: None,
-        },
-        |_| Ok(usize::MAX >> 1),
-    );
-    assert!(r.is_err());
-    assert!(ids.is_empty());
+    // the ids so far are in the document
+    let before = s.pushed();
+    assert_eq!(before, 4);
+    // an id outside the vocabulary is refused, and ends generation the same way: the first id out of range, one
+    // that would wrap to a valid id if narrowed to 32 bits, and one past u32 outright
+    for bad in [m.v1(), m.v1() + (1usize << 32), usize::MAX >> 1] {
+        let (ids, r) = s.generate(
+            Stop {
+                max_tokens: 10,
+                end: None,
+            },
+            |_| Ok(bad),
+        );
+        assert!(r.is_err(), "{bad}");
+        assert!(ids.is_empty(), "{bad}");
+        assert_eq!(s.pushed(), before, "nothing pushed for {bad}");
+    }
 }
 
 #[test]

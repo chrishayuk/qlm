@@ -28,8 +28,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let step = (self.next_log_probs())
                 .and_then(|lp| choose(&lp))
                 .and_then(|t| {
-                    self.push_unscored_from(t as u32, Mode::Statistical)?;
-                    Ok(t as u32)
+                    // never narrowed: an id past u32 would wrap to a valid one and be pushed silently
+                    let t = u32::try_from(t).map_err(|_| format!("id {t} out of range"))?;
+                    self.push_unscored_from(t, Mode::Statistical)?;
+                    Ok(t)
                 });
             match step {
                 Ok(t) => {
