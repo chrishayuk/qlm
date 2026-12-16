@@ -128,7 +128,11 @@ pub fn main(args: &[String]) {
 fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
     let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
     let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
-    let text = TextLayer::of_checkpoint(ck.vocab.clone(), sections.spell.as_ref())?;
+    let text = TextLayer::of_checkpoint(
+        ck.vocab.clone(),
+        sections.spell.as_ref(),
+        sections.segmentation.as_ref(),
+    )?;
     // the model sections, read once with the others, build the model (the composition does not read them)
     let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);

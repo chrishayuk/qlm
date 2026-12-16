@@ -234,11 +234,14 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `steps` = {"section": the `steps` section's JSON (qlm_block::sections::steps), "arrays": {name: float64 array}}
 /// places distribution steps in the composition's order; every array the section names must be given, with its
 /// shape, and no other.
+/// `segmentation` = the `segmentation` section's JSON (qlm_block::sections::segmentation: name, fold_case, letters,
+/// digit_zeros as code points, and the Unicode version the classes were written under) sets how the checkpoint's text
+/// is cut into tokens.
 /// With `replace`, `base` may have sections: the ones given take the place of its own, or are added,
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, segmentation=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -267,6 +270,7 @@ pub(crate) fn write_sections(
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
     steps: Option<&Bound<'_, PyDict>>,
     numeric_address: Option<PyRef<'_, crate::address_table::PyAddressTable>>,
+    segmentation: Option<&Bound<'_, PyDict>>,
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
@@ -379,6 +383,8 @@ pub(crate) fn write_sections(
             slot_rules: None,
             steps: Vec::new(),
             model,
+            // set below, after the composition's sections
+            segmentation: None,
         },
     };
     if let Some(d) = steps {
@@ -400,6 +406,12 @@ pub(crate) fn write_sections(
         s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
+    s.segmentation = segmentation
+        .map(|d| -> PyResult<_> {
+            let v = crate::from_py_json(py, d.as_any())?;
+            b::sections::segmentation::from_section(&v).map_err(err)
+        })
+        .transpose()?;
     // native E3: the parent's numeric read with this address table (only that section is replaced)
     if let Some(t) = numeric_address {
         if !replace || s.numeric.is_some() {

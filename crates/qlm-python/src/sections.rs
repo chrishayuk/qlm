@@ -402,7 +402,13 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
             let mut ck = qlm_format::Checkpoint::open(path)?;
             let mut secs = PyCheckpointSections::of(&ck)?;
             let text = with_text
-                .then(|| b::TextLayer::of_checkpoint(ck.vocab.clone(), secs.s.spell.as_ref()))
+                .then(|| {
+                    b::TextLayer::of_checkpoint(
+                        ck.vocab.clone(),
+                        secs.s.spell.as_ref(),
+                        secs.s.segmentation.as_ref(),
+                    )
+                })
                 .transpose()
                 .map_err(qlm_format::Error::Format)?;
             ck.ints.clear();

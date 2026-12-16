@@ -65,6 +65,7 @@ pub mod policy;
 pub mod read_templates;
 pub mod readout_refit;
 pub mod readout_rows;
+pub mod segmentation;
 pub mod slots;
 pub mod spell;
 pub mod steps;
@@ -79,6 +80,7 @@ pub use model::{ModelSections, MODEL_FEATURES};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
+pub use segmentation::SegmentationSection;
 pub use slots::{SlotRead, SlotSection};
 pub use spell::SpellSection;
 pub use steps::{StepPlace, StepRead, StepSection};
@@ -111,6 +113,10 @@ pub const FEATURES: &[(&str, &str)] = &[
 ];
 
 const COMPOSITION: &str = "composition";
+
+/// (section name, feature) of the text sections: data for the text layer, read by every loader (neither a composition
+/// stage nor a part of the base model, so the base model loader accepts them).
+pub const TEXT_FEATURES: &[(&str, &str)] = &[(segmentation::NAME, "segmentation/1")];
 
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,6 +192,8 @@ pub struct Sections {
     pub steps: Vec<StepSection>,
     /// The model sections (parts of the base model, read by [`crate::Model`]).
     pub model: ModelSections,
+    /// How the checkpoint's text is cut into tokens (section `segmentation`); without it, [`segmentation::TEXT_1`].
+    pub segmentation: Option<SegmentationSection>,
 }
 
 impl Sections {
@@ -351,6 +359,7 @@ impl Sections {
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
         model::check_features(ck, FEATURES)?;
+        model::check_features(ck, TEXT_FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
         let capabilities = get(capabilities::NAME)
@@ -394,6 +403,9 @@ impl Sections {
                 .transpose()?
                 .unwrap_or_default(),
             model: ModelSections::from_checkpoint(ck)?,
+            segmentation: get(segmentation::NAME)
+                .map(segmentation::from_section)
+                .transpose()?,
         };
         let mut s = s;
         if let Some(v) = get(COMPOSITION) {
@@ -429,6 +441,7 @@ impl Sections {
             capabilities,
             capability_address,
             execution_contracts,
+            segmentation,
             model.readout,
             model.story_read,
             model.interaction,
@@ -503,6 +516,9 @@ impl Sections {
                 execution_contracts::to_section(c),
             ));
         }
+        if let Some(s) = &self.segmentation {
+            secs.push((segmentation::NAME, segmentation::to_section(s)));
+        }
         if !self.steps.is_empty() {
             secs.push((steps::NAME, steps::to_section(&self.steps, &mut out)));
         }
@@ -517,6 +533,7 @@ fn feature_of(name: &str) -> &'static str {
     FEATURES
         .iter()
         .chain(MODEL_FEATURES)
+        .chain(TEXT_FEATURES)
         .find(|(n, _)| *n == name)
         .map(|(_, f)| *f)
         .unwrap_or_default()

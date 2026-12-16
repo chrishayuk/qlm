@@ -55,6 +55,7 @@ pub const SUPPORTED: &[&str] = &[
     "interaction/1",
     "story-params/1",
     "readout-rows/1",
+    "segmentation/1",
 ];
 
 /// The start of [`Model::from_checkpoint`]'s refusal of a checkpoint with composition sections.

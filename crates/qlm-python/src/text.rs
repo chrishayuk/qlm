@@ -35,7 +35,15 @@ impl PyTextLayer {
             inner: inner.map_err(err)?,
         })
     }
-    /// The tokens of `text` (ts_prep's tokenizer; no sentence ends).
+    /// How the layer cuts text into tokens: the checkpoint's `segmentation` section (its JSON), `text/1` without one.
+    #[getter]
+    fn segmentation(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::to_py_json(
+            py,
+            &b::sections::segmentation::to_section(self.inner.segmentation()),
+        )
+    }
+    /// The tokens of `text` (the layer's segmentation; no sentence ends).
     fn tokens(&self, text: &str) -> Vec<String> {
         self.inner.tokens(text)
     }

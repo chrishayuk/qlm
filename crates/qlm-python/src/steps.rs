@@ -32,8 +32,8 @@ fn need_len(v: &[f64], n: usize, what: &str) -> PyResult<()> {
     Ok(())
 }
 
-/// ts_prep's tokenizer (the one the CLI and the training data use): lowercase words, numbers
-/// and single other characters.
+/// ts_prep's tokenizer (`text/1`, the segmentation of every checkpoint without a segmentation section): lowercase
+/// words, numbers and single other characters. A checkpoint's own segmentation is `Model.words`.
 #[pyfunction]
 fn tokenize(text: &str) -> Vec<String> {
     qlm_format::text::tokenize(text)

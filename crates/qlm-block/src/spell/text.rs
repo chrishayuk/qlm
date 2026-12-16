@@ -4,7 +4,8 @@
 //! `v6/engine_candidate.py` `CandidateBackend.words/encode/decode` under `v6/openvocab.py`
 //! `OVBackend.encode/decode`):
 //!
-//! - **words:** ts_prep's tokenizer ([`qlm_format::text::tokenize`]), with a sentence end
+//! - **words:** the checkpoint's segmentation ([`qlm_format::text::tokenize_with`]; ts_prep's, `text/1`, for a
+//!   checkpoint without a segmentation section), with a sentence end
 //!   after `.`, `!` or `?` when a word follows (not a closing quote), and after a closing
 //!   quote that follows one of them when a word follows;
 //! - **encode:** a word is its base id and a sentence end is END (= V). Over a closed
@@ -15,6 +16,8 @@
 //!   `<unk>` of that text is replaced by its spelled word, unless the counts disagree.
 //!
 //! The layer is lossy (case, spacing); decode(encode(text)) is a normalised text.
+
+use crate::sections::SegmentationSection;
 
 use super::{Piece, SpellVocab};
 use std::collections::HashMap;
@@ -45,6 +48,8 @@ pub struct TextLayer {
     index: HashMap<String, u32>,
     unk: Option<u32>,
     spell: Option<SpellVocab>,
+    /// How text is cut into words: checkpoint data (`text/1` without a segmentation section).
+    segmentation: SegmentationSection,
 }
 
 impl TextLayer {
@@ -68,6 +73,7 @@ impl TextLayer {
             index,
             unk,
             spell: None,
+            segmentation: SegmentationSection::text_1(),
         })
     }
 
@@ -98,15 +104,33 @@ impl TextLayer {
         Ok(t)
     }
 
-    /// The layer of a checkpoint: open with a spell section (named by its `text`), else closed.
+    /// The layer of a checkpoint: open with a spell section (named by its `text`), else closed; segmented by its
+    /// segmentation section, else `text/1`.
     pub fn of_checkpoint(
         vocab: Vec<String>,
         spell: Option<&crate::sections::SpellSection>,
+        segmentation: Option<&SegmentationSection>,
     ) -> Result<Self, String> {
-        match spell {
+        let t = match spell {
             Some(s) => Self::open(vocab, s.vocab.clone(), &s.text),
             None => Self::closed(vocab),
+        }?;
+        match segmentation {
+            Some(s) => t.with_segmentation(s.clone()),
+            None => Ok(t),
         }
+    }
+
+    /// This layer cutting text by `segmentation` (checked: [`qlm_format::text::Segmentation::check`]).
+    pub fn with_segmentation(mut self, segmentation: SegmentationSection) -> Result<Self, String> {
+        segmentation.segmentation.check()?;
+        self.segmentation = segmentation;
+        Ok(self)
+    }
+
+    /// How the layer cuts text into words.
+    pub fn segmentation(&self) -> &SegmentationSection {
+        &self.segmentation
     }
 
     pub fn name(&self) -> &str {
@@ -139,14 +163,14 @@ impl TextLayer {
         self.index.get(word).copied()
     }
 
-    /// The tokens of `text` (ts_prep's tokenizer, no sentence ends).
+    /// The tokens of `text` (the layer's segmentation, no sentence ends).
     pub fn tokens(&self, text: &str) -> Vec<String> {
-        qlm_format::text::tokenize(text)
+        qlm_format::text::tokenize_with(&self.segmentation.segmentation, text)
     }
 
     /// The words of `text` with its sentence ends.
     pub fn words(&self, text: &str) -> Vec<TextWord> {
-        sentence_words(text)
+        sentence_words_of(self.tokens(text))
     }
 
     /// Base ids of words (no spelling, no sentence ends): a word outside the vocabulary is
@@ -165,7 +189,7 @@ impl TextLayer {
     /// `<unk>` (closed).
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, String> {
         let mut out = Vec::new();
-        for w in sentence_words(text) {
+        for w in self.words(text) {
             let w = match w {
                 TextWord::End => {
                     out.push(self.end());
@@ -236,8 +260,14 @@ impl TextLayer {
 
 /// The words of `text` with a sentence end after `.`, `!` or `?` when a word other than a
 /// closing quote follows, and after a quote that follows one of them when a word follows.
-pub fn sentence_words(text: &str) -> Vec<TextWord> {
-    let ws = qlm_format::text::tokenize(text);
+/// Under `text/1` ([`qlm_format::text::tokenize`]): the reference the text layer's tests compare with.
+#[cfg(test)]
+pub(crate) fn sentence_words(text: &str) -> Vec<TextWord> {
+    sentence_words_of(qlm_format::text::tokenize(text))
+}
+
+/// Sentence ends placed among tokens, as [`sentence_words`] places them.
+fn sentence_words_of(ws: Vec<String>) -> Vec<TextWord> {
     let mut out = Vec::with_capacity(ws.len() + ws.len() / 8);
     for (i, w) in ws.iter().enumerate() {
         let next = ws.get(i + 1);
