@@ -300,6 +300,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         r
     }
 
+    /// The id of the supplied operation set this engine resolves supplied Results in (`SuppliedSet::id`): with the
+    /// checkpoint id, it identifies what a numeric read could compute. It is fixed by the engine revision, so it is
+    /// not part of [`Self::record`] (whose fields a zero-difference gate compares).
+    pub fn supplied_set(&self) -> Result<&'static str, String> {
+        crate::quantity::supplied::set().map(|s| s.id())
+    }
+
     /// With the computation reads above the open vocabulary, their derivations scored by `policy`. The word stream
     /// they read is the step's, from the Token nodes ([`NumericStep::words`]).
     pub fn with_numeric(

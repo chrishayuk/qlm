@@ -317,7 +317,10 @@ def test_quantities_and_capability_results_on_the_graph():
         assert g.kind(n) == "result" and g.provenance(n) == {"mode": "acquired", "op": "plus1", "by": cap.id}
         assert sorted(t for t, _ in g.edges(n, "derived_from")) == recs
     alu = [n for n, it in zip(nodes, d.items) if it[1] == "ADD"]
-    assert alu and g.provenance(alu[0])["mode"] == "supplied" and g.provenance(alu[0])["by"] is None
+    # one operation identity (T1.2a): a supplied Result names its supplied entry's content id, as an acquired one does
+    by = {g.provenance(n)["by"] for n in alu}
+    assert alu and all(g.provenance(n)["mode"] == "supplied" for n in alu)
+    assert len(by) == 1 and all(isinstance(b, str) and len(b) == 64 and b != cap.id for b in by)
     assert HasValue("value", 6).address(g, goal) == [(n, 1.0) for n in by_cap]
 
 

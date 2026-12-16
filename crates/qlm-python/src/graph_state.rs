@@ -17,8 +17,9 @@ use qlm_alu::{NodeId as RefId, Value};
 use qlm_wgraph as g;
 use qlm_wgraph::basics::TypeId;
 
-/// The longest decimal text of a Python number written to the graph (an int's or a Fraction's), as the engine's
-/// readers bound a checkpoint's numbers.
+/// The longest decimal text of a Python number written to the graph (an int's or a Fraction's). Wider than a
+/// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts write large exact values directly, and this only
+/// guards against an unbounded parse.
 const PY_VALUE_MAX_DIGITS: usize = 1 << 16;
 
 pyo3::create_exception!(

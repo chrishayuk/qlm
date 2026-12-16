@@ -34,3 +34,44 @@ fn the_set_is_built_once_and_its_id_is_stable() {
         .collect();
     assert_eq!(a.id(), qlm_format::sha256_hex(&bytes));
 }
+
+/// The supplied entries' ids are content ids, the same in every process and build of this program semantics: one
+/// pinned as a literal, and the set's.
+#[test]
+fn the_entry_ids_are_pinned() {
+    let s = set().unwrap();
+    let add = s.get(AluOp::Add).unwrap().id.to_string();
+    assert_eq!(add, GOLDEN_ADD);
+    assert_eq!(s.id(), GOLDEN_SET);
+}
+
+const GOLDEN_ADD: &str = "22d7919030f6d2c12e9d1e22723ca943b1f6fe394e2c846de6abf7fa1a60f3aa";
+const GOLDEN_SET: &str = "ea3d0595ebb218282e8d29f0f8b0ce874e39f5cea3db61fa16600cc116f166de";
+
+/// The per-read cost T1.2a removed: building every supplied program (as each read did before) against looking the
+/// built set up. A measurement, not a check: `cargo test --release --test supplied_set -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn build_cost_before_and_after() {
+    const READS: u32 = 2000;
+    let ops: Vec<AluOp> = AluOp::ALL.into_iter().filter(|o| o.arity() == 2).collect();
+    let t = std::time::Instant::now();
+    for _ in 0..READS {
+        for &op in &ops {
+            std::hint::black_box(supplied(op).unwrap());
+        }
+    }
+    let before = t.elapsed() / READS;
+    let s = set().unwrap();
+    let t = std::time::Instant::now();
+    for _ in 0..READS {
+        for &op in &ops {
+            std::hint::black_box(s.get(op).unwrap());
+        }
+    }
+    let after = t.elapsed() / READS;
+    eprintln!(
+        "BUILD-COST per read: before {before:?} (build {} programs), after {after:?} (look up)",
+        ops.len()
+    );
+}
