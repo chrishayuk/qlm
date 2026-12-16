@@ -1,19 +1,18 @@
 //! `config.segmentation` (version 1): how text is cut into tokens, as checkpoint data ([`Segmentation`]).
 //!
 //! ```text
-//! {"version": 1, "name": "text/2", "fold_case": true, "letters": "alphabetic",
-//!  "digit_zeros": [48, 1632, 2406], "marks": [[768, 879], [2304, 2307]], "joiners": [8204, 8205],
-//!  "unicode": "16.0.0"}
+//! {"version": 1, "name": "text/2", "fold": "declared", "fold_map": [[65, [97]], [304, [105, 775]], ...],
+//!  "letters": "declared", "letter_ranges": [[65, 90], [97, 122], ...], "digit_zeros": [48, 1632, 2406],
+//!  "marks": [[768, 879], ...], "joiners": [8204, 8205], "unicode": "15.0.0"}
 //! ```
-//! Code points throughout. The section's writer computes `digit_zeros` (each the zero of a ten-digit Nd block),
-//! `marks` (inclusive ranges of combining marks, category M*) and `joiners` (e.g. ZWNJ, ZWJ) from its own Unicode
-//! tables, so no such table is compiled into the engine. `unicode` is the Unicode version the classes were written
-//! under: required, and checked against the engine's, only when a class consults std's tables
-//! ([`Segmentation::consults_std_tables`]). A checkpoint without the section is segmented as [`TEXT_1`]
+//! Code points throughout. The section's writer computes the declared lists from its own Unicode tables; the engine
+//! consults none for them ([`qlm_format::text`]). `unicode` is the writer's Unicode version, provenance only.
+//! `fold` is `none`, `std_lower` (text/1's) or `declared` (with `fold_map`); `letters` is `ascii_lower` (text/1's) or
+//! `declared` (with `letter_ranges`). A checkpoint without the section is segmented as [`TEXT_1`]
 //! ([`qlm_format::text::text_1`]); the name [`TEXT_1`] is reserved for that value.
 
 use super::fields::{bad, Sec};
-use qlm_format::text::{Letters, Segmentation};
+use qlm_format::text::{Fold, Letters, Segmentation};
 use qlm_format::Result;
 use serde_json::{json, Value};
 
@@ -23,6 +22,14 @@ pub(super) const NAME: &str = "segmentation";
 pub const TEXT_1: &str = "text/1";
 /// The longest segmentation name.
 pub const MAX_NAME_CHARS: usize = 64;
+
+/// The values of `fold`.
+pub const FOLD_NONE: &str = "none";
+pub const FOLD_STD_LOWER: &str = "std_lower";
+/// The value of `fold` and `letters` whose list is given (`fold_map`, `letter_ranges`).
+pub const DECLARED: &str = "declared";
+/// The value of `letters` for ASCII a-z.
+pub const LETTERS_ASCII_LOWER: &str = "ascii_lower";
 
 /// A segmentation and its name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,26 +48,54 @@ impl SegmentationSection {
     }
 }
 
-const FIELDS: [&str; 8] = [
+const FIELDS: [&str; 10] = [
     "version",
     "name",
-    "fold_case",
+    "fold",
+    "fold_map",
     "letters",
+    "letter_ranges",
     "digit_zeros",
     "marks",
     "joiners",
     "unicode",
 ];
 
+fn cp(c: &char) -> u32 {
+    *c as u32
+}
+
+fn ranges_json(r: &[(char, char)]) -> Value {
+    json!(r
+        .iter()
+        .map(|(lo, hi)| [cp(lo), cp(hi)])
+        .collect::<Vec<_>>())
+}
+
 /// The section's JSON.
 pub fn to_section(s: &SegmentationSection) -> Value {
     let g = &s.segmentation;
-    let cp = |c: &char| *c as u32;
-    let zeros: Vec<u32> = g.digit_zeros.iter().map(cp).collect();
-    let marks: Vec<[u32; 2]> = g.marks.iter().map(|(lo, hi)| [cp(lo), cp(hi)]).collect();
-    let joiners: Vec<u32> = g.joiners.iter().map(cp).collect();
-    let mut v = json!({"version": 1, "name": s.name, "fold_case": g.fold_case, "letters": g.letters.name(),
-        "digit_zeros": zeros, "marks": marks, "joiners": joiners});
+    let mut v = json!({"version": 1, "name": s.name,
+        "digit_zeros": g.digit_zeros.iter().map(cp).collect::<Vec<_>>(),
+        "marks": ranges_json(&g.marks), "joiners": g.joiners.iter().map(cp).collect::<Vec<_>>()});
+    v["fold"] = match &g.fold {
+        Fold::None => json!(FOLD_NONE),
+        Fold::StdLower => json!(FOLD_STD_LOWER),
+        Fold::Declared(map) => {
+            let m: Vec<Value> = (map.iter())
+                .map(|(k, t)| json!([cp(k), t.chars().map(|c| cp(&c)).collect::<Vec<_>>()]))
+                .collect();
+            v["fold_map"] = json!(m);
+            json!(DECLARED)
+        }
+    };
+    v["letters"] = match &g.letters {
+        Letters::AsciiLower => json!(LETTERS_ASCII_LOWER),
+        Letters::Declared(r) => {
+            v["letter_ranges"] = ranges_json(r);
+            json!(DECLARED)
+        }
+    };
     if let Some(u) = &g.unicode {
         v["unicode"] = json!(u);
     }
@@ -106,6 +141,42 @@ fn ranges(s: &Sec, key: &str) -> Result<Vec<(char, char)>> {
     }
 }
 
+/// A fold map: `[[from, [to, ...]], ...]`.
+fn fold_map(s: &Sec) -> Result<Vec<(char, String)>> {
+    let Some(list) = s.get("fold_map")?.as_array() else {
+        return bad(format!(
+            "{}: fold_map is a list of [code point, [code points]]",
+            s.name
+        ));
+    };
+    let entry = |e: &Value| match e.as_array().map(Vec::as_slice) {
+        Some([from, to]) => {
+            let to: Option<String> = to.as_array()?.iter().map(code_point).collect();
+            Some((code_point(from)?, to?))
+        }
+        _ => None,
+    };
+    match list.iter().map(entry).collect::<Option<Vec<_>>>() {
+        Some(m) => Ok(m),
+        None => bad(format!(
+            "{}: an entry of fold_map is not [code point, [code points]]",
+            s.name
+        )),
+    }
+}
+
+/// The declared list `key` is given exactly when `kind` is [`DECLARED`].
+fn list_iff_declared(s: &Sec, field: &str, kind: &str, key: &str) -> Result<()> {
+    match (kind == DECLARED, s.opt(key).is_some()) {
+        (true, false) => bad(format!("{}: {field} {DECLARED} needs {key}", s.name)),
+        (false, true) => bad(format!(
+            "{}: {key} is given only with {field} {DECLARED}",
+            s.name
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// A name a reader can quote: non-empty, at most [`MAX_NAME_CHARS`], printable ASCII without spaces; [`TEXT_1`] only
 /// for ts_prep's segmentation.
 fn check_name(s: &Sec, name: &str, segmentation: &Segmentation) -> Result<()> {
@@ -116,7 +187,9 @@ fn check_name(s: &Sec, name: &str, segmentation: &Segmentation) -> Result<()> {
             s.name
         ));
     }
-    if name == TEXT_1 && *segmentation != qlm_format::text::text_1() {
+    let mut legacy = segmentation.clone();
+    legacy.unicode = None;
+    if name == TEXT_1 && legacy != qlm_format::text::text_1() {
         return bad(format!(
             "{}: the name {TEXT_1} is reserved for ts_prep's segmentation",
             s.name
@@ -128,9 +201,24 @@ fn check_name(s: &Sec, name: &str, segmentation: &Segmentation) -> Result<()> {
 /// The section's segmentation, checked ([`Segmentation::check`]).
 pub fn from_section(v: &Value) -> Result<SegmentationSection> {
     let s = Sec::versioned(&format!("config.{NAME}"), v, &FIELDS)?;
-    let letters = s.text("letters")?;
-    let Some(letters) = Letters::from_name(letters) else {
-        return bad(format!("{}: unknown letters {letters:?}", s.name));
+    let fold_kind = s.text("fold")?;
+    if ![FOLD_NONE, FOLD_STD_LOWER, DECLARED].contains(&fold_kind) {
+        return bad(format!("{}: unknown fold {fold_kind:?}", s.name));
+    }
+    list_iff_declared(&s, "fold", fold_kind, "fold_map")?;
+    let fold = match fold_kind {
+        FOLD_NONE => Fold::None,
+        FOLD_STD_LOWER => Fold::StdLower,
+        _ => Fold::Declared(fold_map(&s)?),
+    };
+    let letters_kind = s.text("letters")?;
+    if ![LETTERS_ASCII_LOWER, DECLARED].contains(&letters_kind) {
+        return bad(format!("{}: unknown letters {letters_kind:?}", s.name));
+    }
+    list_iff_declared(&s, "letters", letters_kind, "letter_ranges")?;
+    let letters = match letters_kind {
+        LETTERS_ASCII_LOWER => Letters::AsciiLower,
+        _ => Letters::Declared(ranges(&s, "letter_ranges")?),
     };
     let unicode = match s.opt("unicode") {
         None => None,
@@ -139,7 +227,7 @@ pub fn from_section(v: &Value) -> Result<SegmentationSection> {
         })?),
     };
     let segmentation = Segmentation {
-        fold_case: s.flag("fold_case")?,
+        fold,
         letters,
         digit_zeros: code_points(&s, "digit_zeros")?,
         marks: ranges(&s, "marks")?,
@@ -160,30 +248,34 @@ pub fn from_section(v: &Value) -> Result<SegmentationSection> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use qlm_format::text::unicode_version;
 
     fn text_2() -> SegmentationSection {
         SegmentationSection {
             name: "text/2".into(),
             segmentation: Segmentation {
-                fold_case: true,
-                letters: Letters::Alphabetic,
+                fold: Fold::Declared(vec![('A', "a".into()), ('\u{130}', "i\u{307}".into())]),
+                letters: Letters::Declared(vec![('a', 'z'), ('\u{e0}', '\u{ff}')]),
                 digit_zeros: vec!['0', '\u{660}'],
                 marks: vec![('\u{300}', '\u{36f}')],
                 joiners: vec!['\u{200c}', '\u{200d}'],
-                unicode: Some(unicode_version()),
+                unicode: Some("15.0.0".into()),
             },
         }
     }
 
     #[test]
     fn round_trips() {
-        for s in [SegmentationSection::text_1(), text_2()] {
+        let mut none = text_2();
+        none.segmentation.fold = Fold::None;
+        for s in [SegmentationSection::text_1(), text_2(), none] {
             assert_eq!(from_section(&to_section(&s)).unwrap(), s);
         }
-        assert!(to_section(&SegmentationSection::text_1())
-            .get("unicode")
-            .is_none());
+        let t1 = to_section(&SegmentationSection::text_1());
+        assert!(
+            t1.get("unicode").is_none()
+                && t1.get("fold_map").is_none()
+                && t1.get("letter_ranges").is_none()
+        );
     }
 
     #[test]
@@ -194,39 +286,50 @@ mod tests {
             from_section(&v).unwrap_err().to_string()
         };
         assert!(with("letters", json!("klingon")).contains("unknown letters"));
+        assert!(with("letters", json!(LETTERS_ASCII_LOWER))
+            .contains("letter_ranges is given only with"));
+        assert!(with("fold", json!("upper")).contains("unknown fold"));
+        assert!(with("fold", json!(FOLD_NONE)).contains("fold_map is given only with"));
+        assert!(with("fold_map", json!([[65]])).contains("not [code point, [code points]]"));
+        assert!(with("fold_map", json!([[65, []]])).contains("has 0 characters"));
+        assert!(
+            with("fold_map", json!([[66, [98]], [65, [97]]])).contains("fold entries at U+0041")
+        );
+        assert!(with("letter_ranges", json!([[98, 97]])).contains("letter ranges at U+0062"));
         assert!(with("digit_zeros", json!(48)).contains("list of code points"));
         assert!(with("digit_zeros", json!([0xD800])).contains("not a code point"));
         assert!(with("digit_zeros", json!([-1])).contains("not a code point"));
         assert!(with("digit_zeros", json!([97])).contains("not ten numeric code points"));
         assert!(with("marks", json!([768])).contains("[lo, hi] pair"));
-        assert!(with("marks", json!([[769, 768]])).contains("not ascending and disjoint"));
-        assert!(with("joiners", json!([8205, 8204])).contains("not after the one before"));
+        assert!(with("marks", json!([[769, 768]])).contains("mark ranges at U+0301"));
+        assert!(with("joiners", json!([8205, 8204])).contains("joiners at U+200C"));
         assert!(with("unicode", json!(15)).contains("version string"));
-        assert!(with("unicode", json!("1.0.0")).contains("segmented under Unicode 1.0.0"));
         assert!(with("version", json!(2)).contains("version"));
         assert!(with("name", json!("")).contains("printable ASCII"));
         assert!(with("name", json!("text 2")).contains("printable ASCII"));
         assert!(with("name", json!("x".repeat(MAX_NAME_CHARS + 1))).contains("printable ASCII"));
         assert!(with("name", json!(TEXT_1)).contains("reserved"));
         let mut v = to_section(&text_2());
-        v.as_object_mut().unwrap().remove("unicode");
+        v.as_object_mut().unwrap().remove("fold_map");
         assert!(from_section(&v)
             .unwrap_err()
             .to_string()
-            .contains("without the Unicode version"));
+            .contains("needs fold_map"));
+        let mut v = to_section(&text_2());
         v["extra"] = json!(1);
         assert!(from_section(&v).is_err());
     }
 
-    /// A segmentation consulting no std table loads whatever Unicode version it records.
+    /// The recorded Unicode version is provenance: any value loads, text/1 included.
     #[test]
-    fn text_1_loads_under_any_recorded_version() {
-        let mut v = to_section(&SegmentationSection::text_1());
-        v["name"] = json!("ascii");
-        v["unicode"] = json!("1.0.0");
-        assert_eq!(
-            from_section(&v).unwrap().segmentation.unicode.as_deref(),
-            Some("1.0.0")
-        );
+    fn the_recorded_version_is_provenance() {
+        for s in [SegmentationSection::text_1(), text_2()] {
+            let mut v = to_section(&s);
+            v["unicode"] = json!("1.0.0");
+            assert_eq!(
+                from_section(&v).unwrap().segmentation.unicode.as_deref(),
+                Some("1.0.0")
+            );
+        }
     }
 }

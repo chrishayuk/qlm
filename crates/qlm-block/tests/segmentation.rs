@@ -4,7 +4,7 @@
 use qlm_block::sections::{self, segmentation::TEXT_1, Sections, SegmentationSection};
 use qlm_block::spell::TextLayer;
 use qlm_block::Model;
-use qlm_format::text::{text_1, unicode_version, Letters, Segmentation, SegmentationError};
+use qlm_format::text::{text_1, Fold, Letters, List, Segmentation, SegmentationError};
 use qlm_format::{Array, Checkpoint};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -48,21 +48,34 @@ fn base(t: &Tmp) -> Checkpoint {
     Checkpoint::open(&p).unwrap()
 }
 
+/// Letters and a fold as a writer declares them (here from std's tables below U+3000; the engine consults none), with
+/// Arabic-Indic digits, the combining diacritics and the Devanagari signs as marks, and ZWNJ/ZWJ.
 fn text_2() -> SegmentationSection {
+    let cps = || (0u32..0x3000).filter_map(char::from_u32);
+    let mut letters: Vec<(char, char)> = Vec::new();
+    for c in cps().filter(|c| c.is_alphabetic() && !c.is_numeric()) {
+        match letters.last_mut() {
+            Some((_, hi)) if *hi as u32 + 1 == c as u32 => *hi = c,
+            _ => letters.push((c, c)),
+        }
+    }
+    let fold = cps()
+        .map(|c| (c, c.to_lowercase().collect::<String>()))
+        .filter(|(c, l)| *l != c.to_string())
+        .collect();
     SegmentationSection {
         name: "text/2".into(),
         segmentation: Segmentation {
-            fold_case: true,
-            letters: Letters::Alphabetic,
+            fold: Fold::Declared(fold),
+            letters: Letters::Declared(letters),
             digit_zeros: vec!['0', '\u{660}'],
-            // combining diacritics and the Devanagari signs; ZWNJ and ZWJ (a writer declares every M* range)
             marks: vec![
                 ('\u{300}', '\u{36f}'),
                 ('\u{900}', '\u{903}'),
                 ('\u{93a}', '\u{94f}'),
             ],
             joiners: vec!['\u{200c}', '\u{200d}'],
-            unicode: Some(unicode_version()),
+            unicode: Some("written-by-test".into()),
         },
     }
 }
@@ -162,9 +175,9 @@ fn the_base_model_loader_accepts_the_section() {
     );
 }
 
-/// A section written under another Unicode version is refused at load, naming both versions.
+/// The recorded Unicode version is provenance: a section recording another version loads and cuts text the same.
 #[test]
-fn another_unicode_version_is_refused_at_load() {
+fn another_recorded_unicode_version_loads() {
     let t = tmp("unicode");
     let b = base(&t);
     let out = t.0.join("text2");
@@ -172,22 +185,27 @@ fn another_unicode_version_is_refused_at_load() {
     let mut ck = Checkpoint::open(&out).unwrap();
     let cfg = ck.manifest["config"].as_object_mut().unwrap();
     cfg.get_mut(SECTION).unwrap()["unicode"] = json!("1.0.0");
-    let e = Sections::from_checkpoint(&ck).unwrap_err().to_string();
-    assert!(
-        e.contains("segmented under Unicode 1.0.0") && e.contains(&unicode_version()),
-        "{e}"
-    );
+    let s = Sections::from_checkpoint(&ck).unwrap();
+    let l = TextLayer::of_checkpoint(ck.vocab.clone(), s.spell.as_ref(), s.segmentation.as_ref())
+        .unwrap();
+    assert_eq!(l.tokens("Café"), vec!["café"]);
 }
 
 #[test]
 fn the_text_layer_refuses_a_malformed_segmentation() {
     let mut s = text_2();
-    s.segmentation.unicode = None;
+    s.segmentation.joiners = vec!['b', 'a'];
     let e = TextLayer::closed(vec!["a".into()])
         .unwrap()
         .with_segmentation(s)
         .unwrap_err();
-    assert_eq!(e, SegmentationError::MissingUnicodeVersion);
+    assert_eq!(
+        e,
+        SegmentationError::Order {
+            list: List::Joiners,
+            at: 'a'
+        }
+    );
 }
 
 /// A checkpoint that has the section cannot be given a second one by `write`: changing it is a `replace`.
