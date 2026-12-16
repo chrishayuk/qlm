@@ -5,7 +5,8 @@ Part 1 needs only the published checkpoint bc (downloaded and verified into $QLM
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
 record has no graph-edit key. Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
 the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
-text held constant changes the read. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
+text held constant changes the read. Part 4 (default) edits a completed sentence's Token through apply_graph_edit:
+typed refusals change nothing, an accepted edit is recorded and marked. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
 questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
 
@@ -206,8 +207,60 @@ def part2(ck):
           "reading the accounts changes nothing")
 
 
+def part4():
+    """Token edits through apply_graph_edit (bc with an open vocabulary): typed refusals change nothing; an accepted
+    edit of a completed sentence's Token is recorded and marked."""
+    tmp = tempfile.mkdtemp()
+    try:
+        m = qlm.load(spell_composed(tmp))
+        s = m.session()
+        s.push_text("the dog ran to the park")
+        end = m.engine.v
+        s.push(end)
+        s.push_text("the cat")
+        toks = s.graph().nodes_of("token")
+        ids, rec = list(s.ids), s.record()
+        word = m.index["cat"]
+
+        def typed(edit, exc, what, node=None, token=None):
+            try:
+                s.apply_graph_edit(edit)
+                check(False, f"{what} (not refused)")
+            except exc as e:
+                check(isinstance(e, E.GraphEditRefused) and isinstance(e, ValueError) and e.node == node
+                      and e.token == token, f"{what} ({e})")
+            check(s.ids == ids and s.record() == rec, f"{what}: nothing changed")
+
+        typed(E.TokenSet(toks[-1], word), E.TokenInOpenSentence, "a Token of the open sentence", node=toks[-1])
+        end_node = toks[ids.index(end)]
+        typed(E.TokenSet(end_node, word), E.EndTokenEdit, "END's Token")
+        typed(E.TokenSet(toks[0], end), E.EndTokenEdit, "END as the new word")
+        typed(E.TokenSet(toks[0], end + 5), E.TokenOutsideVocabulary, "a token outside the vocabulary",
+              token=end + 5)
+        unk = m.index["<unk>"]
+        typed(E.TokenSet(toks[0], unk), E.SpelledWordEdit, "the spelled-word stand-in", token=unk)
+        typed(E.TokenSet(10 ** 9, word), E.NotATokenNode, "a node that is not a Token", node=10 ** 9)
+        try:
+            s.apply_graph_edit((toks[0], word))
+            check(False, "a tuple is not an edit request")
+        except TypeError:
+            check(True, "a tuple is not an edit request")
+        s.apply_graph_edit(E.TokenSet(toks[0], word))
+        K = E.GRAPH_EDIT_KEYS
+        got = s.record().get(E.GRAPH_EDITS_KEY, [])
+        check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == toks[0]
+              and got[0][K["new"]] == word and got[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE,
+              "a Token edit is recorded")
+        check(s.graph().attr(toks[0], E.GRAPH_EDIT_MARK) == 0, "the edited Token carries the mark")
+        check(s.ids == ids, "the text is held constant")
+        check(np.isfinite(s.next_log_probs()).any(), "the session reads on after the edit")
+    finally:
+        shutil.rmtree(tmp)
+
+
 part1()
 part3()
+part4()
 ck = os.environ.get("QLM_NUMERIC_CK")
 if ck:
     part2(ck)

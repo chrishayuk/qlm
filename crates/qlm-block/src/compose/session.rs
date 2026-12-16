@@ -115,6 +115,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
     ) -> Result<Self, String> {
+        // before the graph's budgets are touched: a refused construction changes nothing
+        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         let doc = match base.token_graph_ref() {
             Some(tg) => {
                 let g = tg.graph();
@@ -154,6 +156,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
+        // the capability is claimed with the first session, before any caller holds one of its graph handles
+        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         {
             let same = (base.token_graph_ref())
                 .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
@@ -353,6 +357,33 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.numeric = Some(step);
         self.policy = Some(policy);
         Ok(self)
+    }
+
+    /// What a Token edit is checked against ([`super::edit_request`]); `None` without a token graph.
+    pub(super) fn token_edit_bounds(&self) -> Option<super::edit_request::TokenBounds> {
+        let tg = self.base.token_graph_ref()?;
+        Some(super::edit_request::TokenBounds {
+            end: self.base.model().end() as u32,
+            spelled: self.spell.as_ref().map(|s| s.vocab().unk),
+            open_from: tg.sentence(),
+        })
+    }
+
+    /// The rows a node is given for token `tok` alone ([`crate::token_graph::TokenGraph::token_rows`]); `None` without a
+    /// token graph.
+    pub(super) fn token_rows(&self, tok: u32) -> Option<super::edit_request::TokenRows> {
+        let tg = self.base.token_graph_ref()?;
+        Some(tg.token_rows(self.base.model(), tok as usize))
+    }
+
+    /// Drops the derived copies of the Token nodes' words a Token edit changed: the base session's cached next
+    /// distribution and the numeric step's word index (both rebuilt from the nodes when next used). The story's own
+    /// copies are not derived caches and are not touched ([`super::edit_request`]).
+    pub(super) fn forget_token_copies(&self) {
+        self.base.forget_next();
+        if let Some(n) = &self.numeric {
+            n.forget_words();
+        }
     }
 
     /// Value reads computed so far (derivations run), for diagnostics.
@@ -566,7 +597,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// The steps' read phase at the current word start, outside a distribution (a push): the step chain's own
-    /// [`super::steps::make_reads`] over the whole order, the same phase [`ComposedSession::next_log_probs`] runs
+    /// [`super::steps::make_reads`] over [`Self::read_range`], the same phase [`ComposedSession::next_log_probs`] runs
     /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
     /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
     fn make_reads(&mut self) -> Result<bool, String> {
@@ -586,7 +617,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         wrote
     }
 
-    /// Counts `made` reads and logs the read they kept.
     /// The steps whose read phase the session makes: the numeric step's (none without one). The one range both the
     /// chain's run (next_log_probs, whose transform covers the same step) and a read at push use, so the two make the
     /// same reads; [`super::steps::make_reads`] checks that no step outside it has a read phase.
@@ -594,6 +624,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.numeric_at.map_or(0..0, |at| at..at + 1)
     }
 
+    /// Counts `made` reads and logs the read they kept.
     fn count_reads(&mut self, made: usize) {
         self.reads += made;
         if made > 0 {

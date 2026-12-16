@@ -315,6 +315,13 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.path
     }
 
+    /// Drops the sentence's cached next distribution ([`crate::Session`]) after a graph edit of the story's Token
+    /// nodes. The story's own counts, kept sentences and memory are not touched: they are copies of the tokens, which
+    /// a Token edit leaves as they were (StoryState-as-index, 17 Dec 2026, rebuilds them from the nodes).
+    pub(crate) fn forget_next(&self) {
+        self.sentence.forget_next();
+    }
+
     /// The story's token graph (graph path only).
     pub fn token_graph_ref(&self) -> Option<&TokenGraph> {
         self.sentence.token_graph()

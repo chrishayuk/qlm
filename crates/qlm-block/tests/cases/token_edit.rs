@@ -1,0 +1,185 @@
+//! Token edits through the one generic entry point (ComposedSession::apply_graph_edit, GraphEditRequest::TokenSet):
+//! a completed sentence's Token takes another word, logged and marked as every graph edit is, the session's cached
+//! distributions dropped; refused, typed, with nothing changed, on the open sentence, END, the spelled-word stand-in,
+//! a token outside the vocabulary, a Token that mentions a quantity, and a node that is not a Token.
+use super::*;
+use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
+use qlm_wgraph::basics::NodeId;
+
+type Session = ComposedSession<Arc<Model>>;
+
+/// A completed sentence then an open one, read before each word and not after the last.
+const DONE: [&str; 7] = ["question", ":", "3", "and", "4", "?", "END"];
+const OPEN: [&str; 2] = ["answer", ":"];
+
+fn pushed() -> Session {
+    let mut s = pair(0.0).0;
+    let end = model().end() as u32;
+    for w in DONE.iter().chain(&OPEN) {
+        s.next_log_probs().unwrap();
+        let t = if *w == "END" { end } else { id(w) };
+        s.push_unscored(t).unwrap();
+    }
+    s
+}
+
+/// The Token node of word `i` of [`DONE`] followed by [`OPEN`].
+fn token_node(s: &Session, i: usize) -> NodeId {
+    s.document().graph().token_nodes()[i]
+}
+
+fn set(node: NodeId, token: u32) -> GraphEditRequest {
+    GraphEditRequest::TokenSet { node, token }
+}
+
+/// Everything a refused edit leaves unchanged: the graph's size and edges, its Tokens' words, the distribution (every
+/// bit), the record and the edit log.
+fn snapshot(s: &mut Session) -> (usize, Vec<usize>, Vec<Option<i64>>, Vec<u64>, String) {
+    // read first: the read of the position writes to the graph once
+    let p = s
+        .next_log_probs()
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect();
+    let (len, edges, words) = {
+        let g = s.document().graph();
+        let edges = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
+        let words = g.token_nodes().iter().map(|&n| g.token(n)).collect();
+        (g.len(), edges, words)
+    };
+    (len, edges, words, p, s.record().to_string())
+}
+
+#[test]
+fn a_token_edit_is_refused_typed_with_nothing_changed() {
+    let mut s = pushed();
+    let end = model().end() as u32;
+    let before = snapshot(&mut s);
+    let (question, three, end_node, answer) = (
+        token_node(&s, 0),
+        token_node(&s, 2),
+        token_node(&s, 6),
+        token_node(&s, 7),
+    );
+    let mention = s.mentions()[0].node;
+    let refusals = [
+        (
+            set(answer, id("and")),
+            GraphEditError::OpenSentence { node: answer },
+        ),
+        (set(end_node, id("and")), GraphEditError::End),
+        (set(question, end), GraphEditError::End),
+        (
+            set(question, end + 7),
+            GraphEditError::OutsideVocabulary { token: end + 7 },
+        ),
+        (
+            set(question, UNK),
+            GraphEditError::SpelledWord { token: UNK },
+        ),
+        (
+            set(three, id("and")),
+            GraphEditError::MentionsQuantity { node: three },
+        ),
+        (set(mention, id("and")), GraphEditError::NotAToken(mention)),
+    ];
+    for (edit, expected) in refusals {
+        assert_eq!(s.apply_graph_edit(edit), Err(expected.clone()), "{edit:?}");
+        assert!(!expected.to_string().is_empty());
+        assert_eq!(snapshot(&mut s), before, "{edit:?} changed nothing");
+    }
+    assert!(s.graph_edits().is_empty());
+    // the snapshots read the current word start: every Token is held until the next word
+    match s.apply_graph_edit(set(question, id("and"))) {
+        Err(GraphEditError::Held { node, .. }) => assert_eq!(node, question),
+        other => panic!("not held: {other:?}"),
+    }
+    assert_eq!(snapshot(&mut s), before);
+}
+
+#[test]
+fn a_token_edit_is_logged_marked_and_changes_the_tokens_word() {
+    let mut s = pushed();
+    let question = token_node(&s, 0);
+    s.apply_graph_edit(set(question, id("and"))).unwrap();
+    assert_eq!(s.document().graph().token(question), Some(id("and") as i64));
+    // the node's token rows are the new word's: those of the node pushed with "and" (word 3)
+    {
+        let g = s.document().graph();
+        let and_node = token_node(&s, 3);
+        for name in [qlm_block::token_graph::KEY, qlm_block::token_graph::VALUE] {
+            let t = g.types.get(name).unwrap();
+            assert_eq!(g.dense(question, t), g.dense(and_node, t), "{name}");
+        }
+    }
+    let expected = GraphEdit::TokenSet {
+        node: question,
+        old: id("question"),
+        new: id("and"),
+    };
+    assert_eq!(s.graph_edits(), std::slice::from_ref(&expected));
+    let logged = &s.record()[RECORD_KEY];
+    assert_eq!(logged[0], expected.to_json());
+    assert_eq!(logged[0][keys::KIND], keys::TOKEN_SET);
+    let g = s.document().graph();
+    assert!(
+        g.attr(question, g.types.get(NODE_MARK).unwrap()).is_some(),
+        "the edited Token is marked"
+    );
+    drop(g);
+    // an edited session makes no fitting rows (its distributions are not the text's)
+    let cfg = qlm_block::compose::InvokeRowsConfig {
+        top_k: 3,
+        every: false,
+        positions: qlm_block::compose::RowPositions::All,
+        classes: None,
+    };
+    assert!(s.invoke_rows(&[id("7")], &cfg).is_err());
+}
+
+/// A read holds every Token (H1, #191 review): an edit after the current word start was read, or while an offer is
+/// active, is refused, typed, with nothing changed, as a mention edit is; once the next word is pushed and no offer
+/// is active, the same edit is accepted and the next read is computed from the edited graph (the same as a session
+/// that never read before the edit).
+#[test]
+fn a_token_edit_is_held_by_an_open_read_until_the_next_word() {
+    let mut s = pushed();
+    let question = token_node(&s, 0);
+    let before = snapshot(&mut s); // reads the current word start
+    match s.apply_graph_edit(set(question, id("and"))) {
+        Err(GraphEditError::Held { node, .. }) => assert_eq!(node, question),
+        other => panic!("not held: {other:?}"),
+    }
+    assert_eq!(snapshot(&mut s), before, "the held edit changed nothing");
+    // the next word: the read is no longer open
+    let mut fresh = pushed();
+    for t in [&mut s, &mut fresh] {
+        t.push_unscored(id("and")).unwrap();
+    }
+    for t in [&mut s, &mut fresh] {
+        t.apply_graph_edit(set(question, id("and"))).unwrap();
+    }
+    let bits = |p: Vec<f64>| p.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(s.next_log_probs().unwrap()),
+        bits(fresh.next_log_probs().unwrap())
+    );
+}
+
+/// An edit and its inverse leave the graph's words, edges and the next read as an unedited session's (the log holds
+/// both).
+#[test]
+fn a_token_edit_and_its_inverse_restore_the_distribution() {
+    let mut s = pushed();
+    let mut unedited = pushed();
+    let question = token_node(&s, 0);
+    s.apply_graph_edit(set(question, id("and"))).unwrap();
+    s.apply_graph_edit(set(question, id("question"))).unwrap();
+    let (mut a, mut b) = (snapshot(&mut s), snapshot(&mut unedited));
+    // the record differs only by the two logged edits
+    (a.4, b.4) = (String::new(), String::new());
+    assert_eq!(a, b);
+    assert_eq!(s.graph_edits().len(), 2);
+}

@@ -281,6 +281,13 @@ impl PyComposedSession {
         crate::compose_graph::repoint_mention(&mut self.inner, mention, to, py)
     }
 
+    /// Intervention: applies a typed graph edit (qlm.observe.TokenSet), named in `record()["interventions"]`; refused
+    /// with a qlm.observe.GraphEditRefused subclass, nothing changed. The one generic entry point: the mention and slot
+    /// edits move onto it on 17 Dec 2026.
+    fn apply_graph_edit(&mut self, py: Python<'_>, edit: Bound<'_, PyAny>) -> PyResult<()> {
+        crate::compose_graph::apply_graph_edit(&mut self.inner, &edit, py)
+    }
+
     /// Intervention: sets slot `class` of entity `key` to `value` (qlm_block::compose::slot_edit::set_slot).
     fn set_slot(&mut self, key: u32, class: u32, value: u32) -> PyResult<()> {
         (self.inner.set_slot(key, class, value)).map_err(PyValueError::new_err)

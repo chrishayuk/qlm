@@ -484,21 +484,33 @@ impl TokenGraph {
 
     /// Writes token `tok`'s rows (or START's, `tok = m.start()`) on node `n`.
     fn write_rows(&self, g: &mut Graph, m: &Model, n: NodeId, tok: usize) {
+        for (t, v) in self.token_rows(m, tok) {
+            g.set_dense(n, t, &v).expect("room checked");
+        }
+    }
+
+    /// The rows of a node that are functions of its token alone (the model's tables: its address vector, value row,
+    /// embedding row and further heads' value rows), by dense type: what a node is given when its token is taken, and
+    /// what a Token edit writes for the new token (`crate::compose::edit_request`). The context's rows (roles,
+    /// first-pass states) are not among them.
+    pub(crate) fn token_rows(&self, m: &Model, tok: usize) -> Vec<(TypeId, Vec<f64>)> {
         let r = &self.rows;
-        let set = |g: &mut Graph, t: TypeId, v: &[f64]| g.set_dense(n, t, v).expect("room checked");
         // START reads each table's last row, as the array read does ([`crate::read::read`])
         let row = |e: &crate::embed::Embeddings| match tok == m.start() {
-            true => e.row(e.rows() - 1),
-            false => e.row(tok),
+            true => e.row(e.rows() - 1).to_vec(),
+            false => e.row(tok).to_vec(),
         };
-        set(g, r.key, m.address.vector(tok));
-        set(g, r.value, &row(m.value_table()));
+        let mut out = vec![
+            (r.key, m.address.vector(tok).to_vec()),
+            (r.value, row(m.value_table())),
+        ];
         if let Some(t) = r.embed {
-            set(g, t, &row(&m.embed));
+            out.push((t, row(&m.embed)));
         }
         for (h, &t) in m.heads.iter().zip(&r.heads) {
-            set(g, t, &row(&h.values));
+            out.push((t, row(&h.values)));
         }
+        out
     }
 
     /// Begins a sentence: a Sentence node carrying START's rows. Refused (nothing written)
