@@ -1197,8 +1197,8 @@ mod offer;
 #[path = "cases/numeric_identity.rs"]
 mod identity;
 
-#[path = "cases/intervention.rs"]
-mod intervention;
+#[path = "cases/graph_edit.rs"]
+mod graph_edit;
 
 #[path = "cases/trace_reads.rs"]
 mod trace_reads;

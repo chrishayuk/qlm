@@ -265,7 +265,8 @@ impl PyComposedSession {
         crate::compose_graph::mentions(py, &self.inner)
     }
 
-    /// Every numeric read that wrote a Goal: [{step, goal, operands, results, committed, said}] (see qlm docs).
+    /// Every numeric read that kept a Goal (reads that kept none are not listed): [{step, goal, operands, results,
+    /// committed, said}].
     fn reads<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         crate::compose_graph::reads(py, &self.inner)
     }
@@ -275,7 +276,7 @@ impl PyComposedSession {
         crate::compose_graph::set_mention_value(&mut self.inner, mention, &value)
     }
 
-    /// Intervention: identifies mention `mention` with the committed Result `to`; named in the record.
+    /// Intervention: identifies mention `mention` with an earlier committed Result `to`; named in the record.
     fn repoint_mention(&mut self, mention: usize, to: usize) -> PyResult<()> {
         crate::compose_graph::repoint_mention(&mut self.inner, mention, to)
     }
@@ -475,5 +476,6 @@ impl PyComposedSession {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
+    crate::compose_graph::register(m)?;
     Ok(())
 }

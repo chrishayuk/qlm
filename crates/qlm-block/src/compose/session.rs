@@ -69,10 +69,10 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     step_costs: std::cell::Cell<super::steps::StepCosts>,
     /// For the record: where the composition and the numeric read's policy come from.
     sources: Sources,
-    /// The caller's edits of the working graph, in order ([`super::intervention`]).
-    pub(super) interventions: Vec<super::intervention::Intervention>,
+    /// The caller's edits of the working graph, in order ([`super::graph_edit`]).
+    pub(super) graph_edits: Vec<super::graph_edit::GraphEdit>,
     /// The numeric reads made, for their accounts ([`super::read_log`]).
-    read_log: Vec<super::read_log::ReadEntry>,
+    pub(super) read_log: Vec<super::read_log::ReadEntry>,
 }
 
 /// What a composed session's record says of the parts the model's id does not cover.
@@ -225,7 +225,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 acquired_execution: "none",
                 contracts: Vec::new(),
             },
-            interventions: Vec::new(),
+            graph_edits: Vec::new(),
             read_log: Vec::new(),
         })
     }
@@ -289,7 +289,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// is no such read). Either is `"untracked"` if the caller gave it: the record then does not
     /// identify the run. `acquired_execution` says how the capabilities the read offers are executed (`"none"`:
     /// it offers none; `"checked"`: each under its execution contract, listed in `execution_contracts`;
-    /// `"unchecked"`: on their declared domains alone).
+    /// `"unchecked"`: on their declared domains alone). `interventions` ([`super::graph_edit::RECORD_KEY`]) lists the
+    /// caller's graph edits, and is present only when there were any.
     pub fn record(&self) -> serde_json::Value {
         let mut r = self.base.record();
         let s = &self.sources;
@@ -303,9 +304,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         .into();
         r["acquired_execution"] = s.acquired_execution.into();
         r["execution_contracts"] = s.contracts.clone().into();
-        if !self.interventions.is_empty() {
-            let edits = self.interventions.iter().map(|i| i.to_json()).collect();
-            r[super::intervention::RECORD_KEY] = serde_json::Value::Array(edits);
+        if !self.graph_edits.is_empty() {
+            let edits = self.graph_edits.iter().map(|i| i.to_json()).collect();
+            r[super::graph_edit::RECORD_KEY] = serde_json::Value::Array(edits);
         }
         r
     }
@@ -405,20 +406,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.has_slots()
             .then(|| crate::slots::SlotView::of(&self.doc.graph()).entries())
     }
-    /// The word stream read so far (with stages above the open vocabulary).
-    /// The account of every numeric read that wrote a Goal, in order ([`super::read_log::view`]).
-    pub fn reads(&self) -> Vec<super::read_log::ReadView> {
-        let g = self.doc.graph();
-        (self.read_log.iter())
-            .map(|e| super::read_log::view(&g, e))
-            .collect()
-    }
 
     /// The traces of the values the stages above the open vocabulary emitted, in order.
     pub fn traces(&self) -> Vec<&super::ValueTrace> {
         self.traces.iter().collect()
     }
 
+    /// The word stream read so far (with stages above the open vocabulary).
     pub fn words(&self) -> Vec<String> {
         match &self.numeric {
             Some(n) => n.words(&self.doc.graph()).to_vec(),
@@ -559,9 +553,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         )?;
         self.reads += usize::from(ran);
         if ran {
-            let last = self.read_log.last().map(|e| e.goal);
-            let entry = super::read_log::capture(&self.doc.graph(), self.pushed(), last);
-            self.read_log.extend(entry);
+            self.log_read();
         }
         Ok(self.doc.graph().dense_values() != before)
     }

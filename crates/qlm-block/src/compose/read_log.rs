@@ -1,4 +1,4 @@
-//! The per-read account of a composed session's numeric read (R-PY-3), for audit: every read that wrote a Goal, at
+//! The per-read account of a composed session's numeric read (R-PY-3), for audit: every read that kept a Goal, at
 //! which step, which operands it took, every Result it wrote (said, committed or orphaned), what it committed and
 //! what was said in answer, and who wrote each saying.
 //!
@@ -6,8 +6,12 @@
 //! the offer expires, the Goal's candidate edges are cut back to the committed Result (`NumericStep::settle`). The
 //! rest is read from the graph when asked for: `asked` (committed), `responds_to` and `expresses` (said),
 //! `said/author`. Logging writes nothing and changes no read.
+//!
+//! A read that kept no Goal is not listed: one gated off (below the read's threshold), one whose frame has no
+//! quantity, or one that offered nothing. Such a read still leaves its weight on the Token (`numeric.read`).
 
 use super::numeric_step::author;
+use super::NUMERIC_OFFER;
 use crate::quantity::graph::QuantityTypes;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, NodeKind};
@@ -45,16 +49,18 @@ pub struct Saying {
     pub author: Option<Mode>,
 }
 
-/// The entry of a read just made: `Some` when the newest Goal is newer than `last` (the last logged one).
+/// The entry of the read just made at the word start after the newest Token: its own Goal, the one the read's offer
+/// edge from that Token names (`NUMERIC_OFFER`). None when the read kept no Goal (it offered nothing), and for an
+/// offer that is not new (one carried over to a sign word's Token is the earlier read's, already logged).
 pub fn capture(g: &Graph, step: usize, last: Option<NodeId>) -> Option<ReadEntry> {
-    let goal = *g.nodes_of(NodeKind::Goal).last()?;
+    let &token = g.token_nodes().last()?;
+    let offer = g.types.get(NUMERIC_OFFER)?;
+    let goal = g.edges(token, offer).first()?.dst;
     if last.is_some_and(|l| goal <= l) {
         return None;
     }
     let t = QuantityTypes::lookup(g)?;
-    let candidates = g
-        .edges(goal, t.candidate)
-        .iter()
+    let candidates = (g.edges(goal, t.candidate).iter())
         .map(|e| (e.dst, e.weight))
         .collect();
     Some(ReadEntry {
@@ -103,5 +109,20 @@ pub fn view(g: &Graph, e: &ReadEntry) -> ReadView {
         results,
         committed,
         said,
+    }
+}
+
+impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
+    /// Logs the read just made, if it kept a Goal ([`capture`]).
+    pub(super) fn log_read(&mut self) {
+        let last = self.read_log.last().map(|e| e.goal);
+        let entry = capture(&self.document().graph(), self.pushed(), last);
+        self.read_log.extend(entry);
+    }
+
+    /// The account of every numeric read that kept a Goal, in order ([`view`]). Reads that kept none are not listed.
+    pub fn reads(&self) -> Vec<ReadView> {
+        let g = self.document().graph();
+        (self.read_log.iter()).map(|e| view(&g, e)).collect()
     }
 }

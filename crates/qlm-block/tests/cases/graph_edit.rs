@@ -1,0 +1,234 @@
+//! Graph edits through ComposedSession's API (the access a Python acceptance harness has): typed edits between pushes,
+//! each logged in the record, checked whole before anything is written. With the text held constant they change the
+//! read as the direct graph edits do (identity.rs); unused, the record is unchanged; an edited session makes no
+//! fitting rows.
+use super::*;
+use qlm_block::compose::graph_edit::{keys, GraphEdit, PROVENANCE, RECORD_KEY};
+use qlm_block::compose::{InvokeRowsConfig, RowPositions};
+use qlm_block::quantity::graph::{write_result, QuantityTypes};
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Mode, NodeKind, Provenance};
+
+type Session = ComposedSession<Arc<Model>>;
+
+fn session() -> Session {
+    pair(0.0).0
+}
+
+fn push_words(s: &mut Session, words: &[&str]) {
+    let end = model().end() as u32;
+    for w in words {
+        s.next_log_probs().unwrap();
+        let t = if *w == "END" { end } else { id(w) };
+        s.push_unscored(t).unwrap();
+    }
+    s.next_log_probs().unwrap();
+}
+
+const QUESTION: [&str; 6] = ["question", ":", "3", "and", "4", "?"];
+const ANSWER: [&str; 3] = ["END", "answer", ":"];
+
+/// A Result of value `v` on the session's graph (as a fixture writes one), committed or not, derived from `from`.
+fn result(s: &Session, v: &str, committed: bool, from: &[NodeId]) -> NodeId {
+    let mut g = s.document().graph_mut();
+    let t = QuantityTypes::intern(&mut g);
+    let prov = Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "ADD".into(),
+    };
+    let r = write_result(
+        &mut g,
+        (t.value, t.derived_from),
+        v.parse().unwrap(),
+        from,
+        prov,
+    )
+    .unwrap();
+    g.set_attr(r, t.committed, Value::Bool(committed)).unwrap();
+    r
+}
+
+/// The question pushed with committed Results of the given values written before its mentions (as earlier Results
+/// a mention can be): (the session, the Results).
+fn with_earlier_results(values: &[&str]) -> (Session, Vec<NodeId>) {
+    let mut s = session();
+    push_words(&mut s, &QUESTION[..2]);
+    let rs = values.iter().map(|v| result(&s, v, true, &[])).collect();
+    push_words(&mut s, &QUESTION[2..]);
+    (s, rs)
+}
+
+#[test]
+fn the_mentions_are_listed_with_their_tokens_values_and_identities() {
+    let mut s = session();
+    assert!(s.mentions().is_empty());
+    push_words(&mut s, &QUESTION);
+    let m = s.mentions();
+    let values: Vec<String> = m
+        .iter()
+        .map(|x| x.value.as_ref().unwrap().to_string())
+        .collect();
+    assert_eq!(values, ["3", "4"]);
+    assert!(m.iter().all(|x| x.is.is_none()));
+    let g = s.document().graph();
+    assert_eq!(m[0].token, g.token_nodes()[2]);
+    assert_eq!(g.kind(m[0].node), Some(NodeKind::Quantity));
+}
+
+#[test]
+fn a_value_edit_changes_the_read_and_is_recorded() {
+    let mut a = session();
+    push_words(&mut a, &QUESTION);
+    push_words(&mut a, &ANSWER);
+    let mut b = session();
+    push_words(&mut b, &QUESTION);
+    let three = b.mentions()[0].node;
+    b.set_mention_value(three, "40".parse().unwrap()).unwrap();
+    push_words(&mut b, &ANSWER);
+    assert_eq!(
+        a.document().tokens(),
+        b.document().tokens(),
+        "the same text"
+    );
+    assert_ne!(a.next_log_probs().unwrap(), b.next_log_probs().unwrap());
+    assert!(a.record().get(RECORD_KEY).is_none());
+    let r = b.record();
+    let edits = r[RECORD_KEY].as_array().unwrap();
+    assert_eq!(edits.len(), 1);
+    assert_eq!(edits[0][keys::PROVENANCE], PROVENANCE);
+    assert_eq!(edits[0][keys::KIND], keys::MENTION_VALUE);
+    assert_eq!(
+        (edits[0][keys::OLD].as_str(), edits[0][keys::NEW].as_str()),
+        (Some("3"), Some("40"))
+    );
+    assert_eq!(
+        b.graph_edits(),
+        [GraphEdit::MentionValue {
+            mention: three,
+            old: "3".parse().unwrap(),
+            new: "40".parse().unwrap()
+        }]
+    );
+}
+
+#[test]
+fn a_repoint_to_an_earlier_result_changes_the_operand_and_is_recorded() {
+    let run = |target: Option<&str>| {
+        let (mut s, rs) = with_earlier_results(&target.into_iter().collect::<Vec<_>>());
+        if let Some(&r) = rs.first() {
+            let m = s.mentions()[0].node;
+            s.repoint_mention(m, r).unwrap();
+            assert_eq!(s.mentions()[0].is, Some(r));
+            assert_eq!(
+                s.graph_edits(),
+                [GraphEdit::Repoint {
+                    mention: m,
+                    from: None,
+                    to: r
+                }]
+            );
+        }
+        push_words(&mut s, &ANSWER);
+        (s.next_log_probs().unwrap(), s.record())
+    };
+    let (plain, rec0) = run(None);
+    let (ten, rec10) = run(Some("10"));
+    assert_ne!(plain, ten);
+    assert!(rec0.get(RECORD_KEY).is_none());
+    assert_eq!(rec10[RECORD_KEY][0][keys::KIND], keys::REPOINT);
+}
+
+#[test]
+fn refused_edits_change_nothing() {
+    let mut s = session();
+    let e = s.set_mention_value(0, "1".parse().unwrap()).unwrap_err();
+    assert!(e.contains("not a mention"), "{e}");
+    let (mut s, rs) = with_earlier_results(&["9", "8"]);
+    let (m, token) = (s.mentions()[0].node, s.mentions()[0].token);
+    let n = s.document().graph().len();
+    let refused = |r: Result<(), String>, want: &str| {
+        let e = r.unwrap_err();
+        assert!(e.contains(want), "{want}: {e}");
+    };
+    // unknown nodes, wrong types, wrong values
+    refused(
+        s.set_mention_value(n + 100, "1".parse().unwrap()),
+        "no node",
+    );
+    refused(
+        s.set_mention_value(token, "1".parse().unwrap()),
+        "not a mention",
+    );
+    refused(
+        s.set_mention_value(m, Value::Bool(true)),
+        "must be a number",
+    );
+    refused(s.repoint_mention(m, n + 100), "no node");
+    refused(s.repoint_mention(m, token), "not a Result");
+    // targets: not committed, written after the mention, derived from the mention (a cycle)
+    let loose = result(&s, "9", false, &[]);
+    refused(s.repoint_mention(m, loose), "not committed");
+    let later = result(&s, "9", true, &[]);
+    refused(s.repoint_mention(m, later), "written after mention");
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        g.add_edge(rs[1], t.derived_from, m, 1.0).unwrap();
+    }
+    refused(s.repoint_mention(m, rs[1]), "would make a cycle");
+    // a value edit of a mention that is a Result; then a refused re-point keeps the identity it had (atomic)
+    s.repoint_mention(m, rs[0]).unwrap();
+    refused(
+        s.set_mention_value(m, "1".parse().unwrap()),
+        "re-point its identity",
+    );
+    refused(s.repoint_mention(m, loose), "not committed");
+    assert_eq!(s.mentions()[0].is, Some(rs[0]), "unchanged");
+    // during a read or a push: the graph is borrowed
+    {
+        let held = s.document().shared();
+        let _read = held.borrow();
+        refused(s.repoint_mention(m, rs[0]), "during a push or a read");
+    }
+    assert_eq!(s.graph_edits().len(), 1, "only the accepted edit is logged");
+}
+
+#[test]
+fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
+    let (mut s, rs) = with_earlier_results(&["9"]);
+    let m = s.mentions()[0].node;
+    {
+        let mut g = s.document().graph_mut();
+        let max = g.state_budgets().unwrap().max_edges;
+        let rel = g.types.id("test/filler");
+        while g.out_edges(m).len() < max {
+            g.add_edge(m, rel, rs[0], 1.0).unwrap();
+        }
+    }
+    let e = s.repoint_mention(m, rs[0]).unwrap_err();
+    assert!(e.contains("max_edges"), "{e}");
+    assert_eq!(s.mentions()[0].is, None, "unchanged");
+    assert!(s.graph_edits().is_empty());
+}
+
+/// Edited values never reach fitting rows: a session with an edit makes none.
+#[test]
+fn an_edited_session_makes_no_fitting_rows() {
+    let cfg = InvokeRowsConfig {
+        top_k: 3,
+        every: false,
+        positions: RowPositions::All,
+        classes: None,
+    };
+    let ids: Vec<u32> = ANSWER[1..].iter().map(|w| id(w)).collect();
+    let mut a = session();
+    push_words(&mut a, &QUESTION);
+    assert!(a.invoke_rows(&ids, &cfg).is_ok(), "unedited: rows");
+    let mut b = session();
+    push_words(&mut b, &QUESTION);
+    b.set_mention_value(b.mentions()[0].node, "40".parse().unwrap())
+        .unwrap();
+    let e = b.invoke_rows(&ids, &cfg).unwrap_err();
+    assert!(e.contains("graph edits"), "{e}");
+}

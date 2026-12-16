@@ -45,7 +45,7 @@ mod config;
 mod document;
 mod evidence;
 mod generate;
-pub mod intervention;
+pub mod graph_edit;
 mod numeric;
 mod numeric_config;
 mod numeric_step;

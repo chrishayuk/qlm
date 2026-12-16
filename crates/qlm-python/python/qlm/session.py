@@ -104,7 +104,8 @@ class Session:
         return self._s.trace()
 
     def reads(self):
-        """The account of every numeric read that wrote a Goal, said or not: [{step, goal, operands, results,
+        """The account of every numeric read that kept a Goal, said or not (a read that kept none, gated off or offering
+        nothing, is not listed): [{step, goal, operands, results,
         committed, said}] with node ids. ``results`` lists every Result the read wrote (said, committed or orphaned)
         with its probability; ``said`` each saying in answer ({token, expresses, author}). Reading it changes nothing."""
         return self._s.reads()
@@ -120,13 +121,15 @@ class Session:
 
     def set_mention_value(self, mention, value):
         """Intervention between pushes: sets a mention's value (int or Fraction). Refused for a node that is not a
-        mention, for a mention identified with a Result, and during a push; recorded in ``record()["interventions"]``
-        with provenance "intervention" (never as produced)."""
+        mention, a value that is not a number, a mention identified with a Result, and after a failed push. Recorded
+        in ``record()[qlm.observe.GRAPH_EDITS_KEY]`` with provenance "intervention", never as produced. A session
+        with edits makes no fitting rows."""
         self._s.set_mention_value(int(mention), value)
 
     def repoint_mention(self, mention, result):
-        """Intervention between pushes: identifies a mention with the committed Result ``result``. Refused for a node
-        that is not a mention, a target that is not a committed Result, or past the edge budget; recorded like
+        """Intervention between pushes: identifies a mention with the earlier committed Result ``result``. Refused
+        for a node that is not a mention, and for a target that is not a committed Result, was written after the
+        mention, is derived from it, or would pass the edge budget; checked before anything changes. Recorded like
         ``set_mention_value``."""
         self._s.repoint_mention(int(mention), int(result))
 

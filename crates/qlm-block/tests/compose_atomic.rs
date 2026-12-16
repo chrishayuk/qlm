@@ -313,6 +313,11 @@ fn a_push_that_fails_part_way_ends_the_session() {
     says(s.base_log_probs().unwrap_err());
     says(s.push(4).unwrap_err());
     says(s.push_unscored(4).unwrap_err());
+    // and a graph edit: the parts may disagree, so nothing may be edited either
+    let e = s.set_mention_value(0, qlm_alu::Value::int(1)).unwrap_err();
+    assert!(e.contains("after a failed push"), "{e}");
+    let e = s.repoint_mention(0, 1).unwrap_err();
+    assert!(e.contains("after a failed push"), "{e}");
 
     // a panic the caller catches (as the Python binding does) is the same
     let mut s = faulty(1, never, true);

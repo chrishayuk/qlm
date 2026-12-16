@@ -1,9 +1,9 @@
 """The working graph from Python (R-PY-1/2/3): a read-only copy of a session's graph, its mentions, the per-read
-accounts, and typed interventions between pushes with the engine's refusals, each named in the record.
+accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
 Part 1 needs only the published checkpoint bc (downloaded and verified into $QLM_HOME): a session without a numeric
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
-record has no "interventions" key. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
+record has no graph-edit key. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
 questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
 
@@ -12,6 +12,7 @@ constant changes the next distribution and is recorded; refusals are named; read
 import os, shutil, sys, tempfile
 import numpy as np
 import qlm
+from qlm import observe as E
 
 FAILS = []
 
@@ -58,9 +59,13 @@ def part1():
 def part1_checks(s):
     check(s.mentions() == [] and s.reads() == [], "no numeric read: no mentions, no reads")
     check(len(s.graph().nodes_of("token")) > 0, "the graph copy holds the document's Tokens")
-    refused(lambda: s.set_mention_value(0, 3), "no mentions written yet", "a value edit with no mentions")
-    refused(lambda: s.repoint_mention(0, 1), "no mentions written yet", "a re-point with no mentions")
-    check("interventions" not in s.record(), "an unedited record has no interventions")
+    tok = s.graph().nodes_of("token")[0]
+    refused(lambda: s.set_mention_value(10 ** 9, 3), "no node", "a value edit of an unknown node")
+    refused(lambda: s.set_mention_value(tok, 3), "not a mention", "a value edit of a Token")
+    refused(lambda: s.repoint_mention(10 ** 9, tok), "no node", "a re-point of an unknown node")
+    refused(lambda: s.repoint_mention(tok, tok), "not a mention", "a re-point of a Token")
+    check(E.GRAPH_EDITS_KEY not in s.record(), "an unedited record has no graph edits")
+    check(s.reads() == [] and s.mentions() == [], "the refusals changed nothing")
 
 
 def part2(ck):
@@ -91,8 +96,10 @@ def part2(ck):
     n_prompt = len(m.encode("What is seven minus two?"))
     check(a.ids[:n_prompt] == b.ids[:n_prompt], "the same prompt")
     check(not np.array_equal(a.next_log_probs(), b.next_log_probs()), "a value edit changes a later read's distribution")
-    rec = b.record().get("interventions", [])
-    check(len(rec) == 1 and rec[0]["provenance"] == "intervention" and rec[0]["new"] == "9", "the edit is recorded")
+    K = E.GRAPH_EDIT_KEYS
+    rec = b.record().get(E.GRAPH_EDITS_KEY, [])
+    check(len(rec) == 1 and rec[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE and rec[0][K["new"]] == "9",
+          "the edit is recorded")
     tok = b.mentions()[0]["token"]
     refused(lambda: b.set_mention_value(tok, 1), "not a mention", "a Token is not a mention")
     refused(lambda: b.repoint_mention(b.mentions()[0]["node"], tok), "not a Result", "a re-point to a Token")
