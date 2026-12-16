@@ -146,9 +146,11 @@ class Session:
         ``TokenMentionsQuantity``, ``TokenReferenced``, ``TokenHeldByOpenRead``, ``NotATokenNode``, ``RegionOpenEdit``),
         with its ``node`` and ``token``. Recorded like ``set_mention_value``; the edited node carries
         ``qlm.observe.GRAPH_EDIT_MARK``. After a Token edit the story's stores (counts, admitted memory, sentence terms,
-        the open sentence's story-read candidates, the decayed-mean sums) are rebuilt from the Token nodes, so the
-        session then reads as a fresh one on the edited text. The mention and slot edits move onto this method on
-        17 Dec 2026."""
+        the open sentence's story-read candidates, the decayed-mean sums) and the numeric word index are rebuilt from
+        the Token nodes. Refused (``ContextRowsEdit``, with its ``stage``) in a composition whose stage keeps rows on
+        Tokens computed from the positions' state (the copy read), until those are rebuilt by replay of the recorded
+        transitions. ``GraphEditEndedSession`` (not a refusal) if the stores could not be rebuilt: the edit stays applied
+        and the session is ended. The mention and slot edits move onto this method on 17 Dec 2026."""
         self._s.apply_graph_edit(edit)
 
     def story_diagnostics(self):

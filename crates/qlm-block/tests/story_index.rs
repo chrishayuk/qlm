@@ -189,9 +189,18 @@ fn bits(p: Vec<f64>) -> Vec<u64> {
     p.iter().map(|x| x.to_bits()).collect()
 }
 
-/// Everything a later read gives, bit for bit: the next distribution and the story's split of it by store.
-fn reading(s: &mut Session) -> (Vec<u64>, StorySplit) {
-    (bits(s.next_log_probs().unwrap()), s.base().story_split())
+/// Everything a later read gives, bit for bit: the next distribution, the story's split of it by store, and the
+/// story's and its memory's counts of tokens taken (the memory's counts discarded sentences' words, which a rebuild
+/// from the nodes keeps).
+fn reading(s: &mut Session) -> (Vec<u64>, StorySplit, usize, usize) {
+    let p = bits(s.next_log_probs().unwrap());
+    let b = s.base();
+    (
+        p,
+        b.story_split(),
+        b.state().tokens(),
+        b.memory_state().tokens(),
+    )
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
@@ -222,6 +231,10 @@ fn an_edited_story_reads_as_a_fresh_one_on_the_edited_text() {
             let mut edited = session(&m, &policy);
             push(&mut edited, &text[..open_at]);
             let node = edited.document().graph().token_nodes()[at];
+            // every other edit is made with the position's distribution cached: the edit must drop it
+            if at % 2 == 0 {
+                edited.next_log_probs().unwrap();
+            }
             token_set(&mut edited, node, word);
             let mut new_text = text.clone();
             new_text[at].0 = word;

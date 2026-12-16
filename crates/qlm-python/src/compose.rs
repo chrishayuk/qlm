@@ -535,6 +535,18 @@ impl PyComposedSession {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
+    // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms
+    use b::story::index_names as names;
+    let stores = [
+        names::STORE_COUNTS,
+        names::STORE_MEMORY,
+        names::STORE_TERMS,
+        names::STORE_STORY_READ,
+        names::STORE_DECAY,
+    ];
+    m.add("STORY_INDEX_STORES", stores.to_vec())?;
+    m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
+    m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
     crate::compose_graph::register(m)?;
     Ok(())
 }

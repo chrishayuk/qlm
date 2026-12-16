@@ -16,7 +16,8 @@ Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph pa
 from ._engine import (  # noqa: F401
     GRAPH_EDIT_HELD_BY_OPEN_READ, GRAPH_EDIT_KEYS, GRAPH_EDIT_MARK, GRAPH_EDIT_PROVENANCE, GRAPH_EDITS_KEY,
     GRAPH_VIEW_KEYS, EndTokenEdit, GraphEditRefused, HeldByOpenRead, Metrics, NotATokenNode, RegionOpenEdit, Run,
-    SpelledWordEdit, TokenHeldByOpenRead, TokenInOpenSentence, TokenMentionsQuantity, TokenOutsideVocabulary,
+    SpelledWordEdit, ContextRowsEdit, GraphEditEndedSession, STORY_INDEX_STORES, STORY_TERM_LOOKUP,
+    STORY_TERM_DECAYED, TokenHeldByOpenRead, TokenInOpenSentence, TokenMentionsQuantity, TokenOutsideVocabulary,
     TokenReferenced, TokenSet, file_sha256,
 )
 
@@ -24,4 +25,5 @@ __all__ = ["Metrics", "Run", "file_sha256", "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY"
            "GRAPH_EDIT_PROVENANCE", "GRAPH_EDIT_MARK", "GRAPH_EDIT_HELD_BY_OPEN_READ",
            "HeldByOpenRead", "TokenSet", "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
            "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit", "TokenReferenced",
-           "TokenHeldByOpenRead"]
+           "TokenHeldByOpenRead", "ContextRowsEdit", "GraphEditEndedSession", "STORY_INDEX_STORES",
+           "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED"]

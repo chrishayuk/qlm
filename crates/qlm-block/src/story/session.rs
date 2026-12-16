@@ -33,7 +33,14 @@ mod index;
 mod split;
 
 pub use index::IndexMismatch;
-pub use split::{StorySplit, TermKind, TermSplit};
+pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
+
+/// The store names [`IndexMismatch::store`] reports.
+pub mod index_names {
+    pub use super::index::{
+        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_STORY_READ, STORE_TERMS,
+    };
+}
 
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
     model: M,

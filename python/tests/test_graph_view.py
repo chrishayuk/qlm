@@ -253,7 +253,8 @@ def part4():
             z = z + t["contribution"]
         check(diag["indexes"] is None, "the story's stores are indexes of its Token nodes")
         check(np.array_equal(z, split["base"]), "the story split adds up to the base logits")
-        check(all(t["kind"] in ("lookup", "decayed") for t in split["terms"]), "each term names its store")
+        check(all(t["kind"] in (E.STORY_TERM_LOOKUP, E.STORY_TERM_DECAYED) for t in split["terms"]),
+              "each term names its store")
         s.apply_graph_edit(E.TokenSet(toks[0], word))
         check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS

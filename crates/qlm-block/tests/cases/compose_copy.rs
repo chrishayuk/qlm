@@ -427,3 +427,38 @@ fn the_step_allowance_moves_only_the_refusal_threshold() {
         "{e}"
     );
 }
+
+/// A Token edit in a composition with a copy read is refused, typed, naming the stage, with nothing changed: the
+/// copy read's projection, address, running and gate rows on the Tokens are computed from the positions' state,
+/// which a Token edit cannot rebuild until it replays the recorded transitions (S1b).
+#[test]
+fn a_token_edit_is_refused_while_the_copy_read_keeps_rows_on_tokens() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+    let m = model();
+    let c = composition(&m, params(&m, 0.0));
+    let mut s = session(&c, &m);
+    for (t, mode) in pushes(&m) {
+        s.next_log_probs().unwrap();
+        s.push_unscored_from(t, mode).unwrap();
+    }
+    let before = (
+        s.next_log_probs().unwrap(),
+        s.record().to_string(),
+        held(&s),
+    );
+    let node = s.document().graph().token_nodes()[0];
+    assert_eq!(
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 7 }),
+        Err(GraphEditError::ContextRows {
+            stage: "copy".into()
+        })
+    );
+    assert_eq!(
+        (
+            s.next_log_probs().unwrap(),
+            s.record().to_string(),
+            held(&s)
+        ),
+        before
+    );
+}

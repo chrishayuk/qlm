@@ -384,15 +384,22 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Some(tg.token_rows(self.base.model(), tok as usize))
     }
 
-    /// Rebuilds what is derived from the Token nodes' words after a Token edit changed one: the story's stores
-    /// ([`StorySession::reindex`]: counts, admitted memory, sentence terms, the open sentence's story-read
-    /// candidates and its cached next distribution; the decayed-mean sums restart at the next read) and the numeric
-    /// step's word index (rebuilt when next used).
+    /// Rebuilds the story's stores after a Token edit changed a word ([`StorySession::reindex`]: counts, admitted
+    /// memory, sentence terms, the open sentence's story-read candidates and its cached next distribution). The
+    /// decayed-mean sums and the numeric step's word index restart by the graph's token revision when next read.
+    /// A failure leaves the edit applied: the session is then ended ([`ComposedSession::broken`]).
     pub(super) fn reindex_after_token_edit(&mut self) -> Result<(), crate::story::IndexMismatch> {
-        if let Some(n) = &self.numeric {
-            n.forget_words();
-        }
-        self.base.reindex()
+        let out = self.base.reindex();
+        self.incomplete |= out.is_err();
+        out
+    }
+
+    /// The first step of the order that keeps rows on Token nodes computed from the positions' state (a copy
+    /// read's projection, address, running evidences and gate): a Token edit cannot rebuild those yet.
+    pub(super) fn context_row_stage(&self) -> Option<&str> {
+        (self.order.iter())
+            .find(|s| super::steps::token_room(std::iter::once(*s)).0 > 0)
+            .map(|s| s.name.as_str())
     }
 
     /// Value reads computed so far (derivations run), for diagnostics.

@@ -84,6 +84,8 @@ pub struct NumericStep {
 struct WordIndex {
     nodes: Vec<NodeId>,
     words: Arc<Vec<String>>,
+    /// The graph's token revision when the words were read ([`qlm_wgraph::Graph::token_revision`]).
+    revision: u64,
 }
 
 /// What a push leaves to be written once the pushed word's Token exists ([`NumericStep::settle`]).
@@ -240,18 +242,18 @@ impl NumericStep {
 
     /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
     /// token as its configured word. Read through the step's derived index ([`WordIndex`]): the words of the
-    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same; the
+    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same and no
+    /// existing Token's word changed since ([`qlm_wgraph::Graph::token_revision`]: an edit restarts the index); the
     /// newest is read again. Equal to [`NumericStep::words_rebuilt`] at every call (asserted in debug builds).
     pub fn words(&self, g: &Graph) -> Arc<Vec<String>> {
         let nodes = g.token_nodes();
         let mut ix = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        // the cached words to keep: those of nodes before the newest, where the node list still agrees
+        // the cached words to keep: those of nodes before the newest, where the node list still agrees and no word
+        // of an existing Token changed
         let keep = ix.nodes.len().min(nodes.len().saturating_sub(1));
-        let keep = if ix.nodes[..keep] == nodes[..keep] {
-            keep
-        } else {
-            0
-        };
+        let same = ix.revision == g.token_revision() && ix.nodes[..keep] == nodes[..keep];
+        let keep = if same { keep } else { 0 };
+        ix.revision = g.token_revision();
         ix.nodes.truncate(keep);
         ix.nodes.extend_from_slice(&nodes[keep..]);
         let words = Arc::make_mut(&mut ix.words);
@@ -263,12 +265,6 @@ impl NumericStep {
             "the word index is the Token nodes' words"
         );
         ix.words.clone()
-    }
-
-    /// Drops the derived word index: a Token edit changed a word it holds (it is rebuilt from the Token nodes at the
-    /// next call of [`NumericStep::words`]).
-    pub(crate) fn forget_words(&self) {
-        *self.index.lock().unwrap_or_else(|e| e.into_inner()) = WordIndex::default();
     }
 
     /// The word stream read from every Token node afresh: what [`NumericStep::words`] equals.

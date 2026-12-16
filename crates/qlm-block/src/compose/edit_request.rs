@@ -9,10 +9,13 @@
 //! entry point on 17 Dec 2026 and their own methods are then deleted (set_mention_value, repoint_mention, set_slot,
 //! move_slot, clear_slot); their refusals become variants of [`GraphEditError`] then.
 //!
-//! What a Token edit does NOT change, deliberately: the story's own copies of its tokens (StoryState's counts and
-//! kept sentences, the story-memory decay's token copy, which re-syncs on node ids and not on token values, the exact
-//! memory). Those are the stores whose authority the StoryState intervention measures; the migration to an index
-//! rebuilt from the Token nodes is its own change.
+//! After a Token edit the story's stores are rebuilt from the Token nodes (`StorySession::reindex`: counts, admitted
+//! memory, sentence terms, the open sentence's story-read candidates); the readout rows' decayed-mean sums and the
+//! numeric step's word index restart at their next read (the graph's token revision moved). Refused, typed, while
+//! a stage keeps rows on Tokens computed from the positions' state ([`GraphEditError::ContextRows`]: the copy read),
+//! until those are rebuilt by replay (S1b). Not rebuilt, and never read again for a completed sentence: its later
+//! Tokens' first-pass and role rows (read only from the open sentence). Records, not caches: the scored history, the
+//! traces, the read log. The exact memory is the composition's tables, not a copy of the document.
 use super::graph_edit::{token_held, EditFailure, GraphEdit, OpenRead};
 use super::numeric_step::MentionTypes;
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
@@ -57,9 +60,13 @@ pub enum GraphEditError {
     RowsRefused { node: NodeId },
     /// The token-edit capability was claimed outside the logged edit route ([`TokenEditUnavailable`]).
     Unavailable,
-    /// The story's stores could not be rebuilt from the edited nodes (`crate::StorySession::reindex`). Not reached
-    /// after a Token edit's checks: it keeps the number of Tokens and their sentences (END is refused) and writes a
-    /// word of the vocabulary, so the nodes stay a story the session's limits accept.
+    /// A stage keeps rows on Token nodes computed from the positions' state (`stage` names the first): a Token edit
+    /// would leave them as computed from the old word, so it is refused until they are rebuilt by replay.
+    ContextRows { stage: String },
+    /// NOT a refusal: the edit was applied and logged, but the story's stores could not be rebuilt from the edited
+    /// nodes (`crate::StorySession::reindex`), so the session is ended (`ComposedSession::broken`). Not reached after
+    /// a Token edit's checks: it keeps the number of Tokens and their sentences (END is refused) and writes a word of
+    /// the vocabulary, so the nodes stay a story the session's limits accept.
     Reindex(crate::story::IndexMismatch),
     /// The session refused before the edit was checked (after a failed push, during a push or a read, a graph
     /// without budgets): the edit route's own refusals, text until 17 Dec 2026, when the mention and slot edits move
@@ -105,7 +112,14 @@ impl std::fmt::Display for GraphEditError {
                 write!(f, "the graph refused Token {node}'s new rows (the edit was undone)")
             }
             GraphEditError::Unavailable => TokenEditUnavailable.fmt(f),
-            GraphEditError::Reindex(e) => write!(f, "the story's stores after the edit: {e}"),
+            GraphEditError::ContextRows { stage } => write!(
+                f,
+                "stage {stage} keeps rows on Tokens computed from the positions' state: a Token edit cannot rebuild them yet"
+            ),
+            GraphEditError::Reindex(e) => write!(
+                f,
+                "the edit was applied but the story's stores could not be rebuilt ({e}): the session is ended"
+            ),
             GraphEditError::Session(m) => f.write_str(m),
         }
     }
@@ -233,6 +247,11 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     pub fn apply_graph_edit(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
         match edit {
             GraphEditRequest::TokenSet { node, token } => {
+                if let Some(stage) = self.context_row_stage() {
+                    return Err(GraphEditError::ContextRows {
+                        stage: stage.to_string(),
+                    });
+                }
                 let bounds = self
                     .token_edit_bounds()
                     .ok_or(GraphEditError::NoTokenGraph)?;

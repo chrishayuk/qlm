@@ -74,6 +74,18 @@ pyo3::create_exception!(
 );
 pyo3::create_exception!(
     qlm,
+    ContextRowsEdit,
+    GraphEditRefused,
+    "A stage keeps rows on Tokens computed from the positions' state (attribute stage names it): a Token edit cannot rebuild them yet."
+);
+pyo3::create_exception!(
+    qlm,
+    GraphEditEndedSession,
+    pyo3::exceptions::PyRuntimeError,
+    "Not a refusal: the edit was applied and logged, but the story's stores could not be rebuilt, so the session is ended (broken)."
+);
+pyo3::create_exception!(
+    qlm,
     TokenHeldByOpenRead,
     GraphEditRefused,
     "An open read holds every Token (an active offer, or the read of the current word start); attributes goal and position_token name it. The same edit is accepted once no read is open."
@@ -152,7 +164,15 @@ fn graph_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         E::MissingRows { node } | E::RowsRefused { node } => {
             (GraphEditRefused::new_err(text), Some(node), None)
         }
-        E::NoTokenGraph | E::Unavailable | E::Reindex(_) | E::Session(_) => {
+        E::Reindex(_) => return GraphEditEndedSession::new_err(text),
+        E::ContextRows { stage } => {
+            let err = ContextRowsEdit::new_err(text);
+            if let Err(x) = err.value(py).setattr("stage", stage.as_str()) {
+                return x;
+            }
+            (err, None, None)
+        }
+        E::NoTokenGraph | E::Unavailable | E::Session(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }
     };
@@ -257,6 +277,11 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("RegionOpenEdit", py.get_type::<RegionOpenEdit>())?;
     m.add("TokenReferenced", py.get_type::<TokenReferenced>())?;
     m.add("TokenHeldByOpenRead", py.get_type::<TokenHeldByOpenRead>())?;
+    m.add("ContextRowsEdit", py.get_type::<ContextRowsEdit>())?;
+    m.add(
+        "GraphEditEndedSession",
+        py.get_type::<GraphEditEndedSession>(),
+    )?;
     let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(m.py());
         for (name, v) in pairs {
