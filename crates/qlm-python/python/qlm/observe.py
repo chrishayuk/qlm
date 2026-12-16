@@ -14,8 +14,8 @@ Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph pa
 (one prediction's account) and the composed session's ``trace`` (each value the numeric read emitted).
 """
 from ._engine import (  # noqa: F401
-    GRAPH_EDIT_HELD_BY_OPEN_READ, GRAPH_EDIT_KEYS, HeldByOpenRead, GRAPH_EDIT_MARK, GRAPH_EDIT_PROVENANCE, GRAPH_EDITS_KEY,
-    GRAPH_VIEW_KEYS, Metrics, Run, file_sha256,
+    GRAPH_EDIT_HELD_BY_OPEN_READ, GRAPH_EDIT_KEYS, GRAPH_EDIT_MARK, GRAPH_EDIT_PROVENANCE, GRAPH_EDITS_KEY,
+    GRAPH_VIEW_KEYS, HeldByOpenRead, Metrics, Run, file_sha256,
 )
 
 __all__ = ["Metrics", "Run", "file_sha256", "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY", "GRAPH_EDIT_KEYS",

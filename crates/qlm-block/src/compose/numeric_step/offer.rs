@@ -96,12 +96,9 @@ impl NumericStep {
     /// before the first word. Returns whether derivations were run. A refusal writes nothing of the read; the frame's
     /// quantity mentions it wrote first (T3) are document state, made from the text, and stay: a later read addresses
     /// them as it would have.
-    pub fn read(&self, g: &mut Graph, policy: &mut dyn ReadPolicy) -> Result<bool, String> {
-        self.read_with(g, policy, false)
-    }
-
-    /// [`NumericStep::read`]; with `every`, the frame's derivations run whatever the gate's weight (for rows: a
-    /// read below `min_lam` still enters no mixture, so the distribution is unchanged).
+    /// Made only by the step chain's read phase (`StepOperator::make_read`): there is no other way to make it. With
+    /// `every`, the frame's derivations run whatever the gate's weight (for rows: a read below `min_lam` still enters
+    /// no mixture, so the distribution is unchanged).
     pub(crate) fn read_with(
         &self,
         g: &mut Graph,

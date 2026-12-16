@@ -510,7 +510,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let g = &mut self.doc.graph_mut();
             let below = 0..self.below;
             let account = (limits, &mut costs);
-            lp = super::steps::run(g, t, &self.order, below, &rows, &mut kept, lp, account)?;
+            lp = super::steps::run(
+                g,
+                t,
+                &self.order,
+                below,
+                &rows,
+                &mut kept,
+                lp,
+                account,
+                None,
+            )?;
         }
         self.step_costs.set(costs);
         self.kept = kept;
@@ -548,40 +558,57 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             &mut Vec::new(),
             lp,
             account,
+            None,
         )?;
         self.step_costs.set(costs);
         self.extended = Some(out.clone());
         Ok(out)
     }
 
-    /// Makes the computation read of the current word start, if it has not been made (once per word start: the
-    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing of the read
-    /// (the frame's quantity mentions are document state and stay: [`NumericStep::read`]). True when it wrote.
-    fn numeric_read(&mut self) -> Result<bool, String> {
-        let (Some(n), Some(policy)) = (&self.numeric, self.policy.as_mut()) else {
+    /// The steps' read phase at the current word start, outside a distribution (a push): the step chain's own
+    /// [`super::steps::make_reads`] over the whole order, the same phase [`ComposedSession::next_log_probs`] runs
+    /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
+    /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
+    fn make_reads(&mut self) -> Result<bool, String> {
+        let range = self.read_range();
+        let Some(policy) = self.policy.as_mut() else {
             return Ok(false);
         };
-        let before = self.doc.graph().dense_values();
-        let ran = n.read_with(
-            &mut self.doc.graph_mut(),
-            policy.as_mut(),
-            self.derive_every,
-        )?;
-        self.reads += usize::from(ran);
-        if ran {
+        let mut reads = super::steps::StepReads {
+            policy: policy.as_mut(),
+            every: self.derive_every,
+            made: 0,
+        };
+        let wrote =
+            super::steps::make_reads(&mut self.doc.graph_mut(), &self.order, range, &mut reads);
+        let made = reads.made;
+        self.count_reads(made);
+        wrote
+    }
+
+    /// Counts `made` reads and logs the read they kept.
+    /// The steps whose read phase the session makes: the numeric step's (none without one). The one range both the
+    /// chain's run (next_log_probs, whose transform covers the same step) and a read at push use, so the two make the
+    /// same reads; [`super::steps::make_reads`] checks that no step outside it has a read phase.
+    fn read_range(&self) -> std::ops::Range<usize> {
+        self.numeric_at.map_or(0..0, |at| at..at + 1)
+    }
+
+    fn count_reads(&mut self, made: usize) {
+        self.reads += made;
+        if made > 0 {
             self.log_read();
         }
-        Ok(self.doc.graph().dense_values() != before)
     }
 
     /// The next id's log-probabilities over the session's vocabulary.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
         let lp = self.below_top()?;
-        let Some(at) = self.numeric_at else {
+        if self.numeric_at.is_none() {
             return self.at_end(lp);
-        };
-        self.numeric_read()?;
+        }
+        let range = self.read_range();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let al = self.allowance;
         let limits = super::steps::StepLimits {
@@ -589,20 +616,33 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             max_held: al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
+        let mut made = 0;
         let out = {
             let g = &mut self.doc.graph_mut();
             let (t, account) = (&self.cycle_types, (limits, &mut costs));
-            super::steps::run(
+            // the read phase (address, select, write) and the transform, in one run of the step chain
+            let mut reads = (self.policy.as_mut()).map(|p| super::steps::StepReads {
+                policy: p.as_mut(),
+                every: self.derive_every,
+                made: 0,
+            });
+            let out = super::steps::run(
                 g,
                 t,
                 &self.order,
-                at..at + 1,
+                range,
                 &[],
                 &mut Vec::new(),
                 lp,
                 account,
-            )?
+                reads.as_mut(),
+            );
+            made += reads.map_or(0, |r| r.made);
+            out
         };
+        // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
+        self.count_reads(made);
+        let out = out?;
         self.step_costs.set(costs);
         self.at_end(out)
     }
@@ -630,7 +670,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let g = &mut self.doc.graph_mut();
         let end = self.complete..self.order.len();
         let account = (limits, &mut costs);
-        let out = super::steps::run(g, t, &self.order, end, &rows, &mut kept, lp, account);
+        let out = super::steps::run(g, t, &self.order, end, &rows, &mut kept, lp, account, None);
         self.step_costs.set(costs);
         out
     }
@@ -871,7 +911,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         // refused before anything changes: the read's state must fit, whatever the id turns out to end
         n.room(&self.doc.graph())?;
-        if self.numeric_read()? {
+        if self.make_reads()? {
             // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
             // word start stays made, as if it had been asked for) rather than part-way
             self.admissible(tok, origin)?;

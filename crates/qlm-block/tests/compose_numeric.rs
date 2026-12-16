@@ -1252,7 +1252,63 @@ fn invoke_rows_are_the_sessions_own_reads() {
         assert!(r.features["Q"].as_u64().is_some_and(|q| q <= 2));
         assert_eq!(r.features["c1"], serde_json::Value::Null);
         let _ = r.to_json();
+        // the read of each word start is made once, by the chain's read phase in next_log_probs (#190 review F3):
+        // the rows' session counts the reads a session pushing the same ids counts, and logs them once each
+        if !every {
+            assert_eq!(a.numeric_reads(), c.numeric_reads(), "reads made");
+            assert_eq!(a.reads().len(), c.reads().len(), "reads logged");
+        }
     }
+}
+
+/// A read made by the chain's read phase is counted even when the chain then refuses on its limits (#190 review
+/// F1): the read is written on the graph, so the session's count and log include it.
+#[test]
+fn a_read_written_before_the_chain_refuses_is_counted() {
+    // the numeric stage alone on the model: nothing below it is checked against the allowance
+    let m = model();
+    let c = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
+        data(&m, true),
+        m.v1(),
+    )
+    .unwrap();
+    let session = |allowance| {
+        let s = (c.session_with(
+            m.clone(),
+            Policy::Threshold,
+            16,
+            Some(Box::new(Flat { begun: 0 })),
+        ))
+        .unwrap();
+        s.with_allowance(allowance)
+    };
+    let mut open = session(StepAllowance::STANDARD);
+    // two values per distribution value: enough for the steps below (the open vocabulary's step holds two
+    // distributions), not for the numeric step's chain, which refuses after its read phase
+    let mut tight = session(StepAllowance {
+        held_per_width: 2,
+        ..StepAllowance::STANDARD
+    });
+    for t in ["question", ":", "3", "and", "4", "?"].map(id) {
+        open.push_unscored(t).unwrap();
+        tight.push_unscored(t).unwrap();
+    }
+    let (reads, logged) = (open.numeric_reads(), open.reads().len());
+    open.next_log_probs().unwrap();
+    assert!(open.numeric_reads() > reads, "the word start is read");
+    let refused = tight.next_log_probs().unwrap_err();
+    assert!(
+        refused.contains("numeric_read"),
+        "the numeric step's chain refuses: {refused}"
+    );
+    assert_eq!(
+        tight.numeric_reads(),
+        open.numeric_reads(),
+        "the refused chain's read is counted"
+    );
+    assert_eq!(tight.reads().len(), open.reads().len(), "and logged");
+    assert!(tight.reads().len() > logged);
 }
 
 /// Rows can be asked for only where the target word is a number, or at chosen word starts; the class table, when
