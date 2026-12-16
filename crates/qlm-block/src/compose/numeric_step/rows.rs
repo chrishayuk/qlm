@@ -101,23 +101,12 @@ impl NumericStep {
         let text = frame_text(&words[r.clone()], &self.cfg.end_word);
         let toks = self.cfg.tokens.split(&text);
         let state = QuantityState::read(&toks, lex, &self.alu)?;
-        let mut tok_word: Vec<usize> = Vec::new();
-        for i in r.clone().filter(|&i| words[i] != self.cfg.end_word) {
-            let n = self.cfg.tokens.split(&words[i]).len();
-            tok_word.extend(std::iter::repeat_n(i, n));
-        }
-        let placed = (tok_word.len() == toks.len()).then_some(&tok_word);
-        let record_word = |x: &crate::quantity::Record| {
-            let at = state.sentences.get(x.sentence)?.start + x.position;
-            placed.and_then(|w| w.get(at).copied())
-        };
+        let placed = self.record_words(&words, r.clone(), toks.len(), &state);
         let q_records = match self.cfg.question.find(&words) {
             None => Some(0),
-            Some((s, m)) => (placed.is_some()).then(|| {
-                (state.records.iter())
-                    .filter(|x| record_word(x).is_some_and(|w| s <= w && w < m))
-                    .count()
-            }),
+            Some((s, m)) => {
+                (placed.as_ref()).map(|w| w.iter().filter(|&&w| s <= w && w < m).count())
+            }
         };
         let kind = match newest {
             None => "start",

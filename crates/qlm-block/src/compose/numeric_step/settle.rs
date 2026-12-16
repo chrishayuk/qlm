@@ -76,8 +76,11 @@ impl NumericStep {
 
     /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
     /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
-    /// first: a refusal writes nothing.
-    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
+    /// first: a refusal writes nothing. With E7 (`bind_said_results`), a saying also records who wrote the word,
+    /// `origin` (the session knows it at push time): `said/observed` is true for a word stated in the input text,
+    /// false for one the session produced, and absent when the caller gave no origin. A said value spread over a
+    /// sign word and its number takes the number's word's origin.
+    pub fn settle(&self, g: &mut Graph, p: Pending, origin: Option<Mode>) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
         if !p.token
             || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
@@ -110,6 +113,11 @@ impl NumericStep {
         }
         if let (Some(s), Some(f)) = (p.said, first) {
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
+            if let (true, Some(m)) = (self.cfg.bind_said_results, origin) {
+                let observed = g.types.id(SAID_OBSERVED);
+                g.set_attr(f, observed, Value::Bool(m == Mode::Observed))
+                    .map_err(e)?;
+            }
         }
         if let Some((w, goal)) = p.continues {
             // the offer moves to the sign word's Token
@@ -154,6 +162,32 @@ impl NumericStep {
 /// A read's derivation set, rebuilt from its Goal while the offer is active: one item per `candidate` edge, in
 /// order (a Quantity node is its record; a Result its operation over the nodes it was derived from), with each
 /// item's node. The scores are not on the graph (the probabilities are): `scores` is empty, `refused` zero.
+/// That candidate node `n` is record `r` of the read: a Quantity node with the record's value, sentence and
+/// position, or (E7) a committed Result with its value, bound as that record's operand. Anything else is refused,
+/// so a change in the order of a Goal's candidates can never silently map derivations to the wrong records.
+pub(crate) fn check_record(
+    g: &Graph,
+    t: &QuantityTypes,
+    n: NodeId,
+    rec: &crate::quantity::Record,
+    r: usize,
+) -> Result<(), String> {
+    let text = |ty| g.attr(n, ty).map(|v: &Value| v.to_string());
+    let ok = g.attr(n, t.value) == Some(&rec.value)
+        && match g.kind(n) {
+            Some(NodeKind::Quantity) => {
+                text(t.sentence) == Some(rec.sentence.to_string())
+                    && text(t.position) == Some(rec.position.to_string())
+            }
+            Some(NodeKind::Result) => g.attr(n, t.committed) == Some(&Value::Bool(true)),
+            _ => false,
+        };
+    match ok {
+        true => Ok(()),
+        false => Err(format!("candidate {r} of the read is not its record {r}")),
+    }
+}
+
 fn derivations_of(
     g: &Graph,
     goal: NodeId,
@@ -164,12 +198,13 @@ fn derivations_of(
     let edges = g.edges(goal, t.candidate);
     let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
     let mut items: Vec<Derivation> = Vec::with_capacity(nodes.len());
-    let mut records = 0usize;
-    for &n in &nodes {
+    // the first candidates are the records, in order (a record is a Quantity node, or with E7 a bound Result)
+    let records = state.records.len();
+    for (i, &n) in nodes.iter().enumerate() {
         let value = (g.attr(n, t.value).cloned()).ok_or("a derivation's node has no value")?;
-        if g.kind(n) == Some(NodeKind::Quantity) {
-            let r = records;
-            records += 1;
+        if i < records {
+            let r = i;
+            check_record(g, t, n, &state.records[r], r)?;
             let sentence = state.records.get(r).map_or(0, |x| x.sentence);
             items.push(Derivation {
                 value,
