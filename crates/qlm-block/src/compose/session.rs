@@ -469,6 +469,15 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.stack_log_probs()
     }
 
+    /// Drops every distribution computed at the current position (the stack's, the rows its steps keep, and the open
+    /// vocabulary's): each was read from the graph as it stood, so a word accepted or a graph edit makes them stale,
+    /// and the next read computes them again from the graph.
+    pub(super) fn forget_position(&mut self) {
+        self.cache = None;
+        self.kept.clear();
+        self.extended = None;
+    }
+
     fn stack_log_probs(&mut self) -> Result<Vec<f64>, String> {
         if let Some(c) = &self.cache {
             return Ok(c.clone());
@@ -847,8 +856,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             if let (Some(n), Some(p)) = (&self.numeric, pending) {
                 n.settle(&mut self.doc.graph_mut(), p)?;
             }
-            self.cache = None;
-            self.kept.clear();
+            self.forget_position();
         }
         self.incomplete = false;
         Ok(())

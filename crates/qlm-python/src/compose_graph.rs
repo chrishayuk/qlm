@@ -11,6 +11,36 @@ use pyo3::types::PyDict;
 use qlm_block as b;
 use std::ops::Deref;
 
+pyo3::create_exception!(
+    qlm,
+    HeldByOpenRead,
+    PyValueError,
+    "A mention edit refused because a read depends on the mention as it stands (qlm_block::compose::graph_edit::HeldByOpenRead). Attributes: mention (node id), goal (the Goal of the active offer, or None), token (the Token whose word start was read, or None). The same edit is accepted once the read no longer holds it."
+);
+
+/// A mention edit's refusal: [`HeldByOpenRead`] (a ValueError) with its mention, goal and token, or a ValueError.
+fn mention_edit_err(py: Python<'_>, e: b::compose::graph_edit::MentionEditError) -> PyErr {
+    use b::compose::graph_edit::{MentionEditError as E, OpenRead};
+    let h = match e {
+        E::Held(h) => h,
+        E::Refused(m) => return PyValueError::new_err(m),
+    };
+    let err = HeldByOpenRead::new_err(h.to_string());
+    let (goal, token) = match h.by {
+        OpenRead::Offer { goal } => (Some(goal), None),
+        OpenRead::Position { token } => (None, Some(token)),
+    };
+    let v = err.value(py);
+    let set = v
+        .setattr("mention", h.mention)
+        .and_then(|_| v.setattr("goal", goal))
+        .and_then(|_| v.setattr("token", token));
+    match set {
+        Ok(()) => err,
+        Err(x) => x,
+    }
+}
+
 /// The keys of the dicts `mentions()` and `reads()` return (exported to Python as the dict `GRAPH_VIEW_KEYS`).
 mod keys {
     pub const NODE: &str = "node";
@@ -48,6 +78,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("GRAPH_EDITS_KEY", e::RECORD_KEY)?;
     m.add("GRAPH_EDIT_PROVENANCE", e::PROVENANCE)?;
     m.add("GRAPH_EDIT_MARK", e::NODE_MARK)?;
+    m.add("GRAPH_EDIT_HELD_BY_OPEN_READ", e::HELD_BY_OPEN_READ)?;
+    m.add("HeldByOpenRead", m.py().get_type::<HeldByOpenRead>())?;
     let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(m.py());
         for (name, v) in pairs {
@@ -104,8 +136,8 @@ pub(crate) fn set_mention_value<M: Deref<Target = b::Model> + Clone>(
     mention: usize,
     value: &Bound<'_, PyAny>,
 ) -> PyResult<()> {
-    s.set_mention_value(mention, exact(value)?)
-        .map_err(PyValueError::new_err)
+    let v = exact(value)?;
+    (s.set_mention_value(mention, v)).map_err(|e| mention_edit_err(value.py(), e))
 }
 
 /// Identifies a mention with an earlier committed Result as a graph edit (an intervention).
@@ -113,9 +145,9 @@ pub(crate) fn repoint_mention<M: Deref<Target = b::Model> + Clone>(
     s: &mut b::ComposedSession<M>,
     mention: usize,
     to: usize,
+    py: Python<'_>,
 ) -> PyResult<()> {
-    s.repoint_mention(mention, to)
-        .map_err(PyValueError::new_err)
+    (s.repoint_mention(mention, to)).map_err(|e| mention_edit_err(py, e))
 }
 
 /// The account of every numeric read that kept a Goal (a read that kept none is not listed) (`qlm_block::compose::read_log`): dicts of `step`, `goal`,

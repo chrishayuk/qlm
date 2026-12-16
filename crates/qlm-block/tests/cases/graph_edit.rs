@@ -3,7 +3,10 @@
 //! read as the direct graph edits do (identity.rs); unused, the record is unchanged; an edited session makes no
 //! fitting rows.
 use super::*;
-use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, PROVENANCE, RECORD_KEY};
+use qlm_block::compose::graph_edit::{
+    keys, GraphEdit, MentionEditError, OpenRead, HELD_BY_OPEN_READ, NODE_MARK, PROVENANCE,
+    RECORD_KEY,
+};
 use qlm_block::compose::{InvokeRowsConfig, RowPositions};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
 use qlm_wgraph::basics::NodeId;
@@ -15,6 +18,8 @@ fn session() -> Session {
     pair(0.0).0
 }
 
+/// Pushes `words`, reading before each (the read of a word start is made there); the position after the last is
+/// left unread.
 fn push_words(s: &mut Session, words: &[&str]) {
     let end = model().end() as u32;
     for w in words {
@@ -22,11 +27,14 @@ fn push_words(s: &mut Session, words: &[&str]) {
         let t = if *w == "END" { end } else { id(w) };
         s.push_unscored(t).unwrap();
     }
-    s.next_log_probs().unwrap();
 }
 
-const QUESTION: [&str; 6] = ["question", ":", "3", "and", "4", "?"];
-const ANSWER: [&str; 3] = ["END", "answer", ":"];
+/// The question, through the end of its sentence. A read holds the mentions it read from the moment it is made until
+/// its offer expires, and the read of the current word start holds every mention until the next push
+/// ([`HELD_BY_OPEN_READ`]), so [`push_words`] reads before each word and not after the last: a test edits the
+/// mentions the reads wrote at a position not yet read.
+const QUESTION: [&str; 7] = ["question", ":", "3", "and", "4", "?", "END"];
+const ANSWER: [&str; 2] = ["answer", ":"];
 
 /// A Result of value `v` on the session's graph (as a fixture writes one), committed or not, derived from `from`.
 fn result(s: &Session, v: &str, committed: bool, from: &[NodeId]) -> NodeId {
@@ -159,12 +167,12 @@ fn a_repoint_to_an_earlier_result_changes_the_operand_and_is_recorded() {
 fn refused_edits_change_nothing() {
     let mut s = session();
     let e = s.set_mention_value(0, "1".parse().unwrap()).unwrap_err();
-    assert!(e.contains("not a mention"), "{e}");
+    assert!(e.to_string().contains("not a mention"), "{e}");
     let (mut s, rs) = with_earlier_results(&["9", "8"]);
     let (m, token) = (s.mentions()[0].node, s.mentions()[0].token);
     let n = s.document().graph().len();
-    let refused = |r: Result<(), String>, want: &str| {
-        let e = r.unwrap_err();
+    let refused = |r: Result<(), MentionEditError>, want: &str| {
+        let e = r.unwrap_err().to_string();
         assert!(e.contains(want), "{want}: {e}");
     };
     // unknown nodes, wrong types, wrong values
@@ -210,6 +218,67 @@ fn refused_edits_change_nothing() {
     assert_eq!(s.graph_edits().len(), 1, "only the accepted edit is logged");
 }
 
+/// Everything a refused edit must leave unchanged: the graph's nodes, edges and attributes of the mentions, the
+/// session's distribution (every bit), its record and its edit log.
+fn snapshot(
+    s: &mut Session,
+) -> (
+    usize,
+    Vec<usize>,
+    Vec<qlm_block::compose::graph_edit::MentionView>,
+    Vec<u64>,
+    String,
+) {
+    let (len, edges) = {
+        let g = s.document().graph();
+        let edges = (0..g.len())
+            .map(|n| g.out_edges(n as NodeId).len())
+            .collect();
+        (g.len(), edges)
+    };
+    let p = s
+        .next_log_probs()
+        .unwrap()
+        .iter()
+        .map(|x| x.to_bits())
+        .collect();
+    (len, edges, s.mentions(), p, s.record().to_string())
+}
+
+/// A read holds its records from the moment it is made until its offer expires (here, the next push): an edit of a mention
+/// it holds (its value, or a re-point) is refused, typed, with every part of the session unchanged; the session goes on,
+/// and the same edit is accepted once the offer has expired.
+#[test]
+fn an_edit_of_a_mention_an_open_read_holds_is_refused_until_it_settles() {
+    let (mut s, rs) = with_earlier_results(&["9"]);
+    s.next_log_probs().unwrap();
+    let m = s.mentions()[0].node;
+    let before = snapshot(&mut s);
+    let held = match s.set_mention_value(m, "40".parse().unwrap()) {
+        Err(MentionEditError::Held(h)) => h,
+        other => panic!("the read made here holds the mention: {other:?}"),
+    };
+    assert_eq!(held.mention, m);
+    for e in [
+        s.set_mention_value(m, "40".parse().unwrap()).unwrap_err(),
+        s.repoint_mention(m, rs[0]).unwrap_err(),
+    ] {
+        assert_eq!(e, MentionEditError::Held(held));
+        assert!(matches!(held.by, OpenRead::Offer { .. }));
+        assert!(e.to_string().contains(HELD_BY_OPEN_READ), "{e}");
+    }
+    assert_eq!(snapshot(&mut s), before, "a refused edit changes nothing");
+    assert!(s.graph_edits().is_empty());
+    // the session goes on; after the next push the offer has expired and the same edits are accepted
+    s.push_unscored(id(ANSWER[0])).unwrap();
+    s.set_mention_value(m, "40".parse().unwrap()).unwrap();
+    let m2 = s.mentions()[1].node;
+    s.repoint_mention(m2, rs[0]).unwrap();
+    assert_eq!(s.graph_edits().len(), 2);
+    push_words(&mut s, &ANSWER[1..]);
+    s.next_log_probs().unwrap();
+}
+
 #[test]
 fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
     let (mut s, rs) = with_earlier_results(&["9"]);
@@ -223,7 +292,10 @@ fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
         }
     }
     let e = s.repoint_mention(m, rs[0]).unwrap_err();
-    assert!(e.contains("max_edges"), "{e}");
+    assert!(
+        matches!(&e, MentionEditError::Refused(m) if m.contains("max_edges")),
+        "{e}"
+    );
     assert_eq!(s.mentions()[0].is, None, "unchanged");
     assert!(s.graph_edits().is_empty());
 }
@@ -237,7 +309,7 @@ fn an_edited_session_makes_no_fitting_rows() {
         positions: RowPositions::All,
         classes: None,
     };
-    let ids: Vec<u32> = ANSWER[1..].iter().map(|w| id(w)).collect();
+    let ids: Vec<u32> = ANSWER.iter().map(|w| id(w)).collect();
     let mut a = session();
     push_words(&mut a, &QUESTION);
     assert!(a.invoke_rows(&ids, &cfg).is_ok(), "unedited: rows");
