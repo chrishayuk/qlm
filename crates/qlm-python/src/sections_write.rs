@@ -220,6 +220,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `BlockModel.with_readout_rows` takes them. `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
 /// made from (part of its id).
+/// `numeric_address` (a qlm.block.AddressTable, with `replace`): the parent's numeric read with that address table
+/// (native E3), the only section replaced; give the numeric_read provenance.
 /// `compose` (a qlm.Composition) persists a whole composition instead of the separate
 /// composition sections: its data sections, the numeric read and the composition section
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
@@ -236,7 +238,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -264,6 +266,7 @@ pub(crate) fn write_sections(
     capabilities: Option<PyRef<'_, PyLibrary>>,
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
     steps: Option<&Bound<'_, PyDict>>,
+    numeric_address: Option<PyRef<'_, crate::address_table::PyAddressTable>>,
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
@@ -397,6 +400,28 @@ pub(crate) fn write_sections(
         s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
+    // native E3: the parent's numeric read with this address table (only that section is replaced)
+    if let Some(t) = numeric_address {
+        if !replace || s.numeric.is_some() {
+            return Err(PyValueError::new_err(
+                "numeric_address replaces the parent's numeric read: with replace=True and no other numeric read",
+            ));
+        }
+        // the class table covers the parent's whole id space (V1 = vocabulary + END), as the loader requires
+        let v1 = ck.vocab.len() + 1;
+        if t.inner.classes.len() != v1 {
+            return Err(PyValueError::new_err(format!(
+                "numeric_address: the class table has {} entries, the parent's id space {v1}",
+                t.inner.classes.len()
+            )));
+        }
+        let parent = b::Sections::from_checkpoint(&ck).map_err(err)?;
+        let mut n = (parent.numeric).ok_or_else(|| {
+            PyValueError::new_err("numeric_address: the parent has no numeric read")
+        })?;
+        n.data.address = Some(t.inner.clone());
+        s.numeric = Some(n);
+    }
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);

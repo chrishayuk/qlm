@@ -57,10 +57,25 @@ impl NumericStep {
                 .collect(),
             tokens,
         });
+        // with an address table: the weight and the key the read wrote on the Token before word `at`
+        let (lam, key) = match (
+            &self.data.address,
+            at.checked_sub(1)
+                .and_then(|i| g.token_nodes().get(i).copied()),
+        ) {
+            (Some(a), Some(n)) => (
+                one(g, n, NUMERIC_READ).unwrap_or(0.0),
+                (g.types.get(NUMERIC_READ_KEY))
+                    .and_then(|t| g.dense(n, t))
+                    .map(|r| a.key_of_row(r)),
+            ),
+            _ => (self.gate(words)?, None),
+        };
         traces.push(ValueTrace {
             position: at,
             value: said,
-            lam: self.gate(words)?,
+            lam,
+            key,
             posterior,
             read: Arc::new(ReadRecord {
                 frame: text,

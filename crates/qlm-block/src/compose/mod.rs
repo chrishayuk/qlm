@@ -67,11 +67,15 @@ pub use numeric::{
     kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
     ReadPolicy, NUMERIC_KEPT,
 };
-pub use numeric_step::{InvokeCandidate, InvokeRead, InvokeRow};
+pub use numeric_step::{
+    AddressEstimator, AddressTable, Features, InvokeCandidate, InvokeRead, InvokeRow,
+    ADDRESS_FAMILIES, KINDS,
+};
 pub use numeric_step::{
     NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,
     NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SAID_OBSERVED,
 };
+pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
 pub use session::{ComposedSession, InvokeRowsConfig, RowPositions};
@@ -443,6 +447,23 @@ impl Composition {
 
     pub fn config(&self) -> &ComposeConfig {
         &self.config
+    }
+
+    /// The same composition with the numeric read's address table set (or removed): a derived model, rebuilt from
+    /// its configuration and data over the same capability library. Refused without a numeric read.
+    pub fn with_address(&self, address: Option<AddressTable>) -> Result<Composition, String> {
+        let mut data = self.data.clone();
+        let n = data
+            .numeric
+            .as_mut()
+            .ok_or("with_address: the composition has no numeric read")?;
+        n.address = address;
+        Composition::new_with(
+            self.config.clone(),
+            data,
+            self.v1,
+            self.capabilities().cloned(),
+        )
     }
     pub fn data(&self) -> &ComposeData {
         &self.data

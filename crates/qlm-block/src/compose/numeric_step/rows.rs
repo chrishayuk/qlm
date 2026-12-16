@@ -94,38 +94,20 @@ impl NumericStep {
         let o = (self.offer(g, &words)?)
             .ok_or("the numeric read of this word start has not been made")?;
         let newest = g.token_nodes().last().copied();
-        let lex = &self.data.lexicon;
-        // the frame, its records, and each record's word in the stream (None when the frame's tokens do not split
-        // word by word: then no record is placed)
-        let r = frame(&words, lex);
-        let text = frame_text(&words[r.clone()], &self.cfg.end_word);
-        let toks = self.cfg.tokens.split(&text);
-        let state = QuantityState::read(&toks, lex, &self.alu)?;
-        let placed = self.record_words(&words, r.clone(), toks.len(), &state);
-        let q_records = match self.cfg.question.find(&words) {
-            None => Some(0),
-            Some((s, m)) => {
-                (placed.as_ref()).map(|w| w.iter().filter(|&&w| s <= w && w < m).count())
-            }
-        };
-        let kind = match newest {
-            None => "start",
-            Some(n) if g.token(n).is_some_and(|t| t as u32 == self.end) => "end",
-            Some(n) if self.spell.token_word(g, n).is_some() => "spelled",
-            Some(_) if self.is_number(&words[words.len() - 1])? => "number",
-            Some(_) => "word",
-        };
+        // the features of this word start: the one function an address table keys the reads' weights by
+        let f = self.features(g, &words)?;
         let back = |k: usize| words.len().checked_sub(k).map(|i| words[i].clone());
         let class = |w: &Option<String>| match (classes, w) {
             (Some(c), Some(w)) => Some(c.get(w).cloned().unwrap_or_default()),
             _ => None,
         };
         let (w1, w2) = (back(1), back(2));
-        let said = (QuantityTypes::lookup(g)).map_or(0, |t| {
-            let nodes = g.token_nodes();
-            (r.clone().filter_map(|i| nodes.get(i)))
-                .filter(|&&n| g.attr(n, t.said_value).is_some())
-                .count()
+        // with an address table: the key the reads' weights were looked up under (as the read wrote it)
+        let key = (self.data.address.as_ref()).map(|a| {
+            let row = (newest.zip(g.types.get(NUMERIC_READ_KEY)))
+                .and_then(|(n, t)| g.dense(n, t).map(<[f64]>::to_vec))
+                .unwrap_or_else(|| a.row(&f));
+            a.key_of_row(&row)
         });
         // the value read: its candidates from the Goal's candidate edges, in derivation order
         let given = o.cont.clone().unwrap_or_else(|| o.given.clone());
@@ -195,7 +177,7 @@ impl NumericStep {
             top,
         };
         // the Boolean read, whatever its gate weight
-        let boolean = match self.answer_lam(&words)? {
+        let boolean = match self.answer_lam(g, &words)? {
             None => None,
             Some(lam) => {
                 let answers = if self.memory {
@@ -229,8 +211,11 @@ impl NumericStep {
                 })
             }
         };
-        let features = json!({"R": state.records.len(), "Q": q_records, "K": kind, "w1": w1, "w2": w2,
-                              "c1": class(&w1), "c2": class(&w2), "M": margin, "P": said});
+        let mut features = json!({"R": f.records, "Q": f.question, "K": f.kind, "w1": w1, "w2": w2,
+                              "c1": class(&w1), "c2": class(&w2), "M": margin, "P": f.said});
+        if let Some(k) = key {
+            features["key"] = json!(k);
+        }
         Ok(Some(InvokeRow {
             t: 0,
             word: words.len(),

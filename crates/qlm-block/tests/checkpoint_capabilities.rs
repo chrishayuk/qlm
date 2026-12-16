@@ -178,6 +178,7 @@ fn data(m: &Model) -> ComposeData {
             CharNgram::count(&digits, 3, DIGITS.len() + 2).unwrap(),
         )),
         numeric: Some(NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(
                 CountedGate::from_counts(&w[..w.len() - 1], std::iter::empty(), gate).unwrap(),

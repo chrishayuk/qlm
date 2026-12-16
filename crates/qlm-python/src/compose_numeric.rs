@@ -77,6 +77,7 @@ pub(crate) fn numeric_data(
     match (lexicon, value_gate) {
         (None, None) if boolean.is_none() => Ok(None),
         (Some(l), Some(g)) => Ok(Some(NumericData {
+            address: None,
             lexicon: Arc::new(l.inner.clone()),
             value_gate: Arc::new(g.inner.clone()),
             boolean,

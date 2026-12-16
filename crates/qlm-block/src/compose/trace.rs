@@ -38,6 +38,9 @@ pub struct ValueTrace {
     pub value: String,
     /// The value gate's λ at the word start.
     pub lam: f64,
+    /// With an address table: the key the weight was looked up under, one component per family (None: no word
+    /// there). None without one.
+    pub key: Option<Vec<Option<String>>>,
     /// The read's posterior over said values at the word start.
     pub posterior: Vec<(String, f64)>,
     pub read: Arc<ReadRecord>,
