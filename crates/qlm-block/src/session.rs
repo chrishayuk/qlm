@@ -317,10 +317,11 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// Append a token; returns its log-probability given the prefix before it. Refused, with
-    /// nothing changed, when the token graph is full (graph path). Panics on a token out of
-    /// range.
+    /// nothing changed, when the token graph is full (graph path) or the token is out of range.
     pub fn try_push(&mut self, tok: usize) -> Result<f64, StateError> {
-        assert!(tok <= self.model.v, "token {tok} out of range");
+        if tok > self.model.v {
+            return Err(StateError::Malformed("a token out of range"));
+        }
         self.check_token(tok)?;
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
@@ -340,7 +341,9 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// As [`Session::try_push`], without computing the token's probability.
     pub fn try_push_unscored(&mut self, tok: usize) -> Result<(), StateError> {
-        assert!(tok <= self.model.v, "token {tok} out of range");
+        if tok > self.model.v {
+            return Err(StateError::Malformed("a token out of range"));
+        }
         self.check_token(tok)?;
         self.pending.borrow_mut().take();
         if self.model.second_pass() {

@@ -45,6 +45,10 @@ impl Readout {
         }
         if rows > 0 && k > 0 {
             let wsub = &self.w[lo * self.v1..self.din * self.v1];
+            // SAFETY: dgemm reads dx as rows x k (row stride k, column stride 1): rows * k elements, asserted above;
+            // wsub as k x v1 (row stride v1): exactly wsub.len() = (din - lo) * v1 = k * v1 elements, by the slice;
+            // and writes out as rows x v1 (row stride v1): out.len() = rows * v1 by construction. The three
+            // regions are distinct allocations (out is fresh), so the mutable one aliases neither input.
             unsafe {
                 matrixmultiply::dgemm(
                     rows,
