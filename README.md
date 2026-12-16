@@ -1,6 +1,8 @@
 # qlm
 
-**An experimental graph-native language model engine and statistical learning runtime.**
+**An experimental engine and statistical learning runtime for a graph-native language model.** The computation
+track is graph-native today; the language model's prediction is graph-mirrored, and its migration is in progress
+(`docs/architecture/status.md`).
 
 qlm runs the computation of Q-LM, a language model built from explicit, independently learned
 operations that run on a CPU. Its parts are learned by counting, EM, selection by held-out gain,
@@ -24,7 +26,8 @@ first-class objects.
   capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
   prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
-  and the gated copy read. Each reads the document's working graph and keeps its state there.
+  and the gated copy read. Each reads the document's working graph. The numeric read still re-parses quantities from the text, and the private
+  stores listed under "Still transitional" remain.
 - **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
   model's own output.
 - **Still transitional.**
@@ -116,7 +119,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
 - principles;
 - representation;
-- state (an immutable model graph and a typed working graph);
+- state (an immutable model graph, today a content-addressed checkpoint of named arrays, and a typed working graph);
 - addressing;
 - transformation;
 - capabilities;

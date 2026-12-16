@@ -14,14 +14,19 @@ designing an experiment. They take precedence over convenience, and over a bette
 component is transitional: it stays for parity until replaced, and no new mechanism may add it (principles.md §3).
 
 In brief:
-- **QLM is graph-native and neural-network-free.** It learns representations, relationships and executable
-  transformations, and applies them over a working graph to produce predictions.
+- **QLM's architecture is graph-native and neural-network-free.** It learns representations, relationships and
+  executable transformations, and applies them over a working graph to produce predictions. Where the engine is today
+  is in `docs/architecture/status.md`: the computation track is graph-native; the delivered language models are
+  graph-mirrored (their graph path and array path give bit-identical predictions), and the migration is in progress.
 - **There are two graphs with one identity.**
-  - The model graph is immutable and content-addressed: it holds what was learned.
+  - The model graph is immutable and content-addressed: it holds what was learned. Today it is a content-addressed
+    manifest of named arrays, in which only capability references resolve as graph objects; a model-graph type is a
+    design item.
   - The working graph is mutable, typed and bounded: it holds what the model is thinking about.
 - **The cycle** is address → read → transform → **write** → re-address. Results are written to the working graph,
   where later steps can address them.
 - **Capabilities** (acquired, verified, mergeable programs) are first-class, addressable parts of the model graph.
+  No delivered language model uses an acquired capability yet.
 
 **Before adding any mechanism or experiment**, answer the five questions of principles.md §5:
 1. Its element.
@@ -52,7 +57,8 @@ compliance: a learned affine map followed by an activation is a neural layer in 
 - Log-linear prediction (the penalised readout) and statistical regularisation, including soft weight tying.
 - Explicit feature interactions and conjunctions (e.g. element-wise products of named quantities).
 - Local gradients, numerical optimisation and alternating learning. This includes local attention credit through a
-  frozen readout: the chain rule across one frozen stage, alternating with the readout fit.
+  frozen readout: the chain rule across one frozen stage, alternating with the readout fit. That credit is
+  transitional (principles.md §3): it stays for parity until replaced, and no new mechanism may add it.
 
 ### Excluded from the primary architecture
 
@@ -76,10 +82,13 @@ statistical estimation and local optimisation. It is **not gradient-free**.
 
 | claim | defensible? |
 |---|---|
-| No neural-network framework required for Q-LM learning | yes (source audit of 2026-12-02) |
-| No conventional multilayer neural network | yes, for the reported best architectures |
+| No neural-network framework required for Q-LM learning | yes for the engine (source audit of 2026-12-02); **no** for some delivered models: the B-lineage story memory's evidence and copy step matrices were fitted with PyTorch's autodiff and Adam, used as an optimiser for one component's own loss over a frozen base, not as a network |
+| No conventional multilayer neural network | yes from DEL3-B1 onwards (in B2Y the interaction block is present but all zeros); **no** for DEL1 to DEL3-A5M, whose interaction block is a learned bilinear GLU-style feed-forward layer (credit audit) |
 | No end-to-end backpropagation | yes |
-| No learned neural-style hidden layers | yes, for the reported best architectures |
+| No learned neural-style hidden layers | yes from DEL3-B1 onwards; **no** for DEL1 to DEL3-A5M (as above) |
+| The language model's predictions depend on the working graph | **not yet** for word prediction in delivered models: graph and array paths are bit-identical. Causal tests through the composed session exist for the numeric path (editing or re-pointing a number mention changes the computed answer; 16 Dec) and, weakly, for slot edits (a slot edit moves the slot read's prediction; the slots do not carry the binding) |
+| Mechanisms designed without reference to transformers | **no**: some targets come from dissecting the R0 transformer (LARQL). No transformer weights, activations or target distributions enter a QLM model |
+| Attention is a different mechanism from transformer attention | **partly**: the story, copy and block reads learn query/key projections over token nodes (an attention-only function class); learned addressing over typed graph state is the target |
 | No gradients | **no** |
 | No backpropagation of derivatives whatsoever | **no** (local attention credit uses the chain rule through a frozen readout) |
 | No matrices or learned parameters | **no** |
