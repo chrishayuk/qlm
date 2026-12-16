@@ -1197,6 +1197,12 @@ mod offer;
 #[path = "cases/numeric_identity.rs"]
 mod identity;
 
+#[path = "cases/intervention.rs"]
+mod intervention;
+
+#[path = "cases/trace_reads.rs"]
+mod trace_reads;
+
 /// The rows for fitting (INVOKE-001 §2) are the session's own reads: at every word start the row's v1
 /// log-probability is the one an independent session gives the same id, with the derivations run where the gate
 /// opens or at every word start (a read below min_lam enters no mixture); below the reads it is the stack's own
