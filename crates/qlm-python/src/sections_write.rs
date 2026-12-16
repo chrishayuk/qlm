@@ -407,6 +407,14 @@ pub(crate) fn write_sections(
                 "numeric_address replaces the parent's numeric read: with replace=True and no other numeric read",
             ));
         }
+        // the class table covers the parent's whole id space (V1 = vocabulary + END), as the loader requires
+        let v1 = ck.vocab.len() + 1;
+        if t.inner.classes.len() != v1 {
+            return Err(PyValueError::new_err(format!(
+                "numeric_address: the class table has {} entries, the parent's id space {v1}",
+                t.inner.classes.len()
+            )));
+        }
         let parent = b::Sections::from_checkpoint(&ck).map_err(err)?;
         let mut n = (parent.numeric).ok_or_else(|| {
             PyValueError::new_err("numeric_address: the parent has no numeric read")
