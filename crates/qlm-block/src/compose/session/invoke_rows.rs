@@ -61,7 +61,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         for (t, &y) in ids.iter().enumerate() {
             if !self.spelling() && self.wanted(numeric, ids, t, cfg)? {
                 let lp = self.below_top()?;
-                self.numeric_read()?;
+                self.make_reads()?;
                 let v1 = self.next_log_probs()?;
                 let g = self.doc.graph();
                 if let Some(mut row) =

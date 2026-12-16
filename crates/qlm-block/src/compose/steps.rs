@@ -125,6 +125,30 @@ pub struct PlacedStep {
     pub op: StepOperator,
 }
 
+/// What a step's read phase needs from its session: the derivation policy (the session's, a caller's choice), whether
+/// every frame's derivations run whatever the gate's weight, and how many reads the phase made (it adds to `made`).
+pub struct StepReads<'a> {
+    pub policy: &'a mut dyn super::numeric::ReadPolicy,
+    pub every: bool,
+    pub made: usize,
+}
+
+/// The read phase of the steps in `range` (address, select, write: a step that reads a word start makes its read on
+/// the graph, once per word start), before any of them transforms the distribution. The one place a step's read is
+/// made: a session's distribution (through [`run`]) and its push both come here. True when it wrote to the graph.
+pub fn make_reads(
+    g: &mut Graph,
+    order: &[PlacedStep],
+    range: std::ops::Range<usize>,
+    reads: &mut StepReads<'_>,
+) -> Result<bool, String> {
+    let before = g.dense_values();
+    for s in &order[range] {
+        reads.made += usize::from(s.op.make_read(g, reads)?);
+    }
+    Ok(g.dense_values() != before)
+}
+
 /// The operator of a placed step: model data, shared by the sessions.
 #[derive(Clone)]
 pub enum StepOperator {
@@ -157,6 +181,14 @@ impl StepOperator {
             StepOperator::Spell(_) => "spell",
             StepOperator::Numeric(_) => "numeric_read",
             StepOperator::Other(_) => "operator",
+        }
+    }
+    /// The step's read of the current word start, if it makes one (the computation read: address its operands on the
+    /// graph, select a derivation, write the read): made at most once per word start. True when it made one.
+    fn make_read(&self, g: &mut Graph, reads: &mut StepReads<'_>) -> Result<bool, String> {
+        match self {
+            StepOperator::Numeric(n) => n.read_with(g, &mut *reads.policy, reads.every),
+            _ => Ok(false),
         }
     }
     fn operator(&self) -> &dyn Operator {
@@ -334,8 +366,9 @@ pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
 
 /// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
 /// values), written on the position node for the steps that read them, with the distributions kept so far when
-/// a step of the unit reads one. Everything written is discarded before returning, on success and on refusal
-/// alike.
+/// a step of the unit reads one. With `reads`, the steps' reads of the word start are made first ([`make_reads`]):
+/// what a read writes is document state and stays. Everything else written is discarded before returning, on success
+/// and on refusal alike.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     g: &mut Graph,
@@ -346,8 +379,13 @@ pub fn run(
     kept: &mut Kept,
     mut lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
+    reads: Option<&mut StepReads<'_>>,
 ) -> Result<Vec<f64>, String> {
     let (limits, costs) = account;
+    // address, select, write: the steps' reads of this word start, before any transform
+    if let Some(r) = reads {
+        make_reads(g, order, range.clone(), r)?;
+    }
     let mut i = range.start;
     while i < range.end {
         let j = unit(order, i, range.end);
