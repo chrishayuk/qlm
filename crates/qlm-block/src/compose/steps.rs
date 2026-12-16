@@ -142,6 +142,10 @@ pub fn make_reads(
     range: std::ops::Range<usize>,
     reads: &mut StepReads<'_>,
 ) -> Result<bool, String> {
+    debug_assert!(
+        (order.iter().enumerate()).all(|(i, s)| range.contains(&i) || !s.op.has_read()),
+        "a step with a read phase outside the range read"
+    );
     let before = g.dense_values();
     for s in &order[range] {
         reads.made += usize::from(s.op.make_read(g, reads)?);
@@ -182,6 +186,10 @@ impl StepOperator {
             StepOperator::Numeric(_) => "numeric_read",
             StepOperator::Other(_) => "operator",
         }
+    }
+    /// Whether the step has a read phase ([`Self::make_read`]).
+    fn has_read(&self) -> bool {
+        matches!(self, StepOperator::Numeric(_))
     }
     /// The step's read of the current word start, if it makes one (the computation read: address its operands on the
     /// graph, select a derivation, write the read): made at most once per word start. True when it made one.

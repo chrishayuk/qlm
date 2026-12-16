@@ -570,6 +570,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
     /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
     fn make_reads(&mut self) -> Result<bool, String> {
+        let range = self.read_range();
         let Some(policy) = self.policy.as_mut() else {
             return Ok(false);
         };
@@ -578,15 +579,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             every: self.derive_every,
             made: 0,
         };
-        let all = 0..self.order.len();
         let wrote =
-            super::steps::make_reads(&mut self.doc.graph_mut(), &self.order, all, &mut reads);
+            super::steps::make_reads(&mut self.doc.graph_mut(), &self.order, range, &mut reads);
         let made = reads.made;
         self.count_reads(made);
         wrote
     }
 
     /// Counts `made` reads and logs the read they kept.
+    /// The steps whose read phase the session makes: the numeric step's (none without one). The one range both the
+    /// chain's run (next_log_probs, whose transform covers the same step) and a read at push use, so the two make the
+    /// same reads; [`super::steps::make_reads`] checks that no step outside it has a read phase.
+    fn read_range(&self) -> std::ops::Range<usize> {
+        self.numeric_at.map_or(0..0, |at| at..at + 1)
+    }
+
     fn count_reads(&mut self, made: usize) {
         self.reads += made;
         if made > 0 {
@@ -598,9 +605,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
         let lp = self.below_top()?;
-        let Some(at) = self.numeric_at else {
+        if self.numeric_at.is_none() {
             return self.at_end(lp);
-        };
+        }
+        let range = self.read_range();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let al = self.allowance;
         let limits = super::steps::StepLimits {
@@ -622,7 +630,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 g,
                 t,
                 &self.order,
-                at..at + 1,
+                range,
                 &[],
                 &mut Vec::new(),
                 lp,
@@ -630,9 +638,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 reads.as_mut(),
             );
             made += reads.map_or(0, |r| r.made);
-            out?
+            out
         };
+        // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
         self.count_reads(made);
+        let out = out?;
         self.step_costs.set(costs);
         self.at_end(out)
     }
