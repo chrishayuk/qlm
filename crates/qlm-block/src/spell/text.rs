@@ -116,13 +116,16 @@ impl TextLayer {
             None => Self::closed(vocab),
         }?;
         match segmentation {
-            Some(s) => t.with_segmentation(s.clone()),
+            Some(s) => t.with_segmentation(s.clone()).map_err(|e| e.to_string()),
             None => Ok(t),
         }
     }
 
     /// This layer cutting text by `segmentation` (checked: [`qlm_format::text::Segmentation::check`]).
-    pub fn with_segmentation(mut self, segmentation: SegmentationSection) -> Result<Self, String> {
+    pub fn with_segmentation(
+        mut self,
+        segmentation: SegmentationSection,
+    ) -> Result<Self, qlm_format::text::SegmentationError> {
         segmentation.segmentation.check()?;
         self.segmentation = segmentation;
         Ok(self)

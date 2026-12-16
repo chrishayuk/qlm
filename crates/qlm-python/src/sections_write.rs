@@ -235,8 +235,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// places distribution steps in the composition's order; every array the section names must be given, with its
 /// shape, and no other.
 /// `segmentation` = the `segmentation` section's JSON (qlm_block::sections::segmentation: name, fold_case, letters,
-/// digit_zeros as code points, and the Unicode version the classes were written under) sets how the checkpoint's text
-/// is cut into tokens.
+/// digit_zeros, marks and joiners as code points, and the Unicode version the classes were written under) sets how the
+/// checkpoint's text is cut into tokens.
 /// With `replace`, `base` may have sections: the ones given take the place of its own, or are added,
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
@@ -407,10 +407,7 @@ pub(crate) fn write_sections(
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
     s.segmentation = segmentation
-        .map(|d| -> PyResult<_> {
-            let v = crate::from_py_json(py, d.as_any())?;
-            b::sections::segmentation::from_section(&v).map_err(err)
-        })
+        .map(|d| crate::text::segmentation_of(py, d.as_any()))
         .transpose()?;
     // native E3: the parent's numeric read with this address table (only that section is replaced)
     if let Some(t) = numeric_address {

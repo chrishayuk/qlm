@@ -4,7 +4,7 @@
 use qlm_block::sections::{self, segmentation::TEXT_1, Sections, SegmentationSection};
 use qlm_block::spell::TextLayer;
 use qlm_block::Model;
-use qlm_format::text::{text_1, unicode_version, Letters, Segmentation};
+use qlm_format::text::{text_1, unicode_version, Letters, Segmentation, SegmentationError};
 use qlm_format::{Array, Checkpoint};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -55,6 +55,13 @@ fn text_2() -> SegmentationSection {
             fold_case: true,
             letters: Letters::Alphabetic,
             digit_zeros: vec!['0', '\u{660}'],
+            // combining diacritics and the Devanagari signs; ZWNJ and ZWJ (a writer declares every M* range)
+            marks: vec![
+                ('\u{300}', '\u{36f}'),
+                ('\u{900}', '\u{903}'),
+                ('\u{93a}', '\u{94f}'),
+            ],
+            joiners: vec!['\u{200c}', '\u{200d}'],
             unicode: Some(unicode_version()),
         },
     }
@@ -103,6 +110,12 @@ fn the_section_is_written_replaced_and_read_by_the_text_layer() {
     assert_eq!(l.segmentation(), &text_2());
     assert_eq!(l.tokens("Café"), vec!["café"]);
     assert_eq!(l.encode("Café the").unwrap(), vec![0, 3]);
+    // declared marks continue their word: decomposed é, a virama, İstanbul's dot
+    let decomposed = "cafe\u{301}";
+    assert_eq!(l.tokens(decomposed), vec![decomposed]);
+    let hindi = "\u{928}\u{92e}\u{938}\u{94d}\u{924}\u{947}";
+    assert_eq!(l.tokens(hindi), vec![hindi]);
+    assert_eq!(l.tokens("İstanbul"), vec!["i\u{307}stanbul"]);
     // ASCII is cut as before
     assert_eq!(
         l.tokens("The cat, 22 times!"),
@@ -174,5 +187,19 @@ fn the_text_layer_refuses_a_malformed_segmentation() {
         .unwrap()
         .with_segmentation(s)
         .unwrap_err();
-    assert!(e.contains("without the Unicode version"), "{e}");
+    assert_eq!(e, SegmentationError::MissingUnicodeVersion);
+}
+
+/// A checkpoint that has the section cannot be given a second one by `write`: changing it is a `replace`.
+#[test]
+fn a_second_write_of_the_section_is_refused() {
+    let t = tmp("twice");
+    let b = base(&t);
+    let once = t.0.join("once");
+    sections::write(&b, &once, &with(text_2()), &provenance(), &[], "now").unwrap();
+    let once = Checkpoint::open(&once).unwrap();
+    let twice = t.0.join("twice");
+    let r = sections::write(&once, &twice, &with(text_2()), &provenance(), &[], "now");
+    assert!(r.is_err(), "a second write was accepted");
+    assert!(!twice.exists() || Checkpoint::open(&twice).is_err());
 }
