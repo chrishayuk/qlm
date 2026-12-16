@@ -103,6 +103,33 @@ class Session:
         ``qlm.transitional.ComposedSession.trace``)."""
         return self._s.trace()
 
+    def reads(self):
+        """The account of every numeric read that wrote a Goal, said or not: [{step, goal, operands, results,
+        committed, said}] with node ids. ``results`` lists every Result the read wrote (said, committed or orphaned)
+        with its probability; ``said`` each saying in answer ({token, expresses, author}). Reading it changes nothing."""
+        return self._s.reads()
+
+    def graph(self):
+        """A copy of the session's working graph now (a ``qlm.Graph``): reading it changes nothing, and writing to it
+        does not reach the session (use the interventions)."""
+        return self._s.graph()
+
+    def mentions(self):
+        """The quantity mentions the numeric read wrote, in Token order: [{node, token, value, is}]."""
+        return self._s.mentions()
+
+    def set_mention_value(self, mention, value):
+        """Intervention between pushes: sets a mention's value (int or Fraction). Refused for a node that is not a
+        mention, for a mention identified with a Result, and during a push; recorded in ``record()["interventions"]``
+        with provenance "intervention" (never as produced)."""
+        self._s.set_mention_value(int(mention), value)
+
+    def repoint_mention(self, mention, result):
+        """Intervention between pushes: identifies a mention with the committed Result ``result``. Refused for a node
+        that is not a mention, a target that is not a committed Result, or past the edge budget; recorded like
+        ``set_mention_value``."""
+        self._s.repoint_mention(int(mention), int(result))
+
     def record(self):
         """What produced this session's results, for a run's record: the model's id and changes, the engine revision and
         the admission policy (or "off"), and what the model's id does not cover: the composition's checkpoint and the
