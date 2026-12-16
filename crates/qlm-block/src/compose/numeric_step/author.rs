@@ -26,26 +26,38 @@ pub fn produced(m: Mode) -> bool {
     }
 }
 
-/// A mode as an attribute value.
-pub fn encode(m: Mode) -> Value {
-    let i = Mode::ALL
-        .iter()
-        .position(|&x| x == m)
-        .expect("Mode::ALL holds every mode");
-    Value::int(i as i64)
-}
-
-/// An attribute value as a mode (None: not a mode's index).
-pub fn decode(v: &Value) -> Option<Mode> {
-    match v {
-        Value::Int(i) => {
-            num_traits::ToPrimitive::to_usize(i).and_then(|i| Mode::ALL.get(i).copied())
-        }
-        _ => None,
+/// A mode's code as an attribute value: explicit and stable, independent of the order of [`Mode::ALL`].
+pub fn code(m: Mode) -> i64 {
+    match m {
+        Mode::Observed => 0,
+        Mode::Statistical => 1,
+        Mode::Supplied => 2,
+        Mode::Acquired => 3,
+        Mode::Verified => 4,
+        Mode::UnverifiedNative => 5,
     }
 }
 
-/// Who wrote a word from what its ids' origins showed: `stated` when any id was stated or had no origin, `last` the
+/// A mode as an attribute value ([`code`]).
+pub fn encode(m: Mode) -> Value {
+    Value::int(code(m))
+}
+
+/// An attribute value as a mode (None: not a mode's code).
+pub fn decode(v: &Value) -> Option<Mode> {
+    let Value::Int(i) = v else {
+        return None;
+    };
+    let c = num_traits::ToPrimitive::to_i64(i)?;
+    Mode::ALL.into_iter().find(|&m| code(m) == c)
+}
+
+/// Who wrote a word from what its ids' origins showed. This deliberately differs from the word's Token provenance:
+/// the Token takes the last non-observed origin of its ids (what produced the word, as the story session records it),
+/// while the author is Observed as soon as any id was stated, because a mention becomes a Result only when the session
+/// produced all of it (equality is not identity). A mixed word is thus Statistical on its Token and Observed here.
+///
+/// `stated` when any id was stated or had no origin, `last` the `stated` when any id was stated or had no origin, `last` the
 /// last producing origin of its ids.
 pub fn word(stated: bool, any_origin: bool, last: Option<Mode>) -> Option<Mode> {
     match (any_origin, stated, last) {
@@ -75,6 +87,19 @@ mod tests {
         for m in Mode::ALL {
             assert_eq!(decode(&encode(m)), Some(m));
             assert_eq!(produced(m), m != Mode::Observed);
+        }
+        // the codes are explicit: pinned here, whatever the order of Mode::ALL
+        let pinned = [
+            (Mode::Observed, 0),
+            (Mode::Statistical, 1),
+            (Mode::Supplied, 2),
+            (Mode::Acquired, 3),
+            (Mode::Verified, 4),
+            (Mode::UnverifiedNative, 5),
+        ];
+        assert_eq!(pinned.len(), Mode::ALL.len());
+        for (m, c) in pinned {
+            assert_eq!(code(m), c);
         }
         assert_eq!(decode(&Value::int(Mode::ALL.len() as i64)), None);
         assert_eq!(decode(&Value::int(-1)), None);

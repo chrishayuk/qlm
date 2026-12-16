@@ -68,6 +68,7 @@ pub use numeric::{
     kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
     ReadPolicy, NUMERIC_KEPT,
 };
+pub use numeric_step::author;
 pub use numeric_step::{
     AddressEstimator, AddressTable, Features, InvokeCandidate, InvokeRead, InvokeRow,
     ADDRESS_FAMILIES, KINDS,
