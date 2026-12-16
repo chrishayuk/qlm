@@ -396,7 +396,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         (self.spell.as_ref()).map_or(Vec::new(), |s| s.remembered(&self.doc.graph()))
     }
     fn has_slots(&self) -> bool {
-        (self.order.iter()).any(|s| matches!(s.op, super::steps::StepOperator::Slots(_)))
+        self.slot_config().is_some()
+    }
+    /// The slot memory's configuration, if the stack has a slot read.
+    pub(super) fn slot_config(&self) -> Option<&crate::slots::SlotConfig> {
+        (self.order.iter()).find_map(|s| match &s.op {
+            super::steps::StepOperator::Slots(x) => Some(x.config()),
+            _ => None,
+        })
     }
     /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
     /// order), if the stack has a slot read.

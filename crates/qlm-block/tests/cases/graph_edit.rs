@@ -3,7 +3,7 @@
 //! read as the direct graph edits do (identity.rs); unused, the record is unchanged; an edited session makes no
 //! fitting rows.
 use super::*;
-use qlm_block::compose::graph_edit::{keys, GraphEdit, PROVENANCE, RECORD_KEY};
+use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, PROVENANCE, RECORD_KEY};
 use qlm_block::compose::{InvokeRowsConfig, RowPositions};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
 use qlm_wgraph::basics::NodeId;
@@ -101,6 +101,22 @@ fn a_value_edit_changes_the_read_and_is_recorded() {
     assert_eq!(
         (edits[0][keys::OLD].as_str(), edits[0][keys::NEW].as_str()),
         (Some("3"), Some("40"))
+    );
+    // the provenance is on the graph too: the edited node carries the index of its edit
+    {
+        let g = b.document().graph();
+        assert_eq!(
+            g.attr(three, g.types.get(NODE_MARK).unwrap()),
+            Some(&Value::int(0))
+        );
+        assert_eq!(
+            g.attr(b.mentions()[1].node, g.types.get(NODE_MARK).unwrap()),
+            None
+        );
+    }
+    assert!(
+        a.document().graph().types.get(NODE_MARK).is_none(),
+        "unedited: no mark"
     );
     assert_eq!(
         b.graph_edits(),

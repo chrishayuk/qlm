@@ -1,5 +1,5 @@
 //! A composed session's working graph from Python: a read-only copy of it, its mentions, and the typed
-//! interventions (`qlm_block::compose::intervention`) an acceptance harness makes between pushes. The edits go
+//! interventions (`qlm_block::compose::graph_edit`, `qlm_block::compose::slot_edit`) an acceptance harness makes between pushes. The edits go
 //! through the engine's own refusals and budgets, and each is named in the session's record.
 
 use crate::graph::PyGraph;
@@ -10,7 +10,7 @@ use pyo3::types::PyDict;
 use qlm_block as b;
 use std::ops::Deref;
 
-/// The keys of the dicts `mentions()` and `reads()` return (exported to Python as `GRAPH_VIEW_KEYS`).
+/// The keys of the dicts `mentions()` and `reads()` return (exported to Python as the dict `GRAPH_VIEW_KEYS`).
 mod keys {
     pub const NODE: &str = "node";
     pub const TOKEN: &str = "token";
@@ -24,8 +24,20 @@ mod keys {
     pub const SAID: &str = "said";
     pub const EXPRESSES: &str = "expresses";
     pub const AUTHOR: &str = "author";
-    pub const ALL: [&str; 12] = [
-        NODE, TOKEN, VALUE, IS, STEP, GOAL, OPERANDS, RESULTS, COMMITTED, SAID, EXPRESSES, AUTHOR,
+    /// Every key, by its name (exported to Python as the dict `GRAPH_VIEW_KEYS`).
+    pub const ALL: [(&str, &str); 12] = [
+        ("node", NODE),
+        ("token", TOKEN),
+        ("value", VALUE),
+        ("is", IS),
+        ("step", STEP),
+        ("goal", GOAL),
+        ("operands", OPERANDS),
+        ("results", RESULTS),
+        ("committed", COMMITTED),
+        ("said", SAID),
+        ("expresses", EXPRESSES),
+        ("author", AUTHOR),
     ];
 }
 
@@ -34,22 +46,16 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     use b::compose::graph_edit as e;
     m.add("GRAPH_EDITS_KEY", e::RECORD_KEY)?;
     m.add("GRAPH_EDIT_PROVENANCE", e::PROVENANCE)?;
-    let k = PyDict::new(m.py());
-    for (name, v) in [
-        ("kind", e::keys::KIND),
-        ("provenance", e::keys::PROVENANCE),
-        ("mention", e::keys::MENTION),
-        ("old", e::keys::OLD),
-        ("new", e::keys::NEW),
-        ("from", e::keys::FROM),
-        ("to", e::keys::TO),
-        ("mention_value", e::keys::MENTION_VALUE),
-        ("repoint", e::keys::REPOINT),
-    ] {
-        k.set_item(name, v)?;
-    }
-    m.add("GRAPH_EDIT_KEYS", k)?;
-    m.add("GRAPH_VIEW_KEYS", keys::ALL.to_vec())?;
+    m.add("GRAPH_EDIT_MARK", e::NODE_MARK)?;
+    let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
+        let d = PyDict::new(m.py());
+        for (name, v) in pairs {
+            d.set_item(name, v)?;
+        }
+        Ok(d)
+    };
+    m.add("GRAPH_EDIT_KEYS", dict(&e::keys::ALL)?)?;
+    m.add("GRAPH_VIEW_KEYS", dict(&keys::ALL)?)?;
     Ok(())
 }
 

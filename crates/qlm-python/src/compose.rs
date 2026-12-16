@@ -281,6 +281,21 @@ impl PyComposedSession {
         crate::compose_graph::repoint_mention(&mut self.inner, mention, to)
     }
 
+    /// Intervention: sets slot `class` of entity `key` to `value` (qlm_block::compose::slot_edit::set_slot).
+    fn set_slot(&mut self, key: u32, class: u32, value: u32) -> PyResult<()> {
+        (self.inner.set_slot(key, class, value)).map_err(PyValueError::new_err)
+    }
+
+    /// Intervention: moves slot `class`'s value from entity `key` to entity `to_key`, keeping its write time.
+    fn move_slot(&mut self, key: u32, class: u32, to_key: u32) -> PyResult<()> {
+        (self.inner.move_slot(key, class, to_key)).map_err(PyValueError::new_err)
+    }
+
+    /// Intervention: empties slot `class` of entity `key`.
+    fn clear_slot(&mut self, key: u32, class: u32) -> PyResult<()> {
+        (self.inner.clear_slot(key, class)).map_err(PyValueError::new_err)
+    }
+
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }

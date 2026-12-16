@@ -80,7 +80,7 @@ impl SlotConfig {
             Decay::Off
         }
     }
-    fn is(&self, mask: &[bool], t: u32) -> bool {
+    pub(crate) fn is(&self, mask: &[bool], t: u32) -> bool {
         mask.get(t as usize).copied().unwrap_or(false)
     }
 }

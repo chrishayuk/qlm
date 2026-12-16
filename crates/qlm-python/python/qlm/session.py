@@ -133,6 +133,30 @@ class Session:
         ``set_mention_value``."""
         self._s.repoint_mention(int(mention), int(result))
 
+    def slot_state(self):
+        """The stack's slot memory {key: {slot class: (value, write time)}} as it stands on the graph, or None without a
+        slot read (read-only)."""
+        return self._s.slot_state()
+
+    def set_slot(self, key, slot_class, value):
+        """Intervention between pushes: sets slot ``slot_class`` of entity ``key`` (a token id) to the value token
+        ``value``, at the memory's clock (the newest fact of its key). Refused without a slot read, for a word outside the
+        vocabulary, a word that is not a slot value, a value of another slot class, and past the graph's budgets.
+        Recorded like ``set_mention_value``; the key's Entity node carries ``qlm.observe.GRAPH_EDIT_MARK``. The reverse
+        link a transition would write is not maintained (it is a separate slot, editable on its own)."""
+        self._s.set_slot(int(key), int(slot_class), int(value))
+
+    def move_slot(self, key, slot_class, to_key):
+        """Intervention between pushes: moves the value in slot ``slot_class`` of entity ``key`` to the same slot of
+        ``to_key`` (replacing what it held), keeping its write time. Refused without a slot read, for a word outside the
+        vocabulary, the same entity and an empty slot. Recorded like ``set_slot``."""
+        self._s.move_slot(int(key), int(slot_class), int(to_key))
+
+    def clear_slot(self, key, slot_class):
+        """Intervention between pushes: empties slot ``slot_class`` of entity ``key``. Refused without a slot read, for
+        a word outside the vocabulary and an empty slot. Recorded like ``set_slot``."""
+        self._s.clear_slot(int(key), int(slot_class))
+
     def record(self):
         """What produced this session's results, for a run's record: the model's id and changes, the engine revision and
         the admission policy (or "off"), and what the model's id does not cover: the composition's checkpoint and the

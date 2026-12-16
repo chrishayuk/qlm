@@ -1,10 +1,12 @@
 //! Graph edits: typed edits of a composed session's working graph between pushes, made by a caller (an experiment
 //! or an acceptance test), never by the model. They let a causal test hold the text constant and change the graph
-//! state the reads compute from: an operand mention's value, or which Result a mention is.
+//! state the reads compute from: an operand mention's value, which Result a mention is, or a slot of the slot memory
+//! (entity -> slot class -> value: [`super::slot_edit`]).
 //!
 //! Each edit goes through the graph's own API, so its refusals and budgets apply. It is checked whole before anything
 //! is written, so a refused edit changes nothing. Each accepted edit is logged: the session's record names it under
-//! [`RECORD_KEY`] with provenance [`PROVENANCE`]. Nothing an edit writes is produced by the session: a re-pointed
+//! [`RECORD_KEY`] with provenance [`PROVENANCE`], and every node it edited carries the attribute [`NODE_MARK`] (the
+//! index of its latest edit in that list), so a copy of the graph shows what was edited. Nothing an edit writes is produced by the session: a re-pointed
 //! mention is identified with an existing committed Result, and its span's author (`said/author`) is unchanged.
 //! Edits take effect at the next read (a word start is read once). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
@@ -20,6 +22,9 @@ use serde_json::{json, Value as Json};
 pub const PROVENANCE: &str = "intervention";
 /// The record's key for the edits made (absent when there were none, so an unedited run's record is unchanged).
 pub const RECORD_KEY: &str = "interventions";
+/// The attribute marking an edited node on the graph: the index of its latest edit in [`RECORD_KEY`]'s list (the
+/// provenance lives in the graph, not only in the record).
+pub const NODE_MARK: &str = "graph_edit/intervention";
 /// The keys and kinds of an edit's record entry.
 pub mod keys {
     pub const KIND: &str = "kind";
@@ -29,8 +34,36 @@ pub mod keys {
     pub const NEW: &str = "new";
     pub const FROM: &str = "from";
     pub const TO: &str = "to";
+    pub const KEY: &str = "key";
+    pub const TO_KEY: &str = "to_key";
+    pub const CLASS: &str = "class";
+    pub const VALUE: &str = "value";
+    pub const REPLACED: &str = "replaced";
     pub const MENTION_VALUE: &str = "mention_value";
     pub const REPOINT: &str = "repoint";
+    pub const SLOT_SET: &str = "slot_set";
+    pub const SLOT_MOVE: &str = "slot_move";
+    pub const SLOT_CLEAR: &str = "slot_clear";
+    /// Every key and kind, by its Rust name lower-cased (as exported to Python).
+    pub const ALL: [(&str, &str); 17] = [
+        ("kind", KIND),
+        ("provenance", PROVENANCE),
+        ("mention", MENTION),
+        ("old", OLD),
+        ("new", NEW),
+        ("from", FROM),
+        ("to", TO),
+        ("key", KEY),
+        ("to_key", TO_KEY),
+        ("class", CLASS),
+        ("value", VALUE),
+        ("replaced", REPLACED),
+        ("mention_value", MENTION_VALUE),
+        ("repoint", REPOINT),
+        ("slot_set", SLOT_SET),
+        ("slot_move", SLOT_MOVE),
+        ("slot_clear", SLOT_CLEAR),
+    ];
 }
 
 /// One edit of the working graph by a caller.
@@ -48,6 +81,31 @@ pub enum GraphEdit {
         from: Option<NodeId>,
         to: NodeId,
     },
+    /// Slot `class` of the entity `key` set to `new` (it held `old`); `node` is the key's Entity node.
+    SlotSet {
+        key: u32,
+        class: u32,
+        old: Option<u32>,
+        new: u32,
+        node: NodeId,
+    },
+    /// Slot `class`'s `value` moved from entity `key` to entity `to_key` (whose slot held `replaced`); `nodes` are
+    /// the two Entity nodes.
+    SlotMove {
+        key: u32,
+        to_key: u32,
+        class: u32,
+        value: u32,
+        replaced: Option<u32>,
+        nodes: [NodeId; 2],
+    },
+    /// Slot `class` of the entity `key` emptied (it held `old`).
+    SlotClear {
+        key: u32,
+        class: u32,
+        old: u32,
+        node: NodeId,
+    },
 }
 
 impl GraphEdit {
@@ -60,6 +118,40 @@ impl GraphEdit {
                 k::MENTION: mention, k::OLD: old.to_string(), k::NEW: new.to_string()}),
             GraphEdit::Repoint { mention, from, to } => json!({
                 k::KIND: k::REPOINT, k::PROVENANCE: PROVENANCE, k::MENTION: mention, k::FROM: from, k::TO: to}),
+            GraphEdit::SlotSet {
+                key,
+                class,
+                old,
+                new,
+                ..
+            } => json!({
+                k::KIND: k::SLOT_SET, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old,
+                k::NEW: new}),
+            GraphEdit::SlotMove {
+                key,
+                to_key,
+                class,
+                value,
+                replaced,
+                ..
+            } => json!({
+                k::KIND: k::SLOT_MOVE, k::PROVENANCE: PROVENANCE, k::KEY: key, k::TO_KEY: to_key, k::CLASS: class,
+                k::VALUE: value, k::REPLACED: replaced}),
+            GraphEdit::SlotClear {
+                key, class, old, ..
+            } => json!({
+                k::KIND: k::SLOT_CLEAR, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old}),
+        }
+    }
+
+    /// The nodes it edited (each is marked with [`NODE_MARK`]).
+    pub fn nodes(&self) -> Vec<NodeId> {
+        match *self {
+            GraphEdit::MentionValue { mention, .. } | GraphEdit::Repoint { mention, .. } => {
+                vec![mention]
+            }
+            GraphEdit::SlotSet { node, .. } | GraphEdit::SlotClear { node, .. } => vec![node],
+            GraphEdit::SlotMove { nodes, .. } => nodes.to_vec(),
         }
     }
 }
@@ -193,9 +285,10 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
 }
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Applies one edit to the document's graph and logs it. Refused after a failed push (the session's parts may
-    /// disagree) and while the graph is borrowed (a push or a read in progress).
-    fn edit_graph(
+    /// Applies one edit to the document's graph, marks the nodes it edited ([`NODE_MARK`]) and logs it. Refused after
+    /// a failed push (the session's parts may disagree) and while the graph is borrowed (a push or a read in
+    /// progress).
+    pub(super) fn edit_graph(
         &mut self,
         edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, String>,
     ) -> Result<(), String> {
@@ -206,6 +299,15 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let mut g = (shared.try_borrow_mut())
             .map_err(|_| "a graph edit during a push or a read".to_string())?;
         let done = edit(&mut g)?;
+        let (mark, index) = (
+            g.types.id(NODE_MARK),
+            Value::int(self.graph_edits.len() as i64),
+        );
+        for n in done.nodes() {
+            // the edited node exists and no region is open between pushes: the mark is always writable
+            g.set_attr(n, mark, index.clone())
+                .map_err(|e| format!("marking edited node {n}: {e:?}"))?;
+        }
         self.graph_edits.push(done);
         Ok(())
     }
