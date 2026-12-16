@@ -73,10 +73,22 @@ def part1_checks(s):
     check(s.mentions() == [] and s.reads() == [], "no numeric read: no mentions, no reads")
     check(len(s.graph().nodes_of("token")) > 0, "the graph copy holds the document's Tokens")
     tok = s.graph().nodes_of("token")[0]
-    refused(lambda: s.set_mention_value(10 ** 9, 3), "no node", "a value edit of an unknown node")
-    refused(lambda: s.set_mention_value(tok, 3), "not a mention", "a value edit of a Token")
-    refused(lambda: s.repoint_mention(10 ** 9, tok), "no node", "a re-point of an unknown node")
-    refused(lambda: s.repoint_mention(tok, tok), "not a mention", "a re-point of a Token")
+    refused(lambda: s.apply_graph_edit(E.MentionValue(10 ** 9, 3)), "no node", "a value edit of an unknown node")
+    refused(lambda: s.apply_graph_edit(E.MentionValue(tok, 3)), "not a mention", "a value edit of a Token")
+    refused(lambda: s.apply_graph_edit(E.MentionRepoint(10 ** 9, tok)), "no node", "a re-point of an unknown node")
+    refused(lambda: s.apply_graph_edit(E.MentionRepoint(tok, tok)), "not a mention", "a re-point of a Token")
+    # the mention and slot edits raise what their own methods raised before they moved onto apply_graph_edit: exactly a
+    # ValueError (a held mention's is HeldByOpenRead, part 2 and test_del4_base_edits.py)
+    for edit, want in ((E.MentionValue(10 ** 9, 3), "no node"), (E.MentionRepoint(tok, tok), "not a mention"),
+                       (E.SlotSet(1, 0, 3), "no slot read"), (E.SlotMove(1, 0, 2), "no slot read"),
+                       (E.SlotClear(1, 0), "no slot read")):
+        try:
+            s.apply_graph_edit(edit)
+            check(False, f"{edit!r} is refused")
+        except ValueError as e:
+            check(type(e) is ValueError and want in str(e), f"{edit!r} raises a ValueError ({type(e).__name__}: {e})")
+    check(E.MentionValue(3, 2).value == 2 and E.MentionRepoint(3, 1).to == 1 and E.SlotMove(1, 2, 3).to_key == 3
+          and E.SlotSet(1, 2, 3) == E.SlotSet(1, 2, 3) and E.SlotClear(1, 2).slot_class == 2, "the requests' fields")
     check(E.GRAPH_EDITS_KEY not in s.record(), "an unedited record has no graph edits")
     check(s.reads() == [] and s.mentions() == [], "the refusals changed nothing")
 
@@ -113,20 +125,20 @@ def part3():
     before = s.slot_state()
     key = next(iter(before))
     cls, (val, t) = next(iter(before[key].items()))
-    refused(lambda: s.set_slot(bc.engine.v + 1, cls, val), "outside the vocabulary", "a slot edit outside the vocabulary")
-    refused(lambda: s.set_slot(key, (cls + 1) % 3, val), "belongs to slot class", "a value of another class")
-    refused(lambda: s.set_slot(key, 3, val), "outside 0..3", "a slot class outside the memory's")
-    refused(lambda: s.set_slot(key, key % 3, key), "as its own value", "an entity as its own value")
-    refused(lambda: s.move_slot(key, cls, key), "to itself", "a move to the same entity")
+    refused(lambda: s.apply_graph_edit(E.SlotSet(bc.engine.v + 1, cls, val)), "outside the vocabulary", "a slot edit outside the vocabulary")
+    refused(lambda: s.apply_graph_edit(E.SlotSet(key, (cls + 1) % 3, val)), "belongs to slot class", "a value of another class")
+    refused(lambda: s.apply_graph_edit(E.SlotSet(key, 3, val)), "outside 0..3", "a slot class outside the memory's")
+    refused(lambda: s.apply_graph_edit(E.SlotSet(key, key % 3, key)), "as its own value", "an entity as its own value")
+    refused(lambda: s.apply_graph_edit(E.SlotMove(key, cls, key)), "to itself", "a move to the same entity")
     fresh = next(w for w in range(bc.engine.v) if w not in before and w != val)
-    refused(lambda: s.clear_slot(fresh, cls), "has no slot", "clearing an empty slot")
+    refused(lambda: s.apply_graph_edit(E.SlotClear(fresh, cls)), "has no slot", "clearing an empty slot")
     check(s.slot_state() == before and E.GRAPH_EDITS_KEY not in s.record(), "the refusals changed nothing")
     other = next(w for w in range(cls, 100, 3) if w % 2 == 1 and w != val)
-    s.set_slot(key, cls, other)
+    s.apply_graph_edit(E.SlotSet(key, cls, other))
     check(s.slot_state()[key][cls] == (other, t), "set: the new value at the memory's clock")
-    s.move_slot(key, cls, fresh)
+    s.apply_graph_edit(E.SlotMove(key, cls, fresh))
     check(cls not in s.slot_state().get(key, {}) and s.slot_state()[fresh][cls] == (other, t), "move: keeps the write time")
-    s.clear_slot(fresh, cls)
+    s.apply_graph_edit(E.SlotClear(fresh, cls))
     check(cls not in s.slot_state().get(fresh, {}), "clear: the slot is empty")
     rec = s.record()[E.GRAPH_EDITS_KEY]
     check([r[K["kind"]] for r in rec] == [K["slot_set"], K["slot_move"], K["slot_clear"]]
@@ -141,25 +153,25 @@ def part3():
     k2, (c2, (v2, _)) = next(iter(st.items()))[0], next(iter(next(iter(st.values())).items()))
     new = next(w for w in range(c2, 200, 3) if w != v2 and w != k2 and np.isfinite(base[w]))
     e = first_span()
-    e.set_slot(k2, c2, new)
+    e.apply_graph_edit(E.SlotSet(k2, c2, new))
     p = e.next_log_probs()
     check(e.ids == control.ids and p[new] > base[new], f"set raises the new value ({p[new] - base[new]:+.3f})")
     same = first_span()
-    same.set_slot(k2, c2, v2)
+    same.apply_graph_edit(E.SlotSet(k2, c2, v2))
     check(np.array_equal(same.next_log_probs(), base), "a self-write leaves the read bit-identical")
     # the text held constant, the memory emptied: the read changes
     a, b = first_span(), first_span()
     for k, slots in b.slot_state().items():
         for c in slots:
-            b.clear_slot(k, c)
+            b.apply_graph_edit(E.SlotClear(k, c))
     differ = 0
     for w in bc.encode("the dog saw"):
         differ += not np.array_equal(a.next_log_probs(), b.next_log_probs())
         a.push(w)
         b.push(w)
     check(differ > 0 and a.ids == b.ids, f"emptying the memory changes the read ({differ} positions)")
-    refused(lambda: slots_session(bc).clear_slot(key, cls), "has no slot", "an empty memory has no slot")
-    refused(lambda: s.set_mention_value(10 ** 9, 1), "no node", "a mention edit on a slot session")
+    refused(lambda: slots_session(bc).apply_graph_edit(E.SlotClear(key, cls)), "has no slot", "an empty memory has no slot")
+    refused(lambda: s.apply_graph_edit(E.MentionValue(10 ** 9, 1)), "no node", "a mention edit on a slot session")
 
 
 def part2(ck):
@@ -187,7 +199,7 @@ def part2(ck):
     offered = lambda r: [n for n, _ in r[V["results"]]] + r[V["operands"]]
     check(all(e in offered(r) for r in said for e in r[V["said"]][0][V["expresses"]]), "a saying expresses what its read offered")
     # an intervention, the text held constant
-    a, b = run(), run(lambda s: s.set_mention_value(s.mentions()[0][V["node"]], 9))
+    a, b = run(), run(lambda s: s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 9)))
     n_prompt = len(m.encode("What is seven minus two?"))
     check(a.ids[:n_prompt] == b.ids[:n_prompt], "the same prompt")
     check(not np.array_equal(a.next_log_probs(), b.next_log_probs()), "a value edit changes a later read's distribution")
@@ -198,9 +210,9 @@ def part2(ck):
     edited = b.mentions()[0][V["node"]]
     check(b.graph().attr(edited, E.GRAPH_EDIT_MARK) == 0, "the edited mention carries the mark on the graph")
     tok = b.mentions()[0][V["token"]]
-    refused(lambda: b.set_mention_value(tok, 1), "not a mention", "a Token is not a mention")
-    refused(lambda: b.repoint_mention(edited, tok), "not a Result", "a re-point to a Token")
-    refused(lambda: b.set_mention_value(10 ** 9, 1), "no node", "an unknown node")
+    refused(lambda: b.apply_graph_edit(E.MentionValue(tok, 1)), "not a mention", "a Token is not a mention")
+    refused(lambda: b.apply_graph_edit(E.MentionRepoint(edited, tok)), "not a Result", "a re-point to a Token")
+    refused(lambda: b.apply_graph_edit(E.MentionValue(10 ** 9, 1)), "no node", "an unknown node")
     # reading the accounts changes nothing
     c, d = run(), run()
     _ = (d.reads(), d.mentions(), d.graph())

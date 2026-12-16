@@ -86,7 +86,11 @@ fn a_token_edit_is_refused_typed_with_nothing_changed() {
         (set(mention, id("and")), GraphEditError::NotAToken(mention)),
     ];
     for (edit, expected) in refusals {
-        assert_eq!(s.apply_graph_edit(edit), Err(expected.clone()), "{edit:?}");
+        assert_eq!(
+            s.apply_graph_edit(edit.clone()),
+            Err(expected.clone()),
+            "{edit:?}"
+        );
         assert!(!expected.to_string().is_empty());
         assert_eq!(snapshot(&mut s), before, "{edit:?} changed nothing");
     }

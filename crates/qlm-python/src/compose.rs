@@ -271,36 +271,11 @@ impl PyComposedSession {
         crate::compose_graph::reads(py, &self.inner)
     }
 
-    /// Intervention: sets mention `mention`'s value (int or Fraction); named in `record()["interventions"]`.
-    fn set_mention_value(&mut self, mention: usize, value: Bound<'_, PyAny>) -> PyResult<()> {
-        crate::compose_graph::set_mention_value(&mut self.inner, mention, &value)
-    }
-
-    /// Intervention: identifies mention `mention` with an earlier committed Result `to`; named in the record.
-    fn repoint_mention(&mut self, py: Python<'_>, mention: usize, to: usize) -> PyResult<()> {
-        crate::compose_graph::repoint_mention(&mut self.inner, mention, to, py)
-    }
-
-    /// Intervention: applies a typed graph edit (qlm.observe.TokenSet), named in `record()["interventions"]`; refused
-    /// with a qlm.observe.GraphEditRefused subclass, nothing changed. The one generic entry point: the mention and slot
-    /// edits move onto it on 17 Dec 2026.
+    /// Intervention: applies a typed graph edit (a qlm.observe request: TokenSet, MentionValue, MentionRepoint, SlotSet,
+    /// SlotMove, SlotClear), named in `record()["interventions"]`; refused with nothing changed, raising what the edit's
+    /// family raises (crate::compose_edit). The one graph-edit entry point.
     fn apply_graph_edit(&mut self, py: Python<'_>, edit: Bound<'_, PyAny>) -> PyResult<()> {
-        crate::compose_graph::apply_graph_edit(&mut self.inner, &edit, py)
-    }
-
-    /// Intervention: sets slot `class` of entity `key` to `value` (qlm_block::compose::slot_edit::set_slot).
-    fn set_slot(&mut self, key: u32, class: u32, value: u32) -> PyResult<()> {
-        (self.inner.set_slot(key, class, value)).map_err(PyValueError::new_err)
-    }
-
-    /// Intervention: moves slot `class`'s value from entity `key` to entity `to_key`, keeping its write time.
-    fn move_slot(&mut self, key: u32, class: u32, to_key: u32) -> PyResult<()> {
-        (self.inner.move_slot(key, class, to_key)).map_err(PyValueError::new_err)
-    }
-
-    /// Intervention: empties slot `class` of entity `key`.
-    fn clear_slot(&mut self, key: u32, class: u32) -> PyResult<()> {
-        (self.inner.clear_slot(key, class)).map_err(PyValueError::new_err)
+        crate::compose_edit::apply_graph_edit(&mut self.inner, &edit, py)
     }
 
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
