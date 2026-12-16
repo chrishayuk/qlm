@@ -212,7 +212,7 @@ pub(crate) fn check_record(
     }
 }
 
-fn derivations_of(
+pub(crate) fn derivations_of(
     g: &Graph,
     goal: NodeId,
     t: &QuantityTypes,
@@ -252,15 +252,28 @@ fn derivations_of(
         let prov = g
             .provenance(n)
             .ok_or("a derivation's node has no provenance")?;
-        let op = match &prov.by {
-            Some(by) => (caps.iter())
+        // one operation identity: the Result names its operation's library entry; its mode says which library
+        let by =
+            (prov.by.as_ref()).ok_or("a derivation's Result without its operation's identity")?;
+        let op = match prov.mode {
+            Mode::Supplied => crate::quantity::supplied::set()?
+                .op_of(&by.0)
+                .map(Transform::Alu)
+                .ok_or("a supplied Result whose operation is not in the supplied set")?,
+            Mode::Acquired => (caps.iter())
                 .find(|c| c.0.bytes() == by.0)
                 .map(|c| Transform::Capability {
                     id: c.0,
                     name: prov.op.clone(),
                 })
                 .ok_or("a Result of a capability the read does not offer")?,
-            None => Transform::Alu(prov.op.parse().map_err(|e| format!("{e:?}"))?),
+            // fail-safe: a derivation is an operation's, supplied or acquired; any other mode is refused
+            Mode::Statistical | Mode::Verified | Mode::UnverifiedNative | Mode::Observed => {
+                return Err(format!(
+                    "a derivation's Result of mode {}: only supplied and acquired operations derive",
+                    prov.mode.name()
+                ))
+            }
         };
         let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
             .map(|e| {

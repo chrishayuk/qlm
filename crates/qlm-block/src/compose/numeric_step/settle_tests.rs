@@ -1,6 +1,6 @@
 //! The record check of a read's candidates (delivery's review of E7).
 
-use super::settle::check_record;
+use super::settle::{check_record, derivations_of};
 use crate::quantity::graph::{write_records_bound, write_result, QuantityTypes};
 use crate::quantity::{QuantityLexicon, QuantityState};
 use qlm_alu::{Alu, Limits, Value};
@@ -55,4 +55,81 @@ fn a_candidate_that_is_not_its_record_is_refused() {
         check_record(&g, &t, nodes[0], &st.records[0], Some(res), 0).is_err(),
         "another node"
     );
+}
+
+/// One operation identity (T1.2a): a derivation's Result is resolved by the entry it names, in the library its mode
+/// says (supplied: the supplied set; otherwise the read's capabilities). A Result without an identity, or naming an
+/// entry that is not there, is refused.
+#[test]
+fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
+    use crate::quantity::supplied::set;
+    use crate::quantity::Transform;
+    use qlm_alu::AluOp;
+    use qlm_wgraph::{ModelRef, NodeKind};
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 64,
+        max_edges: 64,
+        max_dense_values: 0,
+    });
+    let t = QuantityTypes::intern(&mut g);
+    let toks: Vec<String> = ["3", "and", "4", "."].map(String::from).to_vec();
+    let lex = QuantityLexicon {
+        max_chars: 40,
+        sentence_end: [".".to_string()].into(),
+        ..Default::default()
+    };
+    let alu = Alu::new(Limits::bounded(4096, 1 << 16));
+    let st = QuantityState::read(&toks, &lex, &alu).unwrap();
+    let recs = write_records_bound(&st, &mut g, &t, &[]).unwrap();
+    let add = set().unwrap().get(AluOp::Add).unwrap().id.bytes();
+    let resolve = |mode: Mode, by: Option<[u8; 32]>| {
+        let mut g = g.clone();
+        let prov = Provenance {
+            mode,
+            by: by.map(ModelRef),
+            op: "ADD".into(),
+        };
+        let seven: Value = "7".parse().unwrap();
+        let r = write_result(&mut g, (t.value, t.derived_from), seven, &recs, prov).unwrap();
+        let goal = g.add_node(NodeKind::Goal, QuantityOpProv::goal()).unwrap();
+        for &n in recs.iter().chain([&r]) {
+            g.add_edge(goal, t.candidate, n, 1.0).unwrap();
+        }
+        let nodes: Vec<Option<_>> = recs.iter().map(|&n| Some(n)).collect();
+        derivations_of(&g, goal, &t, &st, &nodes, &[]).map(|(d, _)| d.items[2].op.clone())
+    };
+    assert_eq!(
+        resolve(Mode::Supplied, Some(add)).unwrap(),
+        Some(Transform::Alu(AluOp::Add))
+    );
+    let e = resolve(Mode::Supplied, None).unwrap_err();
+    assert!(e.contains("without its operation's identity"), "{e}");
+    let e = resolve(Mode::Supplied, Some([9; 32])).unwrap_err();
+    assert!(e.contains("not in the supplied set"), "{e}");
+    // the mode decides the library: a supplied entry's id under Acquired is not a capability of the read
+    let e = resolve(Mode::Acquired, Some(add)).unwrap_err();
+    assert!(e.contains("capability the read does not offer"), "{e}");
+    // any mode other than supplied or acquired is refused, whatever it names (fail-safe)
+    for m in [
+        Mode::Statistical,
+        Mode::Verified,
+        Mode::UnverifiedNative,
+        Mode::Observed,
+    ] {
+        let e = resolve(m, Some(add)).unwrap_err();
+        assert!(
+            e.contains("only supplied and acquired operations derive"),
+            "{}: {e}",
+            m.name()
+        );
+    }
+}
+
+/// A Goal's provenance for these tests.
+struct QuantityOpProv;
+impl QuantityOpProv {
+    fn goal() -> Provenance {
+        crate::quantity::graph::QuantityOp::Question.observed()
+    }
 }

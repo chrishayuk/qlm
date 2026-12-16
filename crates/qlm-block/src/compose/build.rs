@@ -9,6 +9,10 @@ const MENTIONS_PER_TOKEN: usize = 1;
 const EDGES_PER_MENTION: usize = 2;
 /// Edges per kept numeric node: its links from the Goal and to what it consumed.
 const EDGES_PER_KEPT_NODE: usize = 4;
+/// Edges the numeric read keeps on each Token whatever its depth (as sized before T3: 2 + 1).
+const READ_EDGES_PER_TOKEN: usize = 3;
+/// Further edges per Token for each derivation level the read offers.
+const EDGES_PER_DERIVATION_LEVEL: usize = 1;
 /// Dense values the numeric read keeps on each Token (its weight, key and posterior rows).
 const NUMERIC_VALUES_PER_TOKEN: usize = 5;
 
@@ -122,7 +126,7 @@ impl Composition {
                 .unwrap_or(max_tokens.saturating_mul(numeric::kept_per_read(&c.derive, widest)));
             budgets.max_nodes = budgets.max_nodes.saturating_add(nodes);
             // per node: its links from the Goal and to what it consumed; per Token: the step's rows and edges
-            let per_token = 2 + c.derive.depth + 1;
+            let per_token = READ_EDGES_PER_TOKEN + c.derive.depth * EDGES_PER_DERIVATION_LEVEL;
             budgets.max_edges = (budgets.max_edges)
                 .saturating_add(nodes.saturating_mul(EDGES_PER_KEPT_NODE))
                 .saturating_add(max_tokens.saturating_mul(per_token));

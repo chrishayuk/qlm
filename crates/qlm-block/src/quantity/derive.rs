@@ -124,8 +124,8 @@ fn too_large(v: &Value, max: &Option<Value>) -> bool {
 struct Builder<'a> {
     alu: &'a Alu,
     cfg: &'a DeriveConfig,
-    /// cfg.ops as programs, in the same order (executed by the one program executor).
-    supplied: Vec<Invocable>,
+    /// The supplied operations as programs (executed by the one program executor), built once.
+    supplied: &'static super::supplied::SuppliedSet,
     refused: usize,
 }
 
@@ -149,10 +149,12 @@ impl Builder<'_> {
         // one executor: a supplied operation is a program as an acquired capability is (quantity::supplied)
         let (v, resource) = match t {
             (Transform::Alu(op), _) => {
-                // an internal invariant: the transforms are built from cfg.ops (Builder::transforms), and supplied
-                // holds cfg.ops as programs in the same order
-                let i = (self.cfg.ops.iter().position(|o| o == op)).expect("an offered operation");
-                super::supplied::apply(&self.supplied[i], a, b, self.alu)
+                // an internal invariant: the transforms are built from cfg.ops, each checked to be in the set
+                let p = self
+                    .supplied
+                    .get(*op)
+                    .expect("an offered operation is supplied");
+                super::supplied::apply(p, a, b, self.alu)
             }
             (Transform::Capability { .. }, Some(i)) => {
                 self.cfg.capabilities[*i].apply(&[a.clone(), b.clone()], self.alu)
@@ -228,9 +230,13 @@ pub(super) fn derive_with(
         items.push(d);
     }
     let mut scores = Vec::new();
-    let supplied = (cfg.ops.iter())
-        .map(|&op| super::supplied::supplied(op))
-        .collect::<Result<Vec<_>, String>>()?;
+    let supplied = super::supplied::set()?;
+    if let Some(op) = cfg.ops.iter().find(|&&op| supplied.get(op).is_none()) {
+        return Err(format!(
+            "{} is not an operation a derivation can be offered",
+            op.name()
+        ));
+    }
     let mut b = Builder {
         alu,
         cfg,

@@ -23,6 +23,9 @@ DOUBLE = json.dumps({"frame": {"data": 2, "constants": [0, 1]}, "nodes": [["ADD"
                      "interface": {"inputs": [1], "output": 0, "steps": STEPS}})
 
 
+# The supplied ADD operation's library entry: its content id (GOLDEN_ADD in crates/qlm-block/tests/supplied_set.rs).
+SUPPLIED_ADD = "22d7919030f6d2c12e9d1e22723ca943b1f6fe394e2c846de6abf7fa1a60f3aa"
+
 def typed(n=16, e=4):
     return Graph.typed(max_nodes=n, max_edges=e)
 
@@ -317,7 +320,10 @@ def test_quantities_and_capability_results_on_the_graph():
         assert g.kind(n) == "result" and g.provenance(n) == {"mode": "acquired", "op": "plus1", "by": cap.id}
         assert sorted(t for t, _ in g.edges(n, "derived_from")) == recs
     alu = [n for n, it in zip(nodes, d.items) if it[1] == "ADD"]
-    assert alu and g.provenance(alu[0])["mode"] == "supplied" and g.provenance(alu[0])["by"] is None
+    # one operation identity (T1.2a): a supplied Result names its supplied entry's content id, as an acquired one does
+    by = {g.provenance(n)["by"] for n in alu}
+    assert alu and all(g.provenance(n)["mode"] == "supplied" for n in alu)
+    assert by == {SUPPLIED_ADD}  # the supplied ADD entry's content id (pinned in crates/qlm-block/tests/supplied_set.rs)
     assert HasValue("value", 6).address(g, goal) == [(n, 1.0) for n in by_cap]
 
 

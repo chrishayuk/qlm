@@ -67,8 +67,8 @@ impl PyCapability {
 
 /// Writes a quantity state and its derivations onto `graph` (whose state budgets must be set): one
 /// Quantity node per record, a Goal node for the question, one Result node per derivation beyond
-/// level 0 (provenance "supplied" for an ALU operation, "acquired" with the capability's id for a
-/// capability), `derived_from` edges to its operands and the goal's `candidate` edges weighted by
+/// level 0 (provenance "supplied" with the supplied operation's entry id for an ALU operation,
+/// "acquired" with the capability's id for a capability), `derived_from` edges to its operands and the goal's `candidate` edges weighted by
 /// each derivation's probability. Returns (record nodes, goal node, one node per derivation).
 #[pyfunction]
 fn write_quantities(

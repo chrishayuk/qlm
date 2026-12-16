@@ -48,8 +48,8 @@ use std::sync::Arc;
 /// The format of an evidence record.
 pub const EVIDENCE_FORMAT: &str = "execution-evidence/1";
 
-/// The longest decimal text of an integer in a contract read from a checkpoint (the reader's bound: a
-/// contract's own bounds have no size limit).
+/// The longest decimal text of a number read from a checkpoint: in a contract, the numeric read's configuration or
+/// its lexicon (the reader's bound: a contract's own bounds have no size limit).
 pub const MAX_DIGITS: usize = 4096;
 
 const EVIDENCE_FIELDS: [&str; 16] = [

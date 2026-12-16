@@ -1,7 +1,7 @@
 //! The JSON form of a contract. Reading is strict: every field of the format, nothing else, and every integer
 //! a decimal string in canonical text. Writing gives the canonical record ([`Contract::canonical`], parsed).
 
-use super::{Contract, ContractError, ContractId, Input, Limits, Type, FORMAT};
+use super::{Contract, ContractError, ContractId, Input, Limit, Limits, Type, FORMAT};
 use crate::capability::Id;
 use qlm_alu::BigInt;
 use serde_json::{Map, Value};
@@ -113,13 +113,18 @@ pub fn contract(v: &Value, digits: usize) -> Result<Contract, ContractError> {
     let l = object(
         &o["limits"],
         "limits",
-        &["result_bits", "store_bits", "total_steps", "work_bits"],
+        &[
+            Limit::ResultBits.name(),
+            Limit::StoreBits.name(),
+            Limit::TotalSteps.name(),
+            Limit::WorkBits.name(),
+        ],
     )?;
     let limits = Limits {
-        total_steps: limit(l, "total_steps", digits)?,
-        result_bits: limit(l, "result_bits", digits)?,
-        work_bits: limit(l, "work_bits", digits)?,
-        store_bits: limit(l, "store_bits", digits)?,
+        total_steps: limit(l, Limit::TotalSteps.name(), digits)?,
+        result_bits: limit(l, Limit::ResultBits.name(), digits)?,
+        work_bits: limit(l, Limit::WorkBits.name(), digits)?,
+        store_bits: limit(l, Limit::StoreBits.name(), digits)?,
     };
     let mut calls = BTreeMap::new();
     let named = o["calls"]

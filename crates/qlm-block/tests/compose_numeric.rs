@@ -1456,6 +1456,13 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
         mixed.iter().all(|r| r.0 == Quantity),
         "a word only partly produced is not a Result"
     );
+    // a checkpoint's numbers are read up to MAX_DIGITS decimal digits, and refused past it
+    let mut j = numeric_cfg(0.0).to_json();
+    let digits = qlm_block::execution_contracts::MAX_DIGITS;
+    j["max_abs"] = "9".repeat(digits).into();
+    assert!(NumericReadConfig::from_json(&j).is_ok());
+    j["max_abs"] = "9".repeat(digits + 1).into();
+    assert!(NumericReadConfig::from_json(&j).is_err());
     // the retired key: accepted and ignored when boolean, never written, refused otherwise
     let n = numeric_cfg(0.0);
     let mut j = n.to_json();

@@ -4,7 +4,8 @@
 //! next distribution. Re-writing the same value changes nothing, and so does editing a mention outside the frame
 //! (same node type, not an operand). Edits take effect at the next read: a word start is read once.
 use super::*;
-use qlm_block::compose::{MentionTypes, MENTIONS};
+use qlm_block::compose::author;
+use qlm_block::compose::{MentionTypes, MENTIONS, SAID_AUTHOR};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, NodeKind, Provenance};
@@ -425,4 +426,49 @@ fn a_malformed_mention_is_refused() {
         g.add_edge(tok, t.mentions, twin, 1.0).unwrap();
     }
     next_fails(s, "two mentions of one token");
+}
+
+/// On the push path, a said span's author covers every word of it: a typed sign word followed by a generated number
+/// ("-" then a spelled 1, saying read 1's 3 - 4) is not the session's own saying; produced whole, it is.
+#[test]
+fn a_typed_sign_word_and_a_generated_number_are_not_produced() {
+    let m = model();
+    let (end, spell) = (m.end() as u32, m.v1() as u32);
+    let (c0, eow) = (spell + 2, spell + 1);
+    let author_of = |sign_produced: bool| -> Option<qlm_wgraph::Mode> {
+        let mut s = session();
+        let mut push = |y: u32, produced: bool| {
+            s.next_log_probs().unwrap();
+            let o = if produced {
+                Mode::Statistical
+            } else {
+                Mode::Observed
+            };
+            s.push_unscored_from(y, o).unwrap();
+        };
+        for w in ["question", ":", "3", "and", "4", "?"] {
+            push(id(w), false);
+        }
+        for y in [end, id("answer"), id(":")] {
+            push(y, false);
+        }
+        push(id("-"), sign_produced);
+        for y in [spell, c0 + 1, eow] {
+            push(y, true);
+        }
+        push(end, false);
+        let g = s.document().graph();
+        let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
+        let said = g.types.get(SAID_AUTHOR)?;
+        let saying = (g.token_nodes().iter())
+            .find(|&&n| g.attr(n, t.said_value) == Some(&"-1".parse().unwrap()))
+            .copied()
+            .expect("the span says -1");
+        g.attr(saying, said).and_then(author::decode)
+    };
+    assert_eq!(author_of(false), Some(Mode::Observed), "a typed sign word");
+    assert!(
+        author_of(true).is_some_and(author::produced),
+        "produced whole"
+    );
 }

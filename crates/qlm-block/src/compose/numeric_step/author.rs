@@ -5,7 +5,7 @@
 use qlm_alu::Value;
 use qlm_wgraph::Mode;
 
-/// Integer attribute of a Token: who wrote its word, as a [`Mode`] (its index in [`Mode::ALL`]). The producing
+/// Integer attribute of a Token: who wrote its word, as a [`Mode`] (its [`code`]). The producing
 /// mode when every id of the word was produced, [`Mode::Observed`] when any was stated or pushed without an origin.
 /// Absent when no id of the word had an origin.
 pub const WORD_AUTHOR: &str = "word/author";
@@ -26,27 +26,40 @@ pub fn produced(m: Mode) -> bool {
     }
 }
 
-/// A mode as an attribute value.
-pub fn encode(m: Mode) -> Value {
-    let i = Mode::ALL
-        .iter()
-        .position(|&x| x == m)
-        .expect("Mode::ALL holds every mode");
-    Value::int(i as i64)
-}
-
-/// An attribute value as a mode (None: not a mode's index).
-pub fn decode(v: &Value) -> Option<Mode> {
-    match v {
-        Value::Int(i) => {
-            num_traits::ToPrimitive::to_usize(i).and_then(|i| Mode::ALL.get(i).copied())
-        }
-        _ => None,
+/// A mode's code as an attribute value: explicit and stable, whatever the order of [`Mode::ALL`] becomes. The codes
+/// are those T3 first stored (the order of `Mode::ALL` then), pinned by a test.
+pub fn code(m: Mode) -> i64 {
+    match m {
+        Mode::Statistical => 0,
+        Mode::Supplied => 1,
+        Mode::Acquired => 2,
+        Mode::Verified => 3,
+        Mode::UnverifiedNative => 4,
+        Mode::Observed => 5,
     }
 }
 
-/// Who wrote a word from what its ids' origins showed: `stated` when any id was stated or had no origin, `last` the
-/// last producing origin of its ids.
+/// A mode as an attribute value ([`code`]).
+pub fn encode(m: Mode) -> Value {
+    Value::int(code(m))
+}
+
+/// An attribute value as a mode (None: not a mode's code).
+pub fn decode(v: &Value) -> Option<Mode> {
+    let Value::Int(i) = v else {
+        return None;
+    };
+    let c = num_traits::ToPrimitive::to_i64(i)?;
+    Mode::ALL.into_iter().find(|&m| code(m) == c)
+}
+
+/// Who wrote a word from what its ids' origins showed. This deliberately differs from the word's Token provenance:
+/// the Token takes the last non-observed origin of its ids (what produced the word, as the story session records it),
+/// while the author is Observed as soon as any id was stated, because a mention becomes a Result only when the session
+/// produced all of it (equality is not identity). A mixed word is thus Statistical on its Token and Observed here.
+///
+/// `stated`: any id was stated or had no origin; `any_origin`: any id had an origin; `last`: the last producing origin
+/// of its ids.
 pub fn word(stated: bool, any_origin: bool, last: Option<Mode>) -> Option<Mode> {
     match (any_origin, stated, last) {
         (false, _, _) => None,
@@ -75,6 +88,19 @@ mod tests {
         for m in Mode::ALL {
             assert_eq!(decode(&encode(m)), Some(m));
             assert_eq!(produced(m), m != Mode::Observed);
+        }
+        // the codes are explicit: pinned here, whatever the order of Mode::ALL
+        let pinned = [
+            (Mode::Statistical, 0),
+            (Mode::Supplied, 1),
+            (Mode::Acquired, 2),
+            (Mode::Verified, 3),
+            (Mode::UnverifiedNative, 4),
+            (Mode::Observed, 5),
+        ];
+        assert_eq!(pinned.len(), Mode::ALL.len());
+        for (m, c) in pinned {
+            assert_eq!(code(m), c);
         }
         assert_eq!(decode(&Value::int(Mode::ALL.len() as i64)), None);
         assert_eq!(decode(&Value::int(-1)), None);

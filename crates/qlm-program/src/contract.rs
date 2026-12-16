@@ -211,11 +211,12 @@ impl Contract {
         }
         o.push_str("],\"limits\":{");
         let l = &self.limits;
+        // the limits' keys are their names (one definition: [`Limit::name`]), in sorted order
         let limits = [
-            ("result_bits", l.result_bits),
-            ("store_bits", l.store_bits),
-            ("total_steps", l.total_steps),
-            ("work_bits", l.work_bits),
+            (Limit::ResultBits.name(), l.result_bits),
+            (Limit::StoreBits.name(), l.store_bits),
+            (Limit::TotalSteps.name(), l.total_steps),
+            (Limit::WorkBits.name(), l.work_bits),
         ];
         for (i, (key, v)) in limits.iter().enumerate() {
             if i > 0 {

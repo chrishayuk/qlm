@@ -249,6 +249,12 @@ impl PyComposedSession {
         crate::to_py_json(py, &self.inner.record())
     }
 
+    /// The id of the engine's supplied operation set (SHA-256 of its entries' content ids, in operation order), in
+    /// which this session's supplied Results name their entries.
+    fn supplied_set(&self) -> PyResult<String> {
+        (self.inner.supplied_set().map(String::from)).map_err(PyValueError::new_err)
+    }
+
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
