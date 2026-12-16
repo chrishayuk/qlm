@@ -12,7 +12,7 @@
 //! Edits take effect at the next read: every edit that changes the graph drops the distributions the session has
 //! already computed at the current position, so a read after the edit is computed from the edited graph. A word start's
 //! computation read is made once, so a mention edit is refused, typed ([`HeldByOpenRead`]), while a read depends on
-//! the mention: once the current word start has been read (until the next push), and while an active offer's candidates
+//! the mention: once the current word start has been read (until the next word is pushed), and while an active offer's candidates
 //! reach it (until the offer expires, which across a sign word is the end of the magnitude's word). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
@@ -203,11 +203,11 @@ pub const HELD_BY_OPEN_READ: &str = "held by an open read";
 pub enum OpenRead {
     /// The read whose offer is active at Goal `goal`: one of the Goal's `candidate` edges reaches the mention or the
     /// Result it is. The read's derivations were computed from the mention and its settlement checks them against it.
-    /// Held until the offer expires: at the next push, or across a sign word to the end of the magnitude's word.
+    /// Held until the offer expires: when the next word is pushed, or across a sign word at the end of the magnitude's word.
     Offer { goal: NodeId },
     /// The read of the current word start was made (its mark is on Token `token`) and read every mention of its frame
     /// as it stood, whether or not it kept an offer: a word start is read once, so an edit now would be silently
-    /// ignored by it. Held until the next push. Conservative: it holds every mention, not only its frame's.
+    /// ignored by it. Held until the next word is pushed (a spelled word's symbols add no Token: the hold lasts to the word's end). Over-refuses by design: it holds every mention, not only its frame's, so any mention edit after a read is refused until the next word.
     Position { token: NodeId },
 }
 
@@ -231,7 +231,7 @@ impl std::fmt::Display for HeldByOpenRead {
             OpenRead::Position { token } => write!(
                 f,
                 "mention {m} is {HELD_BY_OPEN_READ} (this word start was read, at Token {token}): edit it before \
-                 reading, or after the next push"
+                 reading, or after the next word"
             ),
         }
     }
@@ -242,7 +242,9 @@ impl std::fmt::Display for HeldByOpenRead {
 pub enum MentionEditError {
     /// A read depends on the mention.
     Held(HeldByOpenRead),
-    /// Any other refusal (not a mention, not a number, a bad target, the budget): nothing was written.
+    /// Any other refusal (not a mention, not a number, a bad target, the budget): nothing was written. Text until a
+    /// follow-up (dated 16 Dec 2026: typed variants for these refusals, with the slot edits' NEW_NODE_IN_REGION, on
+    /// 17 Dec).
     Refused(String),
 }
 

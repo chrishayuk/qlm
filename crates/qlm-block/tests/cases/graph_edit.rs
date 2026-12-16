@@ -30,7 +30,7 @@ fn push_words(s: &mut Session, words: &[&str]) {
 }
 
 /// The question, through the end of its sentence. A read holds the mentions it read from the moment it is made until
-/// its offer expires, and the read of the current word start holds every mention until the next push
+/// its offer expires, and the read of the current word start holds every mention until the next word
 /// ([`HELD_BY_OPEN_READ`]), so [`push_words`] reads before each word and not after the last: a test edits the
 /// mentions the reads wrote at a position not yet read.
 const QUESTION: [&str; 7] = ["question", ":", "3", "and", "4", "?", "END"];
@@ -245,7 +245,7 @@ fn snapshot(
     (len, edges, s.mentions(), p, s.record().to_string())
 }
 
-/// A read holds its records from the moment it is made until its offer expires (here, the next push): an edit of a mention
+/// A read holds its records from the moment it is made until its offer expires (here, when the next word is pushed): an edit of a mention
 /// it holds (its value, or a re-point) is refused, typed, with every part of the session unchanged; the session goes on,
 /// and the same edit is accepted once the offer has expired.
 #[test]
@@ -269,7 +269,7 @@ fn an_edit_of_a_mention_an_open_read_holds_is_refused_until_it_settles() {
     }
     assert_eq!(snapshot(&mut s), before, "a refused edit changes nothing");
     assert!(s.graph_edits().is_empty());
-    // the session goes on; after the next push the offer has expired and the same edits are accepted
+    // the session goes on; once the next word is pushed the offer has expired and the same edits are accepted
     s.push_unscored(id(ANSWER[0])).unwrap();
     s.set_mention_value(m, "40".parse().unwrap()).unwrap();
     let m2 = s.mentions()[1].node;

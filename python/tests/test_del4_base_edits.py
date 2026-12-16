@@ -4,7 +4,8 @@ Runs when QLM_DEL4_CK names that checkpoint (the gate sets it); without it, it s
 
 1. Read, edit a slot, read again: the second read is the edited graph's, every bit equal to a session edited before
    its first read; a self-write after a read gives back every bit.
-2. On question-framed text AND on plain narrative: a read holds the mentions it read until the next push. Editing a
+2. On question-framed text AND on plain narrative: a read holds the mentions it read until its offer expires, and the
+   read of the current word start holds every mention until the next word. Editing a
    held mention (its value, or a re-point) raises qlm.observe.HeldByOpenRead (a ValueError carrying mention, goal and
    token), and the distribution, mentions, reads and record are unchanged. Generation goes on; once the read no
    longer holds the mention the same edit is accepted.
@@ -81,7 +82,7 @@ def state(s):
 
 def open_read(m, text):
     """A session of the longest word prefix of `text` at whose end a read opens (the read made by next_log_probs there,
-    so it holds its records until the next push), and that prefix; None if no prefix opens one."""
+    so it holds its records until its offer expires), and that prefix; None if no prefix opens one."""
     words = text.split(" ")
     for k in range(len(words), 0, -1):
         s = m.session()
@@ -118,7 +119,7 @@ def held_mentions(m, text, what):
     s.generate(3, stop_at_end=False)
     check(True, f"{what}: generation goes on")
     s.set_mention_value(n, 40)
-    check(len(s.record()["interventions"]) == 1, f"{what}: after the next push the same edit is accepted")
+    check(len(s.record()["interventions"]) == 1, f"{what}: once the read no longer holds it (after the next words) the same edit is accepted")
     s.generate(2, stop_at_end=False)
 
 
