@@ -141,6 +141,8 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
 mod operands;
 mod rows;
 mod settle;
+#[cfg(test)]
+mod settle_tests;
 
 pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
 

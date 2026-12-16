@@ -162,6 +162,32 @@ impl NumericStep {
 /// A read's derivation set, rebuilt from its Goal while the offer is active: one item per `candidate` edge, in
 /// order (a Quantity node is its record; a Result its operation over the nodes it was derived from), with each
 /// item's node. The scores are not on the graph (the probabilities are): `scores` is empty, `refused` zero.
+/// That candidate node `n` is record `r` of the read: a Quantity node with the record's value, sentence and
+/// position, or (E7) a committed Result with its value, bound as that record's operand. Anything else is refused,
+/// so a change in the order of a Goal's candidates can never silently map derivations to the wrong records.
+pub(crate) fn check_record(
+    g: &Graph,
+    t: &QuantityTypes,
+    n: NodeId,
+    rec: &crate::quantity::Record,
+    r: usize,
+) -> Result<(), String> {
+    let text = |ty| g.attr(n, ty).map(|v: &Value| v.to_string());
+    let ok = g.attr(n, t.value) == Some(&rec.value)
+        && match g.kind(n) {
+            Some(NodeKind::Quantity) => {
+                text(t.sentence) == Some(rec.sentence.to_string())
+                    && text(t.position) == Some(rec.position.to_string())
+            }
+            Some(NodeKind::Result) => g.attr(n, t.committed) == Some(&Value::Bool(true)),
+            _ => false,
+        };
+    match ok {
+        true => Ok(()),
+        false => Err(format!("candidate {r} of the read is not its record {r}")),
+    }
+}
+
 fn derivations_of(
     g: &Graph,
     goal: NodeId,
@@ -178,6 +204,7 @@ fn derivations_of(
         let value = (g.attr(n, t.value).cloned()).ok_or("a derivation's node has no value")?;
         if i < records {
             let r = i;
+            check_record(g, t, n, &state.records[r], r)?;
             let sentence = state.records.get(r).map_or(0, |x| x.sentence);
             items.push(Derivation {
                 value,
