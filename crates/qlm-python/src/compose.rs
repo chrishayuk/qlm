@@ -255,6 +255,32 @@ impl PyComposedSession {
         (self.inner.supplied_set().map(String::from)).map_err(PyValueError::new_err)
     }
 
+    /// A copy of the session's working graph now (a `qlm.Graph`; writing to it does not reach the session).
+    fn graph(&self) -> PyResult<crate::graph::PyGraph> {
+        crate::compose_graph::snapshot(&self.inner)
+    }
+
+    /// The mentions the numeric read wrote: [{node, token, value, is}] in Token order.
+    fn mentions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        crate::compose_graph::mentions(py, &self.inner)
+    }
+
+    /// Every numeric read that kept a Goal (reads that kept none are not listed): [{step, goal, operands, results,
+    /// committed, said}].
+    fn reads<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        crate::compose_graph::reads(py, &self.inner)
+    }
+
+    /// Intervention: sets mention `mention`'s value (int or Fraction); named in `record()["interventions"]`.
+    fn set_mention_value(&mut self, mention: usize, value: Bound<'_, PyAny>) -> PyResult<()> {
+        crate::compose_graph::set_mention_value(&mut self.inner, mention, &value)
+    }
+
+    /// Intervention: identifies mention `mention` with an earlier committed Result `to`; named in the record.
+    fn repoint_mention(&mut self, mention: usize, to: usize) -> PyResult<()> {
+        crate::compose_graph::repoint_mention(&mut self.inner, mention, to)
+    }
+
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
@@ -450,5 +476,6 @@ impl PyComposedSession {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
+    crate::compose_graph::register(m)?;
     Ok(())
 }

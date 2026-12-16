@@ -62,6 +62,7 @@ mod call;
 mod capability_address;
 mod compare;
 mod compose;
+mod compose_graph;
 mod compose_numeric;
 mod cycle;
 mod decoder;

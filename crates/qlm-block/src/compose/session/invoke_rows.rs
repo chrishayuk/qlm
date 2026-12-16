@@ -39,6 +39,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         cfg: &InvokeRowsConfig,
     ) -> Result<Vec<InvokeRow>, String> {
         let numeric = (self.numeric.clone()).ok_or("the composition has no computation reads")?;
+        // an edited graph is an experiment's, not the text's: its values must never reach fitting rows
+        if !self.graph_edits.is_empty() {
+            return Err(
+                "fitting rows from a session with graph edits (interventions) are refused".into(),
+            );
+        }
         self.derive_every = cfg.every;
         let out = self.rows_of(&numeric, ids, cfg);
         self.derive_every = false;
