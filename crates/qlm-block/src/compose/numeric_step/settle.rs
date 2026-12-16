@@ -252,15 +252,21 @@ fn derivations_of(
         let prov = g
             .provenance(n)
             .ok_or("a derivation's node has no provenance")?;
-        let op = match &prov.by {
-            Some(by) => (caps.iter())
+        // one operation identity: the Result names its operation's library entry, supplied or acquired
+        let by = prov
+            .by
+            .as_ref()
+            .ok_or("a derivation's Result without its operation's identity")?;
+        let supplied = crate::quantity::supplied::set()?;
+        let op = match supplied.op_of(&by.0) {
+            Some(op) => Transform::Alu(op),
+            None => (caps.iter())
                 .find(|c| c.0.bytes() == by.0)
                 .map(|c| Transform::Capability {
                     id: c.0,
                     name: prov.op.clone(),
                 })
-                .ok_or("a Result of a capability the read does not offer")?,
-            None => Transform::Alu(prov.op.parse().map_err(|e| format!("{e:?}"))?),
+                .ok_or("a Result of an operation the read does not offer")?,
         };
         let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
             .map(|e| {

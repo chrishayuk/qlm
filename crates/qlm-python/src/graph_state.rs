@@ -17,6 +17,10 @@ use qlm_alu::{NodeId as RefId, Value};
 use qlm_wgraph as g;
 use qlm_wgraph::basics::TypeId;
 
+/// The longest decimal text of a Python number written to the graph (an int's or a Fraction's), as the engine's
+/// readers bound a checkpoint's numbers.
+const PY_VALUE_MAX_DIGITS: usize = 1 << 16;
+
 pyo3::create_exception!(
     qlm,
     StateError,
@@ -128,7 +132,8 @@ pub(crate) fn exact(v: &Bound<'_, PyAny>) -> PyResult<Value> {
     let fraction = v.py().import("fractions")?.getattr("Fraction")?;
     if v.is_instance_of::<PyInt>() || v.is_instance(&fraction)? {
         let s: String = v.str()?.extract()?;
-        return Value::parse_bounded(&s, 1 << 16).map_err(|e| PyValueError::new_err(e.to_string()));
+        return Value::parse_bounded(&s, PY_VALUE_MAX_DIGITS)
+            .map_err(|e| PyValueError::new_err(e.to_string()));
     }
     Err(PyTypeError::new_err(format!(
         "an exact value is a bool, int, fractions.Fraction or NodeRef, not {}",

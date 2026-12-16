@@ -88,7 +88,8 @@ fn strs(o: &Map<String, Json>, k: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 fn val(t: &str) -> Result<Value, String> {
-    Value::parse_bounded(t, 4096).map_err(|e| format!("value {t:?}: {e}"))
+    Value::parse_bounded(t, crate::execution_contracts::MAX_DIGITS)
+        .map_err(|e| format!("value {t:?}: {e}"))
 }
 fn opt_char(o: &Map<String, Json>, k: &str) -> Result<Option<char>, String> {
     match get(o, k)? {

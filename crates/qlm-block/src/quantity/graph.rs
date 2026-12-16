@@ -198,7 +198,12 @@ fn write_item(
         };
     };
     let (mode, by) = match tr {
-        Transform::Alu(_) => (Mode::Supplied, None),
+        Transform::Alu(op) => {
+            let p = (super::supplied::set().ok().and_then(|s| s.get(*op))).ok_or(
+                StateError::Malformed("a supplied operation outside the supplied set"),
+            )?;
+            (Mode::Supplied, Some(ModelRef(p.id.bytes())))
+        }
         Transform::Capability { id, .. } => (Mode::Acquired, Some(ModelRef(id.bytes()))),
     };
     let from = (item.operands.iter())

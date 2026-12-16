@@ -228,7 +228,7 @@ fn value_map(s: &Sec<'_>, k: &str) -> Result<HashMap<String, Num>> {
     m.iter()
         .map(|(w, v)| {
             let t = v.as_str().unwrap_or_default();
-            Num::parse_bounded(t, 4096)
+            Num::parse_bounded(t, crate::execution_contracts::MAX_DIGITS)
                 .map(|x| (w.clone(), x))
                 .map_err(|e| Error::Format(format!("{}.{k}.{w}: {e}", s.name)))
         })
