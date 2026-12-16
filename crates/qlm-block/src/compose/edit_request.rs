@@ -55,6 +55,8 @@ pub enum GraphEditError {
     MissingRows { node: NodeId },
     /// The graph refused the new token's rows; the edit was undone whole.
     RowsRefused { node: NodeId },
+    /// The token-edit capability was claimed outside the logged edit route ([`TokenEditUnavailable`]).
+    Unavailable,
     /// The session refused before the edit was checked (after a failed push, during a push or a read, a graph
     /// without budgets): the edit route's own refusals, text until 17 Dec 2026, when the mention and slot edits move
     /// onto this entry point and the route's refusals become typed variants with theirs (NEW_NODE_IN_REGION).
@@ -98,6 +100,7 @@ impl std::fmt::Display for GraphEditError {
             GraphEditError::RowsRefused { node } => {
                 write!(f, "the graph refused Token {node}'s new rows (the edit was undone)")
             }
+            GraphEditError::Unavailable => TokenEditUnavailable.fmt(f),
             GraphEditError::Session(m) => f.write_str(m),
         }
     }
@@ -133,9 +136,31 @@ impl TokenBounds {
 /// The rows a node is given for its token alone, by dense type (`crate::token_graph::TokenGraph::token_rows`).
 pub(crate) type TokenRows = Vec<(TypeId, Vec<f64>)>;
 
-/// The capability to change a Token's word: claimed once, by this route ([`TokenEditCapability`]).
+/// The capability to change a Token's word, claimed once per process ([`TokenEditCapability`]) when the first
+/// composed session is constructed ([`token_edit_capability`]), before any of its graph handles exist.
 static TOKEN_EDIT: std::sync::LazyLock<Option<TokenEditCapability>> =
     std::sync::LazyLock::new(TokenEditCapability::claim);
+
+/// The token-edit capability was claimed outside this route: a Token edit could have been written unlogged, so no
+/// composed session is built and no Token edit is applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TokenEditUnavailable;
+
+impl std::fmt::Display for TokenEditUnavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "the token-edit capability was claimed outside the logged edit route: Token edits are unavailable",
+        )
+    }
+}
+
+impl std::error::Error for TokenEditUnavailable {}
+
+/// The capability, claimed here on the first call; refused if a caller outside this route claimed it first.
+pub(crate) fn token_edit_capability() -> Result<&'static TokenEditCapability, TokenEditUnavailable>
+{
+    TOKEN_EDIT.as_ref().ok_or(TokenEditUnavailable)
+}
 
 /// Token node `node` takes word `token` and `rows`, the new token's rows: the node is then what a node given `token`
 /// at push is, apart from its context's rows, which stay those of the sentence as it was read (ROLE filters, FIRST
@@ -173,9 +198,7 @@ fn token_set(
             _ => Err(GraphEditError::MissingRows { node }),
         })
         .collect::<Result<TokenRows, _>>()?;
-    let cap = TOKEN_EDIT
-        .as_ref()
-        .expect("the logged edit route holds the token-edit capability");
+    let cap = token_edit_capability().map_err(|_| GraphEditError::Unavailable)?;
     g.retoken(cap, node, Token::from(token))
         .map_err(|e| match e {
             RetokenError::NotAToken(n) => GraphEditError::NotAToken(n),

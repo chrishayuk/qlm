@@ -152,7 +152,9 @@ fn graph_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         E::MissingRows { node } | E::RowsRefused { node } => {
             (GraphEditRefused::new_err(text), Some(node), None)
         }
-        E::NoTokenGraph | E::Session(_) => (GraphEditRefused::new_err(text), None, None),
+        E::NoTokenGraph | E::Unavailable | E::Session(_) => {
+            (GraphEditRefused::new_err(text), None, None)
+        }
     };
     let v = err.value(py);
     match v

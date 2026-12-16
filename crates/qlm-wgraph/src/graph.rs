@@ -33,7 +33,10 @@ static TOKEN_EDIT_CLAIMED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 impl TokenEditCapability {
-    /// The capability, to the first caller in the process; `None` to every later one.
+    /// The capability, to the first caller in the process; `None` to every later one. Public only because the
+    /// logged route is in another crate: a composed session claims it when the first one is constructed, and refuses
+    /// construction once a caller outside the route has claimed it first. Its unlogged use through
+    /// `Document::graph_mut` closes when that becomes crate-private (17 Dec).
     pub fn claim() -> Option<Self> {
         let first = !TOKEN_EDIT_CLAIMED.swap(true, std::sync::atomic::Ordering::SeqCst);
         first.then_some(TokenEditCapability(()))
@@ -716,18 +719,23 @@ mod retoken_tests {
         g
     }
 
-    /// Everything a token edit may touch: every node's features and successor, and the index (as maps: an entry
-    /// emptied by an edit is removed, so its order is not kept, and lookups do not depend on it).
-    fn state(
-        g: &Graph,
-    ) -> (
-        Vec<Vec<Features>>,
-        Vec<Option<Token>>,
-        Vec<IndexMap<Value, BTreeSet<NodeId>>>,
-    ) {
+    /// Every type's index as addressing walks it: its non-empty entries, in order (an emptied entry is kept in its
+    /// place, empty; no lookup reaches it).
+    type OrderedIndex = Vec<Vec<(Value, BTreeSet<NodeId>)>>;
+
+    /// Everything a token edit may touch: every node's features and successor, and the index in order.
+    fn state(g: &Graph) -> (Vec<Vec<Features>>, Vec<Option<Token>>, OrderedIndex) {
         let feats = g.nodes.iter().map(|n| n.feats.clone()).collect();
         let succ = g.nodes.iter().map(|n| n.succ).collect();
-        (feats, succ, g.index.clone())
+        let index = (g.index.iter())
+            .map(|m| {
+                (m.iter())
+                    .filter(|(_, s)| !s.is_empty())
+                    .map(|(&v, s)| (v, s.clone()))
+                    .collect()
+            })
+            .collect();
+        (feats, succ, index)
     }
 
     #[test]

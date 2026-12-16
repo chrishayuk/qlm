@@ -115,6 +115,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
     ) -> Result<Self, String> {
+        // before the graph's budgets are touched: a refused construction changes nothing
+        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         let doc = match base.token_graph_ref() {
             Some(tg) => {
                 let g = tg.graph();
@@ -154,6 +156,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
+        // the capability is claimed with the first session, before any caller holds one of its graph handles
+        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         {
             let same = (base.token_graph_ref())
                 .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
