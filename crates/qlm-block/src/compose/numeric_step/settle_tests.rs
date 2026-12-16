@@ -110,6 +110,20 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
     // the mode decides the library: a supplied entry's id under Acquired is not a capability of the read
     let e = resolve(Mode::Acquired, Some(add)).unwrap_err();
     assert!(e.contains("capability the read does not offer"), "{e}");
+    // any mode other than supplied or acquired is refused, whatever it names (fail-safe)
+    for m in [
+        Mode::Statistical,
+        Mode::Verified,
+        Mode::UnverifiedNative,
+        Mode::Observed,
+    ] {
+        let e = resolve(m, Some(add)).unwrap_err();
+        assert!(
+            e.contains("only supplied and acquired operations derive"),
+            "{}: {e}",
+            m.name()
+        );
+    }
 }
 
 /// A Goal's provenance for these tests.

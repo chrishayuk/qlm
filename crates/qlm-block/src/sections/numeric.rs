@@ -394,3 +394,21 @@ pub(super) fn from_section(
     };
     Ok(NumericSection { config, data })
 }
+
+#[cfg(test)]
+mod max_digits_tests {
+    use super::*;
+    use crate::execution_contracts::MAX_DIGITS;
+
+    /// A checkpoint lexicon's values are read up to MAX_DIGITS decimal digits and refused past it.
+    #[test]
+    fn a_lexicon_value_is_bounded_by_max_digits() {
+        let map = |digits: usize| {
+            let v = serde_json::json!({"number_words": {"big": "9".repeat(digits)}});
+            let s = Sec::new("lexicon", &v, &["number_words"]).unwrap();
+            value_map(&s, "number_words")
+        };
+        assert!(map(MAX_DIGITS).is_ok());
+        assert!(map(MAX_DIGITS + 1).is_err());
+    }
+}

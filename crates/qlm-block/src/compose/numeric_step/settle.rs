@@ -260,13 +260,20 @@ pub(crate) fn derivations_of(
                 .op_of(&by.0)
                 .map(Transform::Alu)
                 .ok_or("a supplied Result whose operation is not in the supplied set")?,
-            _ => (caps.iter())
+            Mode::Acquired => (caps.iter())
                 .find(|c| c.0.bytes() == by.0)
                 .map(|c| Transform::Capability {
                     id: c.0,
                     name: prov.op.clone(),
                 })
                 .ok_or("a Result of a capability the read does not offer")?,
+            // fail-safe: a derivation is an operation's, supplied or acquired; any other mode is refused
+            Mode::Statistical | Mode::Verified | Mode::UnverifiedNative | Mode::Observed => {
+                return Err(format!(
+                    "a derivation's Result of mode {}: only supplied and acquired operations derive",
+                    prov.mode.name()
+                ))
+            }
         };
         let operands: Vec<Operand> = (g.edges(n, t.derived_from).iter())
             .map(|e| {
