@@ -109,6 +109,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ///
     /// The document's graph is the base story session's token graph when it has one (one graph
     /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
+    ///
+    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error
+    /// (RETIREMENT-PLAN): among them [`super::edit_request::TokenEditUnavailable`], whose Display this text is when a
+    /// caller outside the logged edit route claimed the token-edit capability first.
     pub fn new(
         base: StorySession<M>,
         order: Vec<PlacedStep>,
@@ -149,6 +153,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// As [`ComposedSession::new`], over a document on the working graph the base story session writes its
     /// Token nodes into ([`Document::with_token_nodes`]); it must be empty.
+    ///
+    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error
+    /// (RETIREMENT-PLAN): among them [`super::edit_request::TokenEditUnavailable`], whose Display this text is when a
+    /// caller outside the logged edit route claimed the token-edit capability first.
     pub fn with_order(
         base: StorySession<M>,
         mut order: Vec<PlacedStep>,
