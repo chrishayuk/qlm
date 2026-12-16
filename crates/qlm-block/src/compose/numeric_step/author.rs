@@ -17,7 +17,7 @@ pub const SAID_AUTHOR: &str = "said/author";
 /// Whether words of this origin are the session's own output.
 pub fn produced(m: Mode) -> bool {
     match m {
-        Mode::Observed => false,
+        Mode::Observed | Mode::Intervention => false,
         Mode::Statistical
         | Mode::Supplied
         | Mode::Acquired
@@ -36,6 +36,7 @@ pub fn code(m: Mode) -> i64 {
         Mode::Verified => 3,
         Mode::UnverifiedNative => 4,
         Mode::Observed => 5,
+        Mode::Intervention => 6,
     }
 }
 
@@ -84,10 +85,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_mode_round_trips_and_only_observed_is_not_produced() {
+    fn every_mode_round_trips_and_only_observed_and_intervention_are_not_produced() {
         for m in Mode::ALL {
             assert_eq!(decode(&encode(m)), Some(m));
-            assert_eq!(produced(m), m != Mode::Observed);
+            assert_eq!(
+                produced(m),
+                !matches!(m, Mode::Observed | Mode::Intervention)
+            );
         }
         // the codes are explicit: pinned here, whatever the order of Mode::ALL
         let pinned = [
@@ -97,6 +101,8 @@ mod tests {
             (Mode::Verified, 3),
             (Mode::UnverifiedNative, 4),
             (Mode::Observed, 5),
+            // added 16 Dec (#186): the codes before it are unchanged
+            (Mode::Intervention, 6),
         ];
         assert_eq!(pinned.len(), Mode::ALL.len());
         for (m, c) in pinned {

@@ -337,7 +337,8 @@ fn every_mode_has_one_name_and_names_round_trip() {
             "acquired",
             "verified",
             "unverified-native",
-            "observed"
+            "observed",
+            "intervention"
         ]
     );
     for m in Mode::ALL {

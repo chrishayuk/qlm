@@ -367,4 +367,11 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
     assert_eq!(s.document().graph().open_regions(), 0, "the word ended");
     s.set_slot(fresh, class, fact.value).unwrap();
     assert_eq!(entries(&s)[&fresh][&class].value, fact.value);
+    // the Entity the edit made is the experimenter's, not the text's or the model's
+    let g = s.document().graph();
+    let n = qlm_block::cycle::entity(&g, fresh).unwrap();
+    assert_eq!(
+        g.provenance(n).unwrap().mode,
+        qlm_wgraph::Mode::Intervention
+    );
 }

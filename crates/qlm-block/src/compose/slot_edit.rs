@@ -18,14 +18,9 @@
 use super::graph_edit::{EditFailure, GraphEdit, PROVENANCE};
 use super::slot_step::SLOT_LAST;
 use crate::cycle::{apply_writes, entity, GraphWrite, Place};
-use crate::slots::{SlotConfig, SlotView};
+use crate::slots::{relation, SlotConfig, SlotView};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, Provenance};
-
-/// The relation of slot class `class` (as the memory names it).
-fn relation(class: u32) -> String {
-    format!("slot/{class}")
-}
 
 /// The memory's clock: the tick of its newest transition (the weight of the newest `slots.last` edge), 0 before any.
 fn clock(g: &Graph) -> f64 {
@@ -77,7 +72,8 @@ fn ensure(word: u32) -> GraphWrite {
     GraphWrite::Entity {
         word,
         provenance: Provenance {
-            mode: Mode::Supplied,
+            // an experimenter's node: neither said by the text nor computed by the model
+            mode: Mode::Intervention,
             by: None,
             op: PROVENANCE.into(),
         },

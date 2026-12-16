@@ -797,7 +797,7 @@ fn an_origin_policy_reads_each_token_by_its_recorded_origin() {
     use readout::rows::OriginWeights;
     let dir = tmp("readout-origin");
     let m = base_model();
-    let half: Vec<(&str, f64)> = Mode::ALL
+    let half: Vec<(&str, f64)> = readout::rows::TOKEN_ORIGINS
         .iter()
         .map(|x| (x.name(), if *x == Mode::Observed { 1.0 } else { 0.5 }))
         .chain([("unstated", 0.0)])

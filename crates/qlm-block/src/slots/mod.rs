@@ -130,7 +130,7 @@ impl PartialEq for SlotMemory {
 }
 
 /// The slot relation of a class, and back (a slot edge's relation is named `slot/<class>`).
-fn relation(class: u32) -> String {
+pub(crate) fn relation(class: u32) -> String {
     format!("slot/{class}")
 }
 fn class_of(g: &Graph, rel: qlm_wgraph::basics::TypeId) -> Option<u32> {

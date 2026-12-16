@@ -16,11 +16,11 @@ use super::MentionTypes;
 use crate::quantity::graph::QuantityTypes;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use qlm_wgraph::{Graph, Mode, NodeKind};
 use serde_json::{json, Value as Json};
 
 /// The provenance a graph edit is recorded with.
-pub const PROVENANCE: &str = "intervention";
+pub const PROVENANCE: &str = Mode::Intervention.name();
 /// The record's key for the edits made (absent when there were none, so an unedited run's record is unchanged).
 pub const RECORD_KEY: &str = "interventions";
 /// The attribute marking an edited node on the graph: the index of its latest edit in [`RECORD_KEY`]'s list (the
