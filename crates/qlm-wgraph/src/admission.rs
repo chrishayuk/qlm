@@ -33,7 +33,8 @@ impl Admission {
         Ok(Admission { rules })
     }
 
-    /// Every candidate, whatever produced it.
+    /// Every candidate, whatever produced it: one rule per mode of [`Mode::ALL`], [`Mode::Intervention`] included (an
+    /// edited node is read; nothing an intervention writes is counted as text, which the token-origin refusal ensures).
     pub fn all() -> Self {
         Admission {
             rules: Mode::ALL.map(|m| (m, Admit::All)).to_vec(),

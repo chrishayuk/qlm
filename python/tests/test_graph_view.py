@@ -56,6 +56,13 @@ def part1():
         s = qlm.load(spell_composed(tmp)).session()
         s.push_text("the dog ran to the")
         part1_checks(s)
+        # an intervention is not a token origin: a push with it is refused and changes nothing (N9)
+        ids = list(s.ids)
+        try:
+            s.push(ids[-1], "intervention")
+            check(False, "a push with origin intervention is refused")
+        except ValueError as e:
+            check("not a token origin" in str(e) and s.ids == ids, "a push with origin intervention is refused")
     finally:
         shutil.rmtree(tmp)
 
