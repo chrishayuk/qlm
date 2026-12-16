@@ -2,6 +2,7 @@
 //! offer is active), the settlement on the word's Token, and the expiry of an offer that ended.
 
 use super::*;
+use qlm_wgraph::Mode;
 
 impl NumericStep {
     /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:
@@ -25,14 +26,13 @@ impl NumericStep {
             return Ok(None);
         }
         let words = &words[..at.min(words.len())];
-        let r = frame(words, &self.data.lexicon);
-        let text = frame_text(&words[r], &self.cfg.end_word);
-        let state =
-            QuantityState::read(&self.cfg.tokens.split(&text), &self.data.lexicon, &self.alu)?;
+        // the read's frame, addressed as the read took it (its mentions were written by the read)
+        let f = self.frame_state(g, words)?;
+        let state = &f.state;
         let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
             .map(|c| (c.id, c.name.clone()))
             .collect();
-        let (derivations, nodes) = derivations_of(g, goal, &t, &state, &caps)?;
+        let (derivations, nodes) = derivations_of(g, goal, &t, state, &f.nodes, &caps)?;
         let support = trace::support(&derivations, &said, &self.cfg.expression);
         // what the selector kept: the selected Result and what it was derived from (records included)
         let mut retained: Vec<(usize, NodeId)> = Vec::new();
@@ -78,8 +78,8 @@ impl NumericStep {
             key,
             posterior,
             read: Arc::new(ReadRecord {
-                frame: text,
-                state,
+                frame: f.text.clone(),
+                state: f.state.clone(),
                 derivations,
                 goal: Some(goal),
                 retained,
@@ -91,11 +91,9 @@ impl NumericStep {
 
     /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
     /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
-    /// first: a refusal writes nothing. With E7 (`bind_said_results`), a saying also records who wrote the word,
-    /// `origin` (the session knows it at push time): `said/observed` is true for a word stated in the input text,
-    /// false for one the session produced, and absent when the caller gave no origin. A said value spread over a
-    /// sign word and its number takes the number's word's origin.
-    pub fn settle(&self, g: &mut Graph, p: Pending, origin: Option<Mode>) -> Result<(), String> {
+    /// first: a refusal writes nothing. A saying records who wrote its span ([`super::author::SAID_AUTHOR`]), from its
+    /// words' Tokens.
+    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
         if !p.token
             || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
@@ -127,11 +125,20 @@ impl NumericStep {
             g.set_attr(token, answered, Value::Bool(true)).map_err(e)?;
         }
         if let (Some(s), Some(f)) = (p.said, first) {
+            let s_tokens = s.tokens;
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
-            if let (true, Some(m)) = (self.cfg.bind_said_results, origin) {
-                let observed = g.types.id(SAID_OBSERVED);
-                g.set_attr(f, observed, Value::Bool(m == Mode::Observed))
-                    .map_err(e)?;
+            // who wrote the span: every word of it, from its Tokens' authors
+            let words = g.token_nodes();
+            let wa = g.types.get(super::author::WORD_AUTHOR);
+            let span: Vec<Option<Mode>> = (words[words.len() - s_tokens..].iter())
+                .map(|&n| {
+                    wa.and_then(|t| g.attr(n, t))
+                        .and_then(super::author::decode)
+                })
+                .collect();
+            if let Some(m) = super::author::span(&span) {
+                let said = g.types.id(super::author::SAID_AUTHOR);
+                g.set_attr(f, said, super::author::encode(m)).map_err(e)?;
             }
         }
         if let Some((w, goal)) = p.continues {
@@ -177,25 +184,27 @@ impl NumericStep {
 /// A read's derivation set, rebuilt from its Goal while the offer is active: one item per `candidate` edge, in
 /// order (a Quantity node is its record; a Result its operation over the nodes it was derived from), with each
 /// item's node. The scores are not on the graph (the probabilities are): `scores` is empty, `refused` zero.
-/// That candidate node `n` is record `r` of the read: a Quantity node with the record's value, sentence and
-/// position, or (E7) a committed Result with its value, bound as that record's operand. Anything else is refused,
-/// so a change in the order of a Goal's candidates can never silently map derivations to the wrong records.
+/// That candidate node `n` is record `r` of the read. A record the read addressed on the graph (`node`: a mention, or
+/// the Result a mention is) must be that very node. A record parsed for the read must be a Quantity node with the
+/// record's value, sentence and position. Anything else is refused, so a change in the order of a Goal's candidates
+/// can never silently map derivations to the wrong records.
 pub(crate) fn check_record(
     g: &Graph,
     t: &QuantityTypes,
     n: NodeId,
     rec: &crate::quantity::Record,
+    node: Option<NodeId>,
     r: usize,
 ) -> Result<(), String> {
     let text = |ty| g.attr(n, ty).map(|v: &Value| v.to_string());
     let ok = g.attr(n, t.value) == Some(&rec.value)
-        && match g.kind(n) {
-            Some(NodeKind::Quantity) => {
-                text(t.sentence) == Some(rec.sentence.to_string())
+        && match node {
+            Some(x) => n == x,
+            None => {
+                g.kind(n) == Some(NodeKind::Quantity)
+                    && text(t.sentence) == Some(rec.sentence.to_string())
                     && text(t.position) == Some(rec.position.to_string())
             }
-            Some(NodeKind::Result) => g.attr(n, t.committed) == Some(&Value::Bool(true)),
-            _ => false,
         };
     match ok {
         true => Ok(()),
@@ -208,18 +217,27 @@ fn derivations_of(
     goal: NodeId,
     t: &QuantityTypes,
     state: &QuantityState,
+    record_nodes: &[Option<NodeId>],
     caps: &[(Id, String)],
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     let edges = g.edges(goal, t.candidate);
     let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
     let mut items: Vec<Derivation> = Vec::with_capacity(nodes.len());
-    // the first candidates are the records, in order (a record is a Quantity node, or with E7 a bound Result)
+    // the first candidates are the records, in order (a mention, the Result a mention is, or a Quantity node written
+    // for the read)
     let records = state.records.len();
     for (i, &n) in nodes.iter().enumerate() {
         let value = (g.attr(n, t.value).cloned()).ok_or("a derivation's node has no value")?;
         if i < records {
             let r = i;
-            check_record(g, t, n, &state.records[r], r)?;
+            check_record(
+                g,
+                t,
+                n,
+                &state.records[r],
+                record_nodes.get(r).copied().flatten(),
+                r,
+            )?;
             let sentence = state.records.get(r).map_or(0, |x| x.sentence);
             items.push(Derivation {
                 value,

@@ -53,6 +53,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     written: crate::cycle::AppliedWrites,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
+    /// Whether an id of the word so far was stated, or pushed without an origin; and whether any had an origin.
+    word_stated: bool,
+    word_any_origin: bool,
     /// The document's shared state: tokens and working graph.
     doc: Document,
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
@@ -81,12 +84,17 @@ pub(super) struct Sources {
     pub contracts: Vec<String>,
 }
 
+/// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
+pub const NODES_PER_TOKEN: usize = 4;
+/// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
+pub const DOCUMENT_SPARE: usize = 16;
+
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
 pub fn document_budgets(max_tokens: usize) -> StateBudgets {
     StateBudgets {
-        max_nodes: max_tokens.saturating_mul(4).saturating_add(16),
-        max_edges: max_tokens.saturating_add(16),
+        max_nodes: (max_tokens.saturating_mul(NODES_PER_TOKEN)).saturating_add(DOCUMENT_SPARE),
+        max_edges: max_tokens.saturating_add(DOCUMENT_SPARE),
         max_dense_values: 0,
     }
 }
@@ -200,6 +208,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             kept: Vec::new(),
             written: Default::default(),
             word_origin: None,
+            word_stated: false,
+            word_any_origin: false,
             doc,
             incomplete: false,
             derive_every: false,
@@ -510,8 +520,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Makes the computation read of the current word start, if it has not been made (once per word start: the
-    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing. True when
-    /// it wrote.
+    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing of the read
+    /// (the frame's quantity mentions are document state and stay: [`NumericStep::read`]). True when it wrote.
     fn numeric_read(&mut self) -> Result<bool, String> {
         let (Some(n), Some(policy)) = (&self.numeric, self.policy.as_mut()) else {
             return Ok(false);
@@ -734,12 +744,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         self.incomplete = true;
         self.pushed += 1;
+        self.word_stated |= !origin.is_some_and(super::numeric_step::author::produced);
+        self.word_any_origin |= origin.is_some();
         self.word_origin = match (self.word_origin, origin) {
             (Some(w), None | Some(Mode::Observed)) => Some(w),
             (_, o) => o,
         };
         if let Some(b) = base_tok {
             let origin = self.word_origin.take();
+            let author = super::numeric_step::author::word(
+                std::mem::take(&mut self.word_stated),
+                std::mem::take(&mut self.word_any_origin),
+                origin.filter(|&m| super::numeric_step::author::produced(m)),
+            );
             // A spelled word ends: its rows for its Token are taken and its region goes, before any other step
             // settles. The other steps write rows on the newest Token as they settle, and nothing outside a
             // region can be written while it is open.
@@ -786,8 +803,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .ok_or("a pushed word has no Token node")?;
                 self.written = super::steps::write(&mut g, token, &settled)?;
             }
+            if let (Some(_), Some(a)) = (&self.numeric, author) {
+                // who wrote the word, on its Token: a later saying over it is produced only if every word was
+                let mut g = self.doc.graph_mut();
+                let token = *g
+                    .token_nodes()
+                    .last()
+                    .ok_or("a pushed word has no Token node")?;
+                let t = g.types.id(super::numeric_step::WORD_AUTHOR);
+                g.set_attr(token, t, super::numeric_step::author::encode(a))
+                    .map_err(|e| format!("the word's author: {e:?}"))?;
+            }
             if let (Some(n), Some(p)) = (&self.numeric, pending) {
-                n.settle(&mut self.doc.graph_mut(), p, origin)?;
+                n.settle(&mut self.doc.graph_mut(), p)?;
             }
             self.cache = None;
             self.kept.clear();

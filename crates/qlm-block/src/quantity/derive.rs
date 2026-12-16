@@ -178,8 +178,8 @@ pub fn derive(
     cfg: &DeriveConfig,
     alu: &Alu,
 ) -> Result<Derivations, String> {
-    use super::graph::{derive_on_graph, write_records, QuantityTypes};
-    use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+    use super::graph::{derive_on_graph, write_records, QuantityOp, QuantityTypes};
+    use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
     cfg.check()?;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
@@ -191,14 +191,7 @@ pub fn derive(
     let t = QuantityTypes::intern(&mut g);
     let records = write_records(state, &mut g, &t).map_err(e)?;
     let goal = g
-        .add_node(
-            NodeKind::Goal,
-            Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: "question".into(),
-            },
-        )
+        .add_node(NodeKind::Goal, QuantityOp::Question.observed())
         .map_err(e)?;
     Ok(derive_on_graph(state, policy, cfg, alu, &mut g, &t, &records, goal)?.0)
 }

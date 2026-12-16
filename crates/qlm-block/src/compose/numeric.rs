@@ -25,7 +25,7 @@ use super::trace;
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
 use crate::quantity::graph::{
-    answer_values, commit_results, derive_on_graph, write_records_bound, QuantityTypes,
+    answer_values, commit_results, derive_on_graph, write_records_bound, QuantityOp, QuantityTypes,
 };
 use crate::quantity::scorer::TemplateScorer;
 use crate::quantity::{
@@ -34,7 +34,7 @@ use crate::quantity::{
 };
 use qlm_alu::Alu;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
+use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -111,11 +111,6 @@ pub struct NumericReadConfig {
     /// The most nodes a document may keep for the read's offers (each read's Goal, records and Results). None:
     /// the bound of one read per pushed id over the widest frame. A read past a declared budget is refused by name.
     pub max_offered: Option<usize>,
-    /// E7 (opt-in): a frame record whose word lies in a span that said the same value, and that span expresses a
-    /// committed Result (neither rejected nor expired), is that Result as the read's level-0 operand instead of a
-    /// new Quantity node, so a later read consumes an earlier read's result from the graph. False: every record is
-    /// a new Quantity node, as before.
-    pub bind_said_results: bool,
 }
 
 /// The Boolean read's data.
@@ -226,11 +221,7 @@ pub(super) fn offer_in_region(
         .map_err(e)?;
     let made = (|| {
         let records = write_records_bound(state, g, &t, bound).map_err(e)?;
-        let prov = Provenance {
-            mode: Mode::Observed,
-            by: None,
-            op: "question".into(),
-        };
+        let prov = QuantityOp::Question.observed();
         let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
         let (d, nodes) = derive_on_graph(
             state,
