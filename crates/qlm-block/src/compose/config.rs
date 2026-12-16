@@ -74,6 +74,8 @@ pub struct SpellStageConfig {
     pub params: SpellParams,
     /// The most spelled words a document may remember (`None`: bounded by the session's ids only).
     pub max_words: Option<usize>,
+    /// Characters outside the alphabet keep their identity at encoding ([`crate::SpellVocab::open`]).
+    pub open_symbols: bool,
 }
 
 /// One stage above the open vocabulary, in stack order.
@@ -185,6 +187,9 @@ impl ComposeConfig {
             if let Some(n) = s.max_words {
                 v["max_words"] = json!(n);
             }
+            if s.open_symbols {
+                v["open_symbols"] = json!(true);
+            }
             v
         });
         let top: Vec<Value> = self
@@ -263,6 +268,10 @@ impl ComposeConfig {
                     max_words: match s.get("max_words") {
                         None | Some(Value::Null) => None,
                         Some(_) => Some(u(s, "max_words")? as usize),
+                    },
+                    open_symbols: match s.get("open_symbols") {
+                        None | Some(Value::Null) => false,
+                        Some(b) => b.as_bool().ok_or("\"open_symbols\" must be a boolean")?,
                     },
                 })
             }

@@ -45,6 +45,10 @@ pub struct SpellVocab {
     pub symbols: Vec<char>,
     /// The symbol of characters outside the alphabet.
     pub fallback: usize,
+    /// Open symbols (opt-in, [`SpellVocab::with_open_symbols`]): a character outside the alphabet keeps its identity
+    /// at encoding, as a reserved id past the extended vocabulary ([`SpellVocab::literal`]); prediction still reads it
+    /// as the fallback symbol ([`SpellVocab::predicted`]), so only the text and the working graph see the character.
+    pub open: bool,
 }
 
 impl SpellVocab {
@@ -69,7 +73,51 @@ impl SpellVocab {
             unk,
             symbols,
             fallback,
+            open: false,
         })
+    }
+    /// The same vocabulary with open symbols: every code point gets a reserved id `len() + c`.
+    pub fn with_open_symbols(mut self) -> Result<Self, String> {
+        if self.len() + char::MAX as usize >= u32::MAX as usize {
+            return Err("the reserved symbol ids do not fit 32-bit ids".into());
+        }
+        self.open = true;
+        Ok(self)
+    }
+    /// The first reserved id of open symbols (the extended vocabulary's size).
+    pub fn open_base(&self) -> u32 {
+        self.len() as u32
+    }
+    /// The character a reserved id keeps (open symbols only).
+    pub fn literal(&self, id: u32) -> Option<char> {
+        let b = self.open_base();
+        (self.open && id >= b)
+            .then(|| char::from_u32(id - b))
+            .flatten()
+    }
+    /// The id prediction reads for `id`: a reserved id is its fallback symbol's id, any other id itself.
+    pub fn predicted(&self, id: u32) -> u32 {
+        match self.literal(id) {
+            Some(_) => self.first_char_id() + self.fallback as u32,
+            None => id,
+        }
+    }
+    /// Whether `id` is an id of this vocabulary (below its size, or a reserved id of open symbols).
+    pub fn holds(&self, id: u32) -> bool {
+        (id as usize) < self.len() || self.literal(id).is_some()
+    }
+    /// The character an id stands for: an alphabet symbol, or the character a reserved id keeps.
+    pub fn char_of(&self, id: u32) -> Option<char> {
+        self.literal(id)
+            .or_else(|| self.char_symbol(id).map(|k| self.symbols[k]))
+    }
+    /// The id of a character in a spelled word: its symbol's, or (open symbols, a character outside the
+    /// alphabet) its reserved id.
+    pub fn char_id(&self, c: char) -> u32 {
+        match self.open && !self.symbols.contains(&c) {
+            true => self.open_base() + c as u32,
+            false => self.first_char_id() + self.symbol(c) as u32,
+        }
     }
     pub fn spell_id(&self) -> u32 {
         self.base as u32
@@ -111,10 +159,7 @@ impl SpellVocab {
     /// [SPELL, c1, ..., ck, EOW] for a word.
     pub fn spell(&self, word: &str) -> Vec<u32> {
         let mut out = vec![self.spell_id()];
-        out.extend(
-            word.chars()
-                .map(|c| self.first_char_id() + self.symbol(c) as u32),
-        );
+        out.extend(word.chars().map(|c| self.char_id(c)));
         out.push(self.eow_id());
         out
     }
@@ -130,8 +175,8 @@ impl SpellVocab {
                 cur = Some(String::new());
             } else if cur.is_some() && t == self.eow_id() {
                 out.push(Piece::Spelled(cur.take().unwrap_or_default()));
-            } else if let (Some(w), Some(k)) = (cur.as_mut(), self.char_symbol(t)) {
-                w.push(self.symbols[k]);
+            } else if let (Some(w), Some(c)) = (cur.as_mut(), self.char_of(t)) {
+                w.push(c);
             } else if t < self.spell_id() {
                 out.push(Piece::Base(t));
             }

@@ -619,14 +619,25 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.scored(tok, Some(origin))
     }
 
-    fn scored(&mut self, tok: u32, origin: Option<Mode>) -> Result<f64, String> {
+    fn scored(&mut self, id: u32, origin: Option<Mode>) -> Result<f64, String> {
+        let (tok, literal) = self.open_symbol(id);
         self.admissible(tok, origin)?;
         let lp = self.next_log_probs()?;
         let x = *lp
             .get(tok as usize)
             .ok_or_else(|| format!("token {tok} outside the vocabulary 0..{}", lp.len()))?;
-        self.append(tok, origin)?;
+        self.append_id(tok, origin, literal)?;
         Ok(x)
+    }
+
+    /// An id as prediction reads it, and the character it keeps: with open symbols a reserved id is read (scored,
+    /// checked, pushed through every step) as its fallback symbol, and only the spelled word's state keeps the
+    /// character ([`crate::SpellVocab::literal`]). Any other id is itself.
+    fn open_symbol(&self, id: u32) -> (u32, Option<char>) {
+        match self.spell.as_ref().map(|s| s.vocab()) {
+            Some(v) => (v.predicted(id), v.literal(id)),
+            None => (id, None),
+        }
     }
 
     /// Whether `tok` may be pushed now (in range, valid in the open vocabulary's mode, and, when
@@ -715,13 +726,23 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.append(tok, Some(origin))
     }
 
-    fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
+    fn append(&mut self, id: u32, origin: Option<Mode>) -> Result<(), String> {
+        let (tok, literal) = self.open_symbol(id);
+        self.append_id(tok, origin, literal)
+    }
+
+    fn append_id(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        literal: Option<char>,
+    ) -> Result<(), String> {
         self.admissible(tok, origin)?;
         let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
-            true => self.push_spell(tok, origin)?,
+            true => self.push_spell(tok, origin, literal)?,
         };
         // a spelled value begins: the read's posterior weight is kept on the word's Goal
         if let (Some(w), Some(open)) = (pending.as_ref().and_then(|p| p.posterior), &self.spelling)
@@ -823,7 +844,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The open vocabulary's push: the base token to push next, if any. SPELL opens the word's region on the
     /// document graph; a character adds its node there.
-    fn push_spell(&mut self, tok: u32, origin: Option<Mode>) -> Result<Option<u32>, String> {
+    fn push_spell(
+        &mut self,
+        tok: u32,
+        origin: Option<Mode>,
+        literal: Option<char>,
+    ) -> Result<Option<u32>, String> {
         let s = self.spell.clone().expect("spell");
         let v = s.vocab();
         if let Some(open) = &self.spelling {
@@ -831,7 +857,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 return Ok(Some(v.unk));
             }
             self.incomplete = true;
-            s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin)?;
+            s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin, literal)?;
             return Ok(None);
         }
         if tok != v.spell_id() {

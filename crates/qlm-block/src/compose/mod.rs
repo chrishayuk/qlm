@@ -83,8 +83,8 @@ pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };
 pub use spell_step::{
-    spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY, SPELL_STEP_SEMANTICS,
-    SPELL_SYMBOL,
+    spell_literal, spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY,
+    SPELL_STEP_SEMANTICS, SPELL_SYMBOL,
 };
 pub use steps::{
     order_of, steps_of, Entry, PlacedStep, StepAllowance, StepCosts, StepLimits, StepOperator,
@@ -350,6 +350,10 @@ impl Composition {
         let spell_step = match &config.spell {
             Some(s) => {
                 let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
+                let v = match s.open_symbols {
+                    true => v.with_open_symbols()?,
+                    false => v,
+                };
                 let ng = data.char_ngram.as_ref().expect("checked above");
                 // validates the parameters and the n-gram against the alphabet
                 Some(Arc::new(SpellStep::new(

@@ -67,6 +67,10 @@ pub(super) fn to_section(s: &SpellSection, out: &mut Out) -> Value {
     if let Some(n) = s.max_words {
         v["max_words"] = json!(n);
     }
+    // written only when on: a checkpoint without it is byte for byte what it was
+    if s.vocab.open {
+        v["open_symbols"] = json!(true);
+    }
     v
 }
 
@@ -87,6 +91,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Spel
             "max_len",
             "text",
             "max_words",
+            "open_symbols",
         ],
     )?;
     let base = s.uint("base")? as usize;
@@ -105,6 +110,10 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Spel
         s.uint("fallback")? as usize,
     )
     .map_err(err)?;
+    let vocab = match s.opt("open_symbols") {
+        Some(_) if s.flag("open_symbols")? => vocab.with_open_symbols().map_err(err)?,
+        _ => vocab,
+    };
     let order = s.uint("order")? as usize;
     if !(1..=256).contains(&order) {
         return bad(format!("{}.order {order} outside 1..=256", s.name));

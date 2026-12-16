@@ -144,8 +144,10 @@ impl SpellSession {
     /// word mode, the unknown token at EOW), or None (SPELL and characters). At SPELL the query
     /// is the base distribution at this position: the one last given to
     /// [`SpellSession::next_log_probs`] here, else `base_lp`.
+    /// With open symbols a reserved id is read as its fallback symbol (this session keeps symbols only).
     pub fn push(&mut self, tok: u32, base_lp: Option<&[f64]>) -> Result<Option<u32>, String> {
         let v = self.vocab.clone();
+        let tok = v.predicted(tok);
         if let Some(cur) = &mut self.cur {
             if tok == v.eow_id() && !cur.is_empty() {
                 let w = std::mem::take(cur);
