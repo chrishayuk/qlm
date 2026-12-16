@@ -67,6 +67,7 @@ pub fn config(beam: usize, depth: usize) -> DeriveConfig {
         max_abs: Some(Value::int(1_000_000_000)),
         bound_from: 2,
         capabilities: Vec::new(),
+        distinct: false,
     }
 }
 

@@ -54,6 +54,11 @@ pub struct DeriveConfig {
     /// Acquired capabilities offered after the ALU operations, in this order (empty: ALU only).
     /// Each is binary (two inputs, one output).
     pub capabilities: Vec<Invocable>,
+    /// One derivation per distinct fact: a commutative ALU operation (ADD, MUL) is applied once per pair of
+    /// operands, in canonical order (at level 1 the lower record first; deeper, the item first), so a fact is not
+    /// counted twice in the read's mass. False (v1): both orders, each its own derivation. Capabilities are
+    /// always applied in both orders (their commutativity is not known).
+    pub distinct: bool,
 }
 
 impl DeriveConfig {
@@ -271,6 +276,9 @@ pub(super) fn derive_with(
                 }
                 let (a, c) = (src.record(i)?, src.record(k)?);
                 for t in &transforms {
+                    if cfg.distinct && i > k && commutative(&t.0) {
+                        continue;
+                    }
                     if let Some(v) = b.apply(t, &a.0, &c.0, 1) {
                         let mut used = vec![i, k];
                         used.sort_unstable();
@@ -305,6 +313,9 @@ pub(super) fn derive_with(
                 let pv = src.item_value(ix, &items)?;
                 for t in &transforms {
                     for item_first in [true, false] {
+                        if cfg.distinct && !item_first && commutative(&t.0) {
+                            continue;
+                        }
                         let p = &items[ix];
                         let v = if item_first {
                             b.apply(t, &pv, &c.0, level)
@@ -343,6 +354,11 @@ pub(super) fn derive_with(
         probs,
         refused: b.refused,
     })
+}
+
+/// Whether `t` gives the same value with its operands swapped (ADD and MUL).
+fn commutative(t: &Transform) -> bool {
+    matches!(t.alu(), Some(AluOp::Add | AluOp::Mul))
 }
 
 /// exp(s − max) / Σ, the sum in numpy's pairwise order.

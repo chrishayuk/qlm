@@ -70,6 +70,7 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: Vec::new(),
+            distinct: false,
         },
         result_bits: 4096,
         work_bits: 1 << 16,
@@ -1472,4 +1473,58 @@ fn said_results_are_bound_as_operands_when_asked() {
     assert!(NumericReadConfig::from_json(&bad)
         .unwrap_err()
         .contains("unknown field"));
+}
+
+/// One derivation per distinct fact, through a composition: with `distinct_derivations` the read at the answer
+/// offers one MUL candidate for {3, 4} where v1 offers two (3 * 4 and 4 * 3); the configuration round-trips and is
+/// written only when on.
+#[test]
+fn a_distinct_read_offers_one_candidate_per_commutative_fact() {
+    let m = model();
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .chain(["answer", ":", "7"].map(id))
+        .collect();
+    let twelves = |distinct: bool| {
+        let mut cfg = numeric_cfg(0.0);
+        cfg.derive.distinct = distinct;
+        let j = cfg.to_json();
+        assert_eq!(j.get("distinct_derivations").is_some(), distinct);
+        assert_eq!(
+            NumericReadConfig::from_json(&j).unwrap().derive.distinct,
+            distinct
+        );
+        let top = Composition::new(
+            config(&m, vec![TopStageConfig::Numeric(cfg)]),
+            data(&m, true),
+            m.v1(),
+        )
+        .unwrap();
+        let mut s = top
+            .session_with(
+                m.clone(),
+                Policy::Threshold,
+                64,
+                Some(Box::new(Flat { begun: 0 })),
+            )
+            .unwrap();
+        let rows = (s.invoke_rows(
+            &ids,
+            &InvokeRowsConfig {
+                top_k: 1000,
+                every: true,
+                positions: RowPositions::Words(vec![ids.len() - 1]),
+                classes: None,
+            },
+        ))
+        .unwrap();
+        let r = &rows[0];
+        let n = r.value.top.iter().filter(|c| c.value == "12").count();
+        (n, r.value.count)
+    };
+    let (v1, v1_count) = twelves(false);
+    let (one, count) = twelves(true);
+    assert_eq!((v1, one), (2, 1));
+    // 3 + 4 and 3 * 4 lose their swapped twins; 3 - 4, 4 - 3, 3 / 4 and 4 / 3 stay
+    assert_eq!(v1_count - count, 2);
 }

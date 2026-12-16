@@ -42,6 +42,7 @@ const NUMERIC_READ_KEYS: &[&str] = &[
     "capabilities",
     "max_offered",
     "bind_said_results",
+    "distinct_derivations",
 ];
 
 fn num(x: f64) -> Json {
@@ -178,6 +179,9 @@ impl NumericReadConfig {
         if self.bind_said_results {
             v["bind_said_results"] = json!(true);
         }
+        if d.distinct {
+            v["distinct_derivations"] = json!(true);
+        }
         v
     }
 
@@ -211,6 +215,11 @@ impl NumericReadConfig {
                 max_abs,
                 bound_from: u(o, "bound_from")? as usize,
                 capabilities: capabilities(o, library)?,
+                distinct: match o.get("distinct_derivations") {
+                    None => false,
+                    Some(Json::Bool(b)) => *b,
+                    Some(_) => return Err("distinct_derivations: true or false".into()),
+                },
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,
