@@ -43,6 +43,8 @@ pub fn logits_into(x: &[f64], m: usize, dd: usize, w: &[f64], v: usize, out: &mu
 /// out (m x v) += x (m x dd) . w (dd x v) with the matrix library, the reference for [`row`].
 fn add_product(x: &[f64], m: usize, dd: usize, w: &[f64], v: usize, out: &mut [f64]) {
     assert_eq!((x.len(), w.len(), out.len()), (m * dd, dd * v, m * v));
+    // SAFETY: the lengths asserted above are exactly the extents dgemm touches: x as m x dd (row stride dd), w as
+    // dd x v (row stride v), out as m x v (row stride v). out is a &mut slice, so it aliases neither x nor w.
     unsafe {
         matrixmultiply::dgemm(
             m,
@@ -138,6 +140,11 @@ fn group_stats(
             let nc = *c1 - *c0;
             if nc > 0 {
                 let out = &mut o[(r0 - lo) * nc..(r0 - lo + m) * nc];
+                assert!(*c1 <= dd + 1 && w.len() == (dd + 1) * v);
+                // SAFETY: sm is m x v (row stride v): sm.len() = m * v by its slice. The second operand is W's rows
+                // c0..c1 read transposed (v x nc, row stride 1, column stride v): the largest index read is
+                // c0 * v + (v - 1) + (nc - 1) * v = c1 * v - 1 < (dd + 1) * v = w.len(), asserted above. out is
+                // m x nc (row stride nc), exactly its slice. out is a &mut slice of o, distinct from sm and w.
                 unsafe {
                     matrixmultiply::dgemm(
                         m,
@@ -160,6 +167,11 @@ fn group_stats(
         }
         if let Mode::W(gr) = &mut mode {
             // grad[..dd] += xc^T (dd x m) . e (m x v); grad[dd] += column sums of e
+            assert!(gr.len() >= dd * v);
+            // SAFETY: xc is read transposed as dd x m (row stride 1, column stride dd): its largest index is
+            // (dd - 1) + (m - 1) * dd = m * dd - 1 < xc.len() = m * dd, by its slice. sm is m x v (row stride v),
+            // exactly its slice. gr's first dd * v elements are written (row stride v), asserted above. gr is a
+            // &mut slice, distinct from xc (a slice of x) and sm (this pass's scratch).
             unsafe {
                 matrixmultiply::dgemm(
                     dd,
