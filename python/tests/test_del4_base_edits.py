@@ -1,0 +1,138 @@
+"""Graph edits on the delivered checkpoint (DEL4-base-1, 08a5777f), through the session the CLI runs.
+
+Runs when QLM_DEL4_CK names that checkpoint (the gate sets it); without it, it says so and passes.
+
+1. Read, edit a slot, read again: the second read is the edited graph's, every bit equal to a session edited before
+   its first read; a self-write after a read gives back every bit.
+2. On question-framed text AND on plain narrative: a read holds the mentions it read until the next push. Editing a
+   held mention (its value, or a re-point) is refused with HELD_BY_OPEN_READ, and the distribution, mentions, reads
+   and record are unchanged. Generation goes on; after the next push the same edit is accepted.
+
+    QLM_HOME=... QLM_DEL4_CK=<checkpoint> python python/tests/test_del4_base_edits.py
+"""
+import json
+import os
+import sys
+
+import numpy as np
+
+import qlm
+from qlm import observe as E
+
+HELD = E.GRAPH_EDIT_HELD_BY_OPEN_READ
+SLOT_FACTS = "lily has a red ball . the ball is"
+SLOT_VALUES = ["blue", "green", "big", "yellow", "small", "pink"]
+QA = ("Question: Tom has 2 cats and 5 dogs. How many pets does Tom have?\nAnswer: 7\n\n"
+      "Question: Lily has 3 apples. Tom gives her 4 apples. How many apples does Lily have?\nAnswer:")
+NARRATIVE = "Lily has 3 apples. Tom gives Lily 4 apples. Now Lily has"
+
+
+def bits(p):
+    return np.asarray(p, dtype=np.float64).view(np.uint64).tolist()
+
+
+def check(ok, what):
+    if not ok:
+        raise AssertionError(what)
+    print("ok:", what)
+
+
+def slot_edits(m):
+    def facts():
+        s = m.session()
+        s.push_text(SLOT_FACTS)
+        return s
+
+    state = facts().slot_state()
+    check(bool(state), "the facts write slots")
+    key = next(iter(state))
+    cls, (held, _) = next(iter(state[key].items()))
+    new = None
+    for w in SLOT_VALUES:
+        try:
+            facts().set_slot(key, cls, m.index[w])
+        except ValueError:
+            continue
+        new = m.index[w]
+        break
+    check(new is not None, "a replacement value is accepted")
+    before = facts()
+    unedited = bits(before.next_log_probs())
+    edited_first = facts()
+    edited_first.set_slot(key, cls, new)
+    want = bits(edited_first.next_log_probs())
+    check(want != unedited, "the slot edit changes the read")
+    s = facts()
+    check(bits(s.next_log_probs()) == unedited, "the first read is the unedited one")
+    s.set_slot(key, cls, new)
+    check(bits(s.next_log_probs()) == want, "read, edit, read: the second read is the edited graph's")
+    same = facts()
+    first = bits(same.next_log_probs())
+    same.set_slot(key, cls, held)
+    check(bits(same.next_log_probs()) == first, "a self-write after a read is bit-identical")
+    check(len(same.record().get("interventions", [])) == 1, "and recorded")
+
+
+def state(s):
+    return (bits(s.next_log_probs()), json.dumps(s.mentions(), default=str), json.dumps(s.reads(), default=str),
+            json.dumps(s.record(), default=str, sort_keys=True))
+
+
+def open_read(m, text):
+    """A session of the longest word prefix of `text` at whose end a read opens (the read made by next_log_probs there,
+    so it holds its records until the next push), and that prefix; None if no prefix opens one."""
+    words = text.split(" ")
+    for k in range(len(words), 0, -1):
+        s = m.session()
+        s.push_text(" ".join(words[:k]))
+        closed = len(s.reads())
+        s.next_log_probs()
+        if len(s.reads()) > closed:
+            return s, " ".join(words[:k])
+    return None, None
+
+
+def held_mentions(m, text, what):
+    s, prefix = open_read(m, text)
+    check(s is not None, f"{what}: base-1 opens a numeric read (at the end of {prefix!r})")
+    reads = s.reads()
+    mentions = {x["node"] for x in s.mentions()}
+    held = [o for o in reads[-1]["operands"] if o in mentions]
+    check(bool(held), f"{what}: the open read holds mentions {held}")
+    n = held[0]
+    earlier = sorted(c for r in reads[:-1] for c in r["committed"] if c not in mentions and c < n)
+    before = state(s)
+    edits = [("value", lambda: s.set_mention_value(n, 40))]
+    check(bool(earlier) or what != "question-framed", f"{what}: an earlier committed Result to re-point to")
+    if earlier:
+        edits.append(("re-point", lambda: s.repoint_mention(n, earlier[-1])))
+    for kind, edit in edits:
+        try:
+            edit()
+            raise AssertionError(f"{what}: the {kind} edit of a held mention was accepted")
+        except ValueError as e:
+            check(HELD in str(e), f"{what}: the {kind} edit is refused: {str(e)[:80]}")
+    check(state(s) == before, f"{what}: the refused edits change nothing (distribution, mentions, reads, record)")
+    s.generate(3, stop_at_end=False)
+    check(True, f"{what}: generation goes on")
+    s.set_mention_value(n, 40)
+    check(len(s.record()["interventions"]) == 1, f"{what}: after the next push the same edit is accepted")
+    s.generate(2, stop_at_end=False)
+
+
+def main():
+    ck = os.environ.get("QLM_DEL4_CK")
+    if not ck:
+        print("skip: QLM_DEL4_CK not set")
+        return 0
+    m = qlm.load(ck, offline=True)
+    check(m.id.startswith("08a5777f"), "the checkpoint is DEL4-base-1 (08a5777f)")
+    slot_edits(m)
+    held_mentions(m, QA, "question-framed")
+    held_mentions(m, NARRATIVE, "plain narrative")
+    print("PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

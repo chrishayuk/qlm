@@ -48,6 +48,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("GRAPH_EDITS_KEY", e::RECORD_KEY)?;
     m.add("GRAPH_EDIT_PROVENANCE", e::PROVENANCE)?;
     m.add("GRAPH_EDIT_MARK", e::NODE_MARK)?;
+    m.add("GRAPH_EDIT_HELD_BY_OPEN_READ", e::HELD_BY_OPEN_READ)?;
     let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(m.py());
         for (name, v) in pairs {

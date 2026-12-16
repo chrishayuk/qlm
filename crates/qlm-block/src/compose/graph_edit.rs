@@ -193,11 +193,53 @@ fn mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String
     Ok((m, q))
 }
 
+/// The refusal of an edit to a mention an open read holds (see [`HeldByOpenRead`]).
+pub const HELD_BY_OPEN_READ: &str = "held by an open read";
+
+/// Why an edit of mention `mention` was refused: it is a record of the read whose offer is active at Goal `goal` (one
+/// of the Goal's `candidate` edges reaches the mention or the Result it is). The read's derivations were computed from
+/// the mention as it stands and its settlement checks them against it, so the edit would make the read disagree with
+/// its records. The same edit is accepted once the offer has expired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldByOpenRead {
+    pub mention: NodeId,
+    pub goal: NodeId,
+}
+
+impl std::fmt::Display for HeldByOpenRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (m, g) = (self.mention, self.goal);
+        write!(f, "mention {m} is {HELD_BY_OPEN_READ} (the active offer at Goal {g}): edit it after the read settles")
+    }
+}
+
+/// The open read holding mention `n`, if any: a Goal with an active offer (a Token's `numeric.offer` edge) whose
+/// candidates reach `n` or the Result `n` is.
+pub fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> {
+    let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
+    let (m, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
+    let is = g.edges(n, m.is).first().map(|e| e.dst);
+    let holds =
+        |goal: NodeId| (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || Some(c.dst) == is);
+    let goals = g.token_nodes().iter().flat_map(|&t| g.edges(t, offer));
+    let goal = goals.map(|e| e.dst).find(|&goal| holds(goal))?;
+    Some(HeldByOpenRead { mention: n, goal })
+}
+
+/// Mention `n` for an edit: a mention ([`mention`]) that no open read holds.
+fn editable_mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String> {
+    let types = mention(g, n)?;
+    match held_by_open_read(g, n) {
+        Some(h) => Err(h.to_string()),
+        None => Ok(types),
+    }
+}
+
 /// Sets mention `n`'s value. Refused for a node that is not a mention, for a value that is not a number, and for a
 /// mention identified with a Result (its operand is the Result: re-point it instead, so the edit is not silently
 /// without effect).
 pub fn set_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
-    let (m, q) = mention(g, n)?;
+    let (m, q) = editable_mention(g, n)?;
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));
     }
@@ -241,7 +283,7 @@ fn derives_from(
 /// mention; a target that does not exist, is not a Result or is not committed; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
-    let (m, q) = mention(g, n)?;
+    let (m, q) = editable_mention(g, n)?;
     let kind = g.kind(to).ok_or_else(|| format!("no node {to}"))?;
     if kind != NodeKind::Result {
         return Err(format!("node {to} is not a Result (a {kind:?})"));
