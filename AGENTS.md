@@ -86,7 +86,7 @@ statistical estimation and local optimisation. It is **not gradient-free**.
 | No conventional multilayer neural network | yes from DEL3-B1 onwards (in B2Y the interaction block is present but all zeros); **no** for DEL1 to DEL3-A5M, whose interaction block is a learned bilinear GLU-style feed-forward layer (credit audit) |
 | No end-to-end backpropagation | yes |
 | No learned neural-style hidden layers | yes from DEL3-B1 onwards; **no** for DEL1 to DEL3-A5M (as above) |
-| The language model's predictions depend on the working graph | **not yet** for delivered models: graph and array paths are bit-identical. One causal test exists (re-pointing a slot relation changes the slot read's prediction, on a fixture) |
+| The language model's predictions depend on the working graph | **not yet** for word prediction in delivered models: graph and array paths are bit-identical. Causal tests through the composed session exist for the numeric path (editing or re-pointing a number mention changes the computed answer; 16 Dec) and, weakly, for slot edits (a slot edit moves the slot read's prediction; the slots do not carry the binding) |
 | Mechanisms designed without reference to transformers | **no**: some targets come from dissecting the R0 transformer (LARQL). No transformer weights, activations or target distributions enter a QLM model |
 | Attention is a different mechanism from transformer attention | **partly**: the story, copy and block reads learn query/key projections over token nodes (an attention-only function class); learned addressing over typed graph state is the target |
 | No gradients | **no** |
