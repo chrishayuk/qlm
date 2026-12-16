@@ -369,13 +369,23 @@ impl TokenGraph {
     /// Token nodes and their tokens (a node gone, or a node's token changed by an edit), both start again from the
     /// first; returns whether they did. With no token changed it only appends, as an id-only rule would: what is
     /// derived over them is a function of the nodes' tokens, not of their ids.
-    pub fn sync_tokens(&self, known: &mut Vec<NodeId>, tokens: &mut Vec<usize>) -> bool {
+    ///
+    /// `revision` is the graph's [`qlm_wgraph::Graph::token_revision`] when the pairs were last brought up: the pairs
+    /// are compared again only when it moved (a word of an existing Token changed), so a story never edited pays
+    /// nothing for the rule.
+    pub fn sync_tokens(
+        &self,
+        known: &mut Vec<NodeId>,
+        tokens: &mut Vec<usize>,
+        revision: &mut u64,
+    ) -> bool {
         let g = self.graph.borrow();
         let all = g.token_nodes();
         let token = |n: NodeId| g.token(n).map(|t| t as usize);
+        let moved = std::mem::replace(revision, g.token_revision()) != g.token_revision();
         let again = all.len() < known.len()
             || all[..known.len()] != known[..]
-            || (known.iter().zip(tokens.iter())).any(|(&n, &t)| token(n) != Some(t));
+            || (moved && (known.iter().zip(tokens.iter())).any(|(&n, &t)| token(n) != Some(t)));
         if again {
             known.clear();
             tokens.clear();

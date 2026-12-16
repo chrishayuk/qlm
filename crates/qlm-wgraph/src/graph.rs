@@ -93,6 +93,8 @@ pub struct Graph {
     current: Option<NodeId>,
     /// The token nodes in order: the addressing window counts tokens, not typed nodes.
     token_nodes: Vec<NodeId>,
+    /// Bumped whenever an existing Token node's word changes ([`Graph::token_revision`]).
+    token_revision: u64,
     pub(crate) state: crate::state::State,
 }
 
@@ -160,6 +162,7 @@ impl Graph {
             trace: Vec::new(),
             current: None,
             token_nodes: Vec::new(),
+            token_revision: 0,
             state: Default::default(),
         }
     }
@@ -249,6 +252,9 @@ impl Graph {
             let p = self.token_nodes[i - 1];
             self.nodes[p].succ = Some(tok);
         }
+        if old != tok {
+            self.token_revision += 1;
+        }
         Ok(old)
     }
 
@@ -323,6 +329,14 @@ impl Graph {
 
     /// [`Graph::write`] once its checks hold (the passes write the current token node, outside any region).
     fn write_token(&mut self, n: NodeId, t: TypeId, vals: &Features) {
+        let word = (t == self.t_w).then(|| self.token(n));
+        self.write_token_features(n, t, vals);
+        if word.is_some_and(|w| w.is_some() && w != self.token(n)) {
+            self.token_revision += 1;
+        }
+    }
+
+    fn write_token_features(&mut self, n: NodeId, t: TypeId, vals: &Features) {
         let mut new_keys = Vec::new();
         {
             let cur = self.nodes[n].slot(t);
@@ -607,6 +621,13 @@ impl Graph {
     }
 
     /// The token of node n (its word).
+    /// A counter of changes to existing Token nodes' words (a word changed by [`Graph::retoken`], or by a feature
+    /// write of the word type): appending a Token does not move it. What is derived from the Tokens' words compares
+    /// their (node, word) pairs again only when it moved, so a story that was never edited pays nothing.
+    pub fn token_revision(&self) -> u64 {
+        self.token_revision
+    }
+
     pub fn token(&self, n: NodeId) -> Option<Token> {
         self.nodes
             .get(n)
@@ -777,6 +798,20 @@ mod retoken_tests {
                 assert_eq!(state(&g), before, "node {n} to {tok} and back");
             }
         }
+    }
+
+    #[test]
+    fn the_token_revision_moves_only_when_an_existing_word_changes() {
+        let mut g = story();
+        let r0 = g.token_revision();
+        g.add(1);
+        assert_eq!(g.token_revision(), r0, "appending a Token");
+        g.retoken_held(0, 0).unwrap();
+        assert_eq!(g.token_revision(), r0, "a word set to itself");
+        g.retoken_held(0, 3).unwrap();
+        assert_eq!(g.token_revision(), r0 + 1, "a word changed");
+        assert_eq!(g.retoken_held(2, 0), Err(RetokenError::End));
+        assert_eq!(g.token_revision(), r0 + 1, "a refused change");
     }
 
     #[test]

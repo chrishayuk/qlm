@@ -66,6 +66,8 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
 struct StoryDecay {
     nodes: Vec<qlm_wgraph::basics::NodeId>,
     tokens: Vec<usize>,
+    /// The graph's token revision when `nodes` and `tokens` were last brought up (TokenGraph::sync_tokens).
+    revision: u64,
     origins: Vec<Option<Mode>>,
     state: DecayState,
 }
@@ -192,6 +194,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 RefCell::new(StoryDecay {
                     nodes: Vec::new(),
                     tokens: Vec::new(),
+                    revision: 0,
                     origins: Vec::new(),
                     state: r.decay_state(),
                 })
@@ -402,7 +405,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 None => Some(f(rr, &recent, &rr.decay_state(), &filters)),
                 Some(d) => {
                     let d = &mut *d.borrow_mut();
-                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
+                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens, &mut d.revision) {
                         d.state = rr.decay_state();
                         d.origins.clear();
                     }

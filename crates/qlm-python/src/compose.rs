@@ -311,7 +311,9 @@ impl PyComposedSession {
     /// together). {"indexes": None when every store the story keeps beside its Token nodes is their index, else
     /// {"store", "error"} for the first that is not; "split": {"block": the block's own logits, "terms": [{"kind":
     /// "lookup" or "decayed", "contribution"}] in order (block plus the contributions, added in order, is base bit
-    /// for bit), "base": the base logits, "corrected": the story corrections applied to base}}.
+    /// for bit), "base": the base logits, "corrected": the story corrections applied to base}}. Transitional: it folds
+    /// into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new Python method of the
+    /// unification branch.
     fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let story = self.inner.base();
         let out = PyDict::new(py);
