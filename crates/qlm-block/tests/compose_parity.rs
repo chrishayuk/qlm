@@ -261,3 +261,122 @@ fn the_slot_step_matches_the_reference() {
         assert!(worst < 1e-12, "{name}: max |diff| {worst:e}");
     }
 }
+
+/// A causal intervention on the working graph (review A2/D1; the owner's graph-state test): the slot read takes
+/// its memory from the graph alone, so re-pointing one slot relation in the graph, with the text (the Token nodes)
+/// unchanged, changes the next-word distribution: mass moves from the old value to the new one. Control:
+/// re-writing the same relation leaves the distribution bit-for-bit unchanged. The new value is outside the focus
+/// (the read excludes focused words by design). The edit is an ordinary graph write
+/// (labelled Supplied, op "intervention"); no mechanism is added.
+#[test]
+fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
+    use qlm_block::cycle::{apply_writes, GraphWrite, Place};
+    use qlm_wgraph::{Mode, Provenance};
+    let f = json(include_str!("fixtures/slot_state.json"));
+    let v = f["vocab"].as_u64().unwrap() as usize;
+    let end = f["end"].as_u64().unwrap() as u32;
+    let (mut tested, mut fell) = (0, 0);
+    for name in ["learned_em", "learned_counts_consume_beta"] {
+        let c = &f["configs"][name];
+        let sc = SlotStageConfig {
+            recency: c["recency"].as_f64().unwrap(),
+            rho: c["rho"].as_f64().unwrap(),
+            carry: c["carry"].as_bool().unwrap(),
+            consume: c["consume"].as_bool().unwrap(),
+            rules: rules_for(name),
+        };
+        let cfg = slot_data(&f, c);
+        let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
+        for run in c["runs"].as_array().unwrap() {
+            let s = SlotStep::new(cfg.clone(), Arc::new(tab.clone()), &sc, end).unwrap();
+            let mut d = Document::new(qlm_wgraph::StateBudgets {
+                max_nodes: 64,
+                max_edges: 64,
+                max_dense_values: 0,
+            });
+            for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
+                let lp = base_lp(pos, v);
+                let before = s.read(&d.graph(), &lp).unwrap();
+                // a focused key with a slot whose class has another value word to point it at
+                let focus = s.focus(&d.graph()).unwrap();
+                let target = focus.iter().find_map(|&k| {
+                    let slots = SlotView::of(&d.graph()).slots(k)?;
+                    slots.iter().find_map(|(&class, fact)| {
+                        let new = (0..v as u32).find(|&w| {
+                            w != fact.value
+                                && w != k
+                                && !focus.contains(&w)
+                                && cfg.value[w as usize]
+                                && cfg.slot_of[w as usize] == class
+                        })?;
+                        Some((k, class, fact.value, new, fact.time))
+                    })
+                });
+                // only where the read raises the slot's value above the base (log-probabilities; the memory is addressed here)
+                let target = target.filter(|t| before[t.2 as usize] > lp[t.2 as usize]);
+                if let Some((k, class, old, new, time)) = target {
+                    let ids = |g: &qlm_wgraph::Graph| -> Vec<String> {
+                        g.token_nodes()
+                            .iter()
+                            .map(|&n| format!("{:?}", g.token(n)))
+                            .collect()
+                    };
+                    let tokens = ids(&d.graph());
+                    let edit = |value: u32| {
+                        let mut g2 = d.graph().clone();
+                        let prov = Provenance {
+                            mode: Mode::Supplied,
+                            by: None,
+                            op: "intervention".into(),
+                        };
+                        let w = [
+                            GraphWrite::Entity {
+                                word: value,
+                                provenance: prov,
+                            },
+                            GraphWrite::Edge {
+                                from: Place::Entity(k),
+                                relation: format!("slot/{class}"),
+                                to: Place::Entity(value),
+                                weight: time as f64,
+                                replace: true,
+                            },
+                        ];
+                        apply_writes(&mut g2, None, &w).unwrap();
+                        assert_eq!(ids(&g2), tokens, "the text is unchanged");
+                        s.read(&g2, &lp).unwrap()
+                    };
+                    let same = edit(old);
+                    assert_eq!(
+                        same, before,
+                        "{name} pos {pos}: re-writing the same relation changes nothing"
+                    );
+                    let after = edit(new);
+                    assert_ne!(after, before);
+                    assert!(
+                        after[new as usize] > before[new as usize],
+                        "{name} pos {pos}: mass moves to the new value"
+                    );
+                    // the old value loses mass, except where the memory still reaches it by another relation (e.g. a
+                    // hop through the new value's own slots): counted, not asserted per case
+                    if after[old as usize] < before[old as usize] {
+                        fell += 1;
+                    }
+                    tested += 1;
+                }
+                let t = st["tok"].as_u64().unwrap() as u32;
+                let writes = s.writes(&d.graph(), t).unwrap();
+                d.push(t).unwrap();
+                let mut g = d.graph_mut();
+                let token = *g.token_nodes().last().unwrap();
+                apply_writes(&mut g, Some(token), &writes).unwrap();
+            }
+        }
+    }
+    assert!(tested > 0, "the fixture reaches addressed slot values");
+    assert!(
+        10 * fell >= 9 * tested,
+        "the old value loses mass in {fell} of {tested}"
+    );
+    eprintln!("interventions tested: {tested}; the old value lost mass in {fell}");
+}
