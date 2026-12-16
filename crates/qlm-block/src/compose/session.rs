@@ -60,7 +60,7 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     doc: Document,
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
-    incomplete: bool,
+    pub(super) incomplete: bool,
     /// The computation reads run their derivations at every word start, whatever the gate (rows only:
     /// [`ComposedSession::invoke_rows`]); false otherwise.
     derive_every: bool,
@@ -396,7 +396,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         (self.spell.as_ref()).map_or(Vec::new(), |s| s.remembered(&self.doc.graph()))
     }
     fn has_slots(&self) -> bool {
-        (self.order.iter()).any(|s| matches!(s.op, super::steps::StepOperator::Slots(_)))
+        self.slot_config().is_some()
+    }
+    /// The slot memory's configuration, if the stack has a slot read.
+    pub(super) fn slot_config(&self) -> Option<&crate::slots::SlotConfig> {
+        (self.order.iter()).find_map(|s| match &s.op {
+            super::steps::StepOperator::Slots(x) => Some(x.config()),
+            _ => None,
+        })
     }
     /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
     /// order), if the stack has a slot read.
@@ -667,6 +674,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// changes).
     fn admissible(&self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.usable()?;
+        crate::readout::rows::token_origin(origin)?;
         super::steps::accepts(&self.order, origin)?;
         if origin.is_none() && self.base.needs_origin() {
             return Err("an id without its origin under an admission policy".into());

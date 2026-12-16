@@ -732,3 +732,6 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
 
 #[path = "cases/compose_copy.rs"]
 mod copy_cases;
+
+#[path = "cases/slot_edit.rs"]
+mod slot_edit;

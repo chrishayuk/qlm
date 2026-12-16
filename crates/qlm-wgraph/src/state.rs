@@ -71,21 +71,25 @@ pub enum Mode {
     UnverifiedNative,
     /// Stated in the input text.
     Observed,
+    /// Written by an experimenter's edit of the graph between pushes (an intervention), neither said by the text nor
+    /// computed by the model.
+    Intervention,
 }
 
 impl Mode {
     /// Every mode, in a fixed order.
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Mode::Statistical,
         Mode::Supplied,
         Mode::Acquired,
         Mode::Verified,
         Mode::UnverifiedNative,
         Mode::Observed,
+        Mode::Intervention,
     ];
 
     /// The mode's name (the execution labels use the same names).
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Mode::Statistical => "statistical",
             Mode::Supplied => "supplied",
@@ -93,6 +97,7 @@ impl Mode {
             Mode::Verified => "verified",
             Mode::UnverifiedNative => "unverified-native",
             Mode::Observed => "observed",
+            Mode::Intervention => "intervention",
         }
     }
 

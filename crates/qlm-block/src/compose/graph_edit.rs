@@ -1,11 +1,14 @@
 //! Graph edits: typed edits of a composed session's working graph between pushes, made by a caller (an experiment
 //! or an acceptance test), never by the model. They let a causal test hold the text constant and change the graph
-//! state the reads compute from: an operand mention's value, or which Result a mention is.
+//! state the reads compute from: an operand mention's value, which Result a mention is, or a slot of the slot memory
+//! (entity -> slot class -> value: [`super::slot_edit`]).
 //!
 //! Each edit goes through the graph's own API, so its refusals and budgets apply. It is checked whole before anything
 //! is written, so a refused edit changes nothing. Each accepted edit is logged: the session's record names it under
-//! [`RECORD_KEY`] with provenance [`PROVENANCE`]. Nothing an edit writes is produced by the session: a re-pointed
-//! mention is identified with an existing committed Result, and its span's author (`said/author`) is unchanged.
+//! [`RECORD_KEY`] with provenance [`PROVENANCE`], and every node it edited carries the attribute [`NODE_MARK`] (the
+//! index of its latest edit in that list), so a copy of the graph shows what was edited. Nothing an edit writes is
+//! produced by the session: a re-pointed mention is identified with an existing committed Result, and its span's
+//! author (`said/author`) is unchanged.
 //! Edits take effect at the next read (a word start is read once). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
@@ -13,13 +16,16 @@ use super::MentionTypes;
 use crate::quantity::graph::QuantityTypes;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, NodeKind};
+use qlm_wgraph::{Graph, Mode, NodeKind};
 use serde_json::{json, Value as Json};
 
 /// The provenance a graph edit is recorded with.
-pub const PROVENANCE: &str = "intervention";
+pub const PROVENANCE: &str = Mode::Intervention.name();
 /// The record's key for the edits made (absent when there were none, so an unedited run's record is unchanged).
 pub const RECORD_KEY: &str = "interventions";
+/// The attribute marking an edited node on the graph: the index of its latest edit in [`RECORD_KEY`]'s list (the
+/// provenance lives in the graph, not only in the record).
+pub const NODE_MARK: &str = "graph_edit/intervention";
 /// The keys and kinds of an edit's record entry.
 pub mod keys {
     pub const KIND: &str = "kind";
@@ -29,8 +35,54 @@ pub mod keys {
     pub const NEW: &str = "new";
     pub const FROM: &str = "from";
     pub const TO: &str = "to";
+    pub const KEY: &str = "key";
+    pub const TO_KEY: &str = "to_key";
+    pub const CLASS: &str = "class";
+    pub const VALUE: &str = "value";
+    pub const REPLACED: &str = "replaced";
     pub const MENTION_VALUE: &str = "mention_value";
     pub const REPOINT: &str = "repoint";
+    pub const SLOT_SET: &str = "slot_set";
+    pub const SLOT_MOVE: &str = "slot_move";
+    pub const SLOT_CLEAR: &str = "slot_clear";
+    /// Every key and kind, by its Rust name lower-cased (as exported to Python).
+    pub const ALL: [(&str, &str); 17] = [
+        ("kind", KIND),
+        ("provenance", PROVENANCE),
+        ("mention", MENTION),
+        ("old", OLD),
+        ("new", NEW),
+        ("from", FROM),
+        ("to", TO),
+        ("key", KEY),
+        ("to_key", TO_KEY),
+        ("class", CLASS),
+        ("value", VALUE),
+        ("replaced", REPLACED),
+        ("mention_value", MENTION_VALUE),
+        ("repoint", REPOINT),
+        ("slot_set", SLOT_SET),
+        ("slot_move", SLOT_MOVE),
+        ("slot_clear", SLOT_CLEAR),
+    ];
+}
+
+/// Why an edit was refused, and whether the graph was changed anyway (only when undoing a partial write failed, which
+/// ends the session: its graph no longer says what its log does).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditFailure {
+    pub message: String,
+    pub graph_changed: bool,
+}
+
+impl From<String> for EditFailure {
+    /// A refusal before anything was written.
+    fn from(message: String) -> Self {
+        EditFailure {
+            message,
+            graph_changed: false,
+        }
+    }
 }
 
 /// One edit of the working graph by a caller.
@@ -48,6 +100,31 @@ pub enum GraphEdit {
         from: Option<NodeId>,
         to: NodeId,
     },
+    /// Slot `class` of the entity `key` set to `new` (it held `old`); `node` is the key's Entity node.
+    SlotSet {
+        key: u32,
+        class: u32,
+        old: Option<u32>,
+        new: u32,
+        node: NodeId,
+    },
+    /// Slot `class`'s `value` moved from entity `key` to entity `to_key` (whose slot held `replaced`); `nodes` are
+    /// the two Entity nodes.
+    SlotMove {
+        key: u32,
+        to_key: u32,
+        class: u32,
+        value: u32,
+        replaced: Option<u32>,
+        nodes: [NodeId; 2],
+    },
+    /// Slot `class` of the entity `key` emptied (it held `old`).
+    SlotClear {
+        key: u32,
+        class: u32,
+        old: u32,
+        node: NodeId,
+    },
 }
 
 impl GraphEdit {
@@ -60,6 +137,40 @@ impl GraphEdit {
                 k::MENTION: mention, k::OLD: old.to_string(), k::NEW: new.to_string()}),
             GraphEdit::Repoint { mention, from, to } => json!({
                 k::KIND: k::REPOINT, k::PROVENANCE: PROVENANCE, k::MENTION: mention, k::FROM: from, k::TO: to}),
+            GraphEdit::SlotSet {
+                key,
+                class,
+                old,
+                new,
+                ..
+            } => json!({
+                k::KIND: k::SLOT_SET, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old,
+                k::NEW: new}),
+            GraphEdit::SlotMove {
+                key,
+                to_key,
+                class,
+                value,
+                replaced,
+                ..
+            } => json!({
+                k::KIND: k::SLOT_MOVE, k::PROVENANCE: PROVENANCE, k::KEY: key, k::TO_KEY: to_key, k::CLASS: class,
+                k::VALUE: value, k::REPLACED: replaced}),
+            GraphEdit::SlotClear {
+                key, class, old, ..
+            } => json!({
+                k::KIND: k::SLOT_CLEAR, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old}),
+        }
+    }
+
+    /// The nodes it edited (each is marked with [`NODE_MARK`]).
+    pub fn nodes(&self) -> Vec<NodeId> {
+        match *self {
+            GraphEdit::MentionValue { mention, .. } | GraphEdit::Repoint { mention, .. } => {
+                vec![mention]
+            }
+            GraphEdit::SlotSet { node, .. } | GraphEdit::SlotClear { node, .. } => vec![node],
+            GraphEdit::SlotMove { nodes, .. } => nodes.to_vec(),
         }
     }
 }
@@ -192,32 +303,86 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
     out
 }
 
+/// Whether marks can be written to `g` at all: it has budgets (every write needs them). Each mark goes to a node the
+/// edit itself has just written under the same checks (`scope`, `writable`), so once an edit succeeds its marks can be
+/// written.
+fn markable(g: &Graph) -> Result<(), String> {
+    match g.state_budgets() {
+        Some(_) => Ok(()),
+        None => Err("a graph edit on a graph without budgets".into()),
+    }
+}
+
+/// Marks `nodes` with the index of their edit.
+fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), String> {
+    let (t, v) = (g.types.id(NODE_MARK), Value::int(index as i64));
+    for &n in nodes {
+        g.set_attr(n, t, v.clone())
+            .map_err(|e| format!("marking edited node {n}: {e:?}"))?;
+    }
+    Ok(())
+}
+
+/// Logs an applied edit, then marks its nodes with `mark`: the edit is in the log before anything else can fail, so an
+/// applied edit is never unlogged (and the session, having edits, makes no fitting rows). A marking failure is an
+/// error naming the logged edit.
+fn log_and_mark(
+    log: &mut Vec<GraphEdit>,
+    g: &mut Graph,
+    done: GraphEdit,
+    mark: impl FnOnce(&mut Graph, &[NodeId], usize) -> Result<(), String>,
+) -> Result<(), String> {
+    let (index, nodes) = (log.len(), done.nodes());
+    log.push(done);
+    mark(g, &nodes, index)
+        .map_err(|e| format!("graph edit {index} applied and logged, but not marked: {e}"))
+}
+
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Applies one edit to the document's graph and logs it. Refused after a failed push (the session's parts may
-    /// disagree) and while the graph is borrowed (a push or a read in progress).
-    fn edit_graph(
-        &mut self,
-        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, String>,
-    ) -> Result<(), String> {
-        if self.broken() {
-            return Err("a graph edit after a failed push".into());
+    /// Refused after a failed push (the session's parts may disagree).
+    pub(super) fn editable(&self) -> Result<(), String> {
+        match self.broken() {
+            true => Err("a graph edit after a failed push".into()),
+            false => Ok(()),
         }
+    }
+
+    /// Applies one edit to the document's graph, logs it, then marks the nodes it edited ([`NODE_MARK`]). Refused
+    /// after a failed push, while the graph is borrowed (a push or a read in progress), and on a graph without budgets
+    /// (checked before anything is written). Every node marked was written by the edit under the same checks, so the
+    /// mark cannot fail after the edit; if it did, the edit stays logged (an applied edit is never unlogged) and the
+    /// session ends ([`log_and_mark`]).
+    pub(super) fn edit_graph(
+        &mut self,
+        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, EditFailure>,
+    ) -> Result<(), String> {
+        self.editable()?;
         let shared = self.document().shared();
         let mut g = (shared.try_borrow_mut())
             .map_err(|_| "a graph edit during a push or a read".to_string())?;
-        let done = edit(&mut g)?;
-        self.graph_edits.push(done);
-        Ok(())
+        markable(&g)?;
+        let done = match edit(&mut g) {
+            Ok(done) => done,
+            Err(f) => {
+                self.incomplete |= f.graph_changed;
+                return Err(f.message);
+            }
+        };
+        let out = log_and_mark(&mut self.graph_edits, &mut g, done, mark);
+        if out.is_err() {
+            self.incomplete = true;
+        }
+        out
     }
 
     /// Sets mention `mention`'s value ([`set_mention_value`]), logged as a graph edit.
     pub fn set_mention_value(&mut self, mention: NodeId, value: Value) -> Result<(), String> {
-        self.edit_graph(|g| set_mention_value(g, mention, value))
+        self.edit_graph(|g| Ok(set_mention_value(g, mention, value)?))
     }
 
     /// Identifies mention `mention` with the committed Result `to` ([`repoint`]), logged as a graph edit.
     pub fn repoint_mention(&mut self, mention: NodeId, to: NodeId) -> Result<(), String> {
-        self.edit_graph(|g| repoint(g, mention, to))
+        self.edit_graph(|g| Ok(repoint(g, mention, to)?))
     }
 
     /// The graph edits made, in order.
@@ -228,5 +393,53 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Every mention on the document's graph ([`mentions`]).
     pub fn mentions(&self) -> Vec<MentionView> {
         mentions(&self.document().graph())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_wgraph::StateBudgets;
+
+    fn bare() -> Graph {
+        Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final)
+    }
+
+    fn graph() -> Graph {
+        let mut g = bare();
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 8,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        g
+    }
+
+    /// An injected marking failure: the edit stays logged (never unlogged), and the error names it.
+    #[test]
+    fn a_failed_mark_leaves_the_edit_logged() {
+        let mut g = graph();
+        let mut log = Vec::new();
+        let edit = GraphEdit::SlotClear {
+            key: 1,
+            class: 0,
+            old: 2,
+            node: 0,
+        };
+        let e = log_and_mark(&mut log, &mut g, edit.clone(), |_, _, _| {
+            Err("injected".into())
+        })
+        .unwrap_err();
+        assert!(
+            e.contains("applied and logged") && e.contains("injected"),
+            "{e}"
+        );
+        assert_eq!(log, [edit]);
+    }
+
+    #[test]
+    fn marks_need_budgets() {
+        assert!(markable(&bare()).unwrap_err().contains("without budgets"));
+        assert!(markable(&graph()).is_ok());
     }
 }

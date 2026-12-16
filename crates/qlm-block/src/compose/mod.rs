@@ -54,6 +54,7 @@ pub mod read_log;
 mod rules;
 mod sections;
 mod session;
+pub mod slot_edit;
 mod slot_step;
 mod spell_step;
 mod steps;

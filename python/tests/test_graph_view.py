@@ -1,9 +1,11 @@
-"""The working graph from Python (R-PY-1/2/3): a read-only copy of a session's graph, its mentions, the per-read
+"""The working graph from Python (R-PY-1/2/3/4): a read-only copy of a session's graph, its mentions, the per-read
 accounts, and typed interventions between pushes with the engine's refusals (names from qlm.observe: GRAPH_EDITS_KEY, GRAPH_EDIT_KEYS), each named in the record.
 
 Part 1 needs only the published checkpoint bc (downloaded and verified into $QLM_HOME): a session without a numeric
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
-record has no graph-edit key. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
+record has no graph-edit key. Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
+the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
+text held constant changes the read. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
 questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
 
@@ -13,6 +15,8 @@ import os, shutil, sys, tempfile
 import numpy as np
 import qlm
 from qlm import observe as E
+from qlm import transitional as T
+from qlm.session import Session
 
 FAILS = []
 
@@ -68,8 +72,90 @@ def part1_checks(s):
     check(s.reads() == [] and s.mentions() == [], "the refusals changed nothing")
 
 
+def slots_session(bc):
+    """bc under a slot read (classes w % 3, odd ids as values, an empty learned read): a composed session with slots
+    and no numeric read."""
+    v = bc.engine.v
+    v1 = v + 1
+    slot_of = np.array([w % 3 for w in range(v1)], dtype=np.int64)
+    value = np.array([w % 2 == 1 and w + 1 < v1 for w in range(v1)])
+    addressable = np.array([w % 5 == 2 for w in range(v1)])
+    tables = T.SlotTables(1, {}, {}, {}, {}, a=0.1, b=4.0, n_classes=3, post_k=1.0, beta=1.0)
+    cfg = {"version": 1, "end": v, "unk": bc.index["<unk>"], "spell": None, "top": [],
+           "stages": [{"kind": "slots", "recency": "0.5", "rho": "0.5", "carry": True, "consume": False, "topic": True,
+                       "pronouns": [], "label": None, "question": None}]}
+    comp = T.Composition(cfg, v1, slot_of=slot_of, slot_value=value, slot_addressable=addressable, slot_tables=tables)
+    return Session(bc, comp, 200, None)
+
+
+def part3():
+    """Slot edits (R-PY-4): set, move and clear change the slot they name, are recorded and marked on the graph;
+    refusals are named and change nothing; emptying the memory with the text held constant changes the read."""
+    bc = qlm.load("bc")
+    K = E.GRAPH_EDIT_KEYS
+
+    def first_span():
+        s = slots_session(bc)
+        s.push_text("the dog saw the big cat .")
+        s.push(bc.engine.v)
+        return s
+
+    s = first_span()
+    before = s.slot_state()
+    key = next(iter(before))
+    cls, (val, t) = next(iter(before[key].items()))
+    refused(lambda: s.set_slot(bc.engine.v + 1, cls, val), "outside the vocabulary", "a slot edit outside the vocabulary")
+    refused(lambda: s.set_slot(key, (cls + 1) % 3, val), "belongs to slot class", "a value of another class")
+    refused(lambda: s.set_slot(key, 3, val), "outside 0..3", "a slot class outside the memory's")
+    refused(lambda: s.set_slot(key, key % 3, key), "as its own value", "an entity as its own value")
+    refused(lambda: s.move_slot(key, cls, key), "to itself", "a move to the same entity")
+    fresh = next(w for w in range(bc.engine.v) if w not in before and w != val)
+    refused(lambda: s.clear_slot(fresh, cls), "has no slot", "clearing an empty slot")
+    check(s.slot_state() == before and E.GRAPH_EDITS_KEY not in s.record(), "the refusals changed nothing")
+    other = next(w for w in range(cls, 100, 3) if w % 2 == 1 and w != val)
+    s.set_slot(key, cls, other)
+    check(s.slot_state()[key][cls] == (other, t), "set: the new value at the memory's clock")
+    s.move_slot(key, cls, fresh)
+    check(cls not in s.slot_state().get(key, {}) and s.slot_state()[fresh][cls] == (other, t), "move: keeps the write time")
+    s.clear_slot(fresh, cls)
+    check(cls not in s.slot_state().get(fresh, {}), "clear: the slot is empty")
+    rec = s.record()[E.GRAPH_EDITS_KEY]
+    check([r[K["kind"]] for r in rec] == [K["slot_set"], K["slot_move"], K["slot_clear"]]
+          and all(r[K["provenance"]] == E.GRAPH_EDIT_PROVENANCE for r in rec), "the slot edits are recorded in order")
+    g = s.graph()
+    marks = sorted(g.attr(n, E.GRAPH_EDIT_MARK) for n in g.nodes_of("entity") if g.attr(n, E.GRAPH_EDIT_MARK) is not None)
+    check(marks == [1, 2], f"the edited entities are marked with their latest edit ({marks})")
+    # causal, against the unedited control on the same text: a set raises the new value; a self-write is bit-identical
+    control = first_span()
+    base = control.next_log_probs()
+    st = control.slot_state()
+    k2, (c2, (v2, _)) = next(iter(st.items()))[0], next(iter(next(iter(st.values())).items()))
+    new = next(w for w in range(c2, 200, 3) if w != v2 and w != k2 and np.isfinite(base[w]))
+    e = first_span()
+    e.set_slot(k2, c2, new)
+    p = e.next_log_probs()
+    check(e.ids == control.ids and p[new] > base[new], f"set raises the new value ({p[new] - base[new]:+.3f})")
+    same = first_span()
+    same.set_slot(k2, c2, v2)
+    check(np.array_equal(same.next_log_probs(), base), "a self-write leaves the read bit-identical")
+    # the text held constant, the memory emptied: the read changes
+    a, b = first_span(), first_span()
+    for k, slots in b.slot_state().items():
+        for c in slots:
+            b.clear_slot(k, c)
+    differ = 0
+    for w in bc.encode("the dog saw"):
+        differ += not np.array_equal(a.next_log_probs(), b.next_log_probs())
+        a.push(w)
+        b.push(w)
+    check(differ > 0 and a.ids == b.ids, f"emptying the memory changes the read ({differ} positions)")
+    refused(lambda: slots_session(bc).clear_slot(key, cls), "has no slot", "an empty memory has no slot")
+    refused(lambda: s.set_mention_value(10 ** 9, 1), "no node", "a mention edit on a slot session")
+
+
 def part2(ck):
     m = qlm.load(ck, offline=True)
+    V = E.GRAPH_VIEW_KEYS
 
     def run(edit=None):
         s = m.session()
@@ -84,15 +170,15 @@ def part2(ck):
     s = run()
     s.push_text(" plus three?")
     s.generate(4, stop_at_end=False)
-    said = [r for r in s.reads() if r["said"]]
+    said = [r for r in s.reads() if r[V["said"]]]
     check(len(said) >= 2, f"two answering reads are listed ({len(said)})")
-    first = [x["node"] for x in s.mentions()[:2]]
-    check(said[0]["operands"][:2] == first, "the first read's operands are its question's mentions")
-    check(all(r["results"] and r["step"] > 0 for r in said), "each read lists the Results it wrote and its step")
-    offered = lambda r: [n for n, _ in r["results"]] + r["operands"]
-    check(all(e in offered(r) for r in said for e in r["said"][0]["expresses"]), "a saying expresses what its read offered")
+    first = [x[V["node"]] for x in s.mentions()[:2]]
+    check(said[0][V["operands"]][:2] == first, "the first read's operands are its question's mentions")
+    check(all(r[V["results"]] and r[V["step"]] > 0 for r in said), "each read lists the Results it wrote and its step")
+    offered = lambda r: [n for n, _ in r[V["results"]]] + r[V["operands"]]
+    check(all(e in offered(r) for r in said for e in r[V["said"]][0][V["expresses"]]), "a saying expresses what its read offered")
     # an intervention, the text held constant
-    a, b = run(), run(lambda s: s.set_mention_value(s.mentions()[0]["node"], 9))
+    a, b = run(), run(lambda s: s.set_mention_value(s.mentions()[0][V["node"]], 9))
     n_prompt = len(m.encode("What is seven minus two?"))
     check(a.ids[:n_prompt] == b.ids[:n_prompt], "the same prompt")
     check(not np.array_equal(a.next_log_probs(), b.next_log_probs()), "a value edit changes a later read's distribution")
@@ -100,9 +186,11 @@ def part2(ck):
     rec = b.record().get(E.GRAPH_EDITS_KEY, [])
     check(len(rec) == 1 and rec[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE and rec[0][K["new"]] == "9",
           "the edit is recorded")
-    tok = b.mentions()[0]["token"]
+    edited = b.mentions()[0][V["node"]]
+    check(b.graph().attr(edited, E.GRAPH_EDIT_MARK) == 0, "the edited mention carries the mark on the graph")
+    tok = b.mentions()[0][V["token"]]
     refused(lambda: b.set_mention_value(tok, 1), "not a mention", "a Token is not a mention")
-    refused(lambda: b.repoint_mention(b.mentions()[0]["node"], tok), "not a Result", "a re-point to a Token")
+    refused(lambda: b.repoint_mention(edited, tok), "not a Result", "a re-point to a Token")
     refused(lambda: b.set_mention_value(10 ** 9, 1), "no node", "an unknown node")
     # reading the accounts changes nothing
     c, d = run(), run()
@@ -112,6 +200,7 @@ def part2(ck):
 
 
 part1()
+part3()
 ck = os.environ.get("QLM_NUMERIC_CK")
 if ck:
     part2(ck)
