@@ -2,6 +2,7 @@
 //! offer is active), the settlement on the word's Token, and the expiry of an offer that ended.
 
 use super::*;
+use qlm_wgraph::Mode;
 
 impl NumericStep {
     /// The account of a value said at word `at` (said form `said`), if the read of that word start offered it:
@@ -91,7 +92,7 @@ impl NumericStep {
     /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
     /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
     /// first: a refusal writes nothing.
-    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
+    pub fn settle(&self, g: &mut Graph, p: Pending, origin: Option<Mode>) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
         if !p.token
             || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
@@ -124,6 +125,11 @@ impl NumericStep {
         }
         if let (Some(s), Some(f)) = (p.said, first) {
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
+            if let Some(m) = origin {
+                let produced = g.types.id(SAID_PRODUCED);
+                g.set_attr(f, produced, Value::Bool(m != Mode::Observed))
+                    .map_err(e)?;
+            }
         }
         if let Some((w, goal)) = p.continues {
             // the offer moves to the sign word's Token

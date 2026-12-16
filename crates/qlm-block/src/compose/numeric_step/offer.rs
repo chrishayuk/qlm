@@ -93,7 +93,9 @@ impl NumericStep {
     /// Makes the read of the current word start, if it has not been made: the gate, and where it opens, the
     /// frame's derivations on the graph ([`offer_in_region`]). Writes [`NUMERIC_READ`] and, with an offer,
     /// [`NUMERIC_OFFER`] on the newest Token. Nothing inside a spelled word, after the read's sign word, or
-    /// before the first word. Returns whether derivations were run. A refusal writes nothing.
+    /// before the first word. Returns whether derivations were run. A refusal writes nothing of the read; the frame's
+    /// quantity mentions it wrote first (T3) are document state, made from the text, and stay: a later read addresses
+    /// them as it would have.
     pub fn read(&self, g: &mut Graph, policy: &mut dyn ReadPolicy) -> Result<bool, String> {
         self.read_with(g, policy, false)
     }

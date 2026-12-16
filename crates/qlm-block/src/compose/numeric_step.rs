@@ -143,7 +143,7 @@ mod features;
 mod frame_state;
 mod offer;
 use frame_state::FrameState;
-pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SEGMENT};
+pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SAID_PRODUCED, SEGMENT};
 mod rows;
 mod settle;
 #[cfg(test)]

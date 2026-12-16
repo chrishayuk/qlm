@@ -36,10 +36,15 @@ pub const MENTION_WORD: &str = "mention/word";
 pub const MENTION_SKIP: &str = "mention/skip_in_question";
 /// Integer attribute of a mention: its token's offset in its word.
 pub const MENTION_OFFSET: &str = "mention/offset";
-/// Row on a segment's last Token: the segment's mentions are written. [first word, first offset, last word, last
-/// offset] (word indices in the document, token offsets in those words).
+/// Integer attribute of a segment's last Token: a bit for each segment ending in that word whose mentions are written
+/// (bit `offset`, the token offset of the segment's last token in the word). Keyed per segment, so several segments
+/// that end in one word (a word with two sentence-end tokens) each keep their mark. An attribute takes no state
+/// budget.
 pub const SEGMENT: &str = "numeric.segment";
-const SEGMENT_WIDTH: usize = 4;
+/// Boolean attribute of a said span's first Token: true when the session produced the words (its own output), false
+/// when they were stated in the input text, absent when the caller gave no origin. Only a produced saying makes a
+/// mention the Result it expresses: equal values are not the same quantity (equality is not identity).
+pub const SAID_PRODUCED: &str = "said/produced";
 
 /// The mention types, interned once (names declared above, nowhere else).
 #[derive(Clone, Copy, Debug)]
@@ -80,9 +85,33 @@ struct At {
     offset: usize,
 }
 
-impl At {
-    fn row(first: At, last: At) -> [f64; SEGMENT_WIDTH] {
-        [first.word, first.offset, last.word, last.offset].map(|x| x as f64)
+/// The most token offsets a word's segment mark holds (one bit each in an i64): a segment ending past it is not
+/// marked, so it stays parsed for its read.
+const MARK_BITS: usize = 62;
+
+/// The segment mark of a word with the bit for token offset `offset` set (None: the offset is past the mark).
+fn with_bit(mark: Option<&Value>, offset: usize) -> Result<Option<Value>, String> {
+    if offset > MARK_BITS {
+        return Ok(None);
+    }
+    let bit = 1i64 << offset;
+    match mark {
+        None => Ok(Some(Value::int(bit))),
+        Some(Value::Int(m)) => {
+            let m = num_traits::ToPrimitive::to_i64(m).ok_or("a segment mark out of range")?;
+            Ok(Some(Value::int(m | bit)))
+        }
+        Some(v) => Err(format!("a segment mark that is not an integer: {v}")),
+    }
+}
+
+/// Whether a word's segment mark has the bit for token offset `offset`.
+fn has_bit(mark: Option<&Value>, offset: usize) -> bool {
+    match mark {
+        Some(Value::Int(m)) if offset <= MARK_BITS => {
+            num_traits::ToPrimitive::to_i64(m).is_some_and(|m| m >> offset & 1 == 1)
+        }
+        _ => false,
     }
 }
 
@@ -149,9 +178,8 @@ impl NumericStep {
         for s in sentences {
             let closed = lex.sentence_end.contains(&tokens[s.end - 1])
                 && (s.start > 0 || self.starts_segment(words, range.start));
-            let written = closed
-                && types.is_some()
-                && self.segment_written(g, tokens_at[s.start], tokens_at[s.end - 1]);
+            let written =
+                closed && types.is_some() && self.segment_written(g, tokens_at[s.end - 1]);
             let seg = match (closed, written) {
                 (true, true) => {
                     let t = types.expect("looked up");
@@ -201,6 +229,8 @@ impl NumericStep {
             records: recs.into_iter().map(|r| r.record).collect::<Vec<Record>>(),
             tokens,
         };
+        #[cfg(debug_assertions)]
+        same_structure(&state, &QuantityState::read(&state.tokens, lex, &self.alu)?)?;
         Ok(FrameState {
             range,
             text,
@@ -223,7 +253,7 @@ impl NumericStep {
         }
         let qt = QuantityTypes::intern(g);
         let mt = MentionTypes::intern(g);
-        let seg_t = g.declare_dense(SEGMENT, SEGMENT_WIDTH).map_err(e)?;
+        let seg_t = g.types.id(SEGMENT);
         let nodes = g.token_nodes().to_vec();
         for si in 0..f.segments.len() {
             if f.segments[si].source != Source::Pending {
@@ -234,14 +264,15 @@ impl NumericStep {
             let anchors: Vec<At> = (s.mentions.iter())
                 .map(|m| f.tokens_at[s.range.start + m.position])
                 .collect();
-            // room: one node per mention (and an identity edge at most each), a mentions edge on each anchor's Token,
-            // and the mark's row
+            if last.word >= nodes.len() || anchors.iter().any(|a| a.word >= nodes.len()) {
+                return Err("a segment's token beyond the document's Token nodes".into());
+            }
+            // room: one node per mention, a mentions edge on each anchor's Token and an identity edge at most each
+            // (counted on the anchor: an upper bound)
             let per_token: Vec<(NodeId, usize)> =
-                anchors.iter().map(|a| (nodes[a.word], 1)).collect();
-            let room = g.room_for(s.mentions.len(), &per_token).is_ok()
-                && super::dense_room(g, SEGMENT_WIDTH).is_ok()
-                && anchors.iter().all(|a| a.word < nodes.len());
-            if !room {
+                anchors.iter().map(|a| (nodes[a.word], 2)).collect();
+            let mark = with_bit(g.attr(nodes[last.word], seg_t), last.offset)?;
+            if mark.is_none() || g.room_for(s.mentions.len(), &per_token).is_err() {
                 f.segments[si].source = Source::Text;
                 continue;
             }
@@ -265,9 +296,8 @@ impl NumericStep {
                 }
                 written.push(Some(said.unwrap_or(n)));
             }
-            let first = f.tokens_at[s.range.start];
-            g.set_dense(nodes[last.word], seg_t, &At::row(first, last))
-                .map_err(e)?;
+            let mark = mark.expect("checked above");
+            g.set_attr(nodes[last.word], seg_t, mark).map_err(e)?;
             let seg = &mut f.segments[si];
             seg.source = Source::Graph;
             seg.nodes = written;
@@ -313,13 +343,12 @@ impl NumericStep {
         earlier.is_some_and(|t| t.last().is_some_and(|x| lex.sentence_end.contains(x)))
     }
 
-    /// Whether the segment from `first` to `last` has its mentions written (its last Token carries their mark).
-    fn segment_written(&self, g: &Graph, first: At, last: At) -> bool {
+    /// Whether the segment ending at token `last` has its mentions written (its last Token's mark has its bit).
+    fn segment_written(&self, g: &Graph, last: At) -> bool {
         let (Some(t), Some(&n)) = (g.types.get(SEGMENT), g.token_nodes().get(last.word)) else {
             return false;
         };
-        g.dense(n, t)
-            .is_some_and(|r| r == At::row(first, last).as_slice())
+        has_bit(g.attr(n, t), last.offset)
     }
 
     /// A written segment's mentions, in order, read from the graph (values from the nodes: what the graph holds is
@@ -348,7 +377,11 @@ impl NumericStep {
                 let Some(k) = s.clone().find(|&k| tokens_at[k] == at) else {
                     continue; // a mention of another segment of this word
                 };
-                let node = g.edges(m, t.is).first().map_or(m, |x| x.dst);
+                let node = match g.edges(m, t.is).as_slice() {
+                    [] => m,
+                    [one] => one.dst,
+                    _ => return Err("a mention that is several Results".into()),
+                };
                 let value = g
                     .attr(node, qt.value)
                     .cloned()
@@ -364,12 +397,18 @@ impl NumericStep {
             }
         }
         out.sort_by_key(|x| x.0);
+        if out.windows(2).any(|w| w[0].0 == w[1].0) {
+            return Err("two mentions of one token".into());
+        }
         Ok(out.into_iter().map(|(_, m, n)| (m, n)).collect())
     }
 
-    /// The committed Result the words at `word` say with `value`, if they do: `word` lies in a said span whose
-    /// saying has that value and expresses a committed, unrejected, unexpired Result with it (several: the highest
-    /// weight, then the lowest id). One not already `used` by an earlier mention of the segment.
+    /// The committed Result the words at `word` say with `value`, if they do: `word` lies in a said span (the
+    /// earliest covering it) that the session produced, whose saying has that value and expresses a committed,
+    /// unrejected, unexpired Result with it (several: the highest weight, then the lowest id). One not already
+    /// `used` by an earlier mention of the segment. A span lies in one segment, so this is per frame too. Words
+    /// stated in the input text, or pushed without an origin, are never a Result: an equal value is not the same
+    /// quantity.
     fn said_result(
         &self,
         g: &Graph,
@@ -380,9 +419,13 @@ impl NumericStep {
     ) -> Option<NodeId> {
         let nodes = g.token_nodes();
         let yes = Some(&Value::Bool(true));
-        let saying = (0..=word).rev().find_map(|i| {
+        let produced = g.types.get(SAID_PRODUCED)?;
+        let saying = (0..=word).find_map(|i| {
             let n = nodes[i];
             g.attr(n, t.said_value)?;
+            if g.attr(n, produced) != Some(&Value::Bool(true)) {
+                return None;
+            }
             let len = match g.attr(n, t.length) {
                 Some(Value::Int(l)) => num_traits::ToPrimitive::to_usize(l)?,
                 _ => return None,
@@ -402,5 +445,29 @@ impl NumericStep {
                 _ => Some((e.weight, e.dst)),
             })
             .map(|x| x.1)
+    }
+}
+
+/// The frame's records as addressed have the structure of the whole frame's parse: the same sentences, question, and
+/// records at the same places with the same number-word and question flags. Values are not compared, since the graph
+/// is authoritative for a written mention's value, so an edit to it is not a difference. Checked in debug builds at
+/// every read: the engine's own FrameState against the exact path.
+#[cfg(debug_assertions)]
+fn same_structure(got: &QuantityState, whole: &QuantityState) -> Result<(), String> {
+    let shape = |s: &QuantityState| -> Vec<(usize, usize, bool)> {
+        (s.records.iter())
+            .map(|r| (r.sentence, r.position, r.word))
+            .collect()
+    };
+    let ok = got.sentences == whole.sentences
+        && got.question == whole.question
+        && shape(got) == shape(whole);
+    match ok {
+        true => Ok(()),
+        false => Err(format!(
+            "the addressed frame differs from its parse: {:?} vs {:?}",
+            shape(got),
+            shape(whole)
+        )),
     }
 }

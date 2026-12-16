@@ -20,7 +20,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 const UNK: u32 = 3;
-const W: [(u32, &str); 11] = [
+const W: [(u32, &str); 12] = [
     (10, "question"),
     (11, ":"),
     (12, "3"),
@@ -32,6 +32,7 @@ const W: [(u32, &str); 11] = [
     (18, "-"),
     (19, "how"),
     (20, "many"),
+    (21, "4?5!"),
 ];
 const DIGITS: &str = "0123456789";
 
@@ -1357,24 +1358,30 @@ fn newest_records(
         .collect()
 }
 
-/// Pushes `ids` (scoring each position) and returns the newest read's first `n` records.
+/// Pushes `ids` (scoring each position), those at `produced` as the session's own output and the rest as stated
+/// text, and returns the newest read's first `n` records.
 fn pushed_records(
     ids: &[u32],
+    produced: Range<usize>,
     largest: bool,
     n: usize,
 ) -> Vec<(qlm_wgraph::NodeKind, Value, bool)> {
     let (mut s, _) = bound_session(largest);
-    for &y in ids {
+    for (i, &y) in ids.iter().enumerate() {
         s.next_log_probs().unwrap();
-        s.push_unscored(y).unwrap();
+        let origin = match produced.contains(&i) {
+            true => qlm_wgraph::Mode::Statistical,
+            false => qlm_wgraph::Mode::Observed,
+        };
+        s.push_unscored_from(y, origin).unwrap();
     }
     s.next_log_probs().unwrap();
     newest_records(&s, n)
 }
 
-/// T3 (identity, replacing E7's match by value): a mention whose words say a committed Result is that Result, so a
-/// later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
-/// that said nothing committed is a Quantity node. The retired `bind_said_results` key of a frozen checkpoint is
+/// T3 (identity, replacing E7's match by value): a mention whose words the session produced, saying a committed
+/// Result, is that Result, so a later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
+/// that said nothing committed is a Quantity node, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen checkpoint is
 /// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
 fn a_mention_that_says_a_committed_result_is_that_result() {
@@ -1392,7 +1399,8 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     ids.extend(["and", "4", "?"].map(id));
     ids.push(end);
     ids.extend(["answer", ":"].map(id));
-    let on = pushed_records(&ids, false, 4);
+    let seven = ids.iter().position(|&y| y == id("7")).unwrap();
+    let on = pushed_records(&ids, seven..seven + 1, false, 4);
     assert_eq!(
         on.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
         [3, 4, 7, 4].map(v)
@@ -1405,6 +1413,16 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     for i in [0, 1, 3] {
         assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
     }
+    // equality is not identity: the same 7 stated in the input text (not the session's output) stays a Quantity
+    let typed = pushed_records(&ids, 0..0, false, 4);
+    assert_eq!(
+        typed.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
+        [3, 4, 7, 4].map(v)
+    );
+    assert!(
+        typed.iter().all(|r| r.0 == Quantity),
+        "a typed 7 equal to the offer is not its Result"
+    );
     // spelled form: read 1 (largest) commits 3 * 4 and SPELL 1 2 EOW says it
     let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
     ids.push(end);
@@ -1414,7 +1432,8 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     ids.extend(["and", "3", "?"].map(id));
     ids.push(end);
     ids.extend(["answer", ":"].map(id));
-    let on = pushed_records(&ids, true, 4);
+    let spelled = ids.iter().position(|&y| y == spell).unwrap();
+    let on = pushed_records(&ids, spelled..spelled + 4, true, 4);
     assert_eq!(
         on.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
         [3, 4, 12, 3].map(v)

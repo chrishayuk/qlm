@@ -81,13 +81,13 @@ pub(super) struct Sources {
     pub contracts: Vec<String>,
 }
 
-/// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
-/// edges per node bounded likewise.
-/// Graph nodes a pushed token may bring with it (its Token, and the reads, Results and mentions it can start).
+/// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
 pub const NODES_PER_TOKEN: usize = 4;
 /// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
 pub const DOCUMENT_SPARE: usize = 16;
 
+/// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
+/// edges per node bounded likewise.
 pub fn document_budgets(max_tokens: usize) -> StateBudgets {
     StateBudgets {
         max_nodes: (max_tokens.saturating_mul(NODES_PER_TOKEN)).saturating_add(DOCUMENT_SPARE),
@@ -515,8 +515,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     /// Makes the computation read of the current word start, if it has not been made (once per word start: the
-    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing. True when
-    /// it wrote.
+    /// policy's `begin` is not called again). Writes the read on the graph; a refusal writes nothing of the read
+    /// (the frame's quantity mentions are document state and stay: [`NumericStep::read`]). True when it wrote.
     fn numeric_read(&mut self) -> Result<bool, String> {
         let (Some(n), Some(policy)) = (&self.numeric, self.policy.as_mut()) else {
             return Ok(false);
@@ -792,7 +792,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 self.written = super::steps::write(&mut g, token, &settled)?;
             }
             if let (Some(n), Some(p)) = (&self.numeric, pending) {
-                n.settle(&mut self.doc.graph_mut(), p)?;
+                n.settle(&mut self.doc.graph_mut(), p, origin)?;
             }
             self.cache = None;
             self.kept.clear();

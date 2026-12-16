@@ -40,10 +40,22 @@ fn offered(s: &Session) -> Vec<(String, f64)> {
     let g = s.document().graph();
     let t = QuantityTypes::lookup(&g).unwrap();
     let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
-    let c = g.types.get("candidate").unwrap();
+    let c = QuantityTypes::lookup(&g).unwrap().candidate;
     (g.edges(goal, c).iter())
         .map(|e| (g.attr(e.dst, t.value).unwrap().to_string(), e.weight))
         .collect()
+}
+
+/// Every mention node on the document's graph.
+fn all_mentions(s: &Session) -> usize {
+    let g = s.document().graph();
+    let Some(t) = MentionTypes::lookup(&g) else {
+        return 0;
+    };
+    g.token_nodes()
+        .iter()
+        .map(|&n| g.edges(n, t.mentions).len())
+        .sum()
 }
 
 fn set_value(s: &Session, n: NodeId, v: &str) {
@@ -159,7 +171,7 @@ fn re_pointing_a_mentions_identity_changes_its_operand() {
         let first = {
             let g = s.document().graph();
             let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
-            let c = g.types.get("candidate").unwrap();
+            let c = QuantityTypes::lookup(&g).unwrap().candidate;
             g.edges(goal, c).first().map(|e| e.dst)
         };
         assert!(
@@ -209,8 +221,208 @@ fn a_frames_quantities_are_written_once_however_often_it_is_read() {
     // and the newest read's records are those nodes
     let g = s.document().graph();
     let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
-    let c = g.types.get("candidate").unwrap();
+    let c = QuantityTypes::lookup(&g).unwrap().candidate;
     let first: Vec<NodeId> = g.edges(goal, c).iter().take(2).map(|e| e.dst).collect();
     drop(g);
     assert_eq!(first, vec![mention_at(&s, 2), mention_at(&s, 4)]);
+}
+
+/// A word whose tokens close two segments (two sentence ends in one word) keeps a mark for each, so neither is
+/// written again and no quantity is read twice: as a vocabulary word ("4?5!") and as a spelled word (4 ? 5 ?).
+#[test]
+fn two_segments_closing_in_one_word_are_each_written_once() {
+    let m = model();
+    let spell = m.v1() as u32;
+    let (c0, eow) = (spell + 2, spell + 1);
+    let question_mark = c0 + 10; // the spell symbols are the digits, then '?'
+    let spelled = [spell, c0 + 4, question_mark, c0 + 5, question_mark, eow];
+    for (name, word) in [
+        ("vocabulary", vec![id("4?5!")]),
+        ("spelled", spelled.to_vec()),
+    ] {
+        let mut s = session();
+        let end = m.end() as u32;
+        let mut ids: Vec<u32> = ["question", ":", "3", "and"].map(id).to_vec();
+        ids.extend(&word);
+        ids.extend(["and", "3", "?"].map(id));
+        ids.extend([end, id("answer"), id(":")]);
+        for &y in &ids {
+            s.next_log_probs().unwrap();
+            s.push_unscored(y).unwrap();
+        }
+        s.next_log_probs().unwrap();
+        let written = all_mentions(&s);
+        assert_eq!(written, 4, "{name}: 3, 4, 5 and 3, once each");
+        // more reads of the same frame write nothing and read each quantity once
+        for y in [id("-"), id("-")] {
+            s.push_unscored(y).unwrap();
+            s.next_log_probs().unwrap();
+        }
+        assert_eq!(all_mentions(&s), written, "{name}");
+        let vals: Vec<String> = offered(&s).iter().take(4).map(|x| x.0.clone()).collect();
+        assert_eq!(vals, ["3", "4", "5", "3"], "{name}: the records, once each");
+    }
+}
+
+/// The mention budget: a session whose every pushed word is a number, pushed to its last id, refuses nothing, and
+/// gives the distributions of a session with four times the room.
+#[test]
+fn mentions_fit_the_documents_budget_at_capacity() {
+    let m = model();
+    let mut words: Vec<&str> = vec!["question", ":"];
+    while words.len() < 40 {
+        words.extend(["3", "and", "4", "?"]);
+    }
+    words.push("?");
+    let ids: Vec<u32> = words.iter().map(|w| id(w)).collect();
+    let make = |max: usize| {
+        let top = Composition::new(
+            config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
+            data(&m, true),
+            m.v1(),
+        )
+        .unwrap();
+        top.session_with(
+            m.clone(),
+            Policy::Threshold,
+            max,
+            Some(Box::new(Flat { begun: 0 })),
+        )
+        .unwrap()
+    };
+    let (mut tight, mut roomy) = (make(ids.len()), make(4 * ids.len()));
+    for (i, &y) in ids.iter().enumerate() {
+        assert_eq!(
+            tight.next_log_probs().unwrap(),
+            roomy.next_log_probs().unwrap(),
+            "position {i}"
+        );
+        tight.push_unscored(y).unwrap();
+        roomy.push_unscored(y).unwrap();
+    }
+    assert_eq!(all_mentions(&tight), all_mentions(&roomy));
+    assert!(all_mentions(&tight) >= 20);
+}
+
+/// A bound Result stays the operand while later offers come and expire: engine writers never expire or reject a
+/// committed Result, so only a direct graph edit could make a bound operand stale.
+#[test]
+fn a_bound_result_stays_the_operand_through_later_offers() {
+    let m = model();
+    let end = m.end() as u32;
+    let mut s = session();
+    let observed = |s: &mut Session, w: &[&str]| {
+        for x in w {
+            s.next_log_probs().unwrap();
+            let y = if *x == "END" { end } else { id(x) };
+            s.push_unscored_from(y, Mode::Observed).unwrap();
+        }
+    };
+    observed(
+        &mut s,
+        &["question", ":", "3", "and", "4", "?", "END", "answer", ":"],
+    );
+    s.next_log_probs().unwrap();
+    s.push_unscored_from(id("7"), Mode::Statistical).unwrap();
+    observed(&mut s, &["END", "and", "4", "?", "END", "answer", ":"]);
+    s.next_log_probs().unwrap();
+    let bound = mention_at(&s, 9);
+    let operand = |s: &Session| {
+        let g = s.document().graph();
+        let t = MentionTypes::lookup(&g).unwrap();
+        g.edges(mention_at(s, 9), t.is).first().map(|e| e.dst)
+    };
+    let first = operand(&s).expect("the produced 7 is a Result");
+    assert_eq!(s.document().graph().kind(first), Some(NodeKind::Result));
+    // more offers: answered, expired, offered again
+    observed(
+        &mut s,
+        &["-", "END", "and", "3", "?", "END", "answer", ":", "-"],
+    );
+    s.next_log_probs().unwrap();
+    assert_eq!(mention_at(&s, 9), bound);
+    assert_eq!(
+        operand(&s),
+        Some(first),
+        "the same Result, after later offers expired"
+    );
+}
+
+/// Malformed mentions are refused by the next read, never read as something else: a mention without an integer
+/// offset, a mention that is several Results, and two mentions of one token.
+#[test]
+fn a_malformed_mention_is_refused() {
+    let base = || {
+        let mut s = session();
+        push_words(&mut s, &QUESTION);
+        s
+    };
+    let next_fails = |mut s: Session, why: &str| {
+        let r = (|| -> Result<(), String> {
+            for w in ANSWER {
+                s.next_log_probs()?;
+                let y = if w == "END" {
+                    model().end() as u32
+                } else {
+                    id(w)
+                };
+                s.push_unscored(y)?;
+            }
+            s.next_log_probs().map(|_| ())
+        })();
+        let e = r.expect_err(why);
+        assert!(e.contains(why), "{e}");
+    };
+    // no integer offset
+    let s = base();
+    {
+        let mut g = s.document().graph_mut();
+        let t = MentionTypes::lookup(&g).unwrap();
+        let m = g.edges(g.token_nodes()[2], t.mentions)[0].dst;
+        g.set_attr(m, t.offset, Value::Bool(true)).unwrap();
+    }
+    next_fails(s, "a mention without its offset");
+    // several Results
+    let s = base();
+    {
+        let mut g = s.document().graph_mut();
+        let t = MentionTypes::lookup(&g).unwrap();
+        let qt = QuantityTypes::lookup(&g).unwrap();
+        let m = g.edges(g.token_nodes()[2], t.mentions)[0].dst;
+        let prov = Provenance {
+            mode: Mode::Supplied,
+            by: None,
+            op: "ADD".into(),
+        };
+        for v in ["5", "6"] {
+            let r = write_result(
+                &mut g,
+                (qt.value, qt.derived_from),
+                v.parse().unwrap(),
+                &[],
+                prov.clone(),
+            )
+            .unwrap();
+            g.add_edge(m, t.is, r, 1.0).unwrap();
+        }
+    }
+    next_fails(s, "a mention that is several Results");
+    // two mentions of one token
+    let s = base();
+    {
+        let mut g = s.document().graph_mut();
+        let t = MentionTypes::lookup(&g).unwrap();
+        let tok = g.token_nodes()[2];
+        let m = g.edges(tok, t.mentions)[0].dst;
+        let prov = g.provenance(m).unwrap().clone();
+        let qt = QuantityTypes::lookup(&g).unwrap();
+        let twin = g.add_node(NodeKind::Quantity, prov).unwrap();
+        for ty in [qt.value, t.offset, t.word, t.skip] {
+            if let Some(v) = g.attr(m, ty).cloned() {
+                g.set_attr(twin, ty, v).unwrap();
+            }
+        }
+        g.add_edge(tok, t.mentions, twin, 1.0).unwrap();
+    }
+    next_fails(s, "two mentions of one token");
 }

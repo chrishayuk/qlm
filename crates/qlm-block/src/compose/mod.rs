@@ -73,7 +73,7 @@ pub use numeric_step::{
 };
 pub use numeric_step::{
     MentionTypes, NumericStep, MENTIONS, MENTION_IS, NUMERIC_ANSWERED, NUMERIC_CONTINUES,
-    NUMERIC_OFFER, NUMERIC_POSTERIOR, NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SEGMENT,
+    NUMERIC_OFFER, NUMERIC_POSTERIOR, NUMERIC_READ, NUMERIC_STEP_SEMANTICS, SAID_PRODUCED, SEGMENT,
 };
 pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY};
 pub use question::QuestionSpan;
@@ -522,6 +522,11 @@ impl Composition {
         let limits = StoryLimits { max_tokens };
         let end = self.config.end;
         // The document's working graph, shared with the stages that write state into it.
+        /// Quantity mentions a pushed id may bring (one per token; a word of several number tokens is bounded by the
+        /// fallback: a segment with no room is parsed for its read).
+        const MENTIONS_PER_TOKEN: usize = 1;
+        /// A mention's edges: from its Token, and to the Result it is.
+        const EDGES_PER_MENTION: usize = 2;
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
         // Result stays as a node). The checkpoint's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
@@ -537,6 +542,12 @@ impl Composition {
                 .saturating_add(max_tokens.saturating_mul(per_token));
             budgets.max_dense_values =
                 (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(5));
+            // the frame's quantity mentions (T3), written once: at most one node per token of a pushed word, with
+            // its mentions edge and at most one identity edge
+            budgets.max_nodes =
+                (budgets.max_nodes).saturating_add(max_tokens.saturating_mul(MENTIONS_PER_TOKEN));
+            budgets.max_edges = (budgets.max_edges)
+                .saturating_add(max_tokens.saturating_mul(MENTIONS_PER_TOKEN * EDGES_PER_MENTION));
         }
         // One Capability node per library capability: the budget grows by exactly the library's size.
         if let Some(l) = &self.capabilities {

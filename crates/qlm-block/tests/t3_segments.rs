@@ -1,9 +1,15 @@
-//! T3 design check (ignored unless QLM_T3_MANIFEST and QLM_T3_TEXTS are set): on every word prefix of the texts, the
-//! frame's records assembled from segments parsed once equal QuantityState::read of the whole frame.
+//! T3 design check, run by hand (`--ignored`; it fails, not passes, without QLM_T3_MANIFEST and QLM_T3_TEXTS): on
+//! every word prefix of the texts, the frame's records, sentences and question assembled from segments parsed once
+//! equal QuantityState::read of the whole frame. A closed segment is cached by its END token only, as the engine
+//! marks it, and a later segment with the same end reads the cached mentions inside its own range. Frames whose words
+//! do not split into the frame's tokens one by one are skipped (the engine parses those whole) and counted.
+//!
+//! The engine's own FrameState is checked against the same exact path at every read in debug builds
+//! (frame_state.rs `same_structure`), so the suite and a debug-assertion build run over the gate texts exercise it.
 
 use qlm_alu::{Alu, Limits};
 use qlm_block::quantity::mention::{
-    frame_records, parse_segment, sentences, FrameSegment, Mention,
+    frame_records, parse_segment, question, sentences, FrameSegment, Mention,
 };
 use qlm_block::quantity::{frame, NumeralTokens, QuantityLexicon, QuantityState};
 use std::collections::HashMap;
@@ -41,7 +47,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
         std::env::var("QLM_T3_MANIFEST"),
         std::env::var("QLM_T3_TEXTS"),
     ) else {
-        return;
+        panic!("set QLM_T3_MANIFEST (a checkpoint manifest with a numeric read) and QLM_T3_TEXTS (jsonl paths)");
     };
     let m: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(man).unwrap()).unwrap();
@@ -96,7 +102,8 @@ fn frame_records_from_segments_equal_the_frame_parse() {
             starts.sort_unstable();
             starts.dedup();
             // closed segments, parsed once
-            let mut cache: HashMap<(usize, usize), Vec<Mention>> = HashMap::new();
+            // keyed by the segment's end token: (its start, its mentions with positions from that start)
+            let mut cache: HashMap<usize, (usize, Vec<Mention>)> = HashMap::new();
             for n in 1..=words.len() {
                 let w = &words[..n];
                 let r = frame(w, &lex);
@@ -125,10 +132,18 @@ fn frame_records_from_segments_equal_the_frame_parse() {
                         starts.binary_search(&s).is_ok() && lex.sentence_end.contains(&toks[e - 1]);
                     let ms = if closed {
                         cached_tokens += e - s;
-                        cache
-                            .entry((s, e))
-                            .or_insert_with(|| parse_segment(&toks[s..e], &lex, &alu))
-                            .clone()
+                        let (s0, ms) = cache
+                            .entry(e)
+                            .or_insert_with(|| (s, parse_segment(&toks[s..e], &lex, &alu)))
+                            .clone();
+                        // the mentions inside this segment's own range, placed from its start
+                        (ms.into_iter())
+                            .filter(|m| s0 + m.position >= s)
+                            .map(|m| Mention {
+                                position: s0 + m.position - s,
+                                ..m
+                            })
+                            .collect()
                     } else {
                         fresh_tokens += e - s;
                         parse_segment(&toks[s..e], &lex, &alu)
@@ -145,7 +160,11 @@ fn frame_records_from_segments_equal_the_frame_parse() {
                     .into_iter()
                     .map(|r| r.record)
                     .collect();
-                if got == want.records {
+                let got_sentences: Vec<_> = segs.iter().map(|&(s, e)| s - a..e - a).collect();
+                if got == want.records
+                    && got_sentences == want.sentences
+                    && question(&fs, &lex) == want.question
+                {
                     equal += 1;
                 } else {
                     differ += 1;
@@ -164,4 +183,9 @@ fn frame_records_from_segments_equal_the_frame_parse() {
     }
     eprintln!("prefixes {prefixes} equal {equal} differ {differ} split_differs {split_differs}; tokens parsed fresh {fresh_tokens}, from closed segments {cached_tokens}");
     assert_eq!(differ, 0);
+    assert_eq!(
+        prefixes,
+        equal + split_differs,
+        "every prefix compared or counted as skipped"
+    );
 }
