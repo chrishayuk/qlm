@@ -68,6 +68,19 @@ pub const TOKEN_ORIGINS: [Mode; 6] = [
     Mode::Observed,
 ];
 
+/// The refusal of a token pushed with origin [`Mode::Intervention`].
+pub const NOT_A_TOKEN_ORIGIN: &str =
+    "an intervention is not a token origin (it edits graph state between pushes and says no token)";
+
+/// `origin` can be a token's: refused for [`Mode::Intervention`] ([`NOT_A_TOKEN_ORIGIN`]), so nothing an
+/// intervention writes is counted as text.
+pub fn token_origin(origin: Option<Mode>) -> Result<(), &'static str> {
+    match origin {
+        Some(m) if origin_index(m).is_none() => Err(NOT_A_TOKEN_ORIGIN),
+        _ => Ok(()),
+    }
+}
+
 /// The weight a decayed mean gives a token by its Token node's origin (engine requirement 33): one per token origin
 /// ([`TOKEN_ORIGINS`]), and `unstated` for a token whose node records no origin; a token recording
 /// [`Mode::Intervention`] weighs 0 (excluded). Every weight is stated (no

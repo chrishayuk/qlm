@@ -375,3 +375,26 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         qlm_wgraph::Mode::Intervention
     );
 }
+
+/// Nothing an intervention writes is counted as text: a token pushed with origin Intervention is refused, unchanged.
+#[test]
+fn a_token_with_origin_intervention_is_refused() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, _) = edited(&c, &m, |_| {});
+    let before = s.document().tokens();
+    let e = s.push_from(3, qlm_wgraph::Mode::Intervention).unwrap_err();
+    assert!(
+        e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+        "{e}"
+    );
+    assert_eq!(s.document().tokens(), before);
+    let e = s
+        .push_unscored_from(3, qlm_wgraph::Mode::Intervention)
+        .unwrap_err();
+    assert!(
+        e.contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+        "{e}"
+    );
+    s.push_from(3, qlm_wgraph::Mode::Observed).unwrap();
+}

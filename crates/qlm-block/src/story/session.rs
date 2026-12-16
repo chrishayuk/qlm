@@ -536,6 +536,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
 
     fn append(&mut self, tok: usize, origin: Option<Mode>) -> Result<(), StoryError> {
+        crate::readout::rows::token_origin(origin).map_err(StoryError::Unsupported)?;
         if self.admitted.is_some() && origin.is_none() {
             return Err(StoryError::Unsupported(
                 "a token without its origin under an admission policy",
