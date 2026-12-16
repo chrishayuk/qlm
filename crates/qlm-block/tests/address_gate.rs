@@ -55,6 +55,7 @@ fn numeric_cfg() -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: Vec::new(),
+            distinct: false,
         },
         result_bits: 4096,
         work_bits: 1 << 16,

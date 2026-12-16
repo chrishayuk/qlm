@@ -81,6 +81,7 @@ fn config() -> DeriveConfig {
         max_abs: Some(Value::parse_bounded("1000000000", 64).unwrap()),
         bound_from: 2,
         capabilities: Vec::new(),
+        distinct: false,
     }
 }
 

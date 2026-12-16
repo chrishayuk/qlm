@@ -13,8 +13,8 @@ use common::quantity::*;
 use qlm_alu::AluOp;
 use qlm_block::quantity::frame;
 use qlm_block::{
-    derive, AnswerRead, Comparison, CountedGate, Derivation, DerivationPolicy, GateParams, Operand,
-    QuantityState, QuestionStatus, ValueRead, ValueReadSession,
+    derive, AnswerRead, Comparison, CountedGate, Derivation, DerivationPolicy, Derivations,
+    GateParams, Operand, QuantityState, QuestionStatus, ValueRead, ValueReadSession,
 };
 use serde_json::Value as J;
 use std::collections::HashMap;
@@ -288,4 +288,71 @@ fn value_read_matches_the_reference() {
         }
     }
     assert!(checked > 40);
+}
+
+/// Scores every derivation 0.
+struct Flat;
+
+impl DerivationPolicy for Flat {
+    fn score(
+        &mut self,
+        _: &QuantityState,
+        _: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        Ok(vec![0.0; new.len()])
+    }
+}
+
+/// One derivation per distinct fact (`DeriveConfig::distinct`): at level 1 the derivations are v1's without the
+/// swapped commutative ones (ADD and MUL with the higher record first), in v1's order; deeper, a commutative
+/// operation is applied item first only; non-commutative operations are unchanged. Off, the derivations are v1's.
+#[test]
+fn distinct_derivations_drop_only_swapped_commutative_facts() {
+    let f = fixture();
+    let lex = lexicon(&f);
+    let commutative = |d: &Derivation| {
+        matches!(
+            d.op.as_ref().and_then(|o| o.alu()),
+            Some(AluOp::Add | AluOp::Mul)
+        )
+    };
+    let mut dropped = 0;
+    for c in f["derive"].as_array().unwrap() {
+        let st = QuantityState::read(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let (beam, depth) = (
+            c["beam"].as_u64().unwrap() as usize,
+            c["depth"].as_u64().unwrap() as usize,
+        );
+        let v1 = derive(&st, &mut Flat, &config(beam, depth), &alu()).unwrap();
+        let mut cfg = config(beam, depth);
+        assert!(!cfg.distinct, "off by default");
+        cfg.distinct = true;
+        let d = derive(&st, &mut Flat, &cfg, &alu()).unwrap();
+        let lv = |x: &Derivations, l: usize| -> Vec<String> {
+            (0..x.items.len())
+                .filter(|&i| x.items[i].level <= l)
+                .map(|i| label(&x.items, i))
+                .collect()
+        };
+        let swapped = |x: &Derivation| {
+            commutative(x)
+                && matches!(x.operands[..], [Operand::Record(a), Operand::Record(b)] if a > b)
+        };
+        let want: Vec<String> = (0..v1.items.len())
+            .filter(|&i| v1.items[i].level <= 1 && !swapped(&v1.items[i]))
+            .map(|i| label(&v1.items, i))
+            .collect();
+        assert_eq!(lv(&d, 1), want, "{}", c["text"]);
+        dropped += lv(&v1, 1).len() - want.len();
+        for x in d.items.iter().filter(|x| x.level >= 2 && commutative(x)) {
+            assert!(
+                matches!(x.operands[0], Operand::Derived(_)),
+                "item first: {}",
+                c["text"]
+            );
+        }
+        assert!((d.probs.iter().sum::<f64>() - 1.0).abs() < 1e-12);
+    }
+    assert!(dropped > 0, "the fixture has commutative pairs");
 }

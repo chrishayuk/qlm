@@ -201,9 +201,10 @@ fn ops(names: Vec<String>) -> PyResult<Vec<AluOp>> {
 
 /// Every derivation of a state (enumerated and executed by the engine, scored by `policy`).
 /// `capabilities`: acquired capabilities (`qlm.capabilities.Capability`) offered after the ALU
-/// operations, in order (none by default: ALU only).
+/// operations, in order (none by default: ALU only). `distinct`: one derivation per distinct fact (a commutative
+/// operation once per pair, in canonical order); false (v1): both orders.
 #[pyfunction]
-#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, capabilities=Vec::new()))]
+#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, capabilities=Vec::new(), distinct=false))]
 #[allow(clippy::too_many_arguments)]
 fn derive(
     state: &PyQuantityState,
@@ -216,6 +217,7 @@ fn derive(
     result_bits: u64,
     work_bits: u64,
     capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
+    distinct: bool,
 ) -> PyResult<PyDerivations> {
     let cfg = b::DeriveConfig {
         ops: self::ops(ops)?,
@@ -224,6 +226,7 @@ fn derive(
         max_abs: max_abs.as_deref().map(value).transpose()?,
         bound_from,
         capabilities: capabilities.iter().map(|c| c.inner.clone()).collect(),
+        distinct,
     };
     let mut p = PyPolicy {
         f: policy,

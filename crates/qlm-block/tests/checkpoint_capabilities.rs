@@ -88,6 +88,7 @@ fn numeric(caps: Vec<invoke::Invocable>) -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: caps,
+            distinct: false,
         },
         result_bits: 4096,
         work_bits: 1 << 16,
