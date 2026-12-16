@@ -49,8 +49,10 @@ pub mod keys {
     pub const SLOT_SET: &str = "slot_set";
     pub const SLOT_MOVE: &str = "slot_move";
     pub const SLOT_CLEAR: &str = "slot_clear";
+    pub const NODE: &str = "node";
+    pub const TOKEN_SET: &str = "token_set";
     /// Every key and kind, by its Rust name lower-cased (as exported to Python).
-    pub const ALL: [(&str, &str); 17] = [
+    pub const ALL: [(&str, &str); 19] = [
         ("kind", KIND),
         ("provenance", PROVENANCE),
         ("mention", MENTION),
@@ -68,6 +70,8 @@ pub mod keys {
         ("slot_set", SLOT_SET),
         ("slot_move", SLOT_MOVE),
         ("slot_clear", SLOT_CLEAR),
+        ("node", NODE),
+        ("token_set", TOKEN_SET),
     ];
 }
 
@@ -129,6 +133,8 @@ pub enum GraphEdit {
         old: u32,
         node: NodeId,
     },
+    /// Token node `node` (of a completed sentence) took word `new` (it had `old`) ([`super::edit_request`]).
+    TokenSet { node: NodeId, old: u32, new: u32 },
 }
 
 impl GraphEdit {
@@ -164,6 +170,8 @@ impl GraphEdit {
                 key, class, old, ..
             } => json!({
                 k::KIND: k::SLOT_CLEAR, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old}),
+            GraphEdit::TokenSet { node, old, new } => json!({
+                k::KIND: k::TOKEN_SET, k::PROVENANCE: PROVENANCE, k::NODE: node, k::OLD: old, k::NEW: new}),
         }
     }
 
@@ -173,7 +181,9 @@ impl GraphEdit {
             GraphEdit::MentionValue { mention, .. } | GraphEdit::Repoint { mention, .. } => {
                 vec![mention]
             }
-            GraphEdit::SlotSet { node, .. } | GraphEdit::SlotClear { node, .. } => vec![node],
+            GraphEdit::SlotSet { node, .. }
+            | GraphEdit::SlotClear { node, .. }
+            | GraphEdit::TokenSet { node, .. } => vec![node],
             GraphEdit::SlotMove { nodes, .. } => nodes.to_vec(),
         }
     }

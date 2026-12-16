@@ -18,6 +18,134 @@ pyo3::create_exception!(
     "A mention edit refused because a read depends on the mention as it stands (qlm_block::compose::graph_edit::HeldByOpenRead). Attributes: mention (node id), goal (the Goal of the active offer, or None), token (the Token whose word start was read, or None). The same edit is accepted once the read no longer holds it."
 );
 
+pyo3::create_exception!(
+    qlm,
+    GraphEditRefused,
+    PyValueError,
+    "A graph edit refused (qlm_block::compose::edit_request::GraphEditError): nothing was changed. The subclasses name the reason; attributes node and token are set where the reason has them (else None)."
+);
+pyo3::create_exception!(
+    qlm,
+    NotATokenNode,
+    GraphEditRefused,
+    "The node is not a Token node."
+);
+pyo3::create_exception!(
+    qlm,
+    TokenInOpenSentence,
+    GraphEditRefused,
+    "The Token is in the open sentence: only a completed sentence's Tokens are edited."
+);
+pyo3::create_exception!(
+    qlm,
+    EndTokenEdit,
+    GraphEditRefused,
+    "END on either side of a Token edit (it would change the sentence structure)."
+);
+pyo3::create_exception!(
+    qlm,
+    SpelledWordEdit,
+    GraphEditRefused,
+    "The open vocabulary's stand-in for a spelled word, on either side of a Token edit."
+);
+pyo3::create_exception!(
+    qlm,
+    TokenOutsideVocabulary,
+    GraphEditRefused,
+    "A token outside the base vocabulary."
+);
+pyo3::create_exception!(
+    qlm,
+    TokenMentionsQuantity,
+    GraphEditRefused,
+    "The Token mentions a quantity: edit the mention's value instead."
+);
+pyo3::create_exception!(
+    qlm,
+    RegionOpenEdit,
+    GraphEditRefused,
+    "A Token edit while a region is open."
+);
+
+/// A Token edit request: Token node `node` of a completed sentence takes word `token` (for
+/// ComposedSession.apply_graph_edit).
+#[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct TokenSet {
+    #[pyo3(get)]
+    node: usize,
+    #[pyo3(get)]
+    token: u32,
+}
+
+#[pymethods]
+impl TokenSet {
+    #[new]
+    fn new(node: usize, token: u32) -> Self {
+        TokenSet { node, token }
+    }
+    fn __repr__(&self) -> String {
+        format!("TokenSet(node={}, token={})", self.node, self.token)
+    }
+}
+
+/// The typed request a Python edit object stands for.
+fn graph_edit_request(
+    edit: &Bound<'_, PyAny>,
+) -> PyResult<b::compose::edit_request::GraphEditRequest> {
+    use b::compose::edit_request::GraphEditRequest as R;
+    match edit.cast::<TokenSet>() {
+        Ok(t) => {
+            let t = t.get();
+            Ok(R::TokenSet {
+                node: t.node,
+                token: t.token,
+            })
+        }
+        Err(_) => Err(pyo3::exceptions::PyTypeError::new_err(format!(
+            "not a graph edit request: {}",
+            edit.get_type().name()?
+        ))),
+    }
+}
+
+/// A graph edit's refusal as its typed exception, with its node and token.
+fn graph_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -> PyErr {
+    use b::compose::edit_request::GraphEditError as E;
+    let text = e.to_string();
+    let (err, node, token) = match e {
+        E::NotAToken(n) => (NotATokenNode::new_err(text), Some(n), None),
+        E::OpenSentence { node } => (TokenInOpenSentence::new_err(text), Some(node), None),
+        E::End => (EndTokenEdit::new_err(text), None, None),
+        E::SpelledWord { token } => (SpelledWordEdit::new_err(text), None, Some(token)),
+        E::OutsideVocabulary { token } => {
+            (TokenOutsideVocabulary::new_err(text), None, Some(token))
+        }
+        E::MentionsQuantity { node } => (TokenMentionsQuantity::new_err(text), Some(node), None),
+        E::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
+        E::Session(_) => (GraphEditRefused::new_err(text), None, None),
+    };
+    let v = err.value(py);
+    match v
+        .setattr("node", node)
+        .and_then(|_| v.setattr("token", token))
+    {
+        Ok(()) => err,
+        Err(x) => x,
+    }
+}
+
+/// ComposedSession.apply_graph_edit: the one generic graph-edit entry point.
+pub(crate) fn apply_graph_edit<M: Deref<Target = b::Model> + Clone>(
+    s: &mut b::compose::ComposedSession<M>,
+    edit: &Bound<'_, PyAny>,
+    py: Python<'_>,
+) -> PyResult<()> {
+    let request = graph_edit_request(edit)?;
+    s.apply_graph_edit(request)
+        .map_err(|e| graph_edit_err(py, e))
+}
+
 /// A mention edit's refusal: [`HeldByOpenRead`] (a ValueError) with its mention, goal and token, or a ValueError.
 fn mention_edit_err(py: Python<'_>, e: b::compose::graph_edit::MentionEditError) -> PyErr {
     use b::compose::graph_edit::{MentionEditError as E, OpenRead};
@@ -80,6 +208,22 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("GRAPH_EDIT_MARK", e::NODE_MARK)?;
     m.add("GRAPH_EDIT_HELD_BY_OPEN_READ", e::HELD_BY_OPEN_READ)?;
     m.add("HeldByOpenRead", m.py().get_type::<HeldByOpenRead>())?;
+    m.add_class::<TokenSet>()?;
+    let py = m.py();
+    m.add("GraphEditRefused", py.get_type::<GraphEditRefused>())?;
+    m.add("NotATokenNode", py.get_type::<NotATokenNode>())?;
+    m.add("TokenInOpenSentence", py.get_type::<TokenInOpenSentence>())?;
+    m.add("EndTokenEdit", py.get_type::<EndTokenEdit>())?;
+    m.add("SpelledWordEdit", py.get_type::<SpelledWordEdit>())?;
+    m.add(
+        "TokenOutsideVocabulary",
+        py.get_type::<TokenOutsideVocabulary>(),
+    )?;
+    m.add(
+        "TokenMentionsQuantity",
+        py.get_type::<TokenMentionsQuantity>(),
+    )?;
+    m.add("RegionOpenEdit", py.get_type::<RegionOpenEdit>())?;
     let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(m.py());
         for (name, v) in pairs {

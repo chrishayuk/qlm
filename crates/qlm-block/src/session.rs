@@ -120,6 +120,12 @@ impl<M: Deref<Target = Model>> Session<M> {
         self.graph.as_ref()
     }
 
+    /// Drops the cached next distribution: a graph edit changed the Token nodes it was computed from, so it is
+    /// computed again when next asked for.
+    pub(crate) fn forget_next(&self) {
+        self.pending.borrow_mut().take();
+    }
+
     /// Takes the token graph out of the session (leaving it on the array path), to carry it to
     /// the next sentence.
     pub fn take_token_graph(&mut self) -> Option<TokenGraph> {

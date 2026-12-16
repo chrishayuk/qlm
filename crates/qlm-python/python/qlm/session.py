@@ -138,6 +138,17 @@ class Session:
         slot read (read-only)."""
         return self._s.slot_state()
 
+    def apply_graph_edit(self, edit):
+        """Intervention between pushes, through the one generic graph-edit entry point: ``edit`` is a typed request
+        (``qlm.observe.TokenSet(node, token)``: a completed sentence's Token takes another word of the base
+        vocabulary). Checked whole before anything changes; refused with a ``qlm.observe.GraphEditRefused`` subclass
+        naming the reason (``TokenInOpenSentence``, ``EndTokenEdit``, ``SpelledWordEdit``, ``TokenOutsideVocabulary``,
+        ``TokenMentionsQuantity``, ``NotATokenNode``, ``RegionOpenEdit``), with its ``node`` and ``token``. Recorded like
+        ``set_mention_value``; the edited node carries ``qlm.observe.GRAPH_EDIT_MARK``. A Token edit drops the session's
+        cached distributions; the story's own copies of its tokens are deliberately not changed (17 Dec 2026: the
+        StoryState-as-index migration). The mention and slot edits move onto this method on 17 Dec 2026."""
+        self._s.apply_graph_edit(edit)
+
     def set_slot(self, key, slot_class, value):
         """Intervention between pushes: sets slot ``slot_class`` of entity ``key`` (a token id) to the word ``value`` (a
         value, or a reverse link's subject: a word always sits in its own slot class), at the memory's clock (the newest

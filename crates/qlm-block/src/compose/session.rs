@@ -355,6 +355,26 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(self)
     }
 
+    /// What a Token edit is checked against ([`super::edit_request`]); `None` without a token graph.
+    pub(super) fn token_edit_bounds(&self) -> Option<super::edit_request::TokenBounds> {
+        let tg = self.base.token_graph_ref()?;
+        Some(super::edit_request::TokenBounds {
+            end: self.base.model().end() as u32,
+            spelled: self.spell.as_ref().map(|s| s.vocab().unk),
+            open_from: tg.sentence(),
+        })
+    }
+
+    /// Drops the derived copies of the Token nodes' words a Token edit changed: the base session's cached next
+    /// distribution and the numeric step's word index (both rebuilt from the nodes when next used). The story's own
+    /// copies are not derived caches and are not touched ([`super::edit_request`]).
+    pub(super) fn forget_token_copies(&self) {
+        self.base.forget_next();
+        if let Some(n) = &self.numeric {
+            n.forget_words();
+        }
+    }
+
     /// Value reads computed so far (derivations run), for diagnostics.
     pub fn numeric_reads(&self) -> usize {
         self.reads

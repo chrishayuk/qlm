@@ -265,6 +265,12 @@ impl NumericStep {
         ix.words.clone()
     }
 
+    /// Drops the derived word index: a Token edit changed a word it holds (it is rebuilt from the Token nodes at the
+    /// next call of [`NumericStep::words`]).
+    pub(crate) fn forget_words(&self) {
+        *self.index.lock().unwrap_or_else(|e| e.into_inner()) = WordIndex::default();
+    }
+
     /// The word stream read from every Token node afresh: what [`NumericStep::words`] equals.
     pub fn words_rebuilt(&self, g: &Graph) -> Vec<String> {
         (g.token_nodes().iter())

@@ -43,6 +43,7 @@
 mod build;
 mod config;
 mod document;
+pub mod edit_request;
 mod evidence;
 mod generate;
 pub mod graph_edit;

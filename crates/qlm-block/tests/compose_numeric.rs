@@ -1200,6 +1200,9 @@ mod identity;
 #[path = "cases/graph_edit.rs"]
 mod graph_edit;
 
+#[path = "cases/token_edit.rs"]
+mod token_edit;
+
 #[path = "cases/trace_reads.rs"]
 mod trace_reads;
 
