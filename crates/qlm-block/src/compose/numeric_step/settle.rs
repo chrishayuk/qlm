@@ -91,8 +91,9 @@ impl NumericStep {
 
     /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
     /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
-    /// first: a refusal writes nothing.
-    pub fn settle(&self, g: &mut Graph, p: Pending, origin: Option<Mode>) -> Result<(), String> {
+    /// first: a refusal writes nothing. A saying records who wrote its span ([`super::author::SAID_AUTHOR`]), from its
+    /// words' Tokens.
+    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
         if !p.token
             || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
@@ -124,11 +125,20 @@ impl NumericStep {
             g.set_attr(token, answered, Value::Bool(true)).map_err(e)?;
         }
         if let (Some(s), Some(f)) = (p.said, first) {
+            let s_tokens = s.tokens;
             write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
-            if let Some(m) = origin {
-                let produced = g.types.id(SAID_PRODUCED);
-                g.set_attr(f, produced, Value::Bool(m != Mode::Observed))
-                    .map_err(e)?;
+            // who wrote the span: every word of it, from its Tokens' authors
+            let words = g.token_nodes();
+            let wa = g.types.get(super::author::WORD_AUTHOR);
+            let span: Vec<Option<Mode>> = (words[words.len() - s_tokens..].iter())
+                .map(|&n| {
+                    wa.and_then(|t| g.attr(n, t))
+                        .and_then(super::author::decode)
+                })
+                .collect();
+            if let Some(m) = super::author::span(&span) {
+                let said = g.types.id(super::author::SAID_AUTHOR);
+                g.set_attr(f, said, super::author::encode(m)).map_err(e)?;
             }
         }
         if let Some((w, goal)) = p.continues {

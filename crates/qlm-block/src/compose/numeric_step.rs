@@ -138,12 +138,14 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
 }
 
 mod address;
+pub mod author;
 mod boolean;
 mod features;
 mod frame_state;
 mod offer;
+pub use author::{SAID_AUTHOR, WORD_AUTHOR};
 use frame_state::FrameState;
-pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SAID_PRODUCED, SEGMENT};
+pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SEGMENT};
 mod rows;
 mod settle;
 #[cfg(test)]

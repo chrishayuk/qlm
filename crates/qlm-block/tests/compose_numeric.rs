@@ -1446,6 +1446,10 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     for i in [0, 1, 3] {
         assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
     }
+    // mixed origin: the digits typed, only the end of the spelled word generated: not the session's 12
+    let mixed = pushed_records(&ids, spelled + 3..spelled + 4, true, 4);
+    assert_eq!(mixed.iter().map(|r| r.1.clone()).collect::<Vec<_>>(), [3, 4, 12, 3].map(v));
+    assert!(mixed.iter().all(|r| r.0 == Quantity), "a word only partly produced is not a Result");
     // the retired key: accepted and ignored when boolean, never written, refused otherwise
     let n = numeric_cfg(0.0);
     let mut j = n.to_json();

@@ -41,10 +41,6 @@ pub const MENTION_OFFSET: &str = "mention/offset";
 /// that end in one word (a word with two sentence-end tokens) each keep their mark. An attribute takes no state
 /// budget.
 pub const SEGMENT: &str = "numeric.segment";
-/// Boolean attribute of a said span's first Token: true when the session produced the words (its own output), false
-/// when they were stated in the input text, absent when the caller gave no origin. Only a produced saying makes a
-/// mention the Result it expresses: equal values are not the same quantity (equality is not identity).
-pub const SAID_PRODUCED: &str = "said/produced";
 
 /// The mention types, interned once (names declared above, nowhere else).
 #[derive(Clone, Copy, Debug)]
@@ -419,11 +415,13 @@ impl NumericStep {
     ) -> Option<NodeId> {
         let nodes = g.token_nodes();
         let yes = Some(&Value::Bool(true));
-        let produced = g.types.get(SAID_PRODUCED)?;
+        let author = g.types.get(super::author::SAID_AUTHOR)?;
         let saying = (0..=word).find_map(|i| {
             let n = nodes[i];
             g.attr(n, t.said_value)?;
-            if g.attr(n, produced) != Some(&Value::Bool(true)) {
+            if !(g.attr(n, author).and_then(super::author::decode))
+                .is_some_and(super::author::produced)
+            {
                 return None;
             }
             let len = match g.attr(n, t.length) {
