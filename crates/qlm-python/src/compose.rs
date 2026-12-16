@@ -277,8 +277,8 @@ impl PyComposedSession {
     }
 
     /// Intervention: identifies mention `mention` with an earlier committed Result `to`; named in the record.
-    fn repoint_mention(&mut self, mention: usize, to: usize) -> PyResult<()> {
-        crate::compose_graph::repoint_mention(&mut self.inner, mention, to)
+    fn repoint_mention(&mut self, py: Python<'_>, mention: usize, to: usize) -> PyResult<()> {
+        crate::compose_graph::repoint_mention(&mut self.inner, mention, to, py)
     }
 
     /// Intervention: sets slot `class` of entity `key` to `value` (qlm_block::compose::slot_edit::set_slot).

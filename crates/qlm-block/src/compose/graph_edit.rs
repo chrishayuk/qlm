@@ -10,8 +10,10 @@
 //! produced by the session: a re-pointed mention is identified with an existing committed Result, and its span's
 //! author (`said/author`) is unchanged.
 //! Edits take effect at the next read: every edit that changes the graph drops the distributions the session has
-//! already computed at the current position, so a read after the edit is computed from the edited graph (a word
-//! start's computation read is still made once). A session with edits makes no fitting rows
+//! already computed at the current position, so a read after the edit is computed from the edited graph. A word start's
+//! computation read is made once, so a mention edit is refused, typed ([`HeldByOpenRead`]), while a read depends on
+//! the mention: once the current word start has been read (until the next push), and while an active offer's candidates
+//! reach it (until the offer expires, which across a sign word is the end of the magnitude's word). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
 use super::MentionTypes;
@@ -193,29 +195,80 @@ fn mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String
     Ok((m, q))
 }
 
-/// The refusal of an edit to a mention an open read holds (see [`HeldByOpenRead`]).
+/// The text every refusal of an edit to a mention a read depends on contains ([`HeldByOpenRead`]).
 pub const HELD_BY_OPEN_READ: &str = "held by an open read";
 
-/// Why an edit of mention `mention` was refused: it is a record of the read whose offer is active at Goal `goal` (one
-/// of the Goal's `candidate` edges reaches the mention or the Result it is). The read's derivations were computed from
-/// the mention as it stands and its settlement checks them against it, so the edit would make the read disagree with
-/// its records. The same edit is accepted once the offer has expired.
+/// What holds a mention against edits: a read that depends on it as it stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenRead {
+    /// The read whose offer is active at Goal `goal`: one of the Goal's `candidate` edges reaches the mention or the
+    /// Result it is. The read's derivations were computed from the mention and its settlement checks them against it.
+    /// Held until the offer expires: at the next push, or across a sign word to the end of the magnitude's word.
+    Offer { goal: NodeId },
+    /// The read of the current word start was made (its mark is on Token `token`) and read every mention of its frame
+    /// as it stood, whether or not it kept an offer: a word start is read once, so an edit now would be silently
+    /// ignored by it. Held until the next push. Conservative: it holds every mention, not only its frame's.
+    Position { token: NodeId },
+}
+
+/// The typed refusal of an edit of mention `mention` while a read depends on it ([`OpenRead`]). The same edit is
+/// accepted once the read no longer holds the mention. Two mentions identified with one Result are held together
+/// (over-refusal: the `is` edge does not say which mention the read addressed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HeldByOpenRead {
     pub mention: NodeId,
-    pub goal: NodeId,
+    pub by: OpenRead,
 }
 
 impl std::fmt::Display for HeldByOpenRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (m, g) = (self.mention, self.goal);
-        write!(f, "mention {m} is {HELD_BY_OPEN_READ} (the active offer at Goal {g}): edit it after the read settles")
+        let m = self.mention;
+        match self.by {
+            OpenRead::Offer { goal } => write!(
+                f,
+                "mention {m} is {HELD_BY_OPEN_READ} (the active offer at Goal {goal}): edit it after the offer expires"
+            ),
+            OpenRead::Position { token } => write!(
+                f,
+                "mention {m} is {HELD_BY_OPEN_READ} (this word start was read, at Token {token}): edit it before \
+                 reading, or after the next push"
+            ),
+        }
     }
 }
 
-/// The open read holding mention `n`, if any: a Goal with an active offer (a Token's `numeric.offer` edge) whose
-/// candidates reach `n` or the Result `n` is.
-pub fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> {
+/// Why a mention edit was refused: typed, so a caller matches the variant, not the text.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MentionEditError {
+    /// A read depends on the mention.
+    Held(HeldByOpenRead),
+    /// Any other refusal (not a mention, not a number, a bad target, the budget): nothing was written.
+    Refused(String),
+}
+
+impl std::fmt::Display for MentionEditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MentionEditError::Held(h) => h.fmt(f),
+            MentionEditError::Refused(m) => f.write_str(m),
+        }
+    }
+}
+
+impl From<String> for MentionEditError {
+    fn from(m: String) -> Self {
+        MentionEditError::Refused(m)
+    }
+}
+
+/// The read that holds mention `n`, if any: an active offer reaching it (checked first), else the read of the current
+/// word start, if made.
+pub(crate) fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> {
+    let by = offer_holding(g, n).or_else(|| position_read(g))?;
+    Some(HeldByOpenRead { mention: n, by })
+}
+
+fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
     let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
     let (m, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
     let is = g.edges(n, m.is).first().map(|e| e.dst);
@@ -223,14 +276,23 @@ pub fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> {
         |goal: NodeId| (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || Some(c.dst) == is);
     let goals = g.token_nodes().iter().flat_map(|&t| g.edges(t, offer));
     let goal = goals.map(|e| e.dst).find(|&goal| holds(goal))?;
-    Some(HeldByOpenRead { mention: n, goal })
+    Some(OpenRead::Offer { goal })
 }
 
-/// Mention `n` for an edit: a mention ([`mention`]) that no open read holds.
-fn editable_mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes), String> {
+fn position_read(g: &Graph) -> Option<OpenRead> {
+    let read = g.types.get(super::numeric_step::NUMERIC_READ)?;
+    let &token = g.token_nodes().last()?;
+    g.dense(token, read).map(|_| OpenRead::Position { token })
+}
+
+/// Mention `n` for an edit: a mention ([`mention`]) no read holds.
+fn editable_mention(
+    g: &Graph,
+    n: NodeId,
+) -> Result<(MentionTypes, QuantityTypes), MentionEditError> {
     let types = mention(g, n)?;
     match held_by_open_read(g, n) {
-        Some(h) => Err(h.to_string()),
+        Some(h) => Err(MentionEditError::Held(h)),
         None => Ok(types),
     }
 }
@@ -238,8 +300,17 @@ fn editable_mention(g: &Graph, n: NodeId) -> Result<(MentionTypes, QuantityTypes
 /// Sets mention `n`'s value. Refused for a node that is not a mention, for a value that is not a number, and for a
 /// mention identified with a Result (its operand is the Result: re-point it instead, so the edit is not silently
 /// without effect).
-pub fn set_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
-    let (m, q) = editable_mention(g, n)?;
+pub fn set_mention_value(
+    g: &mut Graph,
+    n: NodeId,
+    v: Value,
+) -> Result<GraphEdit, MentionEditError> {
+    editable_mention(g, n)?;
+    Ok(write_mention_value(g, n, v)?)
+}
+
+fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
+    let (m, q) = mention(g, n)?;
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));
     }
@@ -282,8 +353,13 @@ fn derives_from(
 /// before the old identity is removed, so a refused re-point changes nothing. Refused for a node that is not a
 /// mention; a target that does not exist, is not a Result or is not committed; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
-pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
-    let (m, q) = editable_mention(g, n)?;
+pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
+    editable_mention(g, n)?;
+    Ok(write_repoint(g, n, to)?)
+}
+
+fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
+    let (m, q) = mention(g, n)?;
     let kind = g.kind(to).ok_or_else(|| format!("no node {to}"))?;
     if kind != NodeKind::Result {
         return Err(format!("node {to} is not a Result (a {kind:?})"));
@@ -425,13 +501,37 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     }
 
     /// Sets mention `mention`'s value ([`set_mention_value`]), logged as a graph edit.
-    pub fn set_mention_value(&mut self, mention: NodeId, value: Value) -> Result<(), String> {
-        self.edit_graph(|g| Ok(set_mention_value(g, mention, value)?))
+    pub fn set_mention_value(
+        &mut self,
+        mention: NodeId,
+        value: Value,
+    ) -> Result<(), MentionEditError> {
+        self.edit_mention(|g| set_mention_value(g, mention, value))
     }
 
     /// Identifies mention `mention` with the committed Result `to` ([`repoint`]), logged as a graph edit.
-    pub fn repoint_mention(&mut self, mention: NodeId, to: NodeId) -> Result<(), String> {
-        self.edit_graph(|g| Ok(repoint(g, mention, to)?))
+    pub fn repoint_mention(&mut self, mention: NodeId, to: NodeId) -> Result<(), MentionEditError> {
+        self.edit_mention(|g| repoint(g, mention, to))
+    }
+
+    /// [`Self::edit_graph`] of a mention edit, keeping its typed refusal.
+    fn edit_mention(
+        &mut self,
+        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, MentionEditError>,
+    ) -> Result<(), MentionEditError> {
+        let mut held = None;
+        let out = self.edit_graph(|g| {
+            edit(g).map_err(|e| {
+                if let MentionEditError::Held(h) = e {
+                    held = Some(h);
+                }
+                EditFailure::from(e.to_string())
+            })
+        });
+        out.map_err(|e| match held {
+            Some(h) => MentionEditError::Held(h),
+            None => MentionEditError::Refused(e),
+        })
     }
 
     /// The graph edits made, in order.
@@ -484,6 +584,115 @@ mod tests {
             "{e}"
         );
         assert_eq!(log, [edit]);
+    }
+
+    /// Two Tokens, a mention on each (the second identified with a Result), and a Goal: (graph, mentions, the Result,
+    /// the Goal).
+    fn with_mentions() -> (Graph, [NodeId; 2], NodeId, NodeId) {
+        let mut g = bare();
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 16,
+            max_dense_values: 4,
+        });
+        g.add(1);
+        g.add(2);
+        let t = g.token_nodes().to_vec();
+        let (m, _) = (MentionTypes::intern(&mut g), QuantityTypes::intern(&mut g));
+        let prov = || qlm_wgraph::Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: "test".into(),
+        };
+        let a = g.add_node(NodeKind::Quantity, prov()).unwrap();
+        let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+        g.add_edge(t[0], m.mentions, a, 1.0).unwrap();
+        g.add_edge(t[1], m.mentions, b, 1.0).unwrap();
+        let r = g.add_node(NodeKind::Result, prov()).unwrap();
+        g.add_edge(b, m.is, r, 1.0).unwrap();
+        let goal = g.add_node(NodeKind::Goal, prov()).unwrap();
+        (g, [a, b], r, goal)
+    }
+
+    fn offer(g: &mut Graph, holder: NodeId, goal: NodeId, candidate: NodeId) {
+        let (o, q) = (
+            g.types.id(super::super::numeric_step::NUMERIC_OFFER),
+            QuantityTypes::intern(g),
+        );
+        g.add_edge(holder, o, goal, 1.0).unwrap();
+        g.add_edge(goal, q.candidate, candidate, 1.0).unwrap();
+    }
+
+    #[test]
+    fn no_read_holds_nothing() {
+        let (g, [a, b], _, _) = with_mentions();
+        assert_eq!(
+            (held_by_open_read(&g, a), held_by_open_read(&g, b)),
+            (None, None)
+        );
+    }
+
+    /// An active offer holds the mentions its candidates reach, directly or through the Result a mention is; not the
+    /// others; and nothing once the offer edge is gone.
+    #[test]
+    fn an_active_offer_holds_its_candidates_and_their_mentions() {
+        let (mut g, [a, b], r, goal) = with_mentions();
+        let holder = g.token_nodes()[0];
+        offer(&mut g, holder, goal, a);
+        let by = OpenRead::Offer { goal };
+        assert_eq!(
+            held_by_open_read(&g, a),
+            Some(HeldByOpenRead { mention: a, by })
+        );
+        assert_eq!(
+            held_by_open_read(&g, b),
+            None,
+            "an unheld mention stays editable"
+        );
+        let q = QuantityTypes::lookup(&g).unwrap();
+        g.add_edge(goal, q.candidate, r, 1.0).unwrap();
+        assert_eq!(
+            held_by_open_read(&g, b),
+            Some(HeldByOpenRead { mention: b, by }),
+            "through its is edge"
+        );
+        let o = g
+            .types
+            .get(super::super::numeric_step::NUMERIC_OFFER)
+            .unwrap();
+        g.remove_edges(holder, o).unwrap();
+        assert_eq!(
+            (held_by_open_read(&g, a), held_by_open_read(&g, b)),
+            (None, None),
+            "expired"
+        );
+    }
+
+    /// The read of the current word start, made (its mark on the newest Token) whether or not it kept an offer, holds
+    /// every mention; a mark on an earlier Token (a word start already passed) holds none.
+    #[test]
+    fn the_read_of_the_current_word_start_holds_every_mention() {
+        let (mut g, [a, b], _, _) = with_mentions();
+        let t = g.token_nodes().to_vec();
+        let read = g
+            .declare_dense(super::super::numeric_step::NUMERIC_READ, 1)
+            .unwrap();
+        g.set_dense(t[0], read, &[0.5]).unwrap();
+        assert_eq!(held_by_open_read(&g, a), None, "an earlier word start");
+        g.set_dense(t[1], read, &[0.0]).unwrap();
+        let by = OpenRead::Position { token: t[1] };
+        assert_eq!(
+            held_by_open_read(&g, a),
+            Some(HeldByOpenRead { mention: a, by })
+        );
+        assert_eq!(
+            held_by_open_read(&g, b),
+            Some(HeldByOpenRead { mention: b, by })
+        );
+        // the typed refusal, before anything is written
+        let e = set_mention_value(&mut g, a, Value::int(9)).unwrap_err();
+        assert_eq!(e, MentionEditError::Held(HeldByOpenRead { mention: a, by }));
+        assert!(e.to_string().contains(HELD_BY_OPEN_READ));
     }
 
     #[test]

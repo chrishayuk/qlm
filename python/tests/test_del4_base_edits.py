@@ -5,8 +5,9 @@ Runs when QLM_DEL4_CK names that checkpoint (the gate sets it); without it, it s
 1. Read, edit a slot, read again: the second read is the edited graph's, every bit equal to a session edited before
    its first read; a self-write after a read gives back every bit.
 2. On question-framed text AND on plain narrative: a read holds the mentions it read until the next push. Editing a
-   held mention (its value, or a re-point) is refused with HELD_BY_OPEN_READ, and the distribution, mentions, reads
-   and record are unchanged. Generation goes on; after the next push the same edit is accepted.
+   held mention (its value, or a re-point) raises qlm.observe.HeldByOpenRead (a ValueError carrying mention, goal and
+   token), and the distribution, mentions, reads and record are unchanged. Generation goes on; once the read no
+   longer holds the mention the same edit is accepted.
 
     QLM_HOME=... QLM_DEL4_CK=<checkpoint> python python/tests/test_del4_base_edits.py
 """
@@ -110,8 +111,9 @@ def held_mentions(m, text, what):
         try:
             edit()
             raise AssertionError(f"{what}: the {kind} edit of a held mention was accepted")
-        except ValueError as e:
-            check(HELD in str(e), f"{what}: the {kind} edit is refused: {str(e)[:80]}")
+        except E.HeldByOpenRead as e:
+            check(HELD in str(e) and e.mention == n and (e.goal is not None or e.token is not None),
+                  f"{what}: the {kind} edit is refused, typed (mention {e.mention}, goal {e.goal}, token {e.token})")
     check(state(s) == before, f"{what}: the refused edits change nothing (distribution, mentions, reads, record)")
     s.generate(3, stop_at_end=False)
     check(True, f"{what}: generation goes on")

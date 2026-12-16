@@ -4,7 +4,8 @@
 //! fitting rows.
 use super::*;
 use qlm_block::compose::graph_edit::{
-    keys, GraphEdit, HELD_BY_OPEN_READ, NODE_MARK, PROVENANCE, RECORD_KEY,
+    keys, GraphEdit, MentionEditError, OpenRead, HELD_BY_OPEN_READ, NODE_MARK, PROVENANCE,
+    RECORD_KEY,
 };
 use qlm_block::compose::{InvokeRowsConfig, RowPositions};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
@@ -28,9 +29,10 @@ fn push_words(s: &mut Session, words: &[&str]) {
     }
 }
 
-/// The question, through the end of its sentence. A read holds the mentions it read from the moment it is made to the
-/// next push ([`HELD_BY_OPEN_READ`]), so [`push_words`] reads before each word and not after the last: a test edits
-/// the mentions the reads wrote at a position not yet read.
+/// The question, through the end of its sentence. A read holds the mentions it read from the moment it is made until
+/// its offer expires, and the read of the current word start holds every mention until the next push
+/// ([`HELD_BY_OPEN_READ`]), so [`push_words`] reads before each word and not after the last: a test edits the
+/// mentions the reads wrote at a position not yet read.
 const QUESTION: [&str; 7] = ["question", ":", "3", "and", "4", "?", "END"];
 const ANSWER: [&str; 2] = ["answer", ":"];
 
@@ -165,12 +167,12 @@ fn a_repoint_to_an_earlier_result_changes_the_operand_and_is_recorded() {
 fn refused_edits_change_nothing() {
     let mut s = session();
     let e = s.set_mention_value(0, "1".parse().unwrap()).unwrap_err();
-    assert!(e.contains("not a mention"), "{e}");
+    assert!(e.to_string().contains("not a mention"), "{e}");
     let (mut s, rs) = with_earlier_results(&["9", "8"]);
     let (m, token) = (s.mentions()[0].node, s.mentions()[0].token);
     let n = s.document().graph().len();
-    let refused = |r: Result<(), String>, want: &str| {
-        let e = r.unwrap_err();
+    let refused = |r: Result<(), MentionEditError>, want: &str| {
+        let e = r.unwrap_err().to_string();
         assert!(e.contains(want), "{want}: {e}");
     };
     // unknown nodes, wrong types, wrong values
@@ -243,27 +245,27 @@ fn snapshot(
     (len, edges, s.mentions(), p, s.record().to_string())
 }
 
-/// A read holds its records from the moment it is made to the next push: an edit of a mention it holds (its value, or
-/// a re-point) is refused, typed, with every part of the session unchanged; the session goes on, and the same edit is
-/// accepted once the next word has been pushed (the offer expired).
+/// A read holds its records from the moment it is made until its offer expires (here, the next push): an edit of a mention
+/// it holds (its value, or a re-point) is refused, typed, with every part of the session unchanged; the session goes on,
+/// and the same edit is accepted once the offer has expired.
 #[test]
 fn an_edit_of_a_mention_an_open_read_holds_is_refused_until_it_settles() {
     let (mut s, rs) = with_earlier_results(&["9"]);
     s.next_log_probs().unwrap();
     let m = s.mentions()[0].node;
-    let held = {
-        let g = s.document().graph();
-        qlm_block::compose::graph_edit::held_by_open_read(&g, m)
-            .expect("the read made here holds the mention")
+    let before = snapshot(&mut s);
+    let held = match s.set_mention_value(m, "40".parse().unwrap()) {
+        Err(MentionEditError::Held(h)) => h,
+        other => panic!("the read made here holds the mention: {other:?}"),
     };
     assert_eq!(held.mention, m);
-    let before = snapshot(&mut s);
     for e in [
         s.set_mention_value(m, "40".parse().unwrap()).unwrap_err(),
         s.repoint_mention(m, rs[0]).unwrap_err(),
     ] {
-        assert!(e.contains(HELD_BY_OPEN_READ), "{e}");
-        assert_eq!(e, held.to_string());
+        assert_eq!(e, MentionEditError::Held(held));
+        assert!(matches!(held.by, OpenRead::Offer { .. }));
+        assert!(e.to_string().contains(HELD_BY_OPEN_READ), "{e}");
     }
     assert_eq!(snapshot(&mut s), before, "a refused edit changes nothing");
     assert!(s.graph_edits().is_empty());
@@ -290,7 +292,10 @@ fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
         }
     }
     let e = s.repoint_mention(m, rs[0]).unwrap_err();
-    assert!(e.contains("max_edges"), "{e}");
+    assert!(
+        matches!(&e, MentionEditError::Refused(m) if m.contains("max_edges")),
+        "{e}"
+    );
     assert_eq!(s.mentions()[0].is, None, "unchanged");
     assert!(s.graph_edits().is_empty());
 }

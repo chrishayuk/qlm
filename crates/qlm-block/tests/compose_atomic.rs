@@ -314,10 +314,17 @@ fn a_push_that_fails_part_way_ends_the_session() {
     says(s.push(4).unwrap_err());
     says(s.push_unscored(4).unwrap_err());
     // and a graph edit: the parts may disagree, so nothing may be edited either
+    use qlm_block::compose::graph_edit::MentionEditError::Refused;
     let e = s.set_mention_value(0, qlm_alu::Value::int(1)).unwrap_err();
-    assert!(e.contains("after a failed push"), "{e}");
+    assert!(
+        matches!(&e, Refused(m) if m.contains("after a failed push")),
+        "{e}"
+    );
     let e = s.repoint_mention(0, 1).unwrap_err();
-    assert!(e.contains("after a failed push"), "{e}");
+    assert!(
+        matches!(&e, Refused(m) if m.contains("after a failed push")),
+        "{e}"
+    );
     let e = s.set_slot(0, 0, 1).unwrap_err();
     assert!(e.contains("after a failed push"), "a slot edit: {e}");
 

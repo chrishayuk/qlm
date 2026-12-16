@@ -267,6 +267,68 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     );
 }
 
+/// A read holds its records while its offer is active, not only to the next push: across a sign word and a spelled
+/// magnitude, an edit of a held mention is refused (typed: the offer's Goal) though the position is not read, while a
+/// mention outside the read's frame stays editable; once the word ends and the offer expires, the same edit is
+/// accepted.
+#[test]
+fn a_held_mention_is_editable_once_its_offer_expires() {
+    use qlm_block::compose::graph_edit::{MentionEditError, OpenRead};
+    let (mut s, _, m) = session(None);
+    let (spell, end) = (m.v1() as u32, m.end() as u32);
+    let earlier = ["question", ":", "7", "?"].map(id);
+    let next = [":", "7"].map(id);
+    let question = ["question", ":", "3", "and", "4", "?"].map(id);
+    let doc = [
+        &earlier[..],
+        &[end, id("answer")],
+        &next,
+        &[end],
+        &question,
+        &[end, id("answer"), id(":")],
+    ]
+    .concat();
+    for t in doc {
+        s.next_log_probs().unwrap();
+        s.push_unscored(t).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    s.push(id("-")).unwrap();
+    // the sign word: the offer continues, and its position is not read
+    let (mut held, mut free) = (Vec::new(), Vec::new());
+    for x in s.mentions() {
+        match s.set_mention_value(x.node, "5".parse().unwrap()) {
+            Err(MentionEditError::Held(h)) => {
+                assert!(matches!(h.by, OpenRead::Offer { .. }), "{h}");
+                held.push(x.node);
+            }
+            Ok(()) => free.push(x.node),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert!(!held.is_empty(), "the offer holds the question's mentions");
+    assert!(
+        !free.is_empty(),
+        "an earlier frame's mention stays editable during the open read"
+    );
+    // the magnitude, spelled: still held inside the word
+    let said = s.traces().len();
+    s.push(spell).unwrap();
+    s.push(spell + 2 + 1).unwrap();
+    assert!(matches!(
+        s.set_mention_value(held[0], "5".parse().unwrap()),
+        Err(MentionEditError::Held(_))
+    ));
+    s.push(spell + 1).unwrap();
+    // the word ended, the value was said, and the offer expired: the same edits are accepted
+    assert_eq!(s.traces().len(), said + 1);
+    for &x in &held {
+        s.set_mention_value(x, "5".parse().unwrap()).unwrap();
+    }
+    assert_eq!(s.graph_edits().len(), free.len() + held.len());
+    s.next_log_probs().unwrap();
+}
+
 /// A checkpoint-declared budget of offered nodes: the read that would pass it is refused by name, nothing is
 /// written, no region is left open and the session goes on.
 #[test]
