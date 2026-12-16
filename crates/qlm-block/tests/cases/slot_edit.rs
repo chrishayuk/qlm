@@ -4,6 +4,7 @@
 use super::*;
 use qlm_alu::Value;
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, PROVENANCE, RECORD_KEY};
+use qlm_block::compose::slot_edit::NEW_NODE_IN_REGION;
 use qlm_block::slots::Fact;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -321,4 +322,49 @@ fn an_edit_past_the_budgets_changes_nothing() {
         !s.broken(),
         "a refused move was undone: the session goes on"
     );
+}
+
+/// An edit that would add a node while a spelled word's region is open is refused (the node would be the region's,
+/// released when the word ends, leaving a logged edit that no longer exists); after the word, the same edit is made.
+#[test]
+fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, _) = edited(&c, &m, |_| {});
+    let before = entries(&s);
+    let (&key, slots) = before.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let fresh = (0..m.v1() as u32)
+        .find(|w| {
+            *w != key
+                && *w != fact.value
+                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+        })
+        .unwrap();
+    let v = s.spell().unwrap().vocab().clone();
+    let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
+    for t in [v.spell_id(), ch('1')] {
+        s.next_log_probs().unwrap();
+        s.push(t).unwrap();
+    }
+    assert!(
+        s.document().graph().open_regions() > 0,
+        "inside a spelled word"
+    );
+    for r in [
+        s.set_slot(fresh, class, fact.value),
+        s.move_slot(key, class, fresh),
+    ] {
+        let e = r.unwrap_err();
+        assert!(e.contains(NEW_NODE_IN_REGION), "{e}");
+    }
+    assert_eq!(entries(&s), before);
+    assert!(s.graph_edits().is_empty() && !s.broken());
+    for t in [ch('2'), v.eow_id()] {
+        s.next_log_probs().unwrap();
+        s.push(t).unwrap();
+    }
+    assert_eq!(s.document().graph().open_regions(), 0, "the word ended");
+    s.set_slot(fresh, class, fact.value).unwrap();
+    assert_eq!(entries(&s)[&fresh][&class].value, fact.value);
 }
