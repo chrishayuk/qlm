@@ -3,8 +3,8 @@
 - ``Metrics`` and ``Run`` (a run directory that ``python/bin/qlm_watch.py`` follows);
 - ``file_sha256`` (the identity checkpoints and dependency manifests record);
 - the names of a composed session's graph view and graph edits (``Session.mentions``, ``reads``, ``set_mention_value``,
-  ``repoint_mention``, ``set_slot``, ``move_slot``, ``clear_slot``): ``GRAPH_VIEW_KEYS`` (the keys of their dicts, by name), ``GRAPH_EDITS_KEY`` (the record's key for the edits),
-  ``GRAPH_EDIT_KEYS`` (an edit entry's keys and kinds, by name), ``GRAPH_EDIT_PROVENANCE`` and ``GRAPH_EDIT_MARK`` (the
+  ``repoint_mention``, ``set_slot``, ``move_slot``, ``clear_slot``): ``GRAPH_VIEW_KEYS`` (the keys of their dicts,
+  by name), ``GRAPH_EDITS_KEY`` (the record's key for the edits), ``GRAPH_EDIT_KEYS`` (an edit entry's keys and kinds, by name), ``GRAPH_EDIT_PROVENANCE`` and ``GRAPH_EDIT_MARK`` (the
   attribute every edited node carries: the index of its latest edit).
 
 Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph passes), ``qlm.block.explain``

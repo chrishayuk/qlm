@@ -1,6 +1,7 @@
 //! A composed session's working graph from Python: a read-only copy of it, its mentions, and the typed
-//! interventions (`qlm_block::compose::graph_edit`, `qlm_block::compose::slot_edit`) an acceptance harness makes between pushes. The edits go
-//! through the engine's own refusals and budgets, and each is named in the session's record.
+//! interventions (`qlm_block::compose::graph_edit`, `qlm_block::compose::slot_edit`) an acceptance harness makes
+//! between pushes. The edits go through the engine's own refusals and budgets, and each is named in the session's
+//! record.
 
 use crate::graph::PyGraph;
 use crate::graph_state::{exact, to_py};

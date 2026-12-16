@@ -139,11 +139,12 @@ class Session:
         return self._s.slot_state()
 
     def set_slot(self, key, slot_class, value):
-        """Intervention between pushes: sets slot ``slot_class`` of entity ``key`` (a token id) to the value token
-        ``value``, at the memory's clock (the newest fact of its key). Refused without a slot read, for a word outside the
-        vocabulary, a word that is not a slot value, a value of another slot class, and past the graph's budgets.
-        Recorded like ``set_mention_value``; the key's Entity node carries ``qlm.observe.GRAPH_EDIT_MARK``. The reverse
-        link a transition would write is not maintained (it is a separate slot, editable on its own)."""
+        """Intervention between pushes: sets slot ``slot_class`` of entity ``key`` (a token id) to the word ``value`` (a
+        value, or a reverse link's subject: a word always sits in its own slot class), at the memory's clock (the newest
+        fact of its key). Refused without a slot read, for a word outside the vocabulary, a class outside the memory's,
+        a word of another class, an entity as its own value, and past the graph's budgets (nothing is written).
+        Recorded like ``set_mention_value``; the key's Entity node carries ``qlm.observe.GRAPH_EDIT_MARK``. Reverse
+        links are not maintained: each is a slot of its own, set, moved or cleared like any other."""
         self._s.set_slot(int(key), int(slot_class), int(value))
 
     def move_slot(self, key, slot_class, to_key):

@@ -3,14 +3,16 @@
 //! push or during a read, the same record, node marks and fitting-row refusal).
 //!
 //! An edit changes exactly the one slot edge it names, through the shared write routine
-//! ([`crate::cycle::apply_writes`]: all or nothing, under the graph's budgets). The reverse links a transition writes
-//! (value -> subject) are separate facts: an edit does not maintain them, and each can be edited on its own.
+//! ([`crate::cycle::apply_writes`]: all or nothing, under the graph's budgets). A word always sits in its own slot class
+//! (`slot_of[word]`), as a transition writes both a value (subject -> value) and its reverse link (value -> subject).
+//! An edit does not maintain reverse links: each is a slot of its own, set, moved or cleared like any other (a
+//! counterfactual that changes a value should say what it does with the old value's reverse link).
 //! - **Set** writes the slot at the memory's clock (the newest transition's tick), so it reads as the newest fact of
-//!   its key; a value always sits in its own slot class (as a transition writes it).
+//!   its key.
 //! - **Move** relocates a fact to another entity's slot of the same class, keeping its write time.
 //! - **Clear** removes the slot.
 
-use super::graph_edit::{GraphEdit, PROVENANCE};
+use super::graph_edit::{EditFailure, GraphEdit, PROVENANCE};
 use super::slot_step::SLOT_LAST;
 use crate::cycle::{apply_writes, entity, GraphWrite, Place};
 use crate::slots::{SlotConfig, SlotView};
@@ -74,8 +76,18 @@ fn slot(from: u32, class: u32, to: u32, weight: f64) -> GraphWrite {
     }
 }
 
-/// Sets slot `class` of entity `key` to `value`. Refused for a word outside the vocabulary, a word that is not a
-/// memory value, a value of another slot class, and past the graph's budgets.
+/// Slot class `class` is one of the memory's (`0..=max(slot_of)`).
+fn class_in(cfg: &SlotConfig, class: u32) -> Result<(), String> {
+    let n = cfg.slot_of.iter().max().map_or(0, |m| m + 1);
+    match class < n {
+        true => Ok(()),
+        false => Err(format!("slot class {class} outside 0..{n}")),
+    }
+}
+
+/// Sets slot `class` of entity `key` to the word `value` (a value, or a reverse link's subject). Refused for a word
+/// outside the vocabulary, a class outside the memory's, a word of another slot class, an entity as its own value (a
+/// transition never writes one), and past the graph's budgets (nothing is written).
 pub fn set_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
@@ -85,8 +97,9 @@ pub fn set_slot(
 ) -> Result<GraphEdit, String> {
     word(cfg, key, "entity")?;
     word(cfg, value, "value")?;
-    if !cfg.is(&cfg.value, value) {
-        return Err(format!("word {value} is not a slot value"));
+    class_in(cfg, class)?;
+    if key == value {
+        return Err(format!("entity {key} as its own value"));
     }
     let own = cfg.slot_of[value as usize];
     if own != class {
@@ -112,28 +125,47 @@ pub fn set_slot(
 }
 
 /// Moves the value in slot `class` of entity `key` to the same slot of entity `to_key` (replacing what it held),
-/// keeping its write time. Refused for a word outside the vocabulary, the same entity, an empty slot, and past the
-/// graph's budgets (checked before the old slot is removed, so a refused move changes nothing).
+/// keeping its write time. Refused for a word outside the vocabulary, a class outside the memory's, the same entity,
+/// a move onto the value itself, an empty slot, and past the graph's budgets. The old slot is removed first (under its
+/// node's own checks), then the new one is written all or nothing; if that is refused the old slot is restored, so a
+/// move writes both slots or neither.
 pub fn move_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
     key: u32,
     class: u32,
     to_key: u32,
-) -> Result<GraphEdit, String> {
+) -> Result<GraphEdit, EditFailure> {
     word(cfg, key, "entity")?;
     word(cfg, to_key, "entity")?;
+    class_in(cfg, class)?;
     if key == to_key {
-        return Err(format!("a move of entity {key}'s slot to itself"));
+        return Err(format!("a move of entity {key}'s slot to itself").into());
     }
     let (value, from) =
         held(g, key, class).ok_or_else(|| format!("entity {key} has no slot {class}"))?;
+    if value == to_key {
+        return Err(format!("entity {to_key} as its own value").into());
+    }
     let time = SlotView::of(g).slots(key).expect("held")[&class].time as f64;
     let replaced = held(g, to_key, class).map(|h| h.0);
-    let writes = [ensure(to_key), slot(to_key, class, value, time)];
-    apply_writes(g, None, &writes).map_err(|e| format!("{e:?}"))?;
+    // the old slot first (its node's own checks), then the new one all or nothing; a refused new slot restores the
+    // old one (the edge just removed fits again), so a move writes both slots or neither
     let rel = g.types.id(&relation(class));
-    g.remove_edges(from, rel).map_err(|e| format!("{e:?}"))?;
+    g.remove_edges(from, rel)
+        .map_err(|e| EditFailure::from(format!("{e:?}")))?;
+    let writes = [ensure(to_key), slot(to_key, class, value, time)];
+    if let Err(e) = apply_writes(g, None, &writes) {
+        // the edge just removed, re-added on its own node (which held it a moment ago)
+        let target = entity(g, value).expect("the slot's value is an Entity node");
+        return Err(match g.add_edge(from, rel, target, time) {
+            Ok(()) => format!("{e:?}").into(),
+            Err(r) => EditFailure {
+                message: format!("{e:?}; restoring entity {key}'s slot {class} failed: {r:?}"),
+                graph_changed: true,
+            },
+        });
+    }
     let to = entity(g, to_key).expect("the write ensured the entity");
     Ok(GraphEdit::SlotMove {
         key,
@@ -145,7 +177,8 @@ pub fn move_slot(
     })
 }
 
-/// Empties slot `class` of entity `key`. Refused for a word outside the vocabulary and an empty slot.
+/// Empties slot `class` of entity `key`. Refused for a word outside the vocabulary, a class outside the memory's and
+/// an empty slot.
 pub fn clear_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
@@ -153,6 +186,7 @@ pub fn clear_slot(
     class: u32,
 ) -> Result<GraphEdit, String> {
     word(cfg, key, "entity")?;
+    class_in(cfg, class)?;
     let (old, node) =
         held(g, key, class).ok_or_else(|| format!("entity {key} has no slot {class}"))?;
     let rel = g.types.id(&relation(class));
@@ -166,15 +200,16 @@ pub fn clear_slot(
 }
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// The stack's slot configuration; refused without a slot read.
+    /// The stack's slot configuration; refused after a failed push (first, as for every edit) and without a slot read.
     fn slots_to_edit(&self) -> Result<SlotConfig, String> {
+        self.editable()?;
         (self.slot_config().cloned()).ok_or_else(|| "the stack has no slot read".into())
     }
 
     /// Sets a slot ([`set_slot`]), logged as a graph edit.
     pub fn set_slot(&mut self, key: u32, class: u32, value: u32) -> Result<(), String> {
         let cfg = self.slots_to_edit()?;
-        self.edit_graph(|g| set_slot(g, &cfg, key, class, value))
+        self.edit_graph(|g| Ok(set_slot(g, &cfg, key, class, value)?))
     }
 
     /// Moves a slot's value to another entity ([`move_slot`]), logged as a graph edit.
@@ -186,6 +221,6 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Empties a slot ([`clear_slot`]), logged as a graph edit.
     pub fn clear_slot(&mut self, key: u32, class: u32) -> Result<(), String> {
         let cfg = self.slots_to_edit()?;
-        self.edit_graph(|g| clear_slot(g, &cfg, key, class))
+        self.edit_graph(|g| Ok(clear_slot(g, &cfg, key, class)?))
     }
 }

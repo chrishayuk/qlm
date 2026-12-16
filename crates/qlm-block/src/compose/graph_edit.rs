@@ -6,8 +6,9 @@
 //! Each edit goes through the graph's own API, so its refusals and budgets apply. It is checked whole before anything
 //! is written, so a refused edit changes nothing. Each accepted edit is logged: the session's record names it under
 //! [`RECORD_KEY`] with provenance [`PROVENANCE`], and every node it edited carries the attribute [`NODE_MARK`] (the
-//! index of its latest edit in that list), so a copy of the graph shows what was edited. Nothing an edit writes is produced by the session: a re-pointed
-//! mention is identified with an existing committed Result, and its span's author (`said/author`) is unchanged.
+//! index of its latest edit in that list), so a copy of the graph shows what was edited. Nothing an edit writes is
+//! produced by the session: a re-pointed mention is identified with an existing committed Result, and its span's
+//! author (`said/author`) is unchanged.
 //! Edits take effect at the next read (a word start is read once). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
@@ -64,6 +65,24 @@ pub mod keys {
         ("slot_move", SLOT_MOVE),
         ("slot_clear", SLOT_CLEAR),
     ];
+}
+
+/// Why an edit was refused, and whether the graph was changed anyway (only when undoing a partial write failed, which
+/// ends the session: its graph no longer says what its log does).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditFailure {
+    pub message: String,
+    pub graph_changed: bool,
+}
+
+impl From<String> for EditFailure {
+    /// A refusal before anything was written.
+    fn from(message: String) -> Self {
+        EditFailure {
+            message,
+            graph_changed: false,
+        }
+    }
 }
 
 /// One edit of the working graph by a caller.
@@ -284,42 +303,86 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
     out
 }
 
+/// Whether marks can be written to `g` at all: it has budgets (every write needs them). Each mark goes to a node the
+/// edit itself has just written under the same checks (`scope`, `writable`), so once an edit succeeds its marks can be
+/// written.
+fn markable(g: &Graph) -> Result<(), String> {
+    match g.state_budgets() {
+        Some(_) => Ok(()),
+        None => Err("a graph edit on a graph without budgets".into()),
+    }
+}
+
+/// Marks `nodes` with the index of their edit.
+fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), String> {
+    let (t, v) = (g.types.id(NODE_MARK), Value::int(index as i64));
+    for &n in nodes {
+        g.set_attr(n, t, v.clone())
+            .map_err(|e| format!("marking edited node {n}: {e:?}"))?;
+    }
+    Ok(())
+}
+
+/// Logs an applied edit, then marks its nodes with `mark`: the edit is in the log before anything else can fail, so an
+/// applied edit is never unlogged (and the session, having edits, makes no fitting rows). A marking failure is an
+/// error naming the logged edit.
+fn log_and_mark(
+    log: &mut Vec<GraphEdit>,
+    g: &mut Graph,
+    done: GraphEdit,
+    mark: impl FnOnce(&mut Graph, &[NodeId], usize) -> Result<(), String>,
+) -> Result<(), String> {
+    let (index, nodes) = (log.len(), done.nodes());
+    log.push(done);
+    mark(g, &nodes, index)
+        .map_err(|e| format!("graph edit {index} applied and logged, but not marked: {e}"))
+}
+
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Applies one edit to the document's graph, marks the nodes it edited ([`NODE_MARK`]) and logs it. Refused after
-    /// a failed push (the session's parts may disagree) and while the graph is borrowed (a push or a read in
-    /// progress).
+    /// Refused after a failed push (the session's parts may disagree).
+    pub(super) fn editable(&self) -> Result<(), String> {
+        match self.broken() {
+            true => Err("a graph edit after a failed push".into()),
+            false => Ok(()),
+        }
+    }
+
+    /// Applies one edit to the document's graph, logs it, then marks the nodes it edited ([`NODE_MARK`]). Refused
+    /// after a failed push, while the graph is borrowed (a push or a read in progress), and on a graph without budgets
+    /// (checked before anything is written). Every node marked was written by the edit under the same checks, so the
+    /// mark cannot fail after the edit; if it did, the edit stays logged (an applied edit is never unlogged) and the
+    /// session ends ([`log_and_mark`]).
     pub(super) fn edit_graph(
         &mut self,
-        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, String>,
+        edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, EditFailure>,
     ) -> Result<(), String> {
-        if self.broken() {
-            return Err("a graph edit after a failed push".into());
-        }
+        self.editable()?;
         let shared = self.document().shared();
         let mut g = (shared.try_borrow_mut())
             .map_err(|_| "a graph edit during a push or a read".to_string())?;
-        let done = edit(&mut g)?;
-        let (mark, index) = (
-            g.types.id(NODE_MARK),
-            Value::int(self.graph_edits.len() as i64),
-        );
-        for n in done.nodes() {
-            // the edited node exists and no region is open between pushes: the mark is always writable
-            g.set_attr(n, mark, index.clone())
-                .map_err(|e| format!("marking edited node {n}: {e:?}"))?;
+        markable(&g)?;
+        let done = match edit(&mut g) {
+            Ok(done) => done,
+            Err(f) => {
+                self.incomplete |= f.graph_changed;
+                return Err(f.message);
+            }
+        };
+        let out = log_and_mark(&mut self.graph_edits, &mut g, done, mark);
+        if out.is_err() {
+            self.incomplete = true;
         }
-        self.graph_edits.push(done);
-        Ok(())
+        out
     }
 
     /// Sets mention `mention`'s value ([`set_mention_value`]), logged as a graph edit.
     pub fn set_mention_value(&mut self, mention: NodeId, value: Value) -> Result<(), String> {
-        self.edit_graph(|g| set_mention_value(g, mention, value))
+        self.edit_graph(|g| Ok(set_mention_value(g, mention, value)?))
     }
 
     /// Identifies mention `mention` with the committed Result `to` ([`repoint`]), logged as a graph edit.
     pub fn repoint_mention(&mut self, mention: NodeId, to: NodeId) -> Result<(), String> {
-        self.edit_graph(|g| repoint(g, mention, to))
+        self.edit_graph(|g| Ok(repoint(g, mention, to)?))
     }
 
     /// The graph edits made, in order.
@@ -330,5 +393,53 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Every mention on the document's graph ([`mentions`]).
     pub fn mentions(&self) -> Vec<MentionView> {
         mentions(&self.document().graph())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_wgraph::StateBudgets;
+
+    fn bare() -> Graph {
+        Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final)
+    }
+
+    fn graph() -> Graph {
+        let mut g = bare();
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 8,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        g
+    }
+
+    /// An injected marking failure: the edit stays logged (never unlogged), and the error names it.
+    #[test]
+    fn a_failed_mark_leaves_the_edit_logged() {
+        let mut g = graph();
+        let mut log = Vec::new();
+        let edit = GraphEdit::SlotClear {
+            key: 1,
+            class: 0,
+            old: 2,
+            node: 0,
+        };
+        let e = log_and_mark(&mut log, &mut g, edit.clone(), |_, _, _| {
+            Err("injected".into())
+        })
+        .unwrap_err();
+        assert!(
+            e.contains("applied and logged") && e.contains("injected"),
+            "{e}"
+        );
+        assert_eq!(log, [edit]);
+    }
+
+    #[test]
+    fn marks_need_budgets() {
+        assert!(markable(&bare()).unwrap_err().contains("without budgets"));
+        assert!(markable(&graph()).is_ok());
     }
 }

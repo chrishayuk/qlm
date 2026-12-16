@@ -60,7 +60,7 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     doc: Document,
     /// Set from a push's first change until it completes. Still set afterwards: that push failed
     /// (or panicked) part way, and the parts of the session may disagree.
-    incomplete: bool,
+    pub(super) incomplete: bool,
     /// The computation reads run their derivations at every word start, whatever the gate (rows only:
     /// [`ComposedSession::invoke_rows`]); false otherwise.
     derive_every: bool,

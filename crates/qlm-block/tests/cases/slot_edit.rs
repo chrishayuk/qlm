@@ -26,7 +26,7 @@ fn entries(s: &Session) -> BTreeMap<u32, BTreeMap<u32, Fact>> {
 fn other_value(m: &Model, class: u32, not: u32) -> u32 {
     let d = data(m).slots.unwrap().slots;
     (0..d.slot_of.len() as u32)
-        .find(|&w| d.slot_of[w as usize] == class && d.value[w as usize] && w != not)
+        .find(|&w| d.slot_of[w as usize] == class && d.value[w as usize] && w != not && w != UNK)
         .unwrap()
 }
 
@@ -122,18 +122,23 @@ fn refused_slot_edits_change_nothing() {
     let v1 = m.v1() as u32;
     let empty = (0..v1).find(|w| !before.contains_key(w)).unwrap();
     let d = data(&m).slots.unwrap().slots;
-    let not_value = (0..v1).find(|&w| !d.value[w as usize]).unwrap();
-    let wrong_class = (0..v1)
-        .find(|&w| d.value[w as usize] && d.slot_of[w as usize] != class)
-        .unwrap();
+    let wrong_class = (0..v1).find(|&w| d.slot_of[w as usize] != class).unwrap();
+    let classes = d.slot_of.iter().max().unwrap() + 1;
     let refused = |r: Result<(), String>, want: &str| {
         let e = r.unwrap_err();
         assert!(e.contains(want), "{want}: {e}");
     };
     refused(s.set_slot(v1, class, fact.value), "outside the vocabulary");
     refused(s.set_slot(key, class, v1), "outside the vocabulary");
-    refused(s.set_slot(key, class, not_value), "is not a slot value");
     refused(s.set_slot(key, class, wrong_class), "belongs to slot class");
+    refused(s.set_slot(key, classes, fact.value), "outside 0..");
+    refused(s.clear_slot(key, classes), "outside 0..");
+    refused(s.move_slot(key, classes, empty), "outside 0..");
+    let own = (0..v1)
+        .find(|&w| d.slot_of[w as usize] == class && w != key)
+        .unwrap();
+    refused(s.set_slot(own, class, own), "as its own value");
+    refused(s.move_slot(key, class, fact.value), "as its own value");
     refused(s.move_slot(key, class, key), "to itself");
     refused(s.move_slot(key, class, v1), "outside the vocabulary");
     refused(s.move_slot(empty, class, key), "has no slot");
@@ -190,4 +195,130 @@ fn emptying_the_memory_changes_the_read() {
     };
     let e = b.invoke_rows(&[5, 7], &cfg).unwrap_err();
     assert!(e.contains("graph edits"), "{e}");
+}
+
+/// The read and the session after the first span, with an edit applied between it and the next position.
+fn edited(c: &Composition, m: &Arc<Model>, edit: impl FnOnce(&mut Session)) -> (Session, Vec<f64>) {
+    let mut s = session(c, m);
+    for w in first_span(m) {
+        s.push(w).unwrap();
+    }
+    edit(&mut s);
+    let p = s.next_log_probs().unwrap();
+    (s, p)
+}
+
+/// Causal, per edit type, against the unedited control on the same text: setting a slot of the entity the read
+/// addresses raises the new value and lowers the old; moving the fact away lowers it; a self-write (the value it holds,
+/// at the time it holds it) leaves every bit of the read unchanged, so the edit's record and mark are inert.
+#[test]
+fn set_and_move_shift_the_read_toward_the_edit() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (control, base) = edited(&c, &m, |_| {});
+    let mem = entries(&control);
+    let (&key, slots) = mem.iter().next().unwrap();
+    let mut tested = 0;
+    for (&class, &fact) in slots {
+        let (old, v) = (fact.value as usize, other_value(&m, class, fact.value));
+        assert!(base[old].is_finite() && base[v as usize].is_finite());
+        let (s, p) = edited(&c, &m, |s| s.set_slot(key, class, v).unwrap());
+        assert_eq!(
+            s.document().tokens(),
+            control.document().tokens(),
+            "the same text"
+        );
+        assert!(p[v as usize] > base[v as usize], "set: the new value rises");
+        assert!(p[old] < base[old], "set: the old value falls");
+        let to = (0..m.v1() as u32)
+            .find(|w| *w != key && !mem.contains_key(w) && *w != fact.value)
+            .unwrap();
+        let (_, q) = edited(&c, &m, |s| s.move_slot(key, class, to).unwrap());
+        assert!(
+            q[old] < base[old],
+            "move: the value leaves the entity's read"
+        );
+        let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
+        let (same, r) = edited(&c, &m, |s| s.set_slot(key, class, fact.value).unwrap());
+        assert_eq!(bits(&r), bits(&base), "a self-write is bit-identical");
+        assert_eq!(same.graph_edits().len(), 1, "and still recorded");
+        tested += 1;
+    }
+    assert!(tested >= 2, "every slot of the addressed entity");
+}
+
+/// A move onto an entity that already holds the class replaces its value (recorded as `replaced`).
+#[test]
+fn a_move_onto_a_held_slot_replaces_it() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, _) = edited(&c, &m, |_| {});
+    let mem = entries(&s);
+    let (&key, slots) = mem.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let to = (0..m.v1() as u32)
+        .find(|w| *w != key && !mem.contains_key(w) && *w != fact.value)
+        .unwrap();
+    let held = other_value(&m, class, fact.value);
+    s.set_slot(to, class, held).unwrap();
+    s.move_slot(key, class, to).unwrap();
+    assert_eq!(entries(&s)[&to][&class].value, fact.value);
+    assert!(
+        matches!(s.graph_edits()[1], GraphEdit::SlotMove { replaced: Some(r), .. } if r == held)
+    );
+    assert_eq!(s.record()[RECORD_KEY][1][keys::REPLACED], held);
+}
+
+/// Past the graph's budgets an edit is refused and nothing changes: no slot, no log, no record key, no mark. A move
+/// writes both slots or neither.
+#[test]
+fn an_edit_past_the_budgets_changes_nothing() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, _) = edited(&c, &m, |_| {});
+    let before = entries(&s);
+    let (&key, slots) = before.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let fresh = (0..m.v1() as u32)
+        .find(|w| {
+            *w != key
+                && *w != fact.value
+                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+        })
+        .unwrap();
+    {
+        let mut g = s.document().graph_mut();
+        let b = g.state_budgets().unwrap();
+        g.set_state_budgets(qlm_wgraph::StateBudgets { max_nodes: 0, ..b });
+    }
+    let refused = |r: Result<(), String>| {
+        let e = r.unwrap_err();
+        assert!(e.contains("Budget"), "{e}");
+    };
+    refused(s.move_slot(key, class, fresh));
+    refused(s.set_slot(fresh, class, fact.value));
+    let n_edges = s
+        .document()
+        .graph()
+        .out_edges(qlm_block::cycle::entity(&s.document().graph(), key).unwrap())
+        .len();
+    {
+        let mut g = s.document().graph_mut();
+        let b = g.state_budgets().unwrap();
+        g.set_state_budgets(qlm_wgraph::StateBudgets {
+            max_nodes: usize::MAX,
+            max_edges: n_edges,
+            ..b
+        });
+    }
+    let unused = (0..3).find(|k| !slots.contains_key(k)).unwrap();
+    let v = other_value(&m, unused, fact.value);
+    refused(s.set_slot(key, unused, v));
+    assert_eq!(entries(&s), before);
+    assert!(s.graph_edits().is_empty() && s.record().get(RECORD_KEY).is_none());
+    assert_eq!(mark(&s, key), None);
+    assert!(
+        !s.broken(),
+        "a refused move was undone: the session goes on"
+    );
 }

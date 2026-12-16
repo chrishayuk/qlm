@@ -318,6 +318,8 @@ fn a_push_that_fails_part_way_ends_the_session() {
     assert!(e.contains("after a failed push"), "{e}");
     let e = s.repoint_mention(0, 1).unwrap_err();
     assert!(e.contains("after a failed push"), "{e}");
+    let e = s.set_slot(0, 0, 1).unwrap_err();
+    assert!(e.contains("after a failed push"), "a slot edit: {e}");
 
     // a panic the caller catches (as the Python binding does) is the same
     let mut s = faulty(1, never, true);
