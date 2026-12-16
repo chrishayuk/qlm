@@ -16,7 +16,11 @@ QLM is **a computational architecture that acquires language capabilities**, not
 attached. Exact program acquisition, composition, merging and verification are among its strongest results. They are
 part of the core architecture, not an extension.
 
-| | conventional transformer | graph-native QLM |
+The table states the target. Today the story, copy and block reads learn query/key projections over token nodes (an
+attention-only function class), and the delivered language models do not yet depend on graph state; see
+[`status.md`](status.md).
+
+| | conventional transformer | graph-native QLM (target) |
 |---|---|---|
 | knowledge | distributed parameter weights | learned representations and relationships |
 | attention | neural query/key/value projections | learned graph addressing |
