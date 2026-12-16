@@ -22,6 +22,24 @@ impl Dist {
         }
     }
 }
+/// The capability to change a Token's word ([`Graph::retoken`]). A Token edit outside the session's logged edit
+/// route would change the graph with no log, mark or cache drop, so the capability is issued once per process: the
+/// logged route (qlm-block's `compose::edit_request`) claims it, and every later claim is refused. It cannot be
+/// built or cloned elsewhere.
+#[derive(Debug)]
+pub struct TokenEditCapability(());
+
+static TOKEN_EDIT_CLAIMED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+impl TokenEditCapability {
+    /// The capability, to the first caller in the process; `None` to every later one.
+    pub fn claim() -> Option<Self> {
+        let first = !TOKEN_EDIT_CLAIMED.swap(true, std::sync::atomic::Ordering::SeqCst);
+        first.then_some(TokenEditCapability(()))
+    }
+}
+
 /// Why [`Graph::retoken`] refused: nothing was changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RetokenError {
@@ -186,9 +204,19 @@ impl Graph {
     /// word and class features, the index entries of both, and the previous Token node's successor. Checked whole
     /// before anything changes, so a refusal ([`RetokenError`]) changes nothing. Returns the token it had. The end
     /// token is refused on either side: it closes a sentence, so the edit would change the graph's sentence structure.
-    /// For the logged graph edit (`qlm_block::compose::graph_edit`, `TokenSet`): a caller outside it bypasses the
-    /// edit log and the session's caches.
-    pub fn retoken(&mut self, n: NodeId, tok: Token) -> Result<Token, RetokenError> {
+    /// Only the holder of the [`TokenEditCapability`] (the logged graph edit, `TokenSet`) can call it. Index entries
+    /// it empties are kept, as a feature drop keeps them: addressing walks the index in its entries' order, so an edit
+    /// and its inverse leave every entry where it was.
+    pub fn retoken(
+        &mut self,
+        _: &TokenEditCapability,
+        n: NodeId,
+        tok: Token,
+    ) -> Result<Token, RetokenError> {
+        self.retoken_held(n, tok)
+    }
+
+    fn retoken_held(&mut self, n: NodeId, tok: Token) -> Result<Token, RetokenError> {
         if !self.state.regions.is_empty() {
             return Err(RetokenError::RegionOpen);
         }
@@ -211,9 +239,6 @@ impl Graph {
             let idx = self.index_mut(t);
             if let Some(s) = idx.get_mut(&from) {
                 s.remove(&n);
-                if s.is_empty() {
-                    idx.shift_remove(&from);
-                }
             }
             idx.entry(to).or_default().insert(n);
         }
@@ -222,6 +247,11 @@ impl Graph {
             self.nodes[p].succ = Some(tok);
         }
         Ok(old)
+    }
+
+    /// Whether any typed edge leaves or reaches node `n` (something on the graph was written from it or refers to it).
+    pub fn is_referenced(&self, n: NodeId) -> bool {
+        !self.out_edges(n).is_empty() || self.state.incoming.get(&n).is_some_and(|v| !v.is_empty())
     }
 
     /// The token that follows node `n` (`None` for the last token, a typed node, or an id not in the graph).
@@ -703,7 +733,7 @@ mod retoken_tests {
     #[test]
     fn a_token_edit_changes_the_word_its_class_the_index_and_the_predecessor() {
         let mut g = story();
-        assert_eq!(g.retoken(1, 3), Ok(1));
+        assert_eq!(g.retoken_held(1, 3), Ok(1));
         assert_eq!(g.token(1), Some(3));
         assert_eq!(g.successor(0), Some(3));
         assert_eq!(
@@ -712,15 +742,15 @@ mod retoken_tests {
         );
         assert_eq!(
             g.index[g.t_w as usize].get(&1),
-            None,
-            "the emptied entry is removed"
+            Some(&BTreeSet::new()),
+            "the emptied entry is kept, empty, where it was"
         );
         assert_eq!(
             g.index[g.t_c as usize].get(&1),
             Some(&BTreeSet::from([1, 4]))
         );
         // the first Token has no predecessor; a same-class edit leaves the class
-        assert_eq!(g.retoken(0, 2), Ok(0));
+        assert_eq!(g.retoken_held(0, 2), Ok(0));
         assert_eq!(
             g.index[g.t_c as usize].get(&0),
             Some(&BTreeSet::from([0, 3]))
@@ -734,20 +764,29 @@ mod retoken_tests {
         for n in [0, 1, 3, 4] {
             for tok in 0..4 {
                 let mut g = story();
-                let old = g.retoken(n, tok).unwrap();
-                g.retoken(n, old).unwrap();
+                let old = g.retoken_held(n, tok).unwrap();
+                g.retoken_held(n, old).unwrap();
                 assert_eq!(state(&g), before, "node {n} to {tok} and back");
             }
         }
     }
 
     #[test]
+    fn the_capability_is_issued_once() {
+        // the first claim in this test binary is this test's (no other test claims it)
+        let first = TokenEditCapability::claim();
+        assert!(first.is_some() && TokenEditCapability::claim().is_none());
+        let mut g = story();
+        assert_eq!(g.retoken(first.as_ref().unwrap(), 1, 3), Ok(1));
+    }
+
+    #[test]
     fn refused_edits_change_nothing() {
         let mut g = story();
         let before = state(&g);
-        assert_eq!(g.retoken(2, 0), Err(RetokenError::End), "END itself");
-        assert_eq!(g.retoken(1, 4), Err(RetokenError::End), "to END");
-        assert_eq!(g.retoken(9, 0), Err(RetokenError::NotAToken(9)));
+        assert_eq!(g.retoken_held(2, 0), Err(RetokenError::End), "END itself");
+        assert_eq!(g.retoken_held(1, 4), Err(RetokenError::End), "to END");
+        assert_eq!(g.retoken_held(9, 0), Err(RetokenError::NotAToken(9)));
         assert_eq!(state(&g), before);
     }
 }

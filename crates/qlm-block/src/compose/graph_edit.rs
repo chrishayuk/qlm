@@ -291,6 +291,21 @@ fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
     Some(OpenRead::Offer { goal })
 }
 
+/// The read that holds every Token against a Token edit, if any: an active offer (its derivations were selected from
+/// the words as they stood) or the read of the current word start. Over-refuses by design, as the mention hold's
+/// Position does: any Token edit waits until no offer is active and the current word start is unread.
+pub(crate) fn token_held(g: &Graph) -> Option<OpenRead> {
+    let active =
+        |offer| (g.token_nodes().iter()).find_map(|&t| g.edges(t, offer).first().map(|e| e.dst));
+    let offer = g
+        .types
+        .get(super::numeric_step::NUMERIC_OFFER)
+        .and_then(active);
+    offer
+        .map(|goal| OpenRead::Offer { goal })
+        .or_else(|| position_read(g))
+}
+
 fn position_read(g: &Graph) -> Option<OpenRead> {
     let read = g.types.get(super::numeric_step::NUMERIC_READ)?;
     let &token = g.token_nodes().last()?;

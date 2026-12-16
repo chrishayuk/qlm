@@ -66,6 +66,18 @@ pyo3::create_exception!(
     GraphEditRefused,
     "A Token edit while a region is open."
 );
+pyo3::create_exception!(
+    qlm,
+    TokenReferenced,
+    GraphEditRefused,
+    "A typed edge leaves or reaches the Token: something on the graph was written from its word."
+);
+pyo3::create_exception!(
+    qlm,
+    TokenHeldByOpenRead,
+    GraphEditRefused,
+    "An open read holds every Token (an active offer, or the read of the current word start); attributes goal and position_token name it. The same edit is accepted once no read is open."
+);
 
 /// A Token edit request: Token node `node` of a completed sentence takes word `token` (for
 /// ComposedSession.apply_graph_edit).
@@ -123,7 +135,24 @@ fn graph_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         }
         E::MentionsQuantity { node } => (TokenMentionsQuantity::new_err(text), Some(node), None),
         E::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
-        E::Session(_) => (GraphEditRefused::new_err(text), None, None),
+        E::Referenced { node } => (TokenReferenced::new_err(text), Some(node), None),
+        E::Held { node, by } => {
+            let err = TokenHeldByOpenRead::new_err(text);
+            let (goal, at) = match by {
+                b::compose::graph_edit::OpenRead::Offer { goal } => (Some(goal), None),
+                b::compose::graph_edit::OpenRead::Position { token } => (None, Some(token)),
+            };
+            let v = err.value(py);
+            if let Err(x) = (v.setattr("goal", goal)).and_then(|_| v.setattr("position_token", at))
+            {
+                return x;
+            }
+            (err, Some(node), None)
+        }
+        E::MissingRows { node } | E::RowsRefused { node } => {
+            (GraphEditRefused::new_err(text), Some(node), None)
+        }
+        E::NoTokenGraph | E::Session(_) => (GraphEditRefused::new_err(text), None, None),
     };
     let v = err.value(py);
     match v
@@ -224,6 +253,8 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         py.get_type::<TokenMentionsQuantity>(),
     )?;
     m.add("RegionOpenEdit", py.get_type::<RegionOpenEdit>())?;
+    m.add("TokenReferenced", py.get_type::<TokenReferenced>())?;
+    m.add("TokenHeldByOpenRead", py.get_type::<TokenHeldByOpenRead>())?;
     let dict = |pairs: &[(&str, &str)]| -> PyResult<Bound<'_, PyDict>> {
         let d = PyDict::new(m.py());
         for (name, v) in pairs {

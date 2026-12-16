@@ -91,6 +91,12 @@ fn a_token_edit_is_refused_typed_with_nothing_changed() {
         assert_eq!(snapshot(&mut s), before, "{edit:?} changed nothing");
     }
     assert!(s.graph_edits().is_empty());
+    // the snapshots read the current word start: every Token is held until the next word
+    match s.apply_graph_edit(set(question, id("and"))) {
+        Err(GraphEditError::Held { node, .. }) => assert_eq!(node, question),
+        other => panic!("not held: {other:?}"),
+    }
+    assert_eq!(snapshot(&mut s), before);
 }
 
 #[test]
@@ -133,33 +139,47 @@ fn a_token_edit_is_logged_marked_and_changes_the_tokens_word() {
     assert!(s.invoke_rows(&[id("7")], &cfg).is_err());
 }
 
-/// The distribution after a Token edit is computed from the edited graph: the same whether or not it was read at that
-/// position before the edit (the session's and the base session's cached distributions are dropped).
+/// A read holds every Token (H1, #191 review): an edit after the current word start was read, or while an offer is
+/// active, is refused, typed, with nothing changed, as a mention edit is; once the next word is pushed and no offer
+/// is active, the same edit is accepted and the next read is computed from the edited graph (the same as a session
+/// that never read before the edit).
 #[test]
-fn a_read_after_a_token_edit_is_the_edited_read() {
-    let mut read_first = pushed();
+fn a_token_edit_is_held_by_an_open_read_until_the_next_word() {
+    let mut s = pushed();
+    let question = token_node(&s, 0);
+    let before = snapshot(&mut s); // reads the current word start
+    match s.apply_graph_edit(set(question, id("and"))) {
+        Err(GraphEditError::Held { node, .. }) => assert_eq!(node, question),
+        other => panic!("not held: {other:?}"),
+    }
+    assert_eq!(snapshot(&mut s), before, "the held edit changed nothing");
+    // the next word: the read is no longer open
     let mut fresh = pushed();
-    let question = token_node(&fresh, 0);
-    read_first.next_log_probs().unwrap();
-    for s in [&mut read_first, &mut fresh] {
-        s.apply_graph_edit(set(question, id("and"))).unwrap();
+    for t in [&mut s, &mut fresh] {
+        t.push_unscored(id("and")).unwrap();
+    }
+    for t in [&mut s, &mut fresh] {
+        t.apply_graph_edit(set(question, id("and"))).unwrap();
     }
     let bits = |p: Vec<f64>| p.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
     assert_eq!(
-        bits(read_first.next_log_probs().unwrap()),
+        bits(s.next_log_probs().unwrap()),
         bits(fresh.next_log_probs().unwrap())
     );
 }
 
-/// An edit and its inverse leave the graph's words and the distribution as they were (the log holds both).
+/// An edit and its inverse leave the graph's words, edges and the next read as an unedited session's (the log holds
+/// both).
 #[test]
 fn a_token_edit_and_its_inverse_restore_the_distribution() {
     let mut s = pushed();
-    let (len, edges, words, p, _) = snapshot(&mut s);
+    let mut unedited = pushed();
     let question = token_node(&s, 0);
     s.apply_graph_edit(set(question, id("and"))).unwrap();
     s.apply_graph_edit(set(question, id("question"))).unwrap();
-    let (len2, edges2, words2, p2, _) = snapshot(&mut s);
-    assert_eq!((len, edges, words, p), (len2, edges2, words2, p2));
+    let (mut a, mut b) = (snapshot(&mut s), snapshot(&mut unedited));
+    // the record differs only by the two logged edits
+    (a.4, b.4) = (String::new(), String::new());
+    assert_eq!(a, b);
     assert_eq!(s.graph_edits().len(), 2);
 }
