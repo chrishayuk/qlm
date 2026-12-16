@@ -425,6 +425,7 @@ fn node_ids_follow_creation_order_through_region_reuse() {
     g.set_state_budgets(budgets(10_000, 4));
     let seq = g.types.id("seq");
     let mut made = 0i64;
+    let (mut highest, mut reused) = (None::<NodeId>, 0usize);
     let mut open: Vec<Region> = Vec::new();
     let mut rng = 0x2545f4914f6cdd1du64;
     let mut next = |n: u64| {
@@ -448,6 +449,9 @@ fn node_ids_follow_creation_order_through_region_reuse() {
                 let n = g
                     .add_node(NodeKind::Result, prov(Mode::Supplied, "n"))
                     .unwrap();
+                // an id a released node once had
+                reused += usize::from(highest.is_some_and(|h| n <= h));
+                highest = highest.max(Some(n));
                 g.set_attr(n, seq, int(made)).unwrap();
                 made += 1;
             }
@@ -471,4 +475,5 @@ fn node_ids_follow_creation_order_through_region_reuse() {
         );
     }
     assert!(made > 500);
+    assert!(reused > 0, "the walk reused a released id");
 }

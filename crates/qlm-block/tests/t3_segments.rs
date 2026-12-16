@@ -134,7 +134,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
                         cached_tokens += e - s;
                         let (s0, ms) = cache
                             .entry(e)
-                            .or_insert_with(|| (s, parse_segment(&toks[s..e], &lex, &alu)))
+                            .or_insert_with(|| (s, parse_segment(&toks[s..e], &lex, &alu).unwrap()))
                             .clone();
                         // the mentions inside this segment's own range, placed from its start
                         (ms.into_iter())
@@ -146,7 +146,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
                             .collect()
                     } else {
                         fresh_tokens += e - s;
-                        parse_segment(&toks[s..e], &lex, &alu)
+                        parse_segment(&toks[s..e], &lex, &alu).unwrap()
                     };
                     mentions.push(ms);
                 }

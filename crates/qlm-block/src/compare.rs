@@ -1,6 +1,6 @@
 //! **Comparison.** Boolean primitives over values and over contextual state.
 //!
-//! - [`equal`] and [`member`]: equality and membership of items (numbers through the ALU's `EQ`,
+//! - [`equal`] and [`member`]: equality and membership of items (numbers through the supplied `EQ` program,
 //!   exact and across integer/rational; tokens by identity).
 //! - [`Comparison::status`]: a question's words compared with the slot values of the entity it
 //!   mentions. Among the entity's values of the same kind as a question word (cosine over a
@@ -14,6 +14,7 @@
 //!
 //! Reference: `q-lm-arch/v6/boolread.py` (`status`) and `v6/numread.py` (the answer read).
 
+use crate::quantity::supplied::apply_op;
 use crate::slots::SlotView;
 use qlm_alu::{Alu, AluOp, Value};
 use std::collections::HashMap;
@@ -29,10 +30,9 @@ pub enum Item {
 /// A number and a token are a type mismatch, an error (never `false`), as in the ALU.
 pub fn equal(alu: &Alu, a: &Item, b: &Item) -> Result<bool, String> {
     match (a, b) {
-        (Item::Number(x), Item::Number(y)) => match alu.apply(AluOp::Eq, &[x.clone(), y.clone()]) {
-            Ok(Value::Bool(t)) => Ok(t),
-            Ok(v) => Err(format!("EQ gave {v}")),
-            Err(e) => Err(e.to_string()),
+        (Item::Number(x), Item::Number(y)) => match apply_op(AluOp::Eq, x, y, alu)? {
+            Value::Bool(t) => Ok(t),
+            v => Err(format!("EQ gave {v}")),
         },
         (Item::Token(x), Item::Token(y)) => Ok(x == y),
         _ => Err("a number and a token are not comparable".into()),

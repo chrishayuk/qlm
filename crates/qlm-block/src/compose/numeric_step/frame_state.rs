@@ -189,7 +189,7 @@ impl NumericStep {
                     }
                 }
                 (closed, _) => {
-                    let mentions = parse_segment(&tokens[s.clone()], lex, &self.alu);
+                    let mentions = parse_segment(&tokens[s.clone()], lex, &self.alu)?;
                     let nodes = vec![None; mentions.len()];
                     let source = if closed {
                         Source::Pending

@@ -70,6 +70,7 @@ pub mod effect;
 pub mod exec;
 pub mod graph;
 pub mod modes;
+pub mod primitive;
 pub mod rules;
 pub mod template;
 

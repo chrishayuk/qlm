@@ -116,6 +116,7 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
         Mode::Verified,
         Mode::UnverifiedNative,
         Mode::Observed,
+        Mode::Intervention,
     ] {
         let e = resolve(m, Some(add)).unwrap_err();
         assert!(

@@ -6,14 +6,10 @@
 
 use crate::invoke::Invocable;
 use crate::quantity::Domain;
-use qlm_alu::{Alu, AluOp, Value};
+use qlm_alu::{Alu, AluError, AluOp, Value};
 use qlm_program::contract::{Limit, Outcome};
+use qlm_program::primitive::{alu_operation, run, Refusal, PRIMITIVE_ARITY, PRIMITIVE_STEPS};
 use std::sync::OnceLock;
-
-/// The ALU operations a derivation can be offered: those of two operands.
-const SUPPLIED_ARITY: usize = 2;
-/// Steps a supplied program may use: its one node, with room to spare (the node is one step whatever its arguments).
-const SUPPLIED_STEPS: u64 = 6;
 
 /// The supplied operations as capability-library entries (T1.2a): every binary ALU operation as its one-node program,
 /// built once per process and shared. Each entry's identity is its program's content id, the same in every build of
@@ -28,7 +24,7 @@ pub struct SuppliedSet {
 impl SuppliedSet {
     fn build() -> Result<SuppliedSet, String> {
         let entries = (AluOp::ALL.into_iter())
-            .filter(|op| op.arity() == SUPPLIED_ARITY)
+            .filter(|op| op.arity() == PRIMITIVE_ARITY)
             .map(|op| Ok((op, supplied(op)?)))
             .collect::<Result<Vec<_>, String>>()?;
         let bytes: Vec<u8> = entries.iter().flat_map(|(_, e)| e.id.bytes()).collect();
@@ -74,7 +70,7 @@ pub fn set() -> Result<&'static SuppliedSet, String> {
 /// result or work bits) refused it, as [`qlm_alu::ErrorClass::Resource`] does for a direct ALU call.
 pub fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {
     // No allowance beyond the program's own: the execution is bounded by `min(work, allowance)` = the supplied
-    // program's `work` ([`SUPPLIED_STEPS`]) and by its declared step bound (max 6), and the ALU's bit limits
+    // program's `work` ([`PRIMITIVE_STEPS`]) and by its declared step bound (max 6), and the ALU's bit limits
     // are the caller's `alu`. u64::MAX here hides no limit; it only adds none.
     match op
         .apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX)
@@ -86,16 +82,11 @@ pub fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>,
     }
 }
 
-/// The binary ALU operation `op` as a program (built once, in [`set`]): one APPLY node, out = op(in1, in2), then halt. Its id is the
-/// program's content id; its domain is every value (the ALU's own refusals are the program's); its step allowance
+/// The binary ALU operation `op` as its one-node program ([`qlm_program::primitive`], built once, in [`set`]). Its id
+/// is the program's content id; its domain is every value (the ALU's own refusals are the program's); its step allowance
 /// covers the one node with room to spare (the node is one step whatever its arguments).
 pub fn supplied(op: AluOp) -> Result<Invocable, String> {
-    let v = serde_json::json!({"frame": {"data": 4, "constants": [0, 1]},
-        "nodes": [[op.name(), 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
-        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
-                      "steps": {"base": SUPPLIED_STEPS, "per_unit": 0, "max": SUPPLIED_STEPS}}});
-    let program = qlm_program::capability::json::operation_from_json(&v)
-        .map_err(|e| format!("supplied {}: {e}", op.name()))?;
+    let program = alu_operation(op)?;
     let id = qlm_program::capability::id(&program)
         .map_err(|e| format!("supplied {}: {e:?}", op.name()))?;
     let c = Invocable {
@@ -103,10 +94,71 @@ pub fn supplied(op: AluOp) -> Result<Invocable, String> {
         name: format!("supplied.{}", op.name()),
         op: program,
         domain: Domain::Any,
-        work: SUPPLIED_STEPS,
+        work: PRIMITIVE_STEPS,
         store_bits: u64::MAX,
         contract: None,
     };
     c.check()?;
     Ok(c)
+}
+
+/// Applies the supplied binary operation `op` through its program, run by the one executor
+/// ([`qlm_program::primitive::run`]): its
+/// value, or the ALU's own refusal with the ALU's own text (exactly what a direct ALU call gave, so callers that report
+/// it are unchanged). The one way the numeric read's mentions and the comparisons apply an ALU operation.
+pub fn apply_op(op: AluOp, a: &Value, b: &Value, alu: &Alu) -> Result<Value, String> {
+    try_apply(op, a, b, alu)?.map_err(|e| e.to_string())
+}
+
+/// [`apply_op`] with the ALU's refusal kept apart: `Ok(Err(e))` is the ALU's own refusal of these values (a reader may
+/// drop the value), `Err` any other failure (no supplied operation, an execution error), which a reader must not
+/// mistake for a refused number.
+pub fn try_apply(
+    op: AluOp,
+    a: &Value,
+    b: &Value,
+    alu: &Alu,
+) -> Result<Result<Value, AluError>, String> {
+    let entry = set()?
+        .get(op)
+        .ok_or_else(|| format!("{} is not a supplied binary operation", op.name()))?;
+    split(op, run(&entry.op, &[a.clone(), b.clone()], alu).result)
+}
+
+/// The ALU's refusal kept as a value; an execution error as a failure.
+fn split(op: AluOp, r: Result<Value, Refusal>) -> Result<Result<Value, AluError>, String> {
+    match r {
+        Ok(v) => Ok(Ok(v)),
+        Err(Refusal::Alu(e)) => Ok(Err(e)),
+        Err(Refusal::Exec(e)) => Err(format!("{}: {e:?}", op.name())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_alu::Limits;
+
+    /// The ALU's refusal is a value (a reader may drop the number); an execution error is a failure it must not
+    /// mistake for one.
+    #[test]
+    fn an_alu_refusal_is_kept_apart_from_an_execution_failure() {
+        let alu = Alu::new(Limits::bounded(64, 256));
+        let (one, zero) = (Value::int(1), Value::int(0));
+        assert!(matches!(
+            try_apply(AluOp::Quot, &one, &zero, &alu),
+            Ok(Err(_))
+        ));
+        assert_eq!(
+            try_apply(AluOp::Mul, &Value::int(3), &Value::int(4), &alu),
+            Ok(Ok(Value::int(12)))
+        );
+        let wrong_arity = run(&alu_operation(AluOp::Add).unwrap(), &[one], &alu).result;
+        assert!(split(AluOp::Add, wrong_arity)
+            .unwrap_err()
+            .starts_with("ADD"));
+        assert!(try_apply(AluOp::Neg, &zero, &zero, &alu)
+            .unwrap_err()
+            .contains("not a supplied binary operation"));
+    }
 }
