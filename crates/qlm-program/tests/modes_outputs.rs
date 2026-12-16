@@ -241,3 +241,43 @@ fn a_callable_both_supplied_and_acquired_is_refused() {
         assert_eq!(r.err(), Some(ModeError::SuppliedAndAcquired(1)));
     }
 }
+
+/// A primitive runs as its one-node program through the executor (its steps counted); a unary primitive has no
+/// program form, so an executor that names one is refused at construction.
+#[test]
+fn primitives_run_as_programs_and_unary_ones_are_refused() {
+    let w = world();
+    let setup = |callables: Vec<Callable>| Setup {
+        library: &w.library,
+        callables,
+        proofs: BTreeMap::new(),
+        order: &[Mode::Supplied],
+        contract: None,
+        alu: ops::alu(),
+        bits: 1 << 16,
+        memory: None,
+    };
+    let add = Callable {
+        supplied: Some(AluOp::Add),
+        ..Callable::default()
+    };
+    let mut x = Executor::new(setup(vec![add])).unwrap();
+    let served = x
+        .call(0, &[Value::int(2), Value::int(3)], &mut Work::new(100))
+        .unwrap();
+    assert_eq!(served.value, Some(Value::int(5)));
+    assert!(
+        x.report().primitive_steps > 0,
+        "the program's steps are counted"
+    );
+    for op in [AluOp::Neg, AluOp::Not] {
+        let neg = Callable {
+            supplied: Some(op),
+            ..Callable::default()
+        };
+        assert_eq!(
+            Executor::new(setup(vec![neg])).err(),
+            Some(ModeError::NoProgramForm(op))
+        );
+    }
+}

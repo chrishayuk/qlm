@@ -32,6 +32,7 @@
 use crate::capability::{CapabilityError, Id, Library};
 use crate::exec::{self, ExecError, Work};
 use crate::graph::{Operation, StepBound};
+use crate::primitive;
 use qlm_alu::{Alu, AluOp, BigInt, Value};
 use qlm_store::Store;
 use std::collections::{BTreeMap, HashMap};
@@ -122,6 +123,9 @@ pub enum ModeError {
     SuppliedAndAcquired(usize),
     /// The caller's aggregate work limit is spent (see [`Work`]); nothing is remembered or counted.
     Work,
+    /// A primitive named (supplied, native or proved) that has no program form: only binary ALU operations are
+    /// executed, as one-node programs ([`crate::primitive`]).
+    NoProgramForm(AluOp),
 }
 
 /// What a call gave: its mode (`None`: refused) and its value (`None` exactly when refused): the
@@ -173,6 +177,8 @@ pub struct Report {
     pub acquired_max_steps: u64,
     /// Distinct acquired calls that needed more than the operation's own contract.
     pub distinct_beyond_own_contract: u64,
+    /// Steps executed by primitives (supplied, verified or unverified native), each as its one-node program.
+    pub primitive_steps: u64,
 }
 
 impl Served {
@@ -204,6 +210,8 @@ pub struct Executor {
     memo: HashMap<(usize, Vec<Value>), usize>,
     served: Vec<((usize, Vec<Value>), Served)>,
     report: Report,
+    /// The program of every primitive a callable or proof names, built once.
+    primitives: HashMap<AluOp, Operation>,
 }
 
 /// What an executor is made from. Every limit is the caller's: `alu` (its number limits), `bits`
@@ -245,6 +253,16 @@ impl Executor {
         {
             return Err(ModeError::SuppliedAndAcquired(i));
         }
+        let named = (setup.callables.iter())
+            .flat_map(|c| [c.supplied, c.native])
+            .flatten()
+            .chain(setup.proofs.values().map(|p| p.native));
+        let mut primitives = HashMap::new();
+        for op in named {
+            if let std::collections::hash_map::Entry::Vacant(e) = primitives.entry(op) {
+                e.insert(primitive::alu_operation(op).map_err(|_| ModeError::NoProgramForm(op))?);
+            }
+        }
         let mut entries = Vec::with_capacity(setup.callables.len());
         for callable in setup.callables {
             let program = match callable.acquired {
@@ -270,6 +288,7 @@ impl Executor {
             memo: HashMap::new(),
             served: Vec::new(),
             report: Report::default(),
+            primitives,
         })
     }
 
@@ -319,7 +338,10 @@ impl Executor {
 
     /// The primitive's value, where a primitive can serve this callable at all (see the module
     /// documentation: one result, and the arity of the acquired program if there is one).
-    fn native(&self, callable: usize, op: AluOp, args: &[Value]) -> Option<Vec<Value>> {
+    /// The primitive runs as its one-node program through the one executor, on its own step allowance
+    /// ([`primitive::PRIMITIVE_STEPS`], not drawn from the caller's work) and the ALU's number limits (no store bound
+    /// beyond them), so it gives exactly the ALU's value or refusal.
+    fn native(&mut self, callable: usize, op: AluOp, args: &[Value]) -> Option<Vec<Value>> {
         let fits = match &self.entries[callable].program {
             None => true,
             Some((own, _)) => own.outputs.len() == 1 && own.inputs.len() == op.arity(),
@@ -327,7 +349,9 @@ impl Executor {
         if !fits {
             return None;
         }
-        self.alu.apply(op, args).ok().map(|v| vec![v])
+        let ran = primitive::run(self.primitives.get(&op)?, args, &self.alu);
+        self.report.primitive_steps += ran.steps;
+        ran.result.ok().map(|v| vec![v])
     }
 
     fn one(
@@ -354,9 +378,8 @@ impl Executor {
                         p.domain.len() == args.len()
                             && p.domain.iter().zip(args).all(|(b, v)| b.holds(v))
                     };
-                    let v = proof
-                        .filter(inside)
-                        .and_then(|p| self.native(callable, p.native, args));
+                    let native = proof.filter(inside).map(|p| p.native);
+                    let v = native.and_then(|op| self.native(callable, op, args));
                     (v, false)
                 }
                 Mode::UnverifiedNative => (

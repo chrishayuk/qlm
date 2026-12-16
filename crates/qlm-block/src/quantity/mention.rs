@@ -9,6 +9,7 @@
 //! (value, sentence, position, word). The question filter (`not_in_question`) is a property of the frame (which
 //! sentence is its question), so a mention carries the lexicon fact (`skip_in_question`) and the frame applies it.
 
+use super::supplied::apply_op;
 use super::{strip, QuantityLexicon, Record};
 use qlm_alu::number::{locate, NumberWords};
 use qlm_alu::{Alu, AluOp, Value};
@@ -40,7 +41,7 @@ pub fn parse_segment<S: AsRef<str>>(
     for (j, value) in locate(&stripped, &words, lex.max_chars) {
         let word = lex.number_words.contains_key(s[j]);
         let value = match s.get(j + 1).and_then(|n| lex.scale_after.get(*n)) {
-            Some(f) => match alu.apply(AluOp::Mul, &[value, f.clone()]) {
+            Some(f) => match apply_op(AluOp::Mul, &value, f, alu) {
                 Ok(v) => v,
                 Err(_) => continue,
             },

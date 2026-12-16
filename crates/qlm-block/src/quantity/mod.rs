@@ -43,8 +43,7 @@ pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueRe
 pub use tokens::NumeralTokens;
 pub use transform::{Domain, Transform};
 
-use qlm_alu::number::{locate, NumberWords};
-use qlm_alu::{Alu, AluOp, Value};
+use qlm_alu::{Alu, Value};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -99,52 +98,30 @@ pub struct QuantityState {
 
 impl QuantityState {
     /// Read the records of `tokens`. Scaling is exact (through the ALU, under `alu`'s limits);
-    /// a scaled value the ALU refuses is not a record.
+    /// a scaled value the ALU refuses is not a record. The whole-frame form of the one segment parser
+    /// ([`mention::parse_segment`] over [`mention::sentences`], [`mention::frame_records`]): no parse of its own.
     pub fn read<S: AsRef<str>>(
         tokens: &[S],
         lex: &QuantityLexicon,
         alu: &Alu,
     ) -> Result<QuantityState, String> {
+        // one parser: the T3 segment parse (mention.rs), applied to each sentence, and the frame's records from it
         let tokens: Vec<String> = tokens.iter().map(|t| t.as_ref().to_string()).collect();
-        let mut sentences = Vec::new();
-        let mut start = 0;
-        for (i, t) in tokens.iter().enumerate() {
-            if lex.sentence_end.contains(t) {
-                sentences.push(start..i + 1);
-                start = i + 1;
-            }
-        }
-        if start < tokens.len() {
-            sentences.push(start..tokens.len());
-        }
-        let ends_question = |r: &Range<usize>| lex.question_end.contains(&tokens[r.end - 1]);
-        let question =
-            (sentences.iter().rposition(ends_question)).or_else(|| sentences.len().checked_sub(1));
-        let words = NumberWords::new(lex.number_words.clone());
-        let mut records = Vec::new();
-        for (si, r) in sentences.iter().enumerate() {
-            let s = &tokens[r.clone()];
-            let stripped: Vec<&str> = s.iter().map(|t| strip(t, &lex.prefixes)).collect();
-            for (j, value) in locate(&stripped, &words, lex.max_chars) {
-                let word = lex.number_words.contains_key(&s[j]);
-                if word && Some(si) == question && lex.not_in_question.contains(&s[j]) {
-                    continue;
-                }
-                let value = match s.get(j + 1).and_then(|n| lex.scale_after.get(n)) {
-                    Some(f) => match alu.apply(AluOp::Mul, &[value, f.clone()]) {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    },
-                    None => value,
-                };
-                records.push(Record {
-                    value,
-                    sentence: si,
-                    position: j,
-                    word,
-                });
-            }
-        }
+        let sentences = mention::sentences(&tokens, lex);
+        let mentions: Vec<Vec<mention::Mention>> = (sentences.iter())
+            .map(|r| mention::parse_segment(&tokens[r.clone()], lex, alu))
+            .collect();
+        let segments: Vec<mention::FrameSegment> = (sentences.iter().zip(&mentions))
+            .map(|(r, m)| mention::FrameSegment {
+                tokens: &tokens[r.clone()],
+                mentions: m,
+            })
+            .collect();
+        let question = mention::question(&segments, lex);
+        let records = (mention::frame_records(&segments, lex).into_iter())
+            .map(|r| r.record)
+            .collect();
+        drop(segments);
         Ok(QuantityState {
             tokens,
             sentences,
