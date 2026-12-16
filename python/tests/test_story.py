@@ -205,6 +205,45 @@ try:
     small.reset()
     check(small.tokens == 0 and small.sentences == 0 and small.history() == [], "StorySession.reset begins a new story")
 
+    # readout terms over named rows, on the graph: each term's row on the position's node, inspection, interventions
+    tabs = {"ew": np.ascontiguousarray(0.5 * rng.standard_normal((V1, 3)))}
+    terms = [{"parts": [("ew", 1), ("ew", 2)], "w": np.ascontiguousarray(0.3 * rng.standard_normal((6, V1)))},
+             {"parts": [{"decayed_mean": "ew", "min_offset": 2, "decays": [0.7, 0.9]}],
+              "w": np.ascontiguousarray(0.3 * rng.standard_normal((7, V1)))}]
+    mr = m.with_readout_rows({"before": END, "tables": tabs, "terms": terms})
+    a, plain = mr.story_session(10_000), m.story_session(10_000)
+    check(plain.readout_rows() is None and plain.readout_terms() == [], "without readout terms: no rows, no terms")
+    raises(lambda: m.story_session(10).set_readout_rows([]), "set_readout_rows refuses a model without readout terms")
+
+    def summed(t):
+        z = plain.base_logits()
+        for x in t:
+            z = z + x["contribution"]
+        return z
+    sums_ok = iv_ok = restore_ok = True
+    for y in stories[0][0] + stories[0][1]:
+        rows, t = a.readout_rows(), a.readout_terms()
+        before = a.base_logits()
+        sums_ok &= ([len(r) for r in rows] == [6, 7] and all(np.array_equal(r, x["row"]) for r, x in zip(rows, t))
+                    and np.array_equal(summed(t), before))
+        new = [rows[0], 2.0 * rows[1] + 0.25]
+        a.set_readout_rows(new)
+        after = a.base_logits()
+        iv_ok &= (np.array_equal(a.readout_rows()[1], new[1]) and np.array_equal(summed(a.readout_terms()), after)
+                  and not np.array_equal(after, before))
+        a.set_readout_rows(rows)
+        restore_ok &= np.array_equal(a.base_logits(), before)
+        a.push(y)
+        plain.push(y)
+    check(sums_ok, "readout_terms: each term's row is the row on the node; the contributions add up to base_logits (identical)")
+    check(iv_ok, "set_readout_rows: the readout multiplies the replaced rows (identical to the plain logits plus their contributions)")
+    check(restore_ok, "set_readout_rows: restoring the computed rows restores base_logits (identical)")
+    rows = a.readout_rows()
+    raises(lambda: a.set_readout_rows(rows[:1]), "set_readout_rows refuses a count that is not the terms'")
+    raises(lambda: a.set_readout_rows([rows[0], rows[1][:-1]]), "set_readout_rows refuses a width that is not the term's")
+    raises(lambda: a.set_readout_rows([rows[0], np.r_[rows[1][:-1], np.nan]]), "set_readout_rows refuses a value that is not finite")
+    check(all(np.array_equal(x, y) for x, y in zip(a.readout_rows(), rows)), "a refused intervention changes nothing")
+
     # replaced coefficients (calibration): none replaced is the same model; all zero is the sentence model
     same = m.with_story_params().score_stories(stories, 10_000)
     check(all(np.array_equal(a, b) for a, b in zip(same, full)), "with_story_params() keeps the scores (identical)")

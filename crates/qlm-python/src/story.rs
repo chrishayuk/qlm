@@ -182,6 +182,37 @@ impl PyStorySession {
         self.inner.readout_input().into_pyarray(py)
     }
 
+    /// The model's readout terms over named rows at the next position, in list order: per term {"row": the row the
+    /// readout multiplies (read from the position's node, `readout.term{i}`), "contribution": what it adds to the
+    /// logits after its filters}. `base_logits()` is the block's readout plus the contributions, added in order.
+    /// Empty without readout terms.
+    fn readout_terms<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        (self.inner.readout_terms().into_iter())
+            .map(|t| {
+                let d = PyDict::new(py);
+                d.set_item("row", t.row.into_pyarray(py))?;
+                d.set_item("contribution", t.contribution.into_pyarray(py))?;
+                Ok(d)
+            })
+            .collect()
+    }
+
+    /// The readout terms' rows at the next position, as the readout reads them from the position's node (list
+    /// order); None without readout terms.
+    fn readout_rows<'py>(&self, py: Python<'py>) -> Option<Vec<Bound<'py, PyArray1<f64>>>> {
+        (self.inner.readout_rows())
+            .map(|rows| rows.into_iter().map(|r| r.into_pyarray(py)).collect())
+    }
+
+    /// An intervention: replaces the readout terms' rows at the next position on its node (`rows[i]`: term i's),
+    /// so the readout and every read of the node see them until the next token; the next position is computed
+    /// afresh from the story. Refused (ValueError, nothing changed): a model without readout terms, a count or a
+    /// width that is not the terms', a value that is not finite.
+    fn set_readout_rows(&mut self, rows: Vec<PyReadonlyArray1<'_, f64>>) -> PyResult<()> {
+        let rows: Vec<Vec<f64>> = rows.iter().map(|r| r.as_array().to_vec()).collect();
+        self.inner.set_readout_rows(&rows).map_err(story_err)
+    }
+
     /// The next position's reads and the addressing behind them; the session is unchanged.
     /// `addressing[name]`: the eligible candidates' `index` (position in the sentence, -1 for
     /// START; for `story` the candidate's rank), `token`, unnormalised `score`, working-graph

@@ -19,6 +19,9 @@
 //!   - where the model reads them, the dense rows [`EMBED`] (the embedding, read by first-pass
 //!     states on a model with a value table) and `block.value.head{i}` ([`HEAD_VALUE`]: further
 //!     head `i`'s values).
+//! - **Readout term rows.** On a model with readout terms over named rows, each query node also carries every
+//!   term's row at its position (`readout.term{i}`, [`READOUT_TERM`]): what the readout multiplies by the term's
+//!   weights. Written once the position is complete; replacing one is an intervention.
 //! - **Sentence nodes** ([`NodeKind::Sentence`]). One per sentence, written before its first
 //!   token. It carries START's rows: it is START, the query at a sentence's first position and
 //!   the optional START read candidate. A sentence's tokens are the token nodes after its
@@ -97,6 +100,11 @@ pub const ROLE: &str = "block.role";
 /// ([`Model::second_pass`]): position p's state is a row on its query node (the sentence node for p = 0, else
 /// the token node at p - 1), written when position p's token is taken.
 pub const FIRST: &str = "block.first";
+/// The prefix of the dense types of a model's readout terms over named rows ([`crate::readout::rows`]): term `i`'s
+/// row at position p is a row of type `readout.term{i}` on p's query node (the sentence node at a sentence's first
+/// position, else the token node before it), written when position p is complete (its previous token taken, with
+/// its origin) and read by the readout from there, so an intervention is a write of that row.
+pub const READOUT_TERM: &str = "readout.term";
 
 /// Where a session's attention is addressed: over token arrays (the parity reference) or over
 /// Token nodes of a working graph, which holds at most `max_tokens` tokens.
@@ -117,6 +125,8 @@ struct RowTypes {
     first: Option<TypeId>,
     /// Per role block: its filter's row type (occurrence blocks), or none.
     roles: Vec<Option<TypeId>>,
+    /// Per readout term over named rows: its row type ([`READOUT_TERM`]).
+    readout: Vec<TypeId>,
 }
 
 /// The working graph of one session's tokens (see the module).
@@ -161,7 +171,16 @@ pub fn row_width(m: &Model) -> usize {
     } else {
         0
     };
-    m.address.q1 + tables * m.d() + first + role_rows(m).iter().flatten().sum::<usize>()
+    m.address.q1
+        + tables * m.d()
+        + first
+        + role_rows(m).iter().flatten().sum::<usize>()
+        + readout_rows(m).iter().sum::<usize>()
+}
+
+/// Per readout term over named rows, its row's width (none without them).
+fn readout_rows(m: &Model) -> Vec<usize> {
+    (m.readout_rows.as_ref()).map_or_else(Vec::new, |r| r.widths())
 }
 
 /// Per role block, the width of its filter's row (twice its states, for an occurrence block), or none.
@@ -238,6 +257,9 @@ impl TokenGraph {
                         w.map(|w| g.declare_dense(&format!("{ROLE}{i}"), w))
                             .transpose()
                     })
+                    .collect::<Result<_, _>>()?,
+                readout: (readout_rows(m).into_iter().enumerate())
+                    .map(|(i, w)| g.declare_dense(&format!("{READOUT_TERM}{i}"), w))
                     .collect::<Result<_, _>>()?,
             };
             (rows, g.types.id(POSITION))
@@ -346,6 +368,44 @@ impl TokenGraph {
         ))?;
         let n = self.query();
         self.graph.borrow_mut().set_dense(n, t, s)
+    }
+
+    /// Writes the readout terms' rows at the next position (`rows[i]`: term `i`'s, [`READOUT_TERM`]) on its query
+    /// node, replacing any there. Refused (nothing written): a count or a width that is not the model's, a value
+    /// that is not finite, or an open region (a row written inside a region could be discarded with it). The room
+    /// was checked with the node ([`row_width`] counts the rows).
+    pub(crate) fn set_readout(&self, rows: &[Vec<f64>]) -> Result<(), StateError> {
+        if rows.len() != self.rows.readout.len() {
+            return Err(StateError::Malformed("a row per readout term"));
+        }
+        let n = self.query();
+        let mut g = self.graph.borrow_mut();
+        if g.open_regions() > 0 {
+            return Err(StateError::Malformed(
+                "readout rows written while a region is open",
+            ));
+        }
+        for (row, &t) in rows.iter().zip(&self.rows.readout) {
+            if g.dense_width(t) != Some(row.len()) || row.iter().any(|x| !x.is_finite()) {
+                return Err(StateError::Malformed(
+                    "a readout row whose width is not its term's, or not finite",
+                ));
+            }
+        }
+        for (row, &t) in rows.iter().zip(&self.rows.readout) {
+            g.set_dense(n, t, row)?;
+        }
+        Ok(())
+    }
+
+    /// The readout terms' rows at the next position, from its query node ([`TokenGraph::set_readout`]), in term
+    /// order; None where they were not written.
+    pub(crate) fn readout(&self) -> Option<Vec<Vec<f64>>> {
+        let n = self.query();
+        let g = self.graph.borrow();
+        (self.rows.readout.iter())
+            .map(|&t| g.dense(n, t).map(<[f64]>::to_vec))
+            .collect()
     }
 
     /// Which of the token ids `0..n` are on the graph's Token nodes (every sentence's, END included): the story's

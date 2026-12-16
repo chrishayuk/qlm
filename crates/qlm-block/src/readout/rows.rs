@@ -24,8 +24,13 @@
 //! Tables, weights, offsets, decays, origin policies and `before` are model data; the engine only addresses,
 //! sums and multiplies.
 //!
-//! Applied in story execution only ([`crate::story::StorySession`] on its token graph), as the story read is;
-//! a model with readout rows is not a single-read model, so interventions and explanations refuse it.
+//! Applied in story execution only ([`crate::story::StorySession`] on its token graph), as the story read is.
+//! Each term's row at a position is written on the position's query node as the dense row `readout.term{i}`
+//! ([`crate::token_graph::READOUT_TERM`]) once the position is complete, and the readout multiplies the row it
+//! reads there: replacing it ([`crate::story::StorySession::set_readout_rows`]) is an intervention, and
+//! [`crate::story::StorySession::readout_terms`] reports each term's row and contribution. A model with readout
+//! rows is not a single-read model, so the block's own interventions and explanations
+//! (`intervene`, `explain`) still refuse it.
 
 /// A model table that terms read rows of: `rows x width`, row-major.
 #[derive(Clone, Debug, PartialEq)]
@@ -568,10 +573,13 @@ impl ReadoutRows {
         row
     }
 
-    fn check_inputs(&self, decay: &DecayState, filters: &Filters) {
+    fn check_filters(&self, filters: &Filters) {
         for s in [filters.seen, filters.attested].into_iter().flatten() {
             assert_eq!(s.len(), self.v1, "a flag per outcome");
         }
+    }
+
+    fn check_decay(&self, decay: &DecayState) {
         assert_eq!(
             decay.sums.len(),
             self.decayed().count(),
@@ -594,13 +602,20 @@ impl ReadoutRows {
     /// ([`Filters`]), each needed when a term has that filter ([`ReadoutRows::has_target`]): such a term's product
     /// is set to zero there before it is added.
     pub fn add_to(&self, z: &mut [f64], recent: &[usize], decay: &DecayState, filters: &Filters) {
+        self.check_decay(decay);
+        self.add_rows_to(z, &self.rows(recent, decay), filters);
+    }
+
+    /// As [`ReadoutRows::add_to`], with each term's row given (list order, each [`ReadoutRows::widths`] wide): the
+    /// rows a story session reads from its position's node, where they were written (or replaced by an
+    /// intervention). The arithmetic is [`ReadoutRows::add_to`]'s, which computes the rows and calls this.
+    pub fn add_rows_to(&self, z: &mut [f64], rows: &[Vec<f64>], filters: &Filters) {
         assert_eq!(z.len(), self.v1, "logits over v1 outcomes");
-        self.check_inputs(decay, filters);
+        self.check_rows(rows);
+        self.check_filters(filters);
         let mut acc = vec![0.0; self.v1];
-        let mut k = 0;
-        for term in &self.terms {
-            let row = self.row(term, recent, decay, &mut k);
-            self.contribution(term, &row, filters, &mut acc);
+        for (term, row) in self.terms.iter().zip(rows) {
+            self.contribution(term, row, filters, &mut acc);
             z.iter_mut().zip(&acc).for_each(|(s, &a)| *s += a);
         }
     }
@@ -614,16 +629,34 @@ impl ReadoutRows {
         decay: &DecayState,
         filters: &Filters,
     ) -> Vec<TermReading> {
-        self.check_inputs(decay, filters);
-        let mut k = 0;
-        (self.terms.iter())
-            .map(|term| {
-                let row = self.row(term, recent, decay, &mut k);
+        self.check_decay(decay);
+        self.readings_of(self.rows(recent, decay), filters)
+    }
+
+    /// As [`ReadoutRows::readings`], with each term's row given ([`ReadoutRows::add_rows_to`]).
+    pub fn readings_of(&self, rows: Vec<Vec<f64>>, filters: &Filters) -> Vec<TermReading> {
+        self.check_rows(&rows);
+        self.check_filters(filters);
+        (self.terms.iter().zip(rows))
+            .map(|(term, row)| {
                 let mut contribution = vec![0.0; self.v1];
                 self.contribution(term, &row, filters, &mut contribution);
                 TermReading { row, contribution }
             })
             .collect()
+    }
+
+    /// Each term's row width, in list order: what [`ReadoutRows::rows`] gives and [`ReadoutRows::add_rows_to`]
+    /// takes (a term's `w` is this many rows of `v1`).
+    pub fn widths(&self) -> Vec<usize> {
+        (self.terms.iter()).map(|t| t.w.len() / self.v1).collect()
+    }
+
+    fn check_rows(&self, rows: &[Vec<f64>]) {
+        assert_eq!(rows.len(), self.terms.len(), "a row per term");
+        for (r, w) in rows.iter().zip(self.widths()) {
+            assert_eq!(r.len(), w, "a term's row is its width");
+        }
     }
 
     /// One term's product with its row, zeroed where its filters exclude the outcome: into `acc` (overwritten).
