@@ -99,6 +99,15 @@ fn a_token_edit_is_logged_marked_and_changes_the_tokens_word() {
     let question = token_node(&s, 0);
     s.apply_graph_edit(set(question, id("and"))).unwrap();
     assert_eq!(s.document().graph().token(question), Some(id("and") as i64));
+    // the node's token rows are the new word's: those of the node pushed with "and" (word 3)
+    {
+        let g = s.document().graph();
+        let and_node = token_node(&s, 3);
+        for name in [qlm_block::token_graph::KEY, qlm_block::token_graph::VALUE] {
+            let t = g.types.get(name).unwrap();
+            assert_eq!(g.dense(question, t), g.dense(and_node, t), "{name}");
+        }
+    }
     let expected = GraphEdit::TokenSet {
         node: question,
         old: id("question"),

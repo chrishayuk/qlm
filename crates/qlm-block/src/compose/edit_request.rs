@@ -15,7 +15,7 @@
 //! rebuilt from the Token nodes is its own change.
 use super::graph_edit::{EditFailure, GraphEdit};
 use super::numeric_step::MentionTypes;
-use qlm_wgraph::basics::{NodeId, Token};
+use qlm_wgraph::basics::{NodeId, Token, TypeId};
 use qlm_wgraph::{Graph, RetokenError};
 
 /// A graph edit, as a caller asks for it.
@@ -93,7 +93,7 @@ pub struct TokenBounds {
 
 impl TokenBounds {
     /// `token` as a word a Token edit may write or replace.
-    fn word(&self, token: u32) -> Result<(), GraphEditError> {
+    pub(crate) fn word(&self, token: u32) -> Result<(), GraphEditError> {
         if token == self.end {
             return Err(GraphEditError::End);
         }
@@ -107,12 +107,18 @@ impl TokenBounds {
     }
 }
 
-/// Token node `node` takes word `token`, checked whole first ([`Graph::retoken`] changes nothing on a refusal).
+/// The rows a node is given for its token alone, by dense type (`crate::token_graph::TokenGraph::token_rows`).
+pub type TokenRows = Vec<(TypeId, Vec<f64>)>;
+
+/// Token node `node` takes word `token` and `rows`, the new token's rows (its address vector and value rows): the
+/// node is then what a node given `token` at push is, apart from its context's rows (roles, first-pass states), which
+/// stay those of the sentence as it was read. Checked whole first: on a refusal nothing changes.
 pub fn token_set(
     g: &mut Graph,
     bounds: TokenBounds,
     node: NodeId,
     token: u32,
+    rows: &TokenRows,
 ) -> Result<GraphEdit, GraphEditError> {
     bounds.word(token)?;
     let is_token = g.token_nodes().binary_search(&node).is_ok();
@@ -127,16 +133,38 @@ pub fn token_set(
             return Err(GraphEditError::MentionsQuantity { node });
         }
     }
+    // the node has every row the new token's rows replace (a Token node is given them at push): no row is added
+    let old_rows = (rows.iter())
+        .map(|(t, v)| match g.dense(node, *t) {
+            Some(r) if r.len() == v.len() => Ok((*t, r.to_vec())),
+            _ => Err(GraphEditError::Session(format!(
+                "Token {node} lacks its token rows"
+            ))),
+        })
+        .collect::<Result<TokenRows, _>>()?;
     g.retoken(node, Token::from(token)).map_err(|e| match e {
         RetokenError::NotAToken(n) => GraphEditError::NotAToken(n),
         RetokenError::End => GraphEditError::End,
         RetokenError::RegionOpen => GraphEditError::RegionOpen,
     })?;
+    if let Err(e) = write_rows(g, node, rows) {
+        // undone whole: the old token and rows back (each was written before, so neither can be refused)
+        g.retoken(node, Token::from(old))
+            .expect("the old token was accepted");
+        write_rows(g, node, &old_rows).expect("the old rows were accepted");
+        return Err(GraphEditError::Session(format!(
+            "Token {node}'s rows: {e:?}"
+        )));
+    }
     Ok(GraphEdit::TokenSet {
         node,
         old,
         new: token,
     })
+}
+
+fn write_rows(g: &mut Graph, node: NodeId, rows: &TokenRows) -> Result<(), qlm_wgraph::StateError> {
+    rows.iter().try_for_each(|(t, v)| g.set_dense(node, *t, v))
 }
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
@@ -147,9 +175,11 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 let bounds = (self.token_edit_bounds()).ok_or_else(|| {
                     GraphEditError::Session("a Token edit needs the token graph".into())
                 })?;
+                bounds.word(token)?;
+                let rows = self.token_rows(token).expect("a token graph (checked)");
                 let mut typed = None;
                 let out = self.edit_graph(|g| {
-                    token_set(g, bounds, node, token).map_err(|e| {
+                    token_set(g, bounds, node, token, &rows).map_err(|e| {
                         let f = EditFailure::from(e.to_string());
                         typed = Some(e);
                         f

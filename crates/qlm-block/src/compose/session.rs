@@ -365,6 +365,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         })
     }
 
+    /// The rows a node is given for token `tok` alone ([`crate::token_graph::TokenGraph::token_rows`]); `None` without a
+    /// token graph.
+    pub(super) fn token_rows(&self, tok: u32) -> Option<super::edit_request::TokenRows> {
+        let tg = self.base.token_graph_ref()?;
+        Some(tg.token_rows(self.base.model(), tok as usize))
+    }
+
     /// Drops the derived copies of the Token nodes' words a Token edit changed: the base session's cached next
     /// distribution and the numeric step's word index (both rebuilt from the nodes when next used). The story's own
     /// copies are not derived caches and are not touched ([`super::edit_request`]).
