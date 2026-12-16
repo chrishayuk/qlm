@@ -9,7 +9,9 @@
 //! index of its latest edit in that list), so a copy of the graph shows what was edited. Nothing an edit writes is
 //! produced by the session: a re-pointed mention is identified with an existing committed Result, and its span's
 //! author (`said/author`) is unchanged.
-//! Edits take effect at the next read (a word start is read once). A session with edits makes no fitting rows
+//! Edits take effect at the next read: every edit that changes the graph drops the distributions the session has
+//! already computed at the current position, so a read after the edit is computed from the edited graph (a word
+//! start's computation read is still made once). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
 use super::MentionTypes;
@@ -364,10 +366,15 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let done = match edit(&mut g) {
             Ok(done) => done,
             Err(f) => {
-                self.incomplete |= f.graph_changed;
+                if f.graph_changed {
+                    self.incomplete = true;
+                    self.forget_position();
+                }
                 return Err(f.message);
             }
         };
+        // the edit is on the graph: the distributions already read at this position are not (they are read again)
+        self.forget_position();
         let out = log_and_mark(&mut self.graph_edits, &mut g, done, mark);
         if out.is_err() {
             self.incomplete = true;

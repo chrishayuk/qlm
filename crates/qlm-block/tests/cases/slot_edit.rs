@@ -248,6 +248,47 @@ fn set_and_move_shift_the_read_toward_the_edit() {
     assert!(tested >= 2, "every slot of the addressed entity");
 }
 
+/// Read, edit, read again at the same position: the second read is the edited graph's (the one a session edited
+/// before its first read makes), not the distribution the first read cached; a self-write read again gives back every
+/// bit of the first read. Each distribution the session reports is checked: the stack's (`base_log_probs`) and the
+/// top's (`next_log_probs`).
+#[test]
+fn a_read_after_an_edit_at_the_same_position_is_the_edited_read() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
+    let (control, base) = edited(&c, &m, |_| {});
+    let (key, slots) = entries(&control).into_iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let v = other_value(&m, class, fact.value);
+    let (mut want, p) = edited(&c, &m, |s| s.set_slot(key, class, v).unwrap());
+    assert_ne!(bits(&p), bits(&base), "the edit changes the read");
+    let want_stack = want.base_log_probs().unwrap();
+    // read, then edit: the first read is the unedited one, the second the edited one
+    let (mut s, first) = edited(&c, &m, |_| {});
+    let first_stack = s.base_log_probs().unwrap();
+    assert_eq!(bits(&first), bits(&base));
+    s.set_slot(key, class, v).unwrap();
+    assert_eq!(
+        bits(&s.next_log_probs().unwrap()),
+        bits(&p),
+        "the read after the edit"
+    );
+    assert_eq!(bits(&s.base_log_probs().unwrap()), bits(&want_stack));
+    assert_ne!(bits(&want_stack), bits(&first_stack));
+    assert_eq!(
+        s.graph_edits(),
+        want.graph_edits(),
+        "the same edit recorded"
+    );
+    // a self-write after a read: every bit of the read again, and the edit recorded
+    let (mut same, first) = edited(&c, &m, |_| {});
+    same.set_slot(key, class, fact.value).unwrap();
+    assert_eq!(bits(&same.next_log_probs().unwrap()), bits(&first));
+    assert_eq!(bits(&same.base_log_probs().unwrap()), bits(&first_stack));
+    assert_eq!(same.graph_edits().len(), 1);
+}
+
 /// A move onto an entity that already holds the class replaces its value (recorded as `replaced`).
 #[test]
 fn a_move_onto_a_held_slot_replaces_it() {
