@@ -15,8 +15,19 @@
 //!
 //! Absent from a checkpoint: today's word-keyed gates, unchanged.
 
-use crate::CountedGate;
+use crate::{CountedGate, GateParams};
 use std::sync::Arc;
+
+/// CountedGate's estimator for an address table's reads: λ = (h + s·λc)/(n + s), λc = (hc + a)/(nc + a + b) over the
+/// coarse key (the first `coarse_len` components); a read applies where λ ≥ `min_lam`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AddressEstimator {
+    pub a: f64,
+    pub b: f64,
+    pub s: f64,
+    pub coarse_len: usize,
+    pub min_lam: f64,
+}
 
 /// The kinds of the newest word (family `K`), in row order.
 pub const KINDS: [&str; 5] = ["start", "end", "spelled", "number", "word"];
@@ -54,6 +65,45 @@ fn counted(f: &str) -> bool {
 }
 
 impl AddressTable {
+    /// A table from its counts (the construction path for model data; [`AddressTable::new`] takes built gates):
+    /// `families` and `bins` as for `new`, `classes` each base id's acquired class (None: no class), `value` and
+    /// `boolean` the cells `(key, n, h)` of each read (the key's strings as [`AddressTable::key`] forms them), with
+    /// CountedGate's estimator `est` (its width is the number of families).
+    pub fn from_counts(
+        families: Vec<String>,
+        bins: Vec<Vec<u64>>,
+        classes: &[Option<u32>],
+        value: &[(Vec<Option<String>>, u64, u64)],
+        boolean: Option<&[(Vec<Option<String>>, u64, u64)]>,
+        est: AddressEstimator,
+    ) -> Result<Self, String> {
+        let p = GateParams {
+            a: est.a,
+            b: est.b,
+            s: est.s,
+            width: families.len(),
+            coarse_len: est.coarse_len,
+            min_lam: est.min_lam,
+        };
+        let gate = |cells: &[(Vec<Option<String>>, u64, u64)]| {
+            let it = (cells.iter())
+                .map(|(k, n, h)| (k.iter().map(|x| x.as_deref()).collect::<Vec<_>>(), *n, *h));
+            CountedGate::from_counts(&[], it, p)
+                .map(Arc::new)
+                .map_err(|e| e.to_string())
+        };
+        let mut map = Vec::with_capacity(classes.len());
+        for c in classes {
+            map.push(match c {
+                None => 0,
+                Some(k) => k.checked_add(1).ok_or("a class index out of range")?,
+            });
+        }
+        let (value, boolean) = (gate(value)?, boolean.map(gate).transpose()?);
+        let v1 = map.len();
+        AddressTable::new(families, bins, Arc::new(map), value, boolean, v1)
+    }
+
     pub fn new(
         families: Vec<String>,
         bins: Vec<Vec<u64>>,

@@ -54,6 +54,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 mod acquire;
+mod address_table;
 mod args;
 mod attention;
 mod block;
@@ -118,6 +119,7 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
+    address_table::register(m)?;
     capability_address::register(m)?;
     graph_state::register(m)?;
     graph_address::register(m)?;

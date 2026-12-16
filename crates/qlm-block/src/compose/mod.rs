@@ -68,7 +68,8 @@ pub use numeric::{
     ReadPolicy, NUMERIC_KEPT,
 };
 pub use numeric_step::{
-    AddressTable, Features, InvokeCandidate, InvokeRead, InvokeRow, ADDRESS_FAMILIES, KINDS,
+    AddressEstimator, AddressTable, Features, InvokeCandidate, InvokeRead, InvokeRow,
+    ADDRESS_FAMILIES, KINDS,
 };
 pub use numeric_step::{
     NumericStep, NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, NUMERIC_POSTERIOR,

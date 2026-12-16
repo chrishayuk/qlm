@@ -148,7 +148,7 @@ mod settle;
 #[cfg(test)]
 mod settle_tests;
 
-pub use address::{AddressTable, Features, ADDRESS_FAMILIES, KINDS};
+pub use address::{AddressEstimator, AddressTable, Features, ADDRESS_FAMILIES, KINDS};
 
 pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
 

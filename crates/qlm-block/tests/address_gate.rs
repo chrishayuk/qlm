@@ -398,3 +398,112 @@ fn a_malformed_table_is_refused() {
     assert!(t(&["R"], vec![vec![0]], classes.clone(), 2).is_err());
     assert!(t(&[], vec![], classes, 1).is_err());
 }
+
+/// The construction path for model data: a table from its counts equals one from built gates.
+#[test]
+fn a_table_from_counts_equals_one_from_gates() {
+    let m = model();
+    let (_, address) = compositions(&m);
+    let built = address
+        .data()
+        .numeric
+        .as_ref()
+        .unwrap()
+        .address
+        .clone()
+        .unwrap();
+    let w = words(&m);
+    let class_of = |s: &str| match s {
+        "\n" => format!("c{}", m.end()),
+        s => format!("c{}", w.iter().position(|x| x == s).unwrap()),
+    };
+    let cells: Vec<(Vec<Option<String>>, u64, u64)> = (counted().into_iter())
+        .map(|(k, n, h)| (k.iter().map(|x| x.map(class_of)).collect(), n, h))
+        .collect();
+    let classes: Vec<Option<u32>> = (0..m.v1() as u32).map(Some).collect();
+    let p = params(2);
+    let est = AddressEstimator {
+        a: p.a,
+        b: p.b,
+        s: p.s,
+        coarse_len: p.coarse_len,
+        min_lam: p.min_lam,
+    };
+    let fam = || vec!["c2".to_string(), "c1".to_string()];
+    let t = AddressTable::from_counts(fam(), vec![vec![], vec![]], &classes, &cells, None, est)
+        .unwrap();
+    assert_eq!(t, built);
+    // refused as `new` refuses, and a class index past u32
+    assert!(
+        AddressTable::from_counts(fam(), vec![vec![0], vec![]], &classes, &cells, None, est)
+            .is_err()
+    );
+    let over = vec![Some(u32::MAX); m.v1()];
+    assert!(
+        AddressTable::from_counts(fam(), vec![vec![], vec![]], &over, &cells, None, est).is_err()
+    );
+}
+
+/// After a sign word the read continues: no new read is made at the next word start, so its weight is the read's
+/// posterior after the sign word, λ·m / ((1 − λ)·p + λ·m), with m the read's share of negative values among its sayable
+/// values and p the sign word's probability below the read (the
+/// sequence mixture's Bayes update, carried on the graph as numeric.continues), not the table's value under that word
+/// start's key. This is the one row of mid-training's 200-row parity fixture that differs from the table, by design.
+#[test]
+fn a_read_across_a_sign_word_keeps_its_weight() {
+    let m = model();
+    let (_, address) = compositions(&m);
+    let table = address
+        .data()
+        .numeric
+        .as_ref()
+        .unwrap()
+        .address
+        .clone()
+        .unwrap();
+    let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    ids.push(m.end() as u32);
+    ids.extend(["answer", ":", "-", "7"].map(id));
+    let mut s = address
+        .session_with(m.clone(), Policy::Threshold, 64, Some(Box::new(Flat)))
+        .unwrap();
+    let cfg = InvokeRowsConfig {
+        top_k: 1000,
+        every: false,
+        positions: RowPositions::All,
+        classes: None,
+    };
+    let rows = s.invoke_rows(&ids, &cfg).unwrap();
+    let (at_sign, after) = (&rows[ids.len() - 2], &rows[ids.len() - 1]);
+    assert_eq!(at_sign.y, id("-"));
+    assert!(
+        !at_sign.continues && at_sign.value.lam >= at_sign.min_lam,
+        "the read applies at the sign word"
+    );
+    assert!(after.continues, "the read continues across the sign word");
+    let lam = at_sign.value.lam;
+    let mass: f64 = (at_sign.value.top.iter())
+        .filter(|c| c.value.starts_with('-'))
+        .map(|c| c.q)
+        .sum();
+    assert!(
+        mass > 0.0 && at_sign.value.count <= 1000,
+        "every value is in top: {}",
+        at_sign.value.count
+    );
+    // the kernel's update (ValueReadSession::push): the read's mass on negative values among its sayable values,
+    // against the distribution below the read
+    let mass = mass / at_sign.value.sayable;
+    let p = at_sign.log_p_lang.exp();
+    let post = lam * mass / ((1.0 - lam) * p + lam * mass);
+    assert!(
+        (after.value.lam - post).abs() < 1e-12,
+        "{post} vs {}",
+        after.value.lam
+    );
+    assert_ne!(after.value.lam.to_bits(), lam.to_bits());
+    // the key reported there is the word start's own, and the table gives it another weight
+    let key: Vec<Option<String>> = serde_json::from_value(after.features["key"].clone()).unwrap();
+    let own = table.lam(&key, false).unwrap().unwrap();
+    assert_ne!(own.to_bits(), after.value.lam.to_bits(), "{own}");
+}
