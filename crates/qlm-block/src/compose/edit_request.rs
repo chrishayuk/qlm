@@ -57,6 +57,10 @@ pub enum GraphEditError {
     RowsRefused { node: NodeId },
     /// The token-edit capability was claimed outside the logged edit route ([`TokenEditUnavailable`]).
     Unavailable,
+    /// The story's stores could not be rebuilt from the edited nodes (`crate::StorySession::reindex`). Not reached
+    /// after a Token edit's checks: it keeps the number of Tokens and their sentences (END is refused) and writes a
+    /// word of the vocabulary, so the nodes stay a story the session's limits accept.
+    Reindex(crate::story::IndexMismatch),
     /// The session refused before the edit was checked (after a failed push, during a push or a read, a graph
     /// without budgets): the edit route's own refusals, text until 17 Dec 2026, when the mention and slot edits move
     /// onto this entry point and the route's refusals become typed variants with theirs (NEW_NODE_IN_REGION).
@@ -101,6 +105,7 @@ impl std::fmt::Display for GraphEditError {
                 write!(f, "the graph refused Token {node}'s new rows (the edit was undone)")
             }
             GraphEditError::Unavailable => TokenEditUnavailable.fmt(f),
+            GraphEditError::Reindex(e) => write!(f, "the story's stores after the edit: {e}"),
             GraphEditError::Session(m) => f.write_str(m),
         }
     }
@@ -242,11 +247,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                     })
                 });
                 match out {
-                    // the base session's distribution and the numeric step's word index are copies of the words
-                    Ok(()) => {
-                        self.forget_token_copies();
-                        Ok(())
-                    }
+                    // the story's stores and the numeric step's word index are indexes of the words
+                    Ok(()) => self
+                        .reindex_after_token_edit()
+                        .map_err(GraphEditError::Reindex),
                     Err(m) => Err(typed.unwrap_or(GraphEditError::Session(m))),
                 }
             }

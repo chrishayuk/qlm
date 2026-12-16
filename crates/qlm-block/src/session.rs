@@ -120,9 +120,12 @@ impl<M: Deref<Target = Model>> Session<M> {
         self.graph.as_ref()
     }
 
-    /// Drops the cached next distribution: a graph edit changed the Token nodes it was computed from, so it is
-    /// computed again when next asked for.
-    pub(crate) fn forget_next(&self) {
+    /// Replaces the story read's candidates this sentence reads with `story`, rebuilt from the story's nodes after
+    /// an edit of a completed sentence, and drops the cached next distribution (computed from the old ones, and from
+    /// the Token nodes before the edit). The sentence's own rows (role filters, first-pass states) do not read the
+    /// candidates: they enter only when a position is finished.
+    pub(crate) fn replace_story(&mut self, story: Option<crate::story::StoryContext>) {
+        self.story = story;
         self.pending.borrow_mut().take();
     }
 

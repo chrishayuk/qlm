@@ -6,7 +6,8 @@ read has no mentions and no reads, its graph copy is readable, every interventio
 record has no graph-edit key. Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
 the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
 text held constant changes the read. Part 4 (default) edits a completed sentence's Token through apply_graph_edit:
-typed refusals change nothing, an accepted edit is recorded and marked. Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
+typed refusals change nothing, an accepted edit is recorded and marked, and the story's stores are indexes of the
+Token nodes before and after it (story_diagnostics, whose split adds up to the base logits). Part 2 runs when QLM_NUMERIC_CK names a checkpoint with a numeric read: two
 questions answered in one session give each answering read with its own operands; a value edit with the text held
 constant changes the next distribution and is recorded; refusals are named; reading the accounts changes nothing.
 
@@ -245,7 +246,16 @@ def part4():
             check(False, "a tuple is not an edit request")
         except TypeError:
             check(True, "a tuple is not an edit request")
+        diag = s.story_diagnostics()
+        split = diag["split"]
+        z = np.array(split["block"])
+        for t in split["terms"]:
+            z = z + t["contribution"]
+        check(diag["indexes"] is None, "the story's stores are indexes of its Token nodes")
+        check(np.array_equal(z, split["base"]), "the story split adds up to the base logits")
+        check(all(t["kind"] in ("lookup", "decayed") for t in split["terms"]), "each term names its store")
         s.apply_graph_edit(E.TokenSet(toks[0], word))
+        check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS
         got = s.record().get(E.GRAPH_EDITS_KEY, [])
         check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == toks[0]

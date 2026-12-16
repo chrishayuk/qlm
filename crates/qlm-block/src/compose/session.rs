@@ -384,14 +384,15 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Some(tg.token_rows(self.base.model(), tok as usize))
     }
 
-    /// Drops the derived copies of the Token nodes' words a Token edit changed: the base session's cached next
-    /// distribution and the numeric step's word index (both rebuilt from the nodes when next used). The story's own
-    /// copies are not derived caches and are not touched ([`super::edit_request`]).
-    pub(super) fn forget_token_copies(&self) {
-        self.base.forget_next();
+    /// Rebuilds what is derived from the Token nodes' words after a Token edit changed one: the story's stores
+    /// ([`StorySession::reindex`]: counts, admitted memory, sentence terms, the open sentence's story-read
+    /// candidates and its cached next distribution; the decayed-mean sums restart at the next read) and the numeric
+    /// step's word index (rebuilt when next used).
+    pub(super) fn reindex_after_token_edit(&mut self) -> Result<(), crate::story::IndexMismatch> {
         if let Some(n) = &self.numeric {
             n.forget_words();
         }
+        self.base.reindex()
     }
 
     /// Value reads computed so far (derivations run), for diagnostics.

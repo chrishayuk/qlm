@@ -136,6 +136,13 @@ impl StoryState {
         &o == self
     }
 
+    /// This story with `other`'s count of tokens taken (the counter [`StoryState::same_story`] leaves out): a story
+    /// rebuilt from its nodes keeps the bound on further pushes its incremental copy had.
+    pub(crate) fn taking_count_of(mut self, other: &StoryState) -> StoryState {
+        self.tokens = other.tokens;
+        self
+    }
+
     /// How many completed sentences' words it keeps ([`StoryState::keeping`]).
     pub fn kept(&self) -> usize {
         self.keep

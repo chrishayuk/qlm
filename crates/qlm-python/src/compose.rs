@@ -307,6 +307,41 @@ impl PyComposedSession {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
 
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check and the split
+    /// together). {"indexes": None when every store the story keeps beside its Token nodes is their index, else
+    /// {"store", "error"} for the first that is not; "split": {"block": the block's own logits, "terms": [{"kind":
+    /// "lookup" or "decayed", "contribution"}] in order (block plus the contributions, added in order, is base bit
+    /// for bit), "base": the base logits, "corrected": the story corrections applied to base}}.
+    fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        let story = self.inner.base();
+        let out = PyDict::new(py);
+        match story.check_indexes() {
+            Ok(()) => out.set_item("indexes", py.None())?,
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item("store", e.store())?;
+                d.set_item("error", e.to_string())?;
+                out.set_item("indexes", d)?;
+            }
+        }
+        let s = story.story_split();
+        let split = PyDict::new(py);
+        split.set_item("block", s.block.into_pyarray(py))?;
+        let terms = (s.terms.into_iter())
+            .map(|t| {
+                let d = PyDict::new(py);
+                d.set_item("kind", t.kind.name())?;
+                d.set_item("contribution", t.contribution.into_pyarray(py))?;
+                Ok(d)
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        split.set_item("terms", terms)?;
+        split.set_item("base", s.base.into_pyarray(py))?;
+        split.set_item("corrected", s.corrected.into_pyarray(py))?;
+        out.set_item("split", split)?;
+        Ok(out)
+    }
+
     /// The stack's distribution over the base vocabulary at the current position (before the
     /// open vocabulary).
     fn base_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {

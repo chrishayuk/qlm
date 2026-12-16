@@ -365,12 +365,17 @@ impl TokenGraph {
     }
 
     /// Brings `known` (Token node ids, oldest first) and `tokens` (their tokens) up to the graph's Token nodes,
-    /// appending the new ones. When `known` is not a prefix of the graph's Token nodes, both start again from
-    /// the first; returns whether they did.
+    /// appending the new ones. When the (node, token) pairs `known` and `tokens` are not a prefix of the graph's
+    /// Token nodes and their tokens (a node gone, or a node's token changed by an edit), both start again from the
+    /// first; returns whether they did. With no token changed it only appends, as an id-only rule would: what is
+    /// derived over them is a function of the nodes' tokens, not of their ids.
     pub fn sync_tokens(&self, known: &mut Vec<NodeId>, tokens: &mut Vec<usize>) -> bool {
         let g = self.graph.borrow();
         let all = g.token_nodes();
-        let again = all.len() < known.len() || all[..known.len()] != known[..];
+        let token = |n: NodeId| g.token(n).map(|t| t as usize);
+        let again = all.len() < known.len()
+            || all[..known.len()] != known[..]
+            || (known.iter().zip(tokens.iter())).any(|(&n, &t)| token(n) != Some(t));
         if again {
             known.clear();
             tokens.clear();
