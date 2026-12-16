@@ -9,7 +9,7 @@
 //! (value, sentence, position, word). The question filter (`not_in_question`) is a property of the frame (which
 //! sentence is its question), so a mention carries the lexicon fact (`skip_in_question`) and the frame applies it.
 
-use super::supplied::apply_op;
+use super::supplied::try_apply;
 use super::{strip, QuantityLexicon, Record};
 use qlm_alu::number::{locate, NumberWords};
 use qlm_alu::{Alu, AluOp, Value};
@@ -28,12 +28,13 @@ pub struct Mention {
 }
 
 /// The mentions of one segment's tokens, in order. The segment is one sentence or a piece of one: no sentence is split
-/// here, and no question filter is applied (that is the frame's).
+/// here, and no question filter is applied (that is the frame's). A scaled value the ALU refuses is not a mention;
+/// any other failure of the scaling is an error, not a dropped number.
 pub fn parse_segment<S: AsRef<str>>(
     tokens: &[S],
     lex: &QuantityLexicon,
     alu: &Alu,
-) -> Vec<Mention> {
+) -> Result<Vec<Mention>, String> {
     let s: Vec<&str> = tokens.iter().map(|t| t.as_ref()).collect();
     let words = NumberWords::new(lex.number_words.clone());
     let stripped: Vec<&str> = s.iter().map(|t| strip(t, &lex.prefixes)).collect();
@@ -41,8 +42,9 @@ pub fn parse_segment<S: AsRef<str>>(
     for (j, value) in locate(&stripped, &words, lex.max_chars) {
         let word = lex.number_words.contains_key(s[j]);
         let value = match s.get(j + 1).and_then(|n| lex.scale_after.get(*n)) {
-            Some(f) => match apply_op(AluOp::Mul, &value, f, alu) {
+            Some(f) => match try_apply(AluOp::Mul, &value, f, alu)? {
                 Ok(v) => v,
+                // the ALU refused the scaled value: not a quantity
                 Err(_) => continue,
             },
             None => value,
@@ -54,7 +56,7 @@ pub fn parse_segment<S: AsRef<str>>(
             skip_in_question: word && lex.not_in_question.contains(s[j]),
         });
     }
-    out
+    Ok(out)
 }
 
 /// A frame's sentences as segments: each its tokens and its mentions.

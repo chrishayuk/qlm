@@ -44,7 +44,8 @@ fn a_segment_gives_its_mentions_with_their_lexicon_facts() {
         &toks("tom has $5 , three apples and 20 % of twice that ."),
         &lex(),
         &alu(),
-    );
+    )
+    .unwrap();
     let got: Vec<(String, usize, bool, bool)> = (m.iter())
         .map(|x| (x.value.to_string(), x.position, x.word, x.skip_in_question))
         .collect();
@@ -58,8 +59,12 @@ fn a_segment_gives_its_mentions_with_their_lexicon_facts() {
         ]
         .map(|(v, p, w, s)| (v.to_string(), p, w, s))
     );
-    assert!(parse_segment(&Vec::<String>::new(), &lex(), &alu()).is_empty());
-    assert!(parse_segment(&toks("no numbers here ."), &lex(), &alu()).is_empty());
+    assert!(parse_segment(&Vec::<String>::new(), &lex(), &alu())
+        .unwrap()
+        .is_empty());
+    assert!(parse_segment(&toks("no numbers here ."), &lex(), &alu())
+        .unwrap()
+        .is_empty());
 }
 
 #[test]
@@ -67,7 +72,7 @@ fn a_scale_the_alu_refuses_drops_the_mention() {
     // 10^30 % needs a product past 64 result bits: refused, so not a mention (as the whole-frame parse)
     let tight = Alu::new(Limits::bounded(64, 1 << 16));
     let t = toks("1000000000000000000000000000000 % .");
-    assert!(parse_segment(&t, &lex(), &tight).is_empty());
+    assert!(parse_segment(&t, &lex(), &tight).unwrap().is_empty());
     assert_eq!(
         QuantityState::read(&t, &lex(), &tight)
             .unwrap()
@@ -75,7 +80,7 @@ fn a_scale_the_alu_refuses_drops_the_mention() {
             .len(),
         0
     );
-    assert_eq!(parse_segment(&t, &lex(), &alu()).len(), 1);
+    assert_eq!(parse_segment(&t, &lex(), &alu()).unwrap().len(), 1);
 }
 
 #[test]
@@ -83,7 +88,7 @@ fn the_question_filter_applies_to_the_frames_question_only() {
     let segs: Vec<Vec<String>> = vec![toks("half of 8 ."), toks("twice 3 ?"), toks("half 4")];
     let mentions: Vec<_> = segs
         .iter()
-        .map(|s| parse_segment(s, &lex(), &alu()))
+        .map(|s| parse_segment(s, &lex(), &alu()).unwrap())
         .collect();
     let view = |k: usize| -> Vec<FrameSegment> {
         (segs.iter().zip(&mentions).take(k))
@@ -134,7 +139,7 @@ fn assembled_records_equal_the_whole_parse_on_every_prefix() {
             let ranges = sentences(t, &lex());
             let mentions: Vec<_> = ranges
                 .iter()
-                .map(|r| parse_segment(&t[r.clone()], &lex(), &alu()))
+                .map(|r| parse_segment(&t[r.clone()], &lex(), &alu()).unwrap())
                 .collect();
             let segs: Vec<FrameSegment> = (ranges.iter().zip(&mentions))
                 .map(|(r, m)| FrameSegment {

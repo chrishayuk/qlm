@@ -110,7 +110,7 @@ impl QuantityState {
         let sentences = mention::sentences(&tokens, lex);
         let mentions: Vec<Vec<mention::Mention>> = (sentences.iter())
             .map(|r| mention::parse_segment(&tokens[r.clone()], lex, alu))
-            .collect();
+            .collect::<Result<_, _>>()?;
         let segments: Vec<mention::FrameSegment> = (sentences.iter().zip(&mentions))
             .map(|(r, m)| mention::FrameSegment {
                 tokens: &tokens[r.clone()],

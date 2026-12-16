@@ -6,7 +6,7 @@
 
 use crate::invoke::Invocable;
 use crate::quantity::Domain;
-use qlm_alu::{Alu, AluOp, Value};
+use qlm_alu::{Alu, AluError, AluOp, Value};
 use qlm_program::contract::{Limit, Outcome};
 use qlm_program::primitive::{alu_operation, run, Refusal, PRIMITIVE_ARITY, PRIMITIVE_STEPS};
 use std::sync::OnceLock;
@@ -107,12 +107,58 @@ pub fn supplied(op: AluOp) -> Result<Invocable, String> {
 /// value, or the ALU's own refusal with the ALU's own text (exactly what a direct ALU call gave, so callers that report
 /// it are unchanged). The one way the numeric read's mentions and the comparisons apply an ALU operation.
 pub fn apply_op(op: AluOp, a: &Value, b: &Value, alu: &Alu) -> Result<Value, String> {
+    try_apply(op, a, b, alu)?.map_err(|e| e.to_string())
+}
+
+/// [`apply_op`] with the ALU's refusal kept apart: `Ok(Err(e))` is the ALU's own refusal of these values (a reader may
+/// drop the value), `Err` any other failure (no supplied operation, an execution error), which a reader must not
+/// mistake for a refused number.
+pub fn try_apply(
+    op: AluOp,
+    a: &Value,
+    b: &Value,
+    alu: &Alu,
+) -> Result<Result<Value, AluError>, String> {
     let entry = set()?
         .get(op)
         .ok_or_else(|| format!("{} is not a supplied binary operation", op.name()))?;
-    match run(&entry.op, &[a.clone(), b.clone()], alu).result {
-        Ok(v) => Ok(v),
-        Err(Refusal::Alu(e)) => Err(e.to_string()),
-        Err(Refusal::Exec(e)) => Err(format!("{} {a} {b}: {e:?}", op.name())),
+    split(op, run(&entry.op, &[a.clone(), b.clone()], alu).result)
+}
+
+/// The ALU's refusal kept as a value; an execution error as a failure.
+fn split(op: AluOp, r: Result<Value, Refusal>) -> Result<Result<Value, AluError>, String> {
+    match r {
+        Ok(v) => Ok(Ok(v)),
+        Err(Refusal::Alu(e)) => Ok(Err(e)),
+        Err(Refusal::Exec(e)) => Err(format!("{}: {e:?}", op.name())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_alu::Limits;
+
+    /// The ALU's refusal is a value (a reader may drop the number); an execution error is a failure it must not
+    /// mistake for one.
+    #[test]
+    fn an_alu_refusal_is_kept_apart_from_an_execution_failure() {
+        let alu = Alu::new(Limits::bounded(64, 256));
+        let (one, zero) = (Value::int(1), Value::int(0));
+        assert!(matches!(
+            try_apply(AluOp::Quot, &one, &zero, &alu),
+            Ok(Err(_))
+        ));
+        assert_eq!(
+            try_apply(AluOp::Mul, &Value::int(3), &Value::int(4), &alu),
+            Ok(Ok(Value::int(12)))
+        );
+        let wrong_arity = run(&alu_operation(AluOp::Add).unwrap(), &[one], &alu).result;
+        assert!(split(AluOp::Add, wrong_arity)
+            .unwrap_err()
+            .starts_with("ADD"));
+        assert!(try_apply(AluOp::Neg, &zero, &zero, &alu)
+            .unwrap_err()
+            .contains("not a supplied binary operation"));
     }
 }

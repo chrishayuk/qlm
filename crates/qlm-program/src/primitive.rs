@@ -95,6 +95,11 @@ mod tests {
             Value::int(7),
             Value::int(-3),
             Value::Bool(true),
+            Value::ratio(1, 2).unwrap(),
+            Value::ratio(-7, 3).unwrap(),
+            // beyond the ALU's limits (64 result bits): refused as the direct call refuses it
+            Value::int(qlm_alu::BigInt::from(1) << 80u32),
+            Value::int(-(qlm_alu::BigInt::from(1) << 300u32)),
         ];
         for op in AluOp::ALL
             .into_iter()

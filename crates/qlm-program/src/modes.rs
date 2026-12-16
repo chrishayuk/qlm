@@ -126,6 +126,8 @@ pub enum ModeError {
     /// A primitive named (supplied, native or proved) that has no program form: only binary ALU operations are
     /// executed, as one-node programs ([`crate::primitive`]).
     NoProgramForm(AluOp),
+    /// A binary primitive whose program could not be built: the builder's own cause.
+    Primitive { op: AluOp, cause: String },
 }
 
 /// What a call gave: its mode (`None`: refused) and its value (`None` exactly when refused): the
@@ -260,7 +262,14 @@ impl Executor {
         let mut primitives = HashMap::new();
         for op in named {
             if let std::collections::hash_map::Entry::Vacant(e) = primitives.entry(op) {
-                e.insert(primitive::alu_operation(op).map_err(|_| ModeError::NoProgramForm(op))?);
+                // only an operation that is not binary has no program form; any other failure to build one is its own
+                if op.arity() != primitive::PRIMITIVE_ARITY {
+                    return Err(ModeError::NoProgramForm(op));
+                }
+                e.insert(
+                    primitive::alu_operation(op)
+                        .map_err(|cause| ModeError::Primitive { op, cause })?,
+                );
             }
         }
         let mut entries = Vec::with_capacity(setup.callables.len());
