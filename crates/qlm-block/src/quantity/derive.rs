@@ -149,6 +149,8 @@ impl Builder<'_> {
         // one executor: a supplied operation is a program as an acquired capability is (quantity::supplied)
         let (v, resource) = match t {
             (Transform::Alu(op), _) => {
+                // an internal invariant: the transforms are built from cfg.ops (Builder::transforms), and supplied
+                // holds cfg.ops as programs in the same order
                 let i = (self.cfg.ops.iter().position(|o| o == op)).expect("an offered operation");
                 super::supplied::apply(&self.supplied[i], a, b, self.alu)
             }

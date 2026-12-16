@@ -12,6 +12,9 @@ use qlm_program::contract::{Limit, Outcome};
 /// What one application of a supplied operation gave: its value, or nothing, and whether a caller bound (the ALU's
 /// result or work bits) refused it, as [`qlm_alu::ErrorClass::Resource`] does for a direct ALU call.
 pub fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {
+    // No allowance beyond the program's own: the execution is bounded by `min(work, allowance)` = the supplied
+    // program's `work` (6 steps, see [`supplied`]) and by its declared step bound (max 6), and the ALU's bit limits
+    // are the caller's `alu`. u64::MAX here hides no limit; it only adds none.
     match op
         .apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX)
         .outcome
