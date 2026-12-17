@@ -29,6 +29,7 @@
 
 mod derive;
 mod derive_cycle;
+pub(crate) use derive_cycle::DERIVATION_SEARCH;
 mod express;
 pub mod graph;
 pub mod mention;

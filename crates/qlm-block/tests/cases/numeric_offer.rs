@@ -18,6 +18,9 @@ impl ReadPolicy for Counting {
 }
 
 impl DerivationPolicy for Counting {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,

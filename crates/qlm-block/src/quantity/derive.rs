@@ -78,10 +78,10 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
-    /// The search that made them ([`crate::cycle::Search::content_id`]).
+    /// The search that made them: the content id of the configuration that ran ([`crate::cycle::Search::content_id`]).
     pub search: qlm_program::capability::Id,
-    /// The policy that scored them ([`DerivationPolicy::content_id`]; None: a caller's, untracked).
-    pub policy: Option<qlm_program::capability::Id>,
+    /// The policy that scored them ([`crate::cycle::DerivationPolicy::identity`]).
+    pub policy: crate::cycle::PolicyIdentity,
 }
 
 impl Derivations {

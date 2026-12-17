@@ -107,6 +107,9 @@ struct Expected<'a> {
 }
 
 impl DerivationPolicy for Expected<'_> {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         state: &QuantityState,
@@ -443,7 +446,7 @@ fn a_read_names_its_search_and_its_policy() {
     )
     .unwrap();
     assert_eq!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
-    assert_eq!(d.policy, None);
+    assert_eq!(d.policy, qlm_block::PolicyIdentity::Caller);
     // from a read_policy section: named by its content id
     let t = templates();
     let p = params(&t, vocab.len());
@@ -459,6 +462,6 @@ fn a_read_names_its_search_and_its_policy() {
         &alu(),
     )
     .unwrap();
-    assert_eq!(named.policy, Some(id));
+    assert_eq!(named.policy, qlm_block::PolicyIdentity::Section(id));
     assert_eq!(named.scores, d.scores, "the name changes nothing scored");
 }

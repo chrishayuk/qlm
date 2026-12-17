@@ -4,8 +4,9 @@
 //! records first). S2.2e's cycle::Scorer generalises this hook to every family, and DerivationPolicy becomes its
 //! numeric implementation.
 //!
-//! A policy names itself by content id ([`DerivationPolicy::content_id`]): the engine's own scorer by its checkpoint's
-//! `read_policy` section; a caller's policy (a Python callable, a test) has none, and a read under it is untracked.
+//! A policy must say which policy it is ([`DerivationPolicy::identity`], no default): the engine's own scorer names its
+//! checkpoint's `read_policy` section by content id; a caller's policy (a Python callable, a test) says it is one, and
+//! a read under it is untracked ([`PolicyIdentity`]).
 
 use super::search::AppliedScorer;
 use super::types::{CycleTypes, Partial, Ref};
@@ -30,10 +31,43 @@ pub trait DerivationPolicy {
         new: Range<usize>,
     ) -> Result<Vec<f64>, String>;
 
-    /// The policy's content id, if it has one (the engine's scorer: its `read_policy` section's); None: untracked.
-    fn content_id(&self) -> Option<Id> {
-        None
+    /// Which policy this is. Required, so no policy is untracked by default.
+    fn identity(&self) -> PolicyIdentity;
+}
+
+/// Which policy scored a read, stated, never defaulted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PolicyIdentity {
+    /// Model data: the content id of the checkpoint's `read_policy` section.
+    Section(Id),
+    /// A caller's policy (a Python callable, a test policy, parameters given directly): not model data, so a read
+    /// under it is untracked.
+    Caller,
+    /// Derivations read back from the graph. The graph records the Results, not the policy that scored them; S2.2e's
+    /// decision record carries the policy.
+    NotRecorded,
+}
+
+impl PolicyIdentity {
+    /// The model data's content id, when there is one.
+    pub fn content_id(&self) -> Option<Id> {
+        match self {
+            PolicyIdentity::Section(id) => Some(*id),
+            PolicyIdentity::Caller | PolicyIdentity::NotRecorded => None,
+        }
     }
+
+    /// The kind, as a name (Python's `Derivations.policy_kind`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            PolicyIdentity::Section(_) => Self::SECTION,
+            PolicyIdentity::Caller => Self::CALLER,
+            PolicyIdentity::NotRecorded => Self::NOT_RECORDED,
+        }
+    }
+    pub const SECTION: &'static str = "section";
+    pub const CALLER: &'static str = "caller";
+    pub const NOT_RECORDED: &'static str = "not_recorded";
 }
 
 /// A derivation policy as the driver's after-execution hook ([`super::AppliedScorer`]): it keeps the derivations as the policy's items
@@ -51,9 +85,9 @@ pub struct PolicyHook<'a> {
 }
 
 impl<'a> PolicyHook<'a> {
-    /// The policy's content id ([`DerivationPolicy::content_id`]).
-    pub(crate) fn policy_id(&self) -> Option<Id> {
-        self.policy.content_id()
+    /// Which policy this hook calls ([`DerivationPolicy::identity`]).
+    pub(crate) fn policy_identity(&self) -> PolicyIdentity {
+        self.policy.identity()
     }
 
     /// The records as level-0 items, scored first (as the policy has always been called).

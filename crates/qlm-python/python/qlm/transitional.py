@@ -74,6 +74,6 @@ __all__ = ["SlotTables", "SlotSession",
            "SpellVocab", "SpellSession", "CharNgram",
            "ExactMemory", "Gate", "mix_log_linear", "mix_linear",
            "Composition", "ComposedSession",
-           "QuantityLexicon", "QuantityState", "quantity_frame", "derive", "Derivations", "ValueReadSession",
+           "QuantityLexicon", "quantity_frame", "derive", "Derivations", "ValueReadSession",
            "register_read_policy", "read_policies",
            "CountedGate", "Comparison", "AnswerTable", "compare_equal", "compare_member"]

@@ -89,6 +89,9 @@ fn label(items: &[Derivation], i: usize) -> String {
 struct Lookup(HashMap<String, f64>);
 
 impl DerivationPolicy for Lookup {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,

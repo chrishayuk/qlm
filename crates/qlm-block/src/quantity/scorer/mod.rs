@@ -14,7 +14,7 @@ mod templates;
 
 use super::derive::{Derivation, Operand};
 use super::QuantityState;
-use crate::cycle::DerivationPolicy;
+use crate::cycle::{DerivationPolicy, PolicyIdentity};
 use document::Document;
 use num_traits::ToPrimitive;
 use qlm_program::capability::Id;
@@ -42,8 +42,8 @@ pub struct ScorerParams {
 /// A scorer's data, checked; shared by the sessions that use it.
 #[derive(Debug)]
 pub struct ScorerData {
-    /// The `read_policy` section these parameters came from (None: given directly, untracked).
-    policy: Option<Id>,
+    /// Which policy these parameters are: a `read_policy` section's, or a caller's (given directly, untracked).
+    policy: PolicyIdentity,
     templates: Templates,
     params: ScorerParams,
     words: HashMap<String, usize>,
@@ -54,12 +54,12 @@ pub struct ScorerData {
 impl ScorerData {
     /// Named by the `read_policy` section's content id.
     pub fn with_policy(mut self, id: Id) -> ScorerData {
-        self.policy = Some(id);
+        self.policy = PolicyIdentity::Section(id);
         self
     }
 
-    /// The `read_policy` section's content id, if these came from one.
-    pub fn policy(&self) -> Option<Id> {
+    /// Which policy these parameters are.
+    pub fn policy(&self) -> PolicyIdentity {
         self.policy
     }
 
@@ -96,7 +96,7 @@ impl ScorerData {
             normalise(v);
         }
         Ok(ScorerData {
-            policy: None,
+            policy: PolicyIdentity::Caller,
             words: (vocab[..n].iter().cloned().zip(0..)).collect(),
             function_words: templates.function_words.iter().cloned().collect(),
             number_words: number_words.into_iter().cloned().collect(),
@@ -385,7 +385,7 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 impl DerivationPolicy for TemplateScorer {
-    fn content_id(&self) -> Option<Id> {
+    fn identity(&self) -> PolicyIdentity {
         self.data.policy
     }
 

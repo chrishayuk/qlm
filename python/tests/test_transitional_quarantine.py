@@ -18,6 +18,24 @@ def test_it_is_test_only_with_a_removal_condition():
     assert t.QuantityState is not None  # still served for the harnesses
 
 
+def test_it_is_served_only_from_qlm_transitional():
+    import warnings
+
+    import qlm
+    assert NAME not in t.__all__  # so neither qlm.QuantityState nor a star import serves it
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        try:
+            getattr(qlm, NAME)
+        except AttributeError:
+            pass
+        else:
+            raise AssertionError("qlm.QuantityState is served at top level")
+    ns = {}
+    exec("from qlm.transitional import *", ns)
+    assert NAME not in ns
+
+
 def test_the_package_does_not_use_it():
     pkg = ROOT / "crates/qlm-python/python/qlm"
     assert users(pkg.rglob("*.py"), allowed=("transitional.py",)) == []

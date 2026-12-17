@@ -150,6 +150,9 @@ fn operand(o: &b::Operand) -> (&'static str, usize) {
 }
 
 impl b::DerivationPolicy for PyPolicy<'_> {
+    fn identity(&self) -> b::PolicyIdentity {
+        b::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &b::QuantityState,
@@ -275,10 +278,17 @@ impl PyDerivations {
     fn search_id(&self) -> String {
         self.inner.search.to_string()
     }
-    /// The content id (hex) of the policy that scored them (its read_policy section's); None: a caller's, untracked.
+    /// The content id (hex) of the policy that scored them, when it is model data (a read_policy section); None
+    /// otherwise, and policy_kind says why.
     #[getter]
     fn policy_id(&self) -> Option<String> {
-        self.inner.policy.map(|i| i.to_string())
+        self.inner.policy.content_id().map(|i| i.to_string())
+    }
+    /// Which policy scored them: "section" (model data), "caller" (untracked) or "not_recorded" (read back from the
+    /// graph, which does not record the policy).
+    #[getter]
+    fn policy_kind(&self) -> &'static str {
+        self.inner.policy.kind()
     }
     /// P(value): [(value text, value float, p)] in order of first derivation.
     fn values(&self) -> Vec<(String, f64, f64)> {

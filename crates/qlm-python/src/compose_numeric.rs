@@ -49,6 +49,9 @@ impl ReadPolicy for PyReadPolicy {
 }
 
 impl DerivationPolicy for PyReadPolicy {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &b::QuantityState,

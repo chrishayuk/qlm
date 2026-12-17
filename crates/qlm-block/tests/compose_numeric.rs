@@ -191,6 +191,9 @@ impl ReadPolicy for Flat {
 }
 
 impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,
@@ -504,6 +507,9 @@ fn errors_and_limits() {
     }
 
     impl DerivationPolicy for Fails {
+        fn identity(&self) -> qlm_block::PolicyIdentity {
+            qlm_block::PolicyIdentity::Caller
+        }
         fn score(
             &mut self,
             _: &QuantityState,
@@ -1397,6 +1403,9 @@ impl ReadPolicy for Largest {
 }
 
 impl DerivationPolicy for Largest {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,

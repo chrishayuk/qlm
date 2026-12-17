@@ -20,9 +20,12 @@ use std::cell::RefCell;
 /// The derivation search as the driver's data. Work and expansions have no account of their own: the enumeration
 /// bounds them (inputs × operations, `depth` steps, `beam` parents), as the caller states. The invoke, effect and
 /// dense bounds are unused by exhaustive binding and stated as zero.
+/// The numeric read's derivation search: the one definition, used by the run and named by what reads its Results back.
+pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
+
 fn cycle_config(cfg: &DeriveConfig) -> CycleConfig {
     CycleConfig {
-        search: Search::EXHAUSTIVE,
+        search: DERIVATION_SEARCH,
         max_steps: cfg.depth,
         beam: cfg.beam,
         max_branches: 1,
@@ -93,6 +96,7 @@ pub fn derive_on_graph(
     ops.extend(cfg.capabilities.iter().cloned());
     let scorer = RefCell::new(PolicyHook::new(state, policy, &ops, g, t, records)?);
     let mut refused = 0;
+    let ran = cycle_config(cfg);
     if cfg.depth > 0 {
         // the types every composed session interned at its start: no new type name
         let ct = CycleTypes::intern(g, crate::compose::SESSION_EFFECT_ROLES);
@@ -114,17 +118,7 @@ pub fn derive_on_graph(
                 true => Verdict::Continue,
                 false => Verdict::Accept,
             };
-        let out = run_cycle(
-            g,
-            &ct,
-            None,
-            records,
-            &[],
-            &[&tr],
-            &test,
-            &cycle_config(cfg),
-            None,
-        )?;
+        let out = run_cycle(g, &ct, None, records, &[], &[&tr], &test, &ran, None)?;
         if !matches!(out.status, Status::Reached | Status::Exhausted) {
             return Err(format!("the derivation cycle stopped: {:?}", out.status));
         }
@@ -132,13 +126,13 @@ pub fn derive_on_graph(
     }
     let s = scorer.into_inner();
     let probs = softmax(&s.scores);
-    let policy = s.policy_id();
+    let policy = s.policy_identity();
     let d = Derivations {
         items: s.items,
         scores: s.scores,
         probs,
         refused,
-        search: Search::EXHAUSTIVE.content_id(),
+        search: ran.search.content_id(),
         policy,
     };
     link_candidates(&d, &s.nodes, goal, g, t).map_err(|e| format!("{e:?}"))?;

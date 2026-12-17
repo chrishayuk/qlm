@@ -170,6 +170,31 @@ fn the_enumeration_order_is_pinned_over_three_depths() {
     assert_eq!(r.calls.len(), 2);
 }
 
+/// The golden order with more than one operation, a beam of two, an acquired capability and refusals: pins which
+/// children are applied, in what order, and what is refused, over two depths.
+#[test]
+fn the_enumeration_order_is_pinned_with_two_operations_a_capability_and_refusals() {
+    // supplied − and ·, then acquired + (its domain is the non-negative integers: it refuses a negative operand, which
+    // − makes)
+    let mut caps = ops(&[AluOp::Sub, AluOp::Mul]);
+    caps.extend(caps_named(&["arithmetic.add"]));
+    let r = run(&[1, -2, 4], &caps, None, &alu(), &exhaustive(2, 2));
+    let out = r.out.unwrap();
+    // depth 1, pairs first-operand outer ((1,−2) (1,4) (−2,1) (−2,4) (4,1) (4,−2)), each × (−, ·, +); the acquired +
+    // refuses every pair with −2 (4 refusals: not applied, so not scored)
+    assert_eq!(
+        r.calls[0],
+        vec![3, -2, -3, 4, 5, -3, -2, -6, -8, 3, 4, 5, 6, -8]
+    );
+    // the beam keeps 4−(−2) = 6 (unused: 1), then 1+4 = 5 (unused: −2; the first of the two 5s in application order).
+    // Each parent: each operation in order, the Result first and then the input: 6−1, 1−6, 6·1, 1·6, 6+1, 1+6; then
+    // 5−(−2), (−2)−5, 5·(−2), (−2)·5, and + refused twice
+    assert_eq!(r.calls[1], vec![5, -5, 6, 6, 7, 7, 7, -7, -10, -10]);
+    // refusals are the invoke kind's, by the one refusal rule (Invalid: a domain refusal); none are ALU bounds
+    assert_eq!(out.refused_by_kind, [6, 0, 0]);
+    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+}
+
 #[test]
 fn a_beam_of_zero_applies_the_first_step_and_extends_nothing() {
     let r = run(

@@ -80,6 +80,9 @@ fn state_reads_exact_values_and_scales() {
 struct ByLevel(Vec<f64>);
 
 impl DerivationPolicy for ByLevel {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,
@@ -128,6 +131,9 @@ fn derivations_are_exact_bounded_and_scored_by_the_policy() {
     assert_eq!(d0.items.len(), 3);
     struct Bad;
     impl DerivationPolicy for Bad {
+        fn identity(&self) -> qlm_block::PolicyIdentity {
+            qlm_block::PolicyIdentity::Caller
+        }
         fn score(
             &mut self,
             _: &QuantityState,

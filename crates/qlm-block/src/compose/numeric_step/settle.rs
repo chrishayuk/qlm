@@ -330,10 +330,10 @@ pub(crate) fn derivations_of(
         scores: Vec::new(),
         probs: edges.iter().map(|e| e.weight).collect(),
         refused: 0,
-        // read back from the graph, not run: the numeric read's one search; its policy is not on the graph (the
-        // session's record names it)
-        search: crate::cycle::Search::EXHAUSTIVE.content_id(),
-        policy: None,
+        // read back from the graph, not run: the Results were made by the numeric read's one derivation search; the
+        // policy that scored them is not on the graph
+        search: crate::quantity::DERIVATION_SEARCH.content_id(),
+        policy: crate::cycle::PolicyIdentity::NotRecorded,
     };
     Ok((d, nodes))
 }
