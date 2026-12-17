@@ -58,7 +58,7 @@ impl NumericStep {
                 lam: 1.0,
                 values: goal.map_or(Vec::new(), |n| self.values(g, n)),
             };
-            let (_, values, _) = self.kernel.magnitudes(&all);
+            let (_, values, _) = self.kernel.magnitudes(&all)?;
             return Ok(Some(Offer {
                 given: ValueRead::default(),
                 cont: Some(ValueRead { lam: w, values }),
@@ -99,11 +99,14 @@ impl NumericStep {
     /// Made only by the step chain's read phase (`StepOperator::make_read`): there is no other way to make it. With
     /// `every`, the frame's derivations run whatever the gate's weight (for rows: a read below `min_lam` still enters
     /// no mixture, so the distribution is unchanged).
+    /// What the read wrote through [`crate::cycle::apply_writes`] (the selector's choice and the offer edge) is
+    /// added to `written`.
     pub(crate) fn read_with(
         &self,
         g: &mut Graph,
         policy: &mut dyn ReadPolicy,
         every: bool,
+        written: &mut crate::cycle::AppliedWrites,
     ) -> Result<bool, String> {
         let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
         if self.spell.open(g).is_some() {
@@ -123,7 +126,6 @@ impl NumericStep {
         dense_room(g, 1)?;
         g.room_for(0, &[(newest, 1)]).map_err(e)?;
         let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
-        let offer = g.types.id(NUMERIC_OFFER);
         let words = self.words(g);
         // the frame, taken once for this word start (by the address table's features and by the read): its closed
         // segments' mentions are addressed on the graph, not parsed again
@@ -141,7 +143,7 @@ impl NumericStep {
         };
         let mut ran = false;
         let mut goal = None;
-        if every || self.kernel.selection().opens.at(lam) {
+        if every || (self.kernel.selection().opens(lam)).map_err(|e| e.to_string())? {
             let mut f = match frame {
                 Some(f) => f,
                 None => self.frame_state(g, &words)?,
@@ -163,8 +165,16 @@ impl NumericStep {
                 g.set_dense(newest, t, &[b]).map_err(e)?;
             }
         }
-        if let Some(goal) = goal {
-            g.add_edge(newest, offer, goal, 1.0).map_err(e)?;
+        if let Some((goal, chosen)) = goal {
+            written.extend(chosen);
+            let held = [crate::cycle::GraphWrite::Edge {
+                from: crate::cycle::Place::Node(newest),
+                relation: NUMERIC_OFFER.into(),
+                to: crate::cycle::Place::Node(goal),
+                weight: 1.0,
+                replace: false,
+            }];
+            written.extend(crate::cycle::apply_writes(g, None, &held).map_err(|e| e.to_string())?);
         }
         Ok(ran)
     }

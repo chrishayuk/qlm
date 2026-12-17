@@ -78,14 +78,41 @@ impl Scale {
     }
 }
 
-/// What a read family proposes at a position.
+/// What a read family proposes at a position: made only by [`ReadProposal::new`], which refuses a gate that is not
+/// finite. A family with no reading at all (no answers, no values, no continuation counts) proposes nothing (None); a
+/// proposal whose weights are empty is decided by the selection's [`Empty`] policy.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadProposal {
+    gate: f64,
+    weights: Vec<(usize, f64)>,
+    scale: Scale,
+}
+
+impl ReadProposal {
+    /// A proposal: the read's weight in the mixture, (outcome, weight) per outcome in the order the additions are
+    /// made, and the arithmetic form of the additions. A gate that is not finite is refused.
+    pub fn new(
+        gate: f64,
+        weights: Vec<(usize, f64)>,
+        scale: Scale,
+    ) -> Result<Self, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(ReadProposal {
+            gate,
+            weights,
+            scale,
+        })
+    }
     /// The read's weight in the mixture.
-    pub gate: f64,
-    /// (outcome, weight), one entry per outcome, in the order the additions are made.
-    pub weights: Vec<(usize, f64)>,
-    pub scale: Scale,
+    pub fn gate(&self) -> f64 {
+        self.gate
+    }
+    /// (outcome, weight), in the order the additions are made.
+    pub fn weights(&self) -> &[(usize, f64)] {
+        &self.weights
+    }
 }
 
 /// A refused selection.
@@ -93,6 +120,8 @@ pub struct ReadProposal {
 pub enum SelectionError {
     /// An outcome outside the row.
     OutOfRow { outcome: usize, width: usize },
+    /// A gate that is not a finite number.
+    Gate { gate: f64 },
 }
 
 impl std::fmt::Display for SelectionError {
@@ -101,8 +130,20 @@ impl std::fmt::Display for SelectionError {
             SelectionError::OutOfRow { outcome, width } => {
                 write!(f, "selection: outcome {outcome} outside a row of {width}")
             }
+            SelectionError::Gate { gate } => {
+                write!(f, "selection: a gate of {gate}, not a finite number")
+            }
         }
     }
+}
+
+/// What an open proposal with no weights does (model data, as its checkpoints were qualified).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Empty {
+    /// It does not apply: the row is left as it is.
+    Skip,
+    /// It applies: the row is scaled by 1 − g and nothing is added.
+    Scale,
 }
 
 impl std::error::Error for SelectionError {}
@@ -112,12 +153,35 @@ impl std::error::Error for SelectionError {}
 pub struct Selection {
     pub opens: Opens,
     pub floor: Floor,
+    pub empty: Empty,
 }
 
 impl Selection {
-    /// Whether `p` applies: its gate opens.
+    /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
+    /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
+    /// refused.
+    pub fn opens(&self, gate: f64) -> Result<bool, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(self.opens.at(gate))
+    }
+
+    /// Whether `p` applies: its gate opens, and it has weights or the selection scales on none ([`Empty`]). The one
+    /// test of whether a read applies.
     pub fn applies(&self, p: &ReadProposal) -> bool {
-        self.opens.at(p.gate)
+        self.opens.at(p.gate) && (!p.weights.is_empty() || self.empty == Empty::Scale)
+    }
+
+    /// The read's weight after an id whose probability below the read was `p_tok` and under the read `mass`: the
+    /// Bayes update of this selection's mixture, `g·mass / ((1 − g)·p_tok + g·mass)`. None where the gate does not
+    /// open, the read gave the id no mass, or the mixture gave it none: the read leaves the mixture.
+    pub fn posterior(&self, gate: f64, mass: f64, p_tok: f64) -> Option<f64> {
+        if !self.opens.at(gate) || mass <= 0.0 {
+            return None;
+        }
+        let mix = (1.0 - gate) * p_tok + gate * mass;
+        (mix > 0.0).then(|| gate * mass / mix)
     }
 
     /// The row after `p`: (1 − g) p_row + the additions, floored and logged; `row` as it is when there is no
@@ -145,11 +209,18 @@ fn is_true(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
 }
 
-/// The commitment of Result `chosen` and of every Result it was derived from: each is marked committed (one marked
-/// rejected is first unmarked), in the order of a depth-first walk that takes a node's sources last first. A node
-/// already committed is passed over. Nothing but Results is marked.
-pub fn commit(g: &Graph, chosen: NodeId) -> Vec<GraphWrite> {
-    let mut writes = Vec::new();
+/// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`
+/// and every Result it was derived from are committed: each is marked committed (one marked rejected is first
+/// unmarked), in the order of a depth-first walk that takes a node's sources last first. A node already committed is
+/// passed over. Nothing but Results is marked.
+pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
+    let mut writes = vec![GraphWrite::Edge {
+        from: Place::Node(goal),
+        relation: names::ASKED.into(),
+        to: Place::Node(chosen),
+        weight: 1.0,
+        replace: false,
+    }];
     let mut seen = std::collections::HashSet::new();
     let from = g.types.get(names::DERIVED_FROM);
     let mut todo = vec![chosen];
@@ -244,12 +315,9 @@ mod tests {
         let s = Selection {
             opens: Opens::Above(0.5),
             floor: Floor::None,
+            empty: Empty::Scale,
         };
-        let p = ReadProposal {
-            gate: 0.5,
-            weights: vec![(1, 1.0)],
-            scale: Scale::Gate,
-        };
+        let p = ReadProposal::new(0.5, vec![(1, 1.0)], Scale::Gate).unwrap();
         assert_eq!(bits(&s.apply(&ROW, Some(&p)).unwrap()), bits(&ROW));
         assert_eq!(bits(&s.apply(&ROW, None).unwrap()), bits(&ROW));
     }
@@ -274,12 +342,10 @@ mod tests {
                 let sel = Selection {
                     opens: Opens::Always,
                     floor,
+                    empty: Empty::Scale,
                 };
-                let p = ReadProposal {
-                    gate: g,
-                    weights: vec![(2, xs[0]), (0, xs[1]), (3, xs[2])],
-                    scale,
-                };
+                let p =
+                    ReadProposal::new(g, vec![(2, xs[0]), (0, xs[1]), (3, xs[2])], scale).unwrap();
                 let want = mix::linear_in_probability(
                     &ROW,
                     g,
@@ -302,12 +368,9 @@ mod tests {
         let sel = Selection {
             opens: Opens::AtLeast(0.1),
             floor: Floor::None,
+            empty: Empty::Scale,
         };
-        let p = ReadProposal {
-            gate: 0.4,
-            weights: Vec::new(),
-            scale: Scale::Gate,
-        };
+        let p = ReadProposal::new(0.4, Vec::new(), Scale::Gate).unwrap();
         let want = mix::linear_in_probability(&ROW, 0.4, [], Floor::None);
         assert_eq!(bits(&sel.apply(&ROW, Some(&p)).unwrap()), bits(&want));
     }
@@ -318,12 +381,9 @@ mod tests {
         let sel = Selection {
             opens: Opens::Always,
             floor: Floor::None,
+            empty: Empty::Scale,
         };
-        let p = ReadProposal {
-            gate: 0.4,
-            weights: vec![(1, 0.5), (4, 0.5)],
-            scale: Scale::Gate,
-        };
+        let p = ReadProposal::new(0.4, vec![(1, 0.5), (4, 0.5)], Scale::Gate).unwrap();
         assert_eq!(
             sel.apply(&ROW, Some(&p)),
             Err(SelectionError::OutOfRow {
@@ -368,5 +428,208 @@ mod tests {
                 ("mix.rs".to_string(), 1)
             ]
         );
+    }
+
+    /// A gate that is not a finite number is refused when the proposal is made (S2.2 review L4): never a silent close.
+    #[test]
+    fn a_gate_that_is_not_finite_is_refused() {
+        for gate in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let got = ReadProposal::new(gate, vec![(0, 1.0)], Scale::Gate);
+            assert!(matches!(got, Err(SelectionError::Gate { .. })), "{gate}");
+        }
+        // what a NaN does to each open test, should one ever reach it (it cannot through a proposal)
+        assert!(!Opens::AtLeast(0.1).at(f64::NAN));
+        assert!(!Opens::Above(0.1).at(f64::NAN));
+        assert!(Opens::Always.at(f64::NAN));
+    }
+
+    /// With Empty::Skip an open proposal with no weights leaves the row; with Empty::Scale it scales it.
+    #[test]
+    fn the_empty_policy_decides_a_proposal_with_no_weights() {
+        let p = ReadProposal::new(0.4, Vec::new(), Scale::Gate).unwrap();
+        let skip = Selection {
+            opens: Opens::Always,
+            floor: Floor::None,
+            empty: Empty::Skip,
+        };
+        assert!(!skip.applies(&p));
+        assert_eq!(bits(&skip.apply(&ROW, Some(&p)).unwrap()), bits(&ROW));
+        let scale = Selection {
+            empty: Empty::Scale,
+            ..skip
+        };
+        assert!(scale.applies(&p));
+    }
+
+    /// The posterior is the old hand-written form bit for bit where it applies, and None where the gate does not
+    /// open, the read gave no mass, or the mixture gave the id none.
+    #[test]
+    fn the_posterior_is_the_bayes_update_of_the_mixture() {
+        let sel = Selection {
+            opens: Opens::AtLeast(0.1),
+            floor: Floor::None,
+            empty: Empty::Scale,
+        };
+        let (g, m, p) = (0.37, 0.6, 0.002);
+        let old = {
+            let mix = (1.0 - g) * p + g * m;
+            g * m / mix
+        };
+        assert_eq!(
+            sel.posterior(g, m, p).map(f64::to_bits),
+            Some(old.to_bits())
+        );
+        assert_eq!(sel.posterior(0.05, m, p), None, "below the floor");
+        assert_eq!(sel.posterior(g, 0.0, p), None, "no mass");
+        let always = Selection {
+            opens: Opens::Always,
+            ..sel
+        };
+        assert_eq!(
+            always.posterior(0.0, m, 0.0),
+            None,
+            "a mixture that gave the id nothing"
+        );
+    }
+
+    fn result_graph() -> (Graph, [NodeId; 5]) {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, qlm_wgraph::Predict::Final);
+        g.set_state_budgets(qlm_wgraph::StateBudgets {
+            max_nodes: 32,
+            max_edges: 32,
+            max_dense_values: 0,
+        });
+        let prov = || qlm_wgraph::Provenance {
+            mode: qlm_wgraph::Mode::Verified,
+            by: None,
+            op: "test".into(),
+        };
+        let goal = g.add_node(NodeKind::Goal, prov()).unwrap();
+        let r: Vec<NodeId> = (0..4)
+            .map(|_| g.add_node(NodeKind::Result, prov()).unwrap())
+            .collect();
+        (g, [goal, r[0], r[1], r[2], r[3]])
+    }
+
+    fn attr(g: &Graph, n: NodeId, name: &str) -> Option<Value> {
+        g.types.get(name).and_then(|t| g.attr(n, t).cloned())
+    }
+
+    /// commit: the asked edge first, then each Result of a diamond marked once, a rejected one unmarked first,
+    /// and nothing but Results; all through the one write routine.
+    #[test]
+    fn commit_writes_the_choice_and_marks_a_diamond_once() {
+        let (mut g, [goal, top, left, right, base]) = result_graph();
+        let from = g.types.id(names::DERIVED_FROM);
+        let rejected = g.types.id(super::super::REJECTED);
+        for (a, b) in [(top, left), (top, right), (left, base), (right, base)] {
+            g.add_edge(a, from, b, 1.0).unwrap();
+        }
+        g.add_edge(base, from, goal, 1.0).unwrap(); // a non-Result source: passed over
+        g.set_attr(right, rejected, Value::Bool(true)).unwrap();
+        let w = commit(&g, goal, top);
+        assert_eq!(
+            w[0],
+            GraphWrite::Edge {
+                from: Place::Node(goal),
+                relation: names::ASKED.into(),
+                to: Place::Node(top),
+                weight: 1.0,
+                replace: false
+            }
+        );
+        let marked: Vec<NodeId> = (w.iter())
+            .filter_map(|x| match x {
+                GraphWrite::Attr {
+                    at: Place::Node(n),
+                    name,
+                    ..
+                } if name == names::COMMITTED => Some(*n),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            marked,
+            vec![top, right, base, left],
+            "depth first, sources last first, each once"
+        );
+        super::super::apply_writes(&mut g, None, &w).unwrap();
+        for n in [top, left, right, base] {
+            assert_eq!(attr(&g, n, names::COMMITTED), Some(Value::Bool(true)));
+        }
+        assert_eq!(
+            attr(&g, right, super::super::REJECTED),
+            Some(Value::Bool(false))
+        );
+        assert_eq!(attr(&g, goal, names::COMMITTED), None);
+        // a second commit passes over what is committed: only the asked edge
+        assert_eq!(commit(&g, goal, top).len(), 1);
+    }
+
+    /// commit before derived_from is interned: the chosen Result alone.
+    #[test]
+    fn commit_without_derivations_marks_the_chosen_alone() {
+        let (g, [goal, top, ..]) = result_graph();
+        let w = commit(&g, goal, top);
+        assert_eq!(w.len(), 2);
+    }
+
+    /// expire: the uncommitted candidates expired, the candidate edges cut back to the asked ones with their weights,
+    /// the holder's edges removed; with no asked or candidate type, only the holder's edges.
+    #[test]
+    fn expire_keeps_the_asked_candidates_and_releases_the_holder() {
+        let (mut g, [goal, a, b, c, holder]) = result_graph();
+        const HELD: &str = "test/held";
+        let held = g.types.id(HELD);
+        g.add_edge(holder, held, goal, 1.0).unwrap();
+        assert_eq!(
+            expire(&g, goal, holder, HELD),
+            vec![GraphWrite::RemoveEdges {
+                from: Place::Node(holder),
+                relation: HELD.into()
+            }],
+            "no asked or candidate type yet: the holder's edges only"
+        );
+        let (cand, asked) = (g.types.id(names::CANDIDATE), g.types.id(names::ASKED));
+        for (n, w) in [(a, 0.5), (b, 0.3), (c, 0.2)] {
+            g.add_edge(goal, cand, n, w).unwrap();
+        }
+        g.add_edge(goal, asked, b, 1.0).unwrap();
+        let committed = g.types.id(names::COMMITTED);
+        g.set_attr(b, committed, Value::Bool(true)).unwrap();
+        let w = expire(&g, goal, holder, HELD);
+        super::super::apply_writes(&mut g, None, &w).unwrap();
+        assert_eq!(attr(&g, a, names::EXPIRED), Some(Value::Bool(true)));
+        assert_eq!(attr(&g, c, names::EXPIRED), Some(Value::Bool(true)));
+        assert_eq!(attr(&g, b, names::EXPIRED), None);
+        let kept: Vec<(NodeId, f64)> = g
+            .edges(goal, cand)
+            .iter()
+            .map(|e| (e.dst, e.weight))
+            .collect();
+        assert_eq!(kept, vec![(b, 0.3)]);
+        assert!(g.edges(holder, held).is_empty());
+    }
+
+    /// expire's list is refused whole when a node it writes on is not writable (here: outside the open region),
+    /// and the graph is left as it was.
+    #[test]
+    fn a_refused_expiry_leaves_the_graph() {
+        let (mut g, [goal, a, _, _, holder]) = result_graph();
+        let cand = g.types.id(names::CANDIDATE);
+        g.add_edge(goal, cand, a, 1.0).unwrap();
+        let w = expire(&g, goal, holder, "test/held");
+        let region = g.open_region(qlm_wgraph::StateBudgets {
+            max_nodes: 4,
+            max_edges: 4,
+            max_dense_values: 0,
+        });
+        let Ok(region) = region else { return };
+        let len = g.len();
+        assert!(super::super::apply_writes(&mut g, None, &w).is_err());
+        assert_eq!(g.len(), len);
+        assert_eq!(attr(&g, a, names::EXPIRED), None);
+        assert_eq!(g.edges(goal, cand).len(), 1);
+        g.discard_region(&region).unwrap();
     }
 }

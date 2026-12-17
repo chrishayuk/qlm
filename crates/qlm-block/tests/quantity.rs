@@ -187,7 +187,6 @@ fn gate_matches_the_reference() {
             let k = words(&q[0]);
             let l = gate.lam(&refs(&k)).unwrap();
             assert!((l - q[1].as_f64().unwrap()).abs() < 1e-15, "{k:?}");
-            assert_eq!(gate.open(&refs(&k)).unwrap().is_some(), l >= 0.1);
         }
     }
 }

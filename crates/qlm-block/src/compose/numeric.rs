@@ -210,8 +210,12 @@ pub fn offered_nodes(g: &Graph) -> usize {
 /// to every item by its probability (`candidate`). The selector's choice (the most probable derivation of the most
 /// probable said value) is linked `asked` and committed with what it consumed. The region then keeps the Goal and
 /// all it reaches: **the offer**. The other Results are candidates (neither committed nor rejected) until the
-/// offer expires ([`super::NumericStep`]). Returns the Goal, or None when the frame says no value (nothing is
-/// kept). A refusal (the region's budget, the document's, or the declared budget `max_offered`) keeps nothing.
+/// offer expires ([`super::NumericStep`]). Returns the Goal with the choice's writes ([`selection::commit`], one
+/// list through [`crate::cycle::apply_writes`], recorded under the ids the region's commit gives), or None when the
+/// frame says no value (nothing is kept). A refusal (the region's budget, the document's, or the declared budget
+/// `max_offered`) keeps nothing.
+///
+/// [`selection::commit`]: crate::cycle::selection::commit
 pub(super) fn offer_in_region(
     g: &mut Graph,
     state: &QuantityState,
@@ -219,7 +223,7 @@ pub(super) fn offer_in_region(
     cfg: &NumericReadConfig,
     alu: &Alu,
     bound: &[Option<NodeId>],
-) -> Result<Option<NodeId>, String> {
+) -> Result<Option<(NodeId, crate::cycle::AppliedWrites)>, String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let t = QuantityTypes::intern(g);
     let kept = g.declare_dense(NUMERIC_KEPT, 1).map_err(e)?;
@@ -252,9 +256,8 @@ pub(super) fn offer_in_region(
             return Ok(None);
         };
         // the selector's choice: the Goal asked for this Result, and it (with what it consumed) is committed
-        g.add_edge(goal, t.asked, nodes[i], 1.0).map_err(e)?;
-        let commit = crate::cycle::selection::commit(g, nodes[i]);
-        crate::cycle::apply_writes(g, None, &commit).map_err(|e| e.to_string())?;
+        let choice = crate::cycle::selection::commit(g, goal, nodes[i]);
+        let chosen = crate::cycle::apply_writes(g, None, &choice).map_err(|e| e.to_string())?;
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {
@@ -265,11 +268,13 @@ pub(super) fn offer_in_region(
             }
         }
         g.set_dense(goal, kept, &[count as f64]).map_err(e)?;
-        Ok(Some(goal))
+        Ok(Some((goal, chosen)))
     })();
     match made {
-        Ok(Some(goal)) => match g.commit_region(&region, &[goal]) {
-            Ok(m) => Ok(m.get(goal)),
+        Ok(Some((goal, chosen))) => match g.commit_region(&region, &[goal]) {
+            Ok(m) => Ok(m
+                .get(goal)
+                .map(|goal| (goal, chosen.remapped(|n| m.get(n))))),
             Err(x) => {
                 // a refused commit leaves the region open: release it, then report the refusal
                 g.discard_region(&region).map_err(e)?;

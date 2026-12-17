@@ -178,7 +178,15 @@ impl Operator for CopyRead {
             rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
-        if let Some(r) = (x.reading).filter(|r| super::compute::selection(p).opens.at(r.gate)) {
+        let sel = super::compute::selection(p);
+        let opened = match x.reading {
+            Some(r) => {
+                let proposed = super::compute::proposal(&r).map_err(|e| e.to_string())?;
+                sel.applies(&proposed).then_some(r)
+            }
+            None => None,
+        };
+        if let Some(r) = opened {
             let (place, weight) = r.best();
             out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {

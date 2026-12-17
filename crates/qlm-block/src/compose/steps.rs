@@ -132,6 +132,8 @@ pub struct StepReads<'a> {
     pub policy: Option<&'a mut dyn super::numeric::ReadPolicy>,
     pub every: bool,
     pub made: usize,
+    /// What the reads wrote through [`crate::cycle::apply_writes`], in order.
+    pub written: crate::cycle::AppliedWrites,
 }
 
 /// The read phase of the steps in `range` (address, select, write: a step that reads a word start makes its read on
@@ -651,6 +653,10 @@ pub fn settle(
     g.discard_region(&region).map_err(e)?;
     result
 }
+
+#[cfg(test)]
+#[path = "steps_write_tests.rs"]
+mod write_tests;
 
 /// Writes settlements on Token node `token`: every settlement's rows (on the Token) and writes, in the settlements'
 /// order, as ONE list applied once by [`crate::cycle::apply_writes`], so a push's writes are all made or none is.

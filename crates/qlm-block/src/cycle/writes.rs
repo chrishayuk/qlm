@@ -13,8 +13,12 @@
 //! nodes the list adds count against the dense budget). A refusal names its cause and leaves the graph as it was. The
 //! list has no bound of its own: the budgets bound it.
 //!
-//! **One list per push.** Every settlement of one accepted id, rows included, is folded into ONE list applied once
-//! ([`crate::compose::steps::write`]): a later step's refused write leaves an earlier step's writes unmade.
+//! **One list per settlement.** Every settlement of one accepted word, rows included, is folded into ONE list applied
+//! once ([`crate::compose::steps::write`]): a later step's refused write leaves an earlier step's writes unmade. A
+//! spelled word's rows are written on its Goal, inside the word's region, before anything else of the push (the
+//! region, with them, is released when the word ends), and a read's choice is written in the read phase
+//! ([`crate::cycle::selection::commit`]); each is one list of its own, recorded
+//! ([`crate::compose::ComposedSession::last_writes`], [`crate::compose::ComposedSession::last_read_writes`]).
 //!
 //! **Replay (`Place::Earlier`).** The session's log records the pushed ids, never a write list or a `k back`: a
 //! replay re-executes every push on the append-only Token sequence, so `Earlier(k)` resolves to the same Token node
@@ -152,6 +156,28 @@ impl AppliedWrites {
             && self.removed.is_empty()
             && self.attrs.is_empty()
             && self.rows.is_empty()
+    }
+
+    /// The record under new node ids (a region's commit renumbers its nodes): `id` maps each node, None for a node
+    /// the commit released, whose entries are dropped.
+    pub fn remapped(self, id: impl Fn(NodeId) -> Option<NodeId>) -> AppliedWrites {
+        AppliedWrites {
+            entities: (self.entities.into_iter())
+                .filter_map(|(w, n)| Some((w, id(n)?)))
+                .collect(),
+            edges: (self.edges.into_iter())
+                .filter_map(|(a, r, b, w, x)| Some((id(a)?, r, id(b)?, w, x)))
+                .collect(),
+            removed: (self.removed.into_iter())
+                .filter_map(|(a, r)| Some((id(a)?, r)))
+                .collect(),
+            attrs: (self.attrs.into_iter())
+                .filter_map(|(n, k, v)| Some((id(n)?, k, v)))
+                .collect(),
+            rows: (self.rows.into_iter())
+                .filter_map(|(n, k)| Some((id(n)?, k)))
+                .collect(),
+        }
     }
 
     /// Adds what another list wrote after this one's.

@@ -3,14 +3,12 @@
 use super::*;
 
 impl NumericStep {
-    /// The Boolean read at the current word start, if it applies.
+    /// The Boolean read at the current word start (None: no Boolean read, or no status to answer). Whether it applies
+    /// is the value read's selection's decision ([`crate::quantity::ValueReadSession`]), made once, where it mixes.
     pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
-        if !self.kernel.selection().opens.at(lam) {
-            return Ok(None);
-        }
         Ok(self
             .answer_dist(g, words)?
             .map(|answers| AnswerRead { lam, answers }))

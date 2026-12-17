@@ -171,6 +171,10 @@ impl NumericStep {
     ) -> Result<Self, String> {
         cfg.derive.check()?;
         cfg.expression.check()?;
+        // the Boolean read answers from the slot memory below it: refused here, not when its gate first opens
+        if data.boolean.is_some() && !memory {
+            return Err("the Boolean read needs a slot memory below it".into());
+        }
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
             crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)
@@ -301,13 +305,13 @@ impl NumericStep {
     }
 
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
-    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> ValueReadSession {
+    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> Result<ValueReadSession, String> {
         let mut at_start = self.kernel.clone();
         at_start.set_state(ValueReadState {
             cont: o.cont.clone(),
             ..Default::default()
         });
-        let (_, vals, _) = at_start.spelled_values(&o.given);
+        let (_, vals, _) = at_start.spelled_values(&o.given)?;
         let mut s = self.kernel.clone();
         s.set_state(ValueReadState {
             spell: Some(self.spell.text(g, goal)),
@@ -318,9 +322,9 @@ impl NumericStep {
         });
         // what the read offered at the word's start (a spelled value is compared with it at the word's end)
         let mut support = at_start;
-        support.set_support(None, &o.given);
+        support.set_support(None, &o.given)?;
         s.take_support(&support);
-        s
+        Ok(s)
     }
 
     /// Whether the push of `tok` reads the distribution below the step at this position: a spelled value's
@@ -364,7 +368,7 @@ impl NumericStep {
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
         let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
-            let mut s = self.in_word(g, word, &o);
+            let mut s = self.in_word(g, word, &o)?;
             let pre = self.spell.text(g, word);
             s.push(tok, below, &ValueRead::default())?;
             if tok != v.eow_id() {
@@ -403,7 +407,7 @@ impl NumericStep {
             cont: o.cont.clone(),
             ..Default::default()
         });
-        s.set_support(answer.as_ref(), &o.given);
+        s.set_support(answer.as_ref(), &o.given)?;
         s.push(tok, below, &o.given)?;
         if tok == v.spell_id() {
             // the read's posterior weight, kept on the Goal of the word SPELL opens
@@ -485,7 +489,7 @@ impl Operator for NumericStep {
             .ok_or("the numeric read of this word start has not been made")?;
         let out = match self.spell.open(g) {
             Some(word) => {
-                let mut s = self.in_word(g, word, &o);
+                let mut s = self.in_word(g, word, &o)?;
                 s.next_log_probs(row, None, &ValueRead::default())?
             }
             None => {
@@ -522,7 +526,7 @@ impl Operator for NumericStep {
     }
     fn read(&self, g: &mut Graph, reads: &mut super::StepReads<'_>) -> Result<bool, String> {
         match reads.policy.as_deref_mut() {
-            Some(policy) => self.read_with(g, policy, reads.every),
+            Some(policy) => self.read_with(g, policy, reads.every, &mut reads.written),
             // a session without a derivation policy makes no read
             None => Ok(false),
         }

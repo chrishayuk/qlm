@@ -120,6 +120,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             policy: self.policy.as_mut().map(|p| p.as_mut() as _),
             every: self.derive_every,
             made: 0,
+            written: Default::default(),
         };
         let wrote = crate::compose::steps::make_reads(
             &mut self.doc.graph_mut(),
@@ -127,8 +128,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             range,
             &mut reads,
         );
-        let made = reads.made;
-        self.count_reads(made);
+        let (made, written) = (reads.made, reads.written);
+        self.count_reads(made, written);
         wrote
     }
 
@@ -140,10 +141,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.reads_at.clone()
     }
 
-    /// Counts `made` reads and logs the read they kept.
-    pub(super) fn count_reads(&mut self, made: usize) {
+    /// Counts `made` reads, keeps what they wrote ([`Self::last_read_writes`]) and logs the read they kept.
+    pub(super) fn count_reads(&mut self, made: usize, written: crate::cycle::AppliedWrites) {
         self.reads += made;
         if made > 0 {
+            self.read_written = written;
             self.log_read();
         }
     }
@@ -170,7 +172,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             max_held: al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
-        let mut made = 0;
+        let (mut made, mut written) = (0, crate::cycle::AppliedWrites::default());
         let out = {
             let g = &mut self.doc.graph_mut();
             let (t, account) = (&self.cycle_types, (limits, &mut costs));
@@ -179,6 +181,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 policy: self.policy.as_mut().map(|p| p.as_mut() as _),
                 every: self.derive_every,
                 made: 0,
+                written: Default::default(),
             });
             let out = crate::compose::steps::run(
                 g,
@@ -191,11 +194,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 account,
                 reads.as_mut(),
             );
-            made += reads.map_or(0, |r| r.made);
+            if let Some(r) = reads {
+                made += r.made;
+                written = r.written;
+            }
             out
         };
         // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
-        self.count_reads(made);
+        self.count_reads(made, written);
         let out = out?;
         self.step_costs.set(costs);
         self.at_end(out)

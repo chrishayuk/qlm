@@ -266,17 +266,17 @@ fn read_tables_lam_classes_post() {
     );
     // the mixture puts λ of the mass on the values
     let lp = vec![(0.25f64).ln(); 4];
-    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None);
+    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None).unwrap();
     assert!((out[1].exp() - (0.1 * 0.25 + 0.9)).abs() < 1e-12);
     assert!((out.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
-    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None), lp);
+    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None).unwrap(), lp);
     // post: one continuation with all the counts: mu = n / (n + k)
     t.post_k = 2.0;
     t.post.insert(k.clone(), BTreeMap::from([(3, 2.0)]));
-    let p = t.post(&lp, &k);
+    let p = t.post(&lp, &k).unwrap();
     let mu = 2.0 / 4.0;
     assert!((p[3].exp() - ((1.0 - mu) * 0.25 + mu)).abs() < 1e-12);
-    assert_eq!(t.post(&lp, &vec![9, 9]), lp);
+    assert_eq!(t.post(&lp, &vec![9, 9]).unwrap(), lp);
 }
 
 #[test]

@@ -61,10 +61,6 @@ impl PyCountedGate {
     fn lam_ids(&self, ids: Vec<u32>) -> PyResult<f64> {
         self.inner.lam_ids(&ids).map_err(err)
     }
-    /// λ if the read applies (λ ≥ min_lam), else None.
-    fn open(&self, key: Vec<Option<String>>) -> PyResult<Option<f64>> {
-        self.inner.open(&refs(&key)).map_err(err)
-    }
     /// The symbol id of a word (None: "no word"), or None if the pool lacks it.
     #[pyo3(signature = (word))]
     fn symbol(&self, word: Option<String>) -> Option<u32> {

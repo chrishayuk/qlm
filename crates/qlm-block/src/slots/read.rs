@@ -15,13 +15,13 @@
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._mix`, `_StS._post`; tables from `build_stats`,
 //! `lam_em` from `v6/state_em.py`, which stays in the research layer).
 
-use crate::cycle::selection::{Opens, ReadProposal, Scale, Selection};
+use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection, SelectionError};
 use crate::mix::Floor;
+use crate::select::finite_nonneg;
+use std::collections::{BTreeMap, HashMap};
 
 /// The least probability the slot reads take a logarithm of.
 pub const SLOT_FLOOR: f64 = 1e-300;
-use crate::select::finite_nonneg;
-use std::collections::{BTreeMap, HashMap};
 
 /// Context key: the last `context` tokens, -1 for positions before the start.
 pub type Key = Vec<i64>;
@@ -132,7 +132,7 @@ impl ReadTables {
 
     /// The mixture read of `lp` (log-probabilities) with the memory's `weights` (value,
     /// weight), at `key` and condition `cond`. Values outside `lp` are ignored; with no
-    /// positive weight the distribution is returned unchanged.
+    /// positive weight the distribution is returned unchanged. A gate that is not finite is refused.
     pub fn mix(
         &self,
         lp: &[f64],
@@ -140,7 +140,7 @@ impl ReadTables {
         slot_of: &[u32],
         key: &Key,
         cond: Option<u32>,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, SelectionError> {
         let lam = self.lam(key);
         let cc = self.class_counts(key, cond);
         let tot: f64 = cc.map(|c| c.values().sum()).unwrap_or(0.0);
@@ -163,40 +163,36 @@ impl ReadTables {
                 *p *= (zi - m).exp();
             }
         }
+        // the weights' total, which the additions are shares of: none (no weights, or none positive) proposes nothing
         let s: f64 = ps.iter().sum();
-        if ps.is_empty() || s <= 0.0 {
-            return lp.to_vec();
+        if s <= 0.0 {
+            return Ok(lp.to_vec());
         }
-        let p = ReadProposal {
-            gate: lam,
-            weights: ids.into_iter().zip(ps).collect(),
-            scale: Scale::GateOfShare(s),
-        };
-        Self::apply(lp, &p)
+        let p = ReadProposal::new(
+            lam,
+            ids.into_iter().zip(ps).collect(),
+            Scale::GateOfShare(s),
+        )?;
+        Self::SELECTION.apply(lp, Some(&p))
     }
 
     /// The slot reads' selection: always open (a read with no positive weight proposes nothing), each probability
-    /// kept at least [`SLOT_FLOOR`] before its logarithm.
+    /// kept at least [`SLOT_FLOOR`] before its logarithm; a continuation with no outcome inside the row still scales
+    /// it.
     pub const SELECTION: Selection = Selection {
         opens: Opens::Always,
         floor: Floor::Max(SLOT_FLOOR),
+        empty: Empty::Scale,
     };
 
-    /// `p` applied to `lp`: every outcome is inside `lp` (the reads keep only those), so nothing is refused.
-    fn apply(lp: &[f64], p: &ReadProposal) -> Vec<f64> {
-        Self::SELECTION
-            .apply(lp, Some(p))
-            .expect("the slot reads propose outcomes inside the row only")
-    }
-
     /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
-    /// has no continuation counts or post_k is 0).
-    pub fn post(&self, lp: &[f64], key: &Key) -> Vec<f64> {
+    /// has no continuation counts or post_k is 0: no continuation read). A gate that is not finite is refused.
+    pub fn post(&self, lp: &[f64], key: &Key) -> Result<Vec<f64>, SelectionError> {
         let Some(pc) = self.post.get(key) else {
-            return lp.to_vec();
+            return Ok(lp.to_vec());
         };
         if pc.is_empty() || self.post_k == 0.0 {
-            return lp.to_vec();
+            return Ok(lp.to_vec());
         }
         let n: f64 = pc.values().sum();
         let pmax = pc.values().cloned().fold(f64::NEG_INFINITY, f64::max) / n;
@@ -206,15 +202,12 @@ impl ReadTables {
             .filter(|(&t, _)| (t as usize) < lp.len())
             .map(|(_, &c)| c)
             .sum();
-        let p = ReadProposal {
-            gate: mu,
-            weights: (pc.iter())
-                .filter(|(&t, _)| (t as usize) < lp.len())
-                .map(|(&t, &c)| (t as usize, c))
-                .collect(),
-            scale: Scale::ShareOfGated(kept),
-        };
-        Self::apply(lp, &p)
+        let weights = (pc.iter())
+            .filter(|(&t, _)| (t as usize) < lp.len())
+            .map(|(&t, &c)| (t as usize, c))
+            .collect();
+        let p = ReadProposal::new(mu, weights, Scale::ShareOfGated(kept))?;
+        Self::SELECTION.apply(lp, Some(&p))
     }
 
     /// Approximate bytes of the tables (keys, values and map overhead not counted).

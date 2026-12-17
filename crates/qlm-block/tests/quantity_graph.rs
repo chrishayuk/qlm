@@ -330,7 +330,7 @@ fn expression_and_commitment_are_independent() {
         result(&mut g),
     );
     g.add_edge(chosen, t.derived_from, operand, 1.0).unwrap();
-    let commit = qlm_block::cycle::selection::commit(&g, chosen);
+    let commit = qlm_block::cycle::selection::commit(&g, goal, chosen);
     apply_writes(&mut g, None, &commit).unwrap();
     reject_result(&mut g, rejected, &t).unwrap();
     let status =
