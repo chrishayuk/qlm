@@ -55,12 +55,6 @@ impl std::fmt::Display for EvidenceError {
 
 impl std::error::Error for EvidenceError {}
 
-impl From<EvidenceError> for String {
-    fn from(e: EvidenceError) -> String {
-        e.to_string()
-    }
-}
-
 /// The scorer's one arithmetic: `from` (or 0), plus the sum of `buckets`, plus each of `dense` in order.
 pub(crate) fn combine(
     from: Option<f64>,

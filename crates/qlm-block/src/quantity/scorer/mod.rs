@@ -152,6 +152,7 @@ pub struct TemplateScorer {
     /// An operand's features, by (operation, role, record).
     operands: HashMap<(String, usize, usize), Vec<u32>>,
     dense: HashMap<DenseTerm, f64>,
+    vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
 }
 
 /// What a template's parts are evaluated on.
@@ -174,6 +175,7 @@ impl TemplateScorer {
             scores: Vec::new(),
             operands: HashMap::new(),
             dense: HashMap::new(),
+            vectors: Default::default(),
         }
     }
 
@@ -188,6 +190,7 @@ impl TemplateScorer {
         self.scores.clear();
         self.operands.clear();
         self.dense.clear();
+        self.vectors.clear();
     }
 
     /// The terms of `items[i]`, without those of the earlier result it extends.
@@ -318,7 +321,10 @@ impl TemplateScorer {
             },
             skip_shared_units: true,
         };
-        let v = (self.data).vector(doc.words(words, term.1.unwrap_or(0), state, &self.data));
+        let v = self.vectors.entry(term.1).or_insert_with(|| {
+            self.data
+                .vector(doc.words(words, term.1.unwrap_or(0), state, &self.data))
+        });
         let w = &self.data.params.dense[term.0 * v.len()..];
         let x = v.iter().zip(w).map(|(a, b)| a * b).sum();
         self.dense.insert(term, x);
@@ -335,17 +341,22 @@ impl TemplateScorer {
             _ => None,
         });
         match j {
-            Some(j) if j >= i || j >= self.scores.len() => Err(PolicyError::LevelOrder {
-                start: j,
-                scored: self.scores.len(),
+            Some(j) if j >= i || j >= self.scores.len() => Err(PolicyError::ExtendsUnscored {
+                item: i,
+                operand: j,
             }),
             _ => Ok(j),
         }
     }
 
+    /// Consume the vectors of a completed evidence pass. Only used on a discarded scorer.
+    pub(crate) fn take_vectors(&mut self) -> std::collections::BTreeMap<Option<usize>, Vec<f64>> {
+        std::mem::take(&mut self.vectors)
+    }
+
     /// The evidence of every item of a state (S2.2e-2, req 40): each item's terms, with the values the score adds, in
     /// the scorer's order, scored from the first item as [`DerivationPolicy::score`] scores them. Each evidence's total
-    /// is its item's score, bit for bit: both are [`evidence::combine`]. Starts the state afresh (as a first level).
+    /// is its item's score, bit for bit: both are [`evidence::combine`]. Resets scoring state. Only call on a fresh scorer.
     pub fn evidence(
         &mut self,
         state: &QuantityState,

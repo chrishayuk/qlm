@@ -505,14 +505,14 @@ impl PyComposedSession {
     /// a list of word indices. `every`: run the derivations at every word start, whatever today's gate.
     /// `classes`: an acquired word-class table (model data). `evidence` (req 40): `(max_rows, max_candidates)`, the
     /// caller's caps; the value read then also carries `terms`: every candidate with its scorer terms
+    /// and vectors keyed by sentence (None for the question). Ops carry names and optional capability ids.
+    /// With no derivations, terms is {none: boolean | across_sign | no_goal}. Otherwise it is
     /// [{item, node, level, ops, score, terms: [{earlier, score} | {bucket, weight} | {dense, sentence, value}]}],
     /// checked by the engine to make the read's probabilities bit for bit; past a cap, or under a caller's policy
     /// (no terms), refused. No defaults hide a bound: all but `classes` and `evidence` are given.
     #[pyo3(signature = (ids, top_k, every, positions, classes=None, evidence=None))]
-    #[allow(clippy::too_many_arguments)] // the Python keyword arguments are the API
     fn invoke_rows(
         &mut self,
-        py: Python<'_>,
         ids: Vec<i64>,
         top_k: usize,
         every: bool,
@@ -520,6 +520,7 @@ impl PyComposedSession {
         classes: Option<std::collections::HashMap<String, String>>,
         evidence: Option<(usize, usize)>,
     ) -> PyResult<Vec<Py<PyAny>>> {
+        let py = positions.py();
         let ids = self::ids(&ids, "invoke_rows")?;
         let positions = match positions.extract::<String>() {
             Ok(s) if s == "all" => b::compose::RowPositions::All,

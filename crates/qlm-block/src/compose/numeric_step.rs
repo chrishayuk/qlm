@@ -161,7 +161,8 @@ mod settle_tests;
 pub use address::{AddressEstimator, AddressTable, Features, ADDRESS_FAMILIES, KINDS};
 
 pub use rows::{
-    CandidateTerms, EvidenceCaps, InvokeCandidate, InvokeRead, InvokeRow, RowCap, RowsRefusal,
+    CandidateEvidence, CandidateTerms, EvidenceCaps, InvokeCandidate, InvokeRead, InvokeRow,
+    NoTerms, ReadBack, RowCap, RowsRefusal,
 };
 
 /// Why a composition with a Boolean read and no slot memory is refused.

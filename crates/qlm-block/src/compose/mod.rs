@@ -72,13 +72,14 @@ pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMAN
 pub use generate::Stop;
 pub use numeric::{
     kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
-    ReadPolicy, NUMERIC_KEPT,
+    ReadPolicy, ReadTerms, NUMERIC_KEPT,
 };
 pub use numeric_config::{numeric_read_max_work, NUMERIC_READ_MAX_EXPANSIONS};
 pub use numeric_step::author;
 pub use numeric_step::{
-    AddressEstimator, AddressTable, CandidateTerms, EvidenceCaps, Features, InvokeCandidate,
-    InvokeRead, InvokeRow, RowCap, RowsRefusal, ADDRESS_FAMILIES, KINDS,
+    AddressEstimator, AddressTable, CandidateEvidence, CandidateTerms, EvidenceCaps, Features,
+    InvokeCandidate, InvokeRead, InvokeRow, NoTerms, ReadBack, RowCap, RowsRefusal,
+    ADDRESS_FAMILIES, KINDS,
 };
 pub use numeric_step::{
     MentionTypes, NumericStep, MENTIONS, MENTION_IS, NUMERIC_ANSWERED, NUMERIC_CONTINUES,

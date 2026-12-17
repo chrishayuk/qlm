@@ -297,7 +297,7 @@ fn emptying_the_memory_changes_the_read() {
         evidence: None,
     };
     let e = b.invoke_rows(&[5, 7], &cfg).unwrap_err();
-    assert!(e.contains("graph edits"), "{e}");
+    assert!(e.to_string().contains("graph edits"), "{e}");
 }
 
 /// The read and the session after the first span, with an edit applied between it and the next position.

@@ -415,7 +415,7 @@ fn an_edited_session_makes_no_fitting_rows() {
     })
     .unwrap();
     let e = b.invoke_rows(&ids, &cfg).unwrap_err();
-    assert!(e.contains("graph edits"), "{e}");
+    assert!(e.to_string().contains("graph edits"), "{e}");
 }
 
 /// The mention edits' records, byte for byte what `ComposedSession::set_mention_value` and `repoint_mention` wrote

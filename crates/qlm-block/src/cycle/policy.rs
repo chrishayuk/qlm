@@ -85,6 +85,8 @@ pub enum PolicyError {
     NoState,
     /// It was not given every earlier level before this one.
     LevelOrder { start: usize, scored: usize },
+    /// A derived operand has no preceding score.
+    ExtendsUnscored { item: usize, operand: usize },
     /// The hook could not read a child as the policy's item: the derivation is not what the read built.
     Inconsistent(Inconsistency),
     /// A caller's policy (a Python callable, a test policy) refused; its own message.
@@ -116,6 +118,7 @@ impl std::fmt::Display for PolicyError {
                 write!(f, "the read policy has no symbol for {op}")
             }
             PolicyError::NoState => write!(f, "the scorer has no state"),
+            PolicyError::ExtendsUnscored {item,operand} => write!(f,"item {item} extends unscored operand {operand}"),
             PolicyError::LevelOrder { start, scored } => write!(
                 f,
                 "the scorer was asked from item {start} but has scored {scored}: it was not given every earlier level"

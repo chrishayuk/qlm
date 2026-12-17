@@ -13,111 +13,8 @@ use crate::quantity::scorer::{Evidence, Term};
 use crate::quantity::{Derivation, Operand};
 use serde_json::{json, Value as Json};
 
-/// The caller's caps on the scorer evidence a row request carries (req 40): no defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EvidenceCaps {
-    /// Rows with evidence, at most.
-    pub max_rows: usize,
-    /// Candidates of one read, at most.
-    pub max_candidates: usize,
-}
-
-/// Which cap a request went past.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RowCap {
-    Rows,
-    Candidates,
-}
-
-/// Why a row's evidence is refused (typed; a String only at the request's boundary).
-#[derive(Clone, Debug, PartialEq)]
-pub enum RowsRefusal {
-    /// More rows or candidates than the caller's cap.
-    OutOfCaps {
-        what: RowCap,
-        cap: usize,
-        needed: usize,
-    },
-    /// The read's policy gives no terms (a caller's policy, or none).
-    NoEvidence,
-    /// The policy's evidence does not make the read's own probabilities (on the graph) at item `item`, bit for bit.
-    NotTheReadsScores { item: usize },
-    /// The scorer refused (an operation without a symbol, terms out of order, ...).
-    Policy(crate::cycle::PolicyError),
-    /// The read's Results could not be read back from the graph.
-    Read(String),
-}
-
-impl std::fmt::Display for RowsRefusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RowsRefusal::OutOfCaps { what, cap, needed } => {
-                write!(f, "row evidence refused: {needed} {what:?} past the caller's cap of {cap}")
-            }
-            RowsRefusal::NoEvidence => {
-                write!(f, "row evidence refused: the read's policy gives no terms (a caller's policy)")
-            }
-            RowsRefusal::NotTheReadsScores { item } => write!(
-                f,
-                "row evidence refused: the policy's evidence does not make the read's probability of item {item}"
-            ),
-            RowsRefusal::Policy(e) => write!(f, "row evidence refused: {e}"),
-            RowsRefusal::Read(e) => write!(f, "row evidence refused: {e}"),
-        }
-    }
-}
-
-impl From<RowsRefusal> for String {
-    fn from(e: RowsRefusal) -> String {
-        e.to_string()
-    }
-}
-
-/// One candidate of a read with its scorer terms (req 40): its item index among the read's candidates (derivation
-/// order, records first), its node, level, the operations of its derivation tree by name (the earliest step first),
-/// its score and the evidence that makes it (`Term::Earlier` names an item index of the same list).
-#[derive(Clone, Debug, PartialEq)]
-pub struct CandidateTerms {
-    pub item: usize,
-    pub node: NodeId,
-    pub level: usize,
-    pub ops: Vec<String>,
-    pub score: f64,
-    pub evidence: Evidence,
-}
-
-impl CandidateTerms {
-    pub fn to_json(&self) -> Json {
-        let terms: Vec<Json> = (self.evidence.terms.iter())
-            .map(|t| match t {
-                Term::Earlier { item, score } => json!({"earlier": item, "score": score}),
-                Term::Bucket { bucket, weight } => json!({"bucket": bucket, "weight": weight}),
-                Term::Dense {
-                    block,
-                    sentence,
-                    value,
-                } => json!({"dense": block, "sentence": sentence, "value": value}),
-            })
-            .collect();
-        json!({"item": self.item, "node": self.node, "level": self.level, "ops": self.ops,
-               "score": self.score, "terms": terms})
-    }
-}
-
-/// The operations of item `i`'s derivation tree by name, the earliest step first.
-fn tree_ops(items: &[Derivation], i: usize) -> Vec<String> {
-    let mut out = Vec::new();
-    for o in &items[i].operands {
-        if let Operand::Derived(j) = *o {
-            out.extend(tree_ops(items, j));
-        }
-    }
-    if let Some(op) = &items[i].op {
-        out.push(op.name());
-    }
-    out
-}
-
+mod evidence;
+pub use evidence::*;
 /// One candidate of a read: its Result node (None for a value read across a sign word), the value as said, its
 /// probability in the read and its result confidence (1 for an executed Result; refused ones are never written).
 #[derive(Clone, Debug, PartialEq)]
@@ -138,9 +35,8 @@ pub struct InvokeRead {
     pub count: usize,
     pub sayable: f64,
     pub top: Vec<InvokeCandidate>,
-    /// Every candidate with its scorer terms, when the caller asked for evidence (req 40); None otherwise, and for a
-    /// read with no derivations (across a sign word, the Boolean read).
-    pub terms: Option<Vec<CandidateTerms>>,
+    /// Every candidate with its scorer terms, when the caller asked for evidence (req 40).
+    pub terms: Option<Result<CandidateEvidence, NoTerms>>,
 }
 
 /// One row: the target id `y` at position `t` of the ids (word `word` of the word stream), the features, the
@@ -169,7 +65,22 @@ impl InvokeRow {
             let mut j =
                 json!({"lam": r.lam, "l": r.l, "count": r.count, "sayable": r.sayable, "top": top});
             if let Some(ts) = &r.terms {
-                j["terms"] = Json::Array(ts.iter().map(CandidateTerms::to_json).collect());
+                match ts {
+                    Ok(ev) => {
+                        j["terms"] = Json::Array(
+                            ev.candidates.iter().map(CandidateTerms::to_json).collect(),
+                        );
+                        j["vectors"] = Json::Array(
+                            ev.vectors
+                                .iter()
+                                .map(|(sentence, v)| json!({"sentence":sentence,"vector":v}))
+                                .collect(),
+                        );
+                    }
+                    Err(reason) => {
+                        j["terms"] = json!({"none":match reason {NoTerms::Boolean=>"boolean",NoTerms::AcrossSign=>"across_sign",NoTerms::NoGoal=>"no_goal"}})
+                    }
+                }
             }
             j
         };
@@ -184,6 +95,8 @@ impl NumericStep {
     /// Every candidate of the read at `goal` with its scorer terms (req 40): the read's Results read back from the graph
     /// (its derivation tree), scored again with evidence by a fresh copy of the read's own policy, and checked against
     /// the read's probabilities on the graph, bit for bit.
+    /// Supply the graph as of the read. Probabilities cannot detect a common score shift,
+    /// a singleton score change or differences lost to softmax underflow.
     pub(crate) fn read_terms(
         &self,
         g: &Graph,
@@ -191,16 +104,18 @@ impl NumericStep {
         goal: NodeId,
         policy: &dyn ReadPolicy,
         max_candidates: usize,
-    ) -> Result<Vec<CandidateTerms>, RowsRefusal> {
-        let t = QuantityTypes::lookup(g)
-            .ok_or(RowsRefusal::Read("a read without quantity types".into()))?;
-        let f = self.frame_state(g, words).map_err(RowsRefusal::Read)?;
+    ) -> Result<CandidateEvidence, RowsRefusal> {
+        let t = QuantityTypes::lookup(g).ok_or(RowsRefusal::Read(ReadBack::NoQuantityTypes))?;
+        let f = self
+            .frame_state(g, words)
+            .map_err(|_| RowsRefusal::Read(ReadBack::Frame))?;
         let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
             .map(|c| (c.id, c.name.clone()))
             .collect();
-        let search = crate::quantity::derivation_id(&self.cfg.derive).map_err(RowsRefusal::Read)?;
+        let search = crate::quantity::derivation_id(&self.cfg.derive)
+            .map_err(|_| RowsRefusal::Read(ReadBack::Search))?;
         let (d, nodes) = settle::derivations_of(g, goal, &t, &f.state, &f.nodes, &caps, search)
-            .map_err(RowsRefusal::Read)?;
+            .map_err(|_| RowsRefusal::Read(ReadBack::Derivations))?;
         if nodes.len() > max_candidates {
             return Err(RowsRefusal::OutOfCaps {
                 what: RowCap::Candidates,
@@ -212,6 +127,13 @@ impl NumericStep {
         let ev = (fresh.evidence(&f.state, &d.items))
             .ok_or(RowsRefusal::NoEvidence)?
             .map_err(RowsRefusal::Policy)?;
+        let crate::compose::ReadTerms { items: ev, vectors } = ev;
+        if ev.len() != nodes.len() {
+            return Err(RowsRefusal::Count {
+                expected: nodes.len(),
+                actual: ev.len(),
+            });
+        }
         let scores = (ev.iter())
             .map(|e| e.total())
             .collect::<Result<Vec<f64>, _>>()
@@ -223,18 +145,24 @@ impl NumericStep {
         {
             return Err(RowsRefusal::NotTheReadsScores { item });
         }
-        (ev.into_iter().enumerate())
-            .map(|(i, evidence)| {
-                Ok(CandidateTerms {
-                    item: i,
-                    node: nodes[i],
-                    level: d.items[i].level,
-                    ops: tree_ops(&d.items, i),
-                    score: scores[i],
-                    evidence,
-                })
+        let candidates = (ev.into_iter().enumerate())
+            .map(|(i, evidence)| CandidateTerms {
+                earlier_node: match evidence.terms.first() {
+                    Some(Term::Earlier { item, .. }) if *item < i => Some(nodes[*item]),
+                    _ => None,
+                },
+                item: i,
+                node: nodes[i],
+                level: d.items[i].level,
+                ops: tree_ops(&d.items, i),
+                score: scores[i],
+                evidence,
             })
-            .collect()
+            .collect();
+        Ok(CandidateEvidence {
+            candidates,
+            vectors,
+        })
     }
 
     /// The base vocabulary's word of id `y` (None for END and ids beyond the base).
@@ -267,16 +195,17 @@ impl NumericStep {
         top_k: usize,
         classes: Option<&HashMap<String, String>>,
         evidence: Option<(&EvidenceCaps, &dyn ReadPolicy)>,
-    ) -> Result<Option<InvokeRow>, String> {
+    ) -> Result<Option<InvokeRow>, RowsRefusal> {
         if self.spell.open(g).is_some() {
             return Ok(None);
         }
         let words = self.words(g);
-        let o = (self.offer(g, &words)?)
-            .ok_or("the numeric read of this word start has not been made")?;
+        let o = (self.offer(g, &words).map_err(RowsRefusal::Session)?).ok_or_else(|| {
+            RowsRefusal::Session("the numeric read of this word start has not been made".into())
+        })?;
         let newest = g.token_nodes().last().copied();
         // the features of this word start: the one function an address table keys the reads' weights by
-        let f = self.features(g, &words)?;
+        let f = self.features(g, &words).map_err(RowsRefusal::Session)?;
         let back = |k: usize| words.len().checked_sub(k).map(|i| words[i].clone());
         let class = |w: &Option<String>| match (classes, w) {
             (Some(c), Some(w)) => Some(c.get(w).cloned().unwrap_or_default()),
@@ -297,7 +226,7 @@ impl NumericStep {
             let candidate = g
                 .types
                 .get(crate::quantity::graph::names::CANDIDATE)
-                .ok_or("a Goal without candidate edges")?;
+                .ok_or_else(|| RowsRefusal::Session("a Goal without candidate edges".into()))?;
             for e in g.edges(goal, candidate) {
                 let Some(v) = g.attr(e.dst, t.value) else {
                     continue;
@@ -353,8 +282,10 @@ impl NumericStep {
         // the scorer terms of every candidate, when asked (only a read with derivations has them)
         let terms = match (evidence, o.goal, &o.cont) {
             (Some((c, p)), Some(goal), None) => {
-                Some(self.read_terms(g, &words, goal, p, c.max_candidates)?)
+                Some(Ok(self.read_terms(g, &words, goal, p, c.max_candidates)?))
             }
+            (Some(_), _, Some(_)) => Some(Err(NoTerms::AcrossSign)),
+            (Some(_), None, None) => Some(Err(NoTerms::NoGoal)),
             _ => None,
         };
         let value = InvokeRead {
@@ -366,11 +297,13 @@ impl NumericStep {
             terms,
         };
         // the Boolean read, whatever its gate weight
-        let boolean = match self.answer_lam(g, &words)? {
+        let boolean = match self.answer_lam(g, &words).map_err(RowsRefusal::Session)? {
             None => None,
             Some(lam) => {
                 let answers = if self.memory {
-                    self.answer_dist(g, &words)?.unwrap_or_default()
+                    self.answer_dist(g, &words)
+                        .map_err(RowsRefusal::Session)?
+                        .unwrap_or_default()
                 } else {
                     Vec::new()
                 };
@@ -397,7 +330,7 @@ impl NumericStep {
                     count,
                     sayable: tot,
                     top,
-                    terms: None,
+                    terms: evidence.map(|_| Err(NoTerms::Boolean)),
                 })
             }
         };
@@ -411,10 +344,9 @@ impl NumericStep {
             word: words.len(),
             y,
             features,
-            log_p_lang: lp
-                .get(y as usize)
-                .copied()
-                .ok_or("the target outside the distribution")?,
+            log_p_lang: lp.get(y as usize).copied().ok_or_else(|| {
+                RowsRefusal::Session("the target outside the distribution".into())
+            })?,
             log_p_v1: f64::NAN,
             answered: newest.is_some_and(|n| flag(g, n, NUMERIC_ANSWERED)),
             continues: o.cont.is_some(),

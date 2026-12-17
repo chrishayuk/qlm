@@ -35,6 +35,13 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 use std::sync::Arc;
 
+/// One score decomposition per item and one vector per source sentence (None for the question).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ReadTerms {
+    pub items: Vec<crate::quantity::scorer::Evidence>,
+    pub vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
+}
+
 /// A derivation policy as a session holds one (the learned selector; pluggable): it scores derivations
 /// ([`DerivationPolicy`], the one driver's after-execution hook), can be restored to its state at construction, and is
 /// told each frame's text (its words joined by single spaces) before its derivations are scored.
@@ -50,7 +57,7 @@ pub trait ReadPolicy: DerivationPolicy {
         &mut self,
         _state: &QuantityState,
         _items: &[crate::quantity::Derivation],
-    ) -> Option<Result<Vec<crate::quantity::scorer::Evidence>, crate::cycle::PolicyError>> {
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
         None
     }
 }
@@ -68,8 +75,13 @@ impl ReadPolicy for TemplateScorer {
         &mut self,
         state: &QuantityState,
         items: &[crate::quantity::Derivation],
-    ) -> Option<Result<Vec<crate::quantity::scorer::Evidence>, crate::cycle::PolicyError>> {
-        Some(TemplateScorer::evidence(self, state, items))
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
+        Some(
+            TemplateScorer::evidence(self, state, items).map(|items| ReadTerms {
+                items,
+                vectors: self.take_vectors(),
+            }),
+        )
     }
 }
 
