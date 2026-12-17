@@ -140,6 +140,14 @@ pub(crate) struct DenseState {
 }
 
 impl DenseState {
+    /// Every stored row: (its type, its node, its values), in no particular order.
+    pub(crate) fn rows_by_type(&self) -> impl Iterator<Item = (TypeId, NodeId, &[f64])> {
+        (self.stores.iter()).flat_map(|(&t, s)| {
+            (s.owners.iter().enumerate())
+                .map(move |(r, &n)| (t, n, &s.data[r * s.width..(r + 1) * s.width]))
+        })
+    }
+
     /// Values stored on nodes `n` with `keep(n)`.
     /// The values held by the rows of nodes from `start` on (a region's) that `keep` keeps. Visits those rows only
     /// ([`DenseStore::region_rows`]).

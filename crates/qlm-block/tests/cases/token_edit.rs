@@ -5,6 +5,7 @@
 use super::*;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
+use qlm_block::compose::reconstruct::Epoch;
 use qlm_wgraph::basics::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -86,7 +87,11 @@ fn a_token_edit_is_refused_typed_with_nothing_changed() {
         (set(mention, id("and")), GraphEditError::NotAToken(mention)),
     ];
     for (edit, expected) in refusals {
-        assert_eq!(s.apply_graph_edit(edit), Err(expected.clone()), "{edit:?}");
+        assert_eq!(
+            s.apply_graph_edit(edit.clone()),
+            Err(expected.clone()),
+            "{edit:?}"
+        );
         assert!(!expected.to_string().is_empty());
         assert_eq!(snapshot(&mut s), before, "{edit:?} changed nothing");
     }
@@ -176,10 +181,181 @@ fn a_token_edit_and_its_inverse_restore_the_distribution() {
     let mut unedited = pushed();
     let question = token_node(&s, 0);
     s.apply_graph_edit(set(question, id("and"))).unwrap();
-    s.apply_graph_edit(set(question, id("question"))).unwrap();
+    // the Token's id was taken in epoch 0 (an authoritative node: it resolves to the same Token)
+    s.apply_graph_edit(set(question, id("question")).at(Epoch(0)))
+        .unwrap();
     let (mut a, mut b) = (snapshot(&mut s), snapshot(&mut unedited));
     // the record differs only by the two logged edits
     (a.4, b.4) = (String::new(), String::new());
     assert_eq!(a, b);
     assert_eq!(s.graph_edits().len(), 2);
+}
+
+/// Every type a numeric session's graph holds (mentions, Results, the read's rows, the cycle's types) is authoritative
+/// or derived: none keeps hidden authority.
+#[test]
+fn every_type_on_a_numeric_graph_is_authoritative_or_derived() {
+    use qlm_block::compose::reconstruct::category;
+    let mut s = pushed();
+    s.next_log_probs().unwrap();
+    let declared = s.derived_types();
+    let g = s.document().graph();
+    let unclassified: Vec<String> = (0..g.types.len())
+        .map(|t| g.types.name(t as _).to_string())
+        .filter(|n| category(n, &declared).is_none())
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
+}
+
+/// Whether the computation reads derive at every word start is committed (fitting rows set it for their
+/// transitions): a session that made fitting rows is still its own reconstruction.
+#[test]
+fn fitting_rows_commit_their_setting_and_reconstruct() {
+    use qlm_block::compose::reconstruct::Transition;
+    let mut s = pushed();
+    let cfg = qlm_block::compose::InvokeRowsConfig {
+        top_k: 3,
+        every: true,
+        positions: qlm_block::compose::RowPositions::All,
+        classes: None,
+    };
+    s.invoke_rows(&[id("7")], &cfg).unwrap();
+    let settings: Vec<bool> = (s.transitions())
+        .filter_map(|t| match t {
+            Transition::DeriveEvery(b) => Some(*b),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(settings, vec![true, false]);
+    assert_eq!(s.replay_difference(), Ok(None));
+}
+
+/// What the session emitted (the values said) is history: a Token edit keeps it as it was.
+#[test]
+fn a_token_edit_keeps_the_values_said() {
+    let mut s = pushed();
+    let question = token_node(&s, 0);
+    s.push_unscored(id("and")).unwrap();
+    let said: Vec<String> = s.traces().iter().map(|t| t.value.clone()).collect();
+    s.apply_graph_edit(set(question, id("and"))).unwrap();
+    let after: Vec<String> = s.traces().iter().map(|t| t.value.clone()).collect();
+    assert_eq!(after, said);
+}
+
+/// An earlier mention edit whose mention the Token edit unmakes (the question's "?" taken away: its numbers are no
+/// longer a question's mentions) is refused, typed (TargetGone, naming the mention by its logical key and the
+/// transition), with nothing changed: the edit cannot be reconstructed without dropping the earlier one.
+#[test]
+fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let mut s = pushed();
+    let mention = s.mentions()[0].node;
+    s.apply_graph_edit(GraphEditRequest::MentionValue {
+        mention,
+        value: qlm_alu::Value::int(5),
+    })
+    .unwrap();
+    s.push_unscored(id("and")).unwrap();
+    // (not read here: a read's open offer would hold every Token)
+    let state = |s: &Session| {
+        let g = s.document().graph();
+        let words: Vec<_> = g.token_nodes().iter().map(|&n| g.token(n)).collect();
+        (
+            g.len(),
+            words,
+            s.record().to_string(),
+            s.transitions().count(),
+        )
+    };
+    let before = state(&s);
+    let transitions = s.transitions().count();
+    let mark = token_node(&s, DONE.iter().position(|w| *w == "?").unwrap());
+    let e = s
+        .apply_graph_edit(set(mark, id("and")).at(s.epoch()))
+        .unwrap_err();
+    match e {
+        GraphEditError::Reconstruct(ReconstructError::TargetGone { at, key }) => {
+            assert!(at < transitions, "names a committed transition ({at})");
+            assert_eq!(key, "mention 0 of Token 2");
+        }
+        other => panic!("expected TargetGone, got {other:?}"),
+    }
+    assert_eq!(state(&s), before, "nothing changed");
+    assert_eq!(s.epoch(), Epoch(0), "no reconstruction was adopted");
+}
+
+/// A mention edit that fails after it was applied (its marking, refused by an injected fault) is rolled back with
+/// its request: refused, typed, with nothing changed (the mention's value, the graph, the record, the log), the
+/// session goes on, and the same edit is accepted afterwards.
+#[test]
+fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
+    use qlm_block::compose::edit_route::EditRouteError;
+    let mut s = pushed();
+    let mention = s.mentions()[0].node;
+    let state = |s: &Session| {
+        let g = s.document().graph();
+        let edges: Vec<usize> = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
+        (
+            g.len(),
+            edges,
+            s.record().to_string(),
+            s.transitions().count(),
+        )
+    };
+    let before = state(&s);
+    let value = s.mentions()[0].value.clone();
+    s.inject_mark_fault();
+    let edit = GraphEditRequest::MentionValue {
+        mention,
+        value: qlm_alu::Value::int(5),
+    };
+    let e = s.apply_graph_edit(edit.clone()).unwrap_err();
+    assert!(
+        matches!(e, GraphEditError::Route(EditRouteError::NotMarked { .. })),
+        "{e:?}"
+    );
+    assert!(!s.broken(), "rolled back, not ended");
+    assert_eq!(state(&s), before, "nothing changed");
+    assert_eq!(s.mentions()[0].value, value);
+    assert_eq!(
+        s.epoch(),
+        Epoch(0),
+        "the same epoch: every id still names its node"
+    );
+    s.apply_graph_edit(edit).unwrap();
+    assert_eq!(s.mentions()[0].value, Some(qlm_alu::Value::int(5)));
+}
+
+/// A Token's word changed outside the logged route (a test-only write: outside this crate's tests the graph is
+/// written only by the engine) is never taken as the session's: the rebuild takes every word from the log, so the
+/// replay check reports the difference and the next rebuild refuses it (the live word is not the log's), with nothing
+/// changed. An unlogged intervention cannot become authoritative.
+#[test]
+fn a_word_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let mut s = pushed();
+    let colon = token_node(&s, 1);
+    let other = id("and");
+    let mut feats = qlm_wgraph::Features::new();
+    feats.insert(other as _, 1.0e6);
+    (s.document().graph_mut().write(colon, 0, &feats)).unwrap();
+    assert_eq!(s.document().graph().token(colon), Some(other as _));
+    assert!(
+        s.replay_difference().unwrap().is_some(),
+        "the replay (words from the log) differs from the live graph"
+    );
+    let transitions = s.transitions().count();
+    let question = token_node(&s, 0);
+    let e = s
+        .apply_graph_edit(set(question, id("and")).at(s.epoch()))
+        .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            GraphEditError::Reconstruct(ReconstructError::AuthoritativeStateDiffers { .. })
+        ),
+        "{e:?}"
+    );
+    assert_eq!(s.transitions().count(), transitions, "nothing committed");
+    assert_eq!(s.epoch(), Epoch(0), "no reconstruction adopted");
 }

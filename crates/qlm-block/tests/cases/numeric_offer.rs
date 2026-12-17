@@ -6,6 +6,10 @@ use std::rc::Rc;
 /// Scores every derivation 0 and counts its `begin` calls.
 struct Counting(Rc<Cell<usize>>);
 impl ReadPolicy for Counting {
+    /// A new count (a reconstruction's begins are not this session's).
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Counting(Rc::new(Cell::new(0))))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.0.set(self.0.get() + 1);
         Ok(())
@@ -273,6 +277,7 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
 /// accepted.
 #[test]
 fn a_held_mention_is_editable_once_its_offer_expires() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
     use qlm_block::compose::graph_edit::{MentionEditError, OpenRead};
     let (mut s, _, m) = session(None);
     let (spell, end) = (m.v1() as u32, m.end() as u32);
@@ -297,8 +302,11 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     // the sign word: the offer continues, and its position is not read
     let (mut held, mut free) = (Vec::new(), Vec::new());
     for x in s.mentions() {
-        match s.set_mention_value(x.node, "5".parse().unwrap()) {
-            Err(MentionEditError::Held(h)) => {
+        match s.apply_graph_edit(R::MentionValue {
+            mention: x.node,
+            value: "5".parse().unwrap(),
+        }) {
+            Err(GraphEditError::Mention(MentionEditError::Held(h))) => {
                 assert!(matches!(h.by, OpenRead::Offer { .. }), "{h}");
                 held.push(x.node);
             }
@@ -316,14 +324,21 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     s.push(spell).unwrap();
     s.push(spell + 2 + 1).unwrap();
     assert!(matches!(
-        s.set_mention_value(held[0], "5".parse().unwrap()),
-        Err(MentionEditError::Held(_))
+        s.apply_graph_edit(R::MentionValue {
+            mention: held[0],
+            value: "5".parse().unwrap()
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Held(_)))
     ));
     s.push(spell + 1).unwrap();
     // the word ended, the value was said, and the offer expired: the same edits are accepted
     assert_eq!(s.traces().len(), said + 1);
     for &x in &held {
-        s.set_mention_value(x, "5".parse().unwrap()).unwrap();
+        s.apply_graph_edit(R::MentionValue {
+            mention: x,
+            value: "5".parse().unwrap(),
+        })
+        .unwrap();
     }
     assert_eq!(s.graph_edits().len(), free.len() + held.len());
     s.next_log_probs().unwrap();
@@ -430,37 +445,45 @@ fn a_push_is_refused_whole_or_accepted_whole() {
             );
         }
         assert_eq!(dump(&s), dump(&whole), "document {k}");
-        // pushed without reading: a refused id may leave the word start's read made, never more (the next
-        // refusal changes nothing), and the document ends on the same graph
+        // pushed without reading: an id refused for room (the read of its word start included) changes nothing and
+        // the session goes on. Each squeeze is tried on a copy of the document so far (the budgets a squeeze sets
+        // are outside the session's log: the document itself is pushed under its own budgets), and the document
+        // ends on the same graph
         let (mut s, _, _) = session(None);
         lead(&mut s);
         for (i, &t) in tail.iter().enumerate() {
-            if INSIDE(k, i) {
-                s.push_unscored(t).unwrap();
-                continue;
-            }
-            let full = s.document().graph().state_budgets().unwrap();
-            let used = s.document().graph().dense_values();
-            let (mut free, mut after_refusal) = (0, None);
-            loop {
-                let room = qlm_wgraph::StateBudgets {
-                    max_dense_values: used + free,
-                    ..full
-                };
-                s.document().graph_mut().set_state_budgets(room);
-                let r = s.push_unscored(t);
-                assert!(!s.broken(), "{k}/{i} with {free} free: {r:?}");
-                if r.is_ok() {
-                    break;
+            if !INSIDE(k, i) {
+                let (mut copy, _, _) = session(None);
+                lead(&mut copy);
+                for &u in &tail[..i] {
+                    copy.push_unscored(u).unwrap();
                 }
-                let now = dump(&s);
-                if let Some(d) = after_refusal.replace(now.clone()) {
-                    assert!(d == now || d.len() < now.len(), "{k}/{i} with {free} free");
+                let full = copy.document().graph().state_budgets().unwrap();
+                let used = copy.document().graph().dense_values();
+                let mut free = 0;
+                loop {
+                    let before = dump(&copy);
+                    let room = qlm_wgraph::StateBudgets {
+                        max_dense_values: used + free,
+                        ..full
+                    };
+                    copy.document().graph_mut().set_state_budgets(room);
+                    let r = copy.push_unscored(t);
+                    assert!(!copy.broken(), "{k}/{i} with {free} free: {r:?}");
+                    if r.is_ok() {
+                        break;
+                    }
+                    assert_eq!(
+                        dump(&copy),
+                        before,
+                        "{k}/{i} with {free} free: refused whole"
+                    );
+                    assert_eq!(copy.document().graph().open_regions(), 0);
+                    free += 1;
+                    assert!(free < 100_000, "{k}/{i}: never accepted");
                 }
-                assert_eq!(s.document().graph().open_regions(), 0);
-                free += 1;
             }
-            s.document().graph_mut().set_state_budgets(full);
+            s.push_unscored(t).unwrap();
         }
         assert_eq!(
             dump(&s),

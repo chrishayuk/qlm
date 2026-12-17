@@ -22,50 +22,6 @@ impl Dist {
         }
     }
 }
-/// The capability to change a Token's word ([`Graph::retoken`]). A Token edit outside the session's logged edit
-/// route would change the graph with no log, mark or cache drop, so the capability is issued once per process: the
-/// logged route (qlm-block's `compose::edit_request`) claims it, and every later claim is refused. It cannot be
-/// built or cloned elsewhere.
-#[derive(Debug)]
-pub struct TokenEditCapability(());
-
-static TOKEN_EDIT_CLAIMED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-impl TokenEditCapability {
-    /// The capability, to the first caller in the process; `None` to every later one. Public only because the
-    /// logged route is in another crate: a composed session claims it when the first one is constructed, and refuses
-    /// construction once a caller outside the route has claimed it first. Its unlogged use through
-    /// `Document::graph_mut` closes when that becomes crate-private (17 Dec).
-    pub fn claim() -> Option<Self> {
-        let first = !TOKEN_EDIT_CLAIMED.swap(true, std::sync::atomic::Ordering::SeqCst);
-        first.then_some(TokenEditCapability(()))
-    }
-}
-
-/// Why [`Graph::retoken`] refused: nothing was changed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RetokenError {
-    /// The node is not a Token node.
-    NotAToken(NodeId),
-    /// The node's token or the new one is the end token (it would change the sentence structure).
-    End,
-    /// A region is open on the graph (it holds typed nodes only; Token nodes change outside regions).
-    RegionOpen,
-}
-
-impl std::fmt::Display for RetokenError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            RetokenError::NotAToken(n) => write!(f, "node {n} is not a Token node"),
-            RetokenError::End => f.write_str("the end token changes the sentence structure"),
-            RetokenError::RegionOpen => f.write_str("a Token edit while a region is open"),
-        }
-    }
-}
-
-impl std::error::Error for RetokenError {}
-
 /// The working graph of one story prefix, built token by token.
 #[derive(Clone)]
 pub struct Graph {
@@ -78,8 +34,8 @@ pub struct Graph {
     pub(crate) nodes: Vec<Node>,
     index: Vec<IndexMap<Value, BTreeSet<NodeId>>>, // by TypeId
     all_addr: IndexMap<NodeId, f64>,
-    sent: i64,
-    pos: i64,
+    pub(crate) sent: i64,
+    pub(crate) pos: i64,
     t_w: TypeId,
     t_c: TypeId,
     t_ps: TypeId,
@@ -90,9 +46,11 @@ pub struct Graph {
     pub tracing: bool,
     trace: Vec<PassTrace>,
     /// The current position: the last token node (typed nodes never become it).
-    current: Option<NodeId>,
+    pub(crate) current: Option<NodeId>,
     /// The token nodes in order: the addressing window counts tokens, not typed nodes.
-    token_nodes: Vec<NodeId>,
+    pub(crate) token_nodes: Vec<NodeId>,
+    /// Bumped whenever an existing Token node's word changes ([`Graph::token_revision`]).
+    token_revision: u64,
     pub(crate) state: crate::state::State,
 }
 
@@ -160,6 +118,7 @@ impl Graph {
             trace: Vec::new(),
             current: None,
             token_nodes: Vec::new(),
+            token_revision: 0,
             state: Default::default(),
         }
     }
@@ -201,55 +160,6 @@ impl Graph {
             (Some(id), Some(node)) => node.disc(id),
             _ => 0.0,
         }
-    }
-
-    /// Changes Token node `n`'s token to `tok`, keeping its position, sentence, features of other types and edges: its
-    /// word and class features, the index entries of both, and the previous Token node's successor. Checked whole
-    /// before anything changes, so a refusal ([`RetokenError`]) changes nothing. Returns the token it had. The end
-    /// token is refused on either side: it closes a sentence, so the edit would change the graph's sentence structure.
-    /// Only the holder of the [`TokenEditCapability`] (the logged graph edit, `TokenSet`) can call it. Index entries
-    /// it empties are kept, as a feature drop keeps them: addressing walks the index in its entries' order, so an edit
-    /// and its inverse leave every entry where it was.
-    pub fn retoken(
-        &mut self,
-        _: &TokenEditCapability,
-        n: NodeId,
-        tok: Token,
-    ) -> Result<Token, RetokenError> {
-        self.retoken_held(n, tok)
-    }
-
-    fn retoken_held(&mut self, n: NodeId, tok: Token) -> Result<Token, RetokenError> {
-        if !self.state.regions.is_empty() {
-            return Err(RetokenError::RegionOpen);
-        }
-        let i = (self.token_nodes.binary_search(&n)).map_err(|_| RetokenError::NotAToken(n))?;
-        let old = self.token(n).ok_or(RetokenError::NotAToken(n))?;
-        if old == self.end || tok == self.end {
-            return Err(RetokenError::End);
-        }
-        let changes = [
-            (self.t_w, old, tok),
-            (self.t_c, self.class_of(old), self.class_of(tok)),
-        ];
-        for (t, from, to) in changes {
-            if from == to {
-                continue;
-            }
-            let w = self.nodes[n].slot(t);
-            w.clear();
-            w.insert(to, 1.0);
-            let idx = self.index_mut(t);
-            if let Some(s) = idx.get_mut(&from) {
-                s.remove(&n);
-            }
-            idx.entry(to).or_default().insert(n);
-        }
-        if i > 0 {
-            let p = self.token_nodes[i - 1];
-            self.nodes[p].succ = Some(tok);
-        }
-        Ok(old)
     }
 
     /// Whether any typed edge leaves or reaches node `n` (something on the graph was written from it or refers to it).
@@ -323,6 +233,14 @@ impl Graph {
 
     /// [`Graph::write`] once its checks hold (the passes write the current token node, outside any region).
     fn write_token(&mut self, n: NodeId, t: TypeId, vals: &Features) {
+        let word = (t == self.t_w).then(|| self.token(n));
+        self.write_token_features(n, t, vals);
+        if word.is_some_and(|w| w.is_some() && w != self.token(n)) {
+            self.token_revision += 1;
+        }
+    }
+
+    fn write_token_features(&mut self, n: NodeId, t: TypeId, vals: &Features) {
         let mut new_keys = Vec::new();
         {
             let cur = self.nodes[n].slot(t);
@@ -606,6 +524,13 @@ impl Graph {
         std::mem::take(&mut self.trace)
     }
 
+    /// A counter of changes to existing Token nodes' words (by a feature write of the word type): appending a Token
+    /// does not move it. What is derived from the Tokens' words compares
+    /// their (node, word) pairs again only when it moved, so a story that was never edited pays nothing.
+    pub fn token_revision(&self) -> u64 {
+        self.token_revision
+    }
+
     /// The token of node n (its word).
     pub fn token(&self, n: NodeId) -> Option<Token> {
         self.nodes
@@ -703,98 +628,5 @@ impl std::fmt::Debug for Graph {
         f.debug_struct("Graph")
             .field("nodes", &self.nodes.len())
             .finish_non_exhaustive()
-    }
-}
-
-#[cfg(test)]
-mod retoken_tests {
-    use super::*;
-
-    /// "0 1 END 2 3": classes 0 1 0 1, END = 4.
-    fn story() -> Graph {
-        let mut g = Graph::new(&[], vec![], vec![0, 1, 0, 1, 2], 4, true, Predict::Final);
-        for t in [0, 1, 4, 2, 3] {
-            g.add(t);
-        }
-        g
-    }
-
-    /// Every type's index as addressing walks it: its non-empty entries, in order (an emptied entry is kept in its
-    /// place, empty; no lookup reaches it).
-    type OrderedIndex = Vec<Vec<(Value, BTreeSet<NodeId>)>>;
-
-    /// Everything a token edit may touch: every node's features and successor, and the index in order.
-    fn state(g: &Graph) -> (Vec<Vec<Features>>, Vec<Option<Token>>, OrderedIndex) {
-        let feats = g.nodes.iter().map(|n| n.feats.clone()).collect();
-        let succ = g.nodes.iter().map(|n| n.succ).collect();
-        let index = (g.index.iter())
-            .map(|m| {
-                (m.iter())
-                    .filter(|(_, s)| !s.is_empty())
-                    .map(|(&v, s)| (v, s.clone()))
-                    .collect()
-            })
-            .collect();
-        (feats, succ, index)
-    }
-
-    #[test]
-    fn a_token_edit_changes_the_word_its_class_the_index_and_the_predecessor() {
-        let mut g = story();
-        assert_eq!(g.retoken_held(1, 3), Ok(1));
-        assert_eq!(g.token(1), Some(3));
-        assert_eq!(g.successor(0), Some(3));
-        assert_eq!(
-            g.index[g.t_w as usize].get(&3),
-            Some(&BTreeSet::from([1, 4]))
-        );
-        assert_eq!(
-            g.index[g.t_w as usize].get(&1),
-            Some(&BTreeSet::new()),
-            "the emptied entry is kept, empty, where it was"
-        );
-        assert_eq!(
-            g.index[g.t_c as usize].get(&1),
-            Some(&BTreeSet::from([1, 4]))
-        );
-        // the first Token has no predecessor; a same-class edit leaves the class
-        assert_eq!(g.retoken_held(0, 2), Ok(0));
-        assert_eq!(
-            g.index[g.t_c as usize].get(&0),
-            Some(&BTreeSet::from([0, 3]))
-        );
-    }
-
-    /// Property: every edit followed by its inverse restores the graph's state exactly.
-    #[test]
-    fn an_edit_and_its_inverse_restore_the_graph() {
-        let before = state(&story());
-        for n in [0, 1, 3, 4] {
-            for tok in 0..4 {
-                let mut g = story();
-                let old = g.retoken_held(n, tok).unwrap();
-                g.retoken_held(n, old).unwrap();
-                assert_eq!(state(&g), before, "node {n} to {tok} and back");
-            }
-        }
-    }
-
-    #[test]
-    fn the_capability_is_issued_once() {
-        // the first claim in this test binary is this test's (no other test claims it)
-        let first = TokenEditCapability::claim();
-        assert!(first.is_some() && TokenEditCapability::claim().is_none());
-        let mut g = story();
-        assert_eq!(g.retoken(first.as_ref().unwrap(), 1, 3), Ok(1));
-    }
-
-    #[test]
-    fn refused_edits_change_nothing() {
-        let mut g = story();
-        let before = state(&g);
-        assert_eq!(g.retoken_held(2, 0), Err(RetokenError::End), "END itself");
-        assert_eq!(g.retoken_held(1, 4), Err(RetokenError::End), "to END");
-        assert_eq!(g.retoken_held(9, 0), Err(RetokenError::NotAToken(9)));
-        assert_eq!(state(&g), before);
     }
 }

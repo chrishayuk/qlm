@@ -339,7 +339,7 @@ fn composition(m: &Model) -> Composition {
 fn composed(m: &Arc<Model>, c: &Composition, admit: bool) -> Composed {
     let s = c.session(m.clone(), Policy::Threshold, LIMIT).unwrap();
     match admit {
-        true => s.with_admission(policy()),
+        true => s.with_admission(policy()).unwrap(),
         false => s,
     }
 }

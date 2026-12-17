@@ -198,7 +198,7 @@ impl PyComposition {
         Ok(PyComposedSession {
             inner: match admission {
                 None => s,
-                Some(a) => s.with_admission(a),
+                Some(a) => s.with_admission(a).map_err(err)?,
             },
         })
     }
@@ -246,7 +246,9 @@ impl PyComposedSession {
     /// scorer, "none": no numeric read)}. The last three are "untracked" where the caller gave them, as a
     /// registered read policy: the record then does not identify what ran.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        crate::to_py_json(py, &self.inner.record())
+        let r = crate::to_py_json(py, &self.inner.record())?;
+        crate::compose_graph::stamp_record(py, r.bind(py), self.inner.epoch())?;
+        Ok(r)
     }
 
     /// The id of the engine's supplied operation set (SHA-256 of its entries' content ids, in operation order), in
@@ -271,40 +273,81 @@ impl PyComposedSession {
         crate::compose_graph::reads(py, &self.inner)
     }
 
-    /// Intervention: sets mention `mention`'s value (int or Fraction); named in `record()["interventions"]`.
-    fn set_mention_value(&mut self, mention: usize, value: Bound<'_, PyAny>) -> PyResult<()> {
-        crate::compose_graph::set_mention_value(&mut self.inner, mention, &value)
-    }
-
-    /// Intervention: identifies mention `mention` with an earlier committed Result `to`; named in the record.
-    fn repoint_mention(&mut self, py: Python<'_>, mention: usize, to: usize) -> PyResult<()> {
-        crate::compose_graph::repoint_mention(&mut self.inner, mention, to, py)
-    }
-
-    /// Intervention: applies a typed graph edit (qlm.observe.TokenSet), named in `record()["interventions"]`; refused
-    /// with a qlm.observe.GraphEditRefused subclass, nothing changed. The one generic entry point: the mention and slot
-    /// edits move onto it on 17 Dec 2026.
+    /// Intervention: applies a typed graph edit (a qlm.observe request: TokenSet, MentionValue, MentionRepoint, SlotSet,
+    /// SlotMove, SlotClear), named in `record()["interventions"]`; refused with nothing changed, raising what the edit's
+    /// family raises (crate::compose_edit). The one graph-edit entry point.
     fn apply_graph_edit(&mut self, py: Python<'_>, edit: Bound<'_, PyAny>) -> PyResult<()> {
-        crate::compose_graph::apply_graph_edit(&mut self.inner, &edit, py)
-    }
-
-    /// Intervention: sets slot `class` of entity `key` to `value` (qlm_block::compose::slot_edit::set_slot).
-    fn set_slot(&mut self, key: u32, class: u32, value: u32) -> PyResult<()> {
-        (self.inner.set_slot(key, class, value)).map_err(PyValueError::new_err)
-    }
-
-    /// Intervention: moves slot `class`'s value from entity `key` to entity `to_key`, keeping its write time.
-    fn move_slot(&mut self, key: u32, class: u32, to_key: u32) -> PyResult<()> {
-        (self.inner.move_slot(key, class, to_key)).map_err(PyValueError::new_err)
-    }
-
-    /// Intervention: empties slot `class` of entity `key`.
-    fn clear_slot(&mut self, key: u32, class: u32) -> PyResult<()> {
-        (self.inner.clear_slot(key, class)).map_err(PyValueError::new_err)
+        crate::compose_edit::apply_graph_edit(&mut self.inner, &edit, py)
     }
 
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
+    }
+
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check, the replay check
+    /// and the split together), keyed by `STORY_DIAGNOSTICS_KEYS`:
+    /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
+    ///   {"store", "error"} for the first that is not;
+    /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
+    ///   construction give the same graph, every node, row and edge bit for bit at the same ids, and the same story
+    ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
+    ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
+    /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
+    ///   with hidden authority; empty for a compliant composition;
+    /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
+    ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
+    ///   the story corrections applied to base}.
+    ///
+    /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
+    /// Python method of the unification branch.
+    fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        use diagnostics_keys as k;
+        let story = self.inner.base();
+        let out = PyDict::new(py);
+        match story.check_indexes() {
+            Ok(()) => out.set_item(k::INDEXES, py.None())?,
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item(k::STORE, e.store())?;
+                d.set_item(k::ERROR, e.to_string())?;
+                out.set_item(k::INDEXES, d)?;
+            }
+        }
+        match self.inner.replay_difference() {
+            Ok(None) => out.set_item(k::REPLAY, py.None())?,
+            Ok(Some(diff)) => {
+                let d = PyDict::new(py);
+                let at = match diff {
+                    b::compose::reconstruct::ReplayDifference::Graph(_) => k::IN_GRAPH,
+                    b::compose::reconstruct::ReplayDifference::Store(_) => k::IN_STORE,
+                };
+                d.set_item(k::WHERE, at)?;
+                d.set_item(k::DIFFERENCE, diff.to_string())?;
+                out.set_item(k::REPLAY, d)?;
+            }
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item(k::REFUSED, e.kind())?;
+                out.set_item(k::REPLAY, d)?;
+            }
+        }
+        out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
+        let s = story.story_split();
+        let split = PyDict::new(py);
+        split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
+        let terms = (s.terms.into_iter())
+            .map(|t| {
+                let d = PyDict::new(py);
+                d.set_item(k::KIND, t.kind.name())?;
+                d.set_item(k::CONTRIBUTION, t.contribution.into_pyarray(py))?;
+                Ok(d)
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        split.set_item(k::TERMS, terms)?;
+        split.set_item(k::BASE, s.base.into_pyarray(py))?;
+        split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
+        out.set_item(k::SPLIT, split)?;
+        Ok(out)
     }
 
     /// The stack's distribution over the base vocabulary at the current position (before the
@@ -498,6 +541,65 @@ impl PyComposedSession {
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
+    // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms
+    use b::story::index_names as names;
+    let stores = [
+        names::STORE_COUNTS,
+        names::STORE_MEMORY,
+        names::STORE_TERMS,
+        names::STORE_STORY_READ,
+        names::STORE_DECAY,
+    ];
+    m.add("STORY_INDEX_STORES", stores.to_vec())?;
+    m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
+    m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
+    let keys = PyDict::new(m.py());
+    for (name, key) in diagnostics_keys::ALL {
+        keys.set_item(name, key)?;
+    }
+    m.add("STORY_DIAGNOSTICS_KEYS", keys)?;
+    m.add("RECORD_EPOCH", b::compose::RECORD_EPOCH)?;
     crate::compose_graph::register(m)?;
     Ok(())
+}
+
+/// The keys and values of `ComposedSession.story_diagnostics`'s dict (Python: `STORY_DIAGNOSTICS_KEYS`, by name).
+mod diagnostics_keys {
+    pub const INDEXES: &str = "indexes";
+    pub const STORE: &str = "store";
+    pub const ERROR: &str = "error";
+    pub const REPLAY: &str = "replay";
+    pub const REFUSED: &str = "refused";
+    pub const WHERE: &str = "where";
+    pub const DIFFERENCE: &str = "difference";
+    pub const IN_GRAPH: &str = "graph";
+    pub const IN_STORE: &str = "store";
+    pub const SPLIT: &str = "split";
+    pub const BLOCK: &str = "block";
+    pub const TERMS: &str = "terms";
+    pub const KIND: &str = "kind";
+    pub const CONTRIBUTION: &str = "contribution";
+    pub const BASE: &str = "base";
+    pub const CORRECTED: &str = "corrected";
+    pub const UNCLASSIFIED: &str = "unclassified";
+    /// (name, key), for Python.
+    pub const ALL: [(&str, &str); 17] = [
+        ("indexes", INDEXES),
+        ("store", STORE),
+        ("error", ERROR),
+        ("replay", REPLAY),
+        ("refused", REFUSED),
+        ("where", WHERE),
+        ("difference", DIFFERENCE),
+        ("in_graph", IN_GRAPH),
+        ("in_store", IN_STORE),
+        ("split", SPLIT),
+        ("block", BLOCK),
+        ("terms", TERMS),
+        ("kind", KIND),
+        ("contribution", CONTRIBUTION),
+        ("base", BASE),
+        ("corrected", CORRECTED),
+        ("unclassified", UNCLASSIFIED),
+    ];
 }

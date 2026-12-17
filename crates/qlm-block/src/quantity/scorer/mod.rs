@@ -163,6 +163,11 @@ impl TemplateScorer {
         }
     }
 
+    /// The scorer's data (shared).
+    pub fn data(&self) -> Arc<ScorerData> {
+        self.data.clone()
+    }
+
     /// Start a state: its first level is scored next.
     pub fn begin(&mut self, state: &QuantityState) {
         self.doc = Some(Document::read(state, &self.data));

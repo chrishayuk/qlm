@@ -3,6 +3,8 @@
 //! read as the direct graph edits do (identity.rs); unused, the record is unchanged; an edited session makes no
 //! fitting rows.
 use super::*;
+use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+use qlm_block::compose::edit_route::EditRouteError;
 use qlm_block::compose::graph_edit::{
     keys, GraphEdit, MentionEditError, OpenRead, HELD_BY_OPEN_READ, NODE_MARK, PROVENANCE,
     RECORD_KEY,
@@ -92,7 +94,11 @@ fn a_value_edit_changes_the_read_and_is_recorded() {
     let mut b = session();
     push_words(&mut b, &QUESTION);
     let three = b.mentions()[0].node;
-    b.set_mention_value(three, "40".parse().unwrap()).unwrap();
+    b.apply_graph_edit(R::MentionValue {
+        mention: three,
+        value: "40".parse().unwrap(),
+    })
+    .unwrap();
     push_words(&mut b, &ANSWER);
     assert_eq!(
         a.document().tokens(),
@@ -142,7 +148,8 @@ fn a_repoint_to_an_earlier_result_changes_the_operand_and_is_recorded() {
         let (mut s, rs) = with_earlier_results(&target.into_iter().collect::<Vec<_>>());
         if let Some(&r) = rs.first() {
             let m = s.mentions()[0].node;
-            s.repoint_mention(m, r).unwrap();
+            s.apply_graph_edit(R::MentionRepoint { mention: m, to: r })
+                .unwrap();
             assert_eq!(s.mentions()[0].is, Some(r));
             assert_eq!(
                 s.graph_edits(),
@@ -166,54 +173,116 @@ fn a_repoint_to_an_earlier_result_changes_the_operand_and_is_recorded() {
 #[test]
 fn refused_edits_change_nothing() {
     let mut s = session();
-    let e = s.set_mention_value(0, "1".parse().unwrap()).unwrap_err();
+    let e = s
+        .apply_graph_edit(R::MentionValue {
+            mention: 0,
+            value: "1".parse().unwrap(),
+        })
+        .unwrap_err();
     assert!(e.to_string().contains("not a mention"), "{e}");
     let (mut s, rs) = with_earlier_results(&["9", "8"]);
     let (m, token) = (s.mentions()[0].node, s.mentions()[0].token);
     let n = s.document().graph().len();
-    let refused = |r: Result<(), MentionEditError>, want: &str| {
+    let refused = |r: Result<(), GraphEditError>, want: &str| {
         let e = r.unwrap_err().to_string();
         assert!(e.contains(want), "{want}: {e}");
     };
     // unknown nodes, wrong types, wrong values
     refused(
-        s.set_mention_value(n + 100, "1".parse().unwrap()),
+        s.apply_graph_edit(R::MentionValue {
+            mention: n + 100,
+            value: "1".parse().unwrap(),
+        }),
         "no node",
     );
     refused(
-        s.set_mention_value(token, "1".parse().unwrap()),
+        s.apply_graph_edit(R::MentionValue {
+            mention: token,
+            value: "1".parse().unwrap(),
+        }),
         "not a mention",
     );
     refused(
-        s.set_mention_value(m, Value::Bool(true)),
+        s.apply_graph_edit(R::MentionValue {
+            mention: m,
+            value: Value::Bool(true),
+        }),
         "must be a number",
     );
-    refused(s.repoint_mention(m, n + 100), "no node");
-    refused(s.repoint_mention(m, token), "not a Result");
+    refused(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: n + 100,
+        }),
+        "no node",
+    );
+    refused(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: token,
+        }),
+        "not a Result",
+    );
     // targets: not committed, written after the mention, derived from the mention (a cycle)
     let loose = result(&s, "9", false, &[]);
-    refused(s.repoint_mention(m, loose), "not committed");
+    refused(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: loose,
+        }),
+        "not committed",
+    );
     let later = result(&s, "9", true, &[]);
-    refused(s.repoint_mention(m, later), "written after mention");
+    refused(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: later,
+        }),
+        "written after mention",
+    );
     {
         let mut g = s.document().graph_mut();
         let t = QuantityTypes::lookup(&g).unwrap();
         g.add_edge(rs[1], t.derived_from, m, 1.0).unwrap();
     }
-    refused(s.repoint_mention(m, rs[1]), "would make a cycle");
-    // a value edit of a mention that is a Result; then a refused re-point keeps the identity it had (atomic)
-    s.repoint_mention(m, rs[0]).unwrap();
     refused(
-        s.set_mention_value(m, "1".parse().unwrap()),
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[1],
+        }),
+        "would make a cycle",
+    );
+    // a value edit of a mention that is a Result; then a refused re-point keeps the identity it had (atomic)
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: m,
+        to: rs[0],
+    })
+    .unwrap();
+    refused(
+        s.apply_graph_edit(R::MentionValue {
+            mention: m,
+            value: "1".parse().unwrap(),
+        }),
         "re-point its identity",
     );
-    refused(s.repoint_mention(m, loose), "not committed");
+    refused(
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: loose,
+        }),
+        "not committed",
+    );
     assert_eq!(s.mentions()[0].is, Some(rs[0]), "unchanged");
     // during a read or a push: the graph is borrowed
     {
         let held = s.document().shared();
         let _read = held.borrow();
-        refused(s.repoint_mention(m, rs[0]), "during a push or a read");
+        let e = s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[0],
+        });
+        assert_eq!(e, Err(GraphEditError::Route(EditRouteError::GraphBorrowed)));
+        refused(e, "during a push or a read");
     }
     assert_eq!(s.graph_edits().len(), 1, "only the accepted edit is logged");
 }
@@ -254,16 +323,27 @@ fn an_edit_of_a_mention_an_open_read_holds_is_refused_until_it_settles() {
     s.next_log_probs().unwrap();
     let m = s.mentions()[0].node;
     let before = snapshot(&mut s);
-    let held = match s.set_mention_value(m, "40".parse().unwrap()) {
-        Err(MentionEditError::Held(h)) => h,
+    let held = match s.apply_graph_edit(R::MentionValue {
+        mention: m,
+        value: "40".parse().unwrap(),
+    }) {
+        Err(GraphEditError::Mention(MentionEditError::Held(h))) => h,
         other => panic!("the read made here holds the mention: {other:?}"),
     };
     assert_eq!(held.mention, m);
     for e in [
-        s.set_mention_value(m, "40".parse().unwrap()).unwrap_err(),
-        s.repoint_mention(m, rs[0]).unwrap_err(),
+        s.apply_graph_edit(R::MentionValue {
+            mention: m,
+            value: "40".parse().unwrap(),
+        })
+        .unwrap_err(),
+        s.apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[0],
+        })
+        .unwrap_err(),
     ] {
-        assert_eq!(e, MentionEditError::Held(held));
+        assert_eq!(e, GraphEditError::Mention(MentionEditError::Held(held)));
         assert!(matches!(held.by, OpenRead::Offer { .. }));
         assert!(e.to_string().contains(HELD_BY_OPEN_READ), "{e}");
     }
@@ -271,9 +351,17 @@ fn an_edit_of_a_mention_an_open_read_holds_is_refused_until_it_settles() {
     assert!(s.graph_edits().is_empty());
     // the session goes on; once the next word is pushed the offer has expired and the same edits are accepted
     s.push_unscored(id(ANSWER[0])).unwrap();
-    s.set_mention_value(m, "40".parse().unwrap()).unwrap();
+    s.apply_graph_edit(R::MentionValue {
+        mention: m,
+        value: "40".parse().unwrap(),
+    })
+    .unwrap();
     let m2 = s.mentions()[1].node;
-    s.repoint_mention(m2, rs[0]).unwrap();
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: m2,
+        to: rs[0],
+    })
+    .unwrap();
     assert_eq!(s.graph_edits().len(), 2);
     push_words(&mut s, &ANSWER[1..]);
     s.next_log_probs().unwrap();
@@ -291,9 +379,14 @@ fn an_edit_past_the_budget_is_refused_and_leaves_the_mention() {
             g.add_edge(m, rel, rs[0], 1.0).unwrap();
         }
     }
-    let e = s.repoint_mention(m, rs[0]).unwrap_err();
+    let e = s
+        .apply_graph_edit(R::MentionRepoint {
+            mention: m,
+            to: rs[0],
+        })
+        .unwrap_err();
     assert!(
-        matches!(&e, MentionEditError::Refused(m) if m.contains("max_edges")),
+        matches!(&e, GraphEditError::Mention(MentionEditError::Refused(m)) if m.contains("max_edges")),
         "{e}"
     );
     assert_eq!(s.mentions()[0].is, None, "unchanged");
@@ -315,8 +408,53 @@ fn an_edited_session_makes_no_fitting_rows() {
     assert!(a.invoke_rows(&ids, &cfg).is_ok(), "unedited: rows");
     let mut b = session();
     push_words(&mut b, &QUESTION);
-    b.set_mention_value(b.mentions()[0].node, "40".parse().unwrap())
-        .unwrap();
+    b.apply_graph_edit(R::MentionValue {
+        mention: b.mentions()[0].node,
+        value: "40".parse().unwrap(),
+    })
+    .unwrap();
     let e = b.invoke_rows(&ids, &cfg).unwrap_err();
     assert!(e.contains("graph edits"), "{e}");
+}
+
+/// The mention edits' records, byte for byte what `ComposedSession::set_mention_value` and `repoint_mention` wrote
+/// before they moved onto `apply_graph_edit` (captured from those methods on 16 Dec 2026, on this fixture).
+#[test]
+fn the_mention_edits_records_are_those_of_the_methods_they_replaced() {
+    const VALUE_RECORD: &str = r#"[{"kind":"mention_value","mention":22,"new":"40","old":"3","provenance":"intervention"}]"#;
+    const REPOINT_RECORD: &str =
+        r#"[{"from":null,"kind":"repoint","mention":23,"provenance":"intervention","to":3}]"#;
+    let mut s = session();
+    push_words(&mut s, &QUESTION);
+    let mention = s.mentions()[0].node;
+    assert_eq!(mention, 22, "the fixture's first mention");
+    s.apply_graph_edit(R::MentionValue {
+        mention,
+        value: "40".parse().unwrap(),
+    })
+    .unwrap();
+    let record = serde_json::to_string(&s.record()[RECORD_KEY]).unwrap();
+    assert_eq!(record, VALUE_RECORD);
+    let (mut s, rs) = with_earlier_results(&["10"]);
+    let mention = s.mentions()[0].node;
+    assert_eq!(
+        (mention, rs[0]),
+        (23, 3),
+        "the fixture's mention and Result"
+    );
+    s.apply_graph_edit(R::MentionRepoint { mention, to: rs[0] })
+        .unwrap();
+    let record = serde_json::to_string(&s.record()[RECORD_KEY]).unwrap();
+    assert_eq!(record, REPOINT_RECORD);
+    // a refusal of the edit itself is the mention family's, its text unchanged
+    let mut s = session();
+    assert_eq!(
+        s.apply_graph_edit(R::MentionValue {
+            mention: 0,
+            value: "1".parse().unwrap(),
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Refused(
+            "node 0 is not a mention (a Sentence)".into()
+        )))
+    );
 }

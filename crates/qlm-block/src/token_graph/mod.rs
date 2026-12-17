@@ -77,6 +77,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The dense type of the addressing vectors on token and sentence nodes.
+/// The family of the block's rows and relations on Tokens: every name of it starts with this.
+pub const BLOCK_PREFIX: &str = "block.";
 pub const KEY: &str = "block.address";
 /// The dense type of the value rows the primary read sums: the model's value table
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
@@ -256,7 +258,19 @@ impl TokenGraph {
         Ok(tg)
     }
 
-    /// The working graph (shared handle).
+    /// The working graph, to read (borrowed for as long as the returned guard lives).
+    pub fn graph_ref(&self) -> std::cell::Ref<'_, Graph> {
+        self.graph.borrow()
+    }
+    /// The working graph's shared (writable) handle: the engine's own mechanisms only. A composed session's graph
+    /// changes only through its logged edit route (see [`crate::compose::Document::graph_mut`]). Public only to this
+    /// crate's own tests (feature `reconstruct-fault`).
+    #[cfg(not(feature = "reconstruct-fault"))]
+    pub(crate) fn graph(&self) -> SharedGraph {
+        self.graph.clone()
+    }
+    /// See the build without the feature: public here only for this crate's own tests.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn graph(&self) -> SharedGraph {
         self.graph.clone()
     }
@@ -365,12 +379,27 @@ impl TokenGraph {
     }
 
     /// Brings `known` (Token node ids, oldest first) and `tokens` (their tokens) up to the graph's Token nodes,
-    /// appending the new ones. When `known` is not a prefix of the graph's Token nodes, both start again from
-    /// the first; returns whether they did.
-    pub fn sync_tokens(&self, known: &mut Vec<NodeId>, tokens: &mut Vec<usize>) -> bool {
+    /// appending the new ones. When the (node, token) pairs `known` and `tokens` are not a prefix of the graph's
+    /// Token nodes and their tokens (a node gone, or a node's token changed by an edit), both start again from the
+    /// first; returns whether they did. With no token changed it only appends, as an id-only rule would: what is
+    /// derived over them is a function of the nodes' tokens, not of their ids.
+    ///
+    /// `revision` is the graph's [`qlm_wgraph::Graph::token_revision`] when the pairs were last brought up: the pairs
+    /// are compared again only when it moved (a word of an existing Token changed), so a story never edited pays
+    /// nothing for the rule.
+    pub fn sync_tokens(
+        &self,
+        known: &mut Vec<NodeId>,
+        tokens: &mut Vec<usize>,
+        revision: &mut u64,
+    ) -> bool {
         let g = self.graph.borrow();
         let all = g.token_nodes();
-        let again = all.len() < known.len() || all[..known.len()] != known[..];
+        let token = |n: NodeId| g.token(n).map(|t| t as usize);
+        let moved = std::mem::replace(revision, g.token_revision()) != g.token_revision();
+        let again = all.len() < known.len()
+            || all[..known.len()] != known[..]
+            || (moved && (known.iter().zip(tokens.iter())).any(|(&n, &t)| token(n) != Some(t)));
         if again {
             known.clear();
             tokens.clear();

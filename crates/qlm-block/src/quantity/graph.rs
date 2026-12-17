@@ -88,23 +88,41 @@ pub struct QuantityTypes {
     pub length: TypeId,
 }
 
+/// The names of the quantity graph's types: one constant per name, shared by the writers, the readers and the
+/// reconstruction's authority table (`crate::compose::reconstruct::authority`).
+pub mod names {
+    pub const VALUE: &str = "value";
+    pub const SENTENCE: &str = "sentence";
+    pub const POSITION: &str = "position";
+    pub const LEVEL: &str = "level";
+    pub const DERIVED_FROM: &str = "derived_from";
+    pub const CANDIDATE: &str = "candidate";
+    pub const ASKED: &str = "asked";
+    pub const COMMITTED: &str = "status/committed";
+    pub const EXPIRED: &str = "status/expired";
+    pub const RESPONDS_TO: &str = "responds_to";
+    pub const EXPRESSES: &str = "expresses";
+    pub const SAID_VALUE: &str = "said_value";
+    pub const LENGTH: &str = "length";
+}
+
 impl QuantityTypes {
     pub fn intern(g: &mut Graph) -> QuantityTypes {
         QuantityTypes {
-            value: g.types.id("value"),
-            sentence: g.types.id("sentence"),
-            position: g.types.id("position"),
-            level: g.types.id("level"),
-            derived_from: g.types.id("derived_from"),
-            candidate: g.types.id("candidate"),
-            asked: g.types.id("asked"),
-            committed: g.types.id("status/committed"),
+            value: g.types.id(names::VALUE),
+            sentence: g.types.id(names::SENTENCE),
+            position: g.types.id(names::POSITION),
+            level: g.types.id(names::LEVEL),
+            derived_from: g.types.id(names::DERIVED_FROM),
+            candidate: g.types.id(names::CANDIDATE),
+            asked: g.types.id(names::ASKED),
+            committed: g.types.id(names::COMMITTED),
             rejected: g.types.id(crate::cycle::REJECTED),
-            expired: g.types.id("status/expired"),
-            responds_to: g.types.id("responds_to"),
-            expresses: g.types.id("expresses"),
-            said_value: g.types.id("said_value"),
-            length: g.types.id("length"),
+            expired: g.types.id(names::EXPIRED),
+            responds_to: g.types.id(names::RESPONDS_TO),
+            expresses: g.types.id(names::EXPRESSES),
+            said_value: g.types.id(names::SAID_VALUE),
+            length: g.types.id(names::LENGTH),
         }
     }
 }
@@ -114,20 +132,20 @@ impl QuantityTypes {
     pub fn lookup(g: &Graph) -> Option<QuantityTypes> {
         let t = |n: &str| g.types.get(n);
         Some(QuantityTypes {
-            value: t("value")?,
-            sentence: t("sentence")?,
-            position: t("position")?,
-            level: t("level")?,
-            derived_from: t("derived_from")?,
-            candidate: t("candidate")?,
-            asked: t("asked")?,
-            committed: t("status/committed")?,
+            value: t(names::VALUE)?,
+            sentence: t(names::SENTENCE)?,
+            position: t(names::POSITION)?,
+            level: t(names::LEVEL)?,
+            derived_from: t(names::DERIVED_FROM)?,
+            candidate: t(names::CANDIDATE)?,
+            asked: t(names::ASKED)?,
+            committed: t(names::COMMITTED)?,
             rejected: t(crate::cycle::REJECTED)?,
-            expired: t("status/expired")?,
-            responds_to: t("responds_to")?,
-            expresses: t("expresses")?,
-            said_value: t("said_value")?,
-            length: t("length")?,
+            expired: t(names::EXPIRED)?,
+            responds_to: t(names::RESPONDS_TO)?,
+            expresses: t(names::EXPRESSES)?,
+            said_value: t(names::SAID_VALUE)?,
+            length: t(names::LENGTH)?,
         })
     }
 }

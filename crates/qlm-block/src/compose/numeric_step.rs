@@ -48,6 +48,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub const NUMERIC_STEP_SEMANTICS: &str = "qlm-block/numeric-step/1";
+/// The family of the numeric read's state: every name of it starts with this.
+pub const NUMERIC_PREFIX: &str = "numeric.";
 pub const NUMERIC_READ: &str = "numeric.read";
 pub const NUMERIC_OFFER: &str = "numeric.offer";
 pub const NUMERIC_CONTINUES: &str = "numeric.continues";
@@ -66,8 +68,9 @@ pub struct NumericStep {
     /// The arithmetic, with no state (resumed from the graph at each id).
     kernel: ValueReadSession,
     spell: Arc<SpellStep>,
-    /// The base vocabulary's words, by id.
+    /// The base vocabulary's words, by id, and their ids by word.
     words: Arc<Vec<String>>,
+    base_words: Arc<HashMap<String, u32>>,
     end: u32,
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
@@ -84,6 +87,8 @@ pub struct NumericStep {
 struct WordIndex {
     nodes: Vec<NodeId>,
     words: Arc<Vec<String>>,
+    /// The graph's token revision when the words were read ([`qlm_wgraph::Graph::token_revision`]).
+    revision: u64,
 }
 
 /// What a push leaves to be written once the pushed word's Token exists ([`NumericStep::settle`]).
@@ -145,7 +150,9 @@ mod frame_state;
 mod offer;
 pub use author::{SAID_AUTHOR, WORD_AUTHOR};
 use frame_state::FrameState;
-pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SEGMENT};
+pub use frame_state::{
+    MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, MENTION_PREFIX, SEGMENT,
+};
 mod rows;
 mod settle;
 #[cfg(test)]
@@ -176,7 +183,7 @@ impl NumericStep {
         };
         let kernel = ValueReadSession::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
-            base_words,
+            base_words: base_words.clone(),
             end,
             sign: cfg.sign.clone(),
             min_lam: cfg.min_lam,
@@ -214,11 +221,25 @@ impl NumericStep {
             kernel,
             spell,
             words,
+            base_words,
             end,
             memory,
             id: h.finish(),
             index: Mutex::default(),
         })
+    }
+
+    /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
+    pub(crate) fn fresh(&self) -> Result<NumericStep, String> {
+        NumericStep::new(
+            self.cfg.clone(),
+            self.data.clone(),
+            self.spell.clone(),
+            self.base_words.clone(),
+            self.words.clone(),
+            self.end,
+            self.memory,
+        )
     }
 
     pub fn config(&self) -> &NumericReadConfig {
@@ -240,18 +261,18 @@ impl NumericStep {
 
     /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
     /// token as its configured word. Read through the step's derived index ([`WordIndex`]): the words of the
-    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same; the
+    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same and no
+    /// existing Token's word changed since ([`qlm_wgraph::Graph::token_revision`]: an edit restarts the index); the
     /// newest is read again. Equal to [`NumericStep::words_rebuilt`] at every call (asserted in debug builds).
     pub fn words(&self, g: &Graph) -> Arc<Vec<String>> {
         let nodes = g.token_nodes();
         let mut ix = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        // the cached words to keep: those of nodes before the newest, where the node list still agrees
+        // the cached words to keep: those of nodes before the newest, where the node list still agrees and no word
+        // of an existing Token changed
         let keep = ix.nodes.len().min(nodes.len().saturating_sub(1));
-        let keep = if ix.nodes[..keep] == nodes[..keep] {
-            keep
-        } else {
-            0
-        };
+        let same = ix.revision == g.token_revision() && ix.nodes[..keep] == nodes[..keep];
+        let keep = if same { keep } else { 0 };
+        ix.revision = g.token_revision();
         ix.nodes.truncate(keep);
         ix.nodes.extend_from_slice(&nodes[keep..]);
         let words = Arc::make_mut(&mut ix.words);
@@ -263,12 +284,6 @@ impl NumericStep {
             "the word index is the Token nodes' words"
         );
         ix.words.clone()
-    }
-
-    /// Drops the derived word index: a Token edit changed a word it holds (it is rebuilt from the Token nodes at the
-    /// next call of [`NumericStep::words`]).
-    pub(crate) fn forget_words(&self) {
-        *self.index.lock().unwrap_or_else(|e| e.into_inner()) = WordIndex::default();
     }
 
     /// The word stream read from every Token node afresh: what [`NumericStep::words`] equals.

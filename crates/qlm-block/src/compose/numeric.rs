@@ -41,6 +41,9 @@ use std::sync::Arc;
 /// Scores the derivations of a frame (the learned selector; pluggable). `begin` is called with
 /// the frame's text (its words joined by single spaces) before its derivations are scored.
 pub trait ReadPolicy {
+    /// The policy in its state at construction, before any read: what a reconstruction (and the roll-back of a
+    /// failed request) starts from. Every policy gives it: a session is always reconstructible from its log.
+    fn initial(&self) -> Box<dyn ReadPolicy>;
     fn begin(&mut self, text: &str) -> Result<(), String>;
     fn score(
         &mut self,
@@ -52,6 +55,10 @@ pub trait ReadPolicy {
 
 /// The engine's own scorer reads the frame's records, not its text.
 impl ReadPolicy for TemplateScorer {
+    /// A new scorer on the same data: the state it was constructed in.
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(TemplateScorer::new(self.data()))
+    }
     fn begin(&mut self, _text: &str) -> Result<(), String> {
         Ok(())
     }

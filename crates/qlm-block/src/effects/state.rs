@@ -50,19 +50,30 @@ pub struct EffectTypes {
     pub roles: Vec<TypeId>,
 }
 
+/// The names of the effects' types (one constant per name, shared with the reconstruction's authority table).
+pub mod names {
+    pub const UNKNOWN: &str = "unknown";
+    pub const STATE_OF: &str = "state_of";
+    pub const VERSION_OF: &str = "version_of";
+    pub const AFTER: &str = "after";
+    pub const NUMBER: &str = "number";
+    /// A role relation's name is this prefix and the role's index.
+    pub const ROLE_PREFIX: &str = "role:";
+}
+
 impl EffectTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> EffectTypes {
         EffectTypes {
-            value: g.types.id("value"),
-            unknown: g.types.id("unknown"),
-            state_of: g.types.id("state_of"),
-            version_of: g.types.id("version_of"),
-            after: g.types.id("after"),
-            derived_from: g.types.id("derived_from"),
-            number: g.types.id("number"),
+            value: g.types.id(crate::quantity::graph::names::VALUE),
+            unknown: g.types.id(names::UNKNOWN),
+            state_of: g.types.id(names::STATE_OF),
+            version_of: g.types.id(names::VERSION_OF),
+            after: g.types.id(names::AFTER),
+            derived_from: g.types.id(crate::quantity::graph::names::DERIVED_FROM),
+            number: g.types.id(names::NUMBER),
             roles: (0..max_roles)
-                .map(|i| g.types.id(&format!("role:{i}")))
+                .map(|i| g.types.id(&format!("{}{i}", names::ROLE_PREFIX)))
                 .collect(),
         }
     }

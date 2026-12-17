@@ -29,6 +29,19 @@ use std::ops::Deref;
 /// In a session's record: something the caller gave that has no identity here.
 pub const UNTRACKED: &str = "untracked";
 
+mod index;
+mod split;
+
+pub use index::IndexMismatch;
+pub use split::{StorySplit, TermKind, TermSplit, TERM_DECAYED, TERM_LOOKUP};
+
+/// The store names [`IndexMismatch::store`] reports.
+pub mod index_names {
+    pub use super::index::{
+        STORE_COUNTS, STORE_DECAY, STORE_MEMORY, STORE_STORY_READ, STORE_TERMS,
+    };
+}
+
 pub struct StorySession<M: Deref<Target = Model> + Clone> {
     model: M,
     policy: Policy,
@@ -60,6 +73,8 @@ pub struct StorySession<M: Deref<Target = Model> + Clone> {
 struct StoryDecay {
     nodes: Vec<qlm_wgraph::basics::NodeId>,
     tokens: Vec<usize>,
+    /// The graph's token revision when `nodes` and `tokens` were last brought up (TokenGraph::sync_tokens).
+    revision: u64,
     origins: Vec<Option<Mode>>,
     state: DecayState,
 }
@@ -186,6 +201,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 RefCell::new(StoryDecay {
                     nodes: Vec::new(),
                     tokens: Vec::new(),
+                    revision: 0,
                     origins: Vec::new(),
                     state: r.decay_state(),
                 })
@@ -261,8 +277,17 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
 
     /// The story read's candidates for the next sentence, on the token graph `tg` (graph path).
     fn story_context(&self, tg: Option<&TokenGraph>) -> Option<StoryContext> {
+        self.story_context_of(&self.state, tg)
+    }
+
+    /// [`StorySession::story_context`] of the story `state` (the session's, or one rebuilt from its nodes).
+    fn story_context_of(
+        &self,
+        state: &StoryState,
+        tg: Option<&TokenGraph>,
+    ) -> Option<StoryContext> {
         match &self.admitted {
-            None => self.model.story_context(self.state.recent()),
+            None => self.model.story_context(state.recent()),
             Some(a) => {
                 let recent = a.recent(tg);
                 self.model.story_context(recent.iter().map(Vec::as_slice))
@@ -270,56 +295,9 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
     }
 
-    /// Checks that what the story keeps beside its token graph is an index of it (graph path; on the array path
-    /// the arrays are the story and there is nothing to check). Rebuilt from the graph and compared whole:
-    /// - the story's counts, current sentence and kept sentences ([`StoryState`]), from the Token nodes in order;
-    /// - under an admission policy, the story memory, from the folded sentences' nodes and the current words;
-    /// - the sentence terms, from the memory;
-    /// - the sentence's story-read candidates, from the admitted or kept sentences.
-    ///
-    /// The error names the first that differs.
-    pub fn check_indexes(&self) -> Result<(), String> {
-        let Some(tg) = self.sentence.token_graph() else {
-            return Ok(());
-        };
-        {
-            let shared = tg.graph();
-            let g = shared.borrow();
-            let toks =
-                (g.token_nodes().iter()).map(|&n| g.token(n).expect("a token node") as usize);
-            let (limits, keep) = (self.state.limits(), self.state.kept());
-            let state = StoryState::of_tokens(self.model.end(), limits, keep, toks)
-                .map_err(|e| format!("the Token nodes are not a story: {e}"))?;
-            if state != self.state {
-                return Err("the story's counts are not its Token nodes'".into());
-            }
-            if let Some(a) = &self.admitted {
-                let memory = (a.rebuilt_memory(&g, self.state.current()))
-                    .map_err(|e| format!("the admitted sentences are not a story: {e}"))?;
-                if !memory.same_story(a.memory()) {
-                    return Err("the story memory is not its admitted sentences' nodes'".into());
-                }
-            }
-        }
-        if terms_of(&self.model, self.memory_state()) != self.terms {
-            return Err("the sentence terms are not the story memory's".into());
-        }
-        if self.story_context(Some(tg)).as_ref() != self.sentence.story_context() {
-            return Err("the story read's candidates are not the story's sentences'".into());
-        }
-        Ok(())
-    }
-
     /// The read path in use.
     pub fn read_path(&self) -> ReadPath {
         self.path
-    }
-
-    /// Drops the sentence's cached next distribution ([`crate::Session`]) after a graph edit of the story's Token
-    /// nodes. The story's own counts, kept sentences and memory are not touched: they are copies of the tokens, which
-    /// a Token edit leaves as they were (StoryState-as-index, 17 Dec 2026, rebuilds them from the nodes).
-    pub(crate) fn forget_next(&self) {
-        self.sentence.forget_next();
     }
 
     /// The story's token graph (graph path only).
@@ -335,6 +313,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
     }
     pub fn history(&self) -> &[Option<f64>] {
         &self.history
+    }
+
+    /// Takes `history` as the session's record of scored tokens: a reconstruction keeps the history of the session it
+    /// replaces (the scores given then are a record, never re-scored).
+    pub(crate) fn set_history(&mut self, history: Vec<Option<f64>>) {
+        self.history = history;
     }
 
     /// The summed log-probability (nats) of the appended tokens; `None` if any was unscored.
@@ -434,7 +418,7 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
                 None => Some(f(rr, &recent, &rr.decay_state(), &filters)),
                 Some(d) => {
                     let d = &mut *d.borrow_mut();
-                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens) {
+                    if tg.sync_tokens(&mut d.nodes, &mut d.tokens, &mut d.revision) {
                         d.state = rr.decay_state();
                         d.origins.clear();
                     }
@@ -564,6 +548,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
             if let Some(a) = &mut self.admitted {
                 a.word(tok);
             }
+            debug_assert_eq!(
+                self.check_indexes(),
+                Ok(()),
+                "a push left the story's indexes"
+            );
             return Ok(());
         }
         let mut tg = self.sentence.take_token_graph();
@@ -584,6 +573,11 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if refold {
             self.terms = terms_of(&self.model, self.memory_state());
         }
+        debug_assert_eq!(
+            self.check_indexes(),
+            Ok(()),
+            "a push left the story's indexes"
+        );
         Ok(())
     }
 

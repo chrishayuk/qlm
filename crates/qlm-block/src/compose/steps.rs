@@ -199,6 +199,11 @@ impl StepOperator {
             _ => Ok(false),
         }
     }
+    /// What the operator writes on the graph, by type name: all derived state ([`Operator::derived_types`]).
+    pub fn derived_types(&self) -> Vec<String> {
+        self.operator().derived_types()
+    }
+
     fn operator(&self) -> &dyn Operator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,

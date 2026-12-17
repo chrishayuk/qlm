@@ -3,8 +3,10 @@
 //! the memory changes the read; an edited session makes no fitting rows.
 use super::*;
 use qlm_alu::Value;
+use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+use qlm_block::compose::edit_route::EditRouteError;
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, PROVENANCE, RECORD_KEY};
-use qlm_block::compose::slot_edit::NEW_NODE_IN_REGION;
+use qlm_block::compose::slot_edit::{SlotEditError, SlotWord, NEW_NODE_IN_REGION};
 use qlm_block::slots::Fact;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -55,7 +57,12 @@ fn slot_edits_change_the_slot_they_name_and_are_recorded() {
         .unwrap();
     // set: the new value at the memory's clock; the other slots unchanged
     let v = other_value(&m, class, fact.value);
-    s.set_slot(key, class, v).unwrap();
+    s.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: v,
+    })
+    .unwrap();
     let after = entries(&s);
     assert_eq!(
         after[&key][&class],
@@ -74,7 +81,12 @@ fn slot_edits_change_the_slot_they_name_and_are_recorded() {
     let to = (0..m.v1() as u32)
         .find(|w| *w != key && !before.get(w).is_some_and(|x| x.contains_key(&class)))
         .unwrap();
-    s.move_slot(key, class, to).unwrap();
+    s.apply_graph_edit(R::SlotMove {
+        key,
+        class,
+        to_key: to,
+    })
+    .unwrap();
     let moved = entries(&s);
     assert!(!moved.get(&key).is_some_and(|x| x.contains_key(&class)));
     assert_eq!(
@@ -85,7 +97,7 @@ fn slot_edits_change_the_slot_they_name_and_are_recorded() {
         }
     );
     // clear
-    s.clear_slot(to, class).unwrap();
+    s.apply_graph_edit(R::SlotClear { key: to, class }).unwrap();
     assert!(!entries(&s).get(&to).is_some_and(|x| x.contains_key(&class)));
     // recorded in order, and the edited Entity nodes carry the index of their latest edit
     let r = s.record();
@@ -125,30 +137,115 @@ fn refused_slot_edits_change_nothing() {
     let d = data(&m).slots.unwrap().slots;
     let wrong_class = (0..v1).find(|&w| d.slot_of[w as usize] != class).unwrap();
     let classes = d.slot_of.iter().max().unwrap() + 1;
-    let refused = |r: Result<(), String>, want: &str| {
-        let e = r.unwrap_err();
+    let refused = |r: Result<(), GraphEditError>, want: &str| {
+        let e = r.unwrap_err().to_string();
         assert!(e.contains(want), "{want}: {e}");
     };
-    refused(s.set_slot(v1, class, fact.value), "outside the vocabulary");
-    refused(s.set_slot(key, class, v1), "outside the vocabulary");
-    refused(s.set_slot(key, class, wrong_class), "belongs to slot class");
-    refused(s.set_slot(key, classes, fact.value), "outside 0..");
-    refused(s.clear_slot(key, classes), "outside 0..");
-    refused(s.move_slot(key, classes, empty), "outside 0..");
+    refused(
+        s.apply_graph_edit(R::SlotSet {
+            key: v1,
+            class,
+            value: fact.value,
+        }),
+        "outside the vocabulary",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotSet {
+            key,
+            class,
+            value: v1,
+        }),
+        "outside the vocabulary",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotSet {
+            key,
+            class,
+            value: wrong_class,
+        }),
+        "belongs to slot class",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotSet {
+            key,
+            class: classes,
+            value: fact.value,
+        }),
+        "outside 0..",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotClear {
+            key,
+            class: classes,
+        }),
+        "outside 0..",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotMove {
+            key,
+            class: classes,
+            to_key: empty,
+        }),
+        "outside 0..",
+    );
     let own = (0..v1)
         .find(|&w| d.slot_of[w as usize] == class && w != key)
         .unwrap();
-    refused(s.set_slot(own, class, own), "as its own value");
-    refused(s.move_slot(key, class, fact.value), "as its own value");
-    refused(s.move_slot(key, class, key), "to itself");
-    refused(s.move_slot(key, class, v1), "outside the vocabulary");
-    refused(s.move_slot(empty, class, key), "has no slot");
-    refused(s.clear_slot(empty, class), "has no slot");
-    refused(s.clear_slot(v1, class), "outside the vocabulary");
+    refused(
+        s.apply_graph_edit(R::SlotSet {
+            key: own,
+            class,
+            value: own,
+        }),
+        "as its own value",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotMove {
+            key,
+            class,
+            to_key: fact.value,
+        }),
+        "as its own value",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotMove {
+            key,
+            class,
+            to_key: key,
+        }),
+        "to itself",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotMove {
+            key,
+            class,
+            to_key: v1,
+        }),
+        "outside the vocabulary",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotMove {
+            key: empty,
+            class,
+            to_key: key,
+        }),
+        "has no slot",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotClear { key: empty, class }),
+        "has no slot",
+    );
+    refused(
+        s.apply_graph_edit(R::SlotClear { key: v1, class }),
+        "outside the vocabulary",
+    );
     {
         let held = s.document().shared();
         let _read = held.borrow();
-        refused(s.clear_slot(key, class), "during a push or a read");
+        refused(
+            s.apply_graph_edit(R::SlotClear { key, class }),
+            "during a push or a read",
+        );
     }
     assert_eq!(entries(&s), before);
     assert!(s.graph_edits().is_empty() && s.record().get(RECORD_KEY).is_none());
@@ -159,7 +256,10 @@ fn refused_slot_edits_change_nothing() {
     dt.slots = None;
     let c = Composition::new(cfg, dt, m.v1()).unwrap();
     let mut s = session(&c, &m);
-    refused(s.clear_slot(key, class), "no slot read");
+    refused(
+        s.apply_graph_edit(R::SlotClear { key, class }),
+        "no slot read",
+    );
 }
 
 /// The text held constant, the memory emptied between two spans: the read changes, and the session makes no fitting
@@ -175,7 +275,8 @@ fn emptying_the_memory_changes_the_read() {
     }
     for (key, slots) in entries(&b) {
         for class in slots.keys() {
-            b.clear_slot(key, *class).unwrap();
+            b.apply_graph_edit(R::SlotClear { key, class: *class })
+                .unwrap();
         }
     }
     assert!(entries(&b).is_empty());
@@ -223,7 +324,14 @@ fn set_and_move_shift_the_read_toward_the_edit() {
     for (&class, &fact) in slots {
         let (old, v) = (fact.value as usize, other_value(&m, class, fact.value));
         assert!(base[old].is_finite() && base[v as usize].is_finite());
-        let (s, p) = edited(&c, &m, |s| s.set_slot(key, class, v).unwrap());
+        let (s, p) = edited(&c, &m, |s| {
+            s.apply_graph_edit(R::SlotSet {
+                key,
+                class,
+                value: v,
+            })
+            .unwrap()
+        });
         assert_eq!(
             s.document().tokens(),
             control.document().tokens(),
@@ -234,13 +342,27 @@ fn set_and_move_shift_the_read_toward_the_edit() {
         let to = (0..m.v1() as u32)
             .find(|w| *w != key && !mem.contains_key(w) && *w != fact.value)
             .unwrap();
-        let (_, q) = edited(&c, &m, |s| s.move_slot(key, class, to).unwrap());
+        let (_, q) = edited(&c, &m, |s| {
+            s.apply_graph_edit(R::SlotMove {
+                key,
+                class,
+                to_key: to,
+            })
+            .unwrap()
+        });
         assert!(
             q[old] < base[old],
             "move: the value leaves the entity's read"
         );
         let bits = |x: &[f64]| x.iter().map(|y| y.to_bits()).collect::<Vec<_>>();
-        let (same, r) = edited(&c, &m, |s| s.set_slot(key, class, fact.value).unwrap());
+        let (same, r) = edited(&c, &m, |s| {
+            s.apply_graph_edit(R::SlotSet {
+                key,
+                class,
+                value: fact.value,
+            })
+            .unwrap()
+        });
         assert_eq!(bits(&r), bits(&base), "a self-write is bit-identical");
         assert_eq!(same.graph_edits().len(), 1, "and still recorded");
         tested += 1;
@@ -261,14 +383,26 @@ fn a_read_after_an_edit_at_the_same_position_is_the_edited_read() {
     let (key, slots) = entries(&control).into_iter().next().unwrap();
     let (&class, &fact) = slots.iter().next().unwrap();
     let v = other_value(&m, class, fact.value);
-    let (mut want, p) = edited(&c, &m, |s| s.set_slot(key, class, v).unwrap());
+    let (mut want, p) = edited(&c, &m, |s| {
+        s.apply_graph_edit(R::SlotSet {
+            key,
+            class,
+            value: v,
+        })
+        .unwrap()
+    });
     assert_ne!(bits(&p), bits(&base), "the edit changes the read");
     let want_stack = want.base_log_probs().unwrap();
     // read, then edit: the first read is the unedited one, the second the edited one
     let (mut s, first) = edited(&c, &m, |_| {});
     let first_stack = s.base_log_probs().unwrap();
     assert_eq!(bits(&first), bits(&base));
-    s.set_slot(key, class, v).unwrap();
+    s.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: v,
+    })
+    .unwrap();
     assert_eq!(
         bits(&s.next_log_probs().unwrap()),
         bits(&p),
@@ -283,7 +417,12 @@ fn a_read_after_an_edit_at_the_same_position_is_the_edited_read() {
     );
     // a self-write after a read: every bit of the read again, and the edit recorded
     let (mut same, first) = edited(&c, &m, |_| {});
-    same.set_slot(key, class, fact.value).unwrap();
+    same.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: fact.value,
+    })
+    .unwrap();
     assert_eq!(bits(&same.next_log_probs().unwrap()), bits(&first));
     assert_eq!(bits(&same.base_log_probs().unwrap()), bits(&first_stack));
     assert_eq!(same.graph_edits().len(), 1);
@@ -302,8 +441,18 @@ fn a_move_onto_a_held_slot_replaces_it() {
         .find(|w| *w != key && !mem.contains_key(w) && *w != fact.value)
         .unwrap();
     let held = other_value(&m, class, fact.value);
-    s.set_slot(to, class, held).unwrap();
-    s.move_slot(key, class, to).unwrap();
+    s.apply_graph_edit(R::SlotSet {
+        key: to,
+        class,
+        value: held,
+    })
+    .unwrap();
+    s.apply_graph_edit(R::SlotMove {
+        key,
+        class,
+        to_key: to,
+    })
+    .unwrap();
     assert_eq!(entries(&s)[&to][&class].value, fact.value);
     assert!(
         matches!(s.graph_edits()[1], GraphEdit::SlotMove { replaced: Some(r), .. } if r == held)
@@ -333,12 +482,20 @@ fn an_edit_past_the_budgets_changes_nothing() {
         let b = g.state_budgets().unwrap();
         g.set_state_budgets(qlm_wgraph::StateBudgets { max_nodes: 0, ..b });
     }
-    let refused = |r: Result<(), String>| {
-        let e = r.unwrap_err();
+    let refused = |r: Result<(), GraphEditError>| {
+        let e = r.unwrap_err().to_string();
         assert!(e.contains("Budget"), "{e}");
     };
-    refused(s.move_slot(key, class, fresh));
-    refused(s.set_slot(fresh, class, fact.value));
+    refused(s.apply_graph_edit(R::SlotMove {
+        key,
+        class,
+        to_key: fresh,
+    }));
+    refused(s.apply_graph_edit(R::SlotSet {
+        key: fresh,
+        class,
+        value: fact.value,
+    }));
     let n_edges = s
         .document()
         .graph()
@@ -355,7 +512,11 @@ fn an_edit_past_the_budgets_changes_nothing() {
     }
     let unused = (0..3).find(|k| !slots.contains_key(k)).unwrap();
     let v = other_value(&m, unused, fact.value);
-    refused(s.set_slot(key, unused, v));
+    refused(s.apply_graph_edit(R::SlotSet {
+        key,
+        class: unused,
+        value: v,
+    }));
     assert_eq!(entries(&s), before);
     assert!(s.graph_edits().is_empty() && s.record().get(RECORD_KEY).is_none());
     assert_eq!(mark(&s, key), None);
@@ -393,11 +554,23 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         "inside a spelled word"
     );
     for r in [
-        s.set_slot(fresh, class, fact.value),
-        s.move_slot(key, class, fresh),
+        s.apply_graph_edit(R::SlotSet {
+            key: fresh,
+            class,
+            value: fact.value,
+        }),
+        s.apply_graph_edit(R::SlotMove {
+            key,
+            class,
+            to_key: fresh,
+        }),
     ] {
         let e = r.unwrap_err();
-        assert!(e.contains(NEW_NODE_IN_REGION), "{e}");
+        assert!(
+            matches!(e, GraphEditError::Slot(SlotEditError::NewNodeInRegion { entity, .. }) if entity == fresh),
+            "{e}"
+        );
+        assert!(e.to_string().contains(NEW_NODE_IN_REGION), "{e}");
     }
     assert_eq!(entries(&s), before);
     assert!(s.graph_edits().is_empty() && !s.broken());
@@ -406,7 +579,12 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         s.push(t).unwrap();
     }
     assert_eq!(s.document().graph().open_regions(), 0, "the word ended");
-    s.set_slot(fresh, class, fact.value).unwrap();
+    s.apply_graph_edit(R::SlotSet {
+        key: fresh,
+        class,
+        value: fact.value,
+    })
+    .unwrap();
     assert_eq!(entries(&s)[&fresh][&class].value, fact.value);
     // the Entity the edit made is the experimenter's, not the text's or the model's
     let g = s.document().graph();
@@ -438,4 +616,321 @@ fn a_token_with_origin_intervention_is_refused() {
         "{e}"
     );
     s.push_from(3, qlm_wgraph::Mode::Observed).unwrap();
+}
+
+/// The slot edits' records and refusals, byte for byte what `ComposedSession::set_slot`, `move_slot` and
+/// `clear_slot` wrote and said before they moved onto `apply_graph_edit` (captured from those methods on 16 Dec 2026,
+/// on this fixture), each refusal typed.
+#[test]
+fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() {
+    const RECORD: &str = concat!(
+        r#"[{"class":0,"key":7,"kind":"slot_set","new":15,"old":9,"provenance":"intervention"},"#,
+        r#"{"class":0,"key":7,"kind":"slot_move","provenance":"intervention","replaced":null,"to_key":0,"value":15},"#,
+        r#"{"class":0,"key":0,"kind":"slot_clear","old":15,"provenance":"intervention"}]"#
+    );
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    // the capture's session: the first span pushed, no read after it
+    let mut s = session(&c, &m);
+    for w in first_span(&m) {
+        s.push(w).unwrap();
+    }
+    let (key, class, value, v1) = (7, 0, 9, m.v1() as u32);
+    assert_eq!(entries(&s)[&key][&class].value, value, "the fixture's slot");
+    let (vocab, classes) = (v1 as usize, 3);
+    use SlotEditError as S;
+    let cases = [
+        (
+            R::SlotSet {
+                key: v1,
+                class,
+                value,
+            },
+            S::OutsideVocabulary {
+                word: SlotWord::Entity,
+                id: v1,
+                size: vocab,
+            },
+            "entity 41 outside the vocabulary 0..41",
+        ),
+        (
+            R::SlotSet {
+                key,
+                class,
+                value: v1,
+            },
+            S::OutsideVocabulary {
+                word: SlotWord::Value,
+                id: v1,
+                size: vocab,
+            },
+            "value 41 outside the vocabulary 0..41",
+        ),
+        (
+            R::SlotSet {
+                key,
+                class,
+                value: 1,
+            },
+            S::OtherClass {
+                value: 1,
+                own: 1,
+                class,
+            },
+            "value 1 belongs to slot class 1, not 0",
+        ),
+        (
+            R::SlotSet {
+                key,
+                class: classes,
+                value,
+            },
+            S::ClassOutside {
+                class: classes,
+                classes,
+            },
+            "slot class 3 outside 0..3",
+        ),
+        (
+            R::SlotClear {
+                key,
+                class: classes,
+            },
+            S::ClassOutside {
+                class: classes,
+                classes,
+            },
+            "slot class 3 outside 0..3",
+        ),
+        (
+            R::SlotMove {
+                key,
+                class: classes,
+                to_key: 0,
+            },
+            S::ClassOutside {
+                class: classes,
+                classes,
+            },
+            "slot class 3 outside 0..3",
+        ),
+        (
+            R::SlotSet {
+                key: 0,
+                class,
+                value: 0,
+            },
+            S::OwnValue { entity: 0 },
+            "entity 0 as its own value",
+        ),
+        (
+            R::SlotMove {
+                key,
+                class,
+                to_key: value,
+            },
+            S::OwnValue { entity: value },
+            "entity 9 as its own value",
+        ),
+        (
+            R::SlotMove {
+                key,
+                class,
+                to_key: key,
+            },
+            S::MoveToItself { entity: key },
+            "a move of entity 7's slot to itself",
+        ),
+        (
+            R::SlotMove {
+                key,
+                class,
+                to_key: v1,
+            },
+            S::OutsideVocabulary {
+                word: SlotWord::Entity,
+                id: v1,
+                size: vocab,
+            },
+            "entity 41 outside the vocabulary 0..41",
+        ),
+        (
+            R::SlotMove {
+                key: 0,
+                class,
+                to_key: key,
+            },
+            S::EmptySlot { entity: 0, class },
+            "entity 0 has no slot 0",
+        ),
+        (
+            R::SlotClear { key: 0, class },
+            S::EmptySlot { entity: 0, class },
+            "entity 0 has no slot 0",
+        ),
+        (
+            R::SlotClear { key: v1, class },
+            S::OutsideVocabulary {
+                word: SlotWord::Entity,
+                id: v1,
+                size: vocab,
+            },
+            "entity 41 outside the vocabulary 0..41",
+        ),
+    ];
+    for (edit, want, text) in cases {
+        let e = s.apply_graph_edit(edit.clone()).unwrap_err();
+        assert_eq!(e, GraphEditError::Slot(want), "{edit:?}");
+        assert_eq!(e.to_string(), text, "{edit:?}");
+        assert!(!e.graph_changed());
+    }
+    {
+        let held = s.document().shared();
+        let _read = held.borrow();
+        let e = s.apply_graph_edit(R::SlotClear { key, class }).unwrap_err();
+        assert_eq!(e, GraphEditError::Route(EditRouteError::GraphBorrowed));
+        assert_eq!(e.to_string(), "a graph edit during a push or a read");
+    }
+    assert!(s.graph_edits().is_empty());
+    s.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: 15,
+    })
+    .unwrap();
+    s.apply_graph_edit(R::SlotMove {
+        key,
+        class,
+        to_key: 0,
+    })
+    .unwrap();
+    s.apply_graph_edit(R::SlotClear { key: 0, class }).unwrap();
+    let record = serde_json::to_string(&s.record()[RECORD_KEY]).unwrap();
+    assert_eq!(record, RECORD);
+    assert_eq!(
+        s.graph_edits(),
+        [
+            GraphEdit::SlotSet {
+                key,
+                class,
+                old: Some(value),
+                new: 15,
+                node: 188
+            },
+            GraphEdit::SlotMove {
+                key,
+                to_key: 0,
+                class,
+                value: 15,
+                replaced: None,
+                nodes: [188, 192]
+            },
+            GraphEdit::SlotClear {
+                key: 0,
+                class,
+                old: 15,
+                node: 192
+            },
+        ]
+    );
+    // past the graph's budgets: the shared write routine's refusal, typed
+    let (mut s, _) = edited(&c, &m, |_| {});
+    {
+        let mut g = s.document().graph_mut();
+        let b = g.state_budgets().unwrap();
+        g.set_state_budgets(qlm_wgraph::StateBudgets { max_nodes: 0, ..b });
+    }
+    let fresh = (0..v1)
+        .find(|w| {
+            *w != key
+                && *w != value
+                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+        })
+        .unwrap();
+    for edit in [
+        R::SlotMove {
+            key,
+            class,
+            to_key: fresh,
+        },
+        R::SlotSet {
+            key: fresh,
+            class,
+            value,
+        },
+    ] {
+        let e = s.apply_graph_edit(edit).unwrap_err();
+        assert_eq!(
+            e,
+            GraphEditError::Slot(S::Write(qlm_block::cycle::WriteRefusal::Budget(
+                "max_nodes"
+            )))
+        );
+        assert_eq!(e.to_string(), "Budget(\"max_nodes\")");
+    }
+    // a stack without a slot read
+    let (mut cfg, mut dt) = (config(&m), data(&m));
+    cfg.stages.retain(|x| !matches!(x, StageConfig::Slots(_)));
+    dt.slots = None;
+    let c = Composition::new(cfg, dt, m.v1()).unwrap();
+    let e = session(&c, &m)
+        .apply_graph_edit(R::SlotClear { key, class })
+        .unwrap_err();
+    assert_eq!(e, GraphEditError::Slot(S::NoSlotRead));
+    assert_eq!(e.to_string(), "the stack has no slot read");
+}
+
+/// Every type a slot session's graph holds (Entities, slot facts, the slot read's state) is authoritative or derived.
+#[test]
+fn every_type_on_a_slot_graph_is_authoritative_or_derived() {
+    use qlm_block::compose::reconstruct::category;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    for w in first_span(&m) {
+        s.push(w).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    let declared = s.derived_types();
+    let g = s.document().graph();
+    let unclassified: Vec<String> = (0..g.types.len())
+        .map(|t| g.types.name(t as _).to_string())
+        .filter(|n| category(n, &declared).is_none())
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
+}
+
+/// A slot transplant, then a Token edit of the fact sentence's value word: the fact the transplant replaced is
+/// re-derived from the new word, so the transplant no longer finds what it replaced. Refused, typed
+/// (ReconstructionConflict: target_changed), with the slot memory and the edit log unchanged.
+#[test]
+fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    let span = first_span(&m);
+    for &w in &span {
+        s.push(w).unwrap();
+    }
+    let before = entries(&s);
+    let (&key, slots) = before.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let v = other_value(&m, class, fact.value);
+    s.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: v,
+    })
+    .unwrap();
+    s.push_unscored(20).unwrap();
+    let (slots_before, edits_before) = (entries(&s), s.graph_edits().len());
+    let value_word = span.iter().position(|&w| w == fact.value).unwrap();
+    let node = s.document().graph().token_nodes()[value_word];
+    match s.apply_graph_edit(R::TokenSet { node, token: 22 }) {
+        Err(GraphEditError::Reconstruct(ReconstructError::TargetChanged { .. })) => {}
+        other => panic!("not a conflict: {other:?}"),
+    }
+    assert_eq!(entries(&s), slots_before);
+    assert_eq!(s.graph_edits().len(), edits_before);
 }

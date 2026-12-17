@@ -191,7 +191,7 @@ impl PySession {
     /// Token nodes in the session's working graph (None on the array path).
     #[getter]
     fn graph_tokens(&self) -> Option<usize> {
-        (self.inner.token_graph()).map(|g| g.graph().borrow().token_nodes().len())
+        (self.inner.token_graph()).map(|g| g.graph_ref().token_nodes().len())
     }
 
     /// The next token drawn from the model's distribution by a uniform draw u in [0, 1).

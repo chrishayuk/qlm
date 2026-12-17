@@ -45,9 +45,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 "fitting rows from a session with graph edits (interventions) are refused".into(),
             );
         }
-        self.derive_every = cfg.every;
+        self.set_derive_every(cfg.every);
         let out = self.rows_of(&numeric, ids, cfg);
-        self.derive_every = false;
+        self.set_derive_every(false);
         out
     }
 

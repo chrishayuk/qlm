@@ -44,6 +44,7 @@ mod build;
 mod config;
 mod document;
 pub mod edit_request;
+pub mod edit_route;
 mod evidence;
 mod generate;
 pub mod graph_edit;
@@ -52,6 +53,7 @@ mod numeric_config;
 mod numeric_step;
 mod question;
 pub mod read_log;
+pub mod reconstruct;
 mod rules;
 mod sections;
 mod session;
@@ -85,7 +87,12 @@ pub use numeric_step::{
 pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
-pub use session::{ComposedSession, InvokeRowsConfig, RowPositions};
+/// The family of the distributions on a position: every name of it starts with this.
+pub const PREDICTION_PREFIX: &str = "prediction/";
+
+pub use session::{
+    AdmissionAfterPush, ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH,
+};
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };
@@ -107,7 +114,6 @@ use crate::quantity::scorer::{ScorerData, TemplateScorer};
 use crate::route::Policy;
 use crate::slots::{ReadTables, SlotConfig};
 use crate::spell::{CharNgram, SpellVocab};
-use crate::story::{StoryLimits, StorySession};
 use crate::token_graph;
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -408,7 +414,7 @@ impl Composition {
 
     /// The name of the distribution a stage of kind `kind` makes (for a step that reads it by name).
     pub fn stage_output(kind: &str) -> String {
-        format!("prediction/{kind}")
+        format!("{PREDICTION_PREFIX}{kind}")
     }
 
     /// The order as a session applies it: the steps below the open vocabulary (the stages, each a step of the
@@ -420,7 +426,7 @@ impl Composition {
                 rows: false,
                 reads: Vec::new(),
                 name: s.kind().into(),
-                from: format!("prediction/{}/below", s.kind()),
+                from: format!("{PREDICTION_PREFIX}{}/below", s.kind()),
                 to: Self::stage_output(s.kind()),
                 // on the cycle: each operator reads its state from the document's graph
                 op: match s {

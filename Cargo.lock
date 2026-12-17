@@ -498,6 +498,7 @@ dependencies = [
  "matrixmultiply",
  "num-traits",
  "qlm-alu",
+ "qlm-block",
  "qlm-format",
  "qlm-program",
  "qlm-synth",

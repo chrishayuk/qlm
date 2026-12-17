@@ -112,26 +112,12 @@ class Session:
 
     def graph(self):
         """A copy of the session's working graph now (a ``qlm.Graph``): reading it changes nothing, and writing to it
-        does not reach the session (use the interventions)."""
+        does not reach the session (use ``apply_graph_edit``)."""
         return self._s.graph()
 
     def mentions(self):
         """The quantity mentions the numeric read wrote, in Token order: [{node, token, value, is}]."""
         return self._s.mentions()
-
-    def set_mention_value(self, mention, value):
-        """Intervention between pushes: sets a mention's value (int or Fraction). Refused for a node that is not a
-        mention, a value that is not a number, a mention identified with a Result, and after a failed push. Recorded
-        in ``record()[qlm.observe.GRAPH_EDITS_KEY]`` with provenance "intervention", never as produced. A session
-        with edits makes no fitting rows."""
-        self._s.set_mention_value(int(mention), value)
-
-    def repoint_mention(self, mention, result):
-        """Intervention between pushes: identifies a mention with the earlier committed Result ``result``. Refused
-        for a node that is not a mention, and for a target that is not a committed Result, was written after the
-        mention, is derived from it, or would pass the edge budget; checked before anything changes. Recorded like
-        ``set_mention_value``."""
-        self._s.repoint_mention(int(mention), int(result))
 
     def slot_state(self):
         """The stack's slot memory {key: {slot class: (value, write time)}} as it stands on the graph, or None without a
@@ -139,35 +125,58 @@ class Session:
         return self._s.slot_state()
 
     def apply_graph_edit(self, edit):
-        """Intervention between pushes, through the one generic graph-edit entry point: ``edit`` is a typed request
-        (``qlm.observe.TokenSet(node, token)``: a completed sentence's Token takes another word of the base
-        vocabulary). Checked whole before anything changes; refused with a ``qlm.observe.GraphEditRefused`` subclass
-        naming the reason (``TokenInOpenSentence``, ``EndTokenEdit``, ``SpelledWordEdit``, ``TokenOutsideVocabulary``,
-        ``TokenMentionsQuantity``, ``NotATokenNode``, ``RegionOpenEdit``), with its ``node`` and ``token``. Recorded like
-        ``set_mention_value``; the edited node carries ``qlm.observe.GRAPH_EDIT_MARK``. A Token edit drops the session's
-        cached distributions; the story's own copies of its tokens are deliberately not changed (17 Dec 2026: the
-        StoryState-as-index migration). The mention and slot edits move onto this method on 17 Dec 2026."""
+        """Intervention between pushes, through the one graph-edit entry point. ``edit`` is a typed request from
+        ``qlm.observe``:
+
+        - ``TokenSet(node, token)``: a completed sentence's Token takes another word of the base vocabulary. Refused
+          with a ``qlm.observe.GraphEditRefused`` subclass naming the reason (``TokenInOpenSentence``,
+          ``EndTokenEdit``, ``SpelledWordEdit``, ``TokenOutsideVocabulary``, ``TokenMentionsQuantity``,
+          ``TokenHeldByOpenRead``, ``NotATokenNode``, ``RegionOpenEdit``), with its ``node`` and ``token``. The edit is
+          a reconstruction: the session's committed transitions are run again with the word, and the result replaces
+          the session whole, so everything derived from the word is what a session given the edited text derives.
+          Refused, with nothing changed, by ``ReconstructionRefused`` (``kind``, ``key``): ``ReconstructionConflict``
+          when an earlier intervention's target is gone or changed, ``AmbiguousIdentity`` when an entity cannot be
+          told apart after the edit (a Python read-policy factory is called again for every read of a reconstruction,
+          so it must be a function of its text), and kind
+          ``authoritative_state_differs`` when the edit would change a committed Result.
+        - Node ids: the session hands out ``qlm.observe.StampedNode`` (``node``, ``epoch``: the reconstruction epoch it
+          was taken in; each accepted Token edit is one, ``record()[qlm.observe.RECORD_EPOCH]``) from ``mentions()``,
+          ``reads()``, ``graph()``, ``record()`` and refusals, and a request reads each id in its own epoch: an
+          authoritative node's (a Token, a committed Result) resolves to the same node; a derived node's of an earlier
+          epoch is refused with ``StaleNodeId``; an epoch not reached with ``UnknownEpoch``. A bare int is read only
+          at epoch 0; after a reconstruction it is refused with ``UnstampedId`` (it could name whatever holds that
+          number now). Nothing is changed by a refusal.
+        - ``MentionValue(mention, value)``: a mention takes a value (int or Fraction). Refused for a node that is not a
+          mention, a value that is not a number and a mention identified with a Result.
+        - ``MentionRepoint(mention, to)``: a mention is identified with the earlier committed Result ``to``. Refused
+          for a node that is not a mention, and for a target that is not a committed Result, was written after the
+          mention, is derived from it, or would pass the edge budget.
+          A mention edit is refused with ``qlm.observe.HeldByOpenRead`` (a ValueError with ``mention``, ``goal`` and
+          ``token``) while a read depends on the mention, else with a ValueError.
+        - ``SlotSet(key, slot_class, value)``: slot ``slot_class`` of entity ``key`` (a token id) takes the word
+          ``value`` (a value, or a reverse link's subject: a word always sits in its own slot class), at the memory's
+          clock (the newest fact of its key). Refused without a slot read, for a word outside the vocabulary, a class
+          outside the memory's, a word of another class, an entity as its own value, and past the graph's budgets.
+        - ``SlotMove(key, slot_class, to_key)``: the value moves to the same slot of ``to_key`` (replacing what it
+          held), keeping its write time. Refused without a slot read, for a word outside the vocabulary, the same
+          entity and an empty slot.
+        - ``SlotClear(key, slot_class)``: the slot is emptied. Refused without a slot read, for a word outside the
+          vocabulary and an empty slot.
+          A slot edit is refused with a ValueError. Reverse links are not maintained: each is a slot of its own, set,
+          moved or cleared like any other.
+
+        Every edit is checked whole before anything changes (a refused edit changes nothing), and refused after a
+        failed push or during a push or a read. An accepted edit is recorded in ``record()[qlm.observe.GRAPH_EDITS_KEY]``
+        with provenance "intervention", never as produced, and every node it edited carries
+        ``qlm.observe.GRAPH_EDIT_MARK``. A session with edits makes no fitting rows."""
         self._s.apply_graph_edit(edit)
 
-    def set_slot(self, key, slot_class, value):
-        """Intervention between pushes: sets slot ``slot_class`` of entity ``key`` (a token id) to the word ``value`` (a
-        value, or a reverse link's subject: a word always sits in its own slot class), at the memory's clock (the newest
-        fact of its key). Refused without a slot read, for a word outside the vocabulary, a class outside the memory's,
-        a word of another class, an entity as its own value, and past the graph's budgets (nothing is written).
-        Recorded like ``set_mention_value``; the key's Entity node carries ``qlm.observe.GRAPH_EDIT_MARK``. Reverse
-        links are not maintained: each is a slot of its own, set, moved or cleared like any other."""
-        self._s.set_slot(int(key), int(slot_class), int(value))
-
-    def move_slot(self, key, slot_class, to_key):
-        """Intervention between pushes: moves the value in slot ``slot_class`` of entity ``key`` to the same slot of
-        ``to_key`` (replacing what it held), keeping its write time. Refused without a slot read, for a word outside the
-        vocabulary, the same entity and an empty slot. Recorded like ``set_slot``."""
-        self._s.move_slot(int(key), int(slot_class), int(to_key))
-
-    def clear_slot(self, key, slot_class):
-        """Intervention between pushes: empties slot ``slot_class`` of entity ``key``. Refused without a slot read, for
-        a word outside the vocabulary and an empty slot. Recorded like ``set_slot``."""
-        self._s.clear_slot(int(key), int(slot_class))
+    def story_diagnostics(self):
+        """The story's stores at the current position, for diagnosis: {"indexes": None when every store the story keeps
+        beside its Token nodes is their index, else {"store", "error"}; "split": {"block", "terms": [{"kind":
+        "lookup" or "decayed", "contribution"}], "base", "corrected"}} (block plus the contributions, added in order,
+        is base bit for bit; corrected is the story corrections applied to base)."""
+        return self._s.story_diagnostics()
 
     def record(self):
         """What produced this session's results, for a run's record: the model's id and changes, the engine revision and

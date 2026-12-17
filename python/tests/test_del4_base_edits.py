@@ -52,7 +52,7 @@ def slot_edits(m):
     new = None
     for w in SLOT_VALUES:
         try:
-            facts().set_slot(key, cls, m.index[w])
+            facts().apply_graph_edit(E.SlotSet(key, cls, m.index[w]))
         except ValueError:
             continue
         new = m.index[w]
@@ -61,16 +61,16 @@ def slot_edits(m):
     before = facts()
     unedited = bits(before.next_log_probs())
     edited_first = facts()
-    edited_first.set_slot(key, cls, new)
+    edited_first.apply_graph_edit(E.SlotSet(key, cls, new))
     want = bits(edited_first.next_log_probs())
     check(want != unedited, "the slot edit changes the read")
     s = facts()
     check(bits(s.next_log_probs()) == unedited, "the first read is the unedited one")
-    s.set_slot(key, cls, new)
+    s.apply_graph_edit(E.SlotSet(key, cls, new))
     check(bits(s.next_log_probs()) == want, "read, edit, read: the second read is the edited graph's")
     same = facts()
     first = bits(same.next_log_probs())
-    same.set_slot(key, cls, held)
+    same.apply_graph_edit(E.SlotSet(key, cls, held))
     check(bits(same.next_log_probs()) == first, "a self-write after a read is bit-identical")
     check(len(same.record().get("interventions", [])) == 1, "and recorded")
 
@@ -102,12 +102,14 @@ def held_mentions(m, text, what):
     held = [o for o in reads[-1]["operands"] if o in mentions]
     check(bool(held), f"{what}: the open read holds mentions {held}")
     n = held[0]
-    earlier = sorted(c for r in reads[:-1] for c in r["committed"] if c not in mentions and c < n)
+    # ids are StampedNodes of this session's one epoch (no reconstruction here): ordered by their node number
+    earlier = sorted((c for r in reads[:-1] for c in r["committed"] if c not in mentions and c.node < n.node),
+                     key=lambda c: c.node)
     before = state(s)
-    edits = [("value", lambda: s.set_mention_value(n, 40))]
+    edits = [("value", lambda: s.apply_graph_edit(E.MentionValue(n, 40)))]
     check(bool(earlier) or what != "question-framed", f"{what}: an earlier committed Result to re-point to")
     if earlier:
-        edits.append(("re-point", lambda: s.repoint_mention(n, earlier[-1])))
+        edits.append(("re-point", lambda: s.apply_graph_edit(E.MentionRepoint(n, earlier[-1]))))
     for kind, edit in edits:
         try:
             edit()
@@ -118,7 +120,7 @@ def held_mentions(m, text, what):
     check(state(s) == before, f"{what}: the refused edits change nothing (distribution, mentions, reads, record)")
     s.generate(3, stop_at_end=False)
     check(True, f"{what}: generation goes on")
-    s.set_mention_value(n, 40)
+    s.apply_graph_edit(E.MentionValue(n, 40))
     check(len(s.record()["interventions"]) == 1, f"{what}: once the read no longer holds it (after the next words) the same edit is accepted")
     s.generate(2, stop_at_end=False)
 

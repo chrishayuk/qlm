@@ -212,7 +212,7 @@ impl Loaded {
             .session(self.model.clone(), Policy::Threshold, self.max_tokens)?
             .with_allowance(StepAllowance::STANDARD);
         if let Some(a) = admission {
-            s = s.with_admission(a);
+            s = s.with_admission(a).map_err(|e| e.to_string())?;
         }
         let t1 = Instant::now();
         let end = self.text.end();

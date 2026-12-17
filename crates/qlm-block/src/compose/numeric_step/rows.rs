@@ -115,7 +115,7 @@ impl NumericStep {
         if let (Some(goal), None, Some(t)) = (o.goal, &o.cont, QuantityTypes::lookup(g)) {
             let candidate = g
                 .types
-                .get("candidate")
+                .get(crate::quantity::graph::names::CANDIDATE)
                 .ok_or("a Goal without candidate edges")?;
             for e in g.edges(goal, candidate) {
                 let Some(v) = g.attr(e.dst, t.value) else {

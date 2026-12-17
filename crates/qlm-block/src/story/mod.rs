@@ -66,7 +66,10 @@ mod table;
 pub use admission::StoryAdmission;
 pub use features::{story_features, FeatureRow};
 pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
-pub use session::{score_story, StorySession, UNTRACKED};
+pub use session::{
+    index_names, score_story, IndexMismatch, StorySession, StorySplit, TermKind, TermSplit,
+    TERM_DECAYED, TERM_LOOKUP, UNTRACKED,
+};
 pub use state::{StoryError, StoryLimits, StoryState};
 pub use table::SparseRows;
 
