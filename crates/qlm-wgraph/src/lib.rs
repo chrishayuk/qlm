@@ -24,6 +24,7 @@
 pub mod address;
 pub mod admission;
 pub mod basics;
+pub mod compare;
 pub mod bench_data;
 pub mod decoder;
 pub mod dense;
@@ -40,6 +41,7 @@ pub mod typed_features;
 pub use crate::basics::py_sum;
 pub use address::*;
 pub use admission::{Admission, Admit};
+pub use compare::{GraphDifference, StatePart};
 pub use dense::DenseRows;
 pub use dense_address::DenseBilinear;
 pub use graph::*;

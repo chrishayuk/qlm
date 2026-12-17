@@ -78,8 +78,8 @@ pub struct Graph {
     pub(crate) nodes: Vec<Node>,
     index: Vec<IndexMap<Value, BTreeSet<NodeId>>>, // by TypeId
     all_addr: IndexMap<NodeId, f64>,
-    sent: i64,
-    pos: i64,
+    pub(crate) sent: i64,
+    pub(crate) pos: i64,
     t_w: TypeId,
     t_c: TypeId,
     t_ps: TypeId,
@@ -90,9 +90,9 @@ pub struct Graph {
     pub tracing: bool,
     trace: Vec<PassTrace>,
     /// The current position: the last token node (typed nodes never become it).
-    current: Option<NodeId>,
+    pub(crate) current: Option<NodeId>,
     /// The token nodes in order: the addressing window counts tokens, not typed nodes.
-    token_nodes: Vec<NodeId>,
+    pub(crate) token_nodes: Vec<NodeId>,
     /// Bumped whenever an existing Token node's word changes ([`Graph::token_revision`]).
     token_revision: u64,
     pub(crate) state: crate::state::State,
