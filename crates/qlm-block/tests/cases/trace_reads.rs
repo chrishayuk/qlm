@@ -3,6 +3,7 @@
 //! with its own question's operands (mid-training's audit of 16 Dec needs the operand ids of every read).
 use super::*;
 use qlm_block::compose::read_log::ReadView;
+use qlm_block::compose::reconstruct::StampedNode;
 use qlm_wgraph::NodeKind;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -18,7 +19,7 @@ fn push_words(s: &mut Session, words: &[&str]) {
 }
 
 /// The read whose answer was said.
-fn answered(reads: &[ReadView]) -> Vec<&ReadView> {
+fn answered(reads: &[ReadView<StampedNode>]) -> Vec<&ReadView<StampedNode>> {
     reads.iter().filter(|r| !r.said.is_empty()).collect()
 }
 
@@ -54,7 +55,7 @@ fn every_read_is_accounted_with_its_operands_results_and_sayings() {
         assert!(r
             .results
             .iter()
-            .all(|&(n, _)| n > r.goal && g.kind(n) == Some(NodeKind::Result)));
+            .all(|&(n, _)| n.node > r.goal.node && g.kind(n.node) == Some(NodeKind::Result)));
         let expressed = &r.said[0].expresses;
         assert!(!expressed.is_empty());
         assert!(expressed

@@ -11,6 +11,7 @@
 //! quantity, or one that offered nothing. Such a read still leaves its weight on the Token (`numeric.read`).
 
 use super::numeric_step::author;
+use super::reconstruct::{Epoch, StampedNode};
 use super::NUMERIC_OFFER;
 use crate::quantity::graph::QuantityTypes;
 use qlm_wgraph::basics::NodeId;
@@ -26,27 +27,50 @@ pub struct ReadEntry {
     pub candidates: Vec<(NodeId, f64)>,
 }
 
-/// A read's account, from its entry and the graph now.
+/// A read's account, from its entry and the graph now. Its ids are bare node ids (`N = NodeId`, read off a graph)
+/// or, as a session hands them out, stamped with the epoch they were taken in (`N = StampedNode`).
 #[derive(Clone, Debug, PartialEq)]
-pub struct ReadView {
+pub struct ReadView<N = NodeId> {
     pub step: usize,
-    pub goal: NodeId,
+    pub goal: N,
     /// The nodes the read computed from: its frame's mentions, or the Results those mentions are (identity).
-    pub operands: Vec<NodeId>,
+    pub operands: Vec<N>,
     /// Every Result the read wrote, with its probability: said, committed or orphaned.
-    pub results: Vec<(NodeId, f64)>,
+    pub results: Vec<(N, f64)>,
     /// The Results the selector committed for the Goal.
-    pub committed: Vec<NodeId>,
+    pub committed: Vec<N>,
     /// Each saying in answer: (its first Token, the Results it expresses, its author).
-    pub said: Vec<Saying>,
+    pub said: Vec<Saying<N>>,
 }
 
 /// A saying in answer to a read.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Saying {
-    pub token: NodeId,
-    pub expresses: Vec<NodeId>,
+pub struct Saying<N = NodeId> {
+    pub token: N,
+    pub expresses: Vec<N>,
     pub author: Option<Mode>,
+}
+
+impl ReadView {
+    /// This account, every id stamped with `epoch` (the epoch of the graph it was read from).
+    pub fn stamped(self, epoch: Epoch) -> ReadView<StampedNode> {
+        let s = |n| StampedNode::new(n, epoch);
+        let all = |ns: Vec<NodeId>| ns.into_iter().map(s).collect();
+        ReadView {
+            step: self.step,
+            goal: s(self.goal),
+            operands: all(self.operands),
+            results: self.results.into_iter().map(|(n, p)| (s(n), p)).collect(),
+            committed: all(self.committed),
+            said: (self.said.into_iter())
+                .map(|x| Saying {
+                    token: s(x.token),
+                    expresses: all(x.expresses),
+                    author: x.author,
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The entry of the read just made at the word start after the newest Token: its own Goal, the one the read's offer
@@ -120,9 +144,12 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         self.read_log.extend(entry);
     }
 
-    /// The account of every numeric read that kept a Goal, in order ([`view`]). Reads that kept none are not listed.
-    pub fn reads(&self) -> Vec<ReadView> {
-        let g = self.document().graph();
-        (self.read_log.iter()).map(|e| view(&g, e)).collect()
+    /// The account of every numeric read that kept a Goal, in order ([`view`]), its ids stamped with the current
+    /// epoch. Reads that kept none are not listed.
+    pub fn reads(&self) -> Vec<ReadView<StampedNode>> {
+        let (g, epoch) = (self.document().graph(), self.epoch());
+        (self.read_log.iter())
+            .map(|e| view(&g, e).stamped(epoch))
+            .collect()
     }
 }

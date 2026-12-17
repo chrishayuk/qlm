@@ -3,7 +3,7 @@
 
 use crate::graph::PyGraph;
 use crate::graph_state::to_py;
-use crate::stamped::{stamp, stamp_all};
+use crate::stamped::{from_engine, stamp};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -75,17 +75,17 @@ pub(crate) fn mentions<'py, M: Deref<Target = b::Model> + Clone>(
     py: Python<'py>,
     s: &b::ComposedSession<M>,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-    let e = s.epoch();
+    let st = |n| from_engine(py, n);
     (s.mentions().into_iter())
         .map(|m| {
             let d = PyDict::new(py);
-            d.set_item(keys::NODE, stamp(py, m.node, e)?)?;
-            d.set_item(keys::TOKEN, stamp(py, m.token, e)?)?;
+            d.set_item(keys::NODE, st(m.node)?)?;
+            d.set_item(keys::TOKEN, st(m.token)?)?;
             d.set_item(
                 keys::VALUE,
                 m.value.as_ref().map(|v| to_py(py, v)).transpose()?,
             )?;
-            d.set_item(keys::IS, m.is.map(|n| stamp(py, n, e)).transpose()?)?;
+            d.set_item(keys::IS, m.is.map(st).transpose()?)?;
             Ok(d)
         })
         .collect()
@@ -98,23 +98,26 @@ pub(crate) fn reads<'py, M: Deref<Target = b::Model> + Clone>(
     py: Python<'py>,
     s: &b::ComposedSession<M>,
 ) -> PyResult<Vec<Bound<'py, PyDict>>> {
-    let e = s.epoch();
+    let st = |n| from_engine(py, n);
+    let all = |ns: &[b::compose::reconstruct::StampedNode]| -> PyResult<Vec<_>> {
+        ns.iter().map(|&n| st(n)).collect()
+    };
     (s.reads().into_iter())
         .map(|r| {
             let d = PyDict::new(py);
             d.set_item(keys::STEP, r.step)?;
-            d.set_item(keys::GOAL, stamp(py, r.goal, e)?)?;
-            d.set_item(keys::OPERANDS, stamp_all(py, &r.operands, e)?)?;
+            d.set_item(keys::GOAL, st(r.goal)?)?;
+            d.set_item(keys::OPERANDS, all(&r.operands)?)?;
             let results = (r.results.iter())
-                .map(|&(n, p)| Ok((stamp(py, n, e)?, p)))
+                .map(|&(n, p)| Ok((st(n)?, p)))
                 .collect::<PyResult<Vec<_>>>()?;
             d.set_item(keys::RESULTS, results)?;
-            d.set_item(keys::COMMITTED, stamp_all(py, &r.committed, e)?)?;
+            d.set_item(keys::COMMITTED, all(&r.committed)?)?;
             let said = (r.said.iter())
                 .map(|x| {
                     let o = PyDict::new(py);
-                    o.set_item(keys::TOKEN, stamp(py, x.token, e)?)?;
-                    o.set_item(keys::EXPRESSES, stamp_all(py, &x.expresses, e)?)?;
+                    o.set_item(keys::TOKEN, st(x.token)?)?;
+                    o.set_item(keys::EXPRESSES, all(&x.expresses)?)?;
                     o.set_item(keys::AUTHOR, x.author.map(|m| m.name()))?;
                     Ok(o)
                 })

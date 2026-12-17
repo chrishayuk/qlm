@@ -28,7 +28,7 @@ use super::graph_edit::{
 };
 use super::numeric_step::MentionTypes;
 use super::reconstruct::{
-    Epoch, EpochError, KeyMap, LoggedEdit, LogicalKey, ReconstructError, Transition,
+    Epoch, EpochError, KeyMap, LoggedEdit, LogicalKey, ReconstructError, StampedNode, Transition,
 };
 use super::slot_edit::{clear_slot, move_slot, set_slot, SlotEditError};
 use qlm_alu::Value;
@@ -311,14 +311,46 @@ impl From<GraphEditRequest> for EditAt {
     }
 }
 
-impl GraphEditRequest {
-    /// This request, its node ids taken in `epoch` ([`super::ComposedSession::epoch`]).
-    pub fn at(self, epoch: Epoch) -> EditAt {
+impl EditAt {
+    /// Token `node` takes word `token` ([`GraphEditRequest::TokenSet`]), the id read in the epoch it was taken in.
+    pub fn token_set(node: StampedNode, token: u32) -> EditAt {
         EditAt {
-            request: self,
+            request: GraphEditRequest::TokenSet {
+                node: node.node,
+                token,
+            },
             stamps: Stamps {
-                node: Some(epoch),
-                to: Some(epoch),
+                node: Some(node.epoch),
+                to: None,
+            },
+        }
+    }
+
+    /// Mention `mention` takes value `value` ([`GraphEditRequest::MentionValue`]), the id read in its epoch.
+    pub fn mention_value(mention: StampedNode, value: Value) -> EditAt {
+        EditAt {
+            request: GraphEditRequest::MentionValue {
+                mention: mention.node,
+                value,
+            },
+            stamps: Stamps {
+                node: Some(mention.epoch),
+                to: None,
+            },
+        }
+    }
+
+    /// Mention `mention` is identified with Result `to` ([`GraphEditRequest::MentionRepoint`]), each id read in the
+    /// epoch it was taken in.
+    pub fn mention_repoint(mention: StampedNode, to: StampedNode) -> EditAt {
+        EditAt {
+            request: GraphEditRequest::MentionRepoint {
+                mention: mention.node,
+                to: to.node,
+            },
+            stamps: Stamps {
+                node: Some(mention.epoch),
+                to: Some(to.epoch),
             },
         }
     }
@@ -326,7 +358,8 @@ impl GraphEditRequest {
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed. Its node ids are
-    /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
+    /// read in the epoch each was taken in ([`EditAt`], made from the [`StampedNode`]s the session hands out). A bare
+    /// request's node ids are read only at epoch 0; after a reconstruction they are refused (`UnstampedId`).
     pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
         let edit = self.resolve_epoch(edit.into())?;
         self.transition(|s| s.apply_request(edit))

@@ -9,7 +9,8 @@ mod common;
 
 use common::{memory, PARAMS};
 use qlm_block::bench_data::{self, lcg};
-use qlm_block::compose::edit_request::GraphEditRequest;
+use qlm_block::compose::edit_request::EditAt;
+use qlm_block::compose::reconstruct::StampedNode;
 use qlm_block::readout::rows::{ReadoutRows, RowPart, RowTable, RowTerm, Target};
 use qlm_block::story::{StorySplit, TermKind};
 use qlm_block::*;
@@ -210,9 +211,8 @@ fn reading(s: &mut Session) -> (Vec<u64>, StorySplit, usize, usize) {
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
     // `node` is taken from the graph now: stamped with the current epoch
-    let at = s.epoch();
-    s.apply_graph_edit(GraphEditRequest::TokenSet { node, token }.at(at))
-        .unwrap();
+    let node = StampedNode::new(node, s.epoch());
+    s.apply_graph_edit(EditAt::token_set(node, token)).unwrap();
     s.base().check_indexes().unwrap();
 }
 

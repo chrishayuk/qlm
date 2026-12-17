@@ -303,14 +303,14 @@ fn a_held_mention_is_editable_once_its_offer_expires() {
     let (mut held, mut free) = (Vec::new(), Vec::new());
     for x in s.mentions() {
         match s.apply_graph_edit(R::MentionValue {
-            mention: x.node,
+            mention: x.node.node,
             value: "5".parse().unwrap(),
         }) {
             Err(GraphEditError::Mention(MentionEditError::Held(h))) => {
                 assert!(matches!(h.by, OpenRead::Offer { .. }), "{h}");
-                held.push(x.node);
+                held.push(x.node.node);
             }
-            Ok(()) => free.push(x.node),
+            Ok(()) => free.push(x.node.node),
             Err(e) => panic!("{e}"),
         }
     }

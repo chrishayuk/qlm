@@ -633,7 +633,8 @@ mod reconstruction {
     /// earlier epoch is refused; an epoch not reached is refused.
     #[test]
     fn ids_resolve_in_the_epoch_they_were_taken_in() {
-        use qlm_block::compose::reconstruct::Epoch;
+        use qlm_block::compose::edit_request::EditAt;
+        use qlm_block::compose::reconstruct::{Epoch, StampedNode};
         use qlm_wgraph::NodeKind;
         let m = model();
         let c = composition(&m, params(&m, 0.0));
@@ -657,89 +658,75 @@ mod reconstruction {
                         && !qlm_block::compose::reconstruct::is_committed(&g, n)
                 })
                 .unwrap();
-            (tokens[eleventh], derived)
+            (
+                s.token_nodes()[eleventh],
+                StampedNode::new(derived, s.epoch()),
+            )
         };
-        let token_at = |s: &Session, i: usize| s.document().graph().token_nodes()[i];
+        assert_eq!(held_token.epoch, Epoch(0));
         // epoch 1: the ids from Token 9 on move down one
-        s.apply_graph_edit(GraphEditRequest::TokenSet {
-            node: token_at(&s, 7),
-            token: 22,
-        })
-        .unwrap();
+        s.apply_graph_edit(EditAt::token_set(s.token_nodes()[7], 22))
+            .unwrap();
         assert_eq!(s.epoch(), Epoch(1));
-        let taken_in_1 = token_at(&s, eleventh);
-        assert_ne!(taken_in_1, held_token, "the edit moved the Token's id");
+        let taken_in_1 = s.token_nodes()[eleventh];
+        assert_ne!(
+            taken_in_1.node, held_token.node,
+            "the edit moved the Token's id"
+        );
         // an epoch-0 id resolves to the same Token (epoch 2)
-        s.apply_graph_edit(
-            GraphEditRequest::TokenSet {
-                node: held_token,
-                token: 22,
-            }
-            .at(Epoch(0)),
-        )
-        .unwrap();
+        s.apply_graph_edit(EditAt::token_set(held_token, 22))
+            .unwrap();
         assert_eq!(
             word(&s, eleventh),
             Some(22),
             "the epoch-0 id edited the same Token"
         );
         // epoch 3: word 7 restored (its id taken now), the ids move back up
-        let now = s.epoch();
-        s.apply_graph_edit(
-            GraphEditRequest::TokenSet {
-                node: token_at(&s, 7),
-                token: seventh_word as u32,
-            }
-            .at(now),
-        )
-        .unwrap();
+        s.apply_graph_edit(EditAt::token_set(s.token_nodes()[7], seventh_word as u32))
+            .unwrap();
         assert_eq!(s.epoch(), Epoch(3));
-        assert_eq!(token_at(&s, eleventh), held_token, "the ids moved back");
+        assert_eq!(
+            s.token_nodes()[eleventh].node,
+            held_token.node,
+            "the ids moved back"
+        );
         // the id taken in epoch 1 still names Token 11, through two reconstructions since (epoch 4)
-        s.apply_graph_edit(
-            GraphEditRequest::TokenSet {
-                node: taken_in_1,
-                token: eleventh_word as u32,
-            }
-            .at(Epoch(1)),
-        )
-        .unwrap();
+        s.apply_graph_edit(EditAt::token_set(taken_in_1, eleventh_word as u32))
+            .unwrap();
         assert_eq!(word(&s, eleventh), Some(eleventh_word));
         assert_eq!(
             word(&s, eleventh - 1),
             word(&run(&c, &m, &words), eleventh - 1)
         );
         // a derived id of epoch 0 is stale; an epoch not reached is unknown
-        let stale = GraphEditRequest::MentionValue {
-            mention: held_derived,
-            value: "1".parse().unwrap(),
-        };
+        let one: qlm_alu::Value = "1".parse().unwrap();
         assert_eq!(
-            s.apply_graph_edit(stale.clone().at(Epoch(0))),
+            s.apply_graph_edit(EditAt::mention_value(held_derived, one.clone())),
             Err(GraphEditError::StaleNodeId {
-                node: held_derived,
+                node: held_derived.node,
                 epoch: Epoch(0)
             })
         );
+        let unreached = StampedNode::new(held_derived.node, Epoch(9));
         assert_eq!(
-            s.apply_graph_edit(stale.at(Epoch(9))),
+            s.apply_graph_edit(EditAt::mention_value(unreached, one)),
             Err(GraphEditError::UnknownEpoch { epoch: Epoch(9) })
         );
         // a bare id once the session has adopted a reconstruction is refused (it could name whatever holds that
-        // number now); the same id stamped with the current epoch is read as it is
-        let fresh = token_at(&s, eleventh);
+        // number now); the same Token's id as the session hands it out now is read as it is
+        let fresh = s.token_nodes()[eleventh];
         let bare = GraphEditRequest::TokenSet {
-            node: fresh,
+            node: fresh.node,
             token: 22,
         };
         assert_eq!(
-            s.apply_graph_edit(bare.clone()),
+            s.apply_graph_edit(bare),
             Err(GraphEditError::UnstampedId {
-                node: fresh,
+                node: fresh.node,
                 epoch: Epoch(4)
             })
         );
-        s.apply_graph_edit(bare.at(s.epoch())).unwrap();
+        s.apply_graph_edit(EditAt::token_set(fresh, 22)).unwrap();
         assert_eq!(word(&s, eleventh), Some(22));
     }
 }

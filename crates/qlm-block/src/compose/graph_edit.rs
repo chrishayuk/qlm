@@ -17,6 +17,7 @@
 //! reach it (until the offer expires, which across a sign word is the end of the magnitude's word). A session with edits makes no fitting rows
 //! (`invoke_rows` refuses), so an edited value can never reach a fit.
 
+use super::reconstruct::{Epoch, StampedNode};
 use super::MentionTypes;
 use crate::quantity::graph::QuantityTypes;
 use qlm_alu::Value;
@@ -405,13 +406,27 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
 }
 
 /// A mention for a caller: its node, the Token that says it, its value (absent only for a malformed mention, which
-/// the read refuses) and the Result it is (if any).
+/// the read refuses) and the Result it is (if any). Its ids are bare node ids (`N = NodeId`, read off a graph) or,
+/// as a session hands them out, stamped with the epoch they were taken in (`N = StampedNode`).
 #[derive(Clone, Debug, PartialEq)]
-pub struct MentionView {
-    pub node: NodeId,
-    pub token: NodeId,
+pub struct MentionView<N = NodeId> {
+    pub node: N,
+    pub token: N,
     pub value: Option<Value>,
-    pub is: Option<NodeId>,
+    pub is: Option<N>,
+}
+
+impl MentionView {
+    /// This view, every id stamped with `epoch` (the epoch of the graph it was read from).
+    pub fn stamped(self, epoch: Epoch) -> MentionView<StampedNode> {
+        let s = |n| StampedNode::new(n, epoch);
+        MentionView {
+            node: s(self.node),
+            token: s(self.token),
+            value: self.value,
+            is: self.is.map(s),
+        }
+    }
 }
 
 /// Every mention on the graph, in Token order.
@@ -439,9 +454,21 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         &self.graph_edits
     }
 
-    /// Every mention on the document's graph ([`mentions`]).
-    pub fn mentions(&self) -> Vec<MentionView> {
-        mentions(&self.document().graph())
+    /// The Token nodes, in order, each id stamped with the current epoch (what a Token edit names its Token by).
+    pub fn token_nodes(&self) -> Vec<StampedNode> {
+        let epoch = self.epoch();
+        (self.document().graph().token_nodes().iter())
+            .map(|&n| StampedNode::new(n, epoch))
+            .collect()
+    }
+
+    /// Every mention on the document's graph ([`mentions`]), its ids stamped with the current epoch: an edit request
+    /// made from them is read in that epoch, whatever reconstructions are adopted between.
+    pub fn mentions(&self) -> Vec<MentionView<StampedNode>> {
+        let epoch = self.epoch();
+        (mentions(&self.document().graph()).into_iter())
+            .map(|m| m.stamped(epoch))
+            .collect()
     }
 }
 

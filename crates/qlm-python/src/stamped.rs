@@ -49,9 +49,12 @@ pub(crate) fn stamp(py: Python<'_>, n: NodeId, epoch: Epoch) -> PyResult<Py<PyAn
     .into_any())
 }
 
-/// Each of `ns` stamped with `epoch`.
-pub(crate) fn stamp_all(py: Python<'_>, ns: &[NodeId], epoch: Epoch) -> PyResult<Vec<Py<PyAny>>> {
-    ns.iter().map(|&n| stamp(py, n, epoch)).collect()
+/// Stamped node `s` of the engine, as a Python object.
+pub(crate) fn from_engine(
+    py: Python<'_>,
+    s: qlm_block::compose::reconstruct::StampedNode,
+) -> PyResult<Py<PyAny>> {
+    stamp(py, s.node, s.epoch)
 }
 
 /// A node argument: a [`StampedNode`] (its id and epoch) or a bare int (no epoch).

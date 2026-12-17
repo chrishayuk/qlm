@@ -3,9 +3,9 @@
 //! distributions dropped; refused, typed, with nothing changed, on the open sentence, END, the spelled-word stand-in,
 //! a token outside the vocabulary, a Token that mentions a quantity, and a node that is not a Token.
 use super::*;
-use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+use qlm_block::compose::edit_request::{EditAt, GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
-use qlm_block::compose::reconstruct::Epoch;
+use qlm_block::compose::reconstruct::{Epoch, StampedNode};
 use qlm_wgraph::basics::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -64,7 +64,7 @@ fn a_token_edit_is_refused_typed_with_nothing_changed() {
         token_node(&s, 6),
         token_node(&s, 7),
     );
-    let mention = s.mentions()[0].node;
+    let mention = s.mentions()[0].node.node;
     let refusals = [
         (
             set(answer, id("and")),
@@ -182,8 +182,11 @@ fn a_token_edit_and_its_inverse_restore_the_distribution() {
     let question = token_node(&s, 0);
     s.apply_graph_edit(set(question, id("and"))).unwrap();
     // the Token's id was taken in epoch 0 (an authoritative node: it resolves to the same Token)
-    s.apply_graph_edit(set(question, id("question")).at(Epoch(0)))
-        .unwrap();
+    s.apply_graph_edit(EditAt::token_set(
+        StampedNode::new(question, Epoch(0)),
+        id("question"),
+    ))
+    .unwrap();
     let (mut a, mut b) = (snapshot(&mut s), snapshot(&mut unedited));
     // the record differs only by the two logged edits
     (a.4, b.4) = (String::new(), String::new());
@@ -249,7 +252,7 @@ fn a_token_edit_keeps_the_values_said() {
 fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
     use qlm_block::compose::reconstruct::ReconstructError;
     let mut s = pushed();
-    let mention = s.mentions()[0].node;
+    let mention = s.mentions()[0].node.node;
     s.apply_graph_edit(GraphEditRequest::MentionValue {
         mention,
         value: qlm_alu::Value::int(5),
@@ -269,9 +272,9 @@ fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
     };
     let before = state(&s);
     let transitions = s.transitions().count();
-    let mark = token_node(&s, DONE.iter().position(|w| *w == "?").unwrap());
+    let mark = s.token_nodes()[DONE.iter().position(|w| *w == "?").unwrap()];
     let e = s
-        .apply_graph_edit(set(mark, id("and")).at(s.epoch()))
+        .apply_graph_edit(EditAt::token_set(mark, id("and")))
         .unwrap_err();
     match e {
         GraphEditError::Reconstruct(ReconstructError::TargetGone { at, key }) => {
@@ -291,7 +294,7 @@ fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
 fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
     use qlm_block::compose::edit_route::EditRouteError;
     let mut s = pushed();
-    let mention = s.mentions()[0].node;
+    let mention = s.mentions()[0].node.node;
     let state = |s: &Session| {
         let g = s.document().graph();
         let edges: Vec<usize> = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
@@ -345,9 +348,9 @@ fn a_word_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
         "the replay (words from the log) differs from the live graph"
     );
     let transitions = s.transitions().count();
-    let question = token_node(&s, 0);
+    let question = s.token_nodes()[0];
     let e = s
-        .apply_graph_edit(set(question, id("and")).at(s.epoch()))
+        .apply_graph_edit(EditAt::token_set(question, id("and")))
         .unwrap_err();
     assert!(
         matches!(

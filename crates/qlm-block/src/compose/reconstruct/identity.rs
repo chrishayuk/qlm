@@ -181,6 +181,13 @@ pub struct StampedNode {
     pub epoch: Epoch,
 }
 
+impl StampedNode {
+    /// Node `node` as taken in `epoch`.
+    pub fn new(node: NodeId, epoch: Epoch) -> StampedNode {
+        StampedNode { node, epoch }
+    }
+}
+
 /// Why a node id of an earlier epoch does not resolve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EpochError {
