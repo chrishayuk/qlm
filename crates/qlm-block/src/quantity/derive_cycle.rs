@@ -133,7 +133,8 @@ pub fn derive_on_graph(
     let hook = PolicyHook::new(state, policy, &ops, g, t, records)?;
     let mut refused = 0;
     let ran = derivation_config(cfg);
-    if cfg.depth > 0 {
+    // nothing to offer: the records are the only items (no cycle runs, so its budgets are unused)
+    if cfg.depth > 0 && !ops.is_empty() {
         // the types every composed session interned at its start: no new type name
         let ct = CycleTypes::intern(g, crate::compose::SESSION_EFFECT_ROLES);
         let tr = InvokeTransform {
@@ -252,5 +253,77 @@ mod tests {
         cfg.max_expansions = 0;
         cfg.max_work = 0;
         assert!(cfg.check().is_ok(), "records only: nothing to bound");
+        // depth > 0 with no operation offered loads, and its budget is unused (0)
+        cfg.depth = 2;
+        cfg.ops.clear();
+        assert!(cfg.check().is_ok(), "no operations: nothing to bound");
+        assert_eq!(crate::compose::numeric_read_max_work(&cfg), Ok(0));
+    }
+
+    #[test]
+    fn the_work_budget_is_in_steps_from_the_largest_operation_step_bound() {
+        let mut cfg = DeriveConfig {
+            ops: vec![AluOp::Add, AluOp::Mul],
+            depth: 2,
+            beam: 1,
+            max_abs: None,
+            bound_from: 2,
+            capabilities: Vec::new(),
+            max_expansions: 1,
+            max_work: 1,
+        };
+        let per = (operations(&cfg).unwrap().iter())
+            .map(|c| c.work)
+            .max()
+            .unwrap();
+        assert!(per > 0);
+        assert_eq!(
+            crate::compose::numeric_read_max_work(&cfg),
+            Ok(crate::compose::NUMERIC_READ_MAX_EXPANSIONS * per)
+        );
+        cfg.ops.push(AluOp::Div);
+        let per3 = (operations(&cfg).unwrap().iter())
+            .map(|c| c.work)
+            .max()
+            .unwrap();
+        assert_eq!(
+            crate::compose::numeric_read_max_work(&cfg),
+            Ok(crate::compose::NUMERIC_READ_MAX_EXPANSIONS * per3)
+        );
+    }
+
+    #[test]
+    fn a_changed_operation_list_changes_the_derivation_id() {
+        let cfg = DeriveConfig {
+            ops: vec![AluOp::Add, AluOp::Sub],
+            depth: 2,
+            beam: 3,
+            max_abs: None,
+            bound_from: 2,
+            capabilities: Vec::new(),
+            max_expansions: 10,
+            max_work: 100,
+        };
+        let id = derivation_id(&cfg).unwrap();
+        assert_eq!(derivation_id(&cfg).unwrap(), id);
+        let mut acquired = cfg.clone();
+        let add = super::super::supplied::set()
+            .unwrap()
+            .get(AluOp::Add)
+            .unwrap()
+            .clone();
+        acquired.capabilities.push(add);
+        assert_ne!(
+            derivation_id(&acquired).unwrap(),
+            id,
+            "a capability offered changes the id"
+        );
+        let mut swapped = cfg.clone();
+        swapped.ops.reverse();
+        assert_ne!(
+            derivation_id(&swapped).unwrap(),
+            id,
+            "the offer order is in the id"
+        );
     }
 }

@@ -47,7 +47,7 @@ pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
 pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
 pub use scoped::run_cycle_scoped;
-pub use scorer::{check, score_checked, Scored, Scorer, ScorerError};
+pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
 pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};

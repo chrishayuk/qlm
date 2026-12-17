@@ -419,6 +419,87 @@ fn a_scorer_that_scores_at_another_time_than_the_search_is_refused_before_anythi
 }
 
 #[test]
+fn a_proposal_scorer_under_the_exhaustive_search_is_refused_before_anything_runs() {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let caps = ops(&[AluOp::Add]);
+    let a = alu();
+    let closure = |_: &Graph, _: &Partial| -> Result<Vec<f64>, String> { Ok(vec![0.0]) };
+    let tr = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &closure,
+        },
+        alu: &a,
+    };
+    let before = g.len();
+    let e = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &exhaustive(1, 1),
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        String::from(SearchError::ScorerWhen {
+            kind: Kind::Invoke.name(),
+            scores: StepScore::Proposal,
+            search: StepScore::Executed,
+        })
+    );
+    assert_eq!(g.len(), before, "nothing ran");
+}
+
+#[test]
+fn proposal_scores_are_checked_for_count_and_for_nan_or_plus_infinity() {
+    let (g, t) = graph();
+    let at = Partial {
+        inputs: Vec::new(),
+        constants: Vec::new(),
+        initial: Vec::new(),
+        steps: Vec::new(),
+        log_score: 0.0,
+    };
+    let gives =
+        |v: Vec<f64>| move |_: &Graph, _: &Partial| -> Result<Vec<f64>, String> { Ok(v.clone()) };
+    let ask = Scored::Proposal { at: &at, ops: 2 };
+    assert_eq!(
+        score_checked(&gives(vec![0.0]), &g, &t, ask),
+        Err(ScorerError::Count {
+            got: 1,
+            want: 2,
+            when: StepScore::Proposal
+        })
+    );
+    let nan = score_checked(&gives(vec![0.0, f64::NAN]), &g, &t, ask).unwrap_err();
+    assert!(matches!(
+        nan,
+        ScorerError::NotFinite {
+            at: 1,
+            when: StepScore::Proposal,
+            ..
+        }
+    ));
+    assert_eq!(
+        nan.to_string(),
+        "the scorer gave op 1 the score NaN, which is NaN or +inf"
+    );
+    assert!(score_checked(&gives(vec![f64::INFINITY, 0.0]), &g, &t, ask).is_err());
+    // −∞ masks an op at proposal: allowed
+    assert_eq!(
+        score_checked(&gives(vec![f64::NEG_INFINITY, -1.0]), &g, &t, ask),
+        Ok(vec![f64::NEG_INFINITY, -1.0])
+    );
+}
+
+#[test]
 fn a_scorer_called_at_a_time_it_does_not_score_at_is_refused_typed() {
     let (g, t) = graph();
     let fixed = Fixed {

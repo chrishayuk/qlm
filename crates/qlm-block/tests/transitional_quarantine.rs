@@ -20,8 +20,9 @@ const TEST_ATTR: &str = "#[cfg(test)]";
 const CRATES: [&str; 3] = ["src", "../qlm-cli/src", "../qlm-python/src"];
 /// The one production use allowed, and why: the Python binding of the test-only constructor, served only through
 /// qlm.transitional.TEST_ONLY (python/tests/test_transitional_quarantine.py quarantines its Python users).
-const ALLOWED: [(&str, &str); 1] = [(
+const ALLOWED: [(&str, usize, &str); 1] = [(
     "../qlm-python/src/quantity.rs",
+    1, // its one use: PyQuantityState's constructor
     "the Python QuantityState, test-only (qlm.transitional.TEST_ONLY)",
 )];
 
@@ -165,13 +166,26 @@ fn close_of(s: &[char], at: usize, open: char, close: char) -> usize {
 /// Code (already `code_only`) with each `#[cfg(test)]` item removed: the attribute, any further attributes, and the
 /// item, which ends at its first `;` outside braces or at the brace closing its first `{`.
 fn production(code: &str) -> String {
+    production_aligned(code, code).0.into_iter().collect()
+}
+
+/// [`production`] decided on `code` (strings blanked, so a brace in a string decides nothing), applied to `code`
+/// and to `kept`, the same source char for char with its strings kept: the two outputs stay aligned.
+fn production_aligned(code: &str, kept: &str) -> (Vec<char>, Vec<char>) {
     let s: Vec<char> = code.chars().collect();
+    let k: Vec<char> = kept.chars().collect();
+    assert_eq!(
+        s.len(),
+        k.len(),
+        "the two texts are one source, char for char"
+    );
     let attr: Vec<char> = TEST_ATTR.chars().collect();
-    let mut out = String::new();
+    let (mut out, mut out_kept) = (Vec::new(), Vec::new());
     let mut i = 0;
     while i < s.len() {
         if !s[i..].starts_with(&attr) {
             out.push(s[i]);
+            out_kept.push(k[i]);
             i += 1;
             continue;
         }
@@ -207,21 +221,7 @@ fn production(code: &str) -> String {
         }
         i = j;
     }
-    out
-}
-
-/// Whether `code` mentions `word` as a whole identifier (or, for a path, starting at an identifier boundary).
-fn mentions(code: &str, word: &str) -> bool {
-    let ends_ident = word.ends_with(is_ident);
-    code.match_indices(word).any(|(at, _)| {
-        let before = code[..at].chars().next_back().is_none_or(|c| !is_ident(c));
-        let after = !ends_ident
-            || code[at + word.len()..]
-                .chars()
-                .next()
-                .is_none_or(|c| !is_ident(c));
-        before && after
-    })
+    (out, out_kept)
 }
 
 /// A `#[cfg(test)]` module declaration: its `#[path]` (if any) and its name.
@@ -310,28 +310,52 @@ fn declared(p: &Path, root: &Path) -> bool {
     by_path || by_name
 }
 
-/// The files production code pulls in with `include!("…")` (relative to the including file).
+/// The files production code pulls in with `include!("…")` (relative to the including file). The call is found in
+/// code with its strings blanked, so `include!(` inside a string literal is not a call; its path is read from the
+/// same place with strings kept.
 fn includes(src: &str) -> Vec<String> {
-    let code = production(&blanked(src, false));
+    let (code, kept) = production_aligned(&code_only(src), &blanked(src, false));
+    let pat: Vec<char> = "include!(".chars().collect();
     let mut out = Vec::new();
-    for (at, _) in code.match_indices("include!(") {
-        if code[..at].chars().next_back().is_some_and(is_ident) {
+    for i in 0..code.len() {
+        if !code[i..].starts_with(&pat) || (i > 0 && is_ident(code[i - 1])) {
             continue; // include_str!, include_bytes!: data, not code
         }
-        let rest = &code[at + "include!(".len()..];
-        if let Some(q0) = rest.find('"') {
-            if let Some(q1) = rest[q0 + 1..].find('"') {
-                out.push(rest[q0 + 1..q0 + 1 + q1].to_string());
-            }
+        let from = i + pat.len();
+        let Some(q0) = (from..kept.len()).find(|&j| kept[j] == '"') else {
+            continue;
+        };
+        if let Some(q1) = (q0 + 1..kept.len()).find(|&j| kept[j] == '"') {
+            out.push(kept[q0 + 1..q1].iter().collect());
         }
     }
     out
 }
 
-/// Whether production code in `src` names the test-only constructor.
-fn names_it(src: &str) -> bool {
+/// How many times production code in `src` names the test-only constructor (as `quantity_state`, or its module path
+/// alone).
+fn names_it(src: &str) -> usize {
     let p = production(&code_only(src));
-    mentions(&p, NAME) || mentions(&p, MODULE_PATH)
+    let by_name = count_mentions(&p, NAME);
+    let by_path =
+        count_mentions(&p, MODULE_PATH) - count_mentions(&p, &format!("{MODULE_PATH}{NAME}"));
+    by_name + by_path
+}
+
+/// How many times `code` mentions `word` as a whole identifier (or, for a path, starting at an identifier boundary).
+fn count_mentions(code: &str, word: &str) -> usize {
+    let ends_ident = word.ends_with(is_ident);
+    (code.match_indices(word))
+        .filter(|&(at, _)| {
+            let before = code[..at].chars().next_back().is_none_or(|c| !is_ident(c));
+            let after = !ends_ident
+                || code[at + word.len()..]
+                    .chars()
+                    .next()
+                    .is_none_or(|c| !is_ident(c));
+            before && after
+        })
+        .count()
 }
 
 #[test]
@@ -362,9 +386,12 @@ fn no_production_code_names_the_test_only_quantity_state() {
             let pulled: Vec<String> = (includes(&text).iter())
                 .map(|f| std::fs::read_to_string(p.parent().unwrap().join(f)).unwrap())
                 .collect();
-            let names = names_it(&text) || pulled.iter().any(|t| names_it(t));
-            if names && !ALLOWED.iter().any(|(f, _)| *f == rel) {
-                found.push(rel);
+            let names = names_it(&text) + pulled.iter().map(|t| names_it(t)).sum::<usize>();
+            let allowed = (ALLOWED.iter())
+                .find(|(f, _, _)| *f == rel)
+                .map_or(0, |a| a.1);
+            if names > allowed {
+                found.push(format!("{rel} ({names} mentions, {allowed} allowed)"));
             }
         }
     }
@@ -405,7 +432,7 @@ fn the_scan_finds_every_form_of_a_mention() {
         ),
     ];
     for (what, src) in found {
-        assert!(names_it(src), "missed {what}: {src}");
+        assert!(names_it(src) > 0, "missed {what}: {src}");
     }
 }
 
@@ -413,10 +440,11 @@ fn the_scan_finds_every_form_of_a_mention() {
 fn the_allowed_use_is_still_there() {
     // an allowance that no longer names anything is stale: remove it with the use (T2)
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for (f, why) in ALLOWED {
-        assert!(
+    for (f, n, why) in ALLOWED {
+        assert_eq!(
             names_it(&std::fs::read_to_string(here.join(f)).unwrap()),
-            "{f} is allowed ({why}) but no longer names it"
+            n,
+            "{f} is allowed {n} use ({why}): it names it another number of times"
         );
     }
 }
@@ -424,11 +452,15 @@ fn the_allowed_use_is_still_there() {
 #[test]
 fn a_byte_or_c_raw_string_is_a_raw_string() {
     // a raw string has no escapes: the backslash closes nothing, so the call after it is code
-    assert!(names_it("fn f() { let s = br\"\\\"; quantity_state(&t) }"));
-    assert!(names_it(
-        "fn f() { let s = cr#\"\\\"#; quantity_state(&t) }"
-    ));
-    assert!(!names_it("fn f() { let s = br\"quantity_state\"; }"));
+    assert_eq!(
+        names_it("fn f() { let s = br\"\\\"; quantity_state(&t) }"),
+        1
+    );
+    assert_eq!(
+        names_it("fn f() { let s = cr#\"\\\"#; quantity_state(&t) }"),
+        1
+    );
+    assert_eq!(names_it("fn f() { let s = br\"quantity_state\"; }"), 0);
     // an identifier ending in b or c before r"…" is not a prefix
     assert!(raw_start(&['b', 'r'], 1));
     assert!(!raw_start(&['x', 'b', 'r'], 2));
@@ -487,6 +519,17 @@ fn an_included_file_is_found_and_data_includes_are_not() {
     assert_eq!(includes("include!(concat!(\"a\", \"b.rs\"));"), vec!["a"]);
     assert!(includes("const S: &str = include_str!(\"x.json\");").is_empty());
     assert!(includes("#[cfg(test)]\nmod t { include!(\"t.rs\"); }").is_empty());
+    // a string that spells a call is not one; a call after it is found, its path read
+    assert!(includes("const S: &str = \"include!(\\\"x.rs\\\")\";").is_empty());
+    assert_eq!(
+        includes("const S: &str = \"include!(\"; include!(\"real.rs\");"),
+        vec!["real.rs"]
+    );
+    // a second use beyond the allowance is counted
+    assert_eq!(
+        names_it("fn f() { quantity_state(&a); transitional::quantity_state(&b) }"),
+        2
+    );
 }
 
 #[test]
@@ -518,6 +561,6 @@ fn the_scan_ignores_test_items_comments_strings_and_longer_names() {
         ("a lifetime", "fn f<'a>(x: &'a u8) {}"),
     ];
     for (what, src) in clean {
-        assert!(!names_it(src), "false mention in {what}: {src}");
+        assert_eq!(names_it(src), 0, "false mention in {what}: {src}");
     }
 }

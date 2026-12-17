@@ -39,7 +39,7 @@ pub trait DerivationPolicy {
 /// Which policy scored a read, stated, never defaulted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyIdentity {
-    /// Model data: the content id of the checkpoint's `read_policy` section.
+    /// Model data: a checkpoint section's content id (the `read_policy` section; a fitted capability address).
     Section(Id),
     /// A caller's policy (a Python callable, a test policy, parameters given directly): not model data, so a read
     /// under it is untracked.
@@ -78,14 +78,12 @@ impl PolicyIdentity {
 /// Why a derivation policy refused: typed (C5: no free string but a caller's own message).
 #[derive(Clone, Debug, PartialEq)]
 pub enum PolicyError {
-    /// It gave `got` scores for `items` new items.
-    Count { got: usize, items: usize },
     /// The read policy has no symbol for an operation it is asked to score.
     MissingSymbol { op: String },
     /// It was asked to score before it was given a frame's state.
     NoState,
     /// It was not given every earlier level before this one.
-    LevelOrder,
+    LevelOrder { start: usize, scored: usize },
     /// The hook could not read a child as the policy's item: the derivation is not what the read built.
     Inconsistent(Inconsistency),
     /// A caller's policy (a Python callable, a test policy) refused; its own message.
@@ -111,14 +109,14 @@ pub enum Inconsistency {
 impl std::fmt::Display for PolicyError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            PolicyError::Count { got, items } => {
-                write!(f, "the policy gave {got} scores for {items} items")
-            }
             PolicyError::MissingSymbol { op } => {
                 write!(f, "the read policy has no symbol for {op}")
             }
             PolicyError::NoState => write!(f, "the scorer has no state"),
-            PolicyError::LevelOrder => write!(f, "the scorer was not given every earlier level"),
+            PolicyError::LevelOrder { start, scored } => write!(
+                f,
+                "the scorer was asked from item {start} but has scored {scored}: it was not given every earlier level"
+            ),
             PolicyError::Inconsistent(i) => write!(f, "{i}"),
             PolicyError::Caller { message } => write!(f, "{message}"),
         }
@@ -200,7 +198,7 @@ impl<'a> PolicyHook<'a> {
         g: &Graph,
         t: &QuantityTypes,
         records: &[NodeId],
-    ) -> Result<Self, PolicyError> {
+    ) -> Result<Self, ScorerError> {
         let mut s = PolicyHook {
             state,
             ops,
@@ -215,10 +213,10 @@ impl<'a> PolicyHook<'a> {
         };
         let h = s.inner.get_mut();
         for (i, &n) in records.iter().enumerate() {
-            let sentence = record_sentence(g, t, state, i, n)?;
+            let sentence = record_sentence(g, t, state, i, n).map_err(PolicyError::from)?;
             s.sentences.push(sentence);
             h.items.push(Derivation {
-                value: value(g, t, n)?,
+                value: value(g, t, n).map_err(PolicyError::from)?,
                 level: 0,
                 op: None,
                 operands: vec![Operand::Record(i)],
@@ -299,22 +297,19 @@ impl<'a> PolicyHook<'a> {
     }
 }
 
-/// The policy scores items `new` (each depth's in one call); their scores join the hook's.
+/// The policy scores items `new` (each depth's in one call, and the records first); their scores join the hook's.
+/// Every score passes the one check ([`super::scorer::check_scores`], after execution: as many as items, all
+/// finite), the records' included, before it can reach a probability.
 fn score_new(
     h: &mut HookItems<'_>,
     state: &QuantityState,
     new: Range<usize>,
-) -> Result<Vec<f64>, PolicyError> {
+) -> Result<Vec<f64>, ScorerError> {
     if new.is_empty() {
         return Ok(Vec::new());
     }
     let s = h.policy.score(state, &h.items, new.clone())?;
-    if s.len() != new.len() {
-        return Err(PolicyError::Count {
-            got: s.len(),
-            items: new.len(),
-        });
-    }
+    super::scorer::check_scores(&s, new.len(), StepScore::Executed)?;
     h.scores.extend_from_slice(&s);
     Ok(s)
 }
@@ -341,7 +336,7 @@ impl Scorer for PolicyHook<'_> {
             h.nodes.push(n);
         }
         let end = h.items.len();
-        Ok(score_new(&mut h, self.state, start..end)?)
+        score_new(&mut h, self.state, start..end)
     }
 
     fn identity(&self) -> PolicyIdentity {

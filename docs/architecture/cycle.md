@@ -29,9 +29,25 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   binding, so its callers, tests and Python are unchanged. The exhaustive binding (below) does not use it.
 
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
-  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
-  fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
-  ([capabilities.md](capabilities.md)). Python: `run_cycle(..., invoke={..., "address": CapabilityAddress})`.
+  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (an `AddressScorer`, for `invoke_step`,
+  `score_graph`): a fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
+  ([capabilities.md](capabilities.md)), named by the table's content id. Python: `run_cycle(..., invoke={...,
+  "address": CapabilityAddress})`.
+
+## Scoring
+
+Every transform's scores pass one contract, `cycle::Scorer` ([selection.md](selection.md) for what follows them):
+- `when()` says when it scores: `StepScore::Proposal` (before application) or `Executed` (after, all children of a
+  depth at once). A search scores at one time; a scorer for the other time is refused before anything runs
+  (`SearchError::ScorerWhen`), and a scorer called at a time it does not score at refuses (`ScorerError::WrongCall`).
+- `score` gives one score per op asked for. One check (`cycle::check_scores`, through `score_checked`) takes every score
+  before it can reach a probability: the count, and at proposal no NaN or +inf (-inf masks an op), after execution
+  every score finite. The numeric read's policy hook passes its records' first scores through the same check.
+- `identity()` names the model data that scored (`PolicyIdentity`): a checkpoint section's content id (`Section`: a
+  fitted capability address, the read policy), `Fixed` (nothing fitted: the distribution-step chain scores 0), or
+  `Caller` (a closure, a score table or a Python callable: untracked). A read records it with its derivations.
+- Errors are typed (`ScorerError`, `PolicyError`) inside the driver; `propose` and `run_cycle` still return `String`
+  (owed: S2.2e-2).
 
 ## Searches
 

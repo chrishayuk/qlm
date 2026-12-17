@@ -396,7 +396,10 @@ impl DerivationPolicy for TemplateScorer {
             self.begin(state);
         }
         if new.start != self.scores.len() {
-            return Err(PolicyError::LevelOrder);
+            return Err(PolicyError::LevelOrder {
+                start: new.start,
+                scored: self.scores.len(),
+            });
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;

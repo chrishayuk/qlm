@@ -102,23 +102,26 @@ pub fn score_checked(
 /// A scorer's output for `what`: as many scores as asked; at proposal none NaN or +∞ (−∞ masks an op), after
 /// execution every score finite.
 pub fn check(scores: &[f64], what: Scored<'_>) -> Result<(), ScorerError> {
-    let (got, want) = (scores.len(), what.want());
+    check_scores(scores, what.want(), what.when())
+}
+
+/// The one check every score passes, whoever asked for it: `want` scores, at proposal none NaN or +∞, after
+/// execution every one finite. [`check`] is it for a driver call; the numeric read's policy hook calls it for the
+/// records' first scores, which no driver call asks for.
+pub fn check_scores(scores: &[f64], want: usize, when: StepScore) -> Result<(), ScorerError> {
+    let got = scores.len();
     if got != want {
-        return Err(ScorerError::Count {
-            got,
-            want,
-            when: what.when(),
-        });
+        return Err(ScorerError::Count { got, want, when });
     }
-    let bad = |x: f64| match what {
-        Scored::Proposal { .. } => x.is_nan() || x == f64::INFINITY,
-        Scored::Executed { .. } => !x.is_finite(),
+    let bad = |x: f64| match when {
+        StepScore::Proposal => x.is_nan() || x == f64::INFINITY,
+        StepScore::Executed => !x.is_finite(),
     };
     match scores.iter().position(|&x| bad(x)) {
         Some(at) => Err(ScorerError::NotFinite {
             at,
             score: scores[at],
-            when: what.when(),
+            when,
         }),
         None => Ok(()),
     }

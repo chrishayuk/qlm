@@ -44,11 +44,11 @@ pub struct DeriveConfig {
     pub capabilities: Vec<Invocable>,
     /// Applications the derivation search may attempt, refused ones included. The read FAILS when this is reached
     /// (the cycle stops Spent): a bound that binds is never a silent truncation. Stated by the caller; at least 1
-    /// when `depth` > 0.
+    /// when `depth` > 0 and an operation is offered (unused otherwise).
     pub max_expansions: u64,
     /// Program execution steps (the unit of `Invocable::work`) the derivation search may spend over all its
     /// applications, refused ones included; the read fails when it is spent. Not the ALU's `work_bits` (a bit size).
-    /// Stated by the caller; at least 1 when `depth` > 0.
+    /// Stated by the caller; at least 1 when `depth` > 0 and an operation is offered (unused otherwise).
     pub max_work: u64,
 }
 
@@ -73,8 +73,15 @@ impl DeriveConfig {
         {
             return Err("max_abs must be a number".into());
         }
-        if self.depth > 0 && (self.max_expansions == 0 || self.max_work == 0) {
-            return Err("a derivation search with depth > 0 needs max_expansions and max_work of at least 1".into());
+        // with no operation offered nothing is applied, so the budgets are unused (a section with depth > 0 and no
+        // operations loads, as it always has)
+        let offered = !self.ops.is_empty() || !self.capabilities.is_empty();
+        if self.depth > 0 && offered && (self.max_expansions == 0 || self.max_work == 0) {
+            return Err(
+                "a derivation search with depth > 0 and operations to offer needs max_expansions and max_work of at \
+                 least 1"
+                    .into(),
+            );
         }
         Ok(())
     }
