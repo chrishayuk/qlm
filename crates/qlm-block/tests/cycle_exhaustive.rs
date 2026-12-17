@@ -396,6 +396,75 @@ fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, String> {
 }
 
 #[test]
+fn a_scorer_that_scores_at_another_time_than_the_search_is_refused_before_anything_runs() {
+    // an Executed scorer under the proposal search
+    let mut cfg = exhaustive(1, 1);
+    cfg.search = Search::PROPOSAL;
+    let e = with_scorer(
+        Fixed {
+            score: 0.0,
+            short: false,
+        },
+        &cfg,
+    )
+    .unwrap_err();
+    assert_eq!(
+        e,
+        String::from(SearchError::ScorerWhen {
+            kind: Kind::Invoke.name(),
+            scores: StepScore::Executed,
+            search: StepScore::Proposal,
+        })
+    );
+}
+
+#[test]
+fn a_scorer_called_at_a_time_it_does_not_score_at_is_refused_typed() {
+    let (g, t) = graph();
+    let fixed = Fixed {
+        score: 0.0,
+        short: false,
+    };
+    let at = Partial {
+        inputs: Vec::new(),
+        constants: Vec::new(),
+        initial: Vec::new(),
+        steps: Vec::new(),
+        log_score: 0.0,
+    };
+    // an Executed scorer asked at proposal
+    assert_eq!(
+        score_checked(&fixed, &g, &t, Scored::Proposal { at: &at, ops: 1 }),
+        Err(ScorerError::WrongCall {
+            scores: StepScore::Executed,
+            called: StepScore::Proposal,
+        })
+    );
+    // a caller's closure (a proposal-time scorer) asked after execution
+    let closure = |_: &Graph, _: &Partial| -> Result<Vec<f64>, String> { Ok(vec![0.0]) };
+    let e = score_checked(&closure, &g, &t, Scored::Executed { children: &[] }).unwrap_err();
+    assert_eq!(
+        e,
+        ScorerError::WrongCall {
+            scores: StepScore::Proposal,
+            called: StepScore::Executed,
+        }
+    );
+    assert_eq!(
+        e.to_string(),
+        "a scorer that scores at proposal was called after execution"
+    );
+    // and its own refusal is its message, carried typed
+    let refusing = |_: &Graph, _: &Partial| -> Result<Vec<f64>, String> { Err("no".into()) };
+    assert_eq!(
+        score_checked(&refusing, &g, &t, Scored::Proposal { at: &at, ops: 1 }),
+        Err(ScorerError::Caller {
+            message: "no".into()
+        })
+    );
+}
+
+#[test]
 fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     let cfg = exhaustive(1, 1);
     let nan = with_scorer(
