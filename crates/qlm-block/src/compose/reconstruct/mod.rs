@@ -31,8 +31,10 @@ mod authority;
 mod identity;
 mod replay;
 
-pub use authority::{category, Category, AUTHORITATIVE_TYPES, DERIVED_TYPES};
-pub use identity::{KeyMap, LogicalKey};
+pub use authority::{
+    category, is_committed, node_is_authoritative, Category, AUTHORITATIVE_TYPES, DERIVED_TYPES,
+};
+pub use identity::{HeldIds, KeyMap, LogicalKey};
 pub(crate) use replay::Pending;
 pub(crate) use replay::Recipe;
 pub use replay::ReplayDifference;
@@ -141,8 +143,6 @@ pub enum ReconstructError {
     AmbiguousIdentity { key: String },
     /// Authoritative state would change: a committed fact the change does not account for (`key`, `what`).
     AuthoritativeStateDiffers { key: String, what: &'static str },
-    /// An authoritative or addressable node would take another node id (callers hold node ids).
-    IdentityMoved { key: String, from: NodeId, to: NodeId },
     /// A fault injected by a test (feature `reconstruct-fault`).
     Injected { at: usize },
 }
@@ -156,10 +156,9 @@ pub mod refusal_kind {
     pub const TARGET_CHANGED: &str = "target_changed";
     pub const AMBIGUOUS_IDENTITY: &str = "ambiguous_identity";
     pub const AUTHORITATIVE_STATE_DIFFERS: &str = "authoritative_state_differs";
-    pub const IDENTITY_MOVED: &str = "identity_moved";
     pub const INJECTED: &str = "injected";
     /// Every kind, in declaration order.
-    pub const ALL: [&str; 9] = [NO_RECIPE, POLICY_NOT_FORKABLE, REPLAY, TARGET_GONE, TARGET_CHANGED, AMBIGUOUS_IDENTITY, AUTHORITATIVE_STATE_DIFFERS, IDENTITY_MOVED, INJECTED];
+    pub const ALL: [&str; 8] = [NO_RECIPE, POLICY_NOT_FORKABLE, REPLAY, TARGET_GONE, TARGET_CHANGED, AMBIGUOUS_IDENTITY, AUTHORITATIVE_STATE_DIFFERS, INJECTED];
 }
 
 impl ReconstructError {
@@ -173,7 +172,6 @@ impl ReconstructError {
             ReconstructError::TargetChanged { .. } => refusal_kind::TARGET_CHANGED,
             ReconstructError::AmbiguousIdentity { .. } => refusal_kind::AMBIGUOUS_IDENTITY,
             ReconstructError::AuthoritativeStateDiffers { .. } => refusal_kind::AUTHORITATIVE_STATE_DIFFERS,
-            ReconstructError::IdentityMoved { .. } => refusal_kind::IDENTITY_MOVED,
             ReconstructError::Injected { .. } => refusal_kind::INJECTED,
         }
     }
@@ -194,7 +192,6 @@ impl std::fmt::Display for ReconstructError {
             E::AuthoritativeStateDiffers { key, what } => {
                 write!(f, "authoritative state of {key} would change ({what})")
             }
-            E::IdentityMoved { key, from, to } => write!(f, "{key} would move from node {from} to node {to}"),
             E::Injected { at } => write!(f, "fault injected at transition {at}"),
         }
     }

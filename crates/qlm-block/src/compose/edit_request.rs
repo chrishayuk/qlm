@@ -77,6 +77,10 @@ pub enum GraphEditError {
     NoTokenGraph,
     /// The reconstruction that answers a Token edit refused (nothing was changed).
     Reconstruct(ReconstructError),
+    /// A node id held from before a reconstruction no longer names what it named: a derived node's (rebuilt, not
+    /// carried), or one that could name either that or another node of the kind the request needs now. An
+    /// authoritative node's id from before resolves to the same node ([`super::reconstruct::HeldIds`]).
+    StaleNodeId { node: NodeId },
     /// A mention edit's refusal ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]).
     Mention(MentionEditError),
     /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
@@ -131,6 +135,10 @@ impl std::fmt::Display for GraphEditError {
             GraphEditError::RegionOpen => f.write_str("a Token edit while a region is open"),
             GraphEditError::NoTokenGraph => f.write_str("a Token edit needs the token graph"),
             GraphEditError::Reconstruct(e) => write!(f, "the Token edit's reconstruction refused: {e}"),
+            GraphEditError::StaleNodeId { node } => write!(
+                f,
+                "node id {node} was held from before a reconstruction and no longer names what it named: take it again"
+            ),
             GraphEditError::Mention(e) => e.fmt(f),
             GraphEditError::Slot(e) => e.fmt(f),
             GraphEditError::Route(e) => e.fmt(f),
@@ -248,6 +256,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed.
     pub fn apply_graph_edit(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
         use GraphEditError::{Mention, Slot};
+        let edit = self.resolve_held(edit)?;
         if let GraphEditRequest::TokenSet { node, token } = edit {
             return self.apply_token_set(node, token);
         }
@@ -280,6 +289,37 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let edit = logged(&self.graph_edits[record], &keys, at);
         self.commit(Transition::Intervention { edit, record }, start);
         Ok(())
+    }
+
+    /// `edit` with every node id it names read through the ids held from before reconstructions
+    /// ([`super::reconstruct::HeldIds`]); refused, typed, when one is stale.
+    fn resolve_held(&self, edit: GraphEditRequest) -> Result<GraphEditRequest, GraphEditError> {
+        use qlm_wgraph::NodeKind;
+        if self.held_ids.is_empty() {
+            return Ok(edit);
+        }
+        let g = self.document().graph();
+        let keys = KeyMap::of(&g, &self.log);
+        let token = |g: &Graph, n: NodeId| g.token_nodes().binary_search(&n).is_ok();
+        let quantity = |g: &Graph, n: NodeId| matches!(g.kind(n), Some(NodeKind::Quantity | NodeKind::Result));
+        let resolve = |n: NodeId, is: &dyn Fn(&Graph, NodeId) -> bool| {
+            (self.held_ids.resolve(n, &g, &keys, is)).map_err(|node| GraphEditError::StaleNodeId { node })
+        };
+        Ok(match edit {
+            GraphEditRequest::TokenSet { node, token: t } => GraphEditRequest::TokenSet {
+                node: resolve(node, &token)?,
+                token: t,
+            },
+            GraphEditRequest::MentionValue { mention, value } => GraphEditRequest::MentionValue {
+                mention: resolve(mention, &quantity)?,
+                value,
+            },
+            GraphEditRequest::MentionRepoint { mention, to } => GraphEditRequest::MentionRepoint {
+                mention: resolve(mention, &quantity)?,
+                to: resolve(to, &quantity)?,
+            },
+            slot => slot,
+        })
     }
 
     /// A Token edit, answered by reconstruction: checked on the live graph, then the committed transitions are run with

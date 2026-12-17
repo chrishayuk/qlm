@@ -78,6 +78,8 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     pub(super) log: Vec<super::reconstruct::Committed>,
     /// How the session was made (a composition's sessions): what reconstruction builds from. `None`: it cannot be
     /// reconstructed.
+    /// Node ids callers may hold from before reconstructions, and what they name now.
+    pub(super) held_ids: super::reconstruct::HeldIds,
     pub(super) recipe: Option<std::rc::Rc<super::reconstruct::Recipe<M>>>,
     /// A reconstruction fault to inject at a transition (tests, feature `reconstruct-fault`).
     #[cfg(feature = "reconstruct-fault")]
@@ -242,6 +244,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             graph_edits: Vec::new(),
             read_log: Vec::new(),
             log: Vec::new(),
+            held_ids: Default::default(),
             recipe: None,
             #[cfg(feature = "reconstruct-fault")]
             fault: None,
@@ -982,6 +985,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// Takes `side`, a reconstruction of this session, in place of it: the session becomes `side`, keeping its own
     /// records (the scored history and the sources).
     pub(super) fn adopt(&mut self, mut side: Self) {
+        side.held_ids = {
+            let (lg, sg) = (self.document().graph(), side.document().graph());
+            let (lk, sk) = (
+                super::reconstruct::KeyMap::of(&lg, &self.log),
+                super::reconstruct::KeyMap::of(&sg, &side.log),
+            );
+            self.held_ids.across(&lg, &lk, &sk)
+        };
         side.base.set_history(self.base.history().to_vec());
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());

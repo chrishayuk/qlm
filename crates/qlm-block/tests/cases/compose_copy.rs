@@ -501,3 +501,138 @@ fn a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_cha
     assert_eq!(state(&s), before);
     assert_eq!(s.next_log_probs().unwrap(), twin.next_log_probs().unwrap());
 }
+
+mod reconstruction {
+    //! S1b's properties on the copy-read composition (which also commits numeric Results): a session is its own
+    //! reconstruction; a refused reconstruction changes nothing (faults injected at the first, a middle and the last
+    //! transition, and at adoption); the log keeps the original push and the edit; an authoritative node's id held
+    //! from before an edit that moves it resolves to the same node, a derived one is refused.
+    use super::*;
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+    use qlm_block::compose::reconstruct::{LoggedEdit, ReconstructError, Transition};
+
+    type Session = ComposedSession<Arc<Model>>;
+
+    fn run(c: &Composition, m: &Arc<Model>, words: &[(u32, Mode)]) -> Session {
+        let mut s = session(c, m);
+        for &(t, mode) in words {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(t, mode).unwrap();
+        }
+        s
+    }
+
+    /// Everything a refused edit must leave: the whole graph (compared with an untouched twin), the record, the
+    /// log's length and the read's held state.
+    fn unchanged(s: &Session, twin: &Session) {
+        let (g, t) = (s.document().graph(), twin.document().graph());
+        assert_eq!(g.first_difference(&t, &|_| false), None);
+        drop((g, t));
+        assert_eq!(s.record().to_string(), twin.record().to_string());
+        assert_eq!(s.transitions().count(), twin.transitions().count());
+        assert_eq!(held(s), held(twin));
+    }
+
+    #[test]
+    fn a_session_is_its_own_reconstruction() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let mut s = run(&c, &m, &pushes(&m));
+        assert_eq!(s.replay_difference(), Ok(None));
+        s.next_log_probs().unwrap();
+        assert_eq!(s.replay_difference(), Ok(None), "with an open read");
+    }
+
+    #[test]
+    fn a_failed_reconstruction_changes_nothing() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let words = pushes(&m);
+        let twin = run(&c, &m, &words);
+        let mut s = run(&c, &m, &words);
+        let node = s.document().graph().token_nodes()[6];
+        let last = s.transitions().count(); // the pending edit is transition `last`; `last + 1` is adoption
+        for at in [0, last / 2, last, last + 1] {
+            s.inject_reconstruction_fault(Some(at));
+            assert_eq!(
+                s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 }),
+                Err(GraphEditError::Reconstruct(ReconstructError::Injected { at })),
+                "fault at {at}"
+            );
+            unchanged(&s, &twin);
+        }
+        s.inject_reconstruction_fault(None);
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 })
+            .unwrap();
+    }
+
+    #[test]
+    fn the_log_keeps_the_original_push_and_the_edit() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let words = pushes(&m);
+        let mut s = run(&c, &m, &words);
+        let node = s.document().graph().token_nodes()[6];
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 })
+            .unwrap();
+        let pushes: Vec<_> = (s.transitions())
+            .filter_map(|t| match t {
+                Transition::Push { id, token, .. } => Some((*id, *token)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(pushes[6], (words[6].0, Some(6)), "the push as committed: the original word");
+        match s.transitions().last() {
+            Some(Transition::Intervention {
+                edit: LoggedEdit::TokenSet { token, old, word },
+                ..
+            }) => assert_eq!((*token, *old, *word), (6, words[6].0, 22)),
+            other => panic!("not the edit: {other:?}"),
+        }
+        assert_eq!(s.document().graph().token(node), Some(22));
+        assert_eq!(s.replay_difference(), Ok(None), "the edited session is its own reconstruction");
+    }
+
+    /// Word 7's edit takes one derived node fewer before the Result committed at Token 9, so every node from there
+    /// moves down one id (Token 11: 1635 to 1634). A Token's id held from before resolves to the same Token; an expired Result's (derived) id
+    /// from before is refused.
+    #[test]
+    fn held_ids_resolve_by_logical_identity() {
+        use qlm_wgraph::NodeKind;
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        // the stories' words, closed by END, then a word: Tokens after the moved Result are in a completed sentence
+        let mut words = pushes(&m);
+        words.extend([(m.end() as u32, Mode::Statistical), (20, Mode::Statistical)]);
+        let mut s = run(&c, &m, &words);
+        let (held_token, held_derived, moved_from) = {
+            let g = s.document().graph();
+            let tokens = g.token_nodes().to_vec();
+            let derived = (tokens[9]..g.len())
+                .find(|&n| g.kind(n) == Some(NodeKind::Result) && !qlm_block::compose::reconstruct::is_committed(&g, n))
+                .unwrap();
+            (tokens[11], derived, tokens[11])
+        };
+        let seventh = s.document().graph().token_nodes()[7];
+        s.apply_graph_edit(GraphEditRequest::TokenSet {
+            node: seventh,
+            token: 22,
+        })
+        .unwrap();
+        let now = s.document().graph().token_nodes()[11];
+        assert_ne!(now, moved_from, "the edit moved the Token's id");
+        s.apply_graph_edit(GraphEditRequest::TokenSet {
+            node: held_token,
+            token: 22,
+        })
+        .unwrap();
+        assert_eq!(s.document().graph().token(now), Some(22), "the held id edited the same Token");
+        assert_eq!(
+            s.apply_graph_edit(GraphEditRequest::MentionValue {
+                mention: held_derived,
+                value: "1".parse().unwrap(),
+            }),
+            Err(GraphEditError::StaleNodeId { node: held_derived })
+        );
+    }
+}

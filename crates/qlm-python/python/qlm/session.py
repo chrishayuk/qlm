@@ -131,12 +131,16 @@ class Session:
         - ``TokenSet(node, token)``: a completed sentence's Token takes another word of the base vocabulary. Refused
           with a ``qlm.observe.GraphEditRefused`` subclass naming the reason (``TokenInOpenSentence``,
           ``EndTokenEdit``, ``SpelledWordEdit``, ``TokenOutsideVocabulary``, ``TokenMentionsQuantity``,
-          ``TokenReferenced``, ``TokenHeldByOpenRead``, ``NotATokenNode``, ``RegionOpenEdit``), with its ``node`` and
-          ``token``. After it the story's stores (counts, admitted memory, sentence terms, the open sentence's
-          story-read candidates, the decayed-mean sums) and the numeric word index are rebuilt from the Token nodes.
-          Refused (``ContextRowsEdit``, with its ``stage``) in a composition whose stage keeps rows on Tokens computed
-          from the positions' state (the copy read). ``GraphEditEndedSession`` (not a refusal) if the stores could not
-          be rebuilt: the edit stays applied and the session is ended.
+          ``TokenHeldByOpenRead``, ``NotATokenNode``, ``RegionOpenEdit``), with its ``node`` and ``token``. The edit is
+          a reconstruction: the session's committed transitions are run again with the word, and the result replaces
+          the session whole, so everything derived from the word is what a session given the edited text derives.
+          Refused, with nothing changed, by ``ReconstructionRefused`` (``kind``, ``key``): ``ReconstructionConflict``
+          when an earlier intervention's target is gone or changed, ``AmbiguousIdentity`` when an entity cannot be
+          told apart after the edit, ``PolicyNotForkable`` for a session with a Python read policy, and kind
+          ``authoritative_state_differs`` when the edit would change a committed Result.
+        - Any request naming a node id held from before a Token edit: an authoritative node's id (a Token, a committed
+          Result) resolves to the same node; a derived node's is refused with ``StaleNodeId`` (``node``), nothing
+          changed.
         - ``MentionValue(mention, value)``: a mention takes a value (int or Fraction). Refused for a node that is not a
           mention, a value that is not a number and a mention identified with a Result.
         - ``MentionRepoint(mention, to)``: a mention is identified with the earlier committed Result ``to``. Refused

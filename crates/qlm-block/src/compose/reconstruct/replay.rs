@@ -294,7 +294,7 @@ fn same_outcome(a: &GraphEdit, b: &GraphEdit) -> bool {
 }
 
 /// Checks that `side` keeps `live`'s authoritative state: every authoritative node of either maps to one of the
-/// other by key, at the same node id, with the same kind, provenance, word (`words`: the live words with the
+/// other by key (not by node id: ids held from before resolve through [`super::HeldIds`]), with the same kind, provenance, word (`words`: the live words with the
 /// change), authoritative attributes and authoritative edges (by their targets' keys).
 pub(crate) fn check_adoption(
     live: (&Graph, &KeyMap),
@@ -320,14 +320,8 @@ pub(crate) fn check_adoption(
         if !lk.same_anchor(sk, k) {
             return Err(ReconstructError::AmbiguousIdentity { key: k.to_string() });
         }
+        // compared by logical key: the node may take another id (ids held from before resolve: HeldIds)
         let m = sk.node(k).ok_or_else(|| differs(k, "missing after the change"))?;
-        if m != n {
-            return Err(ReconstructError::IdentityMoved {
-                key: k.to_string(),
-                from: n,
-                to: m,
-            });
-        }
         if !node_is_authoritative(sg, m) || lg.kind(n) != sg.kind(m) {
             return Err(differs(k, "kind or commitment"));
         }
@@ -362,18 +356,6 @@ pub(crate) fn check_adoption(
         let k = sk.key(m).expect("every node has a key");
         if lk.node(k).is_none_or(|n| !node_is_authoritative(lg, n)) {
             return Err(differs(k, "new after the change"));
-        }
-    }
-    // a caller may hold a mention's node id (a mention edit takes it): it names the same mention or none
-    for n in 0..lg.len() {
-        if let Some(k @ LogicalKey::Mention { .. }) = lk.key(n) {
-            if let Some(m) = sk.node(k).filter(|&m| m != n) {
-                return Err(ReconstructError::IdentityMoved {
-                    key: k.to_string(),
-                    from: n,
-                    to: m,
-                });
-            }
         }
     }
     Ok(())

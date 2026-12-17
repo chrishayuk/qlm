@@ -86,7 +86,13 @@ pyo3::create_exception!(
     qlm,
     AmbiguousIdentity,
     ReconstructionRefused,
-    "An entity cannot be told apart after the edit (the nodes derived from its source differ in number or kind), or would take another node id (kind identity_moved): ids callers hold would not be paired by position."
+    "An entity cannot be told apart after the edit (the nodes derived from its source differ in number or kind): it is not paired by position."
+);
+pyo3::create_exception!(
+    qlm,
+    StaleNodeId,
+    GraphEditRefused,
+    "A node id held from before a reconstruction that no longer names what it named: a derived node's (rebuilt, not carried), or one that could name either the node it named then or another of the kind the request needs now. Attribute node is the id. Nothing was changed; take the id again from the graph. An authoritative node's id from before resolves to the same node and is not refused."
 );
 pyo3::create_exception!(
     qlm,
@@ -125,6 +131,7 @@ fn graph_edit_err(
         E::Mention(m) => mention_edit_err(py, m),
         E::Slot(s) => PyValueError::new_err(s.to_string()),
         E::Route(r) if !token_edit => PyValueError::new_err(r.to_string()),
+        e @ E::StaleNodeId { .. } => token_edit_err(py, e),
         e => token_edit_err(py, e),
     }
 }
@@ -158,6 +165,7 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
             (err, Some(node), None)
         }
         E::Reconstruct(r) => return reconstruction_err(py, r, text),
+        E::StaleNodeId { node } => (StaleNodeId::new_err(text), Some(node), None),
         E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }
@@ -183,13 +191,12 @@ fn reconstruction_err(
         R::TargetGone { key, .. }
         | R::TargetChanged { key, .. }
         | R::AmbiguousIdentity { key }
-        | R::AuthoritativeStateDiffers { key, .. }
-        | R::IdentityMoved { key, .. } => Some(key.clone()),
+        | R::AuthoritativeStateDiffers { key, .. } => Some(key.clone()),
         _ => None,
     };
     let err = match &e {
         R::TargetGone { .. } | R::TargetChanged { .. } => ReconstructionConflict::new_err(text),
-        R::AmbiguousIdentity { .. } | R::IdentityMoved { .. } => AmbiguousIdentity::new_err(text),
+        R::AmbiguousIdentity { .. } => AmbiguousIdentity::new_err(text),
         R::PolicyNotForkable => PolicyNotForkable::new_err(text),
         _ => ReconstructionRefused::new_err(text),
     };
@@ -257,6 +264,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("ReconstructionConflict", py.get_type::<ReconstructionConflict>())?;
     m.add("AmbiguousIdentity", py.get_type::<AmbiguousIdentity>())?;
     m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
+    m.add("StaleNodeId", py.get_type::<StaleNodeId>())?;
     m.add(
         "RECONSTRUCTION_REFUSAL_KINDS",
         b::compose::reconstruct::refusal_kind::ALL.to_vec(),

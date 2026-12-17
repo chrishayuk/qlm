@@ -277,6 +277,26 @@ def part4():
         check(s.graph().attr(toks[0], E.GRAPH_EDIT_MARK) == 0, "the edited Token carries the mark")
         check(s.ids == ids, "the text is held constant")
         check(np.isfinite(s.next_log_probs()).any(), "the session reads on after the edit")
+        # the edit is a reconstruction: the session is what one given the edited text from the start is
+        fresh = m.session()
+        for t in [word] + ids[1:]:
+            fresh.push(t)
+        check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
+              "the edited session reads as a session given the edited text")
+        check(s.story_diagnostics()["indexes"] is None, "the reconstructed stores are indexes of the Token nodes")
+        # an authoritative id held from before the edit (a Token's) still names the same Token
+        s.push_text(" and")  # the next word: no read is open
+        s.apply_graph_edit(E.TokenSet(toks[1], word))
+        check(s.graph().token(s.graph().nodes_of("token")[1]) == word, "the held Token id edited the same Token")
+        # the reconstruction's refusals, by name and kind
+        kinds = E.RECONSTRUCTION_REFUSAL_KINDS
+        check({"target_gone", "target_changed", "ambiguous_identity", "policy_not_forkable",
+               "authoritative_state_differs"} <= set(kinds), f"the refusal kinds are named ({kinds})")
+        check(all(issubclass(c, E.ReconstructionRefused) for c in
+                  (E.ReconstructionConflict, E.AmbiguousIdentity, E.PolicyNotForkable)),
+              "the reconstruction's refusals are ReconstructionRefused")
+        check(all(issubclass(c, E.GraphEditRefused) and issubclass(c, ValueError) for c in
+                  (E.ReconstructionRefused, E.StaleNodeId)), "and graph-edit refusals (ValueErrors)")
     finally:
         shutil.rmtree(tmp)
 

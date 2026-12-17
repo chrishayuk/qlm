@@ -139,3 +139,64 @@ impl KeyMap {
         }
     }
 }
+
+/// Node ids callers may hold from before a reconstruction, by the logical key they named then: an authoritative node
+/// that moved resolves to where its key is now; a derived node's id from before is stale. Composed across successive
+/// reconstructions (an id from any earlier one resolves the same way). Ids the graph gives after the reconstruction
+/// are read as they are; an id that both names a moved or derived node from before and a different node of the kind
+/// the request needs now cannot be read either way, so it is refused ([`HeldIds::resolve`]).
+#[derive(Clone, Debug, Default)]
+pub struct HeldIds {
+    /// id from before -> (the node it names now, `None`: derived, not carried; the key it named)
+    held: HashMap<NodeId, (Option<NodeId>, LogicalKey)>,
+}
+
+impl HeldIds {
+    /// These ids, carried across a reconstruction from `live` (keys `lk`) to `side` (keys `sk`).
+    pub(crate) fn across(&self, live: &Graph, lk: &KeyMap, sk: &KeyMap) -> HeldIds {
+        let mut held = HashMap::new();
+        let carry = |k: &LogicalKey, authoritative: bool| match authoritative {
+            true => sk.node(k),
+            false => None,
+        };
+        for (&old, (now, key)) in &self.held {
+            let next = now.and_then(|_| carry(key, true));
+            held.insert(old, (next, key.clone()));
+        }
+        for n in 0..live.len() {
+            let Some(k) = lk.key(n) else { continue };
+            let authoritative = super::authority::node_is_authoritative(live, n);
+            let now = carry(k, authoritative);
+            if now != Some(n) {
+                held.entry(n).or_insert((now, k.clone()));
+            }
+        }
+        HeldIds { held }
+    }
+
+    /// The node a request's id `id` names on graph `g` (keys `keys`); `is_target`: whether a node is of the kind the
+    /// request needs. Refused (`Err(id)`) when it names a derived node from before, or could name either of two.
+    pub(crate) fn resolve(
+        &self,
+        id: NodeId,
+        g: &Graph,
+        keys: &KeyMap,
+        is_target: &dyn Fn(&Graph, NodeId) -> bool,
+    ) -> Result<NodeId, NodeId> {
+        let Some((now, key)) = self.held.get(&id) else {
+            return Ok(id);
+        };
+        if keys.key(id) == Some(key) {
+            return Ok(id);
+        }
+        let current = id < g.len() && is_target(g, id);
+        match (now, current) {
+            (Some(n), false) => Ok(*n),
+            _ => Err(id),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.held.is_empty()
+    }
+}

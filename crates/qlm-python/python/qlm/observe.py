@@ -9,23 +9,57 @@
   attribute every edited node carries: the index of its latest edit), and ``GRAPH_EDIT_HELD_BY_OPEN_READ`` (the text of
   the refusal of an edit of a mention a read depends on) and the exception it raises, ``HeldByOpenRead`` (a ValueError
   with ``mention``, ``goal`` and ``token``; the same edit is accepted once the read no longer holds the mention), and
-  the Token edits' refusals (``GraphEditRefused`` and its subclasses).
+  the Token edits' refusals (``GraphEditRefused`` and its subclasses, among them the reconstruction's,
+  ``ReconstructionRefused`` with ``kind`` (one of ``RECONSTRUCTION_REFUSAL_KINDS``) and ``key``, and
+  ``StaleNodeId``).
 
 Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph passes), ``qlm.block.explain``
 (one prediction's account) and the composed session's ``trace`` (each value the numeric read emitted).
 """
 from ._engine import (  # noqa: F401
-    GRAPH_EDIT_HELD_BY_OPEN_READ, GRAPH_EDIT_KEYS, GRAPH_EDIT_MARK, GRAPH_EDIT_PROVENANCE, GRAPH_EDITS_KEY,
-    GRAPH_VIEW_KEYS, EndTokenEdit, GraphEditRefused, HeldByOpenRead, MentionRepoint, MentionValue, Metrics,
-    NotATokenNode, RegionOpenEdit, Run, SlotClear, SlotMove, SlotSet, SpelledWordEdit, ContextRowsEdit, GraphEditEndedSession, STORY_INDEX_STORES,
-    STORY_TERM_LOOKUP, STORY_TERM_DECAYED, TokenHeldByOpenRead,
-    TokenInOpenSentence, TokenMentionsQuantity, TokenOutsideVocabulary, TokenReferenced, TokenSet, file_sha256,
+    GRAPH_EDIT_HELD_BY_OPEN_READ,
+    GRAPH_EDIT_KEYS,
+    GRAPH_EDIT_MARK,
+    GRAPH_EDIT_PROVENANCE,
+    GRAPH_EDITS_KEY,
+    GRAPH_VIEW_KEYS,
+    RECONSTRUCTION_REFUSAL_KINDS,
+    STORY_INDEX_STORES,
+    STORY_TERM_DECAYED,
+    STORY_TERM_LOOKUP,
+    AmbiguousIdentity,
+    EndTokenEdit,
+    GraphEditRefused,
+    HeldByOpenRead,
+    MentionRepoint,
+    MentionValue,
+    Metrics,
+    NotATokenNode,
+    PolicyNotForkable,
+    ReconstructionConflict,
+    ReconstructionRefused,
+    RegionOpenEdit,
+    Run,
+    SlotClear,
+    SlotMove,
+    SlotSet,
+    SpelledWordEdit,
+    StaleNodeId,
+    TokenHeldByOpenRead,
+    TokenInOpenSentence,
+    TokenMentionsQuantity,
+    TokenOutsideVocabulary,
+    TokenSet,
+    file_sha256,
 )
 
-__all__ = ["Metrics", "Run", "file_sha256", "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY", "GRAPH_EDIT_KEYS",
-           "GRAPH_EDIT_PROVENANCE", "GRAPH_EDIT_MARK", "GRAPH_EDIT_HELD_BY_OPEN_READ",
-           "HeldByOpenRead", "TokenSet", "MentionValue", "MentionRepoint", "SlotSet", "SlotMove", "SlotClear",
-           "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
-           "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit", "TokenReferenced",
-           "TokenHeldByOpenRead", "ContextRowsEdit", "GraphEditEndedSession", "STORY_INDEX_STORES",
-           "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED"]
+__all__ = [
+    "Metrics", "Run", "file_sha256", "GRAPH_VIEW_KEYS", "GRAPH_EDITS_KEY", "GRAPH_EDIT_KEYS",
+    "GRAPH_EDIT_PROVENANCE", "GRAPH_EDIT_MARK", "GRAPH_EDIT_HELD_BY_OPEN_READ",
+    "HeldByOpenRead", "TokenSet", "MentionValue", "MentionRepoint", "SlotSet", "SlotMove", "SlotClear",
+    "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
+    "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
+    "TokenHeldByOpenRead", "StaleNodeId", "ReconstructionRefused", "ReconstructionConflict",
+    "AmbiguousIdentity", "PolicyNotForkable", "RECONSTRUCTION_REFUSAL_KINDS",
+    "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
+]
