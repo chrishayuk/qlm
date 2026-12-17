@@ -326,7 +326,7 @@ fn a_push_that_fails_part_way_ends_the_session() {
     says(s.push_unscored(4).unwrap_err());
     // and a graph edit: the parts may disagree, so nothing may be edited either
     use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
-    use qlm_block::compose::edit_route::EditRouteError::AfterFailedPush;
+    use qlm_block::compose::edit_route::EditRouteError::AfterFailedTransition;
     for edit in [
         R::MentionValue {
             mention: 0,
@@ -340,8 +340,8 @@ fn a_push_that_fails_part_way_ends_the_session() {
         },
     ] {
         let e = s.apply_graph_edit(edit).unwrap_err();
-        assert_eq!(e, GraphEditError::Route(AfterFailedPush));
-        assert!(e.to_string().contains("after a failed push"), "{e}");
+        assert_eq!(e, GraphEditError::Route(AfterFailedTransition));
+        assert!(e.to_string().contains("after a failed read or push"), "{e}");
     }
 
     // a panic the caller catches (as the Python binding does) is the same

@@ -553,6 +553,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         keys.set_item(name, key)?;
     }
     m.add("STORY_DIAGNOSTICS_KEYS", keys)?;
+    m.add("RECORD_EPOCH", b::compose::RECORD_EPOCH)?;
     crate::compose_graph::register(m)?;
     Ok(())
 }

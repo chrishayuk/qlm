@@ -626,10 +626,13 @@ mod reconstruction {
     }
 
     /// Word 7's edit takes one derived node fewer before the Result committed at Token 9, so every node from there
-    /// moves down one id (Token 11: 1635 to 1634). A Token's id held from before resolves to the same Token; an expired Result's (derived) id
-    /// from before is refused.
+    /// moves down one id (Token 11: 1635 to 1634). Ids are read in the epoch they were taken in: a Token's id of an
+    /// earlier epoch resolves to the same Token through every reconstruction since; an id taken now needs no epoch
+    /// (a fresh id that collides with an earlier epoch's id is accepted); an expired Result's (derived) id of an
+    /// earlier epoch is refused; an epoch not reached is refused.
     #[test]
-    fn held_ids_resolve_by_logical_identity() {
+    fn ids_resolve_in_the_epoch_they_were_taken_in() {
+        use qlm_block::compose::reconstruct::Epoch;
         use qlm_wgraph::NodeKind;
         let m = model();
         let c = composition(&m, params(&m, 0.0));
@@ -637,7 +640,14 @@ mod reconstruction {
         let mut words = pushes(&m);
         words.extend([(m.end() as u32, Mode::Statistical), (20, Mode::Statistical)]);
         let mut s = run(&c, &m, &words);
-        let (held_token, held_derived, moved_from) = {
+        let word = |s: &Session, i: usize| {
+            let g = s.document().graph();
+            g.token(g.token_nodes()[i])
+        };
+        let (eleventh, seventh_word, eleventh_word) =
+            (11, word(&s, 7).unwrap(), word(&s, 11).unwrap());
+        assert_eq!(s.epoch(), Epoch(0));
+        let (held_token, held_derived) = {
             let g = s.document().graph();
             let tokens = g.token_nodes().to_vec();
             let derived = (tokens[9]..g.len())
@@ -646,32 +656,73 @@ mod reconstruction {
                         && !qlm_block::compose::reconstruct::is_committed(&g, n)
                 })
                 .unwrap();
-            (tokens[11], derived, tokens[11])
+            (tokens[eleventh], derived)
         };
-        let seventh = s.document().graph().token_nodes()[7];
+        let token_at = |s: &Session, i: usize| s.document().graph().token_nodes()[i];
+        // epoch 1: the ids from Token 9 on move down one
         s.apply_graph_edit(GraphEditRequest::TokenSet {
-            node: seventh,
+            node: token_at(&s, 7),
             token: 22,
         })
         .unwrap();
-        let now = s.document().graph().token_nodes()[11];
-        assert_ne!(now, moved_from, "the edit moved the Token's id");
-        s.apply_graph_edit(GraphEditRequest::TokenSet {
-            node: held_token,
-            token: 22,
-        })
+        assert_eq!(s.epoch(), Epoch(1));
+        let taken_in_1 = token_at(&s, eleventh);
+        assert_ne!(taken_in_1, held_token, "the edit moved the Token's id");
+        // an epoch-0 id resolves to the same Token (epoch 2)
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: held_token,
+                token: 22,
+            }
+            .at(Epoch(0)),
+        )
         .unwrap();
         assert_eq!(
-            s.document().graph().token(now),
+            word(&s, eleventh),
             Some(22),
-            "the held id edited the same Token"
+            "the epoch-0 id edited the same Token"
         );
+        // epoch 3: word 7 restored, the ids move back up
+        s.apply_graph_edit(GraphEditRequest::TokenSet {
+            node: token_at(&s, 7),
+            token: seventh_word as u32,
+        })
+        .unwrap();
+        assert_eq!(s.epoch(), Epoch(3));
+        assert_eq!(token_at(&s, eleventh), held_token, "the ids moved back");
+        // the id taken in epoch 1 still names Token 11, through two reconstructions since (epoch 4)
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: taken_in_1,
+                token: eleventh_word as u32,
+            }
+            .at(Epoch(1)),
+        )
+        .unwrap();
+        assert_eq!(word(&s, eleventh), Some(eleventh_word));
         assert_eq!(
-            s.apply_graph_edit(GraphEditRequest::MentionValue {
-                mention: held_derived,
-                value: "1".parse().unwrap(),
-            }),
+            word(&s, eleventh - 1),
+            word(&run(&c, &m, &words), eleventh - 1)
+        );
+        // a derived id of epoch 0 is stale; an epoch not reached is unknown
+        let stale = GraphEditRequest::MentionValue {
+            mention: held_derived,
+            value: "1".parse().unwrap(),
+        };
+        assert_eq!(
+            s.apply_graph_edit(stale.clone().at(Epoch(0))),
             Err(GraphEditError::StaleNodeId { node: held_derived })
         );
+        assert_eq!(
+            s.apply_graph_edit(stale.at(Epoch(9))),
+            Err(GraphEditError::UnknownEpoch { epoch: Epoch(9) })
+        );
+        // a fresh id (taken now, no epoch) is read as it is, whatever an earlier epoch's same id named
+        s.apply_graph_edit(GraphEditRequest::TokenSet {
+            node: token_at(&s, eleventh),
+            token: 22,
+        })
+        .unwrap();
+        assert_eq!(word(&s, eleventh), Some(22));
     }
 }

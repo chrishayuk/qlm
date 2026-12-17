@@ -59,8 +59,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     word_any_origin: bool,
     /// The document's shared state: tokens and working graph.
     doc: Document,
-    /// Set from a push's first change until it completes. Still set afterwards: that push failed
-    /// (or panicked) part way, and the parts of the session may disagree.
+    /// Set from a push's first change until it completes, and by any read or push that fails after its checks
+    /// ([`Self::transition`]): the session then refuses every later read, push and edit (a terminal state, not
+    /// semantic state: no reconstruction runs on such a session).
     pub(super) incomplete: bool,
     /// The computation reads run their derivations at every word start, whatever the gate (rows only:
     /// [`ComposedSession::invoke_rows`]); false otherwise.
@@ -76,11 +77,10 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     pub(super) read_log: Vec<super::read_log::ReadEntry>,
     /// The committed transitions, in order, with what each created ([`super::reconstruct`]).
     pub(super) log: Vec<super::reconstruct::Committed>,
-    /// How the session was made (a composition's sessions): what reconstruction builds from. `None`: it cannot be
-    /// reconstructed.
-    /// Node ids callers may hold from before reconstructions, and what they name now.
-    pub(super) held_ids: super::reconstruct::HeldIds,
-    pub(super) recipe: Option<std::rc::Rc<super::reconstruct::Recipe<M>>>,
+    /// How node ids carry across the reconstructions this session adopted ([`super::reconstruct::Epochs`]).
+    pub(super) epochs: super::reconstruct::Epochs,
+    /// How the session was made: what every reconstruction of it builds from (the one construction path).
+    pub(super) recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
     /// A reconstruction fault to inject at a transition (tests, feature `reconstruct-fault`).
     #[cfg(feature = "reconstruct-fault")]
     pub(super) fault: Option<usize>,
@@ -102,6 +102,12 @@ pub(crate) struct Sources {
 
 /// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
 pub const NODES_PER_TOKEN: usize = 4;
+
+/// The refusal of every read, push and edit after a transition failed part way.
+pub const BROKEN: &str = "an earlier read or push failed part way: start a new session";
+
+/// The record's key for the reconstruction epoch (present once a reconstruction was adopted).
+pub const RECORD_EPOCH: &str = "epoch";
 /// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
 pub const DOCUMENT_SPARE: usize = 16;
 
@@ -129,6 +135,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
         doc: Document,
+        recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
     ) -> Result<Self, String> {
         {
             let same = (base.token_graph_ref())
@@ -204,8 +211,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             graph_edits: Vec::new(),
             read_log: Vec::new(),
             log: Vec::new(),
-            held_ids: Default::default(),
-            recipe: None,
+            epochs: Default::default(),
+            recipe,
             #[cfg(feature = "reconstruct-fault")]
             fault: None,
         })
@@ -285,6 +292,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         .into();
         r["acquired_execution"] = s.acquired_execution.into();
         r["execution_contracts"] = s.contracts.clone().into();
+        if self.epoch() > super::reconstruct::Epoch::default() {
+            r[RECORD_EPOCH] = self.epoch().0.into();
+        }
         if !self.graph_edits.is_empty() {
             let edits = self.graph_edits.iter().map(|i| i.to_json()).collect();
             r[super::graph_edit::RECORD_KEY] = serde_json::Value::Array(edits);
@@ -449,7 +459,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     fn usable(&self) -> Result<(), String> {
         match self.incomplete {
             false => Ok(()),
-            true => Err("an earlier push failed part way: start a new session".into()),
+            true => Err(BROKEN.into()),
         }
     }
 
@@ -458,7 +468,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn base_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
         let start = self.transition_start();
-        let out = self.stack_log_probs()?;
+        let out = self.transition(|s| s.stack_log_probs())?;
         self.commit(Transition::Read(ReadKind::Base), start);
         Ok(out)
     }
@@ -563,6 +573,19 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// [`super::steps::make_reads`] over [`Self::read_range`], the same phase [`ComposedSession::next_log_probs`] runs
     /// inside the chain. Each read is made once per word start (the policy's `begin` is not called again); a refusal
     /// writes nothing of the read (the frame's quantity mentions are document state and stay). True when it wrote.
+    /// The word start's read as a push makes it when it was not asked for ([`Self::make_reads`]), committed as its own
+    /// transition when it wrote ([`ReadKind::WordStart`]: it stays made whatever the id turns out to be, and a refused
+    /// read keeps the frame's mentions it wrote). What a replay runs for that transition.
+    pub(super) fn word_start_read(&mut self) -> Result<bool, String> {
+        let start = self.transition_start();
+        let made = self.make_reads();
+        if self.doc.graph().len() > start.0 {
+            let refused = made.is_err();
+            self.commit(Transition::Read(ReadKind::WordStart { refused }), start);
+        }
+        made
+    }
+
     fn make_reads(&mut self) -> Result<bool, String> {
         let range = self.read_range();
         let Some(policy) = self.policy.as_mut() else {
@@ -599,7 +622,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
         let start = self.transition_start();
-        let out = self.read_next()?;
+        let out = self.transition(|s| s.read_next())?;
         self.commit(Transition::Read(ReadKind::Next), start);
         Ok(out)
     }
@@ -683,7 +706,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub fn position_row(&mut self, name: &str) -> Result<Option<Vec<f64>>, String> {
         self.usable()?;
         let start = self.transition_start();
-        self.stack_log_probs()?;
+        self.transition(|s| s.stack_log_probs())?;
         self.commit(Transition::Read(ReadKind::Row(name.to_string())), start);
         Ok((self.pending_rows().into_iter())
             .find(|r| r.0 == name)
@@ -809,6 +832,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.admissible(tok, origin)?;
+        self.transition(|s| s.append_admitted(tok, origin))
+    }
+
+    /// [`Self::append`] once its checks passed.
+    fn append_admitted(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         let start = self.transition_start();
         let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
@@ -916,6 +944,27 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(())
     }
 
+    /// Runs transition `body` (after its checks). A refusal that wrote no node outside a committed transition leaves
+    /// the session as it was (the transitions refuse before they write; a read made inside a push is committed on its
+    /// own). A failure after an uncommitted node was written ends the session (it refuses every
+    /// later read, push and edit): those nodes are in no committed transition, so the session could no longer be
+    /// reconstructed from its log.
+    fn transition<T>(
+        &mut self,
+        body: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let (before, logged) = (self.doc.graph().len(), self.log.len());
+        let out = body(self);
+        let committed_to = match self.log.len() > logged {
+            true => self.log.last().map_or(before, |c| c.nodes.end),
+            false => before,
+        };
+        if out.is_err() && self.doc.graph().len() > committed_to {
+            self.incomplete = true;
+        }
+        out
+    }
+
     /// Where a transition starts: the number of nodes and of Token nodes on the graph.
     fn transition_start(&self) -> (usize, usize) {
         let g = self.doc.graph();
@@ -932,6 +981,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         });
     }
 
+    /// The current reconstruction epoch: node ids the graph gives now are of it ([`super::reconstruct::Epoch`]).
+    pub fn epoch(&self) -> super::reconstruct::Epoch {
+        self.epochs.current()
+    }
+
+    /// Sets whether the computation reads derive at every word start, committed as a transition when it changes.
+    pub(super) fn set_derive_every(&mut self, every: bool) {
+        if self.derive_every != every {
+            let start = self.transition_start();
+            self.derive_every = every;
+            self.commit(Transition::DeriveEvery(every), start);
+        }
+    }
+
     /// The type names the composition's operators declare they write: derived state, which a reconstruction
     /// regenerates ([`super::reconstruct::category`]).
     pub fn derived_types(&self) -> Vec<String> {
@@ -945,10 +1008,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.log.iter().map(|c| &c.transition)
     }
 
-    /// The settings a replay of this session must share that are not in its recipe: the story's admission policy and
-    /// whether the computation reads derive at every word start.
-    pub(super) fn with_settings_of(mut self, live: &Self) -> Self {
-        self.derive_every = live.derive_every;
+    /// The setting a replay of this session must share that is not in its recipe: the story's admission policy
+    /// (stateless configuration; whether the computation reads derive at every word start is in the log:
+    /// [`Transition::DeriveEvery`]).
+    pub(super) fn with_settings_of(self, live: &Self) -> Self {
         match live.base.admission() {
             Some(a) => self.with_admission(a.clone()),
             None => self,
@@ -958,15 +1021,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// Takes `side`, a reconstruction of this session, in place of it: the session becomes `side`, keeping its own
     /// records (the scored history and the sources).
     pub(super) fn adopt(&mut self, mut side: Self) {
-        side.held_ids = {
+        side.epochs = {
             let (lg, sg) = (self.document().graph(), side.document().graph());
             let (lk, sk) = (
                 super::reconstruct::KeyMap::of(&lg, &self.log),
                 super::reconstruct::KeyMap::of(&sg, &side.log),
             );
-            self.held_ids.across(&lg, &lk, &sk)
+            self.epochs.advanced(&lg, &lk, &sk)
         };
+        // records of what the session emitted (never rewritten): the scored history and the values said
         side.base.set_history(self.base.history().to_vec());
+        side.traces = std::mem::take(&mut self.traces);
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());
         *self = side;
@@ -997,7 +1062,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         // refused before anything changes: the read's state must fit, whatever the id turns out to end
         n.room(&self.doc.graph())?;
-        if self.make_reads()? {
+        if self.word_start_read()? {
             // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
             // word start stays made, as if it had been asked for) rather than part-way
             self.admissible(tok, origin)?;

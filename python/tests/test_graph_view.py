@@ -287,10 +287,17 @@ def part4():
         diag = s.story_diagnostics()
         check(diag[D["indexes"]] is None, "the reconstructed stores are indexes of the Token nodes")
         check(diag[D["replay"]] is None, f"the edited session is its own reconstruction ({diag[D['replay']]})")
-        # an authoritative id held from before the edit (a Token's) still names the same Token
+        # node ids are read in the epoch they were taken in: an authoritative id of epoch 0 (a Token's) still names
+        # the same Token; an id taken now needs no epoch
+        check(s.record().get(E.RECORD_EPOCH, 0) == 1, "the edit's reconstruction is epoch 1")
         s.push_text(" and")  # the next word: no read is open
-        s.apply_graph_edit(E.TokenSet(toks[1], word))
-        check(s.graph().token(s.graph().nodes_of("token")[1]) == word, "the held Token id edited the same Token")
+        s.apply_graph_edit(E.TokenSet(toks[1], word, epoch=0))
+        check(s.graph().token(s.graph().nodes_of("token")[1]) == word, "the epoch-0 Token id edited the same Token")
+        try:
+            s.apply_graph_edit(E.TokenSet(toks[1], word, epoch=7))
+            check(False, "an epoch not reached is refused")
+        except E.UnknownEpoch:
+            check(True, "an epoch not reached is refused (UnknownEpoch)")
         # the reconstruction's refusals, by name and kind
         kinds = E.RECONSTRUCTION_REFUSAL_KINDS
         check({"target_gone", "target_changed", "ambiguous_identity", "policy_not_forkable",
@@ -321,18 +328,43 @@ def part5(ck):
     toks = s.graph().nodes_of("token")
     at = ids.index(m.index["red"])
     blue = m.index["blue"]
-    try:
-        s.apply_graph_edit(E.TokenSet(toks[at], blue))
-        check(True, "a Token edit on the checkpoint is reconstructed")
-    except E.ReconstructionRefused as e:
-        check(e.kind != "policy_not_forkable", f"the checkpoint's read policy gives its initial state ({e.kind})")
-        return
+    s.apply_graph_edit(E.TokenSet(toks[at], blue))  # must be reconstructed: any refusal fails the test
+    check(True, "a Token edit on the checkpoint is reconstructed")
     fresh = m.session()
     for t in ids[:at] + [blue] + ids[at + 1:] + [m.engine.v]:
         fresh.push(t, "observed")
     fresh.push_text("Tom")
     check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
           "the edited session reads as a session given the edited text")
+    D = E.STORY_DIAGNOSTICS_KEYS
+    check(s.story_diagnostics()[D["replay"]] is None, "the edited session is its own reconstruction")
+    part5_mentions(m)
+
+
+def part5_mentions(m):
+    """A mention edit after a Token edit on the checkpoint (mid-training's TR-v1 repro, 17 Dec): a mention id taken
+    after the reconstruction is read as it is; a mention id of epoch 0 is stale (mentions are derived)."""
+    K = E.GRAPH_VIEW_KEYS
+    s = m.session()
+    s.push_text("Question: Jo has 2 hats and 5 caps. How many does Jo have?\nAnswer:")
+    s.next_log_probs()
+    s.push_text(" 7")
+    s.push(m.engine.v, "observed")
+    s.push_text(" the")
+    before = [x[K["node"]] for x in s.mentions()]
+    check(len(before) > 0, f"the question's numbers are mentions ({before})")
+    s.apply_graph_edit(E.TokenSet(s.graph().nodes_of("token")[1], m.index["the"]))
+    s.push_text(" the")
+    epoch = s.record().get(E.RECORD_EPOCH, 0)
+    check(epoch == 1, f"one reconstruction ({epoch})")
+    after = [x[K["node"]] for x in s.mentions()]
+    s.apply_graph_edit(E.MentionValue(after[0], 3))
+    check(s.mentions()[0][K["value"]] == 3, "a mention id taken after the reconstruction is read as it is")
+    try:
+        s.apply_graph_edit(E.MentionValue(before[0], 4, epoch=0))
+        check(False, "a mention id of epoch 0 is stale")
+    except E.StaleNodeId as e:
+        check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId)")
 
 
 part1()

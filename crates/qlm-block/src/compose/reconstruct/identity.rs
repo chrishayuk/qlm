@@ -68,6 +68,9 @@ pub struct KeyMap {
     nodes: HashMap<LogicalKey, NodeId>,
     /// Anchored nodes made, by (anchor, kind).
     made: HashMap<(usize, NodeKind), usize>,
+    /// Keys more than one node has (two Entities of one word, two mentions at one offset): such a key names no
+    /// node ([`KeyMap::node`]) and is ambiguous ([`KeyMap::is_ambiguous`]), never paired by position.
+    duplicates: std::collections::HashSet<LogicalKey>,
 }
 
 impl KeyMap {
@@ -116,7 +119,9 @@ impl KeyMap {
                     ordinal: *made - 1,
                 }
             });
-            map.nodes.insert(key.clone(), n);
+            if map.nodes.insert(key.clone(), n).is_some() {
+                map.duplicates.insert(key.clone());
+            }
             map.keys.push(key);
         }
         map
@@ -127,14 +132,25 @@ impl KeyMap {
         self.keys.get(n)
     }
 
-    /// The node of key `k` (`None`: no node has it).
+    /// The node of key `k` (`None`: no node has it, or more than one has: [`KeyMap::is_ambiguous`]).
     pub fn node(&self, k: &LogicalKey) -> Option<NodeId> {
-        self.nodes.get(k).copied()
+        match self.duplicates.contains(k) {
+            true => None,
+            false => self.nodes.get(k).copied(),
+        }
+    }
+
+    /// Whether more than one node has key `k`.
+    pub fn is_ambiguous(&self, k: &LogicalKey) -> bool {
+        self.duplicates.contains(k)
     }
 
     /// Whether key `k` names the same entity in this map and in `other`: a key that is not anchored always does; an
     /// anchored key only when both made the same number of nodes of its kind at its anchor.
     pub fn same_anchor(&self, other: &KeyMap, k: &LogicalKey) -> bool {
+        if self.is_ambiguous(k) || other.is_ambiguous(k) {
+            return false;
+        }
         match k {
             LogicalKey::Anchored { anchor, kind, .. } => {
                 let made = |m: &KeyMap| m.made.get(&(*anchor, *kind)).copied().unwrap_or(0);
@@ -145,63 +161,144 @@ impl KeyMap {
     }
 }
 
-/// Node ids callers may hold from before a reconstruction, by the logical key they named then: an authoritative node
-/// that moved resolves to where its key is now; a derived node's id from before is stale. Composed across successive
-/// reconstructions (an id from any earlier one resolves the same way). Ids the graph gives after the reconstruction
-/// are read as they are; an id that both names a moved or derived node from before and a different node of the kind
-/// the request needs now cannot be read either way, so it is refused ([`HeldIds::resolve`]).
-#[derive(Clone, Debug, Default)]
-pub struct HeldIds {
-    /// id from before -> (the node it names now, `None`: derived, not carried; the key it named)
-    held: HashMap<NodeId, (Option<NodeId>, LogicalKey)>,
+/// A reconstruction epoch: the number of reconstructions a session had adopted when a node id was taken. Node ids
+/// are read in the epoch they were taken in: an id of the current epoch names the node it names now; an id of an
+/// earlier one is carried forward through each reconstruction since ([`Epochs::resolve`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Epoch(pub u32);
+
+impl std::fmt::Display for Epoch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "epoch {}", self.0)
+    }
 }
 
-impl HeldIds {
-    /// These ids, carried across a reconstruction from `live` (keys `lk`) to `side` (keys `sk`).
-    pub(crate) fn across(&self, live: &Graph, lk: &KeyMap, sk: &KeyMap) -> HeldIds {
-        let mut held = HashMap::new();
-        let carry = |k: &LogicalKey, authoritative: bool| match authoritative {
-            true => sk.node(k),
-            false => None,
-        };
-        for (&old, (now, key)) in &self.held {
-            let next = now.and_then(|_| carry(key, true));
-            held.insert(old, (next, key.clone()));
-        }
-        for n in 0..live.len() {
-            let Some(k) = lk.key(n) else { continue };
-            let authoritative = super::authority::node_is_authoritative(live, n);
-            let now = carry(k, authoritative);
-            if now != Some(n) {
-                held.entry(n).or_insert((now, k.clone()));
-            }
-        }
-        HeldIds { held }
+/// Why a node id of an earlier epoch does not resolve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EpochError {
+    /// The node it named then is derived (rebuilt, not carried), or is no longer on the graph.
+    Stale { node: NodeId },
+    /// No such epoch yet.
+    Unknown { epoch: Epoch },
+}
+
+/// How node ids carry across a session's reconstructions: for each one adopted, where every node of the graph before
+/// it is after it (an authoritative node: the node of its logical key; a derived node: none).
+#[derive(Clone, Debug, Default)]
+pub struct Epochs {
+    /// `maps[e][id]`: the id in epoch e + 1 of node `id` of epoch e (`None`: not carried).
+    maps: Vec<Vec<Option<NodeId>>>,
+}
+
+impl Epochs {
+    /// The current epoch: the number of reconstructions adopted.
+    pub fn current(&self) -> Epoch {
+        Epoch(self.maps.len() as u32)
     }
 
-    /// The node a request's id `id` names on graph `g` (keys `keys`); `is_target`: whether a node is of the kind the
-    /// request needs. Refused (`Err(id)`) when it names a derived node from before, or could name either of two.
-    pub(crate) fn resolve(
-        &self,
-        id: NodeId,
-        g: &Graph,
-        keys: &KeyMap,
-        is_target: &dyn Fn(&Graph, NodeId) -> bool,
-    ) -> Result<NodeId, NodeId> {
-        let Some((now, key)) = self.held.get(&id) else {
-            return Ok(id);
-        };
-        if keys.key(id) == Some(key) {
-            return Ok(id);
-        }
-        let current = id < g.len() && is_target(g, id);
-        match (now, current) {
-            (Some(n), false) => Ok(*n),
-            _ => Err(id),
-        }
+    /// These epochs and one more: the reconstruction from `live` (keys `lk`) to the graph of keys `sk`.
+    pub(crate) fn advanced(&self, live: &Graph, lk: &KeyMap, sk: &KeyMap) -> Epochs {
+        let map = (0..live.len())
+            .map(|n| match super::authority::node_is_authoritative(live, n) {
+                true => lk.key(n).and_then(|k| sk.node(k)),
+                false => None,
+            })
+            .collect();
+        let mut maps = self.maps.clone();
+        maps.push(map);
+        Epochs { maps }
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.held.is_empty()
+    /// The node now of id `id` taken in `epoch`: itself in the current epoch; carried through every reconstruction
+    /// since, otherwise.
+    pub fn resolve(&self, id: NodeId, epoch: Epoch) -> Result<NodeId, EpochError> {
+        let from = epoch.0 as usize;
+        if from > self.maps.len() {
+            return Err(EpochError::Unknown { epoch });
+        }
+        self.maps[from..].iter().try_fold(id, |n, map| {
+            map.get(n)
+                .copied()
+                .flatten()
+                .ok_or(EpochError::Stale { node: id })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+
+    /// "0 1" and an Entity of word `w` per item of `words`.
+    fn with_entities(words: &[&str]) -> Graph {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 4,
+            max_dense_values: 0,
+        });
+        for tok in [0, 1] {
+            g.add(tok);
+        }
+        let t = g.types.id(ENTITY_WORD);
+        for w in words {
+            let prov = Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: String::new(),
+            };
+            let n = g.add_node(NodeKind::Entity, prov).unwrap();
+            g.set_attr(n, t, w.parse().unwrap()).unwrap();
+        }
+        g
+    }
+
+    #[test]
+    fn a_key_two_nodes_have_is_ambiguous_and_names_no_node() {
+        let g = with_entities(&["5", "5", "7"]);
+        let keys = KeyMap::of(&g, &[]);
+        let (five, seven) = (
+            LogicalKey::Entity("5".into()),
+            LogicalKey::Entity("7".into()),
+        );
+        assert!(keys.is_ambiguous(&five) && !keys.is_ambiguous(&seven));
+        assert_eq!(keys.node(&five), None, "never paired by position");
+        assert_eq!(keys.node(&seven), Some(4));
+        assert!(!keys.same_anchor(&KeyMap::of(&with_entities(&["5", "7"]), &[]), &five));
+        assert_eq!(keys.node(&LogicalKey::Token(1)), Some(1));
+    }
+
+    fn epochs(maps: Vec<Vec<Option<NodeId>>>) -> Epochs {
+        Epochs { maps }
+    }
+
+    #[test]
+    fn an_id_of_the_current_epoch_is_itself() {
+        let e = epochs(vec![vec![None, Some(0)]]);
+        assert_eq!(e.current(), Epoch(1));
+        assert_eq!(e.resolve(0, Epoch(1)), Ok(0));
+        assert_eq!(e.resolve(7, Epoch(1)), Ok(7));
+    }
+
+    #[test]
+    fn an_earlier_id_is_carried_through_every_reconstruction_since() {
+        // epoch 0 -> 1: node 1 moved to 0, node 0 derived; epoch 1 -> 2: node 0 moved to 2
+        let e = epochs(vec![vec![None, Some(0)], vec![Some(2), None, None]]);
+        assert_eq!(e.resolve(1, Epoch(0)), Ok(2));
+        assert_eq!(e.resolve(0, Epoch(1)), Ok(2));
+        // the same id taken in different epochs names different nodes
+        assert_eq!(e.resolve(1, Epoch(1)), Err(EpochError::Stale { node: 1 }));
+    }
+
+    #[test]
+    fn a_derived_or_unknown_id_is_refused() {
+        let e = epochs(vec![vec![None, Some(0)]]);
+        assert_eq!(e.resolve(0, Epoch(0)), Err(EpochError::Stale { node: 0 }));
+        assert_eq!(e.resolve(5, Epoch(0)), Err(EpochError::Stale { node: 5 }));
+        assert_eq!(
+            e.resolve(0, Epoch(2)),
+            Err(EpochError::Unknown { epoch: Epoch(2) })
+        );
     }
 }

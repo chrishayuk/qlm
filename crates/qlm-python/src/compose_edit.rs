@@ -92,7 +92,13 @@ pyo3::create_exception!(
     qlm,
     StaleNodeId,
     GraphEditRefused,
-    "A node id held from before a reconstruction that no longer names what it named: a derived node's (rebuilt, not carried), or one that could name either the node it named then or another of the kind the request needs now. Attribute node is the id. Nothing was changed; take the id again from the graph. An authoritative node's id from before resolves to the same node and is not refused."
+    "A node id stamped with an earlier reconstruction epoch (the request's epoch) whose node was derived (rebuilt, not carried). Attribute node is the id. Nothing was changed; take the id again (an id taken now needs no epoch, or the current record()['epoch']). An authoritative node's id of an earlier epoch resolves to the same node and is not refused."
+);
+pyo3::create_exception!(
+    qlm,
+    UnknownEpoch,
+    GraphEditRefused,
+    "A request stamped with a reconstruction epoch the session has not reached (record()['epoch'] is the current one)."
 );
 pyo3::create_exception!(
     qlm,
@@ -115,7 +121,7 @@ pub(crate) fn apply_graph_edit<M: Deref<Target = b::Model> + Clone>(
 ) -> PyResult<()> {
     use b::compose::edit_request::GraphEditRequest as R;
     let request = graph_edit_request(edit)?;
-    let token_edit = matches!(request, R::TokenSet { .. });
+    let token_edit = matches!(request.request, R::TokenSet { .. });
     s.apply_graph_edit(request)
         .map_err(|e| graph_edit_err(py, e, token_edit))
 }
@@ -166,6 +172,8 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         }
         E::Reconstruct(r) => return reconstruction_err(py, r, text),
         E::StaleNodeId { node } => (StaleNodeId::new_err(text), Some(node), None),
+        E::UnknownEpoch { .. } => (UnknownEpoch::new_err(text), None, None),
+        E::Unkeyed { node } => (GraphEditRefused::new_err(text), Some(node), None),
         E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }
@@ -271,6 +279,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("AmbiguousIdentity", py.get_type::<AmbiguousIdentity>())?;
     m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
     m.add("StaleNodeId", py.get_type::<StaleNodeId>())?;
+    m.add("UnknownEpoch", py.get_type::<UnknownEpoch>())?;
     m.add(
         "RECONSTRUCTION_REFUSAL_KINDS",
         b::compose::reconstruct::refusal_kind::ALL.to_vec(),

@@ -34,7 +34,7 @@ mod replay;
 pub use authority::{
     category, is_committed, node_is_authoritative, Category, AUTHORITATIVE_TYPES, DERIVED_TYPES,
 };
-pub use identity::{HeldIds, KeyMap, LogicalKey};
+pub use identity::{Epoch, EpochError, Epochs, KeyMap, LogicalKey};
 pub(crate) use replay::Pending;
 pub(crate) use replay::Recipe;
 pub use replay::ReplayDifference;
@@ -52,6 +52,9 @@ pub enum ReadKind {
     Base,
     /// [`super::ComposedSession::position_row`] of a row.
     Row(String),
+    /// The word start's read made by a push that was not preceded by one (the read phase alone); `refused`: the read
+    /// refused, keeping the frame's mentions it wrote.
+    WordStart { refused: bool },
 }
 
 /// One committed transition of a session, in order.
@@ -70,6 +73,9 @@ pub enum Transition {
     /// An intervention: the request as made, addressed by logical key; `record` is its index in the session's edit
     /// log ([`super::graph_edit::GraphEdit`]).
     Intervention { edit: LoggedEdit, record: usize },
+    /// Whether the computation reads derive at every word start from here on (fitting rows:
+    /// [`super::ComposedSession::invoke_rows`]); a setting the transitions after it ran under.
+    DeriveEvery(bool),
 }
 
 /// An intervention as logged: a [`GraphEditRequest`] whose node arguments are logical keys, so it addresses the same
@@ -127,8 +133,6 @@ pub struct Committed {
 /// Why a reconstruction was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReconstructError {
-    /// The session was not made by a composition, so it has no construction recipe.
-    NoRecipe,
     /// The read policy's state cannot be copied (a caller's policy), so the log cannot be run from its initial state.
     PolicyNotForkable,
     /// Running committed transition `at` refused (the session's own refusal, as text).
@@ -149,7 +153,6 @@ pub enum ReconstructError {
 
 /// [`ReconstructError::kind`]'s names: what reports count refusals by, and what Python's exceptions carry.
 pub mod refusal_kind {
-    pub const NO_RECIPE: &str = "no_recipe";
     pub const POLICY_NOT_FORKABLE: &str = "policy_not_forkable";
     pub const REPLAY: &str = "replay";
     pub const TARGET_GONE: &str = "target_gone";
@@ -158,8 +161,7 @@ pub mod refusal_kind {
     pub const AUTHORITATIVE_STATE_DIFFERS: &str = "authoritative_state_differs";
     pub const INJECTED: &str = "injected";
     /// Every kind, in declaration order.
-    pub const ALL: [&str; 8] = [
-        NO_RECIPE,
+    pub const ALL: [&str; 7] = [
         POLICY_NOT_FORKABLE,
         REPLAY,
         TARGET_GONE,
@@ -174,7 +176,6 @@ impl ReconstructError {
     /// The refusal's kind, by name (for reports that count refusals by kind).
     pub fn kind(&self) -> &'static str {
         match self {
-            ReconstructError::NoRecipe => refusal_kind::NO_RECIPE,
             ReconstructError::PolicyNotForkable => refusal_kind::POLICY_NOT_FORKABLE,
             ReconstructError::Replay { .. } => refusal_kind::REPLAY,
             ReconstructError::TargetGone { .. } => refusal_kind::TARGET_GONE,
@@ -192,9 +193,6 @@ impl std::fmt::Display for ReconstructError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use ReconstructError as E;
         match self {
-            E::NoRecipe => f.write_str(
-                "the session was not made by a composition: it has no construction recipe",
-            ),
             E::PolicyNotForkable => f.write_str("the read policy's initial state cannot be copied"),
             E::Replay { at, message } => {
                 write!(f, "transition {at} refused on reconstruction: {message}")

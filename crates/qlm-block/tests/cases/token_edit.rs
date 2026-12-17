@@ -5,6 +5,7 @@
 use super::*;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
+use qlm_block::compose::reconstruct::ReconstructError;
 use qlm_wgraph::basics::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -202,4 +203,92 @@ fn every_type_on_a_numeric_graph_is_authoritative_or_derived() {
         .filter(|n| category(n, &declared).is_none())
         .collect();
     assert_eq!(unclassified, Vec::<String>::new());
+}
+
+/// A read policy whose initial state cannot be given (a caller's Rust policy without `initial`).
+struct Unforkable(Flat);
+impl ReadPolicy for Unforkable {
+    fn begin(&mut self, w: &str) -> Result<(), String> {
+        self.0.begin(w)
+    }
+    fn score(
+        &mut self,
+        q: &QuantityState,
+        d: &[Derivation],
+        new: Range<usize>,
+    ) -> Result<Vec<f64>, String> {
+        self.0.score(q, d, new)
+    }
+}
+
+/// A Token edit of a session whose read policy cannot give its initial state is refused, typed
+/// (PolicyNotForkable), with nothing changed: its log cannot be run again from construction.
+#[test]
+fn a_token_edit_under_an_unforkable_policy_is_refused_with_nothing_changed() {
+    let m = model();
+    let top = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
+        data(&m, true),
+        m.v1(),
+    )
+    .unwrap();
+    let pol = Box::new(Unforkable(Flat { begun: 0 }));
+    let mut s = top
+        .session_with(m.clone(), Policy::Threshold, 64, Some(pol))
+        .unwrap();
+    let end = m.end() as u32;
+    for w in DONE.iter().chain(&OPEN) {
+        s.push_unscored(if *w == "END" { end } else { id(w) })
+            .unwrap();
+    }
+    let question = token_node(&s, 0);
+    let before = snapshot(&mut s);
+    s.push_unscored(id("and")).unwrap();
+    let before_edit = (s.document().graph().len(), s.transitions().count());
+    assert_eq!(
+        s.apply_graph_edit(set(question, id("and"))),
+        Err(GraphEditError::Reconstruct(
+            ReconstructError::PolicyNotForkable
+        ))
+    );
+    assert_eq!(
+        (s.document().graph().len(), s.transitions().count()),
+        before_edit
+    );
+    assert_ne!(before.0, 0);
+}
+
+/// Whether the computation reads derive at every word start is committed (fitting rows set it for their
+/// transitions): a session that made fitting rows is still its own reconstruction.
+#[test]
+fn fitting_rows_commit_their_setting_and_reconstruct() {
+    use qlm_block::compose::reconstruct::Transition;
+    let mut s = pushed();
+    let cfg = qlm_block::compose::InvokeRowsConfig {
+        top_k: 3,
+        every: true,
+        positions: qlm_block::compose::RowPositions::All,
+        classes: None,
+    };
+    s.invoke_rows(&[id("7")], &cfg).unwrap();
+    let settings: Vec<bool> = (s.transitions())
+        .filter_map(|t| match t {
+            Transition::DeriveEvery(b) => Some(*b),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(settings, vec![true, false]);
+    assert_eq!(s.replay_difference(), Ok(None));
+}
+
+/// What the session emitted (the values said) is history: a Token edit keeps it as it was.
+#[test]
+fn a_token_edit_keeps_the_values_said() {
+    let mut s = pushed();
+    let question = token_node(&s, 0);
+    s.push_unscored(id("and")).unwrap();
+    let said: Vec<String> = s.traces().iter().map(|t| t.value.clone()).collect();
+    s.apply_graph_edit(set(question, id("and"))).unwrap();
+    let after: Vec<String> = s.traces().iter().map(|t| t.value.clone()).collect();
+    assert_eq!(after, said);
 }

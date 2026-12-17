@@ -11,7 +11,8 @@
   with ``mention``, ``goal`` and ``token``; the same edit is accepted once the read no longer holds the mention), and
   the Token edits' refusals (``GraphEditRefused`` and its subclasses, among them the reconstruction's,
   ``ReconstructionRefused`` with ``kind`` (one of ``RECONSTRUCTION_REFUSAL_KINDS``) and ``key``, and
-  ``StaleNodeId``).
+  ``StaleNodeId`` and ``UnknownEpoch``). Node ids are read in the reconstruction epoch they were taken in:
+  ``record()[RECORD_EPOCH]`` (absent: 0) is the current one; a request's ``epoch`` (None: the current one) names its ids'.
 
 Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph passes), ``qlm.block.explain``
 (one prediction's account) and the composed session's ``trace`` (each value the numeric read emitted).
@@ -24,6 +25,7 @@ from ._engine import (  # noqa: F401
     GRAPH_EDITS_KEY,
     GRAPH_VIEW_KEYS,
     RECONSTRUCTION_REFUSAL_KINDS,
+    RECORD_EPOCH,
     STORY_DIAGNOSTICS_KEYS,
     STORY_INDEX_STORES,
     STORY_TERM_DECAYED,
@@ -51,6 +53,7 @@ from ._engine import (  # noqa: F401
     TokenMentionsQuantity,
     TokenOutsideVocabulary,
     TokenSet,
+    UnknownEpoch,
     file_sha256,
 )
 
@@ -60,7 +63,7 @@ __all__ = [
     "HeldByOpenRead", "TokenSet", "MentionValue", "MentionRepoint", "SlotSet", "SlotMove", "SlotClear",
     "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
-    "TokenHeldByOpenRead", "StaleNodeId", "ReconstructionRefused", "ReconstructionConflict",
+    "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
     "AmbiguousIdentity", "PolicyNotForkable", "RECONSTRUCTION_REFUSAL_KINDS",
     "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
 ]

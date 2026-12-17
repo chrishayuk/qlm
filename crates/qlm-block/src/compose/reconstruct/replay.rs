@@ -42,7 +42,7 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
 impl<M: Deref<Target = Model> + Clone> Recipe<M> {
     /// A session as the recipe makes it, with the numeric read's policy `policy` (its own step's state is new).
     pub(crate) fn assemble(
-        &self,
+        self: &std::rc::Rc<Self>,
         numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     ) -> Result<ComposedSession<M>, String> {
         let graph = token_graph::model_graph(&self.model, self.budgets);
@@ -66,6 +66,7 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
             self.spell.clone(),
             self.max_tokens,
             doc,
+            self.clone(),
         )?;
         let s = match numeric {
             Some((step, p)) => s.with_numeric(step, p)?,
@@ -123,12 +124,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &self,
         pending: Option<&Pending>,
     ) -> Result<ComposedSession<M>, ReconstructError> {
-        let recipe = self.recipe.clone().ok_or(ReconstructError::NoRecipe)?;
+        let recipe = self.recipe.clone();
         let numeric = recipe.numeric_again()?;
         let mut side = recipe
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
-        side.recipe = Some(recipe);
         side = side.with_allowance(self.allowance()).with_settings_of(self);
         let words = self.current_words(pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
@@ -141,6 +141,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     ReadKind::Next => side.next_log_probs().map(drop),
                     ReadKind::Base => side.base_log_probs().map(drop),
                     ReadKind::Row(name) => side.position_row(name).map(drop),
+                    &ReadKind::WordStart { refused } => match side.word_start_read() {
+                        Ok(_) if !refused => Ok(()),
+                        Err(_) if refused => Ok(()),
+                        Ok(_) => {
+                            Err("the word start's read was refused, and is not on replay".into())
+                        }
+                        Err(e) => Err(format!(
+                            "the word start's read was made, and refused on replay: {e}"
+                        )),
+                    },
                 }
                 .map_err(rep)?,
                 Some(&Transition::Push { id, origin, token }) => {
@@ -154,10 +164,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 Some(Transition::Intervention { edit, record }) => {
                     side.reapply(at, edit, &self.graph_edits[*record], &live)?
                 }
-                None => {
-                    let p = pending.expect("the pending transition is the last");
-                    side.reapply(at, &p.edit, &p.record, &live)?
-                }
+                Some(&Transition::DeriveEvery(every)) => side.set_derive_every(every),
+                None => match pending {
+                    Some(p) => side.reapply(at, &p.edit, &p.record, &live)?,
+                    None => {
+                        unreachable!("total counts the pending transition only when there is one")
+                    }
+                },
             }
         }
         self.inject(total)?;
@@ -223,8 +236,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
         self.apply_graph_edit(req)
             .map_err(|e| changed(e.to_string()))?;
-        let again = self.graph_edits.last().expect("an applied edit is logged");
-        if !same_outcome(again, record) {
+        let again = (self.graph_edits.last()).ok_or_else(|| changed(format!("{edit:?}")))?;
+        let same_key = |was: Option<NodeId>, now: Option<NodeId>| match (was, now) {
+            (Some(w), Some(n)) => live.key(w).is_some_and(|k| here.key(n) == Some(k)),
+            (w, n) => w.is_none() && n.is_none(),
+        };
+        if !same_outcome(again, record, &same_key) {
             return Err(changed(format!("{edit:?}")));
         }
         Ok(())
@@ -275,14 +292,19 @@ impl std::fmt::Display for ReplayDifference {
     }
 }
 
-/// Whether two records of one intervention found the same state (their old values), whatever node ids they name.
-fn same_outcome(a: &GraphEdit, b: &GraphEdit) -> bool {
+/// Whether two records of one intervention found the same state (their old values), whatever node ids they name:
+/// a re-point's earlier identification by the logical key of the Result it named (`same_key`: replayed, original).
+fn same_outcome(
+    a: &GraphEdit,
+    b: &GraphEdit,
+    same_key: &dyn Fn(Option<NodeId>, Option<NodeId>) -> bool,
+) -> bool {
     use GraphEdit as E;
     match (a, b) {
         (E::MentionValue { old: x, new: y, .. }, E::MentionValue { old: p, new: q, .. }) => {
             x == p && y == q
         }
-        (E::Repoint { from: x, .. }, E::Repoint { from: p, .. }) => x.is_some() == p.is_some(),
+        (E::Repoint { from: x, .. }, E::Repoint { from: p, .. }) => same_key(*p, *x),
         (E::SlotSet { old: x, new: y, .. }, E::SlotSet { old: p, new: q, .. }) => x == p && y == q,
         (
             E::SlotMove {
@@ -302,8 +324,9 @@ fn same_outcome(a: &GraphEdit, b: &GraphEdit) -> bool {
 }
 
 /// Checks that `side` keeps `live`'s authoritative state: every authoritative node of either maps to one of the
-/// other by key (not by node id: ids held from before resolve through [`super::HeldIds`]), with the same kind, provenance, word (`words`: the live words with the
-/// change), authoritative attributes and authoritative edges (by their targets' keys).
+/// other by key (not by node id: an id of an earlier epoch resolves through [`super::Epochs`]), with the same kind,
+/// provenance, word (`words`: the live words with the change), authoritative attributes and authoritative edges (by
+/// their targets' keys). A key more than one node has on either side is ambiguous, never paired by position.
 pub(crate) fn check_adoption(
     live: (&Graph, &KeyMap),
     side: (&Graph, &KeyMap),
@@ -325,10 +348,10 @@ pub(crate) fn check_adoption(
     }
     for n in auth(lg) {
         let k = lk.key(n).expect("every node has a key");
-        if !lk.same_anchor(sk, k) {
+        if !lk.same_anchor(sk, k) || sk.is_ambiguous(k) {
             return Err(ReconstructError::AmbiguousIdentity { key: k.to_string() });
         }
-        // compared by logical key: the node may take another id (ids held from before resolve: HeldIds)
+        // compared by logical key: the node may take another id (an earlier epoch's id resolves: Epochs)
         let m = sk
             .node(k)
             .ok_or_else(|| differs(k, "missing after the change"))?;

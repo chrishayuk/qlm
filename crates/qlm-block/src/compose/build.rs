@@ -108,9 +108,7 @@ impl Composition {
             ),
             sources,
         };
-        let mut session = recipe.assemble(numeric)?;
-        session.recipe = Some(std::rc::Rc::new(recipe));
-        Ok(session)
+        std::rc::Rc::new(recipe).assemble(numeric)
     }
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each

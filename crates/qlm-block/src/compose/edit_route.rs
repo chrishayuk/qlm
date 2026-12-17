@@ -13,8 +13,8 @@ use qlm_wgraph::{Graph, StateError};
 /// was applied and logged when a node it edited could not be marked (the session then ends).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditRouteError {
-    /// The session's last push failed part way (its parts may disagree).
-    AfterFailedPush,
+    /// A read or push of the session failed part way (its parts may disagree): the session refuses everything.
+    AfterFailedTransition,
     /// The graph is borrowed: a push or a read is in progress.
     GraphBorrowed,
     /// The graph has no budgets (every write needs them).
@@ -30,7 +30,7 @@ pub enum EditRouteError {
 impl std::fmt::Display for EditRouteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EditRouteError::AfterFailedPush => f.write_str("a graph edit after a failed push"),
+            EditRouteError::AfterFailedTransition => f.write_str("a graph edit after a failed read or push"),
             EditRouteError::GraphBorrowed => f.write_str("a graph edit during a push or a read"),
             EditRouteError::NoBudgets => f.write_str("a graph edit on a graph without budgets"),
             EditRouteError::NotMarked { index, node, error } => write!(
@@ -84,7 +84,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Refused after a failed push (the session's parts may disagree).
     pub(super) fn editable(&self) -> Result<(), EditRouteError> {
         match self.broken() {
-            true => Err(EditRouteError::AfterFailedPush),
+            true => Err(EditRouteError::AfterFailedTransition),
             false => Ok(()),
         }
     }
@@ -215,8 +215,8 @@ mod tests {
     fn each_route_refusal_says_what_it_said() {
         let cases = [
             (
-                EditRouteError::AfterFailedPush,
-                "a graph edit after a failed push",
+                EditRouteError::AfterFailedTransition,
+                "a graph edit after a failed read or push",
             ),
             (
                 EditRouteError::GraphBorrowed,

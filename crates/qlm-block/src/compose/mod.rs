@@ -87,7 +87,7 @@ pub use numeric_step::{
 pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
-pub use session::{ComposedSession, InvokeRowsConfig, RowPositions};
+pub use session::{ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH};
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };
