@@ -1,8 +1,9 @@
 //! How the one driver searches ([`Search`]): declared policy data, so families that search differently share the driver
 //! ("unification does not mean uniformity"; T1.2c). Only the named searches exist ([`Search::PROPOSAL`],
 //! [`Search::EXHAUSTIVE`]): the fields are the crate's, so no undefined combination runs. A search's content id names its
-//! strategy; [`CycleConfig::content_id`] names the strategy with every bound it ran under, so a read that names its
-//! configuration names exactly what ran.
+//! strategy; [`CycleConfig::content_id`] names the strategy with every bound of the cycle. Neither names the
+//! transforms, their operations or the inputs: a caller that names a whole run hashes those with it (the numeric
+//! read's derivations do, `quantity::derive_cycle::derivation_id`).
 
 use super::types::{CycleConfig, StepBounds};
 use crate::cycle::template::Hasher;
@@ -180,8 +181,8 @@ impl Search {
 }
 
 impl CycleConfig {
-    /// The configuration's content id ([`CYCLE_CONFIG_SEMANTICS`]): the search and every bound, so two runs that differ
-    /// in any field (a beam of 3 and of 5) have different ids.
+    /// The configuration's content id ([`CYCLE_CONFIG_SEMANTICS`]): the search and every bound, so two configurations
+    /// that differ in any field (a beam of 3 and of 5) have different ids. It does not name the transforms or inputs.
     pub fn content_id(&self) -> Id {
         let mut h = Hasher::new(CYCLE_CONFIG_SEMANTICS);
         h.id(self.search.content_id());

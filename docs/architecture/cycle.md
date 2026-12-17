@@ -28,6 +28,11 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
 - `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
   binding, so its callers, tests and Python are unchanged. The exhaustive binding (below) does not use it.
 
+- **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
+  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
+  fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
+  ([capabilities.md](capabilities.md)). Python: `run_cycle(..., invoke={..., "address": CapabilityAddress})`.
+
 ## Searches
 
 How the driver searches is declared data, `cycle::Search` (principles.md: families differ only as declared policy data).
@@ -44,17 +49,15 @@ different ids.
 | a failed graph write (`OnStateRefusal`) | `Refuse`: refused and counted, the cycle goes on | `Fail`: the cycle fails (`SearchError::StateWrite`); nothing is dropped silently |
 
 **Bindings** (`cycle::Binding`) of the invoke transform: `Counted` (the address scores capabilities, `invoke::enumerate`
-binds them, the counted bounds apply) or `Exhaustive` (every capability over every ordered pair of distinct operands,
-in a stated order, with an optional `ResultBound`: a result above `max_abs` from a stated depth on is refused).
+binds them, the counted bounds apply) or `Exhaustive`. Exhaustive binding offers every binary operation, in a stated
+order: at the first step, each ordered pair (i, k) of distinct inputs × each operation; at every later step, the
+derivation's last Result with each input no step of it has used (ascending) × each operation × both orders (the Result
+first, then the input first). An optional `ResultBound` refuses a result above `max_abs` from a stated depth on.
 
 **Refusals.** One rule classifies an application (`Invocable::classify`): a value, or refused as spent, a step or bit
 bound (`RefusalReason::Bound`), a result bound (`RefusalReason::ResultBound`) or invalid (a zero divisor: never a
 derivation). `CycleOutcome.bound_refused_by_kind` counts the caller-bound refusals (step, bit), not the result bound.
 The driver's own refusals are typed (`SearchError`).
-- **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
-  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
-  fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
-  ([capabilities.md](capabilities.md)). Python: `run_cycle(..., invoke={..., "address": CapabilityAddress})`.
 
 ## Semantics
 

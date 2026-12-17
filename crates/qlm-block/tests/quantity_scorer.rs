@@ -484,6 +484,12 @@ fn a_read_names_its_search_and_its_policy() {
         |c: &mut DeriveConfig| c.depth += 1,
         |c: &mut DeriveConfig| c.max_expansions += 1,
         |c: &mut DeriveConfig| c.max_work += 1,
+        |c: &mut DeriveConfig| c.ops.reverse(),
+        |c: &mut DeriveConfig| {
+            c.ops.pop();
+        },
+        |c: &mut DeriveConfig| c.max_abs = None,
+        |c: &mut DeriveConfig| c.bound_from += 1,
     ] {
         let mut cfg = config();
         change(&mut cfg);

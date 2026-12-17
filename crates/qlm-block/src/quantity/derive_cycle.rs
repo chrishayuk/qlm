@@ -11,10 +11,52 @@ use crate::cycle::{
     InvokeBounds, InvokeTransform, Kind, Partial, PolicyHook, ResultBound, Search, Status,
     StepBounds, Verdict,
 };
-use crate::invoke::Bindings;
+use crate::invoke::{Bindings, Invocable};
 use qlm_alu::Alu;
+use qlm_program::capability::Id;
+use qlm_program::template::ContentHasher as Hasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, StateBudgets};
+
+/// What [`derivation_id`] hashes: change it when a field is added or its meaning changes.
+pub const DERIVATION_SEMANTICS: &str =
+    "qlm.quantity.derivations/1: the cycle configuration's id; each operation's \
+     entry id, in offer order; max_abs (its exact text, or none); bound_from";
+
+/// The operations a derivation is offered, in order: the supplied ALU operations (library entries), then the acquired
+/// capabilities. The one list the run, its id and its budgets are taken from.
+pub(crate) fn operations(cfg: &DeriveConfig) -> Result<Vec<Invocable>, String> {
+    let supplied = super::supplied::set()?;
+    let mut ops = Vec::with_capacity(cfg.ops.len() + cfg.capabilities.len());
+    for &op in &cfg.ops {
+        let e = (supplied.get(op)).ok_or_else(|| {
+            format!(
+                "{} is not an operation a derivation can be offered",
+                op.name()
+            )
+        })?;
+        ops.push(e.clone());
+    }
+    ops.extend(cfg.capabilities.iter().cloned());
+    Ok(ops)
+}
+
+/// What a derivation set names as its search ([`Derivations::search`]): everything that decides which derivations
+/// exist, namely the cycle configuration (strategy and every bound), the operations offered (by entry id, in order)
+/// and the result bound. Not the policy (named apart) nor the inputs.
+pub(crate) fn derivation_id(cfg: &DeriveConfig) -> Result<Id, String> {
+    let mut h = Hasher::new(DERIVATION_SEMANTICS);
+    h.id(derivation_config(cfg).content_id());
+    for op in operations(cfg)? {
+        h.id(op.id);
+    }
+    match &cfg.max_abs {
+        Some(v) => h.text(&v.to_string()),
+        None => h.text(""),
+    }
+    h.n(cfg.bound_from as u64);
+    Ok(h.finish())
+}
 
 /// The numeric read's derivation search: the one definition of its strategy.
 pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
@@ -87,18 +129,7 @@ pub fn derive_on_graph(
     goal: NodeId,
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     cfg.check()?;
-    let supplied = super::supplied::set()?;
-    let mut ops = Vec::with_capacity(cfg.ops.len() + cfg.capabilities.len());
-    for &op in &cfg.ops {
-        let e = (supplied.get(op)).ok_or_else(|| {
-            format!(
-                "{} is not an operation a derivation can be offered",
-                op.name()
-            )
-        })?;
-        ops.push(e.clone());
-    }
-    ops.extend(cfg.capabilities.iter().cloned());
+    let ops = operations(cfg)?;
     let hook = PolicyHook::new(state, policy, &ops, g, t, records)?;
     let mut refused = 0;
     let ran = derivation_config(cfg);
@@ -137,7 +168,7 @@ pub fn derive_on_graph(
         scores: s.scores,
         probs,
         refused,
-        search: ran.content_id(),
+        search: derivation_id(cfg)?,
         policy,
     };
     link_candidates(&d, &s.nodes, goal, g, t).map_err(|e| format!("{e:?}"))?;

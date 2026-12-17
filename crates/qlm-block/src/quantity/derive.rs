@@ -46,8 +46,9 @@ pub struct DeriveConfig {
     /// (the cycle stops Spent): a bound that binds is never a silent truncation. Stated by the caller; at least 1
     /// when `depth` > 0.
     pub max_expansions: u64,
-    /// ALU work the derivation search may spend over all its applications, refused ones included; the read fails
-    /// when it is spent. Stated by the caller; at least 1 when `depth` > 0.
+    /// Program execution steps (the unit of `Invocable::work`) the derivation search may spend over all its
+    /// applications, refused ones included; the read fails when it is spent. Not the ALU's `work_bits` (a bit size).
+    /// Stated by the caller; at least 1 when `depth` > 0.
     pub max_work: u64,
 }
 
@@ -88,8 +89,9 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
-    /// The search that made them: the content id of the whole configuration that ran, strategy and every bound
-    /// ([`crate::cycle::CycleConfig::content_id`]).
+    /// The search that made them: the cycle configuration (strategy and every bound), the operations offered (by entry
+    /// id, in order) and the result bound (`quantity::derive_cycle::DERIVATION_SEMANTICS`). Not the policy (below)
+    /// nor the inputs.
     pub search: qlm_program::capability::Id,
     /// The policy that scored them ([`crate::cycle::DerivationPolicy::identity`]).
     pub policy: crate::cycle::PolicyIdentity,

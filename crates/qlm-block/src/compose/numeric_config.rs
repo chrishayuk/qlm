@@ -215,7 +215,7 @@ impl NumericReadConfig {
             Json::String(t) => Some(val(t)?),
             v => return Err(format!("max_abs: {v}")),
         };
-        let cfg = NumericReadConfig {
+        let mut cfg = NumericReadConfig {
             derive: DeriveConfig {
                 ops,
                 depth: u(o, "depth")? as usize,
@@ -224,7 +224,8 @@ impl NumericReadConfig {
                 bound_from: u(o, "bound_from")? as usize,
                 capabilities: capabilities(o, library)?,
                 max_expansions: NUMERIC_READ_MAX_EXPANSIONS,
-                max_work: NUMERIC_READ_MAX_EXPANSIONS.saturating_mul(u(o, "work_bits")?),
+                // execution steps, set below from the operations offered (numeric_read_max_work)
+                max_work: 0,
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,
@@ -253,6 +254,7 @@ impl NumericReadConfig {
                 Some(_) => Some(u(o, "max_offered")? as usize),
             },
         };
+        cfg.derive.max_work = numeric_read_max_work(&cfg.derive)?;
         cfg.check()?;
         Ok(cfg)
     }
@@ -284,7 +286,19 @@ impl PartialEq for NumericReadConfig {
 /// field for it yet. The largest delivered search (depth 2, beam 20, 4 operations) attempts n(n-1)·4 applications at
 /// depth 1 and at most 20·2(n+1)·4 at depth 2, about 18,000 for a frame of n = 50 records, so this leaves a margin
 /// of about 50×. The derivation checks on the gate texts run every read under it (a bound that binds would fail
-/// the read). Its work account is this times the section's per-application `work_bits`, so work never binds first.
+/// the read). Its work account is [`numeric_read_max_work`].
 /// **Deletion condition:** the next numeric_read section format states `max_expansions` (with an identity
 /// migration), and this constant is deleted in that commit.
 pub const NUMERIC_READ_MAX_EXPANSIONS: u64 = 1_000_000;
+
+/// The derivation search's work account, in program execution steps (the unit of `Invocable::work` and of the cycle's
+/// work accounts): [`NUMERIC_READ_MAX_EXPANSIONS`] applications, each at most the largest step bound of the operations
+/// offered. So the work account can never bind before the expansion account does. It is not the ALU's `work_bits`,
+/// which bounds the size in bits of one operation's intermediate values, not a count of steps.
+pub fn numeric_read_max_work(derive: &DeriveConfig) -> Result<u64, String> {
+    let per = (crate::quantity::operations(derive)?.iter())
+        .map(|c| c.work)
+        .max()
+        .unwrap_or(0);
+    Ok(NUMERIC_READ_MAX_EXPANSIONS.saturating_mul(per))
+}
