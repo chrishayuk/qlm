@@ -26,11 +26,9 @@
 //!
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
-use super::derive::derive_with;
 use super::transform::Transform;
-use super::{Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand, QuantityState};
+use super::{Derivation, Derivations, Operand, QuantityState};
 use crate::cycle::{GraphWrite, Place};
-use qlm_alu::Alu;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
@@ -367,84 +365,7 @@ pub(crate) fn link_candidates(
     Ok(())
 }
 
-/// The working graph as the derivations' state: records are Quantity nodes, every operand value
-/// is read from a node's `value` attribute, and each new item is written as a node at once, so a
-/// later level reads the earlier result from the graph, not from memory.
-pub struct GraphDerivation<'g> {
-    pub g: &'g mut Graph,
-    pub t: QuantityTypes,
-    pub records: Vec<NodeId>,
-    /// Each record's sentence in the frame: read where a record's node has none (a bound Result).
-    pub sentences: Vec<usize>,
-    /// Each item's node, in item order.
-    pub nodes: Vec<NodeId>,
-}
-
-impl GraphDerivation<'_> {
-    fn value(&self, n: NodeId) -> Result<Value, String> {
-        self.g
-            .attr(n, self.t.value)
-            .cloned()
-            .ok_or_else(|| format!("node {n} has no value"))
-    }
-    pub(super) fn records(&self) -> usize {
-        self.records.len()
-    }
-    /// Record `k`'s value and sentence.
-    pub(super) fn record(&self, k: usize) -> Result<(Value, usize), String> {
-        let n = *self.records.get(k).ok_or("no such record")?;
-        let s = match self.g.attr(n, self.t.sentence) {
-            Some(Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).ok_or("bad sentence")?,
-            // an addressed record (a mention, or the Result a mention is) has its sentence in this frame only
-            _ => *self
-                .sentences
-                .get(k)
-                .ok_or_else(|| format!("record node {n} has no sentence"))?,
-        };
-        Ok((self.value(n)?, s))
-    }
-    /// The value of item `ix` (already written by `wrote`).
-    pub(super) fn item_value(&self, ix: usize, _: &[Derivation]) -> Result<Value, String> {
-        self.value(*self.nodes.get(ix).ok_or("no such item node")?)
-    }
-    /// A new item, at index `ix`: written as its node.
-    pub(super) fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String> {
-        debug_assert_eq!(ix, self.nodes.len());
-        let n = write_item(d, &self.records, &self.nodes, self.g, &self.t)
-            .map_err(|e| format!("{e:?}"))?;
-        self.nodes.push(n);
-        Ok(())
-    }
-}
-
 pub use super::derive_cycle::derive_on_graph;
-
-/// THE BUILDER'S PATH, kept for one commit as the parity reference of T1.2c-a (tests/derive_driver_parity.rs) and
-/// deleted in the next: the Builder's derivations over the quantity state held by the graph.
-#[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
-pub fn derive_on_graph_builder(
-    state: &QuantityState,
-    policy: &mut dyn DerivationPolicy,
-    cfg: &DeriveConfig,
-    alu: &Alu,
-    g: &mut Graph,
-    t: &QuantityTypes,
-    records: &[NodeId],
-    goal: NodeId,
-) -> Result<(Derivations, Vec<NodeId>), String> {
-    let mut src = GraphDerivation {
-        g,
-        t: *t,
-        records: records.to_vec(),
-        sentences: state.records.iter().map(|r| r.sentence).collect(),
-        nodes: Vec::new(),
-    };
-    let d = derive_with(state, policy, cfg, alu, &mut src)?;
-    let nodes = src.nodes;
-    link_candidates(&d, &nodes, goal, g, t).map_err(|e| format!("{e:?}"))?;
-    Ok((d, nodes))
-}
 
 /// The goal's answer distribution, read from the graph: candidate weights summed by value, in the
 /// order the candidates were linked (as [`Derivations::values`]).
