@@ -23,6 +23,9 @@ pub const ENTITY_WORD: &str = "token";
 pub enum Place {
     /// The Token node of the word being accepted (refused where no word is being accepted).
     Token,
+    /// The Token node `k` words before the accepted one (k >= 1; refused where no word is being accepted or the
+    /// document holds fewer). Resolved to its node id when the list is applied: what was written names that id.
+    Earlier(usize),
     /// A node already on the graph.
     Node(NodeId),
     /// The Entity node of a word: on the graph already, or ensured by an earlier write of the same list.
@@ -43,6 +46,15 @@ pub enum GraphWrite {
         weight: f64,
         replace: bool,
     },
+    /// Every `relation` edge out of `from` is removed (none: nothing to remove). Edges a later write of the
+    /// same list adds out of `from` take the room these held.
+    RemoveEdges { from: Place, relation: String },
+    /// Attribute `name` of the node at `at` is set to `value` (attributes take no budget).
+    Attr {
+        at: Place,
+        name: String,
+        value: Value,
+    },
 }
 
 /// Why a list was refused (nothing was written).
@@ -54,7 +66,8 @@ pub enum WriteRefusal {
     NoEntity(u32),
     /// An edge names a node that is not on the graph.
     NoNode(NodeId),
-    /// An edge names the accepted word's Token where no word is being accepted.
+    /// A write names the accepted word's Token, or one before it, where no word is being accepted or the
+    /// document holds fewer Tokens.
     NoToken,
     /// An edge weight that is not finite.
     Weight,
@@ -86,17 +99,31 @@ fn state(e: StateError) -> WriteRefusal {
     }
 }
 
-/// What a list wrote, in order: the Entity nodes it added (word, node) and its edges (from, relation, to,
-/// weight, whether it replaced). Kept by the caller for traces and replay.
+/// What a list wrote, in order, every node by its id: the Entity nodes it added (word, node), its edges (from,
+/// relation, to, weight, whether it replaced), the relations it cleared (node, relation) and the attributes it set
+/// (node, name, value). Kept by the caller for traces and replay.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppliedWrites {
     pub entities: Vec<(u32, NodeId)>,
     pub edges: Vec<(NodeId, String, NodeId, f64, bool)>,
+    pub removed: Vec<(NodeId, String)>,
+    pub attrs: Vec<(NodeId, String, Value)>,
 }
 
 impl AppliedWrites {
     pub fn is_empty(&self) -> bool {
-        self.entities.is_empty() && self.edges.is_empty()
+        self.entities.is_empty()
+            && self.edges.is_empty()
+            && self.removed.is_empty()
+            && self.attrs.is_empty()
+    }
+
+    /// Adds what another list wrote after this one's.
+    pub fn extend(&mut self, other: AppliedWrites) {
+        self.entities.extend(other.entities);
+        self.edges.extend(other.edges);
+        self.removed.extend(other.removed);
+        self.attrs.extend(other.attrs);
     }
 }
 
@@ -114,7 +141,8 @@ enum Source {
 }
 
 /// Applies `writes` to `g` in order, with `token` the accepted word's Token node, if a word is being accepted
-/// (see the module docs).
+/// (see the module docs). Each node a write names is resolved to its id first, and the edges every node would hold
+/// at any point of the list are checked against the budget before anything is written.
 pub fn apply_writes(
     g: &mut Graph,
     token: Option<NodeId>,
@@ -123,13 +151,25 @@ pub fn apply_writes(
     if writes.is_empty() {
         return Ok(AppliedWrites::default());
     }
-    // check: the nodes to add, and per source the edges it would newly hold
     let max_edges = g.scope_budgets().map_err(state)?.max_edges;
+    let earlier = |k: usize| -> Result<NodeId, WriteRefusal> {
+        let t = token.ok_or(WriteRefusal::NoToken)?;
+        let nodes = g.token_nodes();
+        let i = nodes
+            .iter()
+            .rposition(|&n| n == t)
+            .ok_or(WriteRefusal::NoToken)?;
+        (i.checked_sub(k).filter(|_| k > 0))
+            .map(|j| nodes[j])
+            .ok_or(WriteRefusal::NoToken)
+    };
+    // check: the nodes to add, and per source the edges it holds at each point of the list
     let mut new: BTreeSet<u32> = BTreeSet::new();
-    let mut added: BTreeMap<Source, usize> = BTreeMap::new();
-    let mut replaced: BTreeMap<Source, BTreeSet<&str>> = BTreeMap::new();
+    let mut held: BTreeMap<(Source, String), usize> = BTreeMap::new();
+    let mut total: BTreeMap<Source, (usize, usize)> = BTreeMap::new(); // (now, peak)
     let place = |g: &Graph, new: &BTreeSet<u32>, p: &Place| match *p {
         Place::Token => token.map(Source::Old).ok_or(WriteRefusal::NoToken),
+        Place::Earlier(k) => earlier(k).map(Source::Old),
         Place::Node(n) if g.kind(n).is_some() => Ok(Source::Old(n)),
         Place::Node(n) => Err(WriteRefusal::NoNode(n)),
         Place::Entity(w) => match entity(g, w) {
@@ -138,7 +178,29 @@ pub fn apply_writes(
             None => Err(WriteRefusal::NoEntity(w)),
         },
     };
+    let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
+        Source::New(_) => 0,
+        Source::Old(n) => match relation {
+            None => g.out_edges(n).len(),
+            Some(r) => (g.types.get(r)).map_or(0, |t| g.edges(n, t).len()),
+        },
+    };
     for w in writes {
+        // the edges `src` holds of `relation` after this write, from what it held before
+        let mut change = |src: Source, relation: &str, to: &dyn Fn(usize) -> usize| {
+            let key = (src, relation.to_string());
+            let now = *held
+                .entry(key.clone())
+                .or_insert_with(|| existing(g, src, Some(relation)));
+            let to = to(now);
+            held.insert(key, to);
+            let t = total.entry(src).or_insert_with(|| {
+                let e = existing(g, src, None);
+                (e, e)
+            });
+            t.0 = t.0 + to - now;
+            t.1 = t.1.max(t.0);
+        };
         match w {
             GraphWrite::Entity { word, .. } => {
                 if entity(g, *word).is_none() {
@@ -157,43 +219,37 @@ pub fn apply_writes(
                 }
                 let src = place(g, &new, from)?;
                 place(g, &new, to)?;
-                match replace {
-                    true => {
-                        replaced.entry(src).or_default().insert(relation);
-                    }
-                    false => *added.entry(src).or_default() += 1,
-                }
+                change(src, relation, &|now| if *replace { 1 } else { now + 1 });
+            }
+            GraphWrite::RemoveEdges { from, relation } => {
+                let src = place(g, &new, from)?;
+                change(src, relation, &|_| 0);
+            }
+            GraphWrite::Attr { at, .. } => {
+                place(g, &new, at)?;
             }
         }
     }
-    let mut room: BTreeMap<NodeId, usize> = BTreeMap::new();
-    let mut sources: BTreeSet<Source> = added.keys().copied().collect();
-    sources.extend(replaced.keys().copied());
-    for src in sources {
-        let adds = added.get(&src).copied().unwrap_or(0);
-        let relations = replaced.get(&src);
+    let mut room: Vec<(NodeId, usize)> = Vec::new();
+    for (src, (_, peak)) in total {
         match src {
-            Source::Old(n) => {
-                // a relation the node already holds is overwritten and takes no room
-                let held = |r: &&str| {
-                    (g.types.get(r)).is_some_and(|t| g.out_edges(n).iter().any(|e| e.rel == t))
-                };
-                let fresh = relations.map_or(0, |rs| rs.iter().filter(|r| !held(r)).count());
-                room.insert(n, adds + fresh);
-            }
-            Source::New(_) => {
-                if adds + relations.map_or(0, |rs| rs.len()) > max_edges {
-                    return Err(WriteRefusal::Budget("max_edges"));
-                }
-            }
+            Source::Old(n) => room.push((n, peak.saturating_sub(g.out_edges(n).len()))),
+            Source::New(_) if peak > max_edges => return Err(WriteRefusal::Budget("max_edges")),
+            Source::New(_) => {}
         }
     }
-    let edges: Vec<(NodeId, usize)> = room.into_iter().collect();
-    g.room_for(new.len(), &edges).map_err(state)?;
+    g.room_for(new.len(), &room).map_err(state)?;
     // write
     let mut out = AppliedWrites::default();
     let node = |g: &Graph, p: &Place| match *p {
         Place::Token => token.expect("checked"),
+        Place::Earlier(k) => {
+            let nodes = g.token_nodes();
+            let i = (nodes.iter())
+                .rposition(|&n| Some(n) == token)
+                .expect("checked");
+            nodes[i - k]
+        }
         Place::Node(n) => n,
         Place::Entity(w) => entity(g, w).expect("checked: on the graph or ensured before"),
     };
@@ -223,6 +279,19 @@ pub fn apply_writes(
                 .map_err(state)?;
                 out.edges
                     .push((src, relation.clone(), dst, *weight, *replace));
+            }
+            GraphWrite::RemoveEdges { from, relation } => {
+                let src = node(g, from);
+                if let Some(r) = g.types.get(relation) {
+                    g.remove_edges(src, r).map_err(state)?;
+                }
+                out.removed.push((src, relation.clone()));
+            }
+            GraphWrite::Attr { at, name, value } => {
+                let n = node(g, at);
+                let t = g.types.id(name);
+                g.set_attr(n, t, value.clone()).map_err(state)?;
+                out.attrs.push((n, name.clone(), value.clone()));
             }
         }
     }

@@ -269,6 +269,135 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert_eq!(s.unclassified_types(), Vec::<String>::new());
 }
 
+/// A step that changes no distribution and, by its transition at each pushed id, marks the word's Token with its
+/// word and the Token before it as followed; its room is refused once `refuse_at` Tokens are on the graph.
+struct Advancer {
+    refuse_at: usize,
+}
+
+const ADVANCED: &str = "test/advanced";
+const FOLLOWED: &str = "test/followed";
+
+impl qlm_block::cycle::Operator for Advancer {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/advancer").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn derived_types(&self) -> Vec<String> {
+        vec![ADVANCED.into(), FOLLOWED.into()]
+    }
+    fn room(&self, g: &qlm_wgraph::Graph) -> Result<(), String> {
+        match g.token_nodes().len() >= self.refuse_at {
+            true => Err("the advancer has no room".into()),
+            false => Ok(()),
+        }
+    }
+    fn advance(
+        &self,
+        g: &qlm_wgraph::Graph,
+        word: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        use qlm_block::cycle::{GraphWrite, Place};
+        let mut writes = vec![GraphWrite::Attr {
+            at: Place::Token,
+            name: ADVANCED.into(),
+            value: qlm_alu::Value::int(word as i64),
+        }];
+        if !g.token_nodes().is_empty() {
+            writes.push(GraphWrite::Attr {
+                at: Place::Earlier(1),
+                name: FOLLOWED.into(),
+                value: qlm_alu::Value::Bool(true),
+            });
+        }
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: Vec::new(),
+                writes,
+            }),
+        })
+    }
+}
+
+/// The push lifecycle is the same for any operator, not only the engine's named kinds: each pushed id's transition
+/// ([`qlm_block::cycle::Operator::advance`]) is data the session writes on the word's Token through the one write
+/// routine; a step's refused room refuses the id with nothing changed.
+#[test]
+fn any_steps_transition_is_written_on_the_words_token() {
+    let m = model();
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(0, [(Some(0), step(Arc::new(Advancer { refuse_at: 3 })))]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    for t in [5u32, 7, 9] {
+        s.push_unscored(t).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let (adv, fol) = (
+            g.types.get(ADVANCED).unwrap(),
+            g.types.get(FOLLOWED).unwrap(),
+        );
+        let tokens = g.token_nodes();
+        let words: Vec<_> = (tokens.iter()).map(|&n| g.attr(n, adv).cloned()).collect();
+        assert_eq!(
+            words,
+            [5, 7, 9].map(|w| Some(qlm_alu::Value::int(w))).to_vec()
+        );
+        let followed: Vec<bool> = (tokens.iter()).map(|&n| g.attr(n, fol).is_some()).collect();
+        assert_eq!(followed, [true, true, false]);
+    }
+    // the written list is what the session reports for the last word, by node id
+    let last = s.document().graph().token_nodes()[2];
+    assert!(s
+        .last_writes()
+        .attrs
+        .iter()
+        .any(|a| a.0 == last && a.1 == ADVANCED));
+    // three Tokens: the step has no room, so the next id is refused and nothing changes
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    let e = s.push_unscored(11).unwrap_err();
+    assert!(e.contains("no room"), "{e}");
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
+}
+
 #[test]
 fn refused_ids_change_nothing_and_the_limit_holds() {
     let m = model();

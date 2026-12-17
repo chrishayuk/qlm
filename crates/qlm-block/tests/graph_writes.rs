@@ -153,3 +153,73 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
         unchanged(&g, t);
     }
 }
+
+/// Removals and attributes: a relation's edges are cleared (the room they held is free for edges a later write of the
+/// same list adds), an attribute is set, and the Token before the accepted one is named by `Earlier`, each resolved
+/// to its node id in what was written.
+#[test]
+fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
+    let (mut g, first) = graph(8, 2);
+    g.add(8);
+    let t = *g.token_nodes().last().unwrap();
+    let full = [
+        edge(Token, "offer", Node(first), 1.0, false),
+        edge(Token, "offer", Node(first), 2.0, false),
+    ];
+    apply_writes(&mut g, Some(t), &full).unwrap();
+    // the node holds its budget: an added edge is refused, nothing written
+    let more = [edge(Token, "other", Node(first), 1.0, false)];
+    assert_eq!(
+        apply_writes(&mut g, Some(t), &more),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    // removed first, the same edges fit: the list's peak is checked, not its sum
+    let moved = [
+        GraphWrite::RemoveEdges {
+            from: Token,
+            relation: "offer".into(),
+        },
+        edge(Token, "other", Node(first), 1.0, false),
+        edge(Token, "offer", Node(first), 3.0, false),
+        GraphWrite::Attr {
+            at: Place::Earlier(1),
+            name: "mark".into(),
+            value: qlm_alu::Value::Bool(true),
+        },
+    ];
+    let a = apply_writes(&mut g, Some(t), &moved).unwrap();
+    assert_eq!(a.removed, vec![(t, "offer".to_string())]);
+    assert_eq!(
+        a.attrs,
+        vec![(first, "mark".to_string(), qlm_alu::Value::Bool(true))]
+    );
+    let offer = g.types.get("offer").unwrap();
+    assert_eq!(g.edges(t, offer).len(), 1);
+    assert_eq!(g.out_edges(t).len(), 2);
+    let mark = g.types.get("mark").unwrap();
+    assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
+    // added before the removal, the peak is over the budget: refused whole
+    let late = [
+        edge(Token, "other", Node(first), 1.0, false),
+        GraphWrite::RemoveEdges {
+            from: Token,
+            relation: "offer".into(),
+        },
+    ];
+    let edges = g.out_edges(t).len();
+    assert_eq!(
+        apply_writes(&mut g, Some(t), &late),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    assert_eq!(g.out_edges(t).len(), edges, "nothing written");
+    // a Token before the first, or none accepted, names no node
+    for (token, back) in [(Some(t), 2), (None, 1), (Some(t), 0)] {
+        let w = [GraphWrite::Attr {
+            at: Place::Earlier(back),
+            name: "mark".into(),
+            value: qlm_alu::Value::Bool(false),
+        }];
+        assert_eq!(apply_writes(&mut g, token, &w), Err(WriteRefusal::NoToken));
+    }
+    assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
+}

@@ -102,7 +102,7 @@ pub use spell_step::{
 };
 pub use steps::{
     order_of, steps_of, Entry, PlacedStep, StepAllowance, StepCosts, StepLimits, StepOperator,
-    BASE as STEPS_BASE,
+    StepReads, BASE as STEPS_BASE,
 };
 pub use trace::{Node, ReadRecord, ValueTrace};
 

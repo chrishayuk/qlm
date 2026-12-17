@@ -31,8 +31,8 @@
 use super::numeric::{gate_key, offer_in_region, NumericData, NumericReadConfig, ReadPolicy};
 use super::trace::{self, ReadRecord, ValueTrace};
 use super::SpellStep;
-use crate::cycle::{Operator, Output, Physical};
-use crate::quantity::graph::{answer_values, expire_result, write_said, QuantityTypes};
+use crate::cycle::{Advance, AdvanceAt, GraphWrite, Operator, Output, Physical, Place, Settlement};
+use crate::quantity::graph::{answer_values, QuantityTypes};
 use crate::quantity::{
     frame, AnswerRead, Derivation, Derivations, Operand, QuantityState, Transform, ValueRead,
     ValueReadConfig, ValueReadSession, ValueReadState,
@@ -91,19 +91,15 @@ struct WordIndex {
     revision: u64,
 }
 
-/// What a push leaves to be written once the pushed word's Token exists ([`NumericStep::settle`]).
+/// What the word a push ends leaves the read to write on its Token ([`NumericStep::settlement`]).
 #[derive(Debug, Default)]
-pub struct Pending {
-    /// The posterior weight to keep on the Goal of the word the pushed SPELL opens (negative: none).
-    pub posterior: Option<f64>,
+struct Ends {
     answered: bool,
     /// The read continues after its sign word: (posterior weight, the read's Goal).
     continues: Option<(f64, NodeId)>,
     said: Option<Said>,
     /// The offer that ends with this word: (its Goal, the Token that carries its `numeric.offer` edge).
     expire: Option<(NodeId, NodeId)>,
-    /// The pushed id adds a base Token.
-    token: bool,
 }
 
 /// A said value awaiting its Token node: the Goal it responds to, the exact value, every Result on the graph that
@@ -337,19 +333,18 @@ impl NumericStep {
         }
     }
 
-    /// Advances by `tok` (before it is on the graph): `below` is the distribution below the step here (any row
-    /// of the right width when [`NumericStep::needs_below`] says it is not read). The read of this word start
-    /// must have been made (the step chain's read phase, `StepOperator::make_read`). Inside a spelled word the posterior on the word's Goal is
-    /// updated; everything else is returned for [`NumericStep::settle`]. A value said by this id is added to
-    /// `traces`.
+    /// Advances by `tok` (before it is on the graph) ([`Operator::advance`]): `below` is the distribution below the
+    /// step here (any row of the right width when [`NumericStep::needs_below`] says it is not read). The read of this
+    /// word start must have been made (the step chain's read phase, [`Operator::read`]). Inside a spelled word the
+    /// posterior on the word's Goal is the advance's word row; the rest is the settlement written on the word's Token
+    /// ([`NumericStep::settlement`]). A value said by this id is added to `at.said`.
     pub fn advance(
         &self,
-        g: &mut Graph,
+        g: &Graph,
         tok: u32,
         below: &[f64],
-        traces: &mut Vec<ValueTrace>,
-    ) -> Result<Pending, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        at: &mut AdvanceAt<'_>,
+    ) -> Result<Advance, String> {
         let words = self.words(g);
         let n = words.len();
         let v = &self.kernel.config().vocab;
@@ -367,33 +362,40 @@ impl NumericStep {
                 && !before.is_some_and(|b| flag(g, b, NUMERIC_CONTINUES))
         });
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
-        let mut p = Pending::default();
+        let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
             let mut s = self.in_word(g, word, &o);
             let pre = self.spell.text(g, word);
             s.push(tok, below, &ValueRead::default())?;
             if tok != v.eow_id() {
-                if let Some(t) = g.types.get(NUMERIC_POSTERIOR) {
-                    if g.dense(word, t).is_some() {
-                        let w = s.state().num.map_or(-1.0, |x| x.0);
-                        g.set_dense(word, t, &[w]).map_err(e)?;
-                    }
+                if (g.types.get(NUMERIC_POSTERIOR)).is_some_and(|t| g.dense(word, t).is_some()) {
+                    let w = s.state().num.map_or(-1.0, |x| x.0);
+                    out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
                 }
-                return Ok(p);
+                return Ok(out);
             }
-            p.token = true;
-            p.answered = s.answered();
-            p.expire = o.goal.and_then(offer_at);
+            let answered = s.answered();
+            let expire = o.goal.and_then(offer_at);
             let said = match after_sign {
                 // after a sign word the read did not offer, nothing is said (the word is not the read's)
                 true => (o.cont.is_some()).then(|| (n - 1, format!("{}{pre}", self.cfg.sign), 2)),
-                false if p.answered => Some((n, pre, 1)),
+                false if answered => Some((n, pre, 1)),
                 false => None,
             };
-            if let Some((at, said, tokens)) = said {
-                p.said = self.trace(g, &words, at, said, tokens, o.goal, traces)?;
-            }
-            return Ok(p);
+            let said = match said {
+                Some((x, said, tokens)) => {
+                    self.trace(g, &words, x, said, tokens, o.goal, at.said)?
+                }
+                None => None,
+            };
+            let ends = Ends {
+                answered,
+                continues: None,
+                said,
+                expire,
+            };
+            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            return Ok(out);
         }
         let answer = self.answer(g, &words)?;
         let mut s = self.kernel.clone();
@@ -404,19 +406,25 @@ impl NumericStep {
         s.set_support(answer.as_ref(), &o.given);
         s.push(tok, below, &o.given)?;
         if tok == v.spell_id() {
-            // declared here, before the word's region opens: the row is written on the word's Goal
-            g.declare_dense(NUMERIC_POSTERIOR, 1).map_err(e)?;
-            p.posterior = Some(s.state().num.map_or(-1.0, |x| x.0));
-            return Ok(p);
+            // the read's posterior weight, kept on the Goal of the word SPELL opens
+            let w = s.state().num.map_or(-1.0, |x| x.0);
+            out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
+            return Ok(out);
         }
-        p.token = true;
-        p.answered = s.answered();
-        match (s.state().cont, o.goal) {
-            (Some(c), Some(goal)) => p.continues = Some((c.lam, goal)),
-            _ => p.expire = o.goal.and_then(offer_at),
-        }
+        let answered = s.answered();
+        let (continues, expire) = match (s.state().cont, o.goal) {
+            (Some(c), Some(goal)) => (Some((c.lam, goal)), None),
+            _ => (None, o.goal.and_then(offer_at)),
+        };
+        let mut ends = Ends {
+            answered,
+            continues,
+            said: None,
+            expire,
+        };
         if Some(tok) == sign && o.cont.is_none() {
-            return Ok(p);
+            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            return Ok(out);
         }
         let base = &self.kernel.config().base_words;
         let said = match after_sign {
@@ -430,16 +438,17 @@ impl NumericStep {
                     })
                 })
                 .map(|v| (n - 1, v, 2)),
-            false if p.answered => (o.given.values.iter().map(|x| &x.0))
+            false if answered => (o.given.values.iter().map(|x| &x.0))
                 .find(|v| base.get(v.as_str()) == Some(&tok))
                 .cloned()
                 .map(|v| (n, v, 1)),
             false => None,
         };
-        if let Some((at, said, tokens)) = said {
-            p.said = self.trace(g, &words, at, said, tokens, o.goal, traces)?;
+        if let Some((x, said, tokens)) = said {
+            ends.said = self.trace(g, &words, x, said, tokens, o.goal, at.said)?;
         }
-        Ok(p)
+        out.settlement = Some(self.settlement(g, ends, at.author)?);
+        Ok(out)
     }
 }
 
@@ -453,12 +462,6 @@ fn dense_room(g: &Graph, values: usize) -> Result<(), String> {
         true => Err(format!("{NO_ROOM} ({values} dense values)")),
         false => Ok(()),
     }
-}
-
-fn nodes_before(g: &Graph, token: NodeId) -> Option<NodeId> {
-    let nodes = g.token_nodes();
-    let i = nodes.iter().rposition(|&n| n == token)?;
-    i.checked_sub(1).map(|j| nodes[j])
 }
 
 /// A frame's text: its words but the end word, joined by single spaces.
@@ -513,5 +516,26 @@ impl Operator for NumericStep {
             nodes_read: g.token_nodes().len() as u64 + 2,
             held: 4 * self.kernel.config().vocab.len() as u64,
         }
+    }
+    fn reads_word_start(&self) -> bool {
+        true
+    }
+    fn read(&self, g: &mut Graph, reads: &mut super::StepReads<'_>) -> Result<bool, String> {
+        self.read_with(g, &mut *reads.policy, reads.every)
+    }
+    fn room(&self, g: &Graph) -> Result<(), String> {
+        NumericStep::room(self, g)
+    }
+    fn reads_below(&self, g: &Graph, word: u32) -> Result<bool, String> {
+        Ok(self.needs_below(g, word))
+    }
+    fn advance(
+        &self,
+        g: &Graph,
+        word: u32,
+        below: &[f64],
+        at: &mut AdvanceAt<'_>,
+    ) -> Result<Advance, String> {
+        NumericStep::advance(self, g, word, below, at)
     }
 }

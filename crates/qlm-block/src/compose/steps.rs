@@ -143,12 +143,13 @@ pub fn make_reads(
     reads: &mut StepReads<'_>,
 ) -> Result<bool, String> {
     debug_assert!(
-        (order.iter().enumerate()).all(|(i, s)| range.contains(&i) || !s.op.has_read()),
+        (order.iter().enumerate())
+            .all(|(i, s)| range.contains(&i) || !s.op.operator().reads_word_start()),
         "a step with a read phase outside the range read"
     );
     let before = g.dense_values();
     for s in &order[range] {
-        reads.made += usize::from(s.op.make_read(g, reads)?);
+        reads.made += usize::from(s.op.operator().read(g, reads)?);
     }
     Ok(g.dense_values() != before)
 }
@@ -187,24 +188,13 @@ impl StepOperator {
             StepOperator::Other(_) => "operator",
         }
     }
-    /// Whether the step has a read phase ([`Self::make_read`]).
-    fn has_read(&self) -> bool {
-        matches!(self, StepOperator::Numeric(_))
-    }
-    /// The step's read of the current word start, if it makes one (the computation read: address its operands on the
-    /// graph, select a derivation, write the read): made at most once per word start. True when it made one.
-    fn make_read(&self, g: &mut Graph, reads: &mut StepReads<'_>) -> Result<bool, String> {
-        match self {
-            StepOperator::Numeric(n) => n.read_with(g, &mut *reads.policy, reads.every),
-            _ => Ok(false),
-        }
-    }
     /// What the operator writes on the graph, by type name: all derived state ([`Operator::derived_types`]).
     pub fn derived_types(&self) -> Vec<String> {
         self.operator().derived_types()
     }
 
-    fn operator(&self) -> &dyn Operator {
+    /// The step's operator: what the cycle runs, through one lifecycle for every kind.
+    pub fn operator(&self) -> &dyn Operator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,
             StepOperator::CopyRead(r) => &**r,
@@ -616,8 +606,7 @@ pub fn write(
             g.set_dense(token, t, row).map_err(e)?;
         }
         let w = crate::cycle::apply_writes(g, Some(token), &s.writes).map_err(|e| e.to_string())?;
-        applied.entities.extend(w.entities);
-        applied.edges.extend(w.edges);
+        applied.extend(w);
     }
     Ok(applied)
 }

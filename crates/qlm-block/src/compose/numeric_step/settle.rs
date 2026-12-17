@@ -89,95 +89,148 @@ impl NumericStep {
         Ok(saying)
     }
 
-    /// Writes what the push left, now that the pushed word's Token is the graph's newest: the answered mark, the
-    /// continuation after the sign word, a said value, and the expiry of the offer that ended. Room is checked
-    /// first: a refusal writes nothing. A saying records who wrote its span ([`super::author::SAID_AUTHOR`]), from its
-    /// words' Tokens.
-    pub fn settle(&self, g: &mut Graph, p: Pending) -> Result<(), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's settlement: {e:?}");
-        if !p.token
-            || !(p.answered || p.continues.is_some() || p.said.is_some() || p.expire.is_some())
-        {
-            return Ok(());
-        }
-        let nodes = g.token_nodes();
-        let &token = nodes.last().ok_or("a pushed word has no Token node")?;
-        let t = QuantityTypes::intern(g);
-        let offer = g.types.id(NUMERIC_OFFER);
-        let answered = g.types.id(NUMERIC_ANSWERED);
-        let continues = g.types.id(NUMERIC_CONTINUES);
-        let nodes = g.token_nodes();
-        let first = match &p.said {
-            Some(s) => Some(
-                *(nodes.len().checked_sub(s.tokens))
-                    .and_then(|i| nodes.get(i))
-                    .ok_or("a said value spans more Token nodes than the document holds")?,
-            ),
-            None => None,
+    /// What the word a push ends makes the read write on the graph once its Token exists, as data for the one write
+    /// routine ([`crate::cycle::apply_writes`], all or nothing, room checked first): the word's author on its Token;
+    /// then the answered mark, a said value (its span's first Token: the value, its length, `responds_to` the Goal,
+    /// `expresses` every Result that produced it, and who wrote the span, from its words' authors), the continuation
+    /// after the sign word (the offer moves to the word's Token), and the expiry of the offer that ended.
+    pub(super) fn settlement(
+        &self,
+        g: &Graph,
+        ends: Ends,
+        author: Option<Mode>,
+    ) -> Result<Settlement, String> {
+        use crate::quantity::graph::names as q;
+        let mut w = Vec::new();
+        let attr = |at: Place, name: &str, value: Value| GraphWrite::Attr {
+            at,
+            name: name.into(),
+            value,
         };
-        // room for everything, before anything is written
-        let mut edges = vec![(token, usize::from(p.continues.is_some()))];
-        if let (Some(s), Some(f)) = (&p.said, first) {
-            edges.push((f, 1 + s.results.len()));
+        let edge = |from: Place, relation: &str, to: Place, weight: f64| GraphWrite::Edge {
+            from,
+            relation: relation.into(),
+            to,
+            weight,
+            replace: false,
+        };
+        // the Token `back` words before the word's own (0: its own)
+        let token = |back: usize| match back {
+            0 => Place::Token,
+            k => Place::Earlier(k),
+        };
+        if let Some(a) = author {
+            // who wrote the word, on its Token: a later saying over it is produced only if every word was
+            w.push(attr(
+                Place::Token,
+                super::author::WORD_AUTHOR,
+                super::author::encode(a),
+            ));
         }
-        g.room_for(0, &edges).map_err(e)?;
-        if p.answered {
-            g.set_attr(token, answered, Value::Bool(true)).map_err(e)?;
+        if ends.answered {
+            w.push(attr(Place::Token, NUMERIC_ANSWERED, Value::Bool(true)));
         }
-        if let (Some(s), Some(f)) = (p.said, first) {
-            let s_tokens = s.tokens;
-            write_said(g, &t, f, s.tokens, s.value, s.goal, &s.results).map_err(e)?;
-            // who wrote the span: every word of it, from its Tokens' authors
-            let words = g.token_nodes();
+        if let Some(s) = ends.said {
+            if g.kind(s.goal) != Some(NodeKind::Goal) {
+                return Err("a saying runs from a Token to a Goal".into());
+            }
+            if (s.results.iter()).any(|r| g.kind(r.0) != Some(NodeKind::Result)) {
+                return Err("a saying expresses Results".into());
+            }
+            let first = token(s.tokens - 1);
+            w.push(attr(first.clone(), q::SAID_VALUE, s.value));
+            w.push(attr(first.clone(), q::LENGTH, Value::int(s.tokens as i64)));
+            w.push(edge(
+                first.clone(),
+                q::RESPONDS_TO,
+                Place::Node(s.goal),
+                1.0,
+            ));
+            for &(r, p) in &s.results {
+                w.push(edge(first.clone(), q::EXPRESSES, Place::Node(r), p));
+            }
+            // who wrote the span: its earlier words' authors on their Tokens, and this word's
+            let nodes = g.token_nodes();
+            let earlier = (nodes.len() + 1)
+                .checked_sub(s.tokens)
+                .ok_or("a said value spans more Token nodes than the document holds")?;
             let wa = g.types.get(super::author::WORD_AUTHOR);
-            let span: Vec<Option<Mode>> = (words[words.len() - s_tokens..].iter())
+            let mut span: Vec<Option<Mode>> = (nodes[earlier..].iter())
                 .map(|&n| {
                     wa.and_then(|t| g.attr(n, t))
                         .and_then(super::author::decode)
                 })
                 .collect();
+            span.push(author);
             if let Some(m) = super::author::span(&span) {
-                let said = g.types.id(super::author::SAID_AUTHOR);
-                g.set_attr(f, said, super::author::encode(m)).map_err(e)?;
+                w.push(attr(
+                    first,
+                    super::author::SAID_AUTHOR,
+                    super::author::encode(m),
+                ));
             }
         }
-        if let Some((w, goal)) = p.continues {
+        if let Some((weight, goal)) = ends.continues {
             // the offer moves to the sign word's Token
-            let before = nodes_before(g, token);
-            if let Some(b) = before {
-                g.remove_edges(b, offer).map_err(e)?;
+            if !g.token_nodes().is_empty() {
+                w.push(GraphWrite::RemoveEdges {
+                    from: Place::Earlier(1),
+                    relation: NUMERIC_OFFER.into(),
+                });
             }
-            g.set_attr(token, continues, Value::Bool(true)).map_err(e)?;
-            g.add_edge(token, offer, goal, w).map_err(e)?;
+            w.push(attr(Place::Token, NUMERIC_CONTINUES, Value::Bool(true)));
+            w.push(edge(Place::Token, NUMERIC_OFFER, Place::Node(goal), weight));
         }
-        if let Some((goal, holder)) = p.expire {
-            self.expire(g, &t, goal, holder).map_err(e)?;
+        if let Some((goal, holder)) = ends.expire {
+            self.expiry(g, goal, holder, &mut w);
         }
-        Ok(())
+        Ok(Settlement {
+            rows: Vec::new(),
+            writes: w,
+        })
     }
 
     /// The offer of `goal` ends: its Results that were not committed are marked expired, the Goal's `candidate`
     /// edges are cut back to the Result it asked for (as the selector left it), and the Token `holder` no longer
     /// offers it.
-    fn expire(
-        &self,
-        g: &mut Graph,
-        t: &QuantityTypes,
-        goal: NodeId,
-        holder: NodeId,
-    ) -> Result<(), qlm_wgraph::StateError> {
-        let offer = g.types.id(NUMERIC_OFFER);
+    fn expiry(&self, g: &Graph, goal: NodeId, holder: NodeId, w: &mut Vec<GraphWrite>) {
+        use crate::quantity::graph::names as q;
+        let Some(t) = QuantityTypes::lookup(g) else {
+            w.push(GraphWrite::RemoveEdges {
+                from: Place::Node(holder),
+                relation: NUMERIC_OFFER.into(),
+            });
+            return;
+        };
         let asked: Vec<NodeId> = g.edges(goal, t.asked).iter().map(|e| e.dst).collect();
         let candidates = g.edges(goal, t.candidate);
         for c in &candidates {
-            expire_result(g, c.dst, t)?;
+            let committed = g.attr(c.dst, t.committed) == Some(&Value::Bool(true));
+            if g.kind(c.dst) == Some(NodeKind::Result) && !committed {
+                w.push(GraphWrite::Attr {
+                    at: Place::Node(c.dst),
+                    name: q::EXPIRED.into(),
+                    value: Value::Bool(true),
+                });
+            }
         }
-        g.remove_edges(goal, t.candidate)?;
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(goal),
+            relation: q::CANDIDATE.into(),
+        });
         for c in candidates.iter().filter(|c| asked.contains(&c.dst)) {
-            g.add_edge(goal, t.candidate, c.dst, c.weight)?;
+            w.push(GraphWrite::Edge {
+                from: Place::Node(goal),
+                relation: q::CANDIDATE.into(),
+                to: Place::Node(c.dst),
+                weight: c.weight,
+                replace: false,
+            });
         }
-        g.remove_edges(holder, offer)?;
-        Ok(())
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(holder),
+            relation: NUMERIC_OFFER.into(),
+        });
     }
 }
 
