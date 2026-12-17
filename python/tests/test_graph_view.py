@@ -301,9 +301,45 @@ def part4():
         shutil.rmtree(tmp)
 
 
+def part5(ck):
+    """A Token edit through qlm.Session on a delivered checkpoint (QLM_BASE_CK, e.g. DEL4-base-1's 08a5777f): its
+    numeric read's policy (the checkpoint's own: read templates, or a registered factory) gives its initial state, so
+    the edit is reconstructed (never PolicyNotForkable), and the edited session reads as one given the edited text."""
+    m = qlm.load(ck)
+    text = ["Lily had a red ball .", "She gave it to Tom ."]
+    s = m.session()
+    ids = []
+    for sentence in text:
+        ids += m.encode(" " + sentence if ids else sentence)
+    for t in ids:
+        s.push(t, "observed")
+    s.push(m.engine.v, "observed")  # END: the sentences are complete
+    s.push_text("Tom")  # the next word: no read is open
+    toks = s.graph().nodes_of("token")
+    at = ids.index(m.index["red"])
+    blue = m.index["blue"]
+    try:
+        s.apply_graph_edit(E.TokenSet(toks[at], blue))
+        check(True, "a Token edit on the checkpoint is reconstructed")
+    except E.ReconstructionRefused as e:
+        check(e.kind != "policy_not_forkable", f"the checkpoint's read policy gives its initial state ({e.kind})")
+        return
+    fresh = m.session()
+    for t in ids[:at] + [blue] + ids[at + 1:] + [m.engine.v]:
+        fresh.push(t, "observed")
+    fresh.push_text("Tom")
+    check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
+          "the edited session reads as a session given the edited text")
+
+
 part1()
 part3()
 part4()
+base = os.environ.get("QLM_BASE_CK")
+if base:
+    part5(base)
+else:
+    print("skip part 5: QLM_BASE_CK not set")
 ck = os.environ.get("QLM_NUMERIC_CK")
 if ck:
     part2(ck)

@@ -155,19 +155,24 @@ fn policies() -> Vec<Option<StoryAdmission>> {
     ]
 }
 
+/// A session of the empty composition (the story session on the graph), made by the one construction path, so a
+/// Token edit can reconstruct it.
 fn session<'a>(m: &'a Model, policy: &Option<StoryAdmission>) -> Session<'a> {
-    let s = StorySession::on_path(
-        m,
-        Policy::Threshold,
-        LIMITS,
-        ReadPath::Graph { max_tokens: 400 },
-    )
-    .unwrap();
-    let s = match policy {
+    let config = qlm_block::compose::ComposeConfig {
+        end: m.end() as u32,
+        unk: 0,
+        stages: vec![],
+        spell: None,
+        top: vec![],
+    };
+    let c = Composition::new(config, Default::default(), m.v1()).unwrap();
+    let s = c
+        .session_with(m, Policy::Threshold, LIMITS.max_tokens, None)
+        .unwrap();
+    match policy {
         Some(p) => s.with_admission(p.clone()),
         None => s,
-    };
-    ComposedSession::new(s, vec![], None, 400).unwrap()
+    }
 }
 
 /// Pushes `toks` with their origins, each read first (the reads a generation makes), checking the indexes after each.

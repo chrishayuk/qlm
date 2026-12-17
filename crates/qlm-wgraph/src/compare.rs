@@ -104,15 +104,16 @@ impl Graph {
             };
             // sparse features and their discarded mass, by name
             let feats = |g: &Graph, x: &crate::node::Node| {
-                let mut v: Vec<(String, (Vec<(crate::basics::Value, u64)>, u64))> = (0..x.feats.len())
-                    .filter(|&t| !x.feats[t].is_empty() || x.disc(t as TypeId) != 0.0)
-                    .map(|t| {
-                        let f = x.feats[t].iter().map(|(k, w)| (k.clone(), bits(*w))).collect();
-                        let name = g.types.name(t as TypeId).to_string();
-                        (name, (f, bits(x.disc(t as TypeId))))
-                    })
-                    .filter(|f| !derived(&f.0))
-                    .collect();
+                let mut v: Vec<(String, (Vec<(crate::basics::Value, u64)>, u64))> =
+                    (0..x.feats.len())
+                        .filter(|&t| !x.feats[t].is_empty() || x.disc(t as TypeId) != 0.0)
+                        .map(|t| {
+                            let f = x.feats[t].iter().map(|(k, w)| (*k, bits(*w))).collect();
+                            let name = g.types.name(t as TypeId).to_string();
+                            (name, (f, bits(x.disc(t as TypeId))))
+                        })
+                        .filter(|f| !derived(&f.0))
+                        .collect();
                 v.sort_by(|p, q| p.0.cmp(&q.0));
                 v
             };
@@ -146,7 +147,13 @@ impl Graph {
         let dense = |g: &Graph| {
             let mut v: Vec<(String, NodeId, Vec<u64>)> = (g.state.dense.rows_by_type())
                 .filter(|(t, _, _)| !derived(g.types.name(*t)))
-                .map(|(t, n, row)| (g.types.name(t).to_string(), n, row.iter().map(|x| bits(*x)).collect()))
+                .map(|(t, n, row)| {
+                    (
+                        g.types.name(t).to_string(),
+                        n,
+                        row.iter().map(|x| bits(*x)).collect(),
+                    )
+                })
                 .collect();
             v.sort_by(|p, q| (p.1, &p.0).cmp(&(q.1, &q.0)));
             v

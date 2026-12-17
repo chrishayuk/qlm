@@ -27,7 +27,7 @@ use super::graph_edit::{
     repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
 };
 use super::numeric_step::MentionTypes;
-use super::reconstruct::{KeyMap, LogicalKey, LoggedEdit, ReconstructError, Transition};
+use super::reconstruct::{KeyMap, LoggedEdit, LogicalKey, ReconstructError, Transition};
 use super::slot_edit::{clear_slot, move_slot, set_slot, SlotEditError};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
@@ -206,7 +206,11 @@ fn token_set_checked(
 /// An applied edit's record as a logged intervention, by the logical keys of the nodes it names (`keys`); a slot
 /// set's write time is `at`.
 fn logged(record: &GraphEdit, keys: &KeyMap, at: f64) -> LoggedEdit {
-    let key = |n: NodeId| keys.key(n).cloned().unwrap_or(LogicalKey::Token(usize::MAX));
+    let key = |n: NodeId| {
+        keys.key(n)
+            .cloned()
+            .unwrap_or(LogicalKey::Token(usize::MAX))
+    };
     match record {
         GraphEdit::MentionValue { mention, old, new } => LoggedEdit::MentionValue {
             mention: key(*mention),
@@ -260,7 +264,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         if let GraphEditRequest::TokenSet { node, token } = edit {
             return self.apply_token_set(node, token);
         }
-        let start = (self.document().graph().len(), self.document().graph().token_nodes().len());
+        let start = (
+            self.document().graph().len(),
+            self.document().graph().token_nodes().len(),
+        );
         let at = super::slot_edit::clock(&self.document().graph());
         match edit {
             GraphEditRequest::TokenSet { .. } => unreachable!("answered above"),
@@ -301,9 +308,11 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let g = self.document().graph();
         let keys = KeyMap::of(&g, &self.log);
         let token = |g: &Graph, n: NodeId| g.token_nodes().binary_search(&n).is_ok();
-        let quantity = |g: &Graph, n: NodeId| matches!(g.kind(n), Some(NodeKind::Quantity | NodeKind::Result));
+        let quantity =
+            |g: &Graph, n: NodeId| matches!(g.kind(n), Some(NodeKind::Quantity | NodeKind::Result));
         let resolve = |n: NodeId, is: &dyn Fn(&Graph, NodeId) -> bool| {
-            (self.held_ids.resolve(n, &g, &keys, is)).map_err(|node| GraphEditError::StaleNodeId { node })
+            (self.held_ids.resolve(n, &g, &keys, is))
+                .map_err(|node| GraphEditError::StaleNodeId { node })
         };
         Ok(match edit {
             GraphEditRequest::TokenSet { node, token: t } => GraphEditRequest::TokenSet {
@@ -333,7 +342,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let (old, keys) = {
             let shared = self.document().shared();
             let g = (shared.try_borrow()).map_err(|_| EditRouteError::GraphBorrowed)?;
-            (token_set_checked(&g, bounds, node, token)?, KeyMap::of(&g, &self.log))
+            (
+                token_set_checked(&g, bounds, node, token)?,
+                KeyMap::of(&g, &self.log),
+            )
         };
         let record = GraphEdit::TokenSet {
             node,
@@ -379,8 +391,14 @@ mod tests {
     #[test]
     fn a_token_edit_refuses_end_the_open_sentence_and_non_tokens() {
         let (g, bounds) = graph();
-        assert_eq!(token_set_checked(&g, bounds, 0, 3), Err(GraphEditError::End));
-        assert_eq!(token_set_checked(&g, bounds, 2, 1), Err(GraphEditError::End));
+        assert_eq!(
+            token_set_checked(&g, bounds, 0, 3),
+            Err(GraphEditError::End)
+        );
+        assert_eq!(
+            token_set_checked(&g, bounds, 2, 1),
+            Err(GraphEditError::End)
+        );
         assert_eq!(
             token_set_checked(&g, bounds, 3, 1),
             Err(GraphEditError::OpenSentence { node: 3 })
@@ -389,6 +407,9 @@ mod tests {
             token_set_checked(&g, bounds, 0, 9),
             Err(GraphEditError::OutsideVocabulary { token: 9 })
         );
-        assert_eq!(token_set_checked(&g, bounds, 9, 1), Err(GraphEditError::NotAToken(9)));
+        assert_eq!(
+            token_set_checked(&g, bounds, 9, 1),
+            Err(GraphEditError::NotAToken(9))
+        );
     }
 }

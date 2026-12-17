@@ -136,7 +136,8 @@ class Session:
           the session whole, so everything derived from the word is what a session given the edited text derives.
           Refused, with nothing changed, by ``ReconstructionRefused`` (``kind``, ``key``): ``ReconstructionConflict``
           when an earlier intervention's target is gone or changed, ``AmbiguousIdentity`` when an entity cannot be
-          told apart after the edit, ``PolicyNotForkable`` for a session with a Python read policy, and kind
+          told apart after the edit, ``PolicyNotForkable`` for a read policy that cannot give its initial state (a Python factory
+          can: it is called again for every read, so it must be a function of its text), and kind
           ``authoritative_state_differs`` when the edit would change a committed Result.
         - Any request naming a node id held from before a Token edit: an authoritative node's id (a Token, a committed
           Result) resolves to the same node; a derived node's is refused with ``StaleNodeId`` (``node``), nothing

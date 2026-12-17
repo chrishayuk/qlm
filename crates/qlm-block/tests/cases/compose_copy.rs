@@ -459,7 +459,9 @@ fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
     fresh_words[at].0 = new;
     let mut fresh = run(&fresh_words);
     let bits = |s: &mut ComposedSession<Arc<Model>>| -> Vec<u64> {
-        (s.next_log_probs().unwrap().iter()).map(|x| x.to_bits()).collect()
+        (s.next_log_probs().unwrap().iter())
+            .map(|x| x.to_bits())
+            .collect()
     };
     let (eg, fg) = (edited.document().graph(), fresh.document().graph());
     assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
@@ -486,7 +488,9 @@ fn a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_cha
     };
     let (mut s, mut twin) = (run(), run());
     // no read after the last push: an open read would hold every Token
-    let state = |s: &ComposedSession<Arc<Model>>| (s.record().to_string(), held(s), s.transitions().count());
+    let state = |s: &ComposedSession<Arc<Model>>| {
+        (s.record().to_string(), held(s), s.transitions().count())
+    };
     let before = state(&s);
     let node = s.document().graph().token_nodes()[0];
     assert_eq!(
@@ -556,7 +560,9 @@ mod reconstruction {
             s.inject_reconstruction_fault(Some(at));
             assert_eq!(
                 s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 }),
-                Err(GraphEditError::Reconstruct(ReconstructError::Injected { at })),
+                Err(GraphEditError::Reconstruct(ReconstructError::Injected {
+                    at
+                })),
                 "fault at {at}"
             );
             unchanged(&s, &twin);
@@ -581,7 +587,11 @@ mod reconstruction {
                 _ => None,
             })
             .collect();
-        assert_eq!(pushes[6], (words[6].0, Some(6)), "the push as committed: the original word");
+        assert_eq!(
+            pushes[6],
+            (words[6].0, Some(6)),
+            "the push as committed: the original word"
+        );
         match s.transitions().last() {
             Some(Transition::Intervention {
                 edit: LoggedEdit::TokenSet { token, old, word },
@@ -590,7 +600,11 @@ mod reconstruction {
             other => panic!("not the edit: {other:?}"),
         }
         assert_eq!(s.document().graph().token(node), Some(22));
-        assert_eq!(s.replay_difference(), Ok(None), "the edited session is its own reconstruction");
+        assert_eq!(
+            s.replay_difference(),
+            Ok(None),
+            "the edited session is its own reconstruction"
+        );
     }
 
     /// Word 7's edit takes one derived node fewer before the Result committed at Token 9, so every node from there
@@ -609,7 +623,10 @@ mod reconstruction {
             let g = s.document().graph();
             let tokens = g.token_nodes().to_vec();
             let derived = (tokens[9]..g.len())
-                .find(|&n| g.kind(n) == Some(NodeKind::Result) && !qlm_block::compose::reconstruct::is_committed(&g, n))
+                .find(|&n| {
+                    g.kind(n) == Some(NodeKind::Result)
+                        && !qlm_block::compose::reconstruct::is_committed(&g, n)
+                })
                 .unwrap();
             (tokens[11], derived, tokens[11])
         };
@@ -626,7 +643,11 @@ mod reconstruction {
             token: 22,
         })
         .unwrap();
-        assert_eq!(s.document().graph().token(now), Some(22), "the held id edited the same Token");
+        assert_eq!(
+            s.document().graph().token(now),
+            Some(22),
+            "the held id edited the same Token"
+        );
         assert_eq!(
             s.apply_graph_edit(GraphEditRequest::MentionValue {
                 mention: held_derived,

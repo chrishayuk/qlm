@@ -178,10 +178,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         if self.sentence.story_context() != other.sentence.story_context() {
             return Some(IndexMismatch::StoryRead);
         }
-        let decay = |s: &Self| (s.decay.as_ref()).map(|d| {
-            let d = d.borrow();
-            (d.tokens.clone(), d.state.clone())
-        });
+        let decay = |s: &Self| {
+            (s.decay.as_ref()).map(|d| {
+                let d = d.borrow();
+                (d.tokens.clone(), d.state.clone())
+            })
+        };
         (decay(self) != decay(other)).then_some(IndexMismatch::Decay)
     }
 }

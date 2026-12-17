@@ -13,7 +13,11 @@ use qlm_block::compose::{BooleanData, NumericData, ReadPolicy};
 use std::ops::Range;
 use std::sync::Arc;
 
-/// A Python policy factory: `begin(text)` calls `factory(text)`, whose result scores the levels.
+/// A Python policy factory: `begin(text)` calls `factory(text)`, whose result scores the levels. Its state between
+/// reads is the current read's policy only, so its initial state is the factory with no read begun: a reconstruction
+/// calls the factory again for every read, which gives the same policies when the factory is a function of its text
+/// (the contract of a registered policy; one that keeps state of its own across calls breaks it, and
+/// `replay_difference` then reports where).
 pub(crate) struct PyReadPolicy {
     factory: Py<PyAny>,
     current: Option<Py<PyAny>>,
@@ -29,6 +33,11 @@ impl PyReadPolicy {
 }
 
 impl ReadPolicy for PyReadPolicy {
+    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
+        let factory = Python::attach(|py| self.factory.clone_ref(py));
+        Some(Box::new(PyReadPolicy::new(factory)))
+    }
+
     fn begin(&mut self, text: &str) -> Result<(), String> {
         Python::attach(|py| {
             let p = self.factory.call1(py, (text,)).map_err(|e| e.to_string())?;

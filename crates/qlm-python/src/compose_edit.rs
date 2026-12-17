@@ -98,7 +98,7 @@ pyo3::create_exception!(
     qlm,
     PolicyNotForkable,
     ReconstructionRefused,
-    "The session's read policy cannot give its initial state (a Python policy), so its log cannot be run again."
+    "The session's read policy cannot give its initial state, so its log cannot be run again. A Python factory policy (read_policy, or the checkpoint's registered one) can: its initial state is the factory, called again for every read."
 );
 pyo3::create_exception!(
     qlm,
@@ -260,8 +260,14 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     m.add("RegionOpenEdit", py.get_type::<RegionOpenEdit>())?;
     m.add("TokenHeldByOpenRead", py.get_type::<TokenHeldByOpenRead>())?;
-    m.add("ReconstructionRefused", py.get_type::<ReconstructionRefused>())?;
-    m.add("ReconstructionConflict", py.get_type::<ReconstructionConflict>())?;
+    m.add(
+        "ReconstructionRefused",
+        py.get_type::<ReconstructionRefused>(),
+    )?;
+    m.add(
+        "ReconstructionConflict",
+        py.get_type::<ReconstructionConflict>(),
+    )?;
     m.add("AmbiguousIdentity", py.get_type::<AmbiguousIdentity>())?;
     m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
     m.add("StaleNodeId", py.get_type::<StaleNodeId>())?;

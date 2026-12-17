@@ -85,10 +85,9 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
                 let p = (initial.as_ref())
                     .and_then(|p| p.initial())
                     .ok_or(ReconstructError::PolicyNotForkable)?;
-                let step = step.fresh().map_err(|message| ReconstructError::Replay {
-                    at: 0,
-                    message,
-                })?;
+                let step = step
+                    .fresh()
+                    .map_err(|message| ReconstructError::Replay { at: 0, message })?;
                 Ok(Some((Arc::new(step), p)))
             }
         }
@@ -186,17 +185,21 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             false => None,
         };
         if let LoggedEdit::TokenSet { token, .. } = edit {
-            let node = (here.node(&LogicalKey::Token(*token))).ok_or_else(|| ReconstructError::TargetGone {
-                at,
-                key: LogicalKey::Token(*token).to_string(),
+            let node = (here.node(&LogicalKey::Token(*token))).ok_or_else(|| {
+                ReconstructError::TargetGone {
+                    at,
+                    key: LogicalKey::Token(*token).to_string(),
+                }
             })?;
             let record = match record {
                 &GraphEdit::TokenSet { old, new, .. } => GraphEdit::TokenSet { node, old, new },
                 other => other.clone(),
             };
-            return self.log_token_edit(edit.clone(), record).map_err(|e| ReconstructError::Replay {
-                at,
-                message: e.to_string(),
+            return self.log_token_edit(edit.clone(), record).map_err(|e| {
+                ReconstructError::Replay {
+                    at,
+                    message: e.to_string(),
+                }
             });
         }
         let req = request_of(edit, &resolve).map_err(|k| match live.same_anchor(&here, &k) {
@@ -213,10 +216,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         if let LoggedEdit::SlotSet { at: tick, .. } = edit {
             let now = crate::compose::slot_edit::clock(&self.document().graph());
             if now.to_bits() != tick.to_bits() {
-                return Err(changed(format!("the slot memory's clock ({now}, was {tick})")));
+                return Err(changed(format!(
+                    "the slot memory's clock ({now}, was {tick})"
+                )));
             }
         }
-        self.apply_graph_edit(req).map_err(|e| changed(e.to_string()))?;
+        self.apply_graph_edit(req)
+            .map_err(|e| changed(e.to_string()))?;
         let again = self.graph_edits.last().expect("an applied edit is logged");
         if !same_outcome(again, record) {
             return Err(changed(format!("{edit:?}")));
@@ -273,7 +279,9 @@ impl std::fmt::Display for ReplayDifference {
 fn same_outcome(a: &GraphEdit, b: &GraphEdit) -> bool {
     use GraphEdit as E;
     match (a, b) {
-        (E::MentionValue { old: x, new: y, .. }, E::MentionValue { old: p, new: q, .. }) => x == p && y == q,
+        (E::MentionValue { old: x, new: y, .. }, E::MentionValue { old: p, new: q, .. }) => {
+            x == p && y == q
+        }
         (E::Repoint { from: x, .. }, E::Repoint { from: p, .. }) => x.is_some() == p.is_some(),
         (E::SlotSet { old: x, new: y, .. }, E::SlotSet { old: p, new: q, .. }) => x == p && y == q,
         (
@@ -321,7 +329,9 @@ pub(crate) fn check_adoption(
             return Err(ReconstructError::AmbiguousIdentity { key: k.to_string() });
         }
         // compared by logical key: the node may take another id (ids held from before resolve: HeldIds)
-        let m = sk.node(k).ok_or_else(|| differs(k, "missing after the change"))?;
+        let m = sk
+            .node(k)
+            .ok_or_else(|| differs(k, "missing after the change"))?;
         if !node_is_authoritative(sg, m) || lg.kind(n) != sg.kind(m) {
             return Err(differs(k, "kind or commitment"));
         }
@@ -333,7 +343,8 @@ pub(crate) fn check_adoption(
                 return Err(differs(k, "word"));
             }
         }
-        let attr = |g: &Graph, x: NodeId, t: &str| g.types.get(t).and_then(|id| g.attr(x, id)).cloned();
+        let attr =
+            |g: &Graph, x: NodeId, t: &str| g.types.get(t).and_then(|id| g.attr(x, id)).cloned();
         for t in AUTHORITATIVE_TYPES.iter().filter(|t| **t != NODE_MARK) {
             if attr(lg, n, t) != attr(sg, m, t) {
                 return Err(differs(k, t));
@@ -342,7 +353,13 @@ pub(crate) fn check_adoption(
         let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
             let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.out_edges(x).iter())
                 .filter(|e| AUTHORITATIVE_TYPES.contains(&g.types.name(e.rel)))
-                .map(|e| (g.types.name(e.rel).to_string(), keys.key(e.dst).cloned(), e.weight.to_bits()))
+                .map(|e| {
+                    (
+                        g.types.name(e.rel).to_string(),
+                        keys.key(e.dst).cloned(),
+                        e.weight.to_bits(),
+                    )
+                })
                 .collect();
             v.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
             v
@@ -360,4 +377,3 @@ pub(crate) fn check_adoption(
     }
     Ok(())
 }
-

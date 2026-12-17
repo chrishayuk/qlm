@@ -158,7 +158,16 @@ pub mod refusal_kind {
     pub const AUTHORITATIVE_STATE_DIFFERS: &str = "authoritative_state_differs";
     pub const INJECTED: &str = "injected";
     /// Every kind, in declaration order.
-    pub const ALL: [&str; 8] = [NO_RECIPE, POLICY_NOT_FORKABLE, REPLAY, TARGET_GONE, TARGET_CHANGED, AMBIGUOUS_IDENTITY, AUTHORITATIVE_STATE_DIFFERS, INJECTED];
+    pub const ALL: [&str; 8] = [
+        NO_RECIPE,
+        POLICY_NOT_FORKABLE,
+        REPLAY,
+        TARGET_GONE,
+        TARGET_CHANGED,
+        AMBIGUOUS_IDENTITY,
+        AUTHORITATIVE_STATE_DIFFERS,
+        INJECTED,
+    ];
 }
 
 impl ReconstructError {
@@ -171,7 +180,9 @@ impl ReconstructError {
             ReconstructError::TargetGone { .. } => refusal_kind::TARGET_GONE,
             ReconstructError::TargetChanged { .. } => refusal_kind::TARGET_CHANGED,
             ReconstructError::AmbiguousIdentity { .. } => refusal_kind::AMBIGUOUS_IDENTITY,
-            ReconstructError::AuthoritativeStateDiffers { .. } => refusal_kind::AUTHORITATIVE_STATE_DIFFERS,
+            ReconstructError::AuthoritativeStateDiffers { .. } => {
+                refusal_kind::AUTHORITATIVE_STATE_DIFFERS
+            }
             ReconstructError::Injected { .. } => refusal_kind::INJECTED,
         }
     }
@@ -181,14 +192,25 @@ impl std::fmt::Display for ReconstructError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use ReconstructError as E;
         match self {
-            E::NoRecipe => f.write_str("the session was not made by a composition: it has no construction recipe"),
+            E::NoRecipe => f.write_str(
+                "the session was not made by a composition: it has no construction recipe",
+            ),
             E::PolicyNotForkable => f.write_str("the read policy's initial state cannot be copied"),
-            E::Replay { at, message } => write!(f, "transition {at} refused on reconstruction: {message}"),
-            E::TargetGone { at, key } => write!(f, "intervention {at}: its target {key} no longer exists"),
-            E::TargetChanged { at, key } => {
-                write!(f, "intervention {at}: its target {key} no longer holds what it held")
+            E::Replay { at, message } => {
+                write!(f, "transition {at} refused on reconstruction: {message}")
             }
-            E::AmbiguousIdentity { key } => write!(f, "{key} cannot be told apart after the change"),
+            E::TargetGone { at, key } => {
+                write!(f, "intervention {at}: its target {key} no longer exists")
+            }
+            E::TargetChanged { at, key } => {
+                write!(
+                    f,
+                    "intervention {at}: its target {key} no longer holds what it held"
+                )
+            }
+            E::AmbiguousIdentity { key } => {
+                write!(f, "{key} cannot be told apart after the change")
+            }
             E::AuthoritativeStateDiffers { key, what } => {
                 write!(f, "authoritative state of {key} would change ({what})")
             }
@@ -223,7 +245,9 @@ pub(super) fn request_of(
             class: *class,
             value: *value,
         },
-        &LoggedEdit::SlotMove { key, class, to_key } => GraphEditRequest::SlotMove { key, class, to_key },
+        &LoggedEdit::SlotMove { key, class, to_key } => {
+            GraphEditRequest::SlotMove { key, class, to_key }
+        }
         &LoggedEdit::SlotClear { key, class } => GraphEditRequest::SlotClear { key, class },
     }))
 }

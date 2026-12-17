@@ -31,7 +31,10 @@ pub enum LogicalKey {
     /// An Entity of the slot memory, by its word (as written).
     Entity(String),
     /// A quantity mention: its Token's index and its offset there (as written).
-    Mention { token: usize, offset: String },
+    Mention {
+        token: usize,
+        offset: String,
+    },
     Anchored {
         anchor: usize,
         kind: NodeKind,
@@ -97,7 +100,9 @@ impl KeyMap {
             let key = match kind {
                 NodeKind::Token => token_index(n).map(LogicalKey::Token),
                 NodeKind::Capability => g.model_ref(n).map(LogicalKey::Capability),
-                NodeKind::Entity => (word.and_then(|t| g.attr(n, t))).map(|w| LogicalKey::Entity(w.to_string())),
+                NodeKind::Entity => {
+                    (word.and_then(|t| g.attr(n, t))).map(|w| LogicalKey::Entity(w.to_string()))
+                }
                 NodeKind::Quantity => mention(),
                 _ => None,
             };

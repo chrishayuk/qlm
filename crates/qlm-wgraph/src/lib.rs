@@ -24,8 +24,8 @@
 pub mod address;
 pub mod admission;
 pub mod basics;
-pub mod compare;
 pub mod bench_data;
+pub mod compare;
 pub mod decoder;
 pub mod dense;
 pub mod dense_address;

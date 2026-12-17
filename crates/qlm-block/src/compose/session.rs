@@ -117,53 +117,13 @@ pub fn document_budgets(max_tokens: usize) -> StateBudgets {
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// A session over `base` with the steps `order` applied in order (each a step of the cycle) and the open
-    /// vocabulary (if any) on top; at most `max_tokens` ids are pushed (extended ids, so base tokens too).
-    ///
-    /// The document's graph is the base story session's token graph when it has one (one graph
-    /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
-    ///
-    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
-    pub fn new(
-        base: StorySession<M>,
-        order: Vec<PlacedStep>,
-        spell: Option<Arc<SpellStep>>,
-        max_tokens: usize,
-    ) -> Result<Self, String> {
-        let doc = match base.token_graph_ref() {
-            Some(tg) => {
-                let g = tg.graph();
-                {
-                    let mut gm = g.borrow_mut();
-                    let b = gm.state_budgets().ok_or("a token graph without budgets")?;
-                    let mut b = crate::token_graph::add_budgets(b, document_budgets(max_tokens));
-                    // what the order's steps keep on each Token node
-                    let (values, edges) = super::steps::token_room(&order);
-                    b.max_dense_values =
-                        (b.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
-                    b.max_edges = b.max_edges.saturating_add(edges);
-                    if let Some(s) = &spell {
-                        b.max_dense_values =
-                            (b.max_dense_values).saturating_add(s.document_room(max_tokens));
-                    }
-                    gm.set_state_budgets(b);
-                }
-                Document::with_token_nodes(g)
-            }
-            None => {
-                return Err(
-                    "a composed session reads the working graph: its base story session must be on the graph path"
-                        .into(),
-                )
-            }
-        };
-        Self::with_order(base, order, spell, max_tokens, doc)
-    }
-
-    /// As [`ComposedSession::new`], over a document on the working graph the base story session writes its
-    /// Token nodes into ([`Document::with_token_nodes`]); it must be empty.
+    /// vocabulary (if any) on top, over a document on the working graph the base story session writes its Token nodes
+    /// into ([`Document::with_token_nodes`]); it must be empty; at most `max_tokens` ids are pushed. Crate-private:
+    /// a session is made by its composition's recipe ([`super::Composition::session_with`]), the one construction
+    /// path, so every session can be reconstructed.
     ///
     /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
-    pub fn with_order(
+    pub(crate) fn with_order(
         base: StorySession<M>,
         mut order: Vec<PlacedStep>,
         spell: Option<Arc<SpellStep>>,
@@ -385,8 +345,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             open_from: tg.sentence(),
         })
     }
-
-
 
     /// Value reads computed so far (derivations run), for diagnostics.
     pub fn numeric_reads(&self) -> usize {
@@ -947,7 +905,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.incomplete = false;
         // the Token this id made from a word (not a spelled word's): reconstruction pushes that Token's current word
         let token = (base_tok == Some(tok)).then(|| self.doc.graph().token_nodes().len() - 1);
-        self.commit(Transition::Push { id: tok, origin, token }, start);
+        self.commit(
+            Transition::Push {
+                id: tok,
+                origin,
+                token,
+            },
+            start,
+        );
         Ok(())
     }
 

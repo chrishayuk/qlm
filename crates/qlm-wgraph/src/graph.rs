@@ -630,4 +630,3 @@ impl std::fmt::Debug for Graph {
             .finish_non_exhaustive()
     }
 }
-

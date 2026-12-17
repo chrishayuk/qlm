@@ -103,7 +103,9 @@ impl Composition {
             stages,
             complete,
             spell,
-            numeric: (numeric.as_ref()).map(|(step, p): &(Arc<NumericStep>, Box<dyn ReadPolicy>)| (step.clone(), p.initial())),
+            numeric: (numeric.as_ref()).map(
+                |(step, p): &(Arc<NumericStep>, Box<dyn ReadPolicy>)| (step.clone(), p.initial()),
+            ),
             sources,
         };
         let mut session = recipe.assemble(numeric)?;

@@ -277,7 +277,6 @@ impl qlm_block::cycle::Operator for Faulty {
 
 fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<Model>> {
     let m = model();
-    let base = StorySession::new(m, Policy::Threshold, StoryLimits { max_tokens: 16 }).unwrap();
     let op = Faulty {
         push_at,
         read_at,
@@ -291,7 +290,19 @@ fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<M
         to: "prediction/faulty".into(),
         op: qlm_block::compose::StepOperator::Other(Arc::new(op)),
     };
-    ComposedSession::new(base, vec![step], None, 16).unwrap()
+    let config = ComposeConfig {
+        end: m.end() as u32,
+        unk: 0,
+        stages: vec![],
+        spell: None,
+        top: vec![],
+    };
+    let data = ComposeData {
+        order: order_of(0, [(Some(0), step)]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config, data, m.v1()).unwrap();
+    c.session_with(m, Policy::Threshold, 16, None).unwrap()
 }
 
 /// A push that fails after its checks leaves the parts of the session disagreeing: the session says so and

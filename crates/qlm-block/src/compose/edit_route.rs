@@ -54,7 +54,11 @@ fn markable(g: &Graph) -> Result<(), EditRouteError> {
 }
 
 /// Marks `nodes` with the index of their edit; refused with the node that could not be marked.
-pub(super) fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), (NodeId, StateError)> {
+pub(super) fn mark(
+    g: &mut Graph,
+    nodes: &[NodeId],
+    index: usize,
+) -> Result<(), (NodeId, StateError)> {
     let (t, v) = (g.types.id(NODE_MARK), Value::int(index as i64));
     for &n in nodes {
         g.set_attr(n, t, v.clone()).map_err(|e| (n, e))?;
@@ -127,7 +131,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         edit: super::reconstruct::LoggedEdit,
         record: GraphEdit,
     ) -> Result<(), EditRouteError> {
-        let start = (self.document().graph().len(), self.document().graph().token_nodes().len());
+        let start = (
+            self.document().graph().len(),
+            self.document().graph().token_nodes().len(),
+        );
         {
             let shared = self.document().shared();
             let mut g = (shared.try_borrow_mut()).map_err(|_| EditRouteError::GraphBorrowed)?;
