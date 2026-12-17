@@ -497,4 +497,29 @@ mod tests {
             Err(GraphEditError::NotAToken(9))
         );
     }
+
+    /// A mention edit naming a node of the graph with no logical key is refused before anything is written; a node
+    /// not on the graph is left to the edit's own refusal; slot edits name no node.
+    #[test]
+    fn an_unkeyed_node_is_refused_before_the_edit() {
+        use super::super::reconstruct::KeyMap;
+        let keys = KeyMap::default();
+        let value = qlm_alu::Value::int(1);
+        let mention = |mention| GraphEditRequest::MentionValue {
+            mention,
+            value: value.clone(),
+        };
+        assert_eq!(
+            keyed(&keys, &mention(0), 1),
+            Err(GraphEditError::Unkeyed { node: 0 })
+        );
+        assert_eq!(keyed(&keys, &mention(5), 1), Ok(()));
+        let repoint = GraphEditRequest::MentionRepoint { mention: 3, to: 0 };
+        assert_eq!(
+            keyed(&keys, &repoint, 2),
+            Err(GraphEditError::Unkeyed { node: 0 })
+        );
+        let slot = GraphEditRequest::SlotClear { key: 0, class: 0 };
+        assert_eq!(keyed(&keys, &slot, 9), Ok(()));
+    }
 }

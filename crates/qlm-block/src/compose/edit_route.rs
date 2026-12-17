@@ -117,6 +117,18 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         };
         // the edit is on the graph: the distributions already read at this position are not (they are read again)
         self.forget_position();
+        #[cfg(feature = "reconstruct-fault")]
+        if std::mem::take(&mut self.mark_fault) {
+            let nodes = done.nodes();
+            let out = log_and_mark(&mut self.graph_edits, &mut g, done, |_, _, _| {
+                Err((
+                    nodes.first().copied().unwrap_or_default(),
+                    StateError::Malformed("injected"),
+                ))
+            });
+            self.incomplete = true;
+            return Err(out.expect_err("the injected fault refuses").into());
+        }
         let out = log_and_mark(&mut self.graph_edits, &mut g, done, mark);
         if out.is_err() {
             self.incomplete = true;

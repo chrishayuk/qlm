@@ -85,9 +85,18 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     pub(super) epochs: super::reconstruct::Epochs,
     /// How the session was made: what every reconstruction of it builds from (the one construction path).
     pub(super) recipe: std::rc::Rc<super::reconstruct::Recipe<M>>,
+    /// How deep the request in progress is nested (a scored push holds its read and its push): only the outermost
+    /// request rolls back a failure ([`Self::transition`]).
+    pub(super) depth: u32,
     /// A reconstruction fault to inject at a transition (tests, feature `reconstruct-fault`).
     #[cfg(feature = "reconstruct-fault")]
     pub(super) fault: Option<usize>,
+    /// Makes the next graph edit's marking fail after the edit was applied (tests, feature `reconstruct-fault`).
+    #[cfg(feature = "reconstruct-fault")]
+    pub(super) mark_fault: bool,
+    /// How many replays this session ran (tests, feature `reconstruct-fault`).
+    #[cfg(feature = "reconstruct-fault")]
+    pub(super) replays: std::cell::Cell<usize>,
 }
 
 /// What a composed session's record says of the parts the model's id does not cover.
@@ -106,6 +115,25 @@ pub(crate) struct Sources {
 
 /// Graph nodes a pushed token may bring with it (its Token, and the reads and Results it can start; the numeric read adds its own, mentions included).
 pub const NODES_PER_TOKEN: usize = 4;
+
+/// An admission policy given after the session's first push ([`ComposedSession::with_admission`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdmissionAfterPush {
+    /// The ids pushed when it was given.
+    pub pushed: usize,
+}
+
+impl std::fmt::Display for AdmissionAfterPush {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "an admission policy after {} pushed ids: set it before the first push",
+            self.pushed
+        )
+    }
+}
+
+impl std::error::Error for AdmissionAfterPush {}
 
 /// The refusal of every read, push and edit once the session has ended: a failed request could not be rolled back to
 /// its committed transitions (an engine fault, never a valid input's: a step that panicked mid-request, or a replay of
@@ -219,8 +247,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             log: Vec::new(),
             epochs: Default::default(),
             recipe,
+            depth: 0,
             #[cfg(feature = "reconstruct-fault")]
             fault: None,
+            #[cfg(feature = "reconstruct-fault")]
+            mark_fault: false,
+            #[cfg(feature = "reconstruct-fault")]
+            replays: Default::default(),
         })
     }
 
@@ -268,10 +301,22 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// sentences `admission` admits ([`StorySession::with_admission`]). Every id must then come
     /// with its origin. The composed stages take no policy: they read the whole document. The policy is part of the
     /// session's recipe: every reconstruction of it is made with it.
-    pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
+    /// Refused, typed, once an id was pushed: the policy is part of how the session's whole log is read, so it is
+    /// set before the first push or not at all.
+    pub fn with_admission(mut self, admission: StoryAdmission) -> Result<Self, AdmissionAfterPush> {
+        if self.pushed > 0
+            || self
+                .log
+                .iter()
+                .any(|c| matches!(c.transition, Transition::Push { .. }))
+        {
+            return Err(AdmissionAfterPush {
+                pushed: self.pushed,
+            });
+        }
         *self.recipe.admission.borrow_mut() = Some(admission.clone());
         self.base = self.base.with_admission(admission);
-        self
+        Ok(self)
     }
 
     pub(super) fn with_sources(mut self, sources: Sources) -> Self {

@@ -283,3 +283,45 @@ fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
     assert_eq!(state(&s), before, "nothing changed");
     assert_eq!(s.epoch(), Epoch(0), "no reconstruction was adopted");
 }
+
+/// A mention edit that fails after it was applied (its marking, refused by an injected fault) is rolled back with
+/// its request: refused, typed, with nothing changed (the mention's value, the graph, the record, the log), the
+/// session goes on, and the same edit is accepted afterwards.
+#[test]
+fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
+    use qlm_block::compose::edit_route::EditRouteError;
+    let mut s = pushed();
+    let mention = s.mentions()[0].node;
+    let state = |s: &Session| {
+        let g = s.document().graph();
+        let edges: Vec<usize> = (0..g.len()).map(|n| g.out_edges(n).len()).collect();
+        (
+            g.len(),
+            edges,
+            s.record().to_string(),
+            s.transitions().count(),
+        )
+    };
+    let before = state(&s);
+    let value = s.mentions()[0].value.clone();
+    s.inject_mark_fault();
+    let edit = GraphEditRequest::MentionValue {
+        mention,
+        value: qlm_alu::Value::int(5),
+    };
+    let e = s.apply_graph_edit(edit.clone()).unwrap_err();
+    assert!(
+        matches!(e, GraphEditError::Route(EditRouteError::NotMarked { .. })),
+        "{e:?}"
+    );
+    assert!(!s.broken(), "rolled back, not ended");
+    assert_eq!(state(&s), before, "nothing changed");
+    assert_eq!(s.mentions()[0].value, value);
+    assert_eq!(
+        s.epoch(),
+        Epoch(0),
+        "the same epoch: every id still names its node"
+    );
+    s.apply_graph_edit(edit).unwrap();
+    assert_eq!(s.mentions()[0].value, Some(qlm_alu::Value::int(5)));
+}

@@ -90,7 +90,9 @@ pub use rules::SlotRules;
 /// The family of the distributions on a position: every name of it starts with this.
 pub const PREDICTION_PREFIX: &str = "prediction/";
 
-pub use session::{ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH};
+pub use session::{
+    AdmissionAfterPush, ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH,
+};
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
 };

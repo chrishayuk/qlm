@@ -170,8 +170,9 @@ fn admission_and_origins_reach_the_base_session() {
         story_read: Some(prompt.clone()),
         memory: Some(prompt),
     };
-    let mut s =
-        (c.session(m.clone(), Policy::Threshold, 50).unwrap()).with_admission(policy.clone());
+    let mut s = (c.session(m.clone(), Policy::Threshold, 50).unwrap())
+        .with_admission(policy.clone())
+        .unwrap();
     let mut base = StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 })
         .unwrap()
         .with_admission(policy);
@@ -325,7 +326,13 @@ fn a_push_that_fails_part_way_is_rolled_back() {
         )
     };
     let was = state(&s);
+    let replays = s.replays_run();
     let e = s.push(4).unwrap_err();
+    assert_eq!(
+        s.replays_run(),
+        replays + 1,
+        "one roll-back for the scored push (its read and push are one request)"
+    );
     assert!(e.contains("graph writes refused: no node"), "{e}");
     assert!(
         !s.broken(),
@@ -347,6 +354,18 @@ fn a_push_that_fails_part_way_is_rolled_back() {
         .unwrap_err()
         .contains("graph writes refused"));
     assert!(!s.broken());
+}
+
+/// An admission policy is part of how the whole log is read: given after the first push, it is refused, typed.
+#[test]
+fn admission_after_the_first_push_is_refused() {
+    use qlm_block::compose::AdmissionAfterPush;
+    let mut s = faulty(usize::MAX, usize::MAX, false);
+    s.push_unscored(4).unwrap();
+    match s.with_admission(StoryAdmission::default()) {
+        Err(e) => assert_eq!(e, AdmissionAfterPush { pushed: 1 }),
+        Ok(_) => panic!("an admission policy after a push is refused"),
+    }
 }
 
 /// A step that panics mid-push (an engine fault, never a valid input's: the panic a caller catches, as the Python

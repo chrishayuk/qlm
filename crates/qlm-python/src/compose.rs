@@ -198,7 +198,7 @@ impl PyComposition {
         Ok(PyComposedSession {
             inner: match admission {
                 None => s,
-                Some(a) => s.with_admission(a),
+                Some(a) => s.with_admission(a).map_err(err)?,
             },
         })
     }

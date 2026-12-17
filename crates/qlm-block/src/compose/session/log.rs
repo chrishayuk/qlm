@@ -17,6 +17,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
+        let depth = self.depth;
+        // a request inside another (a scored push's read and push) is the outer request's: one roll-back, there
+        let outer = depth == 0;
         let before = Before {
             committed_nodes: self.log.last().map_or(0, |c| c.nodes.end),
             nodes: self.doc.graph().len(),
@@ -25,8 +28,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             history: self.base.history().len(),
             incomplete: self.incomplete,
         };
-        let out = body(self);
-        if out.is_err() && !before.incomplete && self.wrote_uncommitted(&before) {
+        self.depth = depth + 1;
+        // a panic inside the request (an engine fault) cannot be rolled back from here: the session ends, then the
+        // panic goes on to the caller
+        let out = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| body(self))) {
+            Ok(out) => out,
+            Err(panic) => {
+                self.depth = depth;
+                self.incomplete = true;
+                std::panic::resume_unwind(panic)
+            }
+        };
+        // (restored, not decremented: a Token edit's adoption replaces the session inside the request)
+        self.depth = depth;
+        if outer && out.is_err() && !before.incomplete && self.wrote_uncommitted(&before) {
             self.roll_back(&before);
         }
         out
@@ -143,6 +158,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         side.traces = std::mem::take(&mut self.traces);
         side.sources = std::mem::take(&mut self.sources);
         side.step_costs.set(self.step_costs.get());
+        #[cfg(feature = "reconstruct-fault")]
+        side.replays.set(self.replays.get());
         *self = side;
     }
 
@@ -156,6 +173,20 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Err(crate::compose::reconstruct::ReconstructError::Injected { at: _at });
         }
         Ok(())
+    }
+
+    /// Makes the next graph edit's marking fail after the edit is applied (a fault the request rolls back). A test hook,
+    /// built only with the feature `reconstruct-fault`.
+    #[cfg(feature = "reconstruct-fault")]
+    pub fn inject_mark_fault(&mut self) {
+        self.mark_fault = true;
+    }
+
+    /// How many replays this session ran (reconstructions and roll-backs). A test hook, built only with the feature
+    /// `reconstruct-fault`.
+    #[cfg(feature = "reconstruct-fault")]
+    pub fn replays_run(&self) -> usize {
+        self.replays.get()
     }
 
     /// Makes the next reconstruction fail at transition `at` (`None`: no fault). A test hook, built only with the

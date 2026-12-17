@@ -77,7 +77,7 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         };
         let admission = self.admission.borrow().clone();
         let s = match admission {
-            Some(a) => s.with_admission(a),
+            Some(a) => s.with_admission(a).map_err(|e| e.to_string())?,
             None => s,
         };
         Ok(s.with_complete(self.complete.clone())?
@@ -136,6 +136,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &self,
         pending: Option<&Pending>,
     ) -> Result<ComposedSession<M>, ReconstructError> {
+        #[cfg(feature = "reconstruct-fault")]
+        self.replays.set(self.replays.get() + 1);
         let recipe = self.recipe.clone();
         let numeric = recipe.numeric_again()?;
         let mut side = recipe

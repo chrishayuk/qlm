@@ -170,7 +170,7 @@ fn session<'a>(m: &'a Model, policy: &Option<StoryAdmission>) -> Session<'a> {
         .session_with(m, Policy::Threshold, LIMITS.max_tokens, None)
         .unwrap();
     match policy {
-        Some(p) => s.with_admission(p.clone()),
+        Some(p) => s.with_admission(p.clone()).unwrap(),
         None => s,
     }
 }
