@@ -20,9 +20,7 @@ impl NumericStep {
         let (r, state, placed) = (f.range.clone(), &f.state, &f.words);
         let question = match self.cfg.question.find(words) {
             None => Some(0),
-            Some((s, m)) => {
-                (placed.as_ref()).map(|w| w.iter().filter(|&&w| s <= w && w < m).count())
-            }
+            Some((s, m)) => Some(placed.iter().filter(|&&w| s <= w && w < m).count()),
         };
         let newest = g.token_nodes().last().copied();
         let kind = match newest {

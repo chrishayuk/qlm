@@ -5,6 +5,7 @@
 use qlm_alu::{Alu, AluOp, ErrorClass, Limits, SymbolId, Value};
 use qlm_block::invoke::{Classified, Invocable};
 use qlm_block::quantity::supplied::supplied;
+use qlm_block::DerivationPolicy;
 
 /// One application of a supplied operation by the one refusal rule (Invocable::classify): its value, or nothing, and
 /// whether a caller bound (the ALU's result or work bits) refused it, as ErrorClass::Resource does for the ALU.
@@ -104,8 +105,7 @@ fn a_work_bound_is_a_resource_refusal_through_the_program() {
 #[test]
 fn a_derivations_refused_count_is_the_alus() {
     use qlm_block::quantity::{
-        derive, Derivation, DerivationPolicy, DeriveConfig, NumeralTokens, QuantityLexicon,
-        QuantityState,
+        derive, Derivation, DeriveConfig, NumeralTokens, QuantityLexicon, QuantityState,
     };
     struct Flat;
     impl DerivationPolicy for Flat {

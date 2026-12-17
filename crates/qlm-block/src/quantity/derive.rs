@@ -2,10 +2,10 @@
 
 use super::transform::Transform;
 use super::QuantityState;
+use crate::cycle::DerivationPolicy;
 use crate::invoke::Invocable;
 use crate::readout::pairwise_sum;
 use qlm_alu::{Alu, AluOp, Value};
-use std::ops::Range;
 
 /// An operand of a derivation: a record of the state, or an earlier derivation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,18 +25,6 @@ pub struct Derivation {
     pub used: Vec<usize>,
     /// The latest sentence among the records it uses.
     pub last_sentence: usize,
-}
-
-/// Scores derivations. The engine calls it once per level with every item so far and the range
-/// of the new level's items; it returns one score per new item (log-linear: P ∝ exp(score)).
-/// The policy is the learned, experimental part; the engine never scores by itself.
-pub trait DerivationPolicy {
-    fn score(
-        &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String>;
 }
 
 /// Which derivations are enumerated. There are no defaults: the caller states every bound.
@@ -90,6 +78,10 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
+    /// The search that made them ([`crate::cycle::Search::content_id`]).
+    pub search: qlm_program::capability::Id,
+    /// The policy that scored them ([`DerivationPolicy::content_id`]; None: a caller's, untracked).
+    pub policy: Option<qlm_program::capability::Id>,
 }
 
 impl Derivations {

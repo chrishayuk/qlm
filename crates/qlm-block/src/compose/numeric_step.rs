@@ -149,6 +149,8 @@ use frame_state::FrameState;
 pub use frame_state::{
     MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, MENTION_PREFIX, SEGMENT,
 };
+#[cfg(test)]
+mod frame_split_tests;
 mod rows;
 mod settle;
 #[cfg(test)]

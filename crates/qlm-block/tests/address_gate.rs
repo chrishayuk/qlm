@@ -9,6 +9,7 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::quantity::NumeralTokens;
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use std::ops::Range;
 use std::sync::Arc;
@@ -213,6 +214,9 @@ impl ReadPolicy for Flat {
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
     }
+}
+
+impl DerivationPolicy for Flat {
     fn score(
         &mut self,
         _: &QuantityState,

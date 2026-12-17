@@ -21,6 +21,11 @@ contract (``qlm.graph.Same``, ``Follow``, ...), and is transformed by ``qlm.capa
 **Deprecated** (14 Dec 2026; using one warns, see ``DEPRECATED``): ``derive``, ``Derivations``, ``ValueReadSession``
 (the Python-only derivation routes).
 
+**Test-only** (17 Dec 2026, see ``TEST_ONLY``): ``QuantityState``, a frame's quantity state built from its tokens
+outside any session. Only two research-parity harnesses use it (python/tests/test_compute.py, test_graph_state.py);
+python/tests/test_transitional_quarantine.py fails if anything else does. Removal condition: T2 (the scorer's
+Document facts come from the graph); the harnesses then move to a composed session's read trace.
+
 **Retired** (14 Dec 2026, see ``RETIRED``): ``SpanCopySession``, the standalone span copy. No checkpoint or experiment
 used it; the copy read of a composed session replaces it.
 """
@@ -28,7 +33,7 @@ import warnings as _warnings
 
 from . import _engine
 from ._engine import (AnswerTable, CharNgram, Comparison, ComposedSession, Composition, CountedGate,  # noqa: F401
-                      ExactMemory, Gate, QuantityLexicon, QuantityState, SlotSession, SlotTables,
+                      ExactMemory, Gate, QuantityLexicon, SlotSession, SlotTables,
                       SpellSession, SpellVocab, compare_equal, compare_member,
                       mix_linear, mix_log_linear, quantity_frame)
 from .session import read_policies, register_read_policy  # noqa: F401
@@ -39,6 +44,12 @@ DEPRECATED = {
     "derive": "a checkpoint's numeric read in a composed session (qlm.load(...).session()), which derives natively",
     "Derivations": "the Result nodes a composed session's numeric read writes on the document graph",
     "ValueReadSession": "a composed session's numeric read (qlm.load(...).session())",
+}
+
+# Test-only (T1.2c-b, 17 Dec 2026): kept for the two research-parity harnesses named above, nothing else.
+TEST_ONLY = {
+    "QuantityState": "removed at T2, when the scorer's Document facts come from the graph; the harnesses then read a "
+                     "composed session's read trace (\"derivations\": true)",
 }
 
 # Retired: gone from the engine. Naming one says what replaced it and where the last engine that has it is tagged.
@@ -52,6 +63,8 @@ def __getattr__(name):
     if name in DEPRECATED:
         _warnings.warn(f"qlm.transitional.{name} is deprecated and will be retired: use {DEPRECATED[name]}",
                        DeprecationWarning, stacklevel=2)
+        return getattr(_engine, name)
+    if name in TEST_ONLY:
         return getattr(_engine, name)
     if name in RETIRED:
         raise AttributeError(f"qlm.transitional.{name} was retired on 14 Dec 2026: use {RETIRED[name]}")

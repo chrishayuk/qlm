@@ -29,6 +29,33 @@ pub struct ReadPolicySection {
     pub params: Vec<(String, Array)>,
 }
 
+/// What [`ReadPolicySection::content_id`] hashes, and how.
+pub const READ_POLICY_ID_SEMANTICS: &str =
+    "qlm.read_policy.id/1: name, description (canonical JSON), each parameter's name, shape and f64 bits in order";
+
+impl ReadPolicySection {
+    /// The policy's content id: its name, what its parameters mean, and every parameter exactly. The id a read under
+    /// the engine's own scorer reports ([`crate::cycle::DerivationPolicy::content_id`]).
+    pub fn content_id(&self) -> qlm_program::capability::Id {
+        let mut h = qlm_program::template::ContentHasher::new(READ_POLICY_ID_SEMANTICS);
+        h.text(&self.name);
+        h.text(&self.description.to_string());
+        h.n(self.params.len() as u64);
+        for (name, a) in &self.params {
+            h.text(name);
+            h.n(a.shape.len() as u64);
+            for &s in &a.shape {
+                h.n(s as u64);
+            }
+            h.n(a.data.len() as u64);
+            for &x in &a.data {
+                h.f64(x);
+            }
+        }
+        h.finish()
+    }
+}
+
 fn has_real(v: &Value) -> bool {
     match v {
         Value::Number(n) => !(n.is_u64() || n.is_i64()),

@@ -3,8 +3,9 @@
 
 use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block::quantity::scorer::*;
-use qlm_block::quantity::{derive, Derivation, DerivationPolicy, DeriveConfig, Operand};
+use qlm_block::quantity::{derive, Derivation, DeriveConfig, Operand};
 use qlm_block::quantity::{QuantityLexicon, QuantityState};
+use qlm_block::DerivationPolicy;
 use serde_json::Value as Json;
 use std::ops::Range;
 use std::sync::Arc;
@@ -151,7 +152,9 @@ fn features_equal_the_frozen_scorers() {
     let data = Arc::new(ScorerData::new(t, p, &vocab, lex.number_words.keys()).unwrap());
     let mut chains = 0;
     for c in cases.as_array().unwrap() {
-        let state = QuantityState::read(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu()).unwrap();
+        let state =
+            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+                .unwrap();
         let mut e = Expected {
             scorer: TemplateScorer::new(data.clone()),
             items: c["items"].as_array().unwrap(),
@@ -168,7 +171,7 @@ fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = QuantityState::read(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -215,7 +218,7 @@ fn a_scorer_starts_again_with_each_state() {
     let mut s = scorer(templates(), &["pens"]).unwrap();
     let read = |t: &str| {
         let w: Vec<&str> = t.split(' ').collect();
-        QuantityState::read(&w, &lexicon(), &alu()).unwrap()
+        qlm_block::transitional::quantity_state(&w, &lexicon(), &alu()).unwrap()
     };
     let (a, b) = (read("6 pens . 3 more . how many ?"), read("2 or 8 ?"));
     let first = derive(&a, &mut s, &config(), &alu()).unwrap().scores;
@@ -270,7 +273,8 @@ fn an_operation_without_a_symbol_is_an_error() {
     let mut t = templates();
     t.op_symbols.remove("DIV");
     t.dense.retain(|d| d.op != "/");
-    let state = QuantityState::read(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
+    let state =
+        qlm_block::transitional::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
     let e = derive(
         &state,
         &mut scorer(t, &["pens"]).unwrap(),
@@ -312,7 +316,7 @@ fn the_full_fixture_is_reproduced() {
         let e = json(line);
         texts += 1;
         let toks: Vec<String> = strings(&e["tokens"]);
-        let state = QuantityState::read(&toks, lex, &alu).unwrap();
+        let state = qlm_block::transitional::quantity_state(&toks, lex, &alu).unwrap();
         let want: Vec<&Json> = (e["levels"].as_array().unwrap().iter())
             .flat_map(|l| l.as_array().unwrap())
             .collect();
@@ -382,4 +386,79 @@ fn the_full_fixture_is_reproduced() {
     }
     assert!(differ.is_empty(), "{} texts differ", differ.len());
     assert!(ds < 1e-9 && dp < 1e-9 && texts == 862, "{ds} {dp} {texts}");
+}
+
+/// The scorer's caches (an operand's features by operation, role and record; a dense term's value) are derived state:
+/// a cold scorer per item gives each item exactly the terms the warm scorer gave it, and the scores are the same.
+#[test]
+fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
+    let vocab = ["pens", "books", "bought", "lost", "tom"];
+    let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let d = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert!(
+        d.items.len() > 20,
+        "a derivation set with repeated operands"
+    );
+    let mut warm = scorer(templates(), &vocab).unwrap();
+    warm.begin(&state);
+    let cached: Vec<Terms> = (0..d.items.len())
+        .map(|i| all_terms(&mut warm, &state, &d.items, i))
+        .collect();
+    for (i, want) in cached.iter().enumerate() {
+        let mut cold = scorer(templates(), &vocab).unwrap();
+        cold.begin(&state);
+        assert_eq!(&all_terms(&mut cold, &state, &d.items, i), want, "item {i}");
+    }
+    // and scoring again with a fresh scorer gives the same scores, bit for bit
+    let again = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&again.scores), bits(&d.scores));
+}
+
+#[test]
+fn a_read_names_its_search_and_its_policy() {
+    let vocab = ["pens"];
+    let tokens: Vec<&str> = "6 pens . 3 more . how many ?".split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    // given directly: no read_policy section, untracked
+    let d = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
+    assert_eq!(d.policy, None);
+    // from a read_policy section: named by its content id
+    let t = templates();
+    let p = params(&t, vocab.len());
+    let vocab_s: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
+    let id = qlm_block::cycle::Search::PROPOSAL.content_id(); // any content id
+    let data = ScorerData::new(t, p, &vocab_s, lexicon().number_words.keys())
+        .unwrap()
+        .with_policy(id);
+    let named = derive(
+        &state,
+        &mut TemplateScorer::new(Arc::new(data)),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(named.policy, Some(id));
+    assert_eq!(named.scores, d.scores, "the name changes nothing scored");
 }

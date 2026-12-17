@@ -12,10 +12,12 @@
 mod document;
 mod templates;
 
-use super::derive::{Derivation, DerivationPolicy, Operand};
+use super::derive::{Derivation, Operand};
 use super::QuantityState;
+use crate::cycle::DerivationPolicy;
 use document::Document;
 use num_traits::ToPrimitive;
+use qlm_program::capability::Id;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -40,6 +42,8 @@ pub struct ScorerParams {
 /// A scorer's data, checked; shared by the sessions that use it.
 #[derive(Debug)]
 pub struct ScorerData {
+    /// The `read_policy` section these parameters came from (None: given directly, untracked).
+    policy: Option<Id>,
     templates: Templates,
     params: ScorerParams,
     words: HashMap<String, usize>,
@@ -48,6 +52,17 @@ pub struct ScorerData {
 }
 
 impl ScorerData {
+    /// Named by the `read_policy` section's content id.
+    pub fn with_policy(mut self, id: Id) -> ScorerData {
+        self.policy = Some(id);
+        self
+    }
+
+    /// The `read_policy` section's content id, if these came from one.
+    pub fn policy(&self) -> Option<Id> {
+        self.policy
+    }
+
     /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's.
     pub fn new<'a>(
         templates: Templates,
@@ -81,6 +96,7 @@ impl ScorerData {
             normalise(v);
         }
         Ok(ScorerData {
+            policy: None,
             words: (vocab[..n].iter().cloned().zip(0..)).collect(),
             function_words: templates.function_words.iter().cloned().collect(),
             number_words: number_words.into_iter().cloned().collect(),
@@ -369,6 +385,10 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 impl DerivationPolicy for TemplateScorer {
+    fn content_id(&self) -> Option<Id> {
+        self.data.policy
+    }
+
     /// A state's items, level by level from the first.
     fn score(
         &mut self,

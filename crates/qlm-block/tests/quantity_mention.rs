@@ -5,7 +5,7 @@ use qlm_alu::{Alu, Limits};
 use qlm_block::quantity::mention::{
     frame_records, parse_segment, question, sentences, FrameSegment,
 };
-use qlm_block::quantity::{NumeralTokens, QuantityLexicon, QuantityState};
+use qlm_block::quantity::{NumeralTokens, QuantityLexicon};
 
 fn lex() -> QuantityLexicon {
     QuantityLexicon {
@@ -74,7 +74,7 @@ fn a_scale_the_alu_refuses_drops_the_mention() {
     let t = toks("1000000000000000000000000000000 % .");
     assert!(parse_segment(&t, &lex(), &tight).unwrap().is_empty());
     assert_eq!(
-        QuantityState::read(&t, &lex(), &tight)
+        qlm_block::transitional::quantity_state(&t, &lex(), &tight)
             .unwrap()
             .records
             .len(),
@@ -135,7 +135,7 @@ fn assembled_records_equal_the_whole_parse_on_every_prefix() {
         let all = toks(text);
         for n in 0..=all.len() {
             let t = &all[..n];
-            let whole = QuantityState::read(t, &lex(), &alu()).unwrap();
+            let whole = qlm_block::transitional::quantity_state(t, &lex(), &alu()).unwrap();
             let ranges = sentences(t, &lex());
             let mentions: Vec<_> = ranges
                 .iter()

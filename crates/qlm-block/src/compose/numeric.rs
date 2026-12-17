@@ -24,33 +24,25 @@ use super::question::QuestionSpan;
 use super::trace;
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
+use crate::cycle::DerivationPolicy;
 use crate::quantity::graph::{
     answer_values, derive_on_graph, write_records_bound, QuantityOp, QuantityTypes,
 };
 use crate::quantity::scorer::TemplateScorer;
-use crate::quantity::{
-    Derivation, DerivationPolicy, DeriveConfig, Expression, NumeralTokens, QuantityLexicon,
-    QuantityState,
-};
+use crate::quantity::{DeriveConfig, Expression, NumeralTokens, QuantityLexicon, QuantityState};
 use qlm_alu::Alu;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind, StateBudgets};
-use std::ops::Range;
 use std::sync::Arc;
 
-/// Scores the derivations of a frame (the learned selector; pluggable). `begin` is called with
-/// the frame's text (its words joined by single spaces) before its derivations are scored.
-pub trait ReadPolicy {
+/// A derivation policy as a session holds one (the learned selector; pluggable): it scores derivations
+/// ([`DerivationPolicy`], the one driver's after-execution hook), can be restored to its state at construction, and is
+/// told each frame's text (its words joined by single spaces) before its derivations are scored.
+pub trait ReadPolicy: DerivationPolicy {
     /// The policy in its state at construction, before any read: what a reconstruction (and the roll-back of a
     /// failed request) starts from. Every policy gives it: a session is always reconstructible from its log.
     fn initial(&self) -> Box<dyn ReadPolicy>;
     fn begin(&mut self, text: &str) -> Result<(), String>;
-    fn score(
-        &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String>;
 }
 
 /// The engine's own scorer reads the frame's records, not its text.
@@ -61,27 +53,6 @@ impl ReadPolicy for TemplateScorer {
     }
     fn begin(&mut self, _text: &str) -> Result<(), String> {
         Ok(())
-    }
-    fn score(
-        &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        DerivationPolicy::score(self, state, items, new)
-    }
-}
-
-struct Adapter<'a>(&'a mut dyn ReadPolicy);
-
-impl DerivationPolicy for Adapter<'_> {
-    fn score(
-        &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        self.0.score(state, items, new)
     }
 }
 
@@ -236,7 +207,7 @@ pub(super) fn offer_in_region(
         let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
         let (d, nodes) = derive_on_graph(
             state,
-            &mut Adapter(policy),
+            policy as &mut dyn DerivationPolicy,
             &cfg.derive,
             alu,
             g,

@@ -1,5 +1,6 @@
 //! The numeric read's offers on the working graph (contract: lifetime, expiry, lazy = eager, exactly once).
 use super::*;
+use qlm_block::DerivationPolicy;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -14,6 +15,9 @@ impl ReadPolicy for Counting {
         self.0.set(self.0.get() + 1);
         Ok(())
     }
+}
+
+impl DerivationPolicy for Counting {
     fn score(
         &mut self,
         _: &QuantityState,

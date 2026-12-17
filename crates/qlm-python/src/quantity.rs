@@ -95,8 +95,9 @@ impl PyQuantityState {
         result_bits: u64,
         work_bits: u64,
     ) -> PyResult<Self> {
-        let inner = b::QuantityState::read(&tokens, &lexicon.inner, &alu(result_bits, work_bits))
-            .map_err(err)?;
+        let inner =
+            b::transitional::quantity_state(&tokens, &lexicon.inner, &alu(result_bits, work_bits))
+                .map_err(err)?;
         Ok(PyQuantityState { inner })
     }
     /// [(value text, value float, sentence, position, written as a word)].
@@ -268,6 +269,16 @@ impl PyDerivations {
     #[getter]
     fn refused(&self) -> usize {
         self.inner.refused
+    }
+    /// The content id (hex) of the search that made them.
+    #[getter]
+    fn search_id(&self) -> String {
+        self.inner.search.to_string()
+    }
+    /// The content id (hex) of the policy that scored them (its read_policy section's); None: a caller's, untracked.
+    #[getter]
+    fn policy_id(&self) -> Option<String> {
+        self.inner.policy.map(|i| i.to_string())
     }
     /// P(value): [(value text, value float, p)] in order of first derivation.
     fn values(&self) -> Vec<(String, f64, f64)> {

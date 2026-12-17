@@ -9,6 +9,7 @@
 //! python/tests/test_compose_nr7.py.
 
 use qlm_alu::{AluOp, Value};
+use qlm_block::DerivationPolicy;
 mod common;
 
 use qlm_block::bench_data;
@@ -187,6 +188,9 @@ impl ReadPolicy for Flat {
         self.begun += 1;
         Ok(())
     }
+}
+
+impl DerivationPolicy for Flat {
     fn score(
         &mut self,
         _: &QuantityState,
@@ -497,6 +501,9 @@ fn errors_and_limits() {
         fn begin(&mut self, _: &str) -> Result<(), String> {
             Err("policy says no".into())
         }
+    }
+
+    impl DerivationPolicy for Fails {
         fn score(
             &mut self,
             _: &QuantityState,
@@ -1387,6 +1394,9 @@ impl ReadPolicy for Largest {
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
     }
+}
+
+impl DerivationPolicy for Largest {
     fn score(
         &mut self,
         _: &QuantityState,

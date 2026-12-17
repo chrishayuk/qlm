@@ -70,10 +70,18 @@ impl NumericStep {
         (y != self.end).then(|| self.words.get(y as usize).cloned())?
     }
 
-    /// Whether `word` is a number, as the frame's record reader reads one (the lexicon's data).
+    /// Whether `word` is a number, as the frame's record reader reads one (the lexicon's data): the one segment
+    /// parser over the word's tokens, as a frame of one segment.
     pub(crate) fn is_number(&self, word: &str) -> Result<bool, String> {
-        let one = QuantityState::read(&self.cfg.tokens.split(word), &self.data.lexicon, &self.alu)?;
-        Ok(!one.records.is_empty())
+        use crate::quantity::mention::{frame_records, parse_segment, FrameSegment};
+        let tokens = self.cfg.tokens.split(word);
+        let lex = &self.data.lexicon;
+        let mentions = parse_segment(&tokens, lex, &self.alu)?;
+        let one = [FrameSegment {
+            tokens: &tokens,
+            mentions: &mentions,
+        }];
+        Ok(!frame_records(&one, lex).is_empty())
     }
 
     /// The row of the word start after the newest Token for target `y`, given the distribution below the reads

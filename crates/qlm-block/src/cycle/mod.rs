@@ -27,6 +27,7 @@ mod effect;
 mod executed;
 mod goal;
 mod invoke;
+mod policy;
 mod scoped;
 mod search;
 pub mod selection;
@@ -43,6 +44,7 @@ pub use driver::run_cycle;
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
+pub use policy::{DerivationPolicy, PolicyHook};
 pub use scoped::run_cycle_scoped;
 pub use search::{
     AppliedScorer, Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS,

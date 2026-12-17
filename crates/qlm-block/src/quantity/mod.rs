@@ -9,7 +9,7 @@
 //!   of records (depth 1), and successive operations (depth k: a beam of the best items of the
 //!   previous depth, each combined with one unused record, in both orders), all executed
 //!   exactly by the ALU under caller limits. The engine enumerates and executes; a caller's
-//!   [`DerivationPolicy`] scores. P(derivation) is the softmax of the scores and P(value) sums
+//!   [`crate::cycle::DerivationPolicy`] scores. P(derivation) is the softmax of the scores and P(value) sums
 //!   the derivations that give it.
 //! - **Expression** ([`Expression`]): which values are said, and their words.
 //! - **Value read** ([`ValueReadSession`]): the exact sequence mixture of a backend and the
@@ -38,13 +38,13 @@ pub mod supplied;
 mod tokens;
 mod transform;
 
-pub use derive::{derive, Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand};
+pub use derive::{derive, Derivation, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueReadState};
 pub use tokens::NumeralTokens;
 pub use transform::{Domain, Transform};
 
-use qlm_alu::{Alu, Value};
+use qlm_alu::Value;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -98,39 +98,6 @@ pub struct QuantityState {
 }
 
 impl QuantityState {
-    /// Read the records of `tokens`. Scaling is exact (through the ALU, under `alu`'s limits);
-    /// a scaled value the ALU refuses is not a record. The whole-frame form of the one segment parser
-    /// ([`mention::parse_segment`] over [`mention::sentences`], [`mention::frame_records`]): no parse of its own.
-    pub fn read<S: AsRef<str>>(
-        tokens: &[S],
-        lex: &QuantityLexicon,
-        alu: &Alu,
-    ) -> Result<QuantityState, String> {
-        // one parser: the T3 segment parse (mention.rs), applied to each sentence, and the frame's records from it
-        let tokens: Vec<String> = tokens.iter().map(|t| t.as_ref().to_string()).collect();
-        let sentences = mention::sentences(&tokens, lex);
-        let mentions: Vec<Vec<mention::Mention>> = (sentences.iter())
-            .map(|r| mention::parse_segment(&tokens[r.clone()], lex, alu))
-            .collect::<Result<_, _>>()?;
-        let segments: Vec<mention::FrameSegment> = (sentences.iter().zip(&mentions))
-            .map(|(r, m)| mention::FrameSegment {
-                tokens: &tokens[r.clone()],
-                mentions: m,
-            })
-            .collect();
-        let question = mention::question(&segments, lex);
-        let records = (mention::frame_records(&segments, lex).into_iter())
-            .map(|r| r.record)
-            .collect();
-        drop(segments);
-        Ok(QuantityState {
-            tokens,
-            sentences,
-            question,
-            records,
-        })
-    }
-
     /// The tokens of sentence `i`.
     pub fn sentence(&self, i: usize) -> &[String] {
         &self.tokens[self.sentences[i].clone()]

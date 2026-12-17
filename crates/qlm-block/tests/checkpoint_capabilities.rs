@@ -14,6 +14,7 @@ use qlm_block::model_library::model_ref;
 use qlm_block::quantity::{Domain, NumeralTokens, Transform};
 use qlm_block::sections;
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use qlm_program::capability::json::operation_from_json;
@@ -215,6 +216,9 @@ impl ReadPolicy for Flat {
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
     }
+}
+
+impl DerivationPolicy for Flat {
     fn score(
         &mut self,
         _: &QuantityState,

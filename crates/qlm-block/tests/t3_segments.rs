@@ -1,6 +1,6 @@
 //! T3 design check, run by hand (`--ignored`; it fails, not passes, without QLM_T3_MANIFEST and QLM_T3_TEXTS): on
 //! every word prefix of the texts, the frame's records, sentences and question assembled from segments parsed once
-//! equal QuantityState::read of the whole frame. A closed segment is cached by its END token only, as the engine
+//! equal transitional::quantity_state of the whole frame. A closed segment is cached by its END token only, as the engine
 //! marks it, and a later segment with the same end reads the cached mentions inside its own range. Frames whose words
 //! do not split into the frame's tokens one by one are skipped (the engine parses those whole) and counted.
 //!
@@ -11,7 +11,7 @@ use qlm_alu::{Alu, Limits};
 use qlm_block::quantity::mention::{
     frame_records, parse_segment, question, sentences, FrameSegment, Mention,
 };
-use qlm_block::quantity::{frame, NumeralTokens, QuantityLexicon, QuantityState};
+use qlm_block::quantity::{frame, NumeralTokens, QuantityLexicon};
 use std::collections::HashMap;
 
 fn lex_from(v: &serde_json::Value) -> QuantityLexicon {
@@ -112,7 +112,7 @@ fn frame_records_from_segments_equal_the_frame_parse() {
                     .map(|x| x.as_str())
                     .collect();
                 let whole = tokens.split(&fr.join(" "));
-                let want = QuantityState::read(&whole, &lex, &alu).unwrap();
+                let want = qlm_block::transitional::quantity_state(&whole, &lex, &alu).unwrap();
                 prefixes += 1;
                 let (a, b) = (first_tok[r.start], first_tok[r.end]);
                 if toks[a..b] != whole[..] {
