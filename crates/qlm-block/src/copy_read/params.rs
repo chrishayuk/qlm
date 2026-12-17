@@ -167,7 +167,21 @@ impl CopyParams {
 
 impl CopyParams {
     /// The name of something the read keeps on Token nodes.
+    /// The names, under this read's label, of everything it writes on the graph (all derived).
+    pub fn written(&self) -> Vec<String> {
+        WRITTEN.iter().map(|w| self.row(w)).collect()
+    }
+
     pub fn row(&self, what: &str) -> String {
         format!("{}.{what}", self.label)
     }
 }
+
+/// What the copy read writes on the graph, by name under its label ([`CopyParams::row`]): the projection, address,
+/// running-evidence and gate rows, and the relation of a read to its source.
+pub const PROJECTION: &str = "projection";
+pub const ADDRESS: &str = "address";
+pub const RUNNING: &str = "running";
+pub const GATE: &str = "gate";
+pub const READ: &str = "read";
+pub const WRITTEN: [&str; 5] = [PROJECTION, ADDRESS, RUNNING, GATE, READ];

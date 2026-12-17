@@ -879,3 +879,58 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
     assert_eq!(e, GraphEditError::Slot(S::NoSlotRead));
     assert_eq!(e.to_string(), "the stack has no slot read");
 }
+
+/// Every type a slot session's graph holds (Entities, slot facts, the slot read's state) is authoritative or derived.
+#[test]
+fn every_type_on_a_slot_graph_is_authoritative_or_derived() {
+    use qlm_block::compose::reconstruct::category;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    for w in first_span(&m) {
+        s.push(w).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    let declared = s.derived_types();
+    let g = s.document().graph();
+    let unclassified: Vec<String> = (0..g.types.len())
+        .map(|t| g.types.name(t as _).to_string())
+        .filter(|n| category(n, &declared).is_none())
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
+}
+
+/// A slot transplant, then a Token edit of the fact sentence's value word: the fact the transplant replaced is
+/// re-derived from the new word, so the transplant no longer finds what it replaced. Refused, typed
+/// (ReconstructionConflict: target_changed), with the slot memory and the edit log unchanged.
+#[test]
+fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    let span = first_span(&m);
+    for &w in &span {
+        s.push(w).unwrap();
+    }
+    let before = entries(&s);
+    let (&key, slots) = before.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let v = other_value(&m, class, fact.value);
+    s.apply_graph_edit(R::SlotSet {
+        key,
+        class,
+        value: v,
+    })
+    .unwrap();
+    s.push_unscored(20).unwrap();
+    let (slots_before, edits_before) = (entries(&s), s.graph_edits().len());
+    let value_word = span.iter().position(|&w| w == fact.value).unwrap();
+    let node = s.document().graph().token_nodes()[value_word];
+    match s.apply_graph_edit(R::TokenSet { node, token: 22 }) {
+        Err(GraphEditError::Reconstruct(ReconstructError::TargetChanged { .. })) => {}
+        other => panic!("not a conflict: {other:?}"),
+    }
+    assert_eq!(entries(&s), slots_before);
+    assert_eq!(s.graph_edits().len(), edits_before);
+}

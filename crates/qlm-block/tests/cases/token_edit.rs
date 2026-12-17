@@ -187,3 +187,19 @@ fn a_token_edit_and_its_inverse_restore_the_distribution() {
     assert_eq!(a, b);
     assert_eq!(s.graph_edits().len(), 2);
 }
+
+/// Every type a numeric session's graph holds (mentions, Results, the read's rows, the cycle's types) is authoritative
+/// or derived: none keeps hidden authority.
+#[test]
+fn every_type_on_a_numeric_graph_is_authoritative_or_derived() {
+    use qlm_block::compose::reconstruct::category;
+    let mut s = pushed();
+    s.next_log_probs().unwrap();
+    let declared = s.derived_types();
+    let g = s.document().graph();
+    let unclassified: Vec<String> = (0..g.types.len())
+        .map(|t| g.types.name(t as _).to_string())
+        .filter(|n| category(n, &declared).is_none())
+        .collect();
+    assert_eq!(unclassified, Vec::<String>::new());
+}

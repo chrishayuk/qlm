@@ -26,7 +26,9 @@ pub const COMMITTED: &str = "status/committed";
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark, and a committed Result's value, level and operands.
-pub const AUTHORITATIVE_TYPES: [&str; 7] = [
+pub const AUTHORITATIVE_TYPES: [&str; 8] = [
+    // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
+    qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
     SAID_AUTHOR,
     NODE_MARK,
@@ -37,7 +39,11 @@ pub const AUTHORITATIVE_TYPES: [&str; 7] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 24] = [
+pub const DERIVED_TYPES: [&str; 27] = [
+    // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
+    qlm_wgraph::basics::ORIGINAL[1],
+    qlm_wgraph::basics::ORIGINAL[2],
+    qlm_wgraph::basics::ORIGINAL[3],
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
     "sentence",
     "position",

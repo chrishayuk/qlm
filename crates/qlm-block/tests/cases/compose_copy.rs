@@ -537,6 +537,24 @@ mod reconstruction {
         assert_eq!(held(s), held(twin));
     }
 
+    /// Every type the session's graph holds (node features, attributes, edge relations, dense rows) is in exactly one
+    /// category: authoritative or derived. One in neither is a store with hidden authority (a finding).
+    #[test]
+    fn every_type_on_the_graph_is_authoritative_or_derived() {
+        use qlm_block::compose::reconstruct::category;
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let mut s = run(&c, &m, &pushes(&m));
+        s.next_log_probs().unwrap();
+        let declared = s.derived_types();
+        let g = s.document().graph();
+        let unclassified: Vec<String> = (0..g.types.len())
+            .map(|t| g.types.name(t as _).to_string())
+            .filter(|n| category(n, &declared).is_none())
+            .collect();
+        assert_eq!(unclassified, Vec::<String>::new());
+    }
+
     #[test]
     fn a_session_is_its_own_reconstruction() {
         let m = model();

@@ -3,6 +3,7 @@
 //! distribution from a named row of the position node, and what it keeps (address rows, the running evidences,
 //! the gate and the place read when it acted) is written on Token nodes by the caller.
 
+use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
 use super::{address, mix, project, read, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
@@ -66,13 +67,13 @@ impl CopyRead {
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
-        let name = p.row("address");
+        let name = p.row(ADDRESS);
         // the address rows borrowed from the graph (a node without one reads as empty)
         let q: Vec<&[f64]> = (nodes.iter())
             .map(|&n| self.dense(g, n, &name).unwrap_or(&[]))
             .collect();
         let running = (nodes.last())
-            .and_then(|&n| self.dense(g, n, &p.row("running")))
+            .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
         let reading = read(p, &history, &q, &evidence, &running)?;
         Ok(Gathered {
@@ -87,6 +88,10 @@ impl CopyRead {
 impl Operator for CopyRead {
     fn content(&self) -> Id {
         self.id
+    }
+
+    fn derived_types(&self) -> Vec<String> {
+        self.params.written()
     }
 
     fn apply(
@@ -145,7 +150,7 @@ impl Operator for CopyRead {
         let Some(&newest) = nodes.last() else {
             return Ok(Vec::new());
         };
-        let name = p.row("projection");
+        let name = p.row(PROJECTION);
         if self.dense(g, newest, &name).is_some() {
             return Ok(Vec::new());
         }
@@ -157,7 +162,7 @@ impl Operator for CopyRead {
             let zb = (self.dense(g, before, &name)).ok_or(
                 "copy read: the word before has no projection row (a position was skipped)",
             )?;
-            out.push((p.row("address"), address(p, &z, zb)?));
+            out.push((p.row(ADDRESS), address(p, &z, zb)?));
         }
         out.push((name, z));
         Ok(out)
@@ -170,15 +175,15 @@ impl Operator for CopyRead {
         let x = self.gather(g, position)?;
         let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
         let mut out = Settlement {
-            rows: vec![(p.row("running"), running)],
+            rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
         if let Some(r) = x.reading.filter(|r| r.gate > p.threshold) {
             let (place, weight) = r.best();
-            out.rows.push((p.row("gate"), vec![r.gate]));
+            out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {
                 from: Place::Token,
-                relation: p.row("read"),
+                relation: p.row(READ),
                 to: Place::Node(g.token_nodes()[place + 1]),
                 weight,
                 replace: false,

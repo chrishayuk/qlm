@@ -932,6 +932,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         });
     }
 
+    /// The type names the composition's operators declare they write: derived state, which a reconstruction
+    /// regenerates ([`super::reconstruct::category`]).
+    pub fn derived_types(&self) -> Vec<String> {
+        (self.order.iter())
+            .flat_map(|s| s.op.derived_types())
+            .collect()
+    }
+
     /// The committed transitions, in order ([`super::reconstruct`]).
     pub fn transitions(&self) -> impl Iterator<Item = &Transition> {
         self.log.iter().map(|c| &c.transition)
