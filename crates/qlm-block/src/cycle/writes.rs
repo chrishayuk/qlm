@@ -15,8 +15,8 @@
 //!
 //! **One list per settlement.** Every settlement of one accepted word, rows included, is folded into ONE list applied
 //! once ([`crate::compose::steps::write`]): a later step's refused write leaves an earlier step's writes unmade. A
-//! spelled word's rows are written on its Goal, inside the word's region, before anything else of the push (the
-//! region, with them, is released when the word ends), and a read's choice is written in the read phase
+//! spelled word's rows are written on its Goal, inside the word's region, after the spelling advances and before
+//! the word's settlements (the region, with them, is released when the word ends), and a read's choice is written in the read phase
 //! ([`crate::cycle::selection::commit`]); each is one list of its own, recorded
 //! ([`crate::compose::ComposedSession::last_writes`], [`crate::compose::ComposedSession::last_read_writes`]).
 //!

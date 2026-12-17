@@ -5,6 +5,9 @@ use super::*;
 impl NumericStep {
     /// The Boolean read at the current word start (None: no Boolean read, or no status to answer). Whether it applies
     /// is the value read's selection's decision ([`crate::quantity::ValueReadSession`]), made once, where it mixes.
+    /// Perf note: the distribution is now read at every word start of a composition with a Boolean read, even where
+    /// its gate is closed (one slot-memory view and one status lookup); intended, so that one site decides. Measured
+    /// in the perf run; if it matters, the step asks the selection's gate test (`Selection::opens`) before it.
     pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);

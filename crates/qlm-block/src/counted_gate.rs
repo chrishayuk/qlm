@@ -39,8 +39,8 @@ pub struct GateParams {
     /// Components of the coarse key (at most `width`).
     pub coarse_len: usize,
     /// The section's recorded floor: validated and hashed into the step's identity, never used to decide (the numeric
-    /// read's configuration `min_lam` is the one its selection uses). Its removal is a section-format change with an
-    /// identity migration (with AddressEstimator's).
+    /// read's configuration `min_lam` is the one its selection uses). Kept for parity of identity; its migration and
+    /// deletion condition are stated in [`crate::cycle::selection`] ("Policies kept for parity").
     pub min_lam: f64,
 }
 

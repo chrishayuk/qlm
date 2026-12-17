@@ -297,9 +297,10 @@ impl Composition {
                 return Err(format!("{} base words for {v1} ids", w.len()));
             }
         }
-        if data.numeric.as_ref().is_some_and(|n| n.boolean.is_some()) && !has("slots") {
-            return Err("the Boolean read needs a slots stage below it".into());
-        }
+        numeric_step::boolean_needs_memory(
+            data.numeric.as_ref().is_some_and(|n| n.boolean.is_some()),
+            has("slots"),
+        )?;
         if let Some(m) = &data.evidence_mask {
             if m.len() != v1 {
                 return Err(format!(

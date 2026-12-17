@@ -158,6 +158,19 @@ pub use address::{AddressEstimator, AddressTable, Features, ADDRESS_FAMILIES, KI
 
 pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
 
+/// Why a composition with a Boolean read and no slot memory is refused.
+pub(crate) const BOOLEAN_NEEDS_MEMORY: &str = "the Boolean read needs a slots stage below it";
+
+/// The Boolean read answers from the slot memory below it, so a Boolean read without one is refused when it is built
+/// or validated, never when its gate first opens. The one statement of this precondition: the composition's validation
+/// (a checkpoint is refused when written or loaded) and [`NumericStep::new`] (a step built directly) both call it.
+pub(crate) fn boolean_needs_memory(boolean: bool, memory: bool) -> Result<(), String> {
+    match boolean && !memory {
+        true => Err(BOOLEAN_NEEDS_MEMORY.into()),
+        false => Ok(()),
+    }
+}
+
 impl NumericStep {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -171,10 +184,7 @@ impl NumericStep {
     ) -> Result<Self, String> {
         cfg.derive.check()?;
         cfg.expression.check()?;
-        // the Boolean read answers from the slot memory below it: refused here, not when its gate first opens
-        if data.boolean.is_some() && !memory {
-            return Err("the Boolean read needs a slot memory below it".into());
-        }
+        boolean_needs_memory(data.boolean.is_some(), memory)?;
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
             crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)

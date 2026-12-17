@@ -179,6 +179,8 @@ impl ReadTables {
     /// The slot reads' selection: always open (a read with no positive weight proposes nothing), each probability
     /// kept at least [`SLOT_FLOOR`] before its logarithm; a continuation with no outcome inside the row still scales
     /// it.
+    /// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+    /// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
     pub const SELECTION: Selection = Selection {
         opens: Opens::Always,
         floor: Floor::Max(SLOT_FLOOR),

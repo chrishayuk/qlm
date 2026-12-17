@@ -134,3 +134,17 @@ impl QuantityOpProv {
         crate::quantity::graph::QuantityOp::Question.observed()
     }
 }
+
+/// The Boolean read's precondition is stated once: refused without a slot memory, typed, with its one message;
+/// a read without a Boolean read, or one with a memory, passes.
+#[test]
+fn a_boolean_read_without_a_slot_memory_is_refused() {
+    use super::{boolean_needs_memory, BOOLEAN_NEEDS_MEMORY};
+    assert_eq!(
+        boolean_needs_memory(true, false),
+        Err(BOOLEAN_NEEDS_MEMORY.to_string())
+    );
+    assert_eq!(boolean_needs_memory(true, true), Ok(()));
+    assert_eq!(boolean_needs_memory(false, false), Ok(()));
+    assert_eq!(boolean_needs_memory(false, true), Ok(()));
+}

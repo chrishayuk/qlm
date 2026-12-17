@@ -75,6 +75,8 @@ pub struct ValueReadState {
 }
 
 /// After a read's answer: the END word's weight opens where it is above zero.
+/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
 const AFTER_ANSWER: Selection = Selection {
     opens: Opens::Above(0.0),
     floor: Floor::None,
@@ -82,6 +84,8 @@ const AFTER_ANSWER: Selection = Selection {
 };
 
 /// Inside a spelled value: always open (a prefix no value continues proposes nothing).
+/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
 const IN_WORD: Selection = Selection {
     opens: Opens::Always,
     floor: Floor::None,
