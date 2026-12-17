@@ -206,9 +206,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
                 .map_err(rep)?,
                 Step::Committed(&Transition::Push { id, origin, token }) => {
-                    let id = token
-                        .and_then(|k| words.get(k).copied().flatten())
-                        .unwrap_or(id);
+                    // a Token pushed from a word has its word in the log (its push sets it): never a fallback
+                    let id = match token {
+                        None => id,
+                        Some(k) => words.get(k).copied().flatten().ok_or_else(|| {
+                            rep(format!("the pushed Token {k} has no word in the log"))
+                        })?,
+                    };
                     match origin {
                         None => side.push_unscored(id),
                         Some(m) => side.push_unscored_from(id, m),

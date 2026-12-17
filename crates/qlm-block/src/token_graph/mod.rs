@@ -258,7 +258,19 @@ impl TokenGraph {
         Ok(tg)
     }
 
-    /// The working graph (shared handle).
+    /// The working graph, to read (borrowed for as long as the returned guard lives).
+    pub fn graph_ref(&self) -> std::cell::Ref<'_, Graph> {
+        self.graph.borrow()
+    }
+    /// The working graph's shared (writable) handle: the engine's own mechanisms only. A composed session's graph
+    /// changes only through its logged edit route (see [`crate::compose::Document::graph_mut`]). Public only to this
+    /// crate's own tests (feature `reconstruct-fault`).
+    #[cfg(not(feature = "reconstruct-fault"))]
+    pub(crate) fn graph(&self) -> SharedGraph {
+        self.graph.clone()
+    }
+    /// See the build without the feature: public here only for this crate's own tests.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn graph(&self) -> SharedGraph {
         self.graph.clone()
     }
