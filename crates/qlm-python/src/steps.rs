@@ -32,11 +32,23 @@ fn need_len(v: &[f64], n: usize, what: &str) -> PyResult<()> {
     Ok(())
 }
 
-/// ts_prep's tokenizer (the one the CLI and the training data use): lowercase words, numbers
-/// and single other characters.
+/// The tokens of `text` under `segmentation` (a `segmentation` section's JSON), or ts_prep's tokenizer (`text/1`, the
+/// segmentation of every checkpoint without the section): lowercase words, numbers and single other characters. A
+/// checkpoint's own segmentation is `Model.words`.
 #[pyfunction]
-fn tokenize(text: &str) -> Vec<String> {
-    qlm_format::text::tokenize(text)
+#[pyo3(signature = (text, segmentation=None))]
+fn tokenize(
+    py: Python<'_>,
+    text: &str,
+    segmentation: Option<&Bound<'_, PyAny>>,
+) -> PyResult<Vec<String>> {
+    Ok(match segmentation {
+        Some(d) => {
+            let s = crate::text::segmentation_of(py, d)?;
+            qlm_format::text::tokenize_with(&s.segmentation, text)
+        }
+        None => qlm_format::text::tokenize(text),
+    })
 }
 
 /// Download (or re-verify) published checkpoint `name` into `dir`; returns (path, checkpoint

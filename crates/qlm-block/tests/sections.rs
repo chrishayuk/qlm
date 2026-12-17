@@ -359,6 +359,7 @@ fn all(reverse: bool) -> Sections {
             question: Some(5),
         }),
         model: ModelSections::default(),
+        segmentation: Some(sections::SegmentationSection::text_1()),
     }
 }
 
@@ -454,6 +455,7 @@ fn provenance(s: &Sections) -> BTreeMap<String, Value> {
         ("execution_contracts", s.execution_contracts.is_some()),
         ("capability_address", s.capability_address.is_some()),
         ("steps", !s.steps.is_empty()),
+        ("segmentation", s.segmentation.is_some()),
     ] {
         if present {
             names.push(n);
@@ -591,7 +593,10 @@ fn checkpoints_without_sections_are_unchanged() {
     )
     .is_err());
     // the engine knows every section feature (Model::from_checkpoint then refuses the composition ones)
-    for (_, f) in FEATURES.iter().chain(sections::MODEL_FEATURES) {
+    for (_, f) in (FEATURES.iter())
+        .chain(sections::MODEL_FEATURES)
+        .chain(sections::TEXT_FEATURES)
+    {
         assert!(qlm_block::model::SUPPORTED.contains(f), "{f}");
     }
 }

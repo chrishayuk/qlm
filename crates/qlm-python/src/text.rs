@@ -15,14 +15,26 @@ pub struct PyTextLayer {
     pub(crate) inner: b::TextLayer,
 }
 
+/// A `segmentation` section's JSON (a dict) read and checked (qlm_block::sections::segmentation::from_section).
+pub(crate) fn segmentation_of(
+    py: Python<'_>,
+    d: &Bound<'_, PyAny>,
+) -> PyResult<b::sections::SegmentationSection> {
+    let v = crate::from_py_json(py, d)?;
+    b::sections::segmentation::from_section(&v).map_err(err)
+}
+
 #[pymethods]
 impl PyTextLayer {
+    /// `segmentation` (a `segmentation` section's JSON) sets how text is cut into tokens; `text/1` without it.
     #[new]
-    #[pyo3(signature = (vocab, spell=None, text=b::spell::SENTENCES_1))]
+    #[pyo3(signature = (vocab, spell=None, text=b::spell::SENTENCES_1, segmentation=None))]
     fn new(
+        py: Python<'_>,
         vocab: Vec<String>,
         spell: Option<PyRef<'_, PySpellVocab>>,
         text: &str,
+        segmentation: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Self> {
         let inner = match spell {
             Some(s) => b::TextLayer::open(vocab, s.inner.clone(), text),
@@ -30,12 +42,25 @@ impl PyTextLayer {
             None => Err(format!(
                 "text layer {text:?}: a closed vocabulary is \"sentences/1\""
             )),
+        }
+        .map_err(err)?;
+        let inner = match segmentation {
+            Some(d) => inner
+                .with_segmentation(segmentation_of(py, d)?)
+                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            None => inner,
         };
-        Ok(PyTextLayer {
-            inner: inner.map_err(err)?,
-        })
+        Ok(PyTextLayer { inner })
     }
-    /// The tokens of `text` (ts_prep's tokenizer; no sentence ends).
+    /// How the layer cuts text into tokens: the checkpoint's `segmentation` section (its JSON), `text/1` without one.
+    #[getter]
+    fn segmentation(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        crate::to_py_json(
+            py,
+            &b::sections::segmentation::to_section(self.inner.segmentation()),
+        )
+    }
+    /// The tokens of `text` (the layer's segmentation; no sentence ends).
     fn tokens(&self, text: &str) -> Vec<String> {
         self.inner.tokens(text)
     }
