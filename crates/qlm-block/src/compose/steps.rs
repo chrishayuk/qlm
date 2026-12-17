@@ -125,10 +125,11 @@ pub struct PlacedStep {
     pub op: StepOperator,
 }
 
-/// What a step's read phase needs from its session: the derivation policy (the session's, a caller's choice), whether
-/// every frame's derivations run whatever the gate's weight, and how many reads the phase made (it adds to `made`).
+/// What a step's read phase needs from its session: the derivation policy (the session's, a caller's choice; None: the
+/// session has none, and a read that needs one makes nothing), whether every frame's derivations run whatever the
+/// gate's weight, and how many reads the phase made (it adds to `made`).
 pub struct StepReads<'a> {
-    pub policy: &'a mut dyn super::numeric::ReadPolicy,
+    pub policy: Option<&'a mut dyn super::numeric::ReadPolicy>,
     pub every: bool,
     pub made: usize,
 }
@@ -142,16 +143,75 @@ pub fn make_reads(
     range: std::ops::Range<usize>,
     reads: &mut StepReads<'_>,
 ) -> Result<bool, String> {
-    debug_assert!(
-        (order.iter().enumerate())
-            .all(|(i, s)| range.contains(&i) || !s.op.operator().reads_word_start()),
-        "a step with a read phase outside the range read"
-    );
+    if let Some((i, s)) = (order.iter().enumerate())
+        .find(|(i, s)| !range.contains(i) && s.op.operator().reads_word_start())
+    {
+        return Err(PlacementError::ReadOutsideReadPlace {
+            step: s.name.clone(),
+            at: i,
+        }
+        .to_string());
+    }
     let before = g.dense_values();
     for s in &order[range] {
         reads.made += usize::from(s.op.operator().read(g, reads)?);
     }
     Ok(g.dense_values() != before)
+}
+
+/// A step placed where the session cannot run what it declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlacementError {
+    /// A step with a word-start read phase ([`crate::cycle::Operator::reads_word_start`]) stands outside the place
+    /// whose reads the session makes (above the open vocabulary, below the steps on the complete distribution).
+    ReadOutsideReadPlace { step: String, at: usize },
+    /// The steps with a read phase are not one run of the order.
+    ReadsNotContiguous { first: usize, gap: usize },
+}
+
+impl std::fmt::Display for PlacementError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlacementError::ReadOutsideReadPlace { step, at } => write!(
+                f,
+                "step '{step}' (at {at}) has a word-start read: only a step above the open vocabulary and below \
+                 the complete distribution can"
+            ),
+            PlacementError::ReadsNotContiguous { first, gap } => write!(
+                f,
+                "the steps with a word-start read run from {first} with a step without one at {gap}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PlacementError {}
+
+/// The steps of `order` with a word-start read phase: one run of it (refused otherwise); empty where none has one.
+pub fn read_place(order: &[PlacedStep]) -> Result<std::ops::Range<usize>, PlacementError> {
+    let reads = |i: &usize| order[*i].op.operator().reads_word_start();
+    let Some(first) = (0..order.len()).find(reads) else {
+        return Ok(0..0);
+    };
+    let end = (first..order.len())
+        .find(|i| !reads(i))
+        .unwrap_or(order.len());
+    match (end..order.len()).find(reads) {
+        Some(_) => Err(PlacementError::ReadsNotContiguous { first, gap: end }),
+        None => Ok(first..end),
+    }
+}
+
+/// Refuses steps with a word-start read in `steps` (placed where the session makes no reads: below the open
+/// vocabulary, or on the complete distribution), naming the first with its place in the order (`offset` + its index).
+pub fn refuse_reads(steps: &[PlacedStep], offset: usize) -> Result<(), PlacementError> {
+    match (steps.iter().enumerate()).find(|(_, s)| s.op.operator().reads_word_start()) {
+        Some((i, s)) => Err(PlacementError::ReadOutsideReadPlace {
+            step: s.name.clone(),
+            at: offset + i,
+        }),
+        None => Ok(()),
+    }
 }
 
 /// The operator of a placed step: model data, shared by the sessions.

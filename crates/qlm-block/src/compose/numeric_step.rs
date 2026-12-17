@@ -521,7 +521,11 @@ impl Operator for NumericStep {
         true
     }
     fn read(&self, g: &mut Graph, reads: &mut super::StepReads<'_>) -> Result<bool, String> {
-        self.read_with(g, &mut *reads.policy, reads.every)
+        match reads.policy.as_deref_mut() {
+            Some(policy) => self.read_with(g, policy, reads.every),
+            // a session without a derivation policy makes no read
+            None => Ok(false),
+        }
     }
     fn room(&self, g: &Graph) -> Result<(), String> {
         NumericStep::room(self, g)

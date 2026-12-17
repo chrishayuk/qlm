@@ -133,28 +133,28 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let start = self.transition_start();
         let advanced = self.advance_steps(tok, origin)?;
         self.extended = None;
-        // rows for the spelled word's Goal: declared before the open vocabulary's push (SPELL opens the word's region)
-        let word_rows: Vec<(String, Vec<f64>)> =
-            (advanced.iter().flat_map(|a| a.word_rows.iter().cloned())).collect();
-        {
-            let mut g = self.doc.graph_mut();
-            for (name, row) in &word_rows {
-                (g.declare_dense(name, row.len())).map_err(|e| format!("row {name}: {e:?}"))?;
-            }
-        }
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok, origin)?,
         };
+        // the steps' rows for the spelled word: written on its Goal (in the word's region), through the one routine
+        let word_rows: Vec<(String, Vec<f64>)> = (advanced.iter())
+            .flat_map(|a| a.word_rows.iter().cloned())
+            .collect();
         if !word_rows.is_empty() {
             let goal = (self.spelling.as_ref())
                 .map(|open| open.goal)
                 .ok_or("a step wrote rows for a spelled word where none is being spelled")?;
-            let mut g = self.doc.graph_mut();
-            for (name, row) in &word_rows {
-                let t = g.types.get(name).expect("declared above");
-                (g.set_dense(goal, t, row)).map_err(|e| format!("row {name}: {e:?}"))?;
-            }
+            let rows: Vec<crate::cycle::GraphWrite> = (word_rows.into_iter())
+                .map(|(name, values)| crate::cycle::GraphWrite::Row {
+                    at: crate::cycle::Place::Node(goal),
+                    name,
+                    values,
+                })
+                .collect();
+            let applied = crate::cycle::apply_writes(&mut self.doc.graph_mut(), None, &rows)
+                .map_err(|e| e.to_string())?;
+            self.written.extend(applied);
         }
         self.incomplete = true;
         self.pushed += 1;
@@ -165,7 +165,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             (_, o) => o,
         };
         if let Some(b) = base_tok {
-            // the word ends: its author was given to the steps' transitions ([`Self::author_if_word_ends`])
+            // the word ends: its author was given to the steps' transitions ([`Self::word_author_with`])
             let origin = self.word_origin.take();
             self.word_stated = false;
             self.word_any_origin = false;
@@ -258,7 +258,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             // word start stays made, as if it had been asked for) rather than part-way
             self.admissible(tok, origin)?;
         }
-        let author = self.author_if_word_ends(origin);
+        let author = self.word_author_with(origin);
+        // from here a failure ends the transition part-way: the session's rollback replays it
+        self.incomplete = true;
         let mut out = Vec::with_capacity(self.order.len());
         for i in 0..self.order.len() {
             let op = self.order[i].op.clone();
@@ -278,7 +280,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 // not read for this id: any row of the right width
                 false => vec![0.0; self.n_vocab()],
             };
-            self.incomplete = true;
             let mut at = crate::cycle::AdvanceAt {
                 author,
                 said: &mut self.traces,
@@ -291,9 +292,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(out)
     }
 
-    /// The author of the word `tok` of origin `origin` ends, if it ends one: from its ids' origins so far and this
-    /// one's ([`crate::compose::author::word`]).
-    fn author_if_word_ends(&self, origin: Option<Mode>) -> Option<Mode> {
+    /// The author the word in progress has with an id of origin `origin` added: from its ids' origins so far and
+    /// this one's ([`crate::compose::author::word`]). Given to every step's transition; a step writes it only where
+    /// the id ends the word.
+    fn word_author_with(&self, origin: Option<Mode>) -> Option<Mode> {
         use crate::compose::numeric_step::author;
         let stated = self.word_stated | !origin.is_some_and(author::produced);
         let any_origin = self.word_any_origin | origin.is_some();

@@ -269,6 +269,70 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert_eq!(s.unclassified_types(), Vec::<String>::new());
 }
 
+/// A step with a word-start read (it changes no distribution).
+struct WordStartReader;
+
+impl qlm_block::cycle::Operator for WordStartReader {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/word-start-reader").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn reads_word_start(&self) -> bool {
+        true
+    }
+    fn read(
+        &self,
+        _: &mut qlm_wgraph::Graph,
+        _: &mut qlm_block::compose::StepReads<'_>,
+    ) -> Result<bool, String> {
+        Ok(true)
+    }
+}
+
+/// A step that is not the numeric read but declares a word-start read is refused, typed, when the session is
+/// built, wherever it is placed where the session makes no reads (below the open vocabulary, or on the complete
+/// distribution): it is never silently left unread.
+#[test]
+fn a_word_start_read_outside_the_read_place_is_refused_at_build() {
+    let m = model();
+    // below the open vocabulary the step is the order's first; on the complete distribution it follows the open
+    // vocabulary's step
+    for (place, at) in [(Some(0), 0), (None, 1)] {
+        let data = ComposeData {
+            char_ngram: Some(Arc::new(ngram())),
+            order: order_of(0, [(place, step(Arc::new(WordStartReader)))]).unwrap(),
+            ..Default::default()
+        };
+        let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+        let e = c
+            .session_with(m.clone(), Policy::Threshold, 100, None)
+            .err()
+            .expect("refused");
+        assert!(
+            e.contains(&format!("step 'operator' (at {at}) has a word-start read")),
+            "{place:?}: {e}"
+        );
+    }
+}
+
 /// A step that changes no distribution and, by its transition at each pushed id, marks the word's Token with its
 /// word and the Token before it as followed; its room is refused once `refuse_at` Tokens are on the graph.
 struct Advancer {

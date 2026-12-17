@@ -7,10 +7,11 @@ mod common;
 
 use common::quantity::*;
 use qlm_alu::{AluOp, Value};
+use qlm_block::cycle::{apply_writes, Place};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{
-    answer_values, commit_results, derive_on_graph, reject_result, result_status,
-    write_derivations, write_records, write_said, QuantityTypes,
+    answer_values, commit_results, derive_on_graph, reject_result, result_status, said_writes,
+    write_derivations, write_records, QuantityTypes,
 };
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
@@ -345,7 +346,15 @@ fn expression_and_commitment_are_independent() {
     let v = Value::Int(7.into());
     // one saying supported by three Results of three statuses: each is linked with its own weight, none moves
     let support = [(chosen, 0.5), (candidate, 0.25), (rejected, 0.125)];
-    write_said(&mut g, &t, said[0], 1, v.clone(), goal, &support).unwrap();
+    // a saying is a list of writes, applied by the one routine
+    let say = |g: &mut Graph, at: usize, support: &[(usize, f64)]| -> Result<(), String> {
+        let list = said_writes(g, Place::Node(at), 1, v.clone(), goal, support)
+            .map_err(|e| format!("{e:?}"))?;
+        apply_writes(g, None, &list)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    };
+    say(&mut g, said[0], &support).unwrap();
     assert_eq!(status(&g), before);
     let out = g.edges(said[0], t.expresses);
     assert_eq!(
@@ -355,14 +364,14 @@ fn expression_and_commitment_are_independent() {
     assert_eq!(g.edges(said[0], t.responds_to)[0].dst, goal);
     // no supporting Result: what was said and what it responds to are recorded, and nothing is invented
     let results = g.nodes_of(NodeKind::Result).len();
-    write_said(&mut g, &t, said[1], 1, v.clone(), goal, &[]).unwrap();
+    say(&mut g, said[1], &[]).unwrap();
     assert_eq!(g.attr(said[1], t.said_value), Some(&v));
     assert!(g.edges(said[1], t.expresses).is_empty());
     assert_eq!(g.edges(said[1], t.responds_to).len(), 1);
     assert_eq!(g.nodes_of(NodeKind::Result).len(), results);
     assert_eq!(status(&g), before);
     // a saying expresses Results only, and runs from a Token to a Goal: refused with nothing written
-    assert!(write_said(&mut g, &t, said[2], 1, v.clone(), goal, &[(goal, 1.0)]).is_err());
-    assert!(write_said(&mut g, &t, chosen, 1, v.clone(), goal, &[]).is_err());
+    assert!(say(&mut g, said[2], &[(goal, 1.0)]).is_err());
+    assert!(say(&mut g, chosen, &[]).is_err());
     assert_eq!(g.attr(said[2], t.said_value), None);
 }

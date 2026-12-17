@@ -3,12 +3,14 @@
 //! routine every such write goes through.
 //!
 //! A write list is **not** an effect ([`crate::effects`]): it has no content id, no roles and no state versions.
-//! It ensures Entity nodes and adds or replaces edges, nothing else. A replaced edge is an overwrite: the old
-//! value is gone, not superseded by a new version.
+//! It ensures Entity nodes, adds, replaces or removes edges, sets attributes and sets dense rows, nothing else. A
+//! replaced edge, attribute or row is an overwrite: the old value is gone, not superseded by a new version.
 //!
-//! **All or nothing.** Every write is checked against the graph's budgets in force (new nodes, and the edges
-//! each source node would hold) before the first one is made; a refusal names its cause and leaves the graph as
-//! it was. The list has no bound of its own: the budgets bound it.
+//! **All or nothing.** Every write is checked before the first one is made: against the graph's budgets in force
+//! (new nodes, the edges each source node would hold at every point of the list, new dense values), that every node
+//! it writes on is writable in the open scope, that an attribute's node reference names a node, and that a row has
+//! its type's width and finite values. A refusal names its cause and leaves the graph as it was. The list has no
+//! bound of its own: the budgets bound it.
 
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::NodeId;
@@ -55,6 +57,13 @@ pub enum GraphWrite {
         name: String,
         value: Value,
     },
+    /// Dense row `name` of the node at `at` is set to `values` (declared, as values, at their width if the type is
+    /// new; finite values only).
+    Row {
+        at: Place,
+        name: String,
+        values: Vec<f64>,
+    },
 }
 
 /// Why a list was refused (nothing was written).
@@ -69,8 +78,12 @@ pub enum WriteRefusal {
     /// A write names the accepted word's Token, or one before it, where no word is being accepted or the
     /// document holds fewer Tokens.
     NoToken,
-    /// An edge weight that is not finite.
+    /// An edge weight or a row value that is not finite.
     Weight,
+    /// A row whose width is not its type's, or whose type holds log-values.
+    RowWidth(String),
+    /// An attribute names a node that is not on the graph.
+    NoReference,
     /// The graph refused otherwise.
     State(StateError),
 }
@@ -84,7 +97,19 @@ impl std::fmt::Display for WriteRefusal {
             }
             WriteRefusal::NoNode(n) => write!(f, "graph writes refused: no node {n}"),
             WriteRefusal::NoToken => write!(f, "graph writes refused: no word is being accepted"),
-            WriteRefusal::Weight => write!(f, "graph writes refused: a weight that is not finite"),
+            WriteRefusal::Weight => write!(f, "graph writes refused: a value that is not finite"),
+            WriteRefusal::RowWidth(r) => {
+                write!(
+                    f,
+                    "graph writes refused: row {r} is not of its type's width or range"
+                )
+            }
+            WriteRefusal::NoReference => {
+                write!(
+                    f,
+                    "graph writes refused: an attribute names a node that is not on the graph"
+                )
+            }
             WriteRefusal::State(e) => write!(f, "graph writes refused: {e:?}"),
         }
     }
@@ -100,14 +125,15 @@ fn state(e: StateError) -> WriteRefusal {
 }
 
 /// What a list wrote, in order, every node by its id: the Entity nodes it added (word, node), its edges (from,
-/// relation, to, weight, whether it replaced), the relations it cleared (node, relation) and the attributes it set
-/// (node, name, value). Kept by the caller for traces and replay.
+/// relation, to, weight, whether it replaced), the relations it cleared (node, relation), the attributes it set
+/// (node, name, value) and the rows it set (node, name). Kept by the caller for traces and replay.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppliedWrites {
     pub entities: Vec<(u32, NodeId)>,
     pub edges: Vec<(NodeId, String, NodeId, f64, bool)>,
     pub removed: Vec<(NodeId, String)>,
     pub attrs: Vec<(NodeId, String, Value)>,
+    pub rows: Vec<(NodeId, String)>,
 }
 
 impl AppliedWrites {
@@ -116,6 +142,7 @@ impl AppliedWrites {
             && self.edges.is_empty()
             && self.removed.is_empty()
             && self.attrs.is_empty()
+            && self.rows.is_empty()
     }
 
     /// Adds what another list wrote after this one's.
@@ -124,6 +151,7 @@ impl AppliedWrites {
         self.edges.extend(other.edges);
         self.removed.extend(other.removed);
         self.attrs.extend(other.attrs);
+        self.rows.extend(other.rows);
     }
 }
 
@@ -167,6 +195,10 @@ pub fn apply_writes(
     let mut new: BTreeSet<u32> = BTreeSet::new();
     let mut held: BTreeMap<(Source, String), usize> = BTreeMap::new();
     let mut total: BTreeMap<Source, (usize, usize)> = BTreeMap::new(); // (now, peak)
+                                                                       // nodes written on without an edge (attributes, rows): checked writable; new dense values
+    let mut touched: BTreeSet<NodeId> = BTreeSet::new();
+    let mut new_rows: BTreeSet<(NodeId, String)> = BTreeSet::new();
+    let mut dense = 0usize;
     let place = |g: &Graph, new: &BTreeSet<u32>, p: &Place| match *p {
         Place::Token => token.map(Source::Old).ok_or(WriteRefusal::NoToken),
         Place::Earlier(k) => earlier(k).map(Source::Old),
@@ -225,12 +257,38 @@ pub fn apply_writes(
                 let src = place(g, &new, from)?;
                 change(src, relation, &|_| 0);
             }
-            GraphWrite::Attr { at, .. } => {
-                place(g, &new, at)?;
+            GraphWrite::Attr { at, value, .. } => {
+                if let Source::Old(n) = place(g, &new, at)? {
+                    touched.insert(n);
+                }
+                if let Value::Ref(r) = value {
+                    if !(r.index()).is_some_and(|m| g.kind(m).is_some()) {
+                        return Err(WriteRefusal::NoReference);
+                    }
+                }
+            }
+            GraphWrite::Row { at, name, values } => {
+                if values.is_empty() || values.iter().any(|x| !x.is_finite()) {
+                    return Err(match values.is_empty() {
+                        true => WriteRefusal::RowWidth(name.clone()),
+                        false => WriteRefusal::Weight,
+                    });
+                }
+                let declared = g.types.get(name).and_then(|t| g.dense_declared(t));
+                if declared.is_some_and(|d| d != (values.len(), false)) {
+                    return Err(WriteRefusal::RowWidth(name.clone()));
+                }
+                if let Source::Old(n) = place(g, &new, at)? {
+                    touched.insert(n);
+                    let has = (g.types.get(name)).is_some_and(|t| g.dense(n, t).is_some());
+                    if !has && new_rows.insert((n, name.clone())) {
+                        dense += values.len();
+                    }
+                }
             }
         }
     }
-    let mut room: Vec<(NodeId, usize)> = Vec::new();
+    let mut room: Vec<(NodeId, usize)> = touched.into_iter().map(|n| (n, 0)).collect();
     for (src, (_, peak)) in total {
         match src {
             Source::Old(n) => room.push((n, peak.saturating_sub(g.out_edges(n).len()))),
@@ -239,6 +297,7 @@ pub fn apply_writes(
         }
     }
     g.room_for(new.len(), &room).map_err(state)?;
+    g.room_for_dense(dense).map_err(state)?;
     // write
     let mut out = AppliedWrites::default();
     let node = |g: &Graph, p: &Place| match *p {
@@ -292,6 +351,12 @@ pub fn apply_writes(
                 let t = g.types.id(name);
                 g.set_attr(n, t, value.clone()).map_err(state)?;
                 out.attrs.push((n, name.clone(), value.clone()));
+            }
+            GraphWrite::Row { at, name, values } => {
+                let n = node(g, at);
+                let t = g.declare_dense(name, values.len()).map_err(state)?;
+                g.set_dense(n, t, values).map_err(state)?;
+                out.rows.push((n, name.clone()));
             }
         }
     }

@@ -26,12 +26,13 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
     /// The order: every step of the session, as it is applied. `order[..below]` stand below the open
     /// vocabulary (their result is one distribution per position, cached); then the open vocabulary's step
-    /// (`spell_at`) and the computation reads' (`numeric_at`); `order[complete..]` apply to the complete
-    /// distribution, at a word start only.
+    /// (`spell_at`) and the steps with a word-start read (`reads_at`: the computation reads); `order[complete..]`
+    /// apply to the complete distribution, at a word start only.
     order: Vec<PlacedStep>,
     below: usize,
     spell_at: Option<usize>,
-    numeric_at: Option<usize>,
+    /// The steps whose word-start reads the session makes ([`super::steps::read_place`]).
+    reads_at: std::ops::Range<usize>,
     complete: usize,
     /// The open vocabulary's operator.
     spell: Option<Arc<SpellStep>>,
@@ -198,6 +199,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let cycle_types = crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), 1);
         let below = order.len();
         super::steps::check(&order, &[below])?;
+        super::steps::refuse_reads(&order, 0).map_err(|e| e.to_string())?;
         if let Some(s) = &spell {
             order.push(PlacedStep {
                 rows: false,
@@ -212,7 +214,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             base,
             below,
             spell_at: spell.as_ref().map(|_| below),
-            numeric_at: None,
+            reads_at: 0..0,
             complete: order.len(),
             order,
             spell,
@@ -260,6 +262,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The same (empty) session with `steps` at the end of its order: they apply to the complete distribution
     /// (above the open vocabulary and the computation reads), at a word start only.
     pub(super) fn with_complete(mut self, steps: Vec<PlacedStep>) -> Result<Self, String> {
+        super::steps::refuse_reads(&steps, self.order.len()).map_err(|e| e.to_string())?;
         self.order.extend(steps);
         super::steps::check(&self.order, &[self.below, self.complete])?;
         Ok(self)
@@ -392,8 +395,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             op: super::steps::StepOperator::Numeric(step.clone()),
         };
         self.order.insert(self.complete, placed);
-        self.numeric_at = Some(self.complete);
         self.complete += 1;
+        self.reads_at = super::steps::read_place(&self.order).map_err(|e| e.to_string())?;
         self.numeric = Some(step);
         self.policy = Some(policy);
         Ok(self)

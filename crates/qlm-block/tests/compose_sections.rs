@@ -468,6 +468,32 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
             && !slot_relations.contains(&e.1.as_str())),
         "no slot edge: {w:?}"
     );
+    // and the rest is the numeric settlement's: its attributes, its removals, nothing of another step
+    {
+        use qlm_block::compose::{
+            NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, SAID_AUTHOR, WORD_AUTHOR,
+        };
+        use qlm_block::quantity::graph::names as q;
+        let attrs = [
+            WORD_AUTHOR,
+            SAID_AUTHOR,
+            NUMERIC_ANSWERED,
+            NUMERIC_CONTINUES,
+            q::EXPIRED,
+            q::SAID_VALUE,
+            q::LENGTH,
+        ];
+        assert!(
+            (w.attrs.iter()).all(|a| attrs.contains(&a.1.as_str())),
+            "{w:?}"
+        );
+        let removed = [q::CANDIDATE, NUMERIC_OFFER];
+        assert!(
+            (w.removed.iter()).all(|r| removed.contains(&r.1.as_str())),
+            "{w:?}"
+        );
+        assert!(w.rows.is_empty(), "no spelled word: {w:?}");
+    }
     let mut t = c
         .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
         .unwrap();

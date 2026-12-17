@@ -20,7 +20,7 @@
 //!   state (with every Result it consumed), one with `rejected` (the cycle's existing mark, [`crate::cycle::REJECTED`]) was refused and is still on the graph, one
 //!   with neither is a candidate. [`commit_results`] and [`reject_result`] are the only writers;
 //! - `asked` runs from what motivated a Result (a Goal here) to the Result the selector chose for it;
-//! - saying is written by emission ([`write_said`]): the said Token carries the exact value said, `responds_to`
+//! - saying is written by emission ([`said_writes`], applied by [`crate::cycle::apply_writes`]): the said Token carries the exact value said, `responds_to`
 //!   the Goal, and `expresses` every Result on the graph known to have produced that value. Saying never changes a
 //!   status, and a committed Result need never be said.
 //!
@@ -29,6 +29,7 @@
 use super::derive::derive_with;
 use super::transform::Transform;
 use super::{Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand, QuantityState};
+use crate::cycle::{GraphWrite, Place};
 use qlm_alu::Alu;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
@@ -292,16 +293,6 @@ pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), 
     g.set_attr(n, t.rejected, Value::Bool(true))
 }
 
-/// Marks Result `n` expired: an offer that ended without the selector committing it. A committed Result is left
-/// as it is (returns false); the mark says nothing of rejection.
-pub fn expire_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<bool, StateError> {
-    if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true)) {
-        return Ok(false);
-    }
-    g.set_attr(n, t.expired, Value::Bool(true))?;
-    Ok(true)
-}
-
 /// Whether Result `n` is an expired offer.
 pub fn result_expired(g: &Graph, n: NodeId, t: &QuantityTypes) -> bool {
     g.attr(n, t.expired) == Some(&Value::Bool(true))
@@ -313,21 +304,26 @@ pub fn result_status(g: &Graph, n: NodeId, t: &QuantityTypes) -> (bool, bool) {
     (is(t.committed), is(t.rejected))
 }
 
-/// Records that the value `value` was said over `length` Token nodes starting at `token`, in response to `goal`.
-/// `results` are the Results on the graph known to have produced the said value, each with the weight the sayer
-/// gave it when it spoke (for the numeric read, the derivation's probability in that read: a statistic of the
-/// read, not evidence of which Result was meant). None is picked among them, none is created, and no status
-/// changes. Checked for room first: a refusal writes nothing.
-pub fn write_said(
-    g: &mut Graph,
-    t: &QuantityTypes,
-    token: NodeId,
+/// The writes that record that `value` was said over `length` Token nodes starting at `at`, in response to `goal`:
+/// the value and the length on the Token, `responds_to` the Goal, and `expresses` each of `results`, the Results on
+/// the graph known to have produced the said value, each with the weight the sayer gave it when it spoke (for the
+/// numeric read, the derivation's probability in that read: a statistic of the read, not evidence of which Result
+/// was meant). None is picked among them, none is created, and no status changes. Applied by
+/// [`crate::cycle::apply_writes`], which checks room first: a refusal writes nothing.
+pub fn said_writes(
+    g: &Graph,
+    at: Place,
     length: usize,
     value: Value,
     goal: NodeId,
     results: &[(NodeId, f64)],
-) -> Result<(), StateError> {
-    if g.kind(token) != Some(NodeKind::Token) || g.kind(goal) != Some(NodeKind::Goal) {
+) -> Result<Vec<GraphWrite>, StateError> {
+    let at_token = match at {
+        Place::Node(n) => g.kind(n) == Some(NodeKind::Token),
+        Place::Token | Place::Earlier(_) => true,
+        Place::Entity(_) => false,
+    };
+    if !at_token || g.kind(goal) != Some(NodeKind::Goal) {
         return Err(StateError::Malformed(
             "a saying runs from a Token to a Goal",
         ));
@@ -338,14 +334,25 @@ pub fn write_said(
     {
         return Err(StateError::Malformed("a saying expresses Results"));
     }
-    g.room_for(0, &[(token, 1 + results.len())])?;
-    g.set_attr(token, t.said_value, value)?;
-    g.set_attr(token, t.length, int(length))?;
-    g.add_edge(token, t.responds_to, goal, 1.0)?;
-    for &(r, w) in results {
-        g.add_edge(token, t.expresses, r, w)?;
-    }
-    Ok(())
+    let attr = |name: &str, value| GraphWrite::Attr {
+        at: at.clone(),
+        name: name.into(),
+        value,
+    };
+    let edge = |relation: &str, to, weight| GraphWrite::Edge {
+        from: at.clone(),
+        relation: relation.into(),
+        to: Place::Node(to),
+        weight,
+        replace: false,
+    };
+    let mut w = vec![
+        attr(names::SAID_VALUE, value),
+        attr(names::LENGTH, int(length)),
+        edge(names::RESPONDS_TO, goal, 1.0),
+    ];
+    w.extend(results.iter().map(|&(r, p)| edge(names::EXPRESSES, r, p)));
+    Ok(w)
 }
 
 /// Writes a derivation set computed elsewhere as Result nodes (level-0 items are the records' own

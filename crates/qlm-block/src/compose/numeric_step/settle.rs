@@ -100,7 +100,6 @@ impl NumericStep {
         ends: Ends,
         author: Option<Mode>,
     ) -> Result<Settlement, String> {
-        use crate::quantity::graph::names as q;
         let mut w = Vec::new();
         let attr = |at: Place, name: &str, value: Value| GraphWrite::Attr {
             at,
@@ -131,24 +130,17 @@ impl NumericStep {
             w.push(attr(Place::Token, NUMERIC_ANSWERED, Value::Bool(true)));
         }
         if let Some(s) = ends.said {
-            if g.kind(s.goal) != Some(NodeKind::Goal) {
-                return Err("a saying runs from a Token to a Goal".into());
-            }
-            if (s.results.iter()).any(|r| g.kind(r.0) != Some(NodeKind::Result)) {
-                return Err("a saying expresses Results".into());
-            }
-            let first = token(s.tokens - 1);
-            w.push(attr(first.clone(), q::SAID_VALUE, s.value));
-            w.push(attr(first.clone(), q::LENGTH, Value::int(s.tokens as i64)));
-            w.push(edge(
+            let back = (s.tokens.checked_sub(1)).ok_or("a said value over no Token node")?;
+            let first = token(back);
+            let said = crate::quantity::graph::said_writes(
+                g,
                 first.clone(),
-                q::RESPONDS_TO,
-                Place::Node(s.goal),
-                1.0,
-            ));
-            for &(r, p) in &s.results {
-                w.push(edge(first.clone(), q::EXPRESSES, Place::Node(r), p));
-            }
+                s.tokens,
+                s.value,
+                s.goal,
+                &s.results,
+            );
+            w.extend(said.map_err(|e| format!("{e:?}"))?);
             // who wrote the span: its earlier words' authors on their Tokens, and this word's
             let nodes = g.token_nodes();
             let earlier = (nodes.len() + 1)
