@@ -44,7 +44,8 @@ impl NumericStep {
             return Ok(None);
         };
         if !self.memory {
-            return Err("the Boolean read needs a slot memory below it".into());
+            // refused at construction (boolean_needs_memory); kept so a step can never read past its precondition
+            return Err(super::BOOLEAN_NEEDS_MEMORY.into());
         }
         let mem = SlotView::of(g);
         let index = &self.kernel.config().base_words;

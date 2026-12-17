@@ -21,6 +21,8 @@ use crate::select::finite_nonneg;
 use std::collections::{BTreeMap, HashMap};
 
 /// The least probability the slot reads take a logarithm of.
+/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
 pub const SLOT_FLOOR: f64 = 1e-300;
 
 /// Context key: the last `context` tokens, -1 for positions before the start.

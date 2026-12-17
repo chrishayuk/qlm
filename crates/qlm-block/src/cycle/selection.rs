@@ -15,22 +15,39 @@
 //! (see [`crate::mix`]): they are declared data, never a branch on the family. Folding them into one sense and one
 //! form changes the last bits of every checkpoint qualified on them: a qualification change, not this contract's.
 //!
-//! **Policies kept for parity.** One implementation is not yet one policy: some families' decisions are still
-//! declared in code, for bit-identical parity with the delivered models. Each is listed here with its migration and
-//! deletion condition:
-//! - `quantity::read`'s `AFTER_ANSWER` and `IN_WORD`, and `slots::read`'s `SELECTION` (with `SLOT_FLOOR`).
-//!   Migration: each becomes a field of its family's checkpoint section, read into a [`Selection`] (T8, model-defined
-//!   parameters). Deletion condition: the code constant is deleted in the commit that reads the section field, once
-//!   every delivered checkpoint carries the field (written by an identity migration) and the zero-difference gate
-//!   passes on them.
-//! - The counted gate section's `min_lam` (`CountedGateParams::min_lam`): hashed into the numeric step's identity,
-//!   never decides (the numeric-read configuration's `min_lam` is the one [`Opens`] uses). Migration: a gate section
-//!   format version without the field, with an identity migration mapping old step ids to new (together with
-//!   AddressEstimator's dead `min_lam`). Deletion condition: that format version is the one written, and every
-//!   delivered checkpoint has been migrated and passes the zero-difference gate.
+//! **Policies kept for parity.** One implementation is not yet one policy. A family's selection has four parts:
+//! - its open test's SENSE: `Above` (strict), `AtLeast` (inclusive) or `Always`;
+//! - its floor KIND (`None`, `Add`, `Max`);
+//! - its `Empty` policy;
+//! - its proposal's `Scale` form.
 //!
-//! The copy read's and the value read's selections are already model data (`CopyParams`, the numeric-read
-//! configuration).
+//! Only some VALUES are model data today. The rest are set in code for bit-identical parity with the delivered models.
+//!
+//! What is still code, by family (values that are data in parentheses):
+//! - copy read (`copy_read::compute::selection`, `proposal`): `Above` (threshold: `CopyParams`), floor `Add`
+//!   (tiny: `CopyParams`), `Empty::Scale`, `Scale::Gate`.
+//! - value and Boolean reads (`quantity::read`: `selection`, `value_proposal`, `answer_proposal`): `AtLeast` (min_lam:
+//!   the numeric-read configuration), floor `None`, `Empty::Scale`, `Scale::Gate`.
+//! - after an answer (`quantity::read::AFTER_ANSWER`): `Above(0)`, floor `None`, `Empty::Scale`, `Scale::Gate`,
+//!   all code (the END weight post_mu is derived from data).
+//! - inside a spelled value (`quantity::read::IN_WORD`): `Always`, floor `None`, `Empty::Scale`,
+//!   `Scale::ShareOfGated`, all code.
+//! - slot reads (`slots::read::SELECTION`, `SLOT_FLOOR`, `mix`, `post`): `Always`, floor `Max(SLOT_FLOOR)`,
+//!   `Empty::Scale`; `Scale::GateOfShare` (`mix`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
+//!   are data).
+//!
+//! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its checkpoint section, read into a
+//! [`Selection`] and its proposal's `Scale` (T8, model-defined parameters).
+//! **Deletion condition:** a family's code constants are deleted in the commit that reads those fields, once every
+//! delivered checkpoint carries them (written by an identity migration) and the zero-difference gate passes on them.
+//!
+//! Dead parameters kept for identity (hashed, never deciding):
+//! - the counted gate section's `min_lam` (`GateParams::min_lam`);
+//! - the address table's `AddressEstimator::min_lam`.
+//!
+//! **Migration:** a section format version without them, with an identity migration mapping old step ids to new.
+//! **Deletion condition:** that format version is the one written, and every delivered checkpoint has been migrated
+//! and passes the zero-difference gate.
 
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};

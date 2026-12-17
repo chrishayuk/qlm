@@ -103,28 +103,47 @@ fn an_outcome_outside_the_row_is_refused() {
 #[test]
 fn this_is_the_only_mixture_call_site() {
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut callers = Vec::new();
+    let mut files = Vec::new();
     let mut dirs = vec![src.clone()];
     while let Some(d) = dirs.pop() {
         for e in std::fs::read_dir(&d).unwrap() {
             let p = e.unwrap().path();
             if p.is_dir() {
                 dirs.push(p);
-            } else if p.extension().is_some_and(|x| x == "rs")
-                // a test module in a file of its own (`#[path = "…_tests.rs"]`) is tests, not code
-                && !p.to_string_lossy().ends_with("_tests.rs")
-            {
-                let text = std::fs::read_to_string(&p).unwrap();
-                // the code, not its tests
-                let code = text.split("#[cfg(test)]").next().unwrap_or_default();
-                let calls = (code.lines())
-                    .filter(|l| !l.trim_start().starts_with("//"))
-                    .filter(|l| l.contains("linear_in_probability("))
-                    .count();
-                if calls > 0 {
-                    callers.push((p.strip_prefix(&src).unwrap().display().to_string(), calls));
-                }
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                files.push(p);
             }
+        }
+    }
+    // a file is tests, not code, only where a module declares it so: `#[cfg(test)]` then `#[path = "…"]`
+    let mut test_files = std::collections::HashSet::new();
+    for p in &files {
+        let text = std::fs::read_to_string(p).unwrap();
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        for w in lines.windows(2) {
+            let declared = (w[1].strip_prefix("#[path = \"")).and_then(|s| s.strip_suffix("\"]"));
+            if let (true, Some(name)) = (w[0] == "#[cfg(test)]", declared) {
+                test_files.insert(p.parent().unwrap().join(name));
+            }
+        }
+    }
+    assert!(
+        test_files
+            .iter()
+            .any(|p| p.ends_with("cycle/selection_tests.rs")),
+        "the scan finds this file's own declaration"
+    );
+    let mut callers = Vec::new();
+    for p in files.iter().filter(|p| !test_files.contains(*p)) {
+        let text = std::fs::read_to_string(p).unwrap();
+        // the code, not its in-file tests
+        let code = text.split("#[cfg(test)]").next().unwrap_or_default();
+        let calls = (code.lines())
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .filter(|l| l.contains("linear_in_probability("))
+            .count();
+        if calls > 0 {
+            callers.push((p.strip_prefix(&src).unwrap().display().to_string(), calls));
         }
     }
     callers.sort();

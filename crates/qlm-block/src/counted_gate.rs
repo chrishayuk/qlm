@@ -40,7 +40,7 @@ pub struct GateParams {
     pub coarse_len: usize,
     /// The section's recorded floor: validated and hashed into the step's identity, never used to decide (the numeric
     /// read's configuration `min_lam` is the one its selection uses). Kept for parity of identity; its migration and
-    /// deletion condition are stated in [`crate::cycle::selection`] ("Policies kept for parity").
+    /// deletion condition are stated in [`crate::cycle::selection`] ("Dead parameters kept for identity").
     pub min_lam: f64,
 }
 
