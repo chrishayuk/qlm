@@ -282,40 +282,66 @@ impl PyComposedSession {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
     }
 
-    /// The story's stores at the current position, for diagnosis (one entry point: the index check and the split
-    /// together). {"indexes": None when every store the story keeps beside its Token nodes is their index, else
-    /// {"store", "error"} for the first that is not; "split": {"block": the block's own logits, "terms": [{"kind":
-    /// "lookup" or "decayed", "contribution"}] in order (block plus the contributions, added in order, is base bit
-    /// for bit), "base": the base logits, "corrected": the story corrections applied to base}}. Transitional: it folds
-    /// into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new Python method of the
-    /// unification branch.
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check, the replay check
+    /// and the split together), keyed by `STORY_DIAGNOSTICS_KEYS`:
+    /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
+    ///   {"store", "error"} for the first that is not;
+    /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
+    ///   construction give the same graph, every node, row and edge bit for bit at the same ids, and the same story
+    ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
+    ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
+    /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
+    ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
+    ///   the story corrections applied to base}.
+    ///
+    /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
+    /// Python method of the unification branch.
     fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        use diagnostics_keys as k;
         let story = self.inner.base();
         let out = PyDict::new(py);
         match story.check_indexes() {
-            Ok(()) => out.set_item("indexes", py.None())?,
+            Ok(()) => out.set_item(k::INDEXES, py.None())?,
             Err(e) => {
                 let d = PyDict::new(py);
-                d.set_item("store", e.store())?;
-                d.set_item("error", e.to_string())?;
-                out.set_item("indexes", d)?;
+                d.set_item(k::STORE, e.store())?;
+                d.set_item(k::ERROR, e.to_string())?;
+                out.set_item(k::INDEXES, d)?;
+            }
+        }
+        match self.inner.replay_difference() {
+            Ok(None) => out.set_item(k::REPLAY, py.None())?,
+            Ok(Some(diff)) => {
+                let d = PyDict::new(py);
+                let at = match diff {
+                    b::compose::reconstruct::ReplayDifference::Graph(_) => k::IN_GRAPH,
+                    b::compose::reconstruct::ReplayDifference::Store(_) => k::IN_STORE,
+                };
+                d.set_item(k::WHERE, at)?;
+                d.set_item(k::DIFFERENCE, diff.to_string())?;
+                out.set_item(k::REPLAY, d)?;
+            }
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item(k::REFUSED, e.kind())?;
+                out.set_item(k::REPLAY, d)?;
             }
         }
         let s = story.story_split();
         let split = PyDict::new(py);
-        split.set_item("block", s.block.into_pyarray(py))?;
+        split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
         let terms = (s.terms.into_iter())
             .map(|t| {
                 let d = PyDict::new(py);
-                d.set_item("kind", t.kind.name())?;
-                d.set_item("contribution", t.contribution.into_pyarray(py))?;
+                d.set_item(k::KIND, t.kind.name())?;
+                d.set_item(k::CONTRIBUTION, t.contribution.into_pyarray(py))?;
                 Ok(d)
             })
             .collect::<PyResult<Vec<_>>>()?;
-        split.set_item("terms", terms)?;
-        split.set_item("base", s.base.into_pyarray(py))?;
-        split.set_item("corrected", s.corrected.into_pyarray(py))?;
-        out.set_item("split", split)?;
+        split.set_item(k::TERMS, terms)?;
+        split.set_item(k::BASE, s.base.into_pyarray(py))?;
+        split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
+        out.set_item(k::SPLIT, split)?;
         Ok(out)
     }
 
@@ -522,6 +548,50 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("STORY_INDEX_STORES", stores.to_vec())?;
     m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
     m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
+    let keys = PyDict::new(m.py());
+    for (name, key) in diagnostics_keys::ALL {
+        keys.set_item(name, key)?;
+    }
+    m.add("STORY_DIAGNOSTICS_KEYS", keys)?;
     crate::compose_graph::register(m)?;
     Ok(())
+}
+
+/// The keys and values of `ComposedSession.story_diagnostics`'s dict (Python: `STORY_DIAGNOSTICS_KEYS`, by name).
+mod diagnostics_keys {
+    pub const INDEXES: &str = "indexes";
+    pub const STORE: &str = "store";
+    pub const ERROR: &str = "error";
+    pub const REPLAY: &str = "replay";
+    pub const REFUSED: &str = "refused";
+    pub const WHERE: &str = "where";
+    pub const DIFFERENCE: &str = "difference";
+    pub const IN_GRAPH: &str = "graph";
+    pub const IN_STORE: &str = "store";
+    pub const SPLIT: &str = "split";
+    pub const BLOCK: &str = "block";
+    pub const TERMS: &str = "terms";
+    pub const KIND: &str = "kind";
+    pub const CONTRIBUTION: &str = "contribution";
+    pub const BASE: &str = "base";
+    pub const CORRECTED: &str = "corrected";
+    /// (name, key), for Python.
+    pub const ALL: [(&str, &str); 16] = [
+        ("indexes", INDEXES),
+        ("store", STORE),
+        ("error", ERROR),
+        ("replay", REPLAY),
+        ("refused", REFUSED),
+        ("where", WHERE),
+        ("difference", DIFFERENCE),
+        ("in_graph", IN_GRAPH),
+        ("in_store", IN_STORE),
+        ("split", SPLIT),
+        ("block", BLOCK),
+        ("terms", TERMS),
+        ("kind", KIND),
+        ("contribution", CONTRIBUTION),
+        ("base", BASE),
+        ("corrected", CORRECTED),
+    ];
 }

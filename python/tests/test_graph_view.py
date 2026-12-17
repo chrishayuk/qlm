@@ -283,7 +283,10 @@ def part4():
             fresh.push(t)
         check(np.array_equal(s.next_log_probs(), fresh.next_log_probs()),
               "the edited session reads as a session given the edited text")
-        check(s.story_diagnostics()["indexes"] is None, "the reconstructed stores are indexes of the Token nodes")
+        D = E.STORY_DIAGNOSTICS_KEYS
+        diag = s.story_diagnostics()
+        check(diag[D["indexes"]] is None, "the reconstructed stores are indexes of the Token nodes")
+        check(diag[D["replay"]] is None, f"the edited session is its own reconstruction ({diag[D['replay']]})")
         # an authoritative id held from before the edit (a Token's) still names the same Token
         s.push_text(" and")  # the next word: no read is open
         s.apply_graph_edit(E.TokenSet(toks[1], word))

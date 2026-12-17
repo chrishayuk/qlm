@@ -24,6 +24,7 @@ from ._engine import (  # noqa: F401
     GRAPH_EDITS_KEY,
     GRAPH_VIEW_KEYS,
     RECONSTRUCTION_REFUSAL_KINDS,
+    STORY_DIAGNOSTICS_KEYS,
     STORY_INDEX_STORES,
     STORY_TERM_DECAYED,
     STORY_TERM_LOOKUP,
@@ -61,5 +62,5 @@ __all__ = [
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
     "TokenHeldByOpenRead", "StaleNodeId", "ReconstructionRefused", "ReconstructionConflict",
     "AmbiguousIdentity", "PolicyNotForkable", "RECONSTRUCTION_REFUSAL_KINDS",
-    "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
+    "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
 ]
