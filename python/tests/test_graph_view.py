@@ -279,7 +279,8 @@ def part4():
         check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == s.graph().nodes_of("token")[0]
               and got[0][K["new"]] == word and got[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE,
               "a Token edit is recorded")
-        check(s.graph().attr(toks[0], E.GRAPH_EDIT_MARK) == 0, "the edited Token carries the mark")
+        gr = s.graph()
+        check(gr.attr(gr.nodes_of("token")[0], E.GRAPH_EDIT_MARK) == 0, "the edited Token carries the mark")
         check(s.ids == ids, "the text is held constant")
         check(np.isfinite(s.next_log_probs()).any(), "the session reads on after the edit")
         # the edit is a reconstruction: the session is what one given the edited text from the start is
@@ -312,10 +313,12 @@ def part4():
             check(e.node == now.node, "a bare id after a reconstruction is refused (UnstampedId)")
         # the reconstruction's refusals, by name and kind
         kinds = E.RECONSTRUCTION_REFUSAL_KINDS
-        check({"target_gone", "target_changed", "ambiguous_identity", "policy_not_forkable",
+        check(not hasattr(E, "PolicyNotForkable") and "policy_not_forkable" not in kinds,
+              "every read policy gives its initial state: no unforkable refusal")
+        check({"target_gone", "target_changed", "ambiguous_identity",
                "authoritative_state_differs"} <= set(kinds), f"the refusal kinds are named ({kinds})")
         check(all(issubclass(c, E.ReconstructionRefused) for c in
-                  (E.ReconstructionConflict, E.AmbiguousIdentity, E.PolicyNotForkable)),
+                  (E.ReconstructionConflict, E.AmbiguousIdentity)),
               "the reconstruction's refusals are ReconstructionRefused")
         check(all(issubclass(c, E.GraphEditRefused) and issubclass(c, ValueError) for c in
                   (E.ReconstructionRefused, E.StaleNodeId)), "and graph-edit refusals (ValueErrors)")
@@ -326,7 +329,7 @@ def part4():
 def part5(ck):
     """A Token edit through qlm.Session on a delivered checkpoint (QLM_BASE_CK, e.g. DEL4-base-1's 08a5777f): its
     numeric read's policy (the checkpoint's own: read templates, or a registered factory) gives its initial state, so
-    the edit is reconstructed (never PolicyNotForkable), and the edited session reads as one given the edited text."""
+    the edit is reconstructed, and the edited session reads as one given the edited text."""
     m = qlm.load(ck)
     text = ["Lily had a red ball .", "She gave it to Tom ."]
     s = m.session()
@@ -378,6 +381,21 @@ def part5_mentions(m):
         check(True, "a bare mention id after a reconstruction is refused (UnstampedId)")
     s.apply_graph_edit(E.MentionValue(after[0], 3))
     check(s.mentions()[0][K["value"]] == 3, "a mention id taken after the reconstruction is accepted")
+    # the graph copy reads a node in its own epoch only: an id is never read as a bare number
+    gr = s.graph()
+    check(gr.kind(after[0]) is not None, "the graph copy reads a StampedNode of its epoch")
+    for bad, exc, what in ((before[0], E.StaleNodeId, "an earlier epoch's id"),
+                           (after[0].node, E.UnstampedId, "a bare id")):
+        try:
+            gr.kind(bad)
+            check(False, f"the graph copy refuses {what}")
+        except exc:
+            check(True, f"the graph copy refuses {what} ({exc.__name__})")
+    try:
+        [0, 1][before[0]]
+        check(False, "a StampedNode is not an index")
+    except TypeError:
+        check(True, "a StampedNode is not an index (no __index__)")
     try:
         s.apply_graph_edit(E.MentionValue(before[0], 4))
         check(False, "a mention id of epoch 0 is stale")

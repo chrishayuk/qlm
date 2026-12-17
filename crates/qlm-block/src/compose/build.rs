@@ -92,7 +92,7 @@ impl Composition {
                 .collect(),
         };
         // the one construction path: this session and every reconstruction of it are assembled from the recipe,
-        // which keeps the read policy's initial state (a fork, when the policy can be forked)
+        // which keeps the read policy's initial state
         let recipe = reconstruct::Recipe {
             model: model.clone(),
             policy: policy.clone(),

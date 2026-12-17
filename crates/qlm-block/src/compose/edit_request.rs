@@ -103,7 +103,7 @@ pub enum GraphEditError {
 
 impl GraphEditError {
     /// Whether the graph was changed anyway: a slot move whose undo failed ([`SlotEditError::graph_changed`]). The
-    /// session then ends: its graph no longer says what its log does.
+    /// request is then rolled back to the committed transitions ([`super::ComposedSession::transition`]).
     pub fn graph_changed(&self) -> bool {
         matches!(self, GraphEditError::Slot(e) if e.graph_changed())
     }
@@ -223,6 +223,20 @@ fn token_set_checked(
     Ok(old)
 }
 
+/// Refuses, before it is applied, a mention edit naming a node of the graph (of `len` nodes) that has no logical key:
+/// its record could not be committed to the log. A node not on the graph is left to the edit's own refusal.
+fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), GraphEditError> {
+    let nodes: &[NodeId] = match edit {
+        GraphEditRequest::MentionValue { mention, .. } => &[*mention],
+        GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
+        _ => &[],
+    };
+    match nodes.iter().find(|&&n| n < len && keys.key(n).is_none()) {
+        Some(&node) => Err(GraphEditError::Unkeyed { node }),
+        None => Ok(()),
+    }
+}
+
 /// An applied edit's record as a logged intervention, by the logical keys of the nodes it names (`keys`); a slot
 /// set's write time is `at`.
 fn logged(record: &GraphEdit, keys: &KeyMap, at: f64) -> Result<LoggedEdit, GraphEditError> {
@@ -314,11 +328,21 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed. Its node ids are
     /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
     pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
-        use GraphEditError::{Mention, Slot};
         let edit = self.resolve_epoch(edit.into())?;
         if let GraphEditRequest::TokenSet { node, token } = edit {
             return self.apply_token_set(node, token);
         }
+        self.transition(|s| s.apply_logged(edit))
+    }
+
+    /// Applies a mention or slot edit through the edit route and commits it to the log; run as one transition
+    /// ([`super::ComposedSession::transition`]): a refusal after the graph was changed is rolled back.
+    fn apply_logged(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+        use GraphEditError::{Mention, Slot};
+        // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
+        // here, with nothing changed (the edit could not be committed to the log by key)
+        let keys = KeyMap::of(&self.document().graph(), &self.log);
+        keyed(&keys, &edit, self.document().graph().len())?;
         let start = (
             self.document().graph().len(),
             self.document().graph().token_nodes().len(),
@@ -345,13 +369,13 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
             }
         }?;
-        // committed to the log by logical key, where it was made
+        // committed to the log by the logical keys taken before it was applied (checked then)
         let record = self.graph_edits.len() - 1;
-        let keys = KeyMap::of(&self.document().graph(), &self.log);
         let edit = match logged(&self.graph_edits[record], &keys, at) {
             Ok(edit) => edit,
             Err(e) => {
-                // applied but not committable by key: the session ends (its graph is no longer its log's)
+                // unreachable: `keyed` checked every node the record names. Were it reached, the graph would no
+                // longer be its log's, and the transition rolls it back
                 self.incomplete = true;
                 return Err(e);
             }

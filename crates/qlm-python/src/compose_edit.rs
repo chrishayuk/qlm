@@ -111,12 +111,6 @@ pyo3::create_exception!(
 );
 pyo3::create_exception!(
     qlm,
-    PolicyNotForkable,
-    ReconstructionRefused,
-    "The session's read policy cannot give its initial state, so its log cannot be run again. A Python factory policy (read_policy, or the checkpoint's registered one) can: its initial state is the factory, called again for every read."
-);
-pyo3::create_exception!(
-    qlm,
     TokenHeldByOpenRead,
     GraphEditRefused,
     "An open read holds every Token (an active offer, or the read of the current word start); attributes goal and position_token name it. The same edit is accepted once no read is open."
@@ -224,7 +218,6 @@ fn reconstruction_err(
     let err = match &e {
         R::TargetGone { .. } | R::TargetChanged { .. } => ReconstructionConflict::new_err(text),
         R::AmbiguousIdentity { .. } => AmbiguousIdentity::new_err(text),
-        R::PolicyNotForkable => PolicyNotForkable::new_err(text),
         _ => ReconstructionRefused::new_err(text),
     };
     let v = err.value(py);
@@ -300,7 +293,6 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         py.get_type::<ReconstructionConflict>(),
     )?;
     m.add("AmbiguousIdentity", py.get_type::<AmbiguousIdentity>())?;
-    m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
     m.add("StaleNodeId", py.get_type::<StaleNodeId>())?;
     m.add("UnknownEpoch", py.get_type::<UnknownEpoch>())?;
     m.add("UnstampedId", py.get_type::<UnstampedId>())?;

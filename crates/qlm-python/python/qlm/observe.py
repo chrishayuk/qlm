@@ -40,7 +40,6 @@ from ._engine import (  # noqa: F401
     MentionValue,
     Metrics,
     NotATokenNode,
-    PolicyNotForkable,
     ReconstructionConflict,
     ReconstructionRefused,
     RegionOpenEdit,
@@ -68,6 +67,6 @@ __all__ = [
     "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
     "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "UnstampedId", "StampedNode", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
-    "AmbiguousIdentity", "PolicyNotForkable", "RECONSTRUCTION_REFUSAL_KINDS",
+    "AmbiguousIdentity", "RECONSTRUCTION_REFUSAL_KINDS",
     "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
 ]

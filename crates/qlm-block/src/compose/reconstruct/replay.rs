@@ -35,7 +35,7 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) complete: Vec<PlacedStep>,
     pub(crate) spell: Option<Arc<SpellStep>>,
     /// The numeric read, with its policy's initial state (`None` inside: the policy cannot be forked).
-    pub(crate) numeric: Option<(Arc<NumericStep>, Option<Box<dyn ReadPolicy>>)>,
+    pub(crate) numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     pub(crate) sources: Sources,
 }
 
@@ -83,9 +83,7 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         match &self.numeric {
             None => Ok(None),
             Some((step, initial)) => {
-                let p = (initial.as_ref())
-                    .and_then(|p| p.initial())
-                    .ok_or(ReconstructError::PolicyNotForkable)?;
+                let p = initial.initial();
                 let step = step
                     .fresh()
                     .map_err(|message| ReconstructError::Replay { at: 0, message })?;

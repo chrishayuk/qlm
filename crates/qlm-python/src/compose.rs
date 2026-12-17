@@ -292,6 +292,8 @@ impl PyComposedSession {
     ///   construction give the same graph, every node, row and edge bit for bit at the same ids, and the same story
     ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
     ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
+    /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
+    ///   with hidden authority; empty for a compliant composition;
     /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
     ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
     ///   the story corrections applied to base}.
@@ -329,6 +331,7 @@ impl PyComposedSession {
                 out.set_item(k::REPLAY, d)?;
             }
         }
+        out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
         let s = story.story_split();
         let split = PyDict::new(py);
         split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
@@ -578,8 +581,9 @@ mod diagnostics_keys {
     pub const CONTRIBUTION: &str = "contribution";
     pub const BASE: &str = "base";
     pub const CORRECTED: &str = "corrected";
+    pub const UNCLASSIFIED: &str = "unclassified";
     /// (name, key), for Python.
-    pub const ALL: [(&str, &str); 16] = [
+    pub const ALL: [(&str, &str); 17] = [
         ("indexes", INDEXES),
         ("store", STORE),
         ("error", ERROR),
@@ -596,5 +600,6 @@ mod diagnostics_keys {
         ("contribution", CONTRIBUTION),
         ("base", BASE),
         ("corrected", CORRECTED),
+        ("unclassified", UNCLASSIFIED),
     ];
 }

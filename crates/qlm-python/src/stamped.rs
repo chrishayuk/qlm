@@ -7,8 +7,9 @@ use pyo3::prelude::*;
 use qlm_block::compose::reconstruct::Epoch;
 use qlm_wgraph::basics::NodeId;
 
-/// A node id and the reconstruction epoch it was taken in. It reads as its id where an index is expected (a graph
-/// copy's methods), and an edit request reads it in its epoch.
+/// A node id and the reconstruction epoch it was taken in. It is never read as a bare number (no `__index__` or
+/// `__int__`: an id of an earlier epoch could name another node now): an edit request and a session's graph copy read
+/// it in its epoch; `.node` is the number, for a caller that keeps the epoch itself.
 #[pyclass(
     name = "StampedNode",
     module = "qlm",
@@ -30,12 +31,6 @@ impl StampedNode {
     #[new]
     fn new(node: NodeId, epoch: u32) -> Self {
         StampedNode { node, epoch }
-    }
-    fn __index__(&self) -> NodeId {
-        self.node
-    }
-    fn __int__(&self) -> NodeId {
-        self.node
     }
     fn __repr__(&self) -> String {
         format!("StampedNode(node={}, epoch={})", self.node, self.epoch)
@@ -75,5 +70,27 @@ pub(crate) fn node_out(py: Python<'_>, n: NodeId, e: Option<Epoch>) -> PyResult<
     match e {
         Some(e) => stamp(py, n, e),
         None => Ok(n.into_pyobject(py)?.into_any().unbind()),
+    }
+}
+
+/// Node argument `v` read in a graph copy of epoch `epoch` (`None`: not a session's copy).
+pub(crate) fn in_epoch(v: &Bound<'_, PyAny>, epoch: Option<Epoch>) -> PyResult<NodeId> {
+    use crate::compose_edit::{StaleNodeId, UnstampedId};
+    let (n, e) = node_arg(v)?;
+    match (epoch, e) {
+        (_, None) if epoch.is_none_or(|c| c == Epoch(0)) => Ok(n),
+        (Some(c), None) => Err(UnstampedId::new_err(format!(
+            "node {n} is a bare id and this graph copy is of epoch {}: take the id from it (a StampedNode)",
+            c.0
+        ))),
+        (Some(c), Some(e)) if c == e => Ok(n),
+        (Some(c), Some(e)) => Err(StaleNodeId::new_err(format!(
+            "node {n} of epoch {} is not of this graph copy's epoch {}: take the id again from it",
+            e.0, c.0
+        ))),
+        (None, None) => Ok(n),
+        (None, Some(_)) => Err(pyo3::exceptions::PyValueError::new_err(format!(
+            "node {n} is a StampedNode; this graph is not a composed session's copy (pass its .node)"
+        ))),
     }
 }

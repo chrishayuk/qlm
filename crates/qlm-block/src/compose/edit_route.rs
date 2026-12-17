@@ -13,8 +13,9 @@ use qlm_wgraph::{Graph, StateError};
 /// was applied and logged when a node it edited could not be marked (the session then ends).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditRouteError {
-    /// A read or push of the session failed part way (its parts may disagree): the session refuses everything.
-    AfterFailedTransition,
+    /// The session has ended ([`super::BROKEN`]): a failed request could not be rolled back (an engine fault, never a
+    /// valid input's: a step that panicked, or a replay of the committed transitions that was refused).
+    SessionEnded,
     /// The graph is borrowed: a push or a read is in progress.
     GraphBorrowed,
     /// The graph has no budgets (every write needs them).
@@ -30,7 +31,7 @@ pub enum EditRouteError {
 impl std::fmt::Display for EditRouteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EditRouteError::AfterFailedTransition => f.write_str("a graph edit after a failed read or push"),
+            EditRouteError::SessionEnded => f.write_str("a graph edit after the session ended (a failed request could not be rolled back)"),
             EditRouteError::GraphBorrowed => f.write_str("a graph edit during a push or a read"),
             EditRouteError::NoBudgets => f.write_str("a graph edit on a graph without budgets"),
             EditRouteError::NotMarked { index, node, error } => write!(
@@ -81,10 +82,10 @@ pub(super) fn log_and_mark(
 }
 
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
-    /// Refused after a failed push (the session's parts may disagree).
+    /// Refused once the session has ended ([`super::BROKEN`]).
     pub(super) fn editable(&self) -> Result<(), EditRouteError> {
         match self.broken() {
-            true => Err(EditRouteError::AfterFailedTransition),
+            true => Err(EditRouteError::SessionEnded),
             false => Ok(()),
         }
     }
@@ -92,9 +93,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies one edit to the document's graph, logs it, then marks the nodes it edited ([`NODE_MARK`]). Refused
     /// after a failed push, while the graph is borrowed (a push or a read in progress), and on a graph without budgets
     /// (checked before anything is written). Every node marked was written by the edit under the same checks, so the
-    /// mark cannot fail after the edit; if it did, the edit stays logged (an applied edit is never unlogged) and the
-    /// session ends ([`log_and_mark`]). The edit's own refusal is returned as it is; one that changed the graph
-    /// anyway ([`GraphEditError::graph_changed`]) ends the session.
+    /// mark cannot fail after the edit. The edit's own refusal is returned as it is. A refusal after the graph was
+    /// changed (one that changed it anyway, [`GraphEditError::graph_changed`], or a marking failure) marks the session
+    /// incomplete, and the request's transition ([`super::ComposedSession::transition`]) rolls it back to its
+    /// committed transitions: refused with nothing changed.
     pub(super) fn edit_graph(
         &mut self,
         edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, GraphEditError>,
@@ -215,8 +217,8 @@ mod tests {
     fn each_route_refusal_says_what_it_said() {
         let cases = [
             (
-                EditRouteError::AfterFailedTransition,
-                "a graph edit after a failed read or push",
+                EditRouteError::SessionEnded,
+                "a graph edit after the session ended (a failed request could not be rolled back)",
             ),
             (
                 EditRouteError::GraphBorrowed,

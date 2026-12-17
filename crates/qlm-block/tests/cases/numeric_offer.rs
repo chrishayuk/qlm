@@ -6,6 +6,10 @@ use std::rc::Rc;
 /// Scores every derivation 0 and counts its `begin` calls.
 struct Counting(Rc<Cell<usize>>);
 impl ReadPolicy for Counting {
+    /// A new count (a reconstruction's begins are not this session's).
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Counting(Rc::new(Cell::new(0))))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.0.set(self.0.get() + 1);
         Ok(())
@@ -441,37 +445,45 @@ fn a_push_is_refused_whole_or_accepted_whole() {
             );
         }
         assert_eq!(dump(&s), dump(&whole), "document {k}");
-        // pushed without reading: a refused id may leave the word start's read made, never more (the next
-        // refusal changes nothing), and the document ends on the same graph
+        // pushed without reading: an id refused for room (the read of its word start included) changes nothing and
+        // the session goes on. Each squeeze is tried on a copy of the document so far (the budgets a squeeze sets
+        // are outside the session's log: the document itself is pushed under its own budgets), and the document
+        // ends on the same graph
         let (mut s, _, _) = session(None);
         lead(&mut s);
         for (i, &t) in tail.iter().enumerate() {
-            if INSIDE(k, i) {
-                s.push_unscored(t).unwrap();
-                continue;
-            }
-            let full = s.document().graph().state_budgets().unwrap();
-            let used = s.document().graph().dense_values();
-            let (mut free, mut after_refusal) = (0, None);
-            loop {
-                let room = qlm_wgraph::StateBudgets {
-                    max_dense_values: used + free,
-                    ..full
-                };
-                s.document().graph_mut().set_state_budgets(room);
-                let r = s.push_unscored(t);
-                assert!(!s.broken(), "{k}/{i} with {free} free: {r:?}");
-                if r.is_ok() {
-                    break;
+            if !INSIDE(k, i) {
+                let (mut copy, _, _) = session(None);
+                lead(&mut copy);
+                for &u in &tail[..i] {
+                    copy.push_unscored(u).unwrap();
                 }
-                let now = dump(&s);
-                if let Some(d) = after_refusal.replace(now.clone()) {
-                    assert!(d == now || d.len() < now.len(), "{k}/{i} with {free} free");
+                let full = copy.document().graph().state_budgets().unwrap();
+                let used = copy.document().graph().dense_values();
+                let mut free = 0;
+                loop {
+                    let before = dump(&copy);
+                    let room = qlm_wgraph::StateBudgets {
+                        max_dense_values: used + free,
+                        ..full
+                    };
+                    copy.document().graph_mut().set_state_budgets(room);
+                    let r = copy.push_unscored(t);
+                    assert!(!copy.broken(), "{k}/{i} with {free} free: {r:?}");
+                    if r.is_ok() {
+                        break;
+                    }
+                    assert_eq!(
+                        dump(&copy),
+                        before,
+                        "{k}/{i} with {free} free: refused whole"
+                    );
+                    assert_eq!(copy.document().graph().open_regions(), 0);
+                    free += 1;
+                    assert!(free < 100_000, "{k}/{i}: never accepted");
                 }
-                assert_eq!(s.document().graph().open_regions(), 0);
-                free += 1;
             }
-            s.document().graph_mut().set_state_budgets(full);
+            s.push_unscored(t).unwrap();
         }
         assert_eq!(
             dump(&s),

@@ -136,8 +136,8 @@ class Session:
           the session whole, so everything derived from the word is what a session given the edited text derives.
           Refused, with nothing changed, by ``ReconstructionRefused`` (``kind``, ``key``): ``ReconstructionConflict``
           when an earlier intervention's target is gone or changed, ``AmbiguousIdentity`` when an entity cannot be
-          told apart after the edit, ``PolicyNotForkable`` for a read policy that cannot give its initial state (a Python factory
-          can: it is called again for every read, so it must be a function of its text), and kind
+          told apart after the edit (a Python read-policy factory is called again for every read of a reconstruction,
+          so it must be a function of its text), and kind
           ``authoritative_state_differs`` when the edit would change a committed Result.
         - Node ids: the session hands out ``qlm.observe.StampedNode`` (``node``, ``epoch``: the reconstruction epoch it
           was taken in; each accepted Token edit is one, ``record()[qlm.observe.RECORD_EPOCH]``) from ``mentions()``,

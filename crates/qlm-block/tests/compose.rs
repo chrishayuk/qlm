@@ -261,6 +261,12 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     // the unknown token pushed directly is a word like any other
     s.push_unscored(UNK).unwrap();
     assert_eq!(log.0.lock().unwrap().last(), Some(&UNK));
+    // every type the spelled words wrote is authoritative or derived
+    assert_eq!(s.unclassified_types(), Vec::<String>::new());
+    // and mid-word: the open region's types too
+    s.push_unscored(v.spell_id()).unwrap();
+    s.push_unscored(v.first_char_id()).unwrap();
+    assert_eq!(s.unclassified_types(), Vec::<String>::new());
 }
 
 #[test]

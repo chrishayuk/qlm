@@ -180,8 +180,8 @@ struct Flat {
 }
 impl ReadPolicy for Flat {
     /// Stateful (it counts its reads): its initial state is a count of none.
-    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
-        Some(Box::new(Flat { begun: 0 }))
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Flat { begun: 0 })
     }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.begun += 1;
@@ -491,6 +491,9 @@ fn errors_and_limits() {
     // a policy error surfaces at the read
     struct Fails;
     impl ReadPolicy for Fails {
+        fn initial(&self) -> Box<dyn ReadPolicy> {
+            Box::new(Fails)
+        }
         fn begin(&mut self, _: &str) -> Result<(), String> {
             Err("policy says no".into())
         }
@@ -1271,7 +1274,7 @@ fn invoke_rows_are_the_sessions_own_reads() {
 /// A read made by the chain's read phase is counted even when the chain then refuses on its limits (#190 review
 /// F1): the read is written on the graph, so the session's count and log include it.
 #[test]
-fn a_read_written_before_the_chain_refuses_is_counted() {
+fn a_read_written_before_the_chain_refuses_is_rolled_back() {
     // the numeric stage alone on the model: nothing below it is checked against the allowance
     let m = model();
     let c = Composition::new(
@@ -1304,18 +1307,32 @@ fn a_read_written_before_the_chain_refuses_is_counted() {
     let (reads, logged) = (open.numeric_reads(), open.reads().len());
     open.next_log_probs().unwrap();
     assert!(open.numeric_reads() > reads, "the word start is read");
+    let before = (
+        tight.numeric_reads(),
+        tight.reads().len(),
+        tight.document().graph().len(),
+    );
     let refused = tight.next_log_probs().unwrap_err();
     assert!(
         refused.contains("numeric_read"),
         "the numeric step's chain refuses: {refused}"
     );
+    // the read was written before the chain refused: the read is rolled back with it (a request is atomic)
     assert_eq!(
-        tight.numeric_reads(),
-        open.numeric_reads(),
-        "the refused chain's read is counted"
+        (
+            tight.numeric_reads(),
+            tight.reads().len(),
+            tight.document().graph().len()
+        ),
+        before,
+        "the refused read leaves nothing"
     );
-    assert_eq!(tight.reads().len(), open.reads().len(), "and logged");
-    assert!(tight.reads().len() > logged);
+    assert_eq!(tight.reads().len(), logged);
+    assert!(!tight.broken());
+    assert!(
+        tight.next_log_probs().unwrap_err().contains("numeric_read"),
+        "refused again, the same way"
+    );
 }
 
 /// Rows can be asked for only where the target word is a number, or at chosen word starts; the class table, when
@@ -1364,8 +1381,8 @@ fn invoke_rows_at_chosen_word_starts() {
 /// Scores a derivation by its level and value: the largest derived value is selected.
 struct Largest;
 impl ReadPolicy for Largest {
-    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
-        Some(Box::new(Largest))
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Largest)
     }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())

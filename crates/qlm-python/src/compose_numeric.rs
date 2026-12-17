@@ -33,9 +33,9 @@ impl PyReadPolicy {
 }
 
 impl ReadPolicy for PyReadPolicy {
-    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
+    fn initial(&self) -> Box<dyn ReadPolicy> {
         let factory = Python::attach(|py| self.factory.clone_ref(py));
-        Some(Box::new(PyReadPolicy::new(factory)))
+        Box::new(PyReadPolicy::new(factory))
     }
 
     fn begin(&mut self, text: &str) -> Result<(), String> {
