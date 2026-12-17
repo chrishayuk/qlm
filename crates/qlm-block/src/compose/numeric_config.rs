@@ -113,11 +113,44 @@ fn capability_json(c: &Invocable) -> Json {
            "store_bits": c.store_bits})
 }
 
+/// Resolution fails before writing a checkpoint if any graph reference is dangling.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NumericConfigError {
+    MissingCapability(qlm_program::capability::Id),
+    NoLibrary,
+    Invalid(String),
+}
+
+impl std::fmt::Display for NumericConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingCapability(id) => {
+                write!(f, "capability {id} is not in the checkpoint's library")
+            }
+            Self::NoLibrary => f.write_str(
+                "numeric_read names capabilities, but the checkpoint has no capabilities section",
+            ),
+            Self::Invalid(reason) => f.write_str(reason),
+        }
+    }
+}
+impl std::error::Error for NumericConfigError {}
+impl From<String> for NumericConfigError {
+    fn from(reason: String) -> Self {
+        Self::Invalid(reason)
+    }
+}
+impl From<&str> for NumericConfigError {
+    fn from(reason: &str) -> Self {
+        Self::Invalid(reason.into())
+    }
+}
+
 /// The capabilities `o` names (none without the field), resolved in `library`.
 fn capabilities(
     o: &Map<String, Json>,
     library: Option<&ModelLibrary>,
-) -> Result<Vec<Invocable>, String> {
+) -> Result<Vec<Invocable>, NumericConfigError> {
     let Some(list) = o.get("capabilities") else {
         return Ok(Vec::new());
     };
@@ -125,15 +158,14 @@ fn capabilities(
         .as_array()
         .filter(|l| !l.is_empty())
         .ok_or("\"capabilities\" must be a non-empty list (no capabilities: no field)")?;
-    let library = library
-        .ok_or("numeric_read names capabilities, but the checkpoint has no capabilities section")?;
+    let library = library.ok_or(NumericConfigError::NoLibrary)?;
     list.iter()
         .map(|c| {
             let c = c.as_object().ok_or("a capability is an object")?;
             if let Some(k) = (c.keys())
                 .find(|k| !["id", "name", "domain", "work", "store_bits"].contains(&k.as_str()))
             {
-                return Err(format!("a capability: unknown field {k:?}"));
+                return Err(format!("a capability: unknown field {k:?}").into());
             }
             let id = s(c, "id")?
                 .parse()
@@ -141,13 +173,18 @@ fn capabilities(
             let domain = s(c, "domain")?;
             let domain = Domain::from_name(&domain)
                 .ok_or_else(|| format!("unknown domain {domain:?} (non_negative_integers, any)"))?;
-            library.invocable(
-                id,
-                &s(c, "name")?,
-                domain,
-                u(c, "work")?,
-                u(c, "store_bits")?,
-            )
+            if library.get(id).is_none() {
+                return Err(NumericConfigError::MissingCapability(id));
+            }
+            library
+                .invocable(
+                    id,
+                    &s(c, "name")?,
+                    domain,
+                    u(c, "work")?,
+                    u(c, "store_bits")?,
+                )
+                .map_err(Into::into)
         })
         .collect()
 }
@@ -185,25 +222,28 @@ impl NumericReadConfig {
 
     /// The configuration of `v`, which names no capability (see [`NumericReadConfig::from_json_with`]).
     pub fn from_json(v: &Json) -> Result<Self, String> {
-        Self::from_json_with(v, None)
+        Self::from_json_with(v, None).map_err(|e| e.to_string())
     }
 
     /// The configuration of `v`, its capabilities resolved in `library` (the checkpoint's).
-    pub fn from_json_with(v: &Json, library: Option<&ModelLibrary>) -> Result<Self, String> {
+    pub fn from_json_with(
+        v: &Json,
+        library: Option<&ModelLibrary>,
+    ) -> Result<Self, NumericConfigError> {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
         // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
         // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
         let known =
             |k: &str| NUMERIC_READ_KEYS.contains(&k) || RETIRED_NUMERIC_READ_KEYS.contains(&k);
         if let Some(k) = o.keys().find(|k| !known(k.as_str())) {
-            return Err(format!("numeric_read: unknown field {k:?}"));
+            return Err(format!("numeric_read: unknown field {k:?}").into());
         }
         for k in RETIRED_NUMERIC_READ_KEYS {
             if let Some(v) = o
                 .get(*k)
                 .filter(|v| !matches!(v, Json::Null | Json::Bool(_)))
             {
-                return Err(format!("{k}: {v} is not a boolean"));
+                return Err(format!("{k}: {v} is not a boolean").into());
             }
         }
         let ops = strs(o, "ops")?
@@ -213,7 +253,7 @@ impl NumericReadConfig {
         let max_abs = match get(o, "max_abs")? {
             Json::Null => None,
             Json::String(t) => Some(val(t)?),
-            v => return Err(format!("max_abs: {v}")),
+            v => return Err(format!("max_abs: {v}").into()),
         };
         let mut cfg = NumericReadConfig {
             derive: DeriveConfig {

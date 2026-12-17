@@ -54,19 +54,22 @@ pub fn cases_from_json(v: &Value) -> Result<Vec<Case>, String> {
 
 /// A provenance record as JSON.
 pub fn provenance_json(p: &Provenance) -> Value {
-    let v = &p.verification;
     json!({
         "mode": p.mode.name(),
         "composed_from": p.composed_from.iter().map(ToString::to_string).collect::<Vec<_>>(),
         "template": p.template.to_string(),
         "constants": p.constants.to_string(),
-        "verification": {
+        "verification": verification_json(&p.verification),
+    })
+}
+
+pub(super) fn verification_json(v: &super::VerificationRecord) -> Value {
+    json!({
             "kind": v.kind.label(),
             "cases": v.cases,
             "domain": v.domain,
             "case_set": v.case_set.to_string(),
             "work": v.work,
-        },
     })
 }
 

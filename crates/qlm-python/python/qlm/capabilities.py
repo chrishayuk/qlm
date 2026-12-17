@@ -117,9 +117,9 @@ __all__ += ["DenseMap", "run_cycle"]
 # entry, provenance, steps}; an identical program is not duplicated (``new`` False). Effect or dense steps, bad
 # references, unknown ids, arity mismatches and failing cases raise ValueError, the library unchanged.
 # ``Library.entry(id)`` gives an entry for ``Invocable``; ``Library.provenance(id)`` the record.
-from ._engine import promote_template  # noqa: E402,F401
+from ._engine import promote_program, promote_template  # noqa: E402,F401
 
-__all__ += ["promote_template"]
+__all__ += ["promote_template", "promote_program"]
 
 # Capability addressing over the working graph (C1; ``qlm_block::capability_address``; docs/architecture/capabilities.md):
 # which Capability node the next step calls is a read of the graph, scored by a counted table P(capability | state

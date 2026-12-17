@@ -153,3 +153,19 @@ def test_provenance_is_recorded_for_an_existing_program_and_names_the_constants(
     b = C.promote_template(one, [2], lib, [{"inputs": [n], "output": n + 2} for n in range(5)], domain="d", **BOUNDS)
     assert a["id"] != b["id"] and a["provenance"]["template"] == b["provenance"]["template"]
     assert a["provenance"]["constants"] != b["provenance"]["constants"]
+
+
+def test_verified_program_graph():
+    lib = C.Library()
+    source = dict(request="01" * 32, search="term", steps=8, max_steps=20, claim="integer pairs")
+    args = dict(acquisition=source, domain="non-negative integers", **BOUNDS)
+    entry = entries()[1]
+    with pytest.raises(ValueError, match="case"):
+        C.promote_program(entry, lib, [dict(inputs=[2, 3], output=6)], **args)
+    assert len(lib) == 0
+    result = C.promote_program(entry, lib, [dict(inputs=[2, 3], output=5)], **args)
+    record = lib.provenance(result["id"])
+    assert result["new"] and result["provenance"] == record
+    assert record["acquisition"] == source and record["bounds"] == BOUNDS
+    assert record["verification"]["cases"] == 1
+    assert len(record["record_id"]) == 64

@@ -73,6 +73,13 @@ impl ReadTemplates {
         };
         let p = &self.params;
         let (dense, vectors) = (table(&p.dense)?, table(&p.word_vectors)?);
+        if dense.shape[0] != self.templates.dense.len() {
+            return Err(format!(
+                "the dense weights have {} rows for {} template blocks",
+                dense.shape[0],
+                self.templates.dense.len()
+            ));
+        }
         if dense.shape[1] != vectors.shape[1] {
             return Err(format!(
                 "the dense weights are {} wide, the word vectors {}",

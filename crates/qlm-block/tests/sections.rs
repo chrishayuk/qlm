@@ -1037,6 +1037,7 @@ fn read_templates_need_their_policy_and_its_parameters() {
             "wide",
             Box::new(|p| p.params[3].1 = Array::new(vec![3, 2], vec![0.5; 6])),
         ),
+        ("rows for", Box::new(|p| p.params[1].1.shape[0] += 1)),
         ("theta holds", Box::new(|p| p.params[0].1.data.truncate(1))),
     ];
     for (want, edit) in cases {
@@ -1205,4 +1206,63 @@ fn the_numeric_address_table_round_trips_and_is_absent_without_one() {
         .lam(&key([Some("2"), Some("1"), Some("c4")]), true)
         .unwrap()
         .is_some());
+}
+
+#[test]
+fn numeric_config_refuses_dangling_ids_before_writing() {
+    use compose::{NumericConfigError, NumericReadConfig};
+    let mut read = all(false).numeric.unwrap().config.to_json();
+    let id = qlm_program::capability::Id::from_bytes([0; 32]);
+    read["capabilities"] =
+        json!([{"id":id.to_string(),"name":"missing","domain":"any","work":1,"store_bits":64}]);
+    assert_eq!(
+        NumericReadConfig::from_json_with(&read, None).unwrap_err(),
+        NumericConfigError::NoLibrary
+    );
+    assert_eq!(
+        NumericReadConfig::from_json_with(&read, Some(&library())).unwrap_err(),
+        NumericConfigError::MissingCapability(id)
+    );
+}
+
+#[test]
+fn program_provenance_is_bound_to_program_and_claim() {
+    use qlm_synth::compose::{from_program, Acquisition, CallBounds, Case, VerifyPlan};
+    let (mut lib, id) = store();
+    let op = lib.get(id).unwrap();
+    let src = Acquisition {
+        request: id,
+        search: "term".into(),
+        steps: 1,
+        max_steps: 10,
+        claim: "small integers".into(),
+    };
+    let plan = VerifyPlan {
+        domain: "positive".into(),
+        cases: vec![Case {
+            inputs: vec![qlm_alu::Value::int(1), qlm_alu::Value::int(2)],
+            output: qlm_alu::Value::int(3),
+        }],
+    };
+    let result = from_program(
+        &op,
+        &src,
+        &mut lib,
+        &plan,
+        &qlm_alu::Alu::new(qlm_alu::Limits::bounded(64, 128)),
+        CallBounds {
+            work: 20,
+            store_bits: 10000,
+        },
+        &mut qlm_synth::budget::Meter::new(0, 100),
+    )
+    .unwrap();
+    let mut record = result.provenance;
+    let model = ModelLibrary::new(lib)
+        .unwrap()
+        .with_provenance([(id, record.clone())].into())
+        .unwrap();
+    assert_eq!(model.provenance(id), Some(&record));
+    record["acquisition"]["claim"] = json!("other");
+    assert!(model.with_provenance([(id, record)].into()).is_err());
 }

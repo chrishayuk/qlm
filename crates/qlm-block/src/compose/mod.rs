@@ -74,7 +74,7 @@ pub use numeric::{
     kept_per_read, offered_nodes, BooleanData, NumericData, NumericReadConfig, QuestionKey,
     ReadPolicy, ReadTerms, NUMERIC_KEPT,
 };
-pub use numeric_config::{numeric_read_max_work, NUMERIC_READ_MAX_EXPANSIONS};
+pub use numeric_config::{numeric_read_max_work, NumericConfigError, NUMERIC_READ_MAX_EXPANSIONS};
 pub use numeric_step::author;
 pub use numeric_step::{
     AddressEstimator, AddressTable, CandidateEvidence, CandidateTerms, EvidenceCaps, Features,

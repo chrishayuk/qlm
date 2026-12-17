@@ -111,3 +111,23 @@ A promotion's `VerificationRecord.domain` is text for people; nothing reads it.
 
 The domain is kept beside the content id and is not part of it. The owner approved the joint design (execution contract
 version 1) before it was implemented.
+
+### Promotion of an acquired program (S2.2e-4)
+
+A compiled template and a supplied acquisition result enter the same canonicalisation, verification and
+admission code in `qlm_synth::compose`. Verification calls `qlm_program::exec` for every caller case.
+A failure leaves the library unchanged. The case set is identified by content and the check is functional.
+The acquisition request id, search kind, search budget, steps used, domain and claim are caller statements.
+The engine records its own verification bounds, case count and work. The record id covers this information
+and the capability id. An existing library record is kept on re-admission.
+
+In Python, `qlm.capabilities.promote_program(entry, library, cases, acquisition=..., domain=..., work=...,
+store_bits=..., result_bits=..., work_bits=..., max_steps=...)` takes operation JSON text and an acquisition
+dictionary with `request` (hex content id), `search`, `steps`, `max_steps` and `claim`.
+`qlm.block.write_sections(..., replace=True, numeric_read=read, capabilities=library)` takes the inner
+`config.numeric_read.read` object. Without a supplied library, ids resolve against the parent's library.
+The parent provides the other numeric data. A new operation symbol also needs compatible read templates
+and policy parameters. Merely admitting an operation establishes no selection or prediction claim.
+
+This capability change uses the model library and working graph, existing addressing and selection, and
+the common executor. It introduces no learning, task-specific dispatch or additional state store.
