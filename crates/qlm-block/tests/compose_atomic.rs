@@ -234,6 +234,7 @@ impl qlm_block::cycle::Operator for Faulty {
         row: &[f64],
     ) -> Result<qlm_block::cycle::Output, String> {
         match g.token_nodes().len() == self.read_at {
+            true if self.panics => panic!("the read panicked"),
             true => Err("the read failed".into()),
             false => Ok(qlm_block::cycle::Output {
                 row: row.to_vec(),
@@ -387,6 +388,24 @@ fn a_step_that_panics_ends_the_session() {
     }))
     .unwrap_err();
     assert_eq!(e, GraphEditError::Route(SessionEnded));
+}
+
+/// A step that panics during a READ (no push in progress) is caught at the request boundary as a push's is: the
+/// session ends and says so, rather than unwinding with nothing marked.
+#[test]
+fn a_step_that_panics_in_a_read_ends_the_session() {
+    let mut s = faulty(usize::MAX, 1, true);
+    s.push_unscored(4).unwrap();
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.next_log_probs()));
+    assert!(caught.is_err() && s.broken());
+    assert!(s
+        .next_log_probs()
+        .unwrap_err()
+        .contains("start a new session"));
+    assert!(s
+        .push_unscored(5)
+        .unwrap_err()
+        .contains("start a new session"));
 }
 
 /// A failed read changes nothing: the document can go on without it.

@@ -140,8 +140,7 @@ impl Model {
         if !self.arm.attention {
             return Ok(Vec::new());
         }
-        let g = tg.graph();
-        let g = g.borrow();
+        let g = tg.graph_ref();
         let from = tg.query();
         let at = self.graph_attention(tg, &self.relevance, self.attention.candidates);
         let fitted = || -> Result<Route, StateError> {

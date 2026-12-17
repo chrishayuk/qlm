@@ -81,8 +81,7 @@ struct StoryDecay {
 
 /// The recorded origins of Token nodes `nodes` (`None`: a node with no provenance).
 fn origins_of(tg: &TokenGraph, nodes: &[qlm_wgraph::basics::NodeId]) -> Vec<Option<Mode>> {
-    let g = tg.graph();
-    let g = g.borrow();
+    let g = tg.graph_ref();
     nodes
         .iter()
         .map(|&n| g.provenance(n).map(|p| p.mode))

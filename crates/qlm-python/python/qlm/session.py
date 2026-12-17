@@ -26,7 +26,13 @@ _POLICIES = {}
 def register_read_policy(name, factory):
     """Register the derivation policy a checkpoint's ``read_policy`` section names: ``factory(params, description,
     vocab)`` (``params`` {name: array} from the checkpoint, ``vocab`` its vocabulary in id order) returns
-    ``begin(frame_text) -> policy(level, items) -> scores``."""
+    ``begin(frame_text) -> policy(level, items) -> scores``.
+
+    ``begin`` is called again for every read of a reconstruction (a Token edit, or the roll-back of a failed request),
+    so it must be a function of its text and must not raise on a replay. If it is not: a Token edit is refused,
+    with nothing changed (``ReconstructionRefused``); a roll-back that cannot replay ends the session, and every later
+    request raises ``ValueError`` saying so ("the session ended ... start a new session"; Rust
+    ``EditRouteError::SessionEnded``). The gate's replay check catches such a policy."""
     if not callable(factory):
         raise TypeError("factory must be callable")
     _POLICIES[name] = factory

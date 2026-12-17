@@ -39,5 +39,8 @@ jobs:
       # that writes the graph past the logged edit route does not compile.
       - name: Build as shipped
         run: cargo build --workspace --release --locked --lib --bins
+      # Pins the same property for new code: a public fn handing out a writable graph must sit under the test feature.
+      - name: Graph handles
+        run: bash scripts/check-graph-handles.sh
       - name: Test
         run: cargo test --workspace --release --locked
