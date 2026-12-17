@@ -60,7 +60,7 @@ RETIRED = {
     # a method, listed so the removal is recorded where the module's retirements are
     "CountedGate.open": "17 Dec 2026 (S2.2); the gate's open test is decided once, by the numeric read's "
                         "configuration through the selection contract (qlm_block::cycle::selection); a CountedGate "
-                        "keeps its counts",
+                        "keeps its counts; the last engine with it is the tag archive/counted-gate-open-2026-12-17",
 }
 
 
