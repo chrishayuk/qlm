@@ -114,8 +114,43 @@ pub(crate) struct Pending {
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
-    /// The Token words the replay pushes: every Token's current word, and `pending`'s.
-    fn current_words(&self, pending: Option<&Pending>) -> Vec<u32> {
+    /// The Token words the replay pushes, from the log alone (never the live graph, so a word written outside the
+    /// logged route is not taken as the session's): each Token pushed from a word holds that push's id, then the
+    /// word of every committed Token edit of it in order, then `pending`'s. A Token not pushed from a word (a spelled
+    /// word's) has none: the replay spells it.
+    fn logged_words(&self, pending: Option<&Pending>) -> Vec<Option<u32>> {
+        let mut words: Vec<Option<u32>> = Vec::new();
+        let mut set = |token: usize, word: u32| {
+            if words.len() <= token {
+                words.resize(token + 1, None);
+            }
+            words[token] = Some(word);
+        };
+        for c in &self.log {
+            match &c.transition {
+                &Transition::Push {
+                    id, token: Some(k), ..
+                } => set(k, id),
+                Transition::Intervention {
+                    edit: LoggedEdit::TokenSet { token, word, .. },
+                    ..
+                } => set(*token, *word),
+                _ => {}
+            }
+        }
+        if let Some(Pending {
+            edit: LoggedEdit::TokenSet { token, word, .. },
+            ..
+        }) = pending
+        {
+            set(*token, *word);
+        }
+        words
+    }
+
+    /// The words the reconstruction must hold: every Token's word on the live graph, and `pending`'s (what the
+    /// adoption check compares the replay's Tokens with: a live word the log does not give is refused there).
+    fn expected_words(&self, pending: Option<&Pending>) -> Vec<u32> {
         let g = self.document().graph();
         let mut words: Vec<u32> = (g.token_nodes().iter())
             .map(|&n| g.token(n).unwrap_or_default() as u32)
@@ -144,7 +179,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
         side = side.with_allowance(self.allowance());
-        let words = self.current_words(pending);
+        let words = self.logged_words(pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
         let total = self.log.len() + usize::from(pending.is_some());
         // the committed transitions, then the pending one
@@ -171,7 +206,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
                 .map_err(rep)?,
                 Step::Committed(&Transition::Push { id, origin, token }) => {
-                    let id = token.map_or(id, |k| words[k]);
+                    let id = token
+                        .and_then(|k| words.get(k).copied().flatten())
+                        .unwrap_or(id);
                     match origin {
                         None => side.push_unscored(id),
                         Some(m) => side.push_unscored_from(id, m),
@@ -268,7 +305,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         side: &Self,
         pending: Option<&Pending>,
     ) -> Result<(), ReconstructError> {
-        let words = self.current_words(pending);
+        let words = self.expected_words(pending);
         let (lg, sg) = (self.document().graph(), side.document().graph());
         let (lk, sk) = (KeyMap::of(&lg, &self.log), KeyMap::of(&sg, &side.log));
         check_adoption((&lg, &lk), (&sg, &sk), &words)

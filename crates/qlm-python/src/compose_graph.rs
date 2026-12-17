@@ -56,7 +56,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
     s: &b::ComposedSession<M>,
 ) -> PyResult<PyGraph> {
-    let g = (s.document().shared().try_borrow())
+    let g = (s.document().try_graph())
         .map_err(|_| {
             PyValueError::new_err("the graph is being written (a push or a read in progress)")
         })?

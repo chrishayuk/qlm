@@ -325,3 +325,37 @@ fn a_graph_edit_that_fails_after_writing_is_rolled_back() {
     s.apply_graph_edit(edit).unwrap();
     assert_eq!(s.mentions()[0].value, Some(qlm_alu::Value::int(5)));
 }
+
+/// A Token's word changed outside the logged route (a test-only write: outside this crate's tests the graph is
+/// written only by the engine) is never taken as the session's: the rebuild takes every word from the log, so the
+/// replay check reports the difference and the next rebuild refuses it (the live word is not the log's), with nothing
+/// changed. An unlogged intervention cannot become authoritative.
+#[test]
+fn a_word_written_outside_the_logged_route_is_refused_on_the_next_rebuild() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let mut s = pushed();
+    let colon = token_node(&s, 1);
+    let other = id("and");
+    let mut feats = qlm_wgraph::Features::new();
+    feats.insert(other as _, 1.0e6);
+    (s.document().graph_mut().write(colon, 0, &feats)).unwrap();
+    assert_eq!(s.document().graph().token(colon), Some(other as _));
+    assert!(
+        s.replay_difference().unwrap().is_some(),
+        "the replay (words from the log) differs from the live graph"
+    );
+    let transitions = s.transitions().count();
+    let question = token_node(&s, 0);
+    let e = s
+        .apply_graph_edit(set(question, id("and")).at(s.epoch()))
+        .unwrap_err();
+    assert!(
+        matches!(
+            e,
+            GraphEditError::Reconstruct(ReconstructError::AuthoritativeStateDiffers { .. })
+        ),
+        "{e:?}"
+    );
+    assert_eq!(s.transitions().count(), transitions, "nothing committed");
+    assert_eq!(s.epoch(), Epoch(0), "no reconstruction adopted");
+}
