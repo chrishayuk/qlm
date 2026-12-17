@@ -25,8 +25,32 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   Everything else is released: continued derivations, sibling state versions, rejected evidence. The outcome reports
   only the kept chains (under their committed ids); rejection records keep `results: None`. A refused outer commit
   keeps nothing, status `Full`; an error discards the outer region.
-- `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`), so its callers, tests and
-  Python are unchanged.
+- `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
+  binding, so its callers, tests and Python are unchanged. The exhaustive binding (below) does not use it.
+
+## Searches
+
+How the driver searches is declared data, `cycle::Search` (principles.md: families differ only as declared policy data).
+Only the named searches exist; each has a content id (`Search::content_id`, its strategy), and a run is named by its
+whole configuration (`CycleConfig::content_id`: the search and every bound), so two runs that differ in any bound have
+different ids.
+
+| | `Search::PROPOSAL` | `Search::EXHAUSTIVE` |
+|---|---|---|
+| used by | invocation, effects, dense maps, the distribution-step chain, Python `run_cycle` | the numeric read's derivations (`quantity::derive_on_graph`) |
+| cut (`Cut`) | `Applied`: at most `beam` proposals applied per depth, best first | `Parents`: every proposal applied, in enumeration order; the best `beam` continued children are the next depth's parents |
+| scored (`StepScore`) | `Proposal`: by each transform's log-probabilities, before application | `Executed`: by the transform's scorer, after execution, all children of a depth at once; needs exactly one transform |
+| dedup (`Dedup`) | `Template`: one candidate per template id, before the cut | `None`: every candidate kept (equal templates are distinct derivations of the reference) |
+| a failed graph write (`OnStateRefusal`) | `Refuse`: refused and counted, the cycle goes on | `Fail`: the cycle fails (`SearchError::StateWrite`); nothing is dropped silently |
+
+**Bindings** (`cycle::Binding`) of the invoke transform: `Counted` (the address scores capabilities, `invoke::enumerate`
+binds them, the counted bounds apply) or `Exhaustive` (every capability over every ordered pair of distinct operands,
+in a stated order, with an optional `ResultBound`: a result above `max_abs` from a stated depth on is refused).
+
+**Refusals.** One rule classifies an application (`Invocable::classify`): a value, or refused as spent, a step or bit
+bound (`RefusalReason::Bound`), a result bound (`RefusalReason::ResultBound`) or invalid (a zero divisor: never a
+derivation). `CycleOutcome.bound_refused_by_kind` counts the caller-bound refusals (step, bit), not the result bound.
+The driver's own refusals are typed (`SearchError`).
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
   graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
   fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
@@ -77,12 +101,13 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
     later ones; their records are kept.
 - **Templates and dedup.** A step's content id hashes (kind, op id, operands), an operand reading an earlier step
   replaced by that step's content id and the output index. A template id hashes the SORTED step content ids
-  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Candidates are deduplicated by template
-  id before the beam cut. There is NO value-level dedup: equal values from different templates are evidence the
+  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Under `Dedup::Template` candidates are
+  deduplicated by template id before the beam cut (`Search::PROPOSAL`); `Dedup::None` keeps them all. There is NO value-level dedup: equal values from different templates are evidence the
   scoring needs.
 - **Determinism.** Candidates are ordered by score, ties by kind (Invoke, Effect, Dense), op id, operand refs, then
   frontier position and template id. Two runs on equal graphs give equal outcomes.
-- **Budgets.** All explicit: `max_steps`, `beam` (applications per depth; refusals do not count), `max_branches`,
+- **Budgets.** All explicit: `max_steps`, `beam` (under `Cut::Applied`, applications per depth, refusals not
+  counted; under `Cut::Parents`, the parents extended), `max_branches`,
   `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
   `EffectBounds`, `DenseBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
   account is spent when the next application of that kind would pass it.
