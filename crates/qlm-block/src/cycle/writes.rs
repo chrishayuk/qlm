@@ -9,8 +9,17 @@
 //! **All or nothing.** Every write is checked before the first one is made: against the graph's budgets in force
 //! (new nodes, the edges each source node would hold at every point of the list, new dense values), that every node
 //! it writes on is writable in the open scope, that an attribute's node reference names a node, and that a row has
-//! its type's width and finite values. A refusal names its cause and leaves the graph as it was. The list has no
-//! bound of its own: the budgets bound it.
+//! its type's width and finite values (and that two rows of a type the list declares agree on its width; rows on
+//! nodes the list adds count against the dense budget). A refusal names its cause and leaves the graph as it was. The
+//! list has no bound of its own: the budgets bound it.
+//!
+//! **One list per push.** Every settlement of one accepted id, rows included, is folded into ONE list applied once
+//! ([`crate::compose::steps::write`]): a later step's refused write leaves an earlier step's writes unmade.
+//!
+//! **Replay (`Place::Earlier`).** The session's log records the pushed ids, never a write list or a `k back`: a
+//! replay re-executes every push on the append-only Token sequence, so `Earlier(k)` resolves to the same Token node
+//! on replay as it did when first applied (Tokens are never removed or reordered; a reconstruction preserves their
+//! logical identities).
 
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::NodeId;
@@ -197,7 +206,8 @@ pub fn apply_writes(
     let mut total: BTreeMap<Source, (usize, usize)> = BTreeMap::new(); // (now, peak)
                                                                        // nodes written on without an edge (attributes, rows): checked writable; new dense values
     let mut touched: BTreeSet<NodeId> = BTreeSet::new();
-    let mut new_rows: BTreeSet<(NodeId, String)> = BTreeSet::new();
+    let mut new_rows: BTreeSet<(Source, String)> = BTreeSet::new();
+    let mut widths: BTreeMap<String, usize> = BTreeMap::new();
     let mut dense = 0usize;
     let place = |g: &Graph, new: &BTreeSet<u32>, p: &Place| match *p {
         Place::Token => token.map(Source::Old).ok_or(WriteRefusal::NoToken),
@@ -278,12 +288,21 @@ pub fn apply_writes(
                 if declared.is_some_and(|d| d != (values.len(), false)) {
                     return Err(WriteRefusal::RowWidth(name.clone()));
                 }
-                if let Source::Old(n) = place(g, &new, at)? {
-                    touched.insert(n);
-                    let has = (g.types.get(name)).is_some_and(|t| g.dense(n, t).is_some());
-                    if !has && new_rows.insert((n, name.clone())) {
-                        dense += values.len();
+                // a type the list declares takes the width of its first row: every other row of it must match
+                if *widths.entry(name.clone()).or_insert(values.len()) != values.len() {
+                    return Err(WriteRefusal::RowWidth(name.clone()));
+                }
+                let src = place(g, &new, at)?;
+                let has = match src {
+                    Source::Old(n) => {
+                        touched.insert(n);
+                        (g.types.get(name)).is_some_and(|t| g.dense(n, t).is_some())
                     }
+                    // a node the list adds holds no row yet
+                    Source::New(_) => false,
+                };
+                if !has && new_rows.insert((src, name.clone())) {
+                    dense += values.len();
                 }
             }
         }

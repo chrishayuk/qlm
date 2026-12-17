@@ -26,6 +26,7 @@ mod driver;
 mod effect;
 mod goal;
 mod invoke;
+pub mod selection;
 mod template;
 mod types;
 mod writes;
@@ -39,6 +40,7 @@ pub use driver::{run_cycle, run_cycle_scoped};
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::InvokeTransform;
+pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,

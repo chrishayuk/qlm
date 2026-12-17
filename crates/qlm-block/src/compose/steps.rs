@@ -652,23 +652,24 @@ pub fn settle(
     result
 }
 
-/// Writes settlements on Token node `token`.
+/// Writes settlements on Token node `token`: every settlement's rows (on the Token) and writes, in the settlements'
+/// order, as ONE list applied once by [`crate::cycle::apply_writes`], so a push's writes are all made or none is.
 pub fn write(
     g: &mut Graph,
     token: NodeId,
     settlements: &[crate::cycle::Settlement],
 ) -> Result<crate::cycle::AppliedWrites, String> {
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
-    let mut applied = crate::cycle::AppliedWrites::default();
+    use crate::cycle::{GraphWrite, Place};
+    let mut list = Vec::new();
     for s in settlements {
-        for (name, row) in &s.rows {
-            let t = g.declare_dense(name, row.len()).map_err(e)?;
-            g.set_dense(token, t, row).map_err(e)?;
-        }
-        let w = crate::cycle::apply_writes(g, Some(token), &s.writes).map_err(|e| e.to_string())?;
-        applied.extend(w);
+        list.extend(s.rows.iter().map(|(name, values)| GraphWrite::Row {
+            at: Place::Token,
+            name: name.clone(),
+            values: values.clone(),
+        }));
+        list.extend(s.writes.iter().cloned());
     }
-    Ok(applied)
+    crate::cycle::apply_writes(g, Some(token), &list).map_err(|e| e.to_string())
 }
 
 /// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be

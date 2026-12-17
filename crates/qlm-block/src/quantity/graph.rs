@@ -18,7 +18,7 @@
 //! **Status, asking and saying** (three separate facts):
 //! - status is the selector's choice alone: a Result with `status/committed` was accepted into the computational
 //!   state (with every Result it consumed), one with `rejected` (the cycle's existing mark, [`crate::cycle::REJECTED`]) was refused and is still on the graph, one
-//!   with neither is a candidate. [`commit_results`] and [`reject_result`] are the only writers;
+//!   with neither is a candidate. [`crate::cycle::selection::commit`] and [`reject_result`] are the only writers;
 //! - `asked` runs from what motivated a Result (a Goal here) to the Result the selector chose for it;
 //! - saying is written by emission ([`said_writes`], applied by [`crate::cycle::apply_writes`]): the said Token carries the exact value said, `responds_to`
 //!   the Goal, and `expresses` every Result on the graph known to have produced that value. Saying never changes a
@@ -96,11 +96,8 @@ pub mod names {
     pub const SENTENCE: &str = "sentence";
     pub const POSITION: &str = "position";
     pub const LEVEL: &str = "level";
-    pub const DERIVED_FROM: &str = "derived_from";
-    pub const CANDIDATE: &str = "candidate";
-    pub const ASKED: &str = "asked";
-    pub const COMMITTED: &str = "status/committed";
-    pub const EXPIRED: &str = "status/expired";
+    // the selection's names (the one contract that commits and expires: crate::cycle::selection)
+    pub use crate::cycle::selection::names::{ASKED, CANDIDATE, COMMITTED, DERIVED_FROM, EXPIRED};
     pub const RESPONDS_TO: &str = "responds_to";
     pub const EXPRESSES: &str = "expresses";
     pub const SAID_VALUE: &str = "said_value";
@@ -262,24 +259,6 @@ pub fn write_result(
         g.add_edge(n, types.1, src, 1.0)?;
     }
     Ok(n)
-}
-
-/// Marks `n` and every Result it was derived from committed (the selector's choice). A Result marked rejected
-/// loses that mark: the two are never both present.
-pub fn commit_results(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
-    let mut todo = vec![n];
-    while let Some(n) = todo.pop() {
-        if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true))
-        {
-            continue;
-        }
-        if g.attr(n, t.rejected) == Some(&Value::Bool(true)) {
-            g.set_attr(n, t.rejected, Value::Bool(false))?;
-        }
-        g.set_attr(n, t.committed, Value::Bool(true))?;
-        todo.extend(g.edges(n, t.derived_from).iter().map(|e| e.dst));
-    }
-    Ok(())
 }
 
 /// Marks Result `n` rejected. Refused for a committed Result: a selector's acceptance is not withdrawn here.

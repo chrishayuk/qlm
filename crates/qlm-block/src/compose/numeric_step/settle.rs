@@ -174,55 +174,17 @@ impl NumericStep {
             w.push(edge(Place::Token, NUMERIC_OFFER, Place::Node(goal), weight));
         }
         if let Some((goal, holder)) = ends.expire {
-            self.expiry(g, goal, holder, &mut w);
+            w.extend(crate::cycle::selection::expire(
+                g,
+                goal,
+                holder,
+                NUMERIC_OFFER,
+            ));
         }
         Ok(Settlement {
             rows: Vec::new(),
             writes: w,
         })
-    }
-
-    /// The offer of `goal` ends: its Results that were not committed are marked expired, the Goal's `candidate`
-    /// edges are cut back to the Result it asked for (as the selector left it), and the Token `holder` no longer
-    /// offers it.
-    fn expiry(&self, g: &Graph, goal: NodeId, holder: NodeId, w: &mut Vec<GraphWrite>) {
-        use crate::quantity::graph::names as q;
-        let Some(t) = QuantityTypes::lookup(g) else {
-            w.push(GraphWrite::RemoveEdges {
-                from: Place::Node(holder),
-                relation: NUMERIC_OFFER.into(),
-            });
-            return;
-        };
-        let asked: Vec<NodeId> = g.edges(goal, t.asked).iter().map(|e| e.dst).collect();
-        let candidates = g.edges(goal, t.candidate);
-        for c in &candidates {
-            let committed = g.attr(c.dst, t.committed) == Some(&Value::Bool(true));
-            if g.kind(c.dst) == Some(NodeKind::Result) && !committed {
-                w.push(GraphWrite::Attr {
-                    at: Place::Node(c.dst),
-                    name: q::EXPIRED.into(),
-                    value: Value::Bool(true),
-                });
-            }
-        }
-        w.push(GraphWrite::RemoveEdges {
-            from: Place::Node(goal),
-            relation: q::CANDIDATE.into(),
-        });
-        for c in candidates.iter().filter(|c| asked.contains(&c.dst)) {
-            w.push(GraphWrite::Edge {
-                from: Place::Node(goal),
-                relation: q::CANDIDATE.into(),
-                to: Place::Node(c.dst),
-                weight: c.weight,
-                replace: false,
-            });
-        }
-        w.push(GraphWrite::RemoveEdges {
-            from: Place::Node(holder),
-            relation: NUMERIC_OFFER.into(),
-        });
     }
 }
 

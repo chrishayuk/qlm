@@ -269,6 +269,108 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert_eq!(s.unclassified_types(), Vec::<String>::new());
 }
 
+/// A step whose transition at each pushed id is a fixed list of writes on the word's Token.
+struct Writes(Vec<qlm_block::cycle::GraphWrite>);
+
+impl qlm_block::cycle::Operator for Writes {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/writes").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn advance(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: vec![("test/row".into(), vec![1.0])],
+                writes: self.0.clone(),
+            }),
+        })
+    }
+}
+
+/// A push's settlements are one list, applied once: when a later step's write is refused, an earlier step's writes
+/// and rows are not on the graph either, and the session is as it was before the id.
+#[test]
+fn a_refused_settlement_writes_nothing_of_the_push() {
+    use qlm_block::cycle::{GraphWrite, Place};
+    let m = model();
+    let mark = GraphWrite::Attr {
+        at: Place::Token,
+        name: "test/mark".into(),
+        value: qlm_alu::Value::Bool(true),
+    };
+    let dangling = GraphWrite::Edge {
+        from: Place::Token,
+        relation: "test/link".into(),
+        to: Place::Node(usize::MAX / 2),
+        weight: 1.0,
+        replace: false,
+    };
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(
+            0,
+            [
+                (Some(0), step(Arc::new(Writes(vec![mark])))),
+                (Some(0), step(Arc::new(Writes(vec![dangling])))),
+            ],
+        )
+        .unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    assert!(s.push_unscored(5).is_err());
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
+    let g = s.document().graph();
+    assert!(g
+        .types
+        .get("test/mark")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.attr(n, t).is_none())));
+    assert!(g
+        .types
+        .get("test/row")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.dense(n, t).is_none())));
+}
+
 /// A step with a word-start read (it changes no distribution).
 struct WordStartReader;
 

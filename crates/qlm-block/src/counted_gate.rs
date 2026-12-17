@@ -290,10 +290,13 @@ impl CountedGate {
         Ok(self.lam_packed(fine, coarse))
     }
 
-    /// λ, if the read applies (λ ≥ min_lam).
+    /// λ, if the read applies: the selection contract's [`Opens::AtLeast`] at `min_lam`.
+    ///
+    /// [`Opens::AtLeast`]: crate::cycle::selection::Opens::AtLeast
     pub fn open(&self, key: &[Word<'_>]) -> Result<Option<f64>, String> {
         let l = self.lam(key)?;
-        Ok((l >= self.params.min_lam).then_some(l))
+        let opens = crate::cycle::selection::Opens::AtLeast(self.params.min_lam);
+        Ok(opens.at(l).then_some(l))
     }
 
     /// Fine keys.

@@ -1,6 +1,8 @@
 //! The value read: computed values mixed into a backend's next-token distribution over an open
 //! vocabulary, as an exact mixture of two sequence models.
 
+use crate::cycle::selection::{Opens, ReadProposal, Scale, Selection};
+use crate::mix::Floor;
 use crate::spell::SpellVocab;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -72,15 +74,33 @@ pub struct ValueReadState {
     pub cont: Option<ValueRead>,
 }
 
-/// (1 - w) p + w q over the outcomes both have, logged with no floor.
-fn mix(lp: &[f64], w: f64, q: &[f64]) -> Vec<f64> {
-    let n = lp.len().min(q.len());
-    crate::mix::linear_in_probability(
-        &lp[..n],
-        w,
-        q[..n].iter().enumerate().map(|(i, &x)| (i, w * x)),
-        crate::mix::Floor::None,
-    )
+/// After a read's answer: the END word's weight opens where it is above zero.
+const AFTER_ANSWER: Selection = Selection {
+    opens: Opens::Above(0.0),
+    floor: Floor::None,
+};
+
+/// Inside a spelled value: always open (a prefix no value continues proposes nothing).
+const IN_WORD: Selection = Selection {
+    opens: Opens::Always,
+    floor: Floor::None,
+};
+
+/// The mass per outcome, summed per outcome in the order given, the outcomes in increasing order.
+fn merged(mass: impl IntoIterator<Item = (usize, f64)>) -> Vec<(usize, f64)> {
+    let mut m = std::collections::BTreeMap::new();
+    for (i, x) in mass {
+        *m.entry(i).or_insert(0.0) += x;
+    }
+    m.into_iter().collect()
+}
+
+fn proposal(gate: f64, mass: impl IntoIterator<Item = (usize, f64)>, scale: Scale) -> ReadProposal {
+    ReadProposal {
+        gate,
+        weights: merged(mass),
+        scale,
+    }
 }
 
 impl ValueReadSession {
@@ -136,7 +156,8 @@ impl ValueReadSession {
     pub fn set_support(&mut self, answer: Option<&AnswerRead>, read: &ValueRead) {
         self.support_ids.clear();
         self.support_values.clear();
-        if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
+        let sel = self.selection();
+        if let Some(a) = answer.filter(|a| sel.opens.at(a.lam) && !a.answers.is_empty()) {
             for (w, _) in &a.answers {
                 if let Some(&i) = self.cfg.base_words.get(w) {
                     self.support_ids.insert(i);
@@ -144,7 +165,7 @@ impl ValueReadSession {
             }
         }
         let r = self.read(read);
-        if r.lam < self.cfg.min_lam || r.values.is_empty() {
+        if !sel.opens.at(r.lam) || r.values.is_empty() {
             return;
         }
         for (s, _) in &r.values {
@@ -225,11 +246,19 @@ impl ValueReadSession {
     fn read(&self, given: &ValueRead) -> ValueRead {
         match &self.cont {
             Some(c) => c.clone(),
-            None if given.lam >= self.cfg.min_lam => given.clone(),
+            None if self.selection().opens.at(given.lam) => given.clone(),
             None => ValueRead {
                 lam: given.lam,
                 values: Vec::new(),
             },
+        }
+    }
+
+    /// The value and Boolean reads' selection: open where the gate is at least `min_lam`, no floor.
+    pub(crate) fn selection(&self) -> Selection {
+        Selection {
+            opens: Opens::AtLeast(self.cfg.min_lam),
+            floor: Floor::None,
         }
     }
 
@@ -270,49 +299,65 @@ impl ValueReadSession {
         read: &ValueRead,
     ) -> Result<Vec<f64>, String> {
         self.check(lp)?;
-        let n = lp.len();
+        let e = |e: crate::cycle::SelectionError| e.to_string();
         let Some(pre) = &self.spell else {
             self.support_ids.clear();
             self.support_values.clear();
+            let sel = self.selection();
             let mut lp = lp.to_vec();
-            if self.answered && self.cfg.post_mu > 0.0 {
-                let mut q = vec![0.0; n];
-                q[self.cfg.end as usize] = 1.0;
-                lp = mix(&lp, self.cfg.post_mu, &q);
+            if self.answered {
+                let end = [(self.cfg.end as usize, 1.0)];
+                let p = proposal(self.cfg.post_mu, end, Scale::Gate);
+                lp = AFTER_ANSWER.apply(&lp, Some(&p)).map_err(e)?;
             }
-            if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
-                let mut q = vec![0.0; n];
+            if let Some(a) = answer.filter(|a| !a.answers.is_empty()) {
+                let mut mass = Vec::new();
                 for (w, p) in &a.answers {
                     if let Some(&i) = self.cfg.base_words.get(w) {
-                        q[i as usize] += p;
-                        self.support_ids.insert(i);
+                        mass.push((i as usize, *p));
                     }
                 }
-                lp = mix(&lp, a.lam, &q);
+                let p = proposal(a.lam, mass, Scale::Gate);
+                if sel.applies(&p) {
+                    self.support_ids
+                        .extend(p.weights.iter().map(|w| w.0 as u32));
+                    lp = sel.apply(&lp, Some(&p)).map_err(e)?;
+                }
             }
             let r = self.read(read);
-            if r.lam < self.cfg.min_lam || r.values.is_empty() {
+            if r.values.is_empty() {
                 return Ok(lp);
             }
-            let mut q = vec![0.0; n];
+            let mut mass = Vec::new();
+            let mut spelled = Vec::new();
             for (s, p) in &r.values {
-                match self.said_first_id(s) {
-                    (i, true) => {
-                        q[i as usize] += p;
-                        self.support_ids.insert(i);
+                let (i, base) = self.said_first_id(s);
+                mass.push((i as usize, *p));
+                match base {
+                    true => spelled.push(None),
+                    false => spelled.push(Some(s.clone())),
+                }
+            }
+            let p = proposal(r.lam, mass, Scale::Gate);
+            if !sel.applies(&p) {
+                return Ok(lp);
+            }
+            for ((s, _), sp) in r.values.iter().zip(spelled) {
+                match sp {
+                    None => {
+                        self.support_ids.insert(self.said_first_id(s).0);
                     }
-                    (i, false) => {
-                        q[i as usize] += p;
-                        self.support_values.insert(s.clone());
+                    Some(v) => {
+                        self.support_values.insert(v);
                     }
                 }
             }
-            return Ok(mix(&lp, r.lam, &q));
+            return sel.apply(&lp, Some(&p)).map_err(e);
         };
         let Some((w, vals)) = &self.num else {
             return Ok(lp.to_vec());
         };
-        let mut q = vec![0.0; n];
+        let mut mass = Vec::new();
         let mut tot = 0.0;
         for (s, p) in vals {
             if let Some(rest) = s.strip_prefix(pre.as_str()) {
@@ -321,20 +366,14 @@ impl ValueReadSession {
                     None => self.cfg.vocab.eow_id() as usize,
                     Some(c) => self.char_id(c),
                 };
-                q[i] += p;
+                mass.push((i, *p));
             }
         }
         if tot <= 0.0 {
             return Ok(lp.to_vec());
         }
-        let w = *w;
-        let n = lp.len().min(q.len());
-        Ok(crate::mix::linear_in_probability(
-            &lp[..n],
-            w,
-            q[..n].iter().enumerate().map(|(i, &x)| (i, w * x / tot)),
-            crate::mix::Floor::None,
-        ))
+        let p = proposal(*w, mass, Scale::ShareOfGated(tot));
+        IN_WORD.apply(lp, Some(&p)).map_err(e)
     }
 
     /// Advance by `tok`; `lp` is the backend's log-probabilities at this position (as given to
@@ -349,7 +388,7 @@ impl ValueReadSession {
         if self.spell.is_none() && tok == v.spell_id() {
             let (r, q, m) = self.spelled_values(read);
             self.cont = None;
-            if r.lam >= self.cfg.min_lam && !r.values.is_empty() && m > 0.0 {
+            if self.selection().opens.at(r.lam) && !r.values.is_empty() && m > 0.0 {
                 let mix = (1.0 - r.lam) * p_tok + r.lam * m;
                 self.num = Some((r.lam * m / mix, q));
             }

@@ -141,7 +141,7 @@ impl NumericStep {
         };
         let mut ran = false;
         let mut goal = None;
-        if every || lam >= self.cfg.min_lam {
+        if every || self.kernel.selection().opens.at(lam) {
             let mut f = match frame {
                 Some(f) => f,
                 None => self.frame_state(g, &words)?,

@@ -8,7 +8,7 @@ impl NumericStep {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
-        if lam < self.cfg.min_lam {
+        if !self.kernel.selection().opens.at(lam) {
             return Ok(None);
         }
         Ok(self

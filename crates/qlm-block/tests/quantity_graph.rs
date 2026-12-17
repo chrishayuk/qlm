@@ -10,8 +10,8 @@ use qlm_alu::{AluOp, Value};
 use qlm_block::cycle::{apply_writes, Place};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{
-    answer_values, commit_results, derive_on_graph, reject_result, result_status, said_writes,
-    write_derivations, write_records, QuantityTypes,
+    answer_values, derive_on_graph, reject_result, result_status, said_writes, write_derivations,
+    write_records, QuantityTypes,
 };
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
@@ -330,7 +330,8 @@ fn expression_and_commitment_are_independent() {
         result(&mut g),
     );
     g.add_edge(chosen, t.derived_from, operand, 1.0).unwrap();
-    commit_results(&mut g, chosen, &t).unwrap();
+    let commit = qlm_block::cycle::selection::commit(&g, chosen);
+    apply_writes(&mut g, None, &commit).unwrap();
     reject_result(&mut g, rejected, &t).unwrap();
     let status =
         |g: &Graph| [operand, chosen, candidate, rejected].map(|n| result_status(g, n, &t));

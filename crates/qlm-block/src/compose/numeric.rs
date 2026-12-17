@@ -25,7 +25,7 @@ use super::trace;
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
 use crate::quantity::graph::{
-    answer_values, commit_results, derive_on_graph, write_records_bound, QuantityOp, QuantityTypes,
+    answer_values, derive_on_graph, write_records_bound, QuantityOp, QuantityTypes,
 };
 use crate::quantity::scorer::TemplateScorer;
 use crate::quantity::{
@@ -253,7 +253,8 @@ pub(super) fn offer_in_region(
         };
         // the selector's choice: the Goal asked for this Result, and it (with what it consumed) is committed
         g.add_edge(goal, t.asked, nodes[i], 1.0).map_err(e)?;
-        commit_results(g, nodes[i], &t).map_err(e)?;
+        let commit = crate::cycle::selection::commit(g, nodes[i]);
+        crate::cycle::apply_writes(g, None, &commit).map_err(|e| e.to_string())?;
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {

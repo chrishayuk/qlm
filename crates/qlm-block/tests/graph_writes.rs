@@ -376,3 +376,51 @@ fn rows_are_checked_and_recorded() {
     );
     assert_eq!(g.dense(t, p), Some(&[0.5, 0.5][..]));
 }
+
+/// One list, one pre-check: two rows of a type the list declares must have one width, and rows on a node the list
+/// adds count against the dense budget like any other new row.
+#[test]
+fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+        max_dense_values: 2,
+    });
+    g.add(7);
+    g.add(8);
+    let nodes = g.token_nodes().to_vec();
+    let row = |at: Place, values: Vec<f64>| GraphWrite::Row {
+        at,
+        name: "fresh".into(),
+        values,
+    };
+    let two_widths = [
+        row(Node(nodes[0]), vec![1.0]),
+        row(Node(nodes[1]), vec![1.0, 2.0]),
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &two_widths),
+        Err(WriteRefusal::RowWidth("fresh".into()))
+    );
+    assert!(g.types.get("fresh").is_none(), "nothing declared");
+    // an Entity the list adds, with a row of 2 values, beside a Token row of 1: 3 values, over the budget of 2
+    let on_new = [
+        ensure(3),
+        GraphWrite::Row {
+            at: Entity(3),
+            name: "wide".into(),
+            values: vec![1.0, 2.0],
+        },
+        GraphWrite::Row {
+            at: Node(nodes[0]),
+            name: "narrow".into(),
+            values: vec![1.0],
+        },
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &on_new),
+        Err(WriteRefusal::Budget("max_dense_values"))
+    );
+    assert!(entity(&g, 3).is_none(), "nothing written");
+}

@@ -15,7 +15,11 @@
 //! Reference: `q-lm-arch/v6/state.py` (`_StS._mix`, `_StS._post`; tables from `build_stats`,
 //! `lam_em` from `v6/state_em.py`, which stays in the research layer).
 
-use crate::mix::{self, Floor};
+use crate::cycle::selection::{Opens, ReadProposal, Scale, Selection};
+use crate::mix::Floor;
+
+/// The least probability the slot reads take a logarithm of.
+pub const SLOT_FLOOR: f64 = 1e-300;
 use crate::select::finite_nonneg;
 use std::collections::{BTreeMap, HashMap};
 
@@ -163,12 +167,26 @@ impl ReadTables {
         if ps.is_empty() || s <= 0.0 {
             return lp.to_vec();
         }
-        mix::linear_in_probability(
-            lp,
-            lam,
-            ids.iter().zip(&ps).map(|(&i, &q)| (i, lam * (q / s))),
-            Floor::Max(1e-300),
-        )
+        let p = ReadProposal {
+            gate: lam,
+            weights: ids.into_iter().zip(ps).collect(),
+            scale: Scale::GateOfShare(s),
+        };
+        Self::apply(lp, &p)
+    }
+
+    /// The slot reads' selection: always open (a read with no positive weight proposes nothing), each probability
+    /// kept at least [`SLOT_FLOOR`] before its logarithm.
+    pub const SELECTION: Selection = Selection {
+        opens: Opens::Always,
+        floor: Floor::Max(SLOT_FLOOR),
+    };
+
+    /// `p` applied to `lp`: every outcome is inside `lp` (the reads keep only those), so nothing is refused.
+    fn apply(lp: &[f64], p: &ReadProposal) -> Vec<f64> {
+        Self::SELECTION
+            .apply(lp, Some(p))
+            .expect("the slot reads propose outcomes inside the row only")
     }
 
     /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
@@ -188,14 +206,15 @@ impl ReadTables {
             .filter(|(&t, _)| (t as usize) < lp.len())
             .map(|(_, &c)| c)
             .sum();
-        mix::linear_in_probability(
-            lp,
-            mu,
-            (pc.iter())
+        let p = ReadProposal {
+            gate: mu,
+            weights: (pc.iter())
                 .filter(|(&t, _)| (t as usize) < lp.len())
-                .map(|(&t, &c)| (t as usize, mu * c / kept)),
-            Floor::Max(1e-300),
-        )
+                .map(|(&t, &c)| (t as usize, c))
+                .collect(),
+            scale: Scale::ShareOfGated(kept),
+        };
+        Self::apply(lp, &p)
     }
 
     /// Approximate bytes of the tables (keys, values and map overhead not counted).

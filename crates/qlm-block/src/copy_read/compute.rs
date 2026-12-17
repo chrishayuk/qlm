@@ -1,6 +1,7 @@
 //! The copy read's arithmetic, in the contract's order.
 
 use super::CopyParams;
+use crate::cycle::selection::{Opens, ReadProposal, Scale, Selection};
 use crate::evidence_read::History;
 use crate::readout::pairwise_sum;
 use crate::state_read::vec_mat;
@@ -150,7 +151,8 @@ pub fn read<R: AsRef<[f64]>>(
 /// The output row: (1 − g) p + g d in probabilities when the gate is above the threshold, else `row` as it is.
 /// `row` may be wider than the words (tokens above them get no copy mass and are scaled by 1 − g).
 pub fn mix(p: &CopyParams, r: Option<&Reading>, row: &[f64]) -> Result<Vec<f64>, String> {
-    let Some(r) = r.filter(|r| r.gate > p.threshold) else {
+    let sel = selection(p);
+    let Some(r) = r.map(proposal).filter(|r| sel.applies(r)) else {
         return Ok(row.to_vec());
     };
     if row.len() < p.words {
@@ -160,12 +162,25 @@ pub fn mix(p: &CopyParams, r: Option<&Reading>, row: &[f64]) -> Result<Vec<f64>,
             p.words
         ));
     }
-    Ok(crate::mix::linear_in_probability(
-        row,
-        r.gate,
-        r.copy.iter().map(|&(w, v)| (w as usize, r.gate * v)),
-        crate::mix::Floor::Add(p.tiny),
-    ))
+    sel.apply(row, Some(&r)).map_err(|e| e.to_string())
+}
+
+/// The copy read's selection: its gate opens above the section's threshold, and `tiny` is added to every
+/// probability before its logarithm.
+pub fn selection(p: &CopyParams) -> Selection {
+    Selection {
+        opens: Opens::Above(p.threshold),
+        floor: crate::mix::Floor::Add(p.tiny),
+    }
+}
+
+/// What the read proposes: its gate, and the copy mass per word.
+fn proposal(r: &Reading) -> ReadProposal {
+    ReadProposal {
+        gate: r.gate,
+        weights: r.copy.iter().map(|&(w, v)| (w as usize, v)).collect(),
+        scale: Scale::Gate,
+    }
 }
 
 /// The running evidences after `word` is known, given the read made before it and the evidence distribution it
