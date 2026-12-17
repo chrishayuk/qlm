@@ -50,6 +50,26 @@ These are requirements; which of them the engine meets today is in [`status.md`]
 specialised execution kernels stay where they are efficient. What is required is common semantics: shared identity,
 shared state, common contracts for addressing and transformation, and results written back.
 
+**Unification does not mean uniformity (owner, 2026-12-17).** Different algorithms are legitimate. Statistical
+prediction, relational reasoning, arithmetic, memory retrieval, graph search and acquired programs may each use the
+algorithm that suits them. What they may not have is their own execution, state, selection or settlement machinery.
+They take part in **one capability representation, one execution contract, one authoritative graph and one selection
+framework**.
+
+| unified (one, shared) | may legitimately differ |
+|---|---|
+| capability identity | algorithm |
+| execution contract | numerical kernel |
+| graph authority | addressing strategy |
+| selection framework | scoring function |
+| resource accounting | search strategy |
+| settlement semantics | representation dimensions |
+| provenance | acquisition method |
+
+A difference between mechanisms is declared as data through the shared contract (a policy, a scorer, a search order),
+never as a private path. A mechanism that needs its own state, executor or selector is a missing piece of the shared
+contract: extend the contract instead.
+
 **The graph has to be richer than the original token graph.** The research showed that the graph pays when its nodes
 are exact typed things (entities, quantities, results, capabilities) and its transformations execute. Re-addressing
 written statistical features gained nothing (WG-001 to WG-003). The working graph therefore holds uncertain statistical
