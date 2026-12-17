@@ -9,6 +9,7 @@
 //! python/tests/test_compose_nr7.py.
 
 use qlm_alu::{AluOp, Value};
+use qlm_block::DerivationPolicy;
 mod common;
 
 use qlm_block::bench_data;
@@ -71,6 +72,8 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: Vec::new(),
+            max_expansions: 100_000,
+            max_work: 1 << 40,
         },
         result_bits: 4096,
         work_bits: 1 << 16,
@@ -186,6 +189,12 @@ impl ReadPolicy for Flat {
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.begun += 1;
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,
@@ -496,6 +505,12 @@ fn errors_and_limits() {
         }
         fn begin(&mut self, _: &str) -> Result<(), String> {
             Err("policy says no".into())
+        }
+    }
+
+    impl DerivationPolicy for Fails {
+        fn identity(&self) -> qlm_block::PolicyIdentity {
+            qlm_block::PolicyIdentity::Caller
         }
         fn score(
             &mut self,
@@ -1386,6 +1401,12 @@ impl ReadPolicy for Largest {
     }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Largest {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,

@@ -282,10 +282,12 @@ fn a_mixed_derivation_of_effects_and_an_invocation() {
     };
     let inv = InvokeTransform {
         caps: &caps,
-        address: &iscore,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &iscore,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = result_at(3);
     let mut cfg = config(3, 1000, Bindings::Distinct);
@@ -383,10 +385,12 @@ fn one_transform_per_kind() {
     let bind = BindTable::new(0.5).unwrap();
     let inv = InvokeTransform {
         caps: &caps,
-        address: &s,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &s,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = result_at(1);
     let cfg = config(1, 1, Bindings::Distinct);
@@ -424,10 +428,12 @@ fn a_later_step_reads_one_output_of_a_multi_output_effect() {
     };
     let inv = InvokeTransform {
         caps: &caps,
-        address: &iscore,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &iscore,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = TypeGoal {
         kind: NodeKind::Result,

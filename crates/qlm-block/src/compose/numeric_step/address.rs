@@ -19,13 +19,16 @@ use crate::{CountedGate, GateParams};
 use std::sync::Arc;
 
 /// CountedGate's estimator for an address table's reads: λ = (h + s·λc)/(n + s), λc = (hc + a)/(nc + a + b) over the
-/// coarse key (the first `coarse_len` components); a read applies where λ ≥ `min_lam`.
+/// coarse key (the first `coarse_len` components). Whether a read applies is the selection contract's decision, with the
+/// numeric-read configuration's `min_lam` ([`crate::cycle::selection`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AddressEstimator {
     pub a: f64,
     pub b: f64,
     pub s: f64,
     pub coarse_len: usize,
+    /// Hashed into the step's identity, never used to decide: a dead parameter kept for identity. Its migration and
+    /// deletion condition are in [`crate::cycle::selection`] ("Dead parameters kept for identity").
     pub min_lam: f64,
 }
 

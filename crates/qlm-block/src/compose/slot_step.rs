@@ -254,10 +254,13 @@ impl SlotStep {
         let t = &self.tables;
         let out = match wt.is_empty() {
             true => lp.to_vec(),
-            false => t.mix(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond),
+            false => (t.mix(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond))
+                .map_err(|e| e.to_string())?,
         };
         Ok(match at.newest_read {
-            true => t.post(&out, &t.key(&at.before)),
+            true => t
+                .post(&out, &t.key(&at.before))
+                .map_err(|e| e.to_string())?,
             false => out,
         })
     }

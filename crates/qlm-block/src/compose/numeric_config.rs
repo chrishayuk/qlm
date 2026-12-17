@@ -223,6 +223,8 @@ impl NumericReadConfig {
                 max_abs,
                 bound_from: u(o, "bound_from")? as usize,
                 capabilities: capabilities(o, library)?,
+                max_expansions: NUMERIC_READ_MAX_EXPANSIONS,
+                max_work: NUMERIC_READ_MAX_EXPANSIONS.saturating_mul(u(o, "work_bits")?),
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,
@@ -276,3 +278,13 @@ impl PartialEq for NumericReadConfig {
         self.to_json() == other.to_json()
     }
 }
+
+/// The numeric read's derivation search may attempt at most this many applications (refused ones included); the read
+/// FAILS if it is reached, so it can never truncate a read silently. Stated, not fitted: the section format has no
+/// field for it yet. The largest delivered search (depth 2, beam 20, 4 operations) attempts n(n-1)·4 applications at
+/// depth 1 and at most 20·2(n+1)·4 at depth 2, about 18,000 for a frame of n = 50 records, so this leaves a margin
+/// of about 50×. The derivation checks on the gate texts run every read under it (a bound that binds would fail
+/// the read). Its work account is this times the section's per-application `work_bits`, so work never binds first.
+/// **Deletion condition:** the next numeric_read section format states `max_expansions` (with an identity
+/// migration), and this constant is deleted in that commit.
+pub const NUMERIC_READ_MAX_EXPANSIONS: u64 = 1_000_000;

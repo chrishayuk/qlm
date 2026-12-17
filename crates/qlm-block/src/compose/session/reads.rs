@@ -113,13 +113,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     pub(super) fn make_reads(&mut self) -> Result<bool, String> {
         let range = self.read_range();
-        let Some(policy) = self.policy.as_mut() else {
+        if range.is_empty() {
             return Ok(false);
-        };
+        }
         let mut reads = crate::compose::steps::StepReads {
-            policy: policy.as_mut(),
+            policy: self.policy.as_mut().map(|p| p.as_mut() as _),
             every: self.derive_every,
             made: 0,
+            written: Default::default(),
         };
         let wrote = crate::compose::steps::make_reads(
             &mut self.doc.graph_mut(),
@@ -127,22 +128,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             range,
             &mut reads,
         );
-        let made = reads.made;
-        self.count_reads(made);
+        let (made, written) = (reads.made, reads.written);
+        self.count_reads(made, written);
         wrote
     }
 
-    /// The steps whose read phase the session makes: the numeric step's (none without one). The one range both the
-    /// chain's run (next_log_probs, whose transform covers the same step) and a read at push use, so the two make the
-    /// same reads; [`crate::compose::steps::make_reads`] checks that no step outside it has a read phase.
+    /// The steps whose read phase the session makes: the run of the order whose steps declare a word-start read
+    /// ([`crate::compose::steps::read_place`], found when the session is built; none: empty). The one range both the
+    /// chain's run (next_log_probs, whose transform covers the same steps) and a read at push use, so the two make the
+    /// same reads; [`crate::compose::steps::make_reads`] refuses a step outside it with a read phase.
     pub(super) fn read_range(&self) -> std::ops::Range<usize> {
-        self.numeric_at.map_or(0..0, |at| at..at + 1)
+        self.reads_at.clone()
     }
 
-    /// Counts `made` reads and logs the read they kept.
-    pub(super) fn count_reads(&mut self, made: usize) {
+    /// Counts `made` reads, keeps what they wrote ([`Self::last_read_writes`]) and logs the read they kept.
+    pub(super) fn count_reads(&mut self, made: usize, written: crate::cycle::AppliedWrites) {
         self.reads += made;
         if made > 0 {
+            self.read_written = written;
             self.log_read();
         }
     }
@@ -158,10 +161,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     pub(super) fn read_next(&mut self) -> Result<Vec<f64>, String> {
         let lp = self.below_top()?;
-        if self.numeric_at.is_none() {
+        let range = self.read_range();
+        if range.is_empty() {
             return self.at_end(lp);
         }
-        let range = self.read_range();
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let al = self.allowance;
         let limits = crate::compose::steps::StepLimits {
@@ -169,15 +172,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             max_held: al.held_per_width * width,
         };
         let mut costs = self.step_costs.get();
-        let mut made = 0;
+        let (mut made, mut written) = (0, crate::cycle::AppliedWrites::default());
         let out = {
             let g = &mut self.doc.graph_mut();
             let (t, account) = (&self.cycle_types, (limits, &mut costs));
             // the read phase (address, select, write) and the transform, in one run of the step chain
-            let mut reads = (self.policy.as_mut()).map(|p| crate::compose::steps::StepReads {
-                policy: p.as_mut(),
+            let mut reads = Some(crate::compose::steps::StepReads {
+                policy: self.policy.as_mut().map(|p| p.as_mut() as _),
                 every: self.derive_every,
                 made: 0,
+                written: Default::default(),
             });
             let out = crate::compose::steps::run(
                 g,
@@ -190,11 +194,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 account,
                 reads.as_mut(),
             );
-            made += reads.map_or(0, |r| r.made);
+            if let Some(r) = reads {
+                made += r.made;
+                written = r.written;
+            }
             out
         };
         // a read written before the chain refused is counted (F1, #190 review): the count is the graph's reads
-        self.count_reads(made);
+        self.count_reads(made, written);
         let out = out?;
         self.step_costs.set(costs);
         self.at_end(out)

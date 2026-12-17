@@ -47,10 +47,12 @@ fn run(
     let alu = alu();
     let inv = InvokeTransform {
         caps,
-        address,
-        bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address,
+            bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     run_cycle(g, t, None, inputs, consts, &[&inv], &test, cfg, cancel)
 }
@@ -499,10 +501,12 @@ fn a_scored_goal_changes_the_beam_order() {
         let b = BindTable::new(0.5).unwrap();
         let inv = InvokeTransform {
             caps: &c,
-            address: &address,
-            bind: &b,
+            binding: qlm_block::cycle::Binding::Counted {
+                address: &address,
+                bind: &b,
+                extra: None,
+            },
             alu: &alu,
-            extra: None,
         };
         let out = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &scored, &cfg, None).unwrap();
         (out, g)
@@ -559,10 +563,12 @@ fn a_type_goal_is_a_value_free_baseline() {
     let s = uniform(1);
     let inv = InvokeTransform {
         caps: &c,
-        address: &s,
-        bind: &b,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &s,
+            bind: &b,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let cfg = config(2, 4, Bindings::WithRepetition);
     let out = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &goal, &cfg, None).unwrap();

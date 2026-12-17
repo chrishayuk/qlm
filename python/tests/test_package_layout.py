@@ -24,10 +24,12 @@ def engine_names():
 
 
 def exposing(name):
+    """The modules that expose an engine name: in their __all__, or served test-only through their TEST_ONLY registry
+    (qlm.transitional's: kept for named harnesses, with a removal condition, and deliberately not in __all__)."""
     out = []
     for m in MODULES:
         mod = importlib.import_module(m)
-        if name in getattr(mod, "__all__", ()):
+        if name in getattr(mod, "__all__", ()) or name in getattr(mod, "TEST_ONLY", {}):
             obj = getattr(mod, name)
             if obj is getattr(_engine, name) or WRAPPED.get(name) == m:
                 out.append(m)
@@ -50,6 +52,12 @@ def test_submodules_export_only_what_they_define():
         assert mod.__doc__, f"{m} has no docstring"
         for n in mod.__all__:
             assert hasattr(mod, n), f"{m}.{n} in __all__ but missing"
+
+
+def test_a_test_only_name_is_not_also_exported():
+    for m in MODULES:
+        mod = importlib.import_module(m)
+        assert not set(getattr(mod, "TEST_ONLY", {})) & set(mod.__all__), f"{m}: a TEST_ONLY name is in __all__"
 
 
 def test_no_name_in_two_submodules():

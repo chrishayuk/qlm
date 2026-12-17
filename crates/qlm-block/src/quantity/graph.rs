@@ -18,18 +18,17 @@
 //! **Status, asking and saying** (three separate facts):
 //! - status is the selector's choice alone: a Result with `status/committed` was accepted into the computational
 //!   state (with every Result it consumed), one with `rejected` (the cycle's existing mark, [`crate::cycle::REJECTED`]) was refused and is still on the graph, one
-//!   with neither is a candidate. [`commit_results`] and [`reject_result`] are the only writers;
+//!   with neither is a candidate. [`crate::cycle::selection::commit`] and [`reject_result`] are the only writers;
 //! - `asked` runs from what motivated a Result (a Goal here) to the Result the selector chose for it;
-//! - saying is written by emission ([`write_said`]): the said Token carries the exact value said, `responds_to`
+//! - saying is written by emission ([`said_writes`], applied by [`crate::cycle::apply_writes`]): the said Token carries the exact value said, `responds_to`
 //!   the Goal, and `expresses` every Result on the graph known to have produced that value. Saying never changes a
 //!   status, and a committed Result need never be said.
 //!
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
-use super::derive::derive_with;
 use super::transform::Transform;
-use super::{Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand, QuantityState};
-use qlm_alu::Alu;
+use super::{Derivation, Derivations, Operand, QuantityState};
+use crate::cycle::{GraphWrite, Place};
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
@@ -95,11 +94,8 @@ pub mod names {
     pub const SENTENCE: &str = "sentence";
     pub const POSITION: &str = "position";
     pub const LEVEL: &str = "level";
-    pub const DERIVED_FROM: &str = "derived_from";
-    pub const CANDIDATE: &str = "candidate";
-    pub const ASKED: &str = "asked";
-    pub const COMMITTED: &str = "status/committed";
-    pub const EXPIRED: &str = "status/expired";
+    // the selection's names (the one contract that commits and expires: crate::cycle::selection)
+    pub use crate::cycle::selection::names::{ASKED, CANDIDATE, COMMITTED, DERIVED_FROM, EXPIRED};
     pub const RESPONDS_TO: &str = "responds_to";
     pub const EXPRESSES: &str = "expresses";
     pub const SAID_VALUE: &str = "said_value";
@@ -263,24 +259,6 @@ pub fn write_result(
     Ok(n)
 }
 
-/// Marks `n` and every Result it was derived from committed (the selector's choice). A Result marked rejected
-/// loses that mark: the two are never both present.
-pub fn commit_results(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
-    let mut todo = vec![n];
-    while let Some(n) = todo.pop() {
-        if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true))
-        {
-            continue;
-        }
-        if g.attr(n, t.rejected) == Some(&Value::Bool(true)) {
-            g.set_attr(n, t.rejected, Value::Bool(false))?;
-        }
-        g.set_attr(n, t.committed, Value::Bool(true))?;
-        todo.extend(g.edges(n, t.derived_from).iter().map(|e| e.dst));
-    }
-    Ok(())
-}
-
 /// Marks Result `n` rejected. Refused for a committed Result: a selector's acceptance is not withdrawn here.
 pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), StateError> {
     if g.kind(n) != Some(NodeKind::Result) {
@@ -290,16 +268,6 @@ pub fn reject_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<(), 
         return Err(StateError::Malformed("a committed Result is not rejected"));
     }
     g.set_attr(n, t.rejected, Value::Bool(true))
-}
-
-/// Marks Result `n` expired: an offer that ended without the selector committing it. A committed Result is left
-/// as it is (returns false); the mark says nothing of rejection.
-pub fn expire_result(g: &mut Graph, n: NodeId, t: &QuantityTypes) -> Result<bool, StateError> {
-    if g.kind(n) != Some(NodeKind::Result) || g.attr(n, t.committed) == Some(&Value::Bool(true)) {
-        return Ok(false);
-    }
-    g.set_attr(n, t.expired, Value::Bool(true))?;
-    Ok(true)
 }
 
 /// Whether Result `n` is an expired offer.
@@ -313,21 +281,26 @@ pub fn result_status(g: &Graph, n: NodeId, t: &QuantityTypes) -> (bool, bool) {
     (is(t.committed), is(t.rejected))
 }
 
-/// Records that the value `value` was said over `length` Token nodes starting at `token`, in response to `goal`.
-/// `results` are the Results on the graph known to have produced the said value, each with the weight the sayer
-/// gave it when it spoke (for the numeric read, the derivation's probability in that read: a statistic of the
-/// read, not evidence of which Result was meant). None is picked among them, none is created, and no status
-/// changes. Checked for room first: a refusal writes nothing.
-pub fn write_said(
-    g: &mut Graph,
-    t: &QuantityTypes,
-    token: NodeId,
+/// The writes that record that `value` was said over `length` Token nodes starting at `at`, in response to `goal`:
+/// the value and the length on the Token, `responds_to` the Goal, and `expresses` each of `results`, the Results on
+/// the graph known to have produced the said value, each with the weight the sayer gave it when it spoke (for the
+/// numeric read, the derivation's probability in that read: a statistic of the read, not evidence of which Result
+/// was meant). None is picked among them, none is created, and no status changes. Applied by
+/// [`crate::cycle::apply_writes`], which checks room first: a refusal writes nothing.
+pub fn said_writes(
+    g: &Graph,
+    at: Place,
     length: usize,
     value: Value,
     goal: NodeId,
     results: &[(NodeId, f64)],
-) -> Result<(), StateError> {
-    if g.kind(token) != Some(NodeKind::Token) || g.kind(goal) != Some(NodeKind::Goal) {
+) -> Result<Vec<GraphWrite>, StateError> {
+    let at_token = match at {
+        Place::Node(n) => g.kind(n) == Some(NodeKind::Token),
+        Place::Token | Place::Earlier(_) => true,
+        Place::Entity(_) => false,
+    };
+    if !at_token || g.kind(goal) != Some(NodeKind::Goal) {
         return Err(StateError::Malformed(
             "a saying runs from a Token to a Goal",
         ));
@@ -338,14 +311,25 @@ pub fn write_said(
     {
         return Err(StateError::Malformed("a saying expresses Results"));
     }
-    g.room_for(0, &[(token, 1 + results.len())])?;
-    g.set_attr(token, t.said_value, value)?;
-    g.set_attr(token, t.length, int(length))?;
-    g.add_edge(token, t.responds_to, goal, 1.0)?;
-    for &(r, w) in results {
-        g.add_edge(token, t.expresses, r, w)?;
-    }
-    Ok(())
+    let attr = |name: &str, value| GraphWrite::Attr {
+        at: at.clone(),
+        name: name.into(),
+        value,
+    };
+    let edge = |relation: &str, to, weight| GraphWrite::Edge {
+        from: at.clone(),
+        relation: relation.into(),
+        to: Place::Node(to),
+        weight,
+        replace: false,
+    };
+    let mut w = vec![
+        attr(names::SAID_VALUE, value),
+        attr(names::LENGTH, int(length)),
+        edge(names::RESPONDS_TO, goal, 1.0),
+    ];
+    w.extend(results.iter().map(|&(r, p)| edge(names::EXPRESSES, r, p)));
+    Ok(w)
 }
 
 /// Writes a derivation set computed elsewhere as Result nodes (level-0 items are the records' own
@@ -368,7 +352,7 @@ pub fn write_derivations(
     Ok(nodes)
 }
 
-fn link_candidates(
+pub(crate) fn link_candidates(
     d: &Derivations,
     nodes: &[NodeId],
     goal: NodeId,
@@ -381,83 +365,7 @@ fn link_candidates(
     Ok(())
 }
 
-/// The working graph as the derivations' state: records are Quantity nodes, every operand value
-/// is read from a node's `value` attribute, and each new item is written as a node at once, so a
-/// later level reads the earlier result from the graph, not from memory.
-pub struct GraphDerivation<'g> {
-    pub g: &'g mut Graph,
-    pub t: QuantityTypes,
-    pub records: Vec<NodeId>,
-    /// Each record's sentence in the frame: read where a record's node has none (a bound Result).
-    pub sentences: Vec<usize>,
-    /// Each item's node, in item order.
-    pub nodes: Vec<NodeId>,
-}
-
-impl GraphDerivation<'_> {
-    fn value(&self, n: NodeId) -> Result<Value, String> {
-        self.g
-            .attr(n, self.t.value)
-            .cloned()
-            .ok_or_else(|| format!("node {n} has no value"))
-    }
-    pub(super) fn records(&self) -> usize {
-        self.records.len()
-    }
-    /// Record `k`'s value and sentence.
-    pub(super) fn record(&self, k: usize) -> Result<(Value, usize), String> {
-        let n = *self.records.get(k).ok_or("no such record")?;
-        let s = match self.g.attr(n, self.t.sentence) {
-            Some(Value::Int(i)) => num_traits::ToPrimitive::to_usize(i).ok_or("bad sentence")?,
-            // an addressed record (a mention, or the Result a mention is) has its sentence in this frame only
-            _ => *self
-                .sentences
-                .get(k)
-                .ok_or_else(|| format!("record node {n} has no sentence"))?,
-        };
-        Ok((self.value(n)?, s))
-    }
-    /// The value of item `ix` (already written by `wrote`).
-    pub(super) fn item_value(&self, ix: usize, _: &[Derivation]) -> Result<Value, String> {
-        self.value(*self.nodes.get(ix).ok_or("no such item node")?)
-    }
-    /// A new item, at index `ix`: written as its node.
-    pub(super) fn wrote(&mut self, ix: usize, d: &Derivation) -> Result<(), String> {
-        debug_assert_eq!(ix, self.nodes.len());
-        let n = write_item(d, &self.records, &self.nodes, self.g, &self.t)
-            .map_err(|e| format!("{e:?}"))?;
-        self.nodes.push(n);
-        Ok(())
-    }
-}
-
-/// Derivations over the quantity state held by the graph: the operands of every transformation
-/// are read from the Quantity nodes `records` and from earlier Result nodes, each result is written
-/// as it is derived, and the goal is linked to every item by its probability. Returns the
-/// derivation set (the policy's view) and each item's node.
-#[allow(clippy::too_many_arguments)]
-pub fn derive_on_graph(
-    state: &QuantityState,
-    policy: &mut dyn DerivationPolicy,
-    cfg: &DeriveConfig,
-    alu: &Alu,
-    g: &mut Graph,
-    t: &QuantityTypes,
-    records: &[NodeId],
-    goal: NodeId,
-) -> Result<(Derivations, Vec<NodeId>), String> {
-    let mut src = GraphDerivation {
-        g,
-        t: *t,
-        records: records.to_vec(),
-        sentences: state.records.iter().map(|r| r.sentence).collect(),
-        nodes: Vec::new(),
-    };
-    let d = derive_with(state, policy, cfg, alu, &mut src)?;
-    let nodes = src.nodes;
-    link_candidates(&d, &nodes, goal, g, t).map_err(|e| format!("{e:?}"))?;
-    Ok((d, nodes))
-}
+pub use super::derive_cycle::derive_on_graph;
 
 /// The goal's answer distribution, read from the graph: candidate weights summed by value, in the
 /// order the candidates were linked (as [`Derivations::values`]).

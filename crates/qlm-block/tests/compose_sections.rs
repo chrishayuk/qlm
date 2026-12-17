@@ -16,6 +16,7 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::sections::{self, CompositionStage as St};
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::json;
@@ -208,6 +209,12 @@ impl ReadPolicy for Flat {
     }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,
@@ -458,10 +465,42 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         .max();
     assert_eq!(newest, clocks.last().map(|&c| c as u64));
     drop(g);
+    // the last word ended no span and read no value: the slot step wrote nothing for it (the numeric read's
+    // settlement of the same word, its author and the offer's expiry, is written through the same routine)
+    let slot_relations = [SLOT_READ, SLOT_LAST, SLOT_CONDITION, SLOT_FOCUS];
+    let w = s.last_writes();
+    assert!(w.entities.is_empty(), "no Entity node: {w:?}");
     assert!(
-        s.last_writes().is_empty(),
-        "the last word ended no span and read no value"
+        (w.edges.iter()).all(|e| !e.1.starts_with(qlm_block::slots::SLOT_PREFIX)
+            && !slot_relations.contains(&e.1.as_str())),
+        "no slot edge: {w:?}"
     );
+    // and the rest is the numeric settlement's: its attributes, its removals, nothing of another step
+    {
+        use qlm_block::compose::{
+            NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, SAID_AUTHOR, WORD_AUTHOR,
+        };
+        use qlm_block::quantity::graph::names as q;
+        let attrs = [
+            WORD_AUTHOR,
+            SAID_AUTHOR,
+            NUMERIC_ANSWERED,
+            NUMERIC_CONTINUES,
+            q::EXPIRED,
+            q::SAID_VALUE,
+            q::LENGTH,
+        ];
+        assert!(
+            (w.attrs.iter()).all(|a| attrs.contains(&a.1.as_str())),
+            "{w:?}"
+        );
+        let removed = [q::CANDIDATE, NUMERIC_OFFER];
+        assert!(
+            (w.removed.iter()).all(|r| removed.contains(&r.1.as_str())),
+            "{w:?}"
+        );
+        assert!(w.rows.is_empty(), "no spelled word: {w:?}");
+    }
     let mut t = c
         .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
         .unwrap();

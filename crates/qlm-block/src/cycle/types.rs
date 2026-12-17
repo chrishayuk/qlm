@@ -1,5 +1,6 @@
 //! The cycle's vocabulary: step kinds, operand references, proposals, derivations in progress, bounds and outcomes.
 
+use super::search::Search;
 use crate::effects::{self, EffectTypes};
 use crate::invoke::Bindings;
 use crate::quantity::graph::QuantityTypes;
@@ -85,8 +86,15 @@ pub enum RefusalReason {
     State(StateError),
     /// Anything else the transform refuses (an unknown op id, an operand without a value, an execution refusal).
     Invalid(String),
+    /// A caller's execution bound refused this application: the ALU's result or work bits for a supplied operation,
+    /// the program's step bound for an acquired one. Counted apart ([`CycleOutcome::bound_refused_by_kind`]); the
+    /// cycle goes on.
+    Bound,
     /// The allowance the driver gave (the rest of the kind's work account) ran out: the driver stops, `Spent`.
     Spent,
+    /// The Result is beyond the caller's result bound ([`super::ResultBound`]). Not an execution bound: it is not
+    /// counted in [`CycleOutcome::bound_refused_by_kind`] (the numeric read has always counted only the ALU's).
+    ResultBound,
 }
 
 /// The goal test's decision on a step's Results.
@@ -149,6 +157,8 @@ pub struct StepBounds {
 /// The cycle's bounds. Every one is the caller's; per-kind arrays are indexed by [`Kind::index`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CycleConfig {
+    /// How it searches.
+    pub search: Search,
     /// Steps in one derivation.
     pub max_steps: usize,
     /// Steps applied per depth (refused applications do not count).
@@ -382,6 +392,8 @@ pub struct CycleOutcome {
     pub work_by_kind: [u64; 3],
     /// Applications refused (their regions discarded), per kind.
     pub refused_by_kind: [u64; 3],
+    /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
+    pub bound_refused_by_kind: [u64; 3],
 }
 
 /// One step kind. The driver ([`super::run_cycle`]) owns the beam, budgets, regions, templates, goal tests,
@@ -411,6 +423,20 @@ pub trait Transform {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Applied, StepRefusal>;
+    /// Under [`StepScore::Executed`]: one raw score per child applied at this depth (in application order), each
+    /// child's last step being this transform's (log-linear: P ∝ exp(score)). A transform that scores at proposal
+    /// refuses.
+    fn score_applied(
+        &self,
+        _g: &Graph,
+        _t: &CycleTypes,
+        _children: &[&Partial],
+    ) -> Result<Vec<f64>, String> {
+        Err(format!(
+            "a {} transform scores at proposal, not after execution",
+            self.kind().name()
+        ))
+    }
 }
 
 /// A goal test's decision, with an optional stopping log-probability.

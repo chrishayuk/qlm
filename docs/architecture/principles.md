@@ -50,6 +50,28 @@ These are requirements; which of them the engine meets today is in [`status.md`]
 specialised execution kernels stay where they are efficient. What is required is common semantics: shared identity,
 shared state, common contracts for addressing and transformation, and results written back.
 
+**Unification does not mean uniformity (owner, 2026-12-17).** Different algorithms are legitimate. Statistical
+prediction, relational reasoning, arithmetic, memory retrieval, graph search and acquired programs may each use the
+algorithm that suits them. None of them may have its own executor, its own addressing, its own state or its own
+selection or settlement. They take part in **one capability representation, one execution contract, one
+authoritative graph, one working state and one selection framework**.
+
+| unified (one, shared) | may legitimately differ |
+|---|---|
+| capability representation (identity, inputs, outputs, provenance, contract) | algorithm |
+| execution contract | numerical kernel, inside the one execution contract |
+| graph authority | addressing strategy, through `Address` |
+| working state (no private stores) | scoring function, through the selection framework |
+| selection framework | search strategy, as declared policy data |
+| resource accounting | representation dimensions |
+| settlement semantics | acquisition method, within §3 and §4 |
+| provenance | |
+
+A difference between mechanisms is declared as data through the shared contract (a policy, a scorer, a search order,
+a kernel the contract runs). It is never a private path. None of the right-hand column licenses a family's own
+executor, addressing route, state or selector. A mechanism that needs one is a missing piece of the shared contract:
+extend the contract instead.
+
 **The graph has to be richer than the original token graph.** The research showed that the graph pays when its nodes
 are exact typed things (entities, quantities, results, capabilities) and its transformations execute. Re-addressing
 written statistical features gained nothing (WG-001 to WG-003). The working graph therefore holds uncertain statistical

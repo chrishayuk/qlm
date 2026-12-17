@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block as b;
 use qlm_block::compose::{BooleanData, NumericData, ReadPolicy};
+use qlm_block::DerivationPolicy;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -45,7 +46,12 @@ impl ReadPolicy for PyReadPolicy {
             Ok(())
         })
     }
+}
 
+impl DerivationPolicy for PyReadPolicy {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &b::QuantityState,

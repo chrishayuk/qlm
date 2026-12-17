@@ -9,6 +9,7 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::quantity::NumeralTokens;
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use std::ops::Range;
 use std::sync::Arc;
@@ -55,6 +56,8 @@ fn numeric_cfg() -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: Vec::new(),
+            max_expansions: 100_000,
+            max_work: 1 << 40,
         },
         result_bits: 4096,
         work_bits: 1 << 16,
@@ -212,6 +215,12 @@ impl ReadPolicy for Flat {
     }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,

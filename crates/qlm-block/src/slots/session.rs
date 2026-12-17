@@ -184,9 +184,10 @@ impl SlotSession {
             lp.to_vec()
         } else {
             t.mix(lp, &wt, &self.cfg.slot_of, &key, cond)
+                .map_err(|e| e.to_string())?
         };
         Ok(match &self.read_key {
-            Some(k) => t.post(&out, k),
+            Some(k) => t.post(&out, k).map_err(|e| e.to_string())?,
             None => out,
         })
     }

@@ -153,3 +153,274 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
         unchanged(&g, t);
     }
 }
+
+/// Removals and attributes: a relation's edges are cleared (the room they held is free for edges a later write of the
+/// same list adds), an attribute is set, and the Token before the accepted one is named by `Earlier`, each resolved
+/// to its node id in what was written.
+#[test]
+fn removals_free_room_attributes_are_set_and_earlier_tokens_resolve() {
+    let (mut g, first) = graph(8, 2);
+    g.add(8);
+    let t = *g.token_nodes().last().unwrap();
+    let full = [
+        edge(Token, "offer", Node(first), 1.0, false),
+        edge(Token, "offer", Node(first), 2.0, false),
+    ];
+    apply_writes(&mut g, Some(t), &full).unwrap();
+    // the node holds its budget: an added edge is refused, nothing written
+    let more = [edge(Token, "other", Node(first), 1.0, false)];
+    assert_eq!(
+        apply_writes(&mut g, Some(t), &more),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    // removed first, the same edges fit: the list's peak is checked, not its sum
+    let moved = [
+        GraphWrite::RemoveEdges {
+            from: Token,
+            relation: "offer".into(),
+        },
+        edge(Token, "other", Node(first), 1.0, false),
+        edge(Token, "offer", Node(first), 3.0, false),
+        GraphWrite::Attr {
+            at: Place::Earlier(1),
+            name: "mark".into(),
+            value: qlm_alu::Value::Bool(true),
+        },
+    ];
+    let a = apply_writes(&mut g, Some(t), &moved).unwrap();
+    assert_eq!(a.removed, vec![(t, "offer".to_string())]);
+    assert_eq!(
+        a.attrs,
+        vec![(first, "mark".to_string(), qlm_alu::Value::Bool(true))]
+    );
+    let offer = g.types.get("offer").unwrap();
+    assert_eq!(g.edges(t, offer).len(), 1);
+    assert_eq!(g.out_edges(t).len(), 2);
+    let mark = g.types.get("mark").unwrap();
+    assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
+    // added before the removal, the peak is over the budget: refused whole
+    let late = [
+        edge(Token, "other", Node(first), 1.0, false),
+        GraphWrite::RemoveEdges {
+            from: Token,
+            relation: "offer".into(),
+        },
+    ];
+    let edges = g.out_edges(t).len();
+    assert_eq!(
+        apply_writes(&mut g, Some(t), &late),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    assert_eq!(g.out_edges(t).len(), edges, "nothing written");
+    // a Token before the first, or none accepted, names no node
+    for (token, back) in [(Some(t), 2), (None, 1), (Some(t), 0)] {
+        let w = [GraphWrite::Attr {
+            at: Place::Earlier(back),
+            name: "mark".into(),
+            value: qlm_alu::Value::Bool(false),
+        }];
+        assert_eq!(apply_writes(&mut g, token, &w), Err(WriteRefusal::NoToken));
+    }
+    assert_eq!(g.attr(first, mark), Some(&qlm_alu::Value::Bool(true)));
+}
+
+fn attr(at: Place, name: &str, value: qlm_alu::Value) -> GraphWrite {
+    GraphWrite::Attr {
+        at,
+        name: name.into(),
+        value,
+    }
+}
+
+/// An attribute is checked before anything is written, as an edge is: on a node outside the open region, or with a
+/// reference to a node that is not on the graph, the list is refused whole (the edge before it is not written).
+#[test]
+fn attributes_are_checked_before_anything_is_written() {
+    let (mut g, first) = graph(8, 4);
+    let _region = g
+        .open_region(StateBudgets {
+            max_nodes: 4,
+            max_edges: 4,
+            max_dense_values: 0,
+        })
+        .unwrap();
+    let prov = Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: "test".into(),
+    };
+    let (a, b) = (
+        g.add_node(qlm_wgraph::NodeKind::Goal, prov.clone())
+            .unwrap(),
+        g.add_node(qlm_wgraph::NodeKind::Goal, prov).unwrap(),
+    );
+    let outside = [
+        edge(Node(a), "link", Node(b), 1.0, false),
+        attr(Node(first), "mark", qlm_alu::Value::Bool(true)),
+    ];
+    assert!(matches!(
+        apply_writes(&mut g, None, &outside),
+        Err(WriteRefusal::State(_))
+    ));
+    assert!(g.out_edges(a).is_empty(), "nothing written");
+    let dangling = [
+        edge(Node(a), "link", Node(b), 1.0, false),
+        attr(Node(a), "points", qlm_alu::Value::Ref(qlm_alu::NodeId(99))),
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &dangling),
+        Err(WriteRefusal::NoReference)
+    );
+    assert!(g.out_edges(a).is_empty(), "nothing written");
+    // a reference to a node that is there is set
+    let ok = [attr(
+        Node(a),
+        "points",
+        qlm_alu::Value::Ref(qlm_alu::NodeId(b as u64)),
+    )];
+    assert_eq!(apply_writes(&mut g, None, &ok).unwrap().attrs.len(), 1);
+}
+
+/// What is not there: an attribute or a removal on a node that is not on the graph is refused, naming it. A removal
+/// of a relation the graph has never named is a no-op that is still recorded, and names no new type.
+#[test]
+fn missing_nodes_are_refused_and_unknown_relations_are_not_interned() {
+    let (mut g, t) = graph(8, 4);
+    for w in [
+        attr(Node(99), "mark", qlm_alu::Value::Bool(true)),
+        GraphWrite::RemoveEdges {
+            from: Node(99),
+            relation: "offer".into(),
+        },
+    ] {
+        assert_eq!(
+            apply_writes(&mut g, Some(t), &[w]),
+            Err(WriteRefusal::NoNode(99))
+        );
+    }
+    let never = [GraphWrite::RemoveEdges {
+        from: Token,
+        relation: "never/named".into(),
+    }];
+    let a = apply_writes(&mut g, Some(t), &never).unwrap();
+    assert_eq!(a.removed, vec![(t, "never/named".to_string())]);
+    assert!(g.types.get("never/named").is_none());
+}
+
+/// `Earlier` names an edge's target as it names a source; a replacing edge and a removal in one list apply in order.
+#[test]
+fn earlier_targets_and_replacement_with_removal() {
+    let (mut g, first) = graph(8, 4);
+    g.add(8);
+    let t = *g.token_nodes().last().unwrap();
+    let list = [
+        edge(Token, "back", Place::Earlier(1), 0.5, false),
+        edge(Token, "focus", Node(first), 1.0, true),
+        GraphWrite::RemoveEdges {
+            from: Token,
+            relation: "focus".into(),
+        },
+        edge(Token, "focus", Place::Earlier(1), 2.0, true),
+    ];
+    let a = apply_writes(&mut g, Some(t), &list).unwrap();
+    assert_eq!(a.edges[0], (t, "back".to_string(), first, 0.5, false));
+    let focus = g.types.get("focus").unwrap();
+    let out = g.edges(t, focus);
+    assert_eq!((out.len(), out[0].dst, out[0].weight), (1, first, 2.0));
+}
+
+/// A dense row is written as data: declared at its width, recorded by node; a row of another width than its type's,
+/// a value that is not finite, or more values than the scope's budget is refused before anything is written.
+#[test]
+fn rows_are_checked_and_recorded() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+        max_dense_values: 3,
+    });
+    g.add(7);
+    let t = *g.token_nodes().last().unwrap();
+    let row = |values: Vec<f64>| GraphWrite::Row {
+        at: Token,
+        name: "posterior".into(),
+        values,
+    };
+    let a = apply_writes(&mut g, Some(t), &[row(vec![0.25, 0.75])]).unwrap();
+    assert_eq!(a.rows, vec![(t, "posterior".to_string())]);
+    let p = g.types.get("posterior").unwrap();
+    assert_eq!(g.dense(t, p), Some(&[0.25, 0.75][..]));
+    let mark = [attr(Token, "mark", qlm_alu::Value::Bool(true))];
+    for (bad, cause) in [
+        (row(vec![1.0]), WriteRefusal::RowWidth("posterior".into())),
+        (row(vec![f64::NAN, 1.0]), WriteRefusal::Weight),
+        (row(vec![]), WriteRefusal::RowWidth("posterior".into())),
+    ] {
+        let list = [mark[0].clone(), bad];
+        assert_eq!(apply_writes(&mut g, Some(t), &list), Err(cause));
+        assert!(
+            (g.types.get("mark")).and_then(|m| g.attr(t, m)).is_none(),
+            "nothing written"
+        );
+    }
+    // the same row again overwrites (no new values); a new row of 2 more values is past the budget of 3
+    apply_writes(&mut g, Some(t), &[row(vec![0.5, 0.5])]).unwrap();
+    let other = GraphWrite::Row {
+        at: Token,
+        name: "other".into(),
+        values: vec![1.0, 2.0],
+    };
+    assert_eq!(
+        apply_writes(&mut g, Some(t), &[mark[0].clone(), other]),
+        Err(WriteRefusal::Budget("max_dense_values"))
+    );
+    assert_eq!(g.dense(t, p), Some(&[0.5, 0.5][..]));
+}
+
+/// One list, one pre-check: two rows of a type the list declares must have one width, and rows on a node the list
+/// adds count against the dense budget like any other new row.
+#[test]
+fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+        max_dense_values: 2,
+    });
+    g.add(7);
+    g.add(8);
+    let nodes = g.token_nodes().to_vec();
+    let row = |at: Place, values: Vec<f64>| GraphWrite::Row {
+        at,
+        name: "fresh".into(),
+        values,
+    };
+    let two_widths = [
+        row(Node(nodes[0]), vec![1.0]),
+        row(Node(nodes[1]), vec![1.0, 2.0]),
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &two_widths),
+        Err(WriteRefusal::RowWidth("fresh".into()))
+    );
+    assert!(g.types.get("fresh").is_none(), "nothing declared");
+    // an Entity the list adds, with a row of 2 values, beside a Token row of 1: 3 values, over the budget of 2
+    let on_new = [
+        ensure(3),
+        GraphWrite::Row {
+            at: Entity(3),
+            name: "wide".into(),
+            values: vec![1.0, 2.0],
+        },
+        GraphWrite::Row {
+            at: Node(nodes[0]),
+            name: "narrow".into(),
+            values: vec![1.0],
+        },
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &on_new),
+        Err(WriteRefusal::Budget("max_dense_values"))
+    );
+    assert!(entity(&g, 3).is_none(), "nothing written");
+}

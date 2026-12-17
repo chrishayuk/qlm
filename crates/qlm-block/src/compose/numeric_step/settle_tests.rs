@@ -2,7 +2,7 @@
 
 use super::settle::{check_record, derivations_of};
 use crate::quantity::graph::{write_records_bound, write_result, QuantityTypes};
-use crate::quantity::{QuantityLexicon, QuantityState};
+use crate::quantity::QuantityLexicon;
 use qlm_alu::{Alu, Limits, Value};
 use qlm_wgraph::{Graph, Mode, Predict, Provenance, StateBudgets};
 
@@ -24,7 +24,7 @@ fn a_candidate_that_is_not_its_record_is_refused() {
         ..Default::default()
     };
     let alu = Alu::new(Limits::bounded(4096, 1 << 16));
-    let st = QuantityState::read(&toks, &lex, &alu).unwrap();
+    let st = crate::transitional::quantity_state(&toks, &lex, &alu).unwrap();
     assert_eq!(st.records.len(), 2);
     let nodes = write_records_bound(&st, &mut g, &t, &[]).unwrap();
     check_record(&g, &t, nodes[0], &st.records[0], None, 0).unwrap();
@@ -80,7 +80,7 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
         ..Default::default()
     };
     let alu = Alu::new(Limits::bounded(4096, 1 << 16));
-    let st = QuantityState::read(&toks, &lex, &alu).unwrap();
+    let st = crate::transitional::quantity_state(&toks, &lex, &alu).unwrap();
     let recs = write_records_bound(&st, &mut g, &t, &[]).unwrap();
     let add = set().unwrap().get(AluOp::Add).unwrap().id.bytes();
     let resolve = |mode: Mode, by: Option<[u8; 32]>| {
@@ -97,7 +97,16 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
             g.add_edge(goal, t.candidate, n, 1.0).unwrap();
         }
         let nodes: Vec<Option<_>> = recs.iter().map(|&n| Some(n)).collect();
-        derivations_of(&g, goal, &t, &st, &nodes, &[]).map(|(d, _)| d.items[2].op.clone())
+        derivations_of(
+            &g,
+            goal,
+            &t,
+            &st,
+            &nodes,
+            &[],
+            crate::cycle::Search::EXHAUSTIVE.content_id(),
+        )
+        .map(|(d, _)| d.items[2].op.clone())
     };
     assert_eq!(
         resolve(Mode::Supplied, Some(add)).unwrap(),
@@ -133,4 +142,18 @@ impl QuantityOpProv {
     fn goal() -> Provenance {
         crate::quantity::graph::QuantityOp::Question.observed()
     }
+}
+
+/// The Boolean read's precondition is stated once: refused without a slot memory, typed, with its one message;
+/// a read without a Boolean read, or one with a memory, passes.
+#[test]
+fn a_boolean_read_without_a_slot_memory_is_refused() {
+    use super::{boolean_needs_memory, BOOLEAN_NEEDS_MEMORY};
+    assert_eq!(
+        boolean_needs_memory(true, false),
+        Err(BOOLEAN_NEEDS_MEMORY.to_string())
+    );
+    assert_eq!(boolean_needs_memory(true, true), Ok(()));
+    assert_eq!(boolean_needs_memory(false, false), Ok(()));
+    assert_eq!(boolean_needs_memory(false, true), Ok(()));
 }

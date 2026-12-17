@@ -1,0 +1,333 @@
+//! **Selection: the one contract a gated read is applied through** (S2.2, 17 December). A read family proposes; this
+//! module decides whether the proposal applies, mixes it into the row, and commits or expires what a read chose.
+//!
+//! - A family supplies a [`ReadProposal`]: its gate, its weights (merged per outcome) and the arithmetic form of its
+//!   additions ([`Scale`]). A family with nothing to propose (no reading, no values, no positive mass) proposes
+//!   nothing. The proposal's weights are what the read knows; everything after them is here.
+//! - [`Selection`] holds the model data of the decision: when the gate opens ([`Opens`], read from the family's
+//!   existing configuration field) and how a probability is kept from zero ([`Floor`]).
+//! - [`Selection::apply`] is the only caller of [`crate::mix::linear_in_probability`] (pinned by a unit test and by
+//!   CI): a proposal that does not apply leaves the row as it is, bit for bit.
+//! - [`commit`] and [`expire`] are what a read that chose a Result leaves on the graph, as [`GraphWrite`] data
+//!   written by [`super::apply_writes`].
+//!
+//! The two senses of the floor and the three arithmetic forms are each what its checkpoints were qualified with
+//! (see [`crate::mix`]): they are declared data, never a branch on the family. Folding them into one sense and one
+//! form changes the last bits of every checkpoint qualified on them: a qualification change, not this contract's.
+//!
+//! **Policies kept for parity.** One implementation is not yet one policy. A family's selection has four parts:
+//! - its open test's SENSE: `Above` (strict), `AtLeast` (inclusive) or `Always`;
+//! - its floor KIND (`None`, `Add`, `Max`);
+//! - its `Empty` policy;
+//! - its proposal's `Scale` form.
+//!
+//! Only some VALUES are model data today. The rest are set in code for bit-identical parity with the delivered models.
+//!
+//! What is still code, by family (values that are data in parentheses):
+//! - copy read (`copy_read::compute::selection`, `proposal`): `Above` (threshold: `CopyParams`), floor `Add`
+//!   (tiny: `CopyParams`), `Empty::Scale`, `Scale::Gate`.
+//! - value and Boolean reads (`quantity::read`: `selection`, `value_proposal`, `answer_proposal`): `AtLeast` (min_lam:
+//!   the numeric-read configuration), floor `None`, `Empty::Scale`, `Scale::Gate`.
+//! - after an answer (`quantity::read::AFTER_ANSWER`): `Above(0)`, floor `None`, `Empty::Scale`, `Scale::Gate`,
+//!   all code (the END weight post_mu is derived from data).
+//! - inside a spelled value (`quantity::read::IN_WORD`): `Always`, floor `None`, `Empty::Scale`,
+//!   `Scale::ShareOfGated`, all code.
+//! - slot reads (`slots::read::SELECTION`, `SLOT_FLOOR`, `mix`, `post`): `Always`, floor `Max(SLOT_FLOOR)`,
+//!   `Empty::Scale`; `Scale::GateOfShare` (`mix`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
+//!   are data).
+//!
+//! - the derivation distribution (`quantity::derive_cycle`, `quantity::derive::softmax`): the policy's scores become
+//!   the probabilities the numeric read's selection acts on, by a softmax in code (its summation order is the
+//!   reference's, numpy's pairwise order), beside `explain`'s own. It is a selection decision outside this
+//!   contract; it moves into the shared scorer (S2.2e).
+//!
+//! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its checkpoint section, read into a
+//! [`Selection`] and its proposal's `Scale` (T8, model-defined parameters).
+//! **Deletion condition:** a family's code constants are deleted in the commit that reads those fields, once every
+//! delivered checkpoint carries them (written by an identity migration) and the zero-difference gate passes on them.
+//!
+//! Dead parameters kept for identity (hashed, never deciding):
+//! - the counted gate section's `min_lam` (`GateParams::min_lam`);
+//! - the address table's `AddressEstimator::min_lam`.
+//!
+//! **Migration:** a section format version without them, with an identity migration mapping old step ids to new.
+//! **Deletion condition:** that format version is the one written, and every delivered checkpoint has been migrated
+//! and passes the zero-difference gate.
+
+use super::{GraphWrite, Place};
+use crate::mix::{self, Floor};
+use qlm_alu::Value;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, NodeKind};
+
+/// The names of the selection's graph types (the strings the quantity graph has always used).
+pub mod names {
+    /// Goal → each item the read offered, by its probability.
+    pub const CANDIDATE: &str = "candidate";
+    /// Goal → the item the selector chose.
+    pub const ASKED: &str = "asked";
+    /// Boolean attribute of a Result: the selector accepted it into the computational state.
+    pub const COMMITTED: &str = "status/committed";
+    /// Boolean attribute of a Result: it was offered and the offer ended without its commitment.
+    pub const EXPIRED: &str = "status/expired";
+    /// Result → each node it was derived from.
+    pub const DERIVED_FROM: &str = "derived_from";
+}
+
+/// When a read's gate opens.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Opens {
+    /// Whatever the gate.
+    Always,
+    /// Where the gate is at least the floor.
+    AtLeast(f64),
+    /// Where the gate is above the floor.
+    Above(f64),
+}
+
+impl Opens {
+    /// Whether `gate` opens.
+    pub fn at(&self, gate: f64) -> bool {
+        match *self {
+            Opens::Always => true,
+            Opens::AtLeast(f) => gate >= f,
+            Opens::Above(f) => gate > f,
+        }
+    }
+}
+
+/// How an addition is formed from the gate `g` and a weight `x`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Scale {
+    /// `g * x`.
+    Gate,
+    /// `g * (x / s)`.
+    GateOfShare(f64),
+    /// `g * x / s`, that is `(g * x) / s`.
+    ShareOfGated(f64),
+}
+
+impl Scale {
+    fn of(&self, g: f64, x: f64) -> f64 {
+        match *self {
+            Scale::Gate => g * x,
+            Scale::GateOfShare(s) => g * (x / s),
+            Scale::ShareOfGated(s) => g * x / s,
+        }
+    }
+}
+
+/// What a read family proposes at a position: made only by [`ReadProposal::new`], which refuses a gate that is not
+/// finite. A family with no reading at all (no answers, no values, no continuation counts) proposes nothing (None); a
+/// proposal whose weights are empty is decided by the selection's [`Empty`] policy.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReadProposal {
+    gate: f64,
+    weights: Vec<(usize, f64)>,
+    scale: Scale,
+}
+
+impl ReadProposal {
+    /// A proposal: the read's weight in the mixture, (outcome, weight) per outcome in the order the additions are
+    /// made, and the arithmetic form of the additions. A gate that is not finite is refused.
+    pub fn new(
+        gate: f64,
+        weights: Vec<(usize, f64)>,
+        scale: Scale,
+    ) -> Result<Self, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(ReadProposal {
+            gate,
+            weights,
+            scale,
+        })
+    }
+    /// The read's weight in the mixture.
+    pub fn gate(&self) -> f64 {
+        self.gate
+    }
+    /// (outcome, weight), in the order the additions are made.
+    pub fn weights(&self) -> &[(usize, f64)] {
+        &self.weights
+    }
+}
+
+/// A refused selection.
+#[derive(Clone, Debug, PartialEq)]
+pub enum SelectionError {
+    /// An outcome outside the row.
+    OutOfRow { outcome: usize, width: usize },
+    /// A gate that is not a finite number.
+    Gate { gate: f64 },
+}
+
+impl std::fmt::Display for SelectionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SelectionError::OutOfRow { outcome, width } => {
+                write!(f, "selection: outcome {outcome} outside a row of {width}")
+            }
+            SelectionError::Gate { gate } => {
+                write!(f, "selection: a gate of {gate}, not a finite number")
+            }
+        }
+    }
+}
+
+/// What an open proposal with no weights does (model data, as its checkpoints were qualified).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Empty {
+    /// It does not apply: the row is left as it is.
+    Skip,
+    /// It applies: the row is scaled by 1 − g and nothing is added.
+    Scale,
+}
+
+impl std::error::Error for SelectionError {}
+
+/// The model data of one read's decision.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Selection {
+    pub opens: Opens,
+    pub floor: Floor,
+    pub empty: Empty,
+}
+
+impl Selection {
+    /// Whether a read with gate `gate` is considered at all, before its weights exist (the numeric read decides
+    /// whether to run its derivations here): the gate test of [`Self::applies`] alone. A gate that is not finite is
+    /// refused.
+    pub fn opens(&self, gate: f64) -> Result<bool, SelectionError> {
+        if !gate.is_finite() {
+            return Err(SelectionError::Gate { gate });
+        }
+        Ok(self.opens.at(gate))
+    }
+
+    /// Whether `p` applies: its gate opens, and it has weights or the selection scales on none ([`Empty`]). The one
+    /// test of whether a read applies.
+    pub fn applies(&self, p: &ReadProposal) -> bool {
+        self.opens.at(p.gate) && (!p.weights.is_empty() || self.empty == Empty::Scale)
+    }
+
+    /// The read's weight after an id whose probability below the read was `p_tok` and under the read `mass`: the
+    /// Bayes update of this selection's mixture, `g·mass / ((1 − g)·p_tok + g·mass)`. None where the gate does not
+    /// open, the read gave the id no mass, or the mixture gave it none: the read leaves the mixture.
+    pub fn posterior(&self, gate: f64, mass: f64, p_tok: f64) -> Option<f64> {
+        if !self.opens.at(gate) || mass <= 0.0 {
+            return None;
+        }
+        let mix = (1.0 - gate) * p_tok + gate * mass;
+        (mix > 0.0).then(|| gate * mass / mix)
+    }
+
+    /// The row after `p`: (1 − g) p_row + the additions, floored and logged; `row` as it is when there is no
+    /// proposal or it does not apply.
+    pub fn apply(&self, row: &[f64], p: Option<&ReadProposal>) -> Result<Vec<f64>, SelectionError> {
+        let Some(p) = p.filter(|p| self.applies(p)) else {
+            return Ok(row.to_vec());
+        };
+        if let Some(&(outcome, _)) = p.weights.iter().find(|w| w.0 >= row.len()) {
+            return Err(SelectionError::OutOfRow {
+                outcome,
+                width: row.len(),
+            });
+        }
+        Ok(mix::linear_in_probability(
+            row,
+            p.gate,
+            p.weights.iter().map(|&(i, x)| (i, p.scale.of(p.gate, x))),
+            self.floor,
+        ))
+    }
+}
+
+fn is_true(g: &Graph, n: NodeId, name: &str) -> bool {
+    (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
+}
+
+/// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`
+/// and every Result it was derived from are committed: each is marked committed (one marked rejected is first
+/// unmarked), in the order of a depth-first walk that takes a node's sources last first. A node already committed is
+/// passed over. Nothing but Results is marked.
+pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
+    let mut writes = vec![GraphWrite::Edge {
+        from: Place::Node(goal),
+        relation: names::ASKED.into(),
+        to: Place::Node(chosen),
+        weight: 1.0,
+        replace: false,
+    }];
+    let mut seen = std::collections::HashSet::new();
+    let from = g.types.get(names::DERIVED_FROM);
+    let mut todo = vec![chosen];
+    while let Some(n) = todo.pop() {
+        if g.kind(n) != Some(NodeKind::Result) || is_true(g, n, names::COMMITTED) || !seen.insert(n)
+        {
+            continue;
+        }
+        if is_true(g, n, super::REJECTED) {
+            writes.push(GraphWrite::Attr {
+                at: Place::Node(n),
+                name: super::REJECTED.into(),
+                value: Value::Bool(false),
+            });
+        }
+        writes.push(GraphWrite::Attr {
+            at: Place::Node(n),
+            name: names::COMMITTED.into(),
+            value: Value::Bool(true),
+        });
+        todo.extend(
+            from.into_iter()
+                .flat_map(|t| g.edges(n, t).into_iter().map(|e| e.dst)),
+        );
+    }
+    writes
+}
+
+/// The end of `goal`'s offer: its Results that were not committed are marked expired, its `candidate` edges are cut
+/// back to the items it asked for (as the selector left them), and `holder`'s `relation` edges (what held the
+/// offer) are removed.
+pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<GraphWrite> {
+    let mut w = Vec::new();
+    if let (Some(asked), Some(candidate)) =
+        (g.types.get(names::ASKED), g.types.get(names::CANDIDATE))
+    {
+        let asked: Vec<NodeId> = g.edges(goal, asked).iter().map(|e| e.dst).collect();
+        let candidates = g.edges(goal, candidate);
+        for c in &candidates {
+            if g.kind(c.dst) == Some(NodeKind::Result) && !is_true(g, c.dst, names::COMMITTED) {
+                w.push(GraphWrite::Attr {
+                    at: Place::Node(c.dst),
+                    name: names::EXPIRED.into(),
+                    value: Value::Bool(true),
+                });
+            }
+        }
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(goal),
+            relation: names::CANDIDATE.into(),
+        });
+        for c in candidates.iter().filter(|c| asked.contains(&c.dst)) {
+            w.push(GraphWrite::Edge {
+                from: Place::Node(goal),
+                relation: names::CANDIDATE.into(),
+                to: Place::Node(c.dst),
+                weight: c.weight,
+                replace: false,
+            });
+        }
+    }
+    w.push(GraphWrite::RemoveEdges {
+        from: Place::Node(holder),
+        relation: relation.into(),
+    });
+    w
+}
+
+#[cfg(test)]
+#[path = "selection_tests.rs"]
+mod tests;

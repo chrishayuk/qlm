@@ -3,7 +3,7 @@
 //! what was said in answer, and who wrote each saying.
 //!
 //! The session logs only what the graph does not keep: a read's Goal and its candidates as the read wrote them. When
-//! the offer expires, the Goal's candidate edges are cut back to the committed Result (`NumericStep::settle`). The
+//! the offer expires, the Goal's candidate edges are cut back to the committed Result (`cycle::selection::expire`). The
 //! rest is read from the graph when asked for: `asked` (committed), `responds_to` and `expresses` (said),
 //! `said/author`. Logging writes nothing and changes no read.
 //!

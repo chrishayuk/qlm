@@ -24,21 +24,32 @@ mod dense;
 mod distribution;
 mod driver;
 mod effect;
+mod executed;
 mod goal;
 mod invoke;
+mod policy;
+mod scoped;
+mod search;
+pub mod selection;
 mod template;
 mod types;
 mod writes;
 
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
-    DistributionStep, DistributionSteps, Operator, Output, Physical, Settlement,
-    DISTRIBUTION_STEP_SEMANTICS,
+    Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
+    Settlement, DISTRIBUTION_STEP_SEMANTICS,
 };
-pub use driver::{run_cycle, run_cycle_scoped};
+pub use driver::run_cycle;
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
-pub use invoke::InvokeTransform;
+pub use invoke::{Binding, InvokeTransform, ResultBound};
+pub use policy::{DerivationPolicy, PolicyHook, PolicyIdentity};
+pub use scoped::run_cycle_scoped;
+pub use search::{
+    AppliedScorer, Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS,
+};
+pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,

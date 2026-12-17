@@ -5,7 +5,8 @@
 //!
 //! λ(key) = (h + s·λc) / (n + s), with λc = (hc + a) / (nc + a + b) the estimate of the coarser
 //! key (the first `coarse_len` components), whose counts are the sums over the fine keys that
-//! share it: a hierarchical back-off. A read applies where λ ≥ `min_lam`.
+//! share it: a hierarchical back-off. Whether a read applies is the selection contract's decision
+//! ([`crate::cycle::selection`]), with the reading's own `min_lam` (the numeric read's configuration).
 //!
 //! **Storage.** Each component is a symbol id: [`NO_WORD`] (no word there, e.g. before the
 //! start), [`PAD`] (a key shorter than the width ends with it), or an interned word. The pool
@@ -37,7 +38,9 @@ pub struct GateParams {
     pub width: usize,
     /// Components of the coarse key (at most `width`).
     pub coarse_len: usize,
-    /// The read applies where λ ≥ min_lam.
+    /// The section's recorded floor: validated and hashed into the step's identity, never used to decide (the numeric
+    /// read's configuration `min_lam` is the one its selection uses). Kept for parity of identity; its migration and
+    /// deletion condition are stated in [`crate::cycle::selection`] ("Dead parameters kept for identity").
     pub min_lam: f64,
 }
 
@@ -288,12 +291,6 @@ impl CountedGate {
         let head = &ids[..ids.len().min(self.params.coarse_len)];
         let coarse = known(head).then(|| self.coarse_of(packed));
         Ok(self.lam_packed(fine, coarse))
-    }
-
-    /// λ, if the read applies (λ ≥ min_lam).
-    pub fn open(&self, key: &[Word<'_>]) -> Result<Option<f64>, String> {
-        let l = self.lam(key)?;
-        Ok((l >= self.params.min_lam).then_some(l))
     }
 
     /// Fine keys.

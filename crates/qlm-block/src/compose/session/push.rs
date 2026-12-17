@@ -3,7 +3,6 @@
 
 use super::ComposedSession;
 use super::Spelling;
-use crate::compose::numeric_step::Pending;
 use crate::compose::reconstruct::Transition;
 use crate::compose::steps::PlacedStep;
 use crate::model::Model;
@@ -132,20 +131,30 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// [`Self::append`] once its checks passed.
     pub(super) fn append_admitted(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         let start = self.transition_start();
-        let pending = self.numeric_push(tok, origin)?;
+        let advanced = self.advance_steps(tok, origin)?;
         self.extended = None;
         let base_tok = match self.spell.is_some() {
             false => Some(tok),
             true => self.push_spell(tok, origin)?,
         };
-        // a spelled value begins: the read's posterior weight is kept on the word's Goal
-        if let (Some(w), Some(open)) = (pending.as_ref().and_then(|p| p.posterior), &self.spelling)
-        {
-            let mut g = self.doc.graph_mut();
-            let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
-            let t = (g.types.get(crate::compose::numeric_step::NUMERIC_POSTERIOR))
-                .ok_or("the numeric read's posterior type is not declared")?;
-            g.set_dense(open.goal, t, &[w]).map_err(e)?;
+        // the steps' rows for the spelled word: written on its Goal (in the word's region), through the one routine
+        let word_rows: Vec<(String, Vec<f64>)> = (advanced.iter())
+            .flat_map(|a| a.word_rows.iter().cloned())
+            .collect();
+        if !word_rows.is_empty() {
+            let goal = (self.spelling.as_ref())
+                .map(|open| open.goal)
+                .ok_or("a step wrote rows for a spelled word where none is being spelled")?;
+            let rows: Vec<crate::cycle::GraphWrite> = (word_rows.into_iter())
+                .map(|(name, values)| crate::cycle::GraphWrite::Row {
+                    at: crate::cycle::Place::Node(goal),
+                    name,
+                    values,
+                })
+                .collect();
+            let applied = crate::cycle::apply_writes(&mut self.doc.graph_mut(), None, &rows)
+                .map_err(|e| e.to_string())?;
+            self.written.extend(applied);
         }
         self.incomplete = true;
         self.pushed += 1;
@@ -156,12 +165,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             (_, o) => o,
         };
         if let Some(b) = base_tok {
+            // the word ends: its author was given to the steps' transitions ([`Self::word_author_with`])
             let origin = self.word_origin.take();
-            let author = crate::compose::numeric_step::author::word(
-                std::mem::take(&mut self.word_stated),
-                std::mem::take(&mut self.word_any_origin),
-                origin.filter(|&m| crate::compose::numeric_step::author::produced(m)),
-            );
+            self.word_stated = false;
+            self.word_any_origin = false;
             // A spelled word ends: its rows for its Token are taken and its region goes, before any other step
             // settles. The other steps write rows on the newest Token as they settle, and nothing outside a
             // region can be written while it is open.
@@ -201,6 +208,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 }
             }
             settled.extend(spelled);
+            // what the steps' transitions by this id leave on the word's Token
+            settled.extend(advanced.into_iter().filter_map(|a| a.settlement));
             match origin {
                 None => self.base.push_unscored(b as usize),
                 Some(m) => self.base.push_unscored_from(b as usize, m),
@@ -214,20 +223,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     .last()
                     .ok_or("a pushed word has no Token node")?;
                 self.written = crate::compose::steps::write(&mut g, token, &settled)?;
-            }
-            if let (Some(_), Some(a)) = (&self.numeric, author) {
-                // who wrote the word, on its Token: a later saying over it is produced only if every word was
-                let mut g = self.doc.graph_mut();
-                let token = *g
-                    .token_nodes()
-                    .last()
-                    .ok_or("a pushed word has no Token node")?;
-                let t = g.types.id(crate::compose::numeric_step::WORD_AUTHOR);
-                g.set_attr(token, t, crate::compose::numeric_step::author::encode(a))
-                    .map_err(|e| format!("the word's author: {e:?}"))?;
-            }
-            if let (Some(n), Some(p)) = (&self.numeric, pending) {
-                n.settle(&mut self.doc.graph_mut(), p)?;
             }
             self.forget_position();
         }
@@ -245,33 +240,70 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         Ok(())
     }
 
-    /// The computation reads take `tok`: the read of this word start is made if it was not (so a document
-    /// pushed without reading holds the same reads as one that was read), then the read advances with the
-    /// distribution below it here, where the id reads it.
-    pub(super) fn numeric_push(
+    /// Every step's transition by `tok` ([`crate::cycle::Operator::advance`]), before anything of it is on the graph:
+    /// each step's room is checked first; the read of this word start is made if it was not (so a document pushed
+    /// without reading holds the same reads as one that was read); then each step advances, given the distribution
+    /// below it where it reads it.
+    pub(super) fn advance_steps(
         &mut self,
         tok: u32,
         origin: Option<Mode>,
-    ) -> Result<Option<Pending>, String> {
-        let Some(n) = self.numeric.clone() else {
-            return Ok(None);
-        };
-        // refused before anything changes: the read's state must fit, whatever the id turns out to end
-        n.room(&self.doc.graph())?;
+    ) -> Result<Vec<crate::cycle::Advance>, String> {
+        // refused before anything changes: what a step may write must fit, whatever the id turns out to end
+        for s in &self.order {
+            s.op.operator().room(&self.doc.graph())?;
+        }
         if self.word_start_read()? {
             // the read took room on the graph: the id is checked again, so it is refused whole (the read of the
             // word start stays made, as if it had been asked for) rather than part-way
             self.admissible(tok, origin)?;
         }
-        let needs = n.needs_below(&self.doc.graph(), tok);
-        let below = match needs {
-            true => self.below_top()?,
-            // not read for this id: any row of the right width
-            false => vec![0.0; self.n_vocab()],
-        };
+        let author = self.word_author_with(origin);
+        // from here a failure ends the transition part-way: the session's rollback replays it
         self.incomplete = true;
-        let p = n.advance(&mut self.doc.graph_mut(), tok, &below, &mut self.traces)?;
-        Ok(Some(p))
+        let mut out = Vec::with_capacity(self.order.len());
+        for i in 0..self.order.len() {
+            let op = self.order[i].op.clone();
+            let reads_below = op.operator().reads_below(&self.doc.graph(), tok)?;
+            let below = match reads_below {
+                // the distribution below the steps above the open vocabulary: what a step placed there reads
+                true if (self.below..self.complete).contains(&i) && Some(i) != self.spell_at => {
+                    self.below_top()?
+                }
+                true => {
+                    return Err(format!(
+                        "step '{}' reads the distribution below it at a push: only a step above the open \
+                         vocabulary can",
+                        self.order[i].name
+                    ))
+                }
+                // not read for this id: any row of the right width
+                false => vec![0.0; self.n_vocab()],
+            };
+            let mut at = crate::cycle::AdvanceAt {
+                author,
+                said: &mut self.traces,
+            };
+            out.push(
+                op.operator()
+                    .advance(&self.doc.graph(), tok, &below, &mut at)?,
+            );
+        }
+        Ok(out)
+    }
+
+    /// The author the word in progress has with an id of origin `origin` added: from its ids' origins so far and
+    /// this one's ([`crate::compose::author::word`]). Given to every step's transition; a step writes it only where
+    /// the id ends the word.
+    fn word_author_with(&self, origin: Option<Mode>) -> Option<Mode> {
+        use crate::compose::numeric_step::author;
+        let stated = self.word_stated | !origin.is_some_and(author::produced);
+        let any_origin = self.word_any_origin | origin.is_some();
+        let last = match (self.word_origin, origin) {
+            (Some(w), None | Some(Mode::Observed)) => Some(w),
+            (_, o) => o,
+        };
+        author::word(stated, any_origin, last.filter(|&m| author::produced(m)))
     }
 
     /// The open vocabulary's push: the base token to push next, if any. SPELL opens the word's region on the

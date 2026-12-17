@@ -1,23 +1,69 @@
-//! The invoke transform: an acquired capability called on bound operands, [`crate::invoke::invoke_step`]'s logic
-//! (address, arity/domain/definedness filter, counted binding, exact execution, a Result node) as a step kind.
+//! The invoke transform: an operation of the capability library (a supplied operation or an acquired capability,
+//! one identity: its content id) called on bound operands, executed exactly, its value written as a Result node.
+//! How operands are bound is the transform's data ([`Binding`]): counted binding ([`crate::invoke::invoke_step`]'s
+//! logic: address, arity/domain/definedness filter, a bind table) or exhaustive binding (the numeric read's
+//! derivations).
 
+use super::search::AppliedScorer;
 use super::types::*;
 use super::{check_scores, is_rejected};
 use crate::invoke::enumerate::{candidates, Enumerate};
-use crate::invoke::{is_constant, BindTable, Invocable, Operand};
+use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
 use crate::quantity::graph::write_result;
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, Provenance};
+use qlm_wgraph::Graph;
+use std::cell::RefCell;
 
-/// Capabilities as a step kind. `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by
-/// position in `caps`, as for `invoke_step`; `extra` adds binding features to an operand node.
+/// The library's operations as a step kind: `caps` (supplied operations and acquired capabilities alike), bound as
+/// `binding` says, executed under `alu`.
 pub struct InvokeTransform<'a> {
     pub caps: &'a [Invocable],
-    pub address: Scorer<'a>,
-    pub bind: &'a BindTable,
+    pub binding: Binding<'a>,
     pub alu: &'a Alu,
-    pub extra: Option<&'a dyn Fn(NodeId) -> Vec<String>>,
+}
+
+/// How an invoke step binds its operands and is scored: declared data on the one transform.
+pub enum Binding<'a> {
+    /// `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by position in `caps`, as for
+    /// `invoke_step`; `extra` adds binding features to an operand node. Scored at proposal
+    /// ([`StepScore::Proposal`]).
+    Counted {
+        address: Scorer<'a>,
+        bind: &'a BindTable,
+        extra: Option<&'a dyn Fn(NodeId) -> Vec<String>>,
+    },
+    /// Every binary operation on every binding, in this order: at the first step, each ordered pair (i, k) of
+    /// distinct inputs × each operation; after it, the derivation's last Result with each input no step of it has
+    /// used (ascending) × each operation × (the Result first, then the input first). Every input must carry a value.
+    /// A value beyond `bound` is not a Result. Scored after execution by `scorer` ([`StepScore::Executed`]); each
+    /// Result records its depth (`level`).
+    Exhaustive {
+        bound: Option<ResultBound>,
+        scorer: &'a RefCell<dyn AppliedScorer + 'a>,
+    },
+}
+
+/// The largest magnitude a Result may have, from a depth on (a caller's bound on derived values).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResultBound {
+    /// |v| above it is not a Result.
+    pub max_abs: Value,
+    /// The first depth (1: the first step) the bound applies at.
+    pub from_depth: usize,
+}
+
+impl ResultBound {
+    /// Whether `v`, made at `depth`, is beyond the bound.
+    fn exceeds(&self, v: &Value, depth: usize) -> bool {
+        if depth < self.from_depth {
+            return false;
+        }
+        match (self.max_abs.as_rational(), v.as_rational()) {
+            (Some(m), Some(r)) => num_traits::Signed::abs(&r) > m,
+            _ => false,
+        }
+    }
 }
 
 impl InvokeTransform<'_> {
@@ -26,10 +72,14 @@ impl InvokeTransform<'_> {
     /// (`kind:result`, `rank:result`); each with its reference and value.
     fn operands(&self, g: &Graph, t: &CycleTypes, at: &Partial) -> Vec<(Ref, Operand, Value)> {
         let v = t.quantity.value;
+        let extra = match &self.binding {
+            Binding::Counted { extra, .. } => *extra,
+            Binding::Exhaustive { .. } => None,
+        };
         let mut out = Vec::new();
         let mut push = |r: Ref, n: NodeId, mut feats: Vec<String>| {
             if let (Some(val), false) = (g.attr(n, v), is_rejected(g, n)) {
-                if let Some(x) = self.extra {
+                if let Some(x) = extra {
                     feats.extend(x(n));
                 }
                 out.push((r, Operand { node: n, feats }, val.clone()));
@@ -75,7 +125,11 @@ impl Transform for InvokeTransform<'_> {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Proposed, String> {
-        let address = (self.address)(g, at)?;
+        let (address, bind) = match &self.binding {
+            Binding::Counted { address, bind, .. } => (address, *bind),
+            Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
+        };
+        let address = address(g, at)?;
         check_scores(&address, self.caps.len(), "capabilities")?;
         for c in self.caps {
             c.check()?;
@@ -97,9 +151,7 @@ impl Transform for InvokeTransform<'_> {
         };
         let operands: Vec<Operand> = ops.iter().map(|(_, o, _)| o.clone()).collect();
         let values: Vec<Value> = ops.iter().map(|(_, _, v)| v.clone()).collect();
-        let found = candidates(
-            self.caps, &address, self.bind, &operands, &values, &e, self.alu,
-        )?;
+        let found = candidates(self.caps, &address, bind, &operands, &values, &e, self.alu)?;
         let refs = |n: NodeId| {
             (ops.iter())
                 .find(|(_, o, _)| o.node == n)
@@ -146,29 +198,116 @@ impl Transform for InvokeTransform<'_> {
                     .ok_or_else(|| invalid("an operand without a value"))
             })
             .collect::<Result<_, _>>()?;
-        let (value, bound, used) = cap.apply_within(&args, self.alu, allowance);
-        let Some(value) = value else {
-            let reason = if bound && allowance < cap.work {
-                RefusalReason::Spent
-            } else {
-                RefusalReason::Invalid("the capability refused its arguments".into())
-            };
-            return Err(StepRefusal { reason, work: used });
+        let applied = cap.apply_outcome(&args, self.alu, allowance);
+        let used = applied.steps;
+        let refuse = |reason| StepRefusal { reason, work: used };
+        // the one refusal rule (Invocable::classify), read as the driver's reasons
+        let value = match cap.classify(applied, allowance) {
+            Classified::Value(v) => v,
+            Classified::Spent => return Err(refuse(RefusalReason::Spent)),
+            Classified::StepBound | Classified::BitBound => {
+                return Err(refuse(RefusalReason::Bound))
+            }
+            Classified::Refused => {
+                return Err(refuse(RefusalReason::Invalid(REFUSED_ARGUMENTS.into())))
+            }
         };
-        let prov = Provenance {
-            mode: Mode::Acquired,
-            by: Some(ModelRef(cap.id.bytes())),
-            op: cap.name.clone(),
-        };
+        let depth = at.depth() + 1;
+        if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
+            if b.exceeds(&value, depth) {
+                return Err(refuse(RefusalReason::ResultBound));
+            }
+        }
+        let prov = crate::quantity::supplied::provenance(cap)
+            .map_err(|e| refuse(RefusalReason::Invalid(e)))?;
         let types = (t.quantity.value, t.quantity.derived_from);
-        let n = write_result(g, types, value, &nodes, prov).map_err(|e| StepRefusal {
-            reason: RefusalReason::State(e),
-            work: used,
-        })?;
+        let state = |e| refuse(RefusalReason::State(e));
+        let n = write_result(g, types, value, &nodes, prov).map_err(state)?;
+        if let Binding::Exhaustive { .. } = &self.binding {
+            let level = Value::int(
+                i64::try_from(depth)
+                    .map_err(|_| refuse(RefusalReason::Invalid("a depth past i64".into())))?,
+            );
+            g.set_attr(n, t.quantity.level, level).map_err(state)?;
+        }
         Ok(Applied {
             results: vec![n],
             event: None,
             work: used,
         })
+    }
+
+    fn score_applied(
+        &self,
+        g: &Graph,
+        t: &CycleTypes,
+        children: &[&Partial],
+    ) -> Result<Vec<f64>, String> {
+        match &self.binding {
+            Binding::Exhaustive { scorer, .. } => scorer.borrow_mut().score(g, t, children),
+            Binding::Counted { .. } => Err("a counted invoke step scores at proposal".into()),
+        }
+    }
+}
+
+/// The message of an application the capability refused (outside its domain, a contract or execution refusal).
+pub const REFUSED_ARGUMENTS: &str = "the capability refused its arguments";
+
+impl InvokeTransform<'_> {
+    /// [`Binding::Exhaustive`]'s proposals for `at` (see there), in its order; each with log-probability 0 (scored
+    /// after execution).
+    fn exhaustive(&self, g: &Graph, t: &CycleTypes, at: &Partial) -> Result<Proposed, String> {
+        let n = at.inputs.len();
+        if let Some(&x) = at
+            .inputs
+            .iter()
+            .find(|&&x| g.attr(x, t.quantity.value).is_none())
+        {
+            return Err(format!("input {x} has no value"));
+        }
+        if let Some(c) = self.caps.iter().find(|c| c.arity() != 2) {
+            return Err(format!(
+                "{}: exhaustive binding takes binary operations",
+                c.name
+            ));
+        }
+        let step = |operands: Vec<Ref>, op| Proposal {
+            kind: Kind::Invoke,
+            op,
+            operands,
+            log_prob: 0.0,
+        };
+        let mut out = Vec::new();
+        match at.steps.last() {
+            None => {
+                for i in 0..n {
+                    for k in (0..n).filter(|&k| k != i) {
+                        for c in self.caps {
+                            out.push(step(vec![Ref::Input(i), Ref::Input(k)], c.id));
+                        }
+                    }
+                }
+            }
+            Some(_) => {
+                let last = Ref::Step {
+                    step: at.steps.len() - 1,
+                    output: 0,
+                };
+                let used: Vec<usize> = (at.steps.iter())
+                    .flat_map(|s| s.step.operands.iter())
+                    .filter_map(|r| match r {
+                        Ref::Input(i) => Some(*i),
+                        _ => None,
+                    })
+                    .collect();
+                for k in (0..n).filter(|k| !used.contains(k)) {
+                    for c in self.caps {
+                        out.push(step(vec![last, Ref::Input(k)], c.id));
+                        out.push(step(vec![Ref::Input(k), last], c.id));
+                    }
+                }
+            }
+        }
+        Ok(Proposed::free(out))
     }
 }

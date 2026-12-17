@@ -10,14 +10,15 @@
 //! - the truncated first segment of a frame that has no label (a window), likewise;
 //! - the tokens around a record, which the scorer's templates read (until T2).
 //!
-//! A frame whose words do not split into its tokens one by one is parsed whole, as before.
+//! A frame whose words do not split into its tokens one by one is refused ([`FrameRefusal::Split`]): no read is made
+//! from text the graph cannot place (T1.2c-b; the whole-frame parse it replaces fired 0 times on the gate texts).
 //!
 //! **Assumption (T4 removes it):** segments end at a sentence end or at a frame label pair (`label sep`), the QA
 //! frame's own boundary, so that a labelled frame starts on a segment boundary.
 //!
-//! The frame's records equal [`QuantityState::read`] of the frame's tokens (same records, same order), shown over
-//! every prefix of the gate texts (tests/t3_segments.rs). Edits to the graph take effect at the next read: a word
-//! start is read once.
+//! The frame's records equal the whole-frame parse of the frame's tokens (same records, same order), shown over every
+//! prefix of the gate texts (tests/t3_segments.rs). Edits to the graph take effect at the next read: a word start is
+//! read once.
 
 use super::*;
 use crate::quantity::graph::QuantityOp;
@@ -77,10 +78,72 @@ impl MentionTypes {
 }
 
 /// A token of the frame: its word (index in the document) and its offset in that word.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct At {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct At {
     word: usize,
     offset: usize,
+}
+
+/// Why a frame's read is refused (typed; the request boundary reports it as its message).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FrameRefusal {
+    /// The frame's words, each split alone, do not give the frame's tokens one by one (from token `at` on, or in
+    /// number: `placed` of `tokens`), so its records cannot be placed on the graph.
+    Split {
+        at: usize,
+        placed: usize,
+        tokens: usize,
+    },
+}
+
+impl std::fmt::Display for FrameRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FrameRefusal::Split { at, placed, tokens } => write!(
+                f,
+                "{SPLIT_REFUSED}: placed {placed} of {tokens} tokens, the first difference at token {at}"
+            ),
+        }
+    }
+}
+
+impl From<FrameRefusal> for String {
+    fn from(r: FrameRefusal) -> String {
+        r.to_string()
+    }
+}
+
+/// The message of [`FrameRefusal::Split`].
+pub const SPLIT_REFUSED: &str =
+    "the frame's words do not split into its tokens one by one; no numeric read is made";
+
+/// Each of `tokens` placed at its word and offset: the words of `range` (`end_word` left out), each split alone by
+/// `split`, must give `tokens` one by one, else the frame is refused.
+pub(crate) fn split_words(
+    words: &[String],
+    range: Range<usize>,
+    end_word: &str,
+    tokens: &[String],
+    split: impl Fn(&str) -> Vec<String>,
+) -> Result<Vec<At>, FrameRefusal> {
+    let mut at = Vec::with_capacity(tokens.len());
+    let refuse = |placed: usize| FrameRefusal::Split {
+        at: placed,
+        placed,
+        tokens: tokens.len(),
+    };
+    for i in range.filter(|&i| words[i] != end_word) {
+        for (offset, t) in split(&words[i]).into_iter().enumerate() {
+            if tokens.get(at.len()) != Some(&t) {
+                return Err(refuse(at.len()));
+            }
+            at.push(At { word: i, offset });
+        }
+    }
+    match at.len() == tokens.len() {
+        true => Ok(at),
+        false => Err(refuse(at.len())),
+    }
 }
 
 /// The most token offsets a word's segment mark holds (one bit each in an i64): a segment ending past it is not
@@ -139,8 +202,8 @@ pub(crate) struct FrameState {
     pub text: String,
     pub state: QuantityState,
     pub nodes: Vec<Option<NodeId>>,
-    /// Each record's word in the document (None when the frame's words do not split into its tokens).
-    pub words: Option<Vec<usize>>,
+    /// Each record's word in the document.
+    pub words: Vec<usize>,
     tokens_at: Vec<At>,
     segments: Vec<Segment>,
     /// Each record's (segment, mention).
@@ -155,21 +218,9 @@ impl NumericStep {
         let range = frame(words, lex);
         let text = frame_text(&words[range.clone()], &self.cfg.end_word);
         let tokens = self.cfg.tokens.split(&text);
-        let Some(tokens_at) = self.tokens_at(words, range.clone(), &tokens) else {
-            // the words do not split into the frame's tokens one by one: parsed whole, placed nowhere
-            let state = QuantityState::read(&tokens, lex, &self.alu)?;
-            let n = state.records.len();
-            return Ok(FrameState {
-                range,
-                text,
-                state,
-                nodes: vec![None; n],
-                words: None,
-                tokens_at: Vec::new(),
-                segments: Vec::new(),
-                from: Vec::new(),
-            });
-        };
+        let tokens_at = split_words(words, range.clone(), &self.cfg.end_word, &tokens, |w| {
+            self.cfg.tokens.split(w)
+        })?;
         let types = MentionTypes::lookup(g);
         let sentences = crate::quantity::mention::sentences(&tokens, lex);
         let mut segments = Vec::with_capacity(sentences.len());
@@ -227,14 +278,12 @@ impl NumericStep {
             records: recs.into_iter().map(|r| r.record).collect::<Vec<Record>>(),
             tokens,
         };
-        #[cfg(debug_assertions)]
-        same_structure(&state, &QuantityState::read(&state.tokens, lex, &self.alu)?)?;
         Ok(FrameState {
             range,
             text,
             state,
             nodes,
-            words: Some(record_words),
+            words: record_words,
             tokens_at,
             segments,
             from,
@@ -304,21 +353,6 @@ impl NumericStep {
             f.nodes[i] = f.segments[s].nodes[m];
         }
         Ok(())
-    }
-
-    /// The token of each of the frame's tokens: its word and offset, when the frame's words split into exactly its
-    /// tokens (None otherwise).
-    fn tokens_at(&self, words: &[String], r: Range<usize>, tokens: &[String]) -> Option<Vec<At>> {
-        let mut at = Vec::with_capacity(tokens.len());
-        for i in r.filter(|&i| words[i] != self.cfg.end_word) {
-            for (offset, t) in self.cfg.tokens.split(&words[i]).into_iter().enumerate() {
-                if tokens.get(at.len()) != Some(&t) {
-                    return None;
-                }
-                at.push(At { word: i, offset });
-            }
-        }
-        (at.len() == tokens.len()).then_some(at)
     }
 
     /// Whether the frame starting at word `start` starts a segment: at the document's start, after a frame label
@@ -445,29 +479,5 @@ impl NumericStep {
                 _ => Some((e.weight, e.dst)),
             })
             .map(|x| x.1)
-    }
-}
-
-/// The frame's records as addressed have the structure of the whole frame's parse: the same sentences, question, and
-/// records at the same places with the same number-word and question flags. Values are not compared, since the graph
-/// is authoritative for a written mention's value, so an edit to it is not a difference. Checked in debug builds at
-/// every read: the engine's own FrameState against the exact path.
-#[cfg(debug_assertions)]
-fn same_structure(got: &QuantityState, whole: &QuantityState) -> Result<(), String> {
-    let shape = |s: &QuantityState| -> Vec<(usize, usize, bool)> {
-        (s.records.iter())
-            .map(|r| (r.sentence, r.position, r.word))
-            .collect()
-    };
-    let ok = got.sentences == whole.sentences
-        && got.question == whole.question
-        && shape(got) == shape(whole);
-    match ok {
-        true => Ok(()),
-        false => Err(format!(
-            "the addressed frame differs from its parse: {:?} vs {:?}",
-            shape(got),
-            shape(whole)
-        )),
     }
 }

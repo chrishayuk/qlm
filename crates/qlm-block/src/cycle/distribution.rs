@@ -107,6 +107,62 @@ pub trait Operator {
     fn token_room(&self) -> (usize, usize) {
         (0, 0)
     }
+
+    // The word-start lifecycle, the same for every operator: [`Operator::read`] at a word start, [`Operator::apply`]
+    // for the distribution, and at each pushed id [`Operator::room`], [`Operator::advance`] and the settlement it
+    // returns, written by the one write routine ([`super::apply_writes`]) once the word's Token exists.
+
+    /// Whether the operator makes a read at a word start ([`Operator::read`]).
+    fn reads_word_start(&self) -> bool {
+        false
+    }
+    /// The read of the current word start (address, select, write), made at most once per word start, before any
+    /// step transforms the distribution there. True when it was made by this call.
+    fn read(
+        &self,
+        _g: &mut Graph,
+        _reads: &mut crate::compose::StepReads<'_>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// Refused, by name, unless `g` has room for what a push may make this operator write: asked before the push
+    /// changes anything.
+    fn room(&self, _g: &Graph) -> Result<(), String> {
+        Ok(())
+    }
+    /// Whether advancing by id `word` reads the distribution below this step ([`Operator::advance`]'s `below`).
+    fn reads_below(&self, _g: &Graph, _word: u32) -> Result<bool, String> {
+        Ok(false)
+    }
+    /// The operator's transition by pushed id `word`, before the id is on the graph, as data: rows for the Goal of
+    /// the word being spelled, and what to write once the word's Token exists (`None`: the id ends no word).
+    /// `below` is the distribution below the step when [`Operator::reads_below`] said so (otherwise any row of
+    /// the right width).
+    fn advance(
+        &self,
+        _g: &Graph,
+        _word: u32,
+        _below: &[f64],
+        _at: &mut AdvanceAt<'_>,
+    ) -> Result<Advance, String> {
+        Ok(Advance::default())
+    }
+}
+
+/// What a pushed id is, for [`Operator::advance`]: the author of the word it ends (if it ends one), and the
+/// session's account of values said, which an operator that says values adds to.
+pub struct AdvanceAt<'a> {
+    pub author: Option<qlm_wgraph::Mode>,
+    pub said: &'a mut Vec<crate::compose::ValueTrace>,
+}
+
+/// An operator's transition by a pushed id ([`Operator::advance`]): rows to write on the Goal of the spelled word
+/// the id is part of (declared before that word's region opens, written once it is open), and the settlement to
+/// write on the word's Token once it exists.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Advance {
+    pub word_rows: Vec<(String, Vec<f64>)>,
+    pub settlement: Option<Settlement>,
 }
 
 /// What an operator writes when a word is accepted ([`Operator::settle`]): dense rows (type name, values) on the

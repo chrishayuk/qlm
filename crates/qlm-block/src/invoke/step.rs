@@ -38,6 +38,21 @@ pub struct Invocable {
     pub contract: Option<Arc<Plan>>,
 }
 
+/// One application, classified by the one refusal rule ([`Invocable::classify`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Classified {
+    /// It gave one value.
+    Value(Value),
+    /// The step bound stopped it with less than the program's work allowed: the caller's account ran out.
+    Spent,
+    /// The program's own step bound stopped it.
+    StepBound,
+    /// The ALU's result or work bits refused it (a caller's execution bound).
+    BitBound,
+    /// Outside the domain, a contract or execution refusal, or not one value.
+    Refused,
+}
+
 /// One application of a capability: its outcome, the steps it cost, and whether a contract was enforced.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Applied {
@@ -101,20 +116,36 @@ impl Invocable {
         allowance: u64,
     ) -> (Option<Value>, bool, u64) {
         let applied = self.apply_outcome(args, alu, allowance);
-        let limit = self.work.min(allowance);
-        let bound = match (&applied.outcome, applied.contract) {
-            (Outcome::Success(_), _) => false,
-            // unchecked, as before contracts: never outside the declared domain, else whether the bound was reached
-            (Outcome::OutsideDomain { .. }, None) => false,
-            (_, None) => applied.steps >= limit,
-            // checked: the outcome says whether the step budget stopped it
+        let steps = applied.steps;
+        match self.classify(applied, allowance) {
+            Classified::Value(v) => (Some(v), false, steps),
+            Classified::Spent | Classified::StepBound => (None, true, steps),
+            Classified::BitBound | Classified::Refused => (None, false, steps),
+        }
+    }
+
+    /// THE refusal rule of an application (every caller classifies through it: [`Self::apply_within`], the cycle's
+    /// invoke transform). One value is a value. Otherwise, in this order:
+    /// - the step bound stopped it (unchecked: the steps reached `min(work, allowance)`, never outside the declared
+    ///   domain; checked: the outcome says the step budget) with `allowance < work`: the caller's account (`Spent`);
+    /// - the step bound otherwise: the program's own bound (`StepBound`);
+    /// - the ALU's result or work bits: a caller's execution bound (`BitBound`);
+    /// - anything else (outside the domain, a contract or execution refusal, not one value): `Refused`.
+    pub fn classify(&self, applied: Applied, allowance: u64) -> Classified {
+        let steps = match (&applied.outcome, applied.contract) {
+            (Outcome::Success(_), _) | (Outcome::OutsideDomain { .. }, None) => false,
+            (_, None) => applied.steps >= self.work.min(allowance),
             (o, Some(_)) => matches!(o, Outcome::Exhausted(Limit::TotalSteps)),
         };
-        let value = match applied.outcome {
-            Outcome::Success(mut v) if v.len() == 1 => v.pop(),
-            _ => None,
-        };
-        (value, bound, applied.steps)
+        match applied.outcome {
+            Outcome::Success(mut v) if v.len() == 1 => {
+                Classified::Value(v.pop().expect("one value"))
+            }
+            _ if steps && allowance < self.work => Classified::Spent,
+            _ if steps => Classified::StepBound,
+            Outcome::Exhausted(Limit::ResultBits | Limit::WorkBits) => Classified::BitBound,
+            _ => Classified::Refused,
+        }
     }
 
     /// One application within `min(work, allowance)` steps, with its outcome told apart.

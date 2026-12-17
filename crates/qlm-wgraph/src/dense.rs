@@ -259,6 +259,21 @@ impl Graph {
         Ok(())
     }
 
+    /// Whether `new_values` more dense values fit the current scope's `max_dense_values` (checked before a list of
+    /// writes makes any, so a refusal leaves the graph as it was).
+    pub fn room_for_dense(&self, new_values: usize) -> Result<(), StateError> {
+        let scope = self.scope()?;
+        match scope.dense_used.saturating_add(new_values) > scope.budgets.max_dense_values {
+            true => Err(StateError::Budget("max_dense_values")),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether dense type `t` is declared as log-values (None: not declared).
+    pub fn dense_declared(&self, t: TypeId) -> Option<(usize, bool)> {
+        (self.state.dense.stores.get(&t)).map(|s| (s.width, s.log))
+    }
+
     /// Node `n`'s vector of dense type `t`, if it has one.
     pub fn dense(&self, n: NodeId, t: TypeId) -> Option<&[f64]> {
         self.state.dense.stores.get(&t)?.get(n)

@@ -86,6 +86,7 @@ impl ReadTemplates {
             word_vectors: vectors.data.clone(),
         };
         ScorerData::new(self.templates.clone(), params, vocab, number_words)
+            .map(|d| d.with_policy(policy.content_id()))
     }
 }
 

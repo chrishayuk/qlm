@@ -5,7 +5,7 @@
 //! (`label sep`): the frame rule's boundary, so a labelled frame always starts on a segment boundary. That boundary
 //! is the QA frame's own assumption (T4 removes it). A segment holds one sentence or less.
 //!
-//! [`frame_records`] equals [`QuantityState::read`] of the frame's tokens: the same records in the same order
+//! [`frame_records`] equals [`crate::transitional::quantity_state`] of the frame's tokens: the same records in the same order
 //! (value, sentence, position, word). The question filter (`not_in_question`) is a property of the frame (which
 //! sentence is its question), so a mention carries the lexicon fact (`skip_in_question`) and the frame applies it.
 
@@ -80,7 +80,7 @@ pub fn question(segments: &[FrameSegment], lex: &QuantityLexicon) -> Option<usiz
     (segments.iter().rposition(ends_question)).or_else(|| segments.len().checked_sub(1))
 }
 
-/// The records of a frame made of `segments` (in order), as [`QuantityState::read`] gives them: the question is
+/// The records of a frame made of `segments` (in order), as [`crate::transitional::quantity_state`] gives them: the question is
 /// [`question`]; its `skip_in_question` mentions are left out.
 pub fn frame_records(segments: &[FrameSegment], lex: &QuantityLexicon) -> Vec<FrameRecord> {
     let q = question(segments, lex);
@@ -105,7 +105,7 @@ pub fn frame_records(segments: &[FrameSegment], lex: &QuantityLexicon) -> Vec<Fr
     out
 }
 
-/// The sentence ranges of a token sequence, as [`QuantityState::read`] splits them.
+/// The sentence ranges of a token sequence, as [`crate::transitional::quantity_state`] splits them.
 pub fn sentences<S: AsRef<str>>(
     tokens: &[S],
     lex: &QuantityLexicon,

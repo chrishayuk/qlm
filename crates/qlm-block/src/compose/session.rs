@@ -26,12 +26,13 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     base: StorySession<M>,
     /// The order: every step of the session, as it is applied. `order[..below]` stand below the open
     /// vocabulary (their result is one distribution per position, cached); then the open vocabulary's step
-    /// (`spell_at`) and the computation reads' (`numeric_at`); `order[complete..]` apply to the complete
-    /// distribution, at a word start only.
+    /// (`spell_at`) and the steps with a word-start read (`reads_at`: the computation reads); `order[complete..]`
+    /// apply to the complete distribution, at a word start only.
     order: Vec<PlacedStep>,
     below: usize,
     spell_at: Option<usize>,
-    numeric_at: Option<usize>,
+    /// The steps whose word-start reads the session makes ([`super::steps::read_place`]).
+    reads_at: std::ops::Range<usize>,
     complete: usize,
     /// The open vocabulary's operator.
     spell: Option<Arc<SpellStep>>,
@@ -56,6 +57,9 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     kept: Vec<(String, Vec<f64>)>,
     /// The graph writes applied when the last word was accepted (for traces and replay).
     written: crate::cycle::AppliedWrites,
+    /// The graph writes the last read phase applied through the one write routine (the selector's choice, the offer
+    /// edge), under the ids they have on the document graph.
+    read_written: crate::cycle::AppliedWrites,
     /// What produced that word so far: the last of its ids' origins that was not observed.
     word_origin: Option<Mode>,
     /// Whether an id of the word so far was stated, or pushed without an origin; and whether any had an origin.
@@ -144,6 +148,9 @@ pub const BROKEN: &str = "the session ended: a failed request could not be rolle
 pub const RECORD_EPOCH: &str = "epoch";
 /// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
 pub const DOCUMENT_SPARE: usize = 16;
+/// The effect roles a composed session's cycle types are interned with ([`crate::cycle::CycleTypes::intern`]): one, the
+/// subject. Every cycle over a session's graph interns the same, so no type name is new.
+pub const SESSION_EFFECT_ROLES: usize = 1;
 
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
@@ -195,9 +202,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 ));
             }
         }
-        let cycle_types = crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), 1);
+        let cycle_types =
+            crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), SESSION_EFFECT_ROLES);
         let below = order.len();
         super::steps::check(&order, &[below])?;
+        super::steps::refuse_reads(&order, 0).map_err(|e| e.to_string())?;
         if let Some(s) = &spell {
             order.push(PlacedStep {
                 rows: false,
@@ -212,7 +221,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             base,
             below,
             spell_at: spell.as_ref().map(|_| below),
-            numeric_at: None,
+            reads_at: 0..0,
             complete: order.len(),
             order,
             spell,
@@ -228,6 +237,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             cache: None,
             kept: Vec::new(),
             written: Default::default(),
+            read_written: Default::default(),
             word_origin: None,
             word_stated: false,
             word_any_origin: false,
@@ -260,6 +270,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The same (empty) session with `steps` at the end of its order: they apply to the complete distribution
     /// (above the open vocabulary and the computation reads), at a word start only.
     pub(super) fn with_complete(mut self, steps: Vec<PlacedStep>) -> Result<Self, String> {
+        super::steps::refuse_reads(&steps, self.order.len()).map_err(|e| e.to_string())?;
         self.order.extend(steps);
         super::steps::check(&self.order, &[self.below, self.complete])?;
         Ok(self)
@@ -392,8 +403,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             op: super::steps::StepOperator::Numeric(step.clone()),
         };
         self.order.insert(self.complete, placed);
-        self.numeric_at = Some(self.complete);
         self.complete += 1;
+        self.reads_at = super::steps::read_place(&self.order).map_err(|e| e.to_string())?;
         self.numeric = Some(step);
         self.policy = Some(policy);
         Ok(self)
@@ -421,10 +432,27 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             None => self.base.model().v1(),
         }
     }
-    /// The graph writes the steps applied when the last word was accepted: the Entity nodes added and the edges
-    /// added or replaced, in order (empty when no step wrote).
+    /// The graph writes the steps applied when the last word was accepted, in order (empty when no step wrote): the
+    /// Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
+    /// settlement's rows on the word's Token, and a spelled word's rows on its Goal while it is spelled). Since S2.2
+    /// those rows are recorded too.
+    ///
+    /// **It is not every write a push makes.** Written directly, outside the write list and not recorded here:
+    /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);
+    /// - the read phase's rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), the
+    ///   frame's quantity mentions (`frame_state`) and the Goal's `candidate` edges (`quantity::graph::link_candidates`);
+    ///   the read's choice and offer edge are in [`Self::last_read_writes`].
+    ///
+    /// Routing these through the one write list is a dated follow-up (unification-2 review, R4). Until then an audit
+    /// or edit harness must not treat this record as the whole of a push.
     pub fn last_writes(&self) -> &crate::cycle::AppliedWrites {
         &self.written
+    }
+    /// The graph writes the last read phase that made a read applied through the one write routine: the numeric
+    /// read's choice (the `asked` edge and the commit marks, [`crate::cycle::selection::commit`]) and its offer edge,
+    /// in order, under the ids the read's region commit gave them.
+    pub fn last_read_writes(&self) -> &crate::cycle::AppliedWrites {
+        &self.read_written
     }
     /// The stages' kinds, in stack order (the open vocabulary as "spell").
     pub fn stage_kinds(&self) -> Vec<&'static str> {

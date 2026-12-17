@@ -158,10 +158,12 @@ fn run(task: &mut Task, address: Scored, want: i64, top_caps: usize, beam: usize
     let bind = BindTable::new(0.5).unwrap();
     let inv = InvokeTransform {
         caps: &task.cands.caps,
-        address,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = move |g: &Graph, t: &CycleTypes, r: &[NodeId], _: &Partial| {
         if value(g, t, r[0]) == Some(want) {

@@ -1,0 +1,596 @@
+//! The driver's exhaustive search (Search::EXHAUSTIVE) with exhaustive binding (Binding::Exhaustive): what it
+//! enumerates, how the after-execution scorer is called, the beam cut over parents, the result bound, the ALU's
+//! bounds as counted refusals, and the configurations the driver refuses.
+
+mod cycle_support;
+
+use cycle_support::*;
+use qlm_alu::{AluOp, Limits};
+use qlm_block::cycle::*;
+use qlm_block::invoke::Invocable;
+use qlm_block::quantity::supplied;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
+use std::cell::RefCell;
+
+/// Scores each child by its value and records, per call, the children's values.
+#[derive(Default)]
+struct ByValue {
+    calls: Vec<Vec<i64>>,
+}
+
+impl AppliedScorer for ByValue {
+    fn score(
+        &mut self,
+        g: &Graph,
+        t: &CycleTypes,
+        children: &[&Partial],
+    ) -> Result<Vec<f64>, String> {
+        let vals: Vec<i64> = (children.iter())
+            .map(|c| value(g, t, c.steps.last().unwrap().results[0]).unwrap())
+            .collect();
+        self.calls.push(vals.clone());
+        Ok(vals.into_iter().map(|v| v as f64).collect())
+    }
+}
+
+/// A scorer that always fails: its error is the cycle's.
+struct Failing;
+
+impl AppliedScorer for Failing {
+    fn score(&mut self, _: &Graph, _: &CycleTypes, _: &[&Partial]) -> Result<Vec<f64>, String> {
+        Err("the policy refused".into())
+    }
+}
+
+fn caps_named(names: &[&str]) -> Vec<Invocable> {
+    cycle_support::caps(names)
+}
+
+/// A unary acquired program: x + x.
+fn doubling() -> Invocable {
+    let v = serde_json::json!({"frame": {"data": 4, "constants": [0, 1]},
+        "nodes": [["ADD", 0, 1, 1, 4, 4, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1], "output": 0, "memory": "none",
+                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}});
+    let op = qlm_synth::json::operation_from_json(&v).unwrap();
+    let mut lib = qlm_program::capability::Library::new();
+    let id = lib.insert(&op).unwrap();
+    Invocable {
+        id,
+        name: "double".into(),
+        op: lib.get(id).unwrap(),
+        domain: qlm_block::Domain::NonNegativeIntegers,
+        work: 1 << 16,
+        store_bits: 1 << 16,
+        contract: None,
+    }
+}
+
+fn ops(list: &[AluOp]) -> Vec<Invocable> {
+    let s = supplied::set().unwrap();
+    list.iter().map(|&op| s.get(op).unwrap().clone()).collect()
+}
+
+fn exhaustive(depth: usize, beam: usize) -> CycleConfig {
+    let mut c = config(depth, beam, qlm_block::invoke::Bindings::Distinct);
+    c.search = Search::EXHAUSTIVE;
+    c.max_rejected_nodes = 0;
+    c
+}
+
+fn until(depth: usize) -> impl Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> Verdict {
+    move |_: &Graph, _: &CycleTypes, _: &[NodeId], at: &Partial| match at.depth() < depth {
+        true => Verdict::Continue,
+        false => Verdict::Accept,
+    }
+}
+
+struct Run {
+    out: Result<CycleOutcome, String>,
+    calls: Vec<Vec<i64>>,
+}
+
+fn run(
+    values: &[i64],
+    caps: &[Invocable],
+    bound: Option<ResultBound>,
+    alu: &qlm_alu::Alu,
+    cfg: &CycleConfig,
+) -> Run {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = values.iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let scorer = RefCell::new(ByValue::default());
+    let tr = InvokeTransform {
+        caps,
+        binding: Binding::Exhaustive {
+            bound,
+            scorer: &scorer,
+        },
+        alu,
+    };
+    let test = until(cfg.max_steps);
+    let out = run_cycle(&mut g, &t, None, &inputs, &[], &[&tr], &test, cfg, None);
+    Run {
+        out,
+        calls: scorer.into_inner().calls,
+    }
+}
+
+#[test]
+fn every_ordered_pair_and_operation_is_applied_in_enumeration_order_and_scored_in_one_call() {
+    let r = run(
+        &[2, 3, 5],
+        &ops(&[AluOp::Add, AluOp::Mul]),
+        None,
+        &alu(),
+        &exhaustive(1, 1),
+    );
+    let out = r.out.unwrap();
+    // 3 inputs: the ordered pairs of distinct inputs (first operand outer), each with every operation in the list's
+    // order, all applied (no beam over applications): (2,3) (2,5) (3,2) (3,5) (5,2) (5,3) × (+, ·)
+    assert_eq!(r.calls, vec![vec![5, 6, 7, 10, 5, 6, 8, 15, 7, 10, 8, 15]]);
+    assert_eq!(out.refused_by_kind, [0; 3]);
+    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+}
+
+#[test]
+fn the_best_children_are_the_parents_and_each_is_extended_by_every_unused_input_both_ways() {
+    let r = run(
+        &[2, 3, 5],
+        &ops(&[AluOp::Add, AluOp::Mul]),
+        None,
+        &alu(),
+        &exhaustive(2, 2),
+    );
+    r.out.unwrap();
+    assert_eq!(r.calls.len(), 2);
+    // the two best are 3·5 and then 5·3 (15; ties keep application order); the one unused input is 2. Each parent,
+    // best first: each operation in order, the Result first and then the input first: 15+2, 2+15, 15·2, 2·15
+    assert_eq!(r.calls[1], vec![17, 17, 30, 30, 17, 17, 30, 30]);
+}
+
+/// The golden order on one fixed text, three depths: pins the enumeration the Builder's reference order defined
+/// (tests/quantity.rs checks the same order against the q-lm-arch reference's labels).
+#[test]
+fn the_enumeration_order_is_pinned_over_three_depths() {
+    let r = run(
+        &[1, 2, 4],
+        &ops(&[AluOp::Sub]),
+        None,
+        &alu(),
+        &exhaustive(3, 1),
+    );
+    r.out.unwrap();
+    // depth 1: (1,2) (1,4) (2,1) (2,4) (4,1) (4,2) under −
+    assert_eq!(r.calls[0], vec![-1, -3, 1, -2, 3, 2]);
+    // best: 4−1 = 3 (inputs 4 and 1); unused 2: 3−2, 2−3
+    assert_eq!(r.calls[1], vec![1, -1]);
+    // best: 3−2 = 1; no unused input left: nothing to extend
+    assert_eq!(r.calls.len(), 2);
+}
+
+/// The golden order with more than one operation, a beam of two, an acquired capability and refusals: pins which
+/// children are applied, in what order, and what is refused, over two depths.
+#[test]
+fn the_enumeration_order_is_pinned_with_two_operations_a_capability_and_refusals() {
+    // supplied − and ·, then acquired + (its domain is the non-negative integers: it refuses a negative operand, which
+    // − makes)
+    let mut caps = ops(&[AluOp::Sub, AluOp::Mul]);
+    caps.extend(caps_named(&["arithmetic.add"]));
+    let r = run(&[1, -2, 4], &caps, None, &alu(), &exhaustive(2, 2));
+    let out = r.out.unwrap();
+    // depth 1, pairs first-operand outer ((1,−2) (1,4) (−2,1) (−2,4) (4,1) (4,−2)), each × (−, ·, +); the acquired +
+    // refuses every pair with −2 (4 refusals: not applied, so not scored)
+    assert_eq!(
+        r.calls[0],
+        vec![3, -2, -3, 4, 5, -3, -2, -6, -8, 3, 4, 5, 6, -8]
+    );
+    // the beam keeps 4−(−2) = 6 (unused: 1), then 1+4 = 5 (unused: −2; the first of the two 5s in application order).
+    // Each parent: each operation in order, the Result first and then the input: 6−1, 1−6, 6·1, 1·6, 6+1, 1+6; then
+    // 5−(−2), (−2)−5, 5·(−2), (−2)·5, and + refused twice
+    assert_eq!(r.calls[1], vec![5, -5, 6, 6, 7, 7, 7, -7, -10, -10]);
+    // refusals are the invoke kind's, by the one refusal rule (Invalid: a domain refusal); none are ALU bounds
+    assert_eq!(out.refused_by_kind, [6, 0, 0]);
+    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+}
+
+#[test]
+fn a_beam_of_zero_applies_the_first_step_and_extends_nothing() {
+    let r = run(
+        &[2, 3, 5],
+        &ops(&[AluOp::Add]),
+        None,
+        &alu(),
+        &exhaustive(3, 0),
+    );
+    r.out.unwrap();
+    assert_eq!(r.calls.len(), 1, "no parent, so no later step");
+    assert_eq!(r.calls[0].len(), 6);
+}
+
+#[test]
+fn a_result_bound_refuses_from_its_depth_only() {
+    let bound = |from_depth| {
+        Some(ResultBound {
+            max_abs: qlm_alu::Value::int(10),
+            from_depth,
+        })
+    };
+    let caps = ops(&[AluOp::Add, AluOp::Mul]);
+    // from depth 1 (the first step): the two 15s are refused, and the bound is not the ALU's (not counted as Bound)
+    let r = run(&[2, 3, 5], &caps, bound(1), &alu(), &exhaustive(1, 1));
+    let out = r.out.unwrap();
+    assert_eq!(r.calls[0].len(), 10);
+    assert!(r.calls[0].iter().all(|&v| v <= 10));
+    assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2);
+    assert_eq!(out.bound_refused_by_kind, [0; 3]);
+    // from depth 2: the first step is not bounded
+    let r = run(&[2, 3, 5], &caps, bound(2), &alu(), &exhaustive(1, 1));
+    assert_eq!(r.calls[0].len(), 12);
+}
+
+#[test]
+fn the_alu_s_bounds_are_counted_refusals() {
+    let tight = qlm_alu::Alu::new(Limits::bounded(3, 1 << 16));
+    let r = run(
+        &[2, 3, 5],
+        &ops(&[AluOp::Add, AluOp::Mul]),
+        None,
+        &tight,
+        &exhaustive(1, 1),
+    );
+    let out = r.out.unwrap();
+    let applied = r.calls[0].len() as u64;
+    let bound = out.bound_refused_by_kind[Kind::Invoke.index()];
+    assert!(bound > 0, "some results exceed 3 bits");
+    assert_eq!(
+        applied + bound,
+        12,
+        "every application is scored or refused"
+    );
+    assert_eq!(out.refused_by_kind[Kind::Invoke.index()], bound);
+}
+
+#[test]
+fn the_scorer_s_error_is_the_cycle_s() {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let scorer = RefCell::new(Failing);
+    let caps = ops(&[AluOp::Add]);
+    let a = alu();
+    let tr = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    let test = until(1);
+    let e = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &test,
+        &exhaustive(1, 1),
+        None,
+    );
+    assert!(e.unwrap_err().contains("the policy refused"));
+}
+
+#[test]
+fn the_driver_refuses_configurations_it_cannot_honour() {
+    let caps = ops(&[AluOp::Add]);
+    // a beam of 0 that cuts applications would apply nothing
+    let mut c = exhaustive(1, 0);
+    c.search = Search::PROPOSAL;
+    assert_eq!(
+        run(&[2, 3], &caps, None, &alu(), &c).out.unwrap_err(),
+        String::from(SearchError::BeamZero)
+    );
+    // after-execution scoring needs exactly one transform
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let (s1, s2) = (
+        RefCell::new(ByValue::default()),
+        RefCell::new(ByValue::default()),
+    );
+    let a = alu();
+    let t1 = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &s1,
+        },
+        alu: &a,
+    };
+    let t2 = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &s2,
+        },
+        alu: &a,
+    };
+    let test = until(1);
+    let two = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&t1, &t2],
+        &test,
+        &exhaustive(1, 1),
+        None,
+    );
+    assert!(two.is_err());
+    let none = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[],
+        &test,
+        &exhaustive(1, 1),
+        None,
+    );
+    assert!(none.is_err());
+}
+
+/// Scores every child with one fixed value (or the wrong number of scores).
+struct Fixed {
+    score: f64,
+    short: bool,
+}
+
+impl AppliedScorer for Fixed {
+    fn score(
+        &mut self,
+        _: &Graph,
+        _: &CycleTypes,
+        children: &[&Partial],
+    ) -> Result<Vec<f64>, String> {
+        Ok(vec![self.score; children.len() - usize::from(self.short)])
+    }
+}
+
+fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, String> {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let caps = ops(&[AluOp::Add]);
+    let a = alu();
+    let scorer = RefCell::new(s);
+    let tr = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    run_cycle(&mut g, &t, None, &inputs, &[], &[&tr], &until(1), cfg, None)
+}
+
+#[test]
+fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
+    let cfg = exhaustive(1, 1);
+    let nan = with_scorer(
+        Fixed {
+            score: f64::NAN,
+            short: false,
+        },
+        &cfg,
+    )
+    .unwrap_err();
+    assert!(
+        nan.starts_with("the transform gave child 0 the score NaN"),
+        "{nan}"
+    );
+    let inf = with_scorer(
+        Fixed {
+            score: f64::INFINITY,
+            short: false,
+        },
+        &cfg,
+    )
+    .unwrap_err();
+    assert!(inf.contains("not finite"), "{inf}");
+    let short = with_scorer(
+        Fixed {
+            score: 0.0,
+            short: true,
+        },
+        &cfg,
+    )
+    .unwrap_err();
+    assert_eq!(
+        short,
+        String::from(SearchError::ScoreCount {
+            got: 1,
+            children: 2
+        })
+    );
+    assert!(with_scorer(
+        Fixed {
+            score: -3.0,
+            short: false
+        },
+        &cfg
+    )
+    .is_ok());
+}
+
+#[test]
+fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
+    let (mut g, t) = graph();
+    let mut inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    inputs.push(
+        g.add_node(qlm_wgraph::NodeKind::Quantity, observed())
+            .unwrap(),
+    );
+    let caps = ops(&[AluOp::Add]);
+    let a = alu();
+    let scorer = RefCell::new(ByValue::default());
+    let tr = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    let e = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &exhaustive(1, 1),
+        None,
+    );
+    assert!(e.unwrap_err().ends_with("has no value"));
+    // a unary capability (x + x) under exhaustive binding
+    let unary = vec![doubling()];
+    assert_eq!(unary[0].arity(), 1);
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let tr = InvokeTransform {
+        caps: &unary,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    let e = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &exhaustive(1, 1),
+        None,
+    );
+    assert!(e
+        .unwrap_err()
+        .ends_with("exhaustive binding takes binary operations"));
+}
+
+#[test]
+fn a_result_names_its_operation_supplied_or_acquired_by_its_entry_id() {
+    let supplied_add = ops(&[AluOp::Add]);
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let a = alu();
+    let scorer = RefCell::new(ByValue::default());
+    let tr = InvokeTransform {
+        caps: &supplied_add,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    let out = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &exhaustive(1, 1),
+        None,
+    )
+    .unwrap();
+    let n = out.chains[0].results[0][0];
+    let p = g.provenance(n).unwrap();
+    assert_eq!(p.mode, qlm_wgraph::Mode::Supplied);
+    assert_eq!(p.op, "ADD");
+    assert_eq!(p.by.as_ref().unwrap().0, supplied_add[0].id.bytes());
+    assert_eq!(g.attr(n, t.quantity.level), Some(&qlm_alu::Value::int(1)));
+    // an acquired capability: Acquired, under its own name and id
+    let acquired = caps_named(&["arithmetic.add"]);
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let tr = InvokeTransform {
+        caps: &acquired,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    let out = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &exhaustive(1, 1),
+        None,
+    )
+    .unwrap();
+    let p = g.provenance(out.chains[0].results[0][0]).unwrap();
+    assert_eq!(p.mode, qlm_wgraph::Mode::Acquired);
+    assert_eq!(p.op, "arithmetic.add");
+    assert_eq!(p.by.as_ref().unwrap().0, acquired[0].id.bytes());
+}
+
+#[test]
+fn a_failed_graph_write_fails_the_exhaustive_search_and_is_refused_under_proposal() {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+    let caps = ops(&[AluOp::Add]);
+    let a = alu();
+    let scorer = RefCell::new(ByValue::default());
+    let tr = InvokeTransform {
+        caps: &caps,
+        binding: Binding::Exhaustive {
+            bound: None,
+            scorer: &scorer,
+        },
+        alu: &a,
+    };
+    // a step region that admits no node: the Result cannot be written
+    let mut cfg = exhaustive(1, 1);
+    cfg.step.region.max_nodes = 0;
+    let e = run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &cfg,
+        None,
+    )
+    .unwrap_err();
+    assert!(e.starts_with("a step's graph write failed"), "{e}");
+}
+
+#[test]
+fn each_named_search_has_its_own_stable_content_id() {
+    let (p, x) = (
+        Search::PROPOSAL.content_id(),
+        Search::EXHAUSTIVE.content_id(),
+    );
+    assert_ne!(p, x);
+    assert_eq!(p, Search::PROPOSAL.content_id());
+    assert_eq!(Search::EXHAUSTIVE.cut(), Cut::Parents);
+    assert_eq!(Search::EXHAUSTIVE.on_state_refusal(), OnStateRefusal::Fail);
+    assert_eq!(Search::PROPOSAL.on_state_refusal(), OnStateRefusal::Refuse);
+}

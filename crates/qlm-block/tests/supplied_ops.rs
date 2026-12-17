@@ -3,7 +3,20 @@
 //! bound) over a grid of integers, rationals, zero and values at the ALU's bit limits.
 
 use qlm_alu::{Alu, AluOp, ErrorClass, Limits, SymbolId, Value};
-use qlm_block::quantity::supplied::{apply, supplied};
+use qlm_block::invoke::{Classified, Invocable};
+use qlm_block::quantity::supplied::supplied;
+use qlm_block::DerivationPolicy;
+
+/// One application of a supplied operation by the one refusal rule (Invocable::classify): its value, or nothing, and
+/// whether a caller bound (the ALU's result or work bits) refused it, as ErrorClass::Resource does for the ALU.
+fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {
+    let applied = op.apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX);
+    match op.classify(applied, u64::MAX) {
+        Classified::Value(v) => (Some(v), false),
+        Classified::BitBound => (None, true),
+        _ => (None, false),
+    }
+}
 
 fn grid() -> Vec<Value> {
     let mut v: Vec<Value> = [-7i64, -1, 0, 1, 2, 3, 12, 1000, 65_536]
@@ -92,11 +105,13 @@ fn a_work_bound_is_a_resource_refusal_through_the_program() {
 #[test]
 fn a_derivations_refused_count_is_the_alus() {
     use qlm_block::quantity::{
-        derive, Derivation, DerivationPolicy, DeriveConfig, NumeralTokens, QuantityLexicon,
-        QuantityState,
+        derive, Derivation, DeriveConfig, NumeralTokens, QuantityLexicon, QuantityState,
     };
     struct Flat;
     impl DerivationPolicy for Flat {
+        fn identity(&self) -> qlm_block::PolicyIdentity {
+            qlm_block::PolicyIdentity::Caller
+        }
         fn score(
             &mut self,
             _: &QuantityState,
@@ -120,7 +135,7 @@ fn a_derivations_refused_count_is_the_alus() {
     }
     .split("100000 and 300000 and 7 .");
     let small = Alu::new(Limits::bounded(20, 64));
-    let st = QuantityState::read(&toks, &lex, &small).unwrap();
+    let st = qlm_block::transitional::quantity_state(&toks, &lex, &small).unwrap();
     let ops = vec![AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Div];
     let cfg = DeriveConfig {
         ops: ops.clone(),
@@ -129,6 +144,8 @@ fn a_derivations_refused_count_is_the_alus() {
         max_abs: None,
         bound_from: 2,
         capabilities: Vec::new(),
+        max_expansions: 100_000,
+        max_work: 1 << 40,
     };
     let d = derive(&st, &mut Flat, &cfg, &small).unwrap();
     let vals: Vec<Value> = st.records.iter().map(|r| r.value.clone()).collect();

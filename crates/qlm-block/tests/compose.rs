@@ -269,6 +269,301 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     assert_eq!(s.unclassified_types(), Vec::<String>::new());
 }
 
+/// A step whose transition at each pushed id is a fixed list of writes on the word's Token.
+struct Writes(Vec<qlm_block::cycle::GraphWrite>);
+
+impl qlm_block::cycle::Operator for Writes {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/writes").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn advance(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: vec![("test/row".into(), vec![1.0])],
+                writes: self.0.clone(),
+            }),
+        })
+    }
+}
+
+/// A push's settlements are one list, applied once: when a later step's write is refused, an earlier step's writes
+/// and rows are not on the graph either, and the session is as it was before the id.
+#[test]
+fn a_refused_settlement_writes_nothing_of_the_push() {
+    use qlm_block::cycle::{GraphWrite, Place};
+    let m = model();
+    let mark = GraphWrite::Attr {
+        at: Place::Token,
+        name: "test/mark".into(),
+        value: qlm_alu::Value::Bool(true),
+    };
+    let dangling = GraphWrite::Edge {
+        from: Place::Token,
+        relation: "test/link".into(),
+        to: Place::Node(usize::MAX / 2),
+        weight: 1.0,
+        replace: false,
+    };
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(
+            0,
+            [
+                (Some(0), step(Arc::new(Writes(vec![mark])))),
+                (Some(0), step(Arc::new(Writes(vec![dangling])))),
+            ],
+        )
+        .unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    assert!(s.push_unscored(5).is_err());
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
+    let g = s.document().graph();
+    assert!(g
+        .types
+        .get("test/mark")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.attr(n, t).is_none())));
+    assert!(g
+        .types
+        .get("test/row")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.dense(n, t).is_none())));
+}
+
+/// A step with a word-start read (it changes no distribution).
+struct WordStartReader;
+
+impl qlm_block::cycle::Operator for WordStartReader {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/word-start-reader").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn reads_word_start(&self) -> bool {
+        true
+    }
+    fn read(
+        &self,
+        _: &mut qlm_wgraph::Graph,
+        _: &mut qlm_block::compose::StepReads<'_>,
+    ) -> Result<bool, String> {
+        Ok(true)
+    }
+}
+
+/// A step that is not the numeric read but declares a word-start read is refused, typed, when the session is
+/// built, wherever it is placed where the session makes no reads (below the open vocabulary, or on the complete
+/// distribution): it is never silently left unread.
+#[test]
+fn a_word_start_read_outside_the_read_place_is_refused_at_build() {
+    let m = model();
+    // below the open vocabulary the step is the order's first; on the complete distribution it follows the open
+    // vocabulary's step
+    for (place, at) in [(Some(0), 0), (None, 1)] {
+        let data = ComposeData {
+            char_ngram: Some(Arc::new(ngram())),
+            order: order_of(0, [(place, step(Arc::new(WordStartReader)))]).unwrap(),
+            ..Default::default()
+        };
+        let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+        let e = c
+            .session_with(m.clone(), Policy::Threshold, 100, None)
+            .err()
+            .expect("refused");
+        assert!(
+            e.contains(&format!("step 'operator' (at {at}) has a word-start read")),
+            "{place:?}: {e}"
+        );
+    }
+}
+
+/// A step that changes no distribution and, by its transition at each pushed id, marks the word's Token with its
+/// word and the Token before it as followed; its room is refused once `refuse_at` Tokens are on the graph.
+struct Advancer {
+    refuse_at: usize,
+}
+
+const ADVANCED: &str = "test/advanced";
+const FOLLOWED: &str = "test/followed";
+
+impl qlm_block::cycle::Operator for Advancer {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/advancer").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn derived_types(&self) -> Vec<String> {
+        vec![ADVANCED.into(), FOLLOWED.into()]
+    }
+    fn room(&self, g: &qlm_wgraph::Graph) -> Result<(), String> {
+        match g.token_nodes().len() >= self.refuse_at {
+            true => Err("the advancer has no room".into()),
+            false => Ok(()),
+        }
+    }
+    fn advance(
+        &self,
+        g: &qlm_wgraph::Graph,
+        word: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        use qlm_block::cycle::{GraphWrite, Place};
+        let mut writes = vec![GraphWrite::Attr {
+            at: Place::Token,
+            name: ADVANCED.into(),
+            value: qlm_alu::Value::int(word as i64),
+        }];
+        if !g.token_nodes().is_empty() {
+            writes.push(GraphWrite::Attr {
+                at: Place::Earlier(1),
+                name: FOLLOWED.into(),
+                value: qlm_alu::Value::Bool(true),
+            });
+        }
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: Vec::new(),
+                writes,
+            }),
+        })
+    }
+}
+
+/// The push lifecycle is the same for any operator, not only the engine's named kinds: each pushed id's transition
+/// ([`qlm_block::cycle::Operator::advance`]) is data the session writes on the word's Token through the one write
+/// routine; a step's refused room refuses the id with nothing changed.
+#[test]
+fn any_steps_transition_is_written_on_the_words_token() {
+    let m = model();
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(0, [(Some(0), step(Arc::new(Advancer { refuse_at: 3 })))]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    for t in [5u32, 7, 9] {
+        s.push_unscored(t).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let (adv, fol) = (
+            g.types.get(ADVANCED).unwrap(),
+            g.types.get(FOLLOWED).unwrap(),
+        );
+        let tokens = g.token_nodes();
+        let words: Vec<_> = (tokens.iter()).map(|&n| g.attr(n, adv).cloned()).collect();
+        assert_eq!(
+            words,
+            [5, 7, 9].map(|w| Some(qlm_alu::Value::int(w))).to_vec()
+        );
+        let followed: Vec<bool> = (tokens.iter()).map(|&n| g.attr(n, fol).is_some()).collect();
+        assert_eq!(followed, [true, true, false]);
+    }
+    // the written list is what the session reports for the last word, by node id
+    let last = s.document().graph().token_nodes()[2];
+    assert!(s
+        .last_writes()
+        .attrs
+        .iter()
+        .any(|a| a.0 == last && a.1 == ADVANCED));
+    // three Tokens: the step has no room, so the next id is refused and nothing changes
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    let e = s.push_unscored(11).unwrap_err();
+    assert!(e.contains("no room"), "{e}");
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
+}
+
 #[test]
 fn refused_ids_change_nothing_and_the_limit_holds() {
     let m = model();

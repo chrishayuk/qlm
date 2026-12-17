@@ -3,14 +3,15 @@
 use super::*;
 
 impl NumericStep {
-    /// The Boolean read at the current word start, if it applies.
+    /// The Boolean read at the current word start (None: no Boolean read, or no status to answer). Whether it applies
+    /// is the value read's selection's decision ([`crate::quantity::ValueReadSession`]), made once, where it mixes.
+    /// Perf note: the distribution is now read at every word start of a composition with a Boolean read, even where
+    /// its gate is closed (one slot-memory view and one status lookup); intended, so that one site decides. Measured
+    /// in the perf run; if it matters, the step asks the selection's gate test (`Selection::opens`) before it.
     pub(super) fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
         let Some(lam) = self.answer_lam(g, words)? else {
             return Ok(None);
         };
-        if lam < self.cfg.min_lam {
-            return Ok(None);
-        }
         Ok(self
             .answer_dist(g, words)?
             .map(|answers| AnswerRead { lam, answers }))
@@ -43,7 +44,8 @@ impl NumericStep {
             return Ok(None);
         };
         if !self.memory {
-            return Err("the Boolean read needs a slot memory below it".into());
+            // refused at construction (boolean_needs_memory); kept so a step can never read past its precondition
+            return Err(super::BOOLEAN_NEEDS_MEMORY.into());
         }
         let mem = SlotView::of(g);
         let index = &self.kernel.config().base_words;

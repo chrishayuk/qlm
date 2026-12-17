@@ -1,6 +1,8 @@
 //! The value read: computed values mixed into a backend's next-token distribution over an open
 //! vocabulary, as an exact mixture of two sequence models.
 
+use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection, SelectionError};
+use crate::mix::Floor;
 use crate::spell::SpellVocab;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -72,15 +74,39 @@ pub struct ValueReadState {
     pub cont: Option<ValueRead>,
 }
 
-/// (1 - w) p + w q over the outcomes both have, logged with no floor.
-fn mix(lp: &[f64], w: f64, q: &[f64]) -> Vec<f64> {
-    let n = lp.len().min(q.len());
-    crate::mix::linear_in_probability(
-        &lp[..n],
-        w,
-        q[..n].iter().enumerate().map(|(i, &x)| (i, w * x)),
-        crate::mix::Floor::None,
-    )
+/// After a read's answer: the END word's weight opens where it is above zero.
+/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
+const AFTER_ANSWER: Selection = Selection {
+    opens: Opens::Above(0.0),
+    floor: Floor::None,
+    empty: Empty::Scale,
+};
+
+/// Inside a spelled value: always open (a prefix no value continues proposes nothing).
+/// Parity policy (declared in code, not model data): kept bit for bit for parity with the delivered models.
+/// Migration and deletion condition: [`crate::cycle::selection`]'s "Policies kept for parity".
+const IN_WORD: Selection = Selection {
+    opens: Opens::Always,
+    floor: Floor::None,
+    empty: Empty::Scale,
+};
+
+/// The mass per outcome, summed per outcome in the order given, the outcomes in increasing order.
+fn merged(mass: impl IntoIterator<Item = (usize, f64)>) -> Vec<(usize, f64)> {
+    let mut m = std::collections::BTreeMap::new();
+    for (i, x) in mass {
+        *m.entry(i).or_insert(0.0) += x;
+    }
+    m.into_iter().collect()
+}
+
+fn proposal(
+    gate: f64,
+    mass: impl IntoIterator<Item = (usize, f64)>,
+    scale: Scale,
+) -> Result<ReadProposal, String> {
+    ReadProposal::new(gate, merged(mass), scale).map_err(|e: SelectionError| e.to_string())
 }
 
 impl ValueReadSession {
@@ -133,31 +159,59 @@ impl ValueReadSession {
     }
     /// What the reads offer at a word start: the ids and the spelled values a pushed word is compared with.
     /// [`ValueReadSession::next_log_probs`] sets the same.
-    pub fn set_support(&mut self, answer: Option<&AnswerRead>, read: &ValueRead) {
+    pub fn set_support(
+        &mut self,
+        answer: Option<&AnswerRead>,
+        read: &ValueRead,
+    ) -> Result<(), String> {
         self.support_ids.clear();
         self.support_values.clear();
-        if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
-            for (w, _) in &a.answers {
-                if let Some(&i) = self.cfg.base_words.get(w) {
-                    self.support_ids.insert(i);
-                }
-            }
+        if let Some(p) = answer
+            .map(|a| self.answer_proposal(a))
+            .transpose()?
+            .flatten()
+        {
+            self.support_ids
+                .extend(p.weights().iter().map(|w| w.0 as u32));
         }
-        let r = self.read(read);
-        if r.lam < self.cfg.min_lam || r.values.is_empty() {
-            return;
+        if let Some((r, _)) = self.value_proposal(&self.in_force(read))? {
+            self.offer_support(&r);
         }
+        Ok(())
+    }
+
+    /// The Boolean read's proposal where it applies: its gate and the mass of its answers in the base vocabulary
+    /// (None: no answers, or the selection does not apply it).
+    fn answer_proposal(&self, a: &AnswerRead) -> Result<Option<ReadProposal>, String> {
+        if a.answers.is_empty() {
+            return Ok(None);
+        }
+        let mass = (a.answers.iter())
+            .filter_map(|(w, p)| self.cfg.base_words.get(w).map(|&i| (i as usize, *p)));
+        let p = proposal(a.lam, mass, Scale::Gate)?;
+        Ok(self.selection().applies(&p).then_some(p))
+    }
+
+    /// The value read `r`'s proposal where it applies: its gate and its values' mass at the ids they begin with
+    /// (None: no values, or the selection does not apply it). The one decision of whether the value read applies.
+    fn value_proposal(&self, r: &ValueRead) -> Result<Option<(ValueRead, ReadProposal)>, String> {
+        if r.values.is_empty() {
+            return Ok(None);
+        }
+        let mass = (r.values.iter()).map(|(s, p)| (self.said_first_id(s).0 as usize, *p));
+        let p = proposal(r.lam, mass, Scale::Gate)?;
+        Ok(self.selection().applies(&p).then(|| (r.clone(), p)))
+    }
+
+    /// What the value read `r` offers: the ids its values begin with (a base word, or the sign word) and the values
+    /// that are spelled out.
+    fn offer_support(&mut self, r: &ValueRead) {
         for (s, _) in &r.values {
-            let w = if s.starts_with('-') {
-                &self.cfg.sign
-            } else {
-                s
-            };
-            match self.cfg.base_words.get(w) {
-                Some(&i) => {
+            match self.said_first_id(s) {
+                (i, true) => {
                     self.support_ids.insert(i);
                 }
-                None => {
+                (_, false) => {
                     self.support_values.insert(s.clone());
                 }
             }
@@ -170,8 +224,11 @@ impl ValueReadSession {
     }
     /// The spelled values of the read in force for `given` (its values that are neither negative nor base
     /// words), normalised, with their mass: what a spelled word's posterior runs over.
-    pub fn spelled_values(&self, given: &ValueRead) -> (ValueRead, Vec<(String, f64)>, f64) {
-        let r = self.read(given);
+    pub fn spelled_values(
+        &self,
+        given: &ValueRead,
+    ) -> Result<(ValueRead, Vec<(String, f64)>, f64), String> {
+        let r = self.read(given)?;
         let spelled: Vec<(String, f64)> = (r.values.iter())
             .filter(|(s, _)| !s.starts_with('-') && !self.cfg.base_words.contains_key(s))
             .cloned()
@@ -181,12 +238,15 @@ impl ValueReadSession {
             true => spelled.into_iter().map(|(s, p)| (s, p / m)).collect(),
             false => Vec::new(),
         };
-        (r, q, m)
+        Ok((r, q, m))
     }
     /// The magnitudes of the negative values of the read in force for `given`, normalised, with their mass:
     /// what the read offers after its sign word.
-    pub fn magnitudes(&self, given: &ValueRead) -> (ValueRead, Vec<(String, f64)>, f64) {
-        let r = self.read(given);
+    pub fn magnitudes(
+        &self,
+        given: &ValueRead,
+    ) -> Result<(ValueRead, Vec<(String, f64)>, f64), String> {
+        let r = self.read(given)?;
         let neg: Vec<(String, f64)> = (r.values.iter())
             .filter_map(|(s, p)| s.strip_prefix('-').map(|m| (m.to_string(), *p)))
             .collect();
@@ -195,7 +255,7 @@ impl ValueReadSession {
             true => neg.into_iter().map(|(s, p)| (s, p / m)).collect(),
             false => Vec::new(),
         };
-        (r, q, m)
+        Ok((r, q, m))
     }
 
     pub fn config(&self) -> &ValueReadConfig {
@@ -220,16 +280,30 @@ impl ValueReadSession {
         self.answered
     }
 
-    /// The read in force: the sign continuation if there is one, else the caller's read, whose
-    /// values count only if its weight reaches `min_lam`.
-    fn read(&self, given: &ValueRead) -> ValueRead {
-        match &self.cont {
-            Some(c) => c.clone(),
-            None if given.lam >= self.cfg.min_lam => given.clone(),
+    /// The read in force: the sign continuation if there is one, else the caller's read.
+    fn in_force(&self, given: &ValueRead) -> ValueRead {
+        self.cont.clone().unwrap_or_else(|| given.clone())
+    }
+
+    /// The read in force, its values kept only where the selection applies it ([`Self::value_proposal`]).
+    fn read(&self, given: &ValueRead) -> Result<ValueRead, String> {
+        let r = self.in_force(given);
+        Ok(match self.value_proposal(&r)? {
+            Some((r, _)) => r,
             None => ValueRead {
-                lam: given.lam,
+                lam: r.lam,
                 values: Vec::new(),
             },
+        })
+    }
+
+    /// The value and Boolean reads' selection: open where the gate is at least `min_lam`, no floor; an open
+    /// Boolean read none of whose answers is in the base vocabulary still scales the row.
+    pub(crate) fn selection(&self) -> Selection {
+        Selection {
+            opens: Opens::AtLeast(self.cfg.min_lam),
+            floor: Floor::None,
+            empty: Empty::Scale,
         }
     }
 
@@ -270,49 +344,36 @@ impl ValueReadSession {
         read: &ValueRead,
     ) -> Result<Vec<f64>, String> {
         self.check(lp)?;
-        let n = lp.len();
+        let e = |e: crate::cycle::SelectionError| e.to_string();
         let Some(pre) = &self.spell else {
             self.support_ids.clear();
             self.support_values.clear();
+            let sel = self.selection();
             let mut lp = lp.to_vec();
-            if self.answered && self.cfg.post_mu > 0.0 {
-                let mut q = vec![0.0; n];
-                q[self.cfg.end as usize] = 1.0;
-                lp = mix(&lp, self.cfg.post_mu, &q);
+            if self.answered {
+                let end = [(self.cfg.end as usize, 1.0)];
+                let p = proposal(self.cfg.post_mu, end, Scale::Gate)?;
+                lp = AFTER_ANSWER.apply(&lp, Some(&p)).map_err(e)?;
             }
-            if let Some(a) = answer.filter(|a| a.lam >= self.cfg.min_lam && !a.answers.is_empty()) {
-                let mut q = vec![0.0; n];
-                for (w, p) in &a.answers {
-                    if let Some(&i) = self.cfg.base_words.get(w) {
-                        q[i as usize] += p;
-                        self.support_ids.insert(i);
-                    }
-                }
-                lp = mix(&lp, a.lam, &q);
+            if let Some(p) = answer
+                .map(|a| self.answer_proposal(a))
+                .transpose()?
+                .flatten()
+            {
+                self.support_ids
+                    .extend(p.weights().iter().map(|w| w.0 as u32));
+                lp = sel.apply(&lp, Some(&p)).map_err(e)?;
             }
-            let r = self.read(read);
-            if r.lam < self.cfg.min_lam || r.values.is_empty() {
+            let Some((r, p)) = self.value_proposal(&self.in_force(read))? else {
                 return Ok(lp);
-            }
-            let mut q = vec![0.0; n];
-            for (s, p) in &r.values {
-                match self.said_first_id(s) {
-                    (i, true) => {
-                        q[i as usize] += p;
-                        self.support_ids.insert(i);
-                    }
-                    (i, false) => {
-                        q[i as usize] += p;
-                        self.support_values.insert(s.clone());
-                    }
-                }
-            }
-            return Ok(mix(&lp, r.lam, &q));
+            };
+            self.offer_support(&r);
+            return sel.apply(&lp, Some(&p)).map_err(e);
         };
         let Some((w, vals)) = &self.num else {
             return Ok(lp.to_vec());
         };
-        let mut q = vec![0.0; n];
+        let mut mass = Vec::new();
         let mut tot = 0.0;
         for (s, p) in vals {
             if let Some(rest) = s.strip_prefix(pre.as_str()) {
@@ -321,20 +382,14 @@ impl ValueReadSession {
                     None => self.cfg.vocab.eow_id() as usize,
                     Some(c) => self.char_id(c),
                 };
-                q[i] += p;
+                mass.push((i, *p));
             }
         }
         if tot <= 0.0 {
             return Ok(lp.to_vec());
         }
-        let w = *w;
-        let n = lp.len().min(q.len());
-        Ok(crate::mix::linear_in_probability(
-            &lp[..n],
-            w,
-            q[..n].iter().enumerate().map(|(i, &x)| (i, w * x / tot)),
-            crate::mix::Floor::None,
-        ))
+        let p = proposal(*w, mass, Scale::ShareOfGated(tot))?;
+        IN_WORD.apply(lp, Some(&p)).map_err(e)
     }
 
     /// Advance by `tok`; `lp` is the backend's log-probabilities at this position (as given to
@@ -347,11 +402,10 @@ impl ValueReadSession {
         }
         let p_tok = lp[tok as usize].exp();
         if self.spell.is_none() && tok == v.spell_id() {
-            let (r, q, m) = self.spelled_values(read);
+            let (r, q, m) = self.spelled_values(read)?;
             self.cont = None;
-            if r.lam >= self.cfg.min_lam && !r.values.is_empty() && m > 0.0 {
-                let mix = (1.0 - r.lam) * p_tok + r.lam * m;
-                self.num = Some((r.lam * m / mix, q));
+            if let Some(w) = self.selection().posterior(r.lam, m, p_tok) {
+                self.num = Some((w, q));
             }
             self.spell = Some(String::new());
             return Ok(());
@@ -377,9 +431,8 @@ impl ValueReadSession {
                     }
                 };
                 let pn = if tot != 0.0 { hit / tot } else { 0.0 };
-                let mix = (1.0 - w) * p_tok + w * pn;
-                if mix > 0.0 && pn > 0.0 {
-                    self.num = Some((w * pn / mix, vals));
+                if let Some(w) = IN_WORD.posterior(w, pn, p_tok) {
+                    self.num = Some((w, vals));
                 }
             }
             match ch {
@@ -394,13 +447,9 @@ impl ValueReadSession {
         }
         let mut cont = None;
         if Some(tok) == self.sign_id && self.support_ids.contains(&tok) {
-            let (r, q, m) = self.magnitudes(read);
-            let mix = (1.0 - r.lam) * p_tok + r.lam * m;
-            if m > 0.0 && mix > 0.0 {
-                cont = Some(ValueRead {
-                    lam: r.lam * m / mix,
-                    values: q,
-                });
+            let (r, q, m) = self.magnitudes(read)?;
+            if let Some(lam) = self.selection().posterior(r.lam, m, p_tok) {
+                cont = Some(ValueRead { lam, values: q });
             }
         }
         self.cont = cont;
