@@ -205,9 +205,10 @@ fn ops(names: Vec<String>) -> PyResult<Vec<AluOp>> {
 
 /// Every derivation of a state (enumerated and executed by the engine, scored by `policy`).
 /// `capabilities`: acquired capabilities (`qlm.capabilities.Capability`) offered after the ALU
-/// operations, in order (none by default: ALU only).
+/// operations, in order (none by default: ALU only). `max_expansions` and `max_work`: the search's applications and ALU
+/// work, stated by the caller (no default); the call fails when either is reached.
 #[pyfunction]
-#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, capabilities=Vec::new()))]
+#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, max_expansions, max_work, capabilities=Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn derive(
     state: &PyQuantityState,
@@ -219,6 +220,8 @@ fn derive(
     bound_from: usize,
     result_bits: u64,
     work_bits: u64,
+    max_expansions: u64,
+    max_work: u64,
     capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
 ) -> PyResult<PyDerivations> {
     let cfg = b::DeriveConfig {
@@ -228,6 +231,8 @@ fn derive(
         max_abs: max_abs.as_deref().map(value).transpose()?,
         bound_from,
         capabilities: capabilities.iter().map(|c| c.inner.clone()).collect(),
+        max_expansions,
+        max_work,
     };
     let mut p = PyPolicy {
         f: policy,

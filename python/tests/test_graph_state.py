@@ -302,7 +302,8 @@ def lexicon():
 def derived(text, capabilities, depth=1):
     st = QuantityState(text.split(), lexicon(), result_bits=4096, work_bits=8192)
     d = derive(st, lambda level, items: [-float(level)] * len(items), ops=["ADD", "SUB"], depth=depth, beam=10,
-               max_abs=None, bound_from=2, result_bits=4096, work_bits=8192, capabilities=capabilities)
+               max_abs=None, bound_from=2, result_bits=4096, work_bits=8192, max_expansions=10_000,
+               max_work=1 << 30, capabilities=capabilities)
     return st, d
 
 

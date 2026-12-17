@@ -36,6 +36,11 @@
 //!   `Empty::Scale`; `Scale::GateOfShare` (`mix`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
 //!   are data).
 //!
+//! - the derivation distribution (`quantity::derive_cycle`, `quantity::derive::softmax`): the policy's scores become
+//!   the probabilities the numeric read's selection acts on, by a softmax in code (its summation order is the
+//!   reference's, numpy's pairwise order), beside `explain`'s own. It is a selection decision outside this
+//!   contract; it moves into the shared scorer (S2.2e).
+//!
 //! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its checkpoint section, read into a
 //! [`Selection`] and its proposal's `Scale` (T8, model-defined parameters).
 //! **Deletion condition:** a family's code constants are deleted in the commit that reads those fields, once every

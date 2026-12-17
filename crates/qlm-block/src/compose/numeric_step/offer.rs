@@ -96,7 +96,8 @@ impl NumericStep {
     /// before the first word. Returns whether derivations were run. A refusal writes nothing of the read; the frame's
     /// quantity mentions it wrote first (T3) are document state, made from the text, and stay: a later read addresses
     /// them as it would have.
-    /// Made only by the step chain's read phase (`StepOperator::make_read`): there is no other way to make it. With
+    /// Made only by the step chain's read phase (`Operator::read`, at the order's read place): there is no other way
+    /// to make it. With
     /// `every`, the frame's derivations run whatever the gate's weight (for rows: a read below `min_lam` still enters
     /// no mixture, so the distribution is unchanged).
     /// What the read wrote through [`crate::cycle::apply_writes`] (the selector's choice and the offer edge) is

@@ -435,7 +435,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The graph writes the steps applied when the last word was accepted, in order (empty when no step wrote): the
     /// Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
     /// settlement's rows on the word's Token, and a spelled word's rows on its Goal while it is spelled). Since S2.2
-    /// the rows are recorded too: every write of a push goes through the one routine, so the record is all of it.
+    /// those rows are recorded too.
+    ///
+    /// **It is not every write a push makes.** Written directly, outside the write list and not recorded here:
+    /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);
+    /// - the read phase's rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), the
+    ///   frame's quantity mentions (`frame_state`) and the Goal's `candidate` edges (`quantity::graph::link_candidates`);
+    ///   the read's choice and offer edge are in [`Self::last_read_writes`].
+    ///
+    /// Routing these through the one write list is a dated follow-up (unification-2 review, R4). Until then an audit
+    /// or edit harness must not treat this record as the whole of a push.
     pub fn last_writes(&self) -> &crate::cycle::AppliedWrites {
         &self.written
     }

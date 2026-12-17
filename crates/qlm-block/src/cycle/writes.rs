@@ -1,6 +1,7 @@
 //! **Graph-write lists.** What an operator may ask to be written when a word is accepted, beside its rows on
 //! the word's Token ([`super::Settlement`]): a list of [`GraphWrite`]s, applied by [`apply_writes`], the one
-//! routine every such write goes through.
+//! routine every settlement's write goes through. Not every write of a push is a settlement's: the exceptions are
+//! listed at [`crate::compose::ComposedSession::last_writes`].
 //!
 //! A write list is **not** an effect ([`crate::effects`]): it has no content id, no roles and no state versions.
 //! It ensures Entity nodes, adds, replaces or removes edges, sets attributes and sets dense rows, nothing else. A

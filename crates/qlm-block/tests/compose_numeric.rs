@@ -72,6 +72,8 @@ fn numeric_cfg(post_n: f64) -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: Vec::new(),
+            max_expansions: 100_000,
+            max_work: 1 << 40,
         },
         result_bits: 4096,
         work_bits: 1 << 16,

@@ -1,6 +1,7 @@
 """The test-only QuantityState (qlm.transitional.TEST_ONLY, T1.2c-b) is quarantined: nothing in the qlm package
 (outside qlm.transitional), the CLI, or the Python tree uses it except the two named research-parity harnesses."""
 import pathlib
+import re
 
 import qlm.transitional as t
 
@@ -45,6 +46,22 @@ def test_the_cli_does_not_use_it():
     cli = ROOT / "crates/qlm-cli/src"
     files = list(cli.rglob("*.rs"))
     assert files and users(files) == []
+
+
+def test_the_harnesses_take_it_from_qlm_transitional():
+    # through the top level it raises (above), so a harness that reached it there would fail on its first frame
+    for h in ("test_compute.py", "test_graph_state.py"):
+        src = (ROOT / "python/tests" / h).read_text()
+        assert re.search(r"^from qlm\.transitional import [^\n]*\bQuantityState\b", src, re.M), h
+        assert f"qlm.{NAME}(" not in src, h
+
+
+def test_the_top_level_names_the_test_only_route():
+    import qlm
+    try:
+        getattr(qlm, NAME)
+    except AttributeError as e:
+        assert "from qlm.transitional import QuantityState" in str(e)
 
 
 def test_only_the_named_harnesses_use_it():

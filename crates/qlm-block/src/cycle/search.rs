@@ -1,16 +1,24 @@
 //! How the one driver searches ([`Search`]): declared policy data, so families that search differently share the driver
 //! ("unification does not mean uniformity"; T1.2c). Only the named searches exist ([`Search::PROPOSAL`],
-//! [`Search::EXHAUSTIVE`]): the fields are the crate's, so no undefined combination runs. Each has a content id, so a
-//! read that names its search names exactly what ran.
+//! [`Search::EXHAUSTIVE`]): the fields are the crate's, so no undefined combination runs. A search's content id names its
+//! strategy; [`CycleConfig::content_id`] names the strategy with every bound it ran under, so a read that names its
+//! configuration names exactly what ran.
 
-use super::types::{CycleTypes, Partial};
+use super::types::{CycleConfig, CycleTypes, Partial, StepBounds};
 use crate::cycle::template::Hasher;
+use crate::invoke::Bindings;
 use qlm_program::capability::Id;
 use qlm_wgraph::Graph;
 
 /// What [`Search::content_id`] hashes, and how: change it when the meaning of a field changes.
 pub const SEARCH_SEMANTICS: &str =
-    "qlm.cycle.search/1: cut, score, dedup, state, as their declared order";
+    "qlm.cycle.search/2: cut, score, dedup, state, each by its stated code";
+
+/// What [`CycleConfig::content_id`] hashes: change it when a field is added or its meaning changes.
+pub const CYCLE_CONFIG_SEMANTICS: &str = "qlm.cycle.config/1: search id; max_steps, beam, max_branches, \
+     max_rejected_nodes; max_expansions, max_work, kind_log_prior by kind; the step's region; invoke top_caps, \
+     max_operands, max_bindings, bindings code; effect top_effects, max_bindings, max_versions, store_bits, work, \
+     region; dense top_maps, max_operands";
 
 /// Where the beam cuts at each depth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +57,51 @@ pub enum OnStateRefusal {
     Refuse,
     /// The cycle fails ([`SearchError::StateWrite`]): no derivation is silently dropped.
     Fail,
+}
+
+impl Cut {
+    /// Stated code, hashed into [`Search::content_id`] (never the variant's position).
+    pub const fn code(self) -> u64 {
+        match self {
+            Cut::Applied => 0,
+            Cut::Parents => 1,
+        }
+    }
+}
+impl StepScore {
+    /// Stated code, hashed into [`Search::content_id`].
+    pub const fn code(self) -> u64 {
+        match self {
+            StepScore::Proposal => 0,
+            StepScore::Executed => 1,
+        }
+    }
+}
+impl Dedup {
+    /// Stated code, hashed into [`Search::content_id`].
+    pub const fn code(self) -> u64 {
+        match self {
+            Dedup::Template => 0,
+            Dedup::None => 1,
+        }
+    }
+}
+impl OnStateRefusal {
+    /// Stated code, hashed into [`Search::content_id`].
+    pub const fn code(self) -> u64 {
+        match self {
+            OnStateRefusal::Refuse => 0,
+            OnStateRefusal::Fail => 1,
+        }
+    }
+}
+
+/// Stated code of a binding mode, hashed into [`CycleConfig::content_id`].
+const fn bindings_code(b: Bindings) -> u64 {
+    match b {
+        Bindings::Distinct => 0,
+        Bindings::WithRepetition => 1,
+    }
 }
 
 /// How the one driver searches. Construct one of the named searches; the fields are read through the accessors.
@@ -91,15 +144,64 @@ impl Search {
         self.state
     }
 
-    /// The search's content id ([`SEARCH_SEMANTICS`]).
+    /// The search's content id ([`SEARCH_SEMANTICS`]): its strategy only. What a run names is its configuration's
+    /// id ([`CycleConfig::content_id`]), which adds every bound.
     pub fn content_id(&self) -> Id {
         let mut h = Hasher::new(SEARCH_SEMANTICS);
-        h.n(self.cut as u64);
-        h.n(self.score as u64);
-        h.n(self.dedup as u64);
-        h.n(self.state as u64);
+        h.n(self.cut.code());
+        h.n(self.score.code());
+        h.n(self.dedup.code());
+        h.n(self.state.code());
         h.finish()
     }
+}
+
+impl CycleConfig {
+    /// The configuration's content id ([`CYCLE_CONFIG_SEMANTICS`]): the search and every bound, so two runs that differ
+    /// in any field (a beam of 3 and of 5) have different ids.
+    pub fn content_id(&self) -> Id {
+        let mut h = Hasher::new(CYCLE_CONFIG_SEMANTICS);
+        h.id(self.search.content_id());
+        for n in [
+            self.max_steps,
+            self.beam,
+            self.max_branches,
+            self.max_rejected_nodes,
+        ] {
+            h.n(n as u64);
+        }
+        for k in 0..3 {
+            h.n(self.max_expansions[k]);
+            h.n(self.max_work[k]);
+            h.f64(self.kind_log_prior[k]);
+        }
+        hash_step(&mut h, &self.step);
+        h.finish()
+    }
+}
+
+fn hash_budgets(h: &mut Hasher, b: &qlm_wgraph::StateBudgets) {
+    h.n(b.max_nodes as u64);
+    h.n(b.max_edges as u64);
+    h.n(b.max_dense_values as u64);
+}
+
+fn hash_step(h: &mut Hasher, s: &StepBounds) {
+    hash_budgets(h, &s.region);
+    let i = &s.invoke;
+    for n in [i.top_caps, i.max_operands, i.max_bindings] {
+        h.n(n as u64);
+    }
+    h.n(bindings_code(i.bindings));
+    let e = &s.effect;
+    for n in [e.top_effects, e.max_bindings, e.max_versions] {
+        h.n(n as u64);
+    }
+    h.n(e.store_bits);
+    h.n(e.work);
+    hash_budgets(h, &e.region);
+    h.n(s.dense.top_maps as u64);
+    h.n(s.dense.max_operands as u64);
 }
 
 /// Scores the derivations a depth applied, after their execution: the hook of [`StepScore::Executed`] (the numeric

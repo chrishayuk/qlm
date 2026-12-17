@@ -42,6 +42,13 @@ pub struct DeriveConfig {
     /// Acquired capabilities offered after the ALU operations, in this order (empty: ALU only).
     /// Each is binary (two inputs, one output).
     pub capabilities: Vec<Invocable>,
+    /// Applications the derivation search may attempt, refused ones included. The read FAILS when this is reached
+    /// (the cycle stops Spent): a bound that binds is never a silent truncation. Stated by the caller; at least 1
+    /// when `depth` > 0.
+    pub max_expansions: u64,
+    /// ALU work the derivation search may spend over all its applications, refused ones included; the read fails
+    /// when it is spent. Stated by the caller; at least 1 when `depth` > 0.
+    pub max_work: u64,
 }
 
 impl DeriveConfig {
@@ -65,6 +72,9 @@ impl DeriveConfig {
         {
             return Err("max_abs must be a number".into());
         }
+        if self.depth > 0 && (self.max_expansions == 0 || self.max_work == 0) {
+            return Err("a derivation search with depth > 0 needs max_expansions and max_work of at least 1".into());
+        }
         Ok(())
     }
 }
@@ -78,7 +88,8 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
-    /// The search that made them: the content id of the configuration that ran ([`crate::cycle::Search::content_id`]).
+    /// The search that made them: the content id of the whole configuration that ran, strategy and every bound
+    /// ([`crate::cycle::CycleConfig::content_id`]).
     pub search: qlm_program::capability::Id,
     /// The policy that scored them ([`crate::cycle::DerivationPolicy::identity`]).
     pub policy: crate::cycle::PolicyIdentity,

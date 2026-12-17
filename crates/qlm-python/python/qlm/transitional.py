@@ -13,7 +13,7 @@ contract (``qlm.graph.Same``, ``Follow``, ...), and is transformed by ``qlm.capa
 - the open vocabulary: ``SpellVocab``, ``SpellSession``, ``CharNgram``;
 - the exact-context memory and mixtures: ``ExactMemory``, ``Gate``, ``mix_log_linear``, ``mix_linear``;
 - the native composition: ``Composition``, ``ComposedSession``;
-- quantities and derivations: ``QuantityLexicon``, ``QuantityState``, ``quantity_frame``, ``derive``,
+- quantities and derivations: ``QuantityLexicon``, ``quantity_frame``, ``derive``,
   ``Derivations``, ``ValueReadSession``; the named read-policy registry ``register_read_policy`` /
   ``read_policies`` (derivation policies registered from Python);
 - computation reads: ``CountedGate``, ``Comparison``, ``AnswerTable``, ``compare_equal``, ``compare_member``.
@@ -26,8 +26,9 @@ outside any session. Only two research-parity harnesses use it (python/tests/tes
 python/tests/test_transitional_quarantine.py fails if anything else does. Removal condition: T2 (the scorer's
 Document facts come from the graph); the harnesses then move to a composed session's read trace.
 
-**Retired** (14 Dec 2026, see ``RETIRED``): ``SpanCopySession``, the standalone span copy. No checkpoint or experiment
-used it; the copy read of a composed session replaces it.
+**Retired** (see ``RETIRED``): ``SpanCopySession`` (14 Dec 2026), the standalone span copy, which no checkpoint or
+experiment used; the copy read of a composed session replaces it. ``CountedGate.open`` (17 Dec 2026, S2.2): the gate's
+open test is decided once, by the numeric read's configuration through the selection contract.
 """
 import warnings as _warnings
 
@@ -54,8 +55,12 @@ TEST_ONLY = {
 
 # Retired: gone from the engine. Naming one says what replaced it and where the last engine that has it is tagged.
 RETIRED = {
-    "SpanCopySession": "the copy read, a distribution step of a composed session (qlm_block::copy_read); "
-                       "the last engine with it is the tag archive/span-copy-2026-12-14",
+    "SpanCopySession": "14 Dec 2026; use the copy read, a distribution step of a composed session "
+                       "(qlm_block::copy_read); the last engine with it is the tag archive/span-copy-2026-12-14",
+    # a method, listed so the removal is recorded where the module's retirements are
+    "CountedGate.open": "17 Dec 2026 (S2.2); the gate's open test is decided once, by the numeric read's "
+                        "configuration through the selection contract (qlm_block::cycle::selection); a CountedGate "
+                        "keeps its counts",
 }
 
 
@@ -67,7 +72,7 @@ def __getattr__(name):
     if name in TEST_ONLY:
         return getattr(_engine, name)
     if name in RETIRED:
-        raise AttributeError(f"qlm.transitional.{name} was retired on 14 Dec 2026: use {RETIRED[name]}")
+        raise AttributeError(f"qlm.transitional.{name} was retired on {RETIRED[name]}")
     raise AttributeError(f"module 'qlm.transitional' has no attribute '{name}'")
 
 __all__ = ["SlotTables", "SlotSession",

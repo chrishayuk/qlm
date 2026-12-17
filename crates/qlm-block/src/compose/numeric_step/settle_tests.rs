@@ -97,7 +97,16 @@ fn a_derivation_result_is_resolved_by_its_entry_or_refused() {
             g.add_edge(goal, t.candidate, n, 1.0).unwrap();
         }
         let nodes: Vec<Option<_>> = recs.iter().map(|&n| Some(n)).collect();
-        derivations_of(&g, goal, &t, &st, &nodes, &[]).map(|(d, _)| d.items[2].op.clone())
+        derivations_of(
+            &g,
+            goal,
+            &t,
+            &st,
+            &nodes,
+            &[],
+            crate::cycle::Search::EXHAUSTIVE.content_id(),
+        )
+        .map(|(d, _)| d.items[2].op.clone())
     };
     assert_eq!(
         resolve(Mode::Supplied, Some(add)).unwrap(),

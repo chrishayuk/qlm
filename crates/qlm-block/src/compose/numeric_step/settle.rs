@@ -32,7 +32,9 @@ impl NumericStep {
         let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
             .map(|c| (c.id, c.name.clone()))
             .collect();
-        let (derivations, nodes) = derivations_of(g, goal, &t, state, &f.nodes, &caps)?;
+        // the configuration the read ran under, named as it was when the Results were made
+        let search = crate::quantity::derivation_config(&self.cfg.derive).content_id();
+        let (derivations, nodes) = derivations_of(g, goal, &t, state, &f.nodes, &caps, search)?;
         let support = trace::support(&derivations, &said, &self.cfg.expression);
         // what the selector kept: the selected Result and what it was derived from (records included)
         let mut retained: Vec<(usize, NodeId)> = Vec::new();
@@ -226,6 +228,7 @@ pub(crate) fn derivations_of(
     state: &QuantityState,
     record_nodes: &[Option<NodeId>],
     caps: &[(Id, String)],
+    search: Id,
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     let edges = g.edges(goal, t.candidate);
     let nodes: Vec<NodeId> = edges.iter().map(|e| e.dst).collect();
@@ -330,9 +333,9 @@ pub(crate) fn derivations_of(
         scores: Vec::new(),
         probs: edges.iter().map(|e| e.weight).collect(),
         refused: 0,
-        // read back from the graph, not run: the Results were made by the numeric read's one derivation search; the
-        // policy that scored them is not on the graph
-        search: crate::quantity::DERIVATION_SEARCH.content_id(),
+        // read back from the graph, not run: the Results were made by the read's derivation configuration (named by
+        // the caller); the policy that scored them is not on the graph
+        search,
         policy: crate::cycle::PolicyIdentity::NotRecorded,
     };
     Ok((d, nodes))

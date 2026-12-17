@@ -82,6 +82,8 @@ fn config() -> DeriveConfig {
         max_abs: Some(Value::parse_bounded("1000000000", 64).unwrap()),
         bound_from: 2,
         capabilities: Vec::new(),
+        max_expansions: 100_000,
+        max_work: 1 << 40,
     }
 }
 
@@ -445,7 +447,36 @@ fn a_read_names_its_search_and_its_policy() {
         &alu(),
     )
     .unwrap();
-    assert_eq!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
+    // the run names its whole configuration (strategy and every bound), not only its strategy
+    assert_ne!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
+    let again = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(again.search, d.search, "one configuration, one id");
+    for change in [
+        |c: &mut DeriveConfig| c.beam += 1,
+        |c: &mut DeriveConfig| c.depth += 1,
+        |c: &mut DeriveConfig| c.max_expansions += 1,
+        |c: &mut DeriveConfig| c.max_work += 1,
+    ] {
+        let mut cfg = config();
+        change(&mut cfg);
+        let other = derive(
+            &state,
+            &mut scorer(templates(), &vocab).unwrap(),
+            &cfg,
+            &alu(),
+        )
+        .unwrap();
+        assert_ne!(
+            other.search, d.search,
+            "a changed bound is a different search id"
+        );
+    }
     assert_eq!(d.policy, qlm_block::PolicyIdentity::Caller);
     // from a read_policy section: named by its content id
     let t = templates();

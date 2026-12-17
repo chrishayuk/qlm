@@ -144,6 +144,8 @@ fn a_derivations_refused_count_is_the_alus() {
         max_abs: None,
         bound_from: 2,
         capabilities: Vec::new(),
+        max_expansions: 100_000,
+        max_work: 1 << 40,
     };
     let d = derive(&st, &mut Flat, &cfg, &small).unwrap();
     let vals: Vec<Value> = st.records.iter().map(|r| r.value.clone()).collect();

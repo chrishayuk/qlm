@@ -15,7 +15,7 @@
 //!   [`NUMERIC_CONTINUES`] (a Boolean attribute of the sign word's Token; the continuation's posterior weight is
 //!   the weight of that Token's `numeric.offer` edge) carries it across the sign word, and [`NUMERIC_POSTERIOR`] (a one-value row on the Goal of the word being spelled:
 //!   the read's posterior weight, negative when the read has left the mixture) through a spelled value.
-//! - **Expiry** ([`NumericStep::settle`]): the candidates that were not committed are marked `status/expired` (not
+//! - **Expiry** ([`crate::cycle::selection::expire`], from the read's settlement): the candidates that were not committed are marked `status/expired` (not
 //!   rejected: no selector judged them), the Goal's `candidate` edges are cut back to the selected Result, and the
 //!   `numeric.offer` edge is removed. An expired offer leaves no edge to an expired Result.
 //! - [`NUMERIC_ANSWERED`], a Boolean attribute of a Token: that word was a read's answer (the next position mixes
@@ -23,7 +23,9 @@
 //! - **A settlement cannot be refused part-way.** What a pushed word makes the read write is attributes (no
 //!   budget), edge removals, and edges: those on nodes that exist are checked before the push changes anything
 //!   ([`NumericStep::room`]); those on the word's own Token are inside the per-node budget the composition sizes.
-//!   It writes no dense value outside a region.
+//!   A settlement writes no dense value outside a region. The read phase does: the read's weight, address key and
+//!   Boolean rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), written directly,
+//!   not through the write list (see [`crate::compose::ComposedSession::last_writes`]).
 //! - A said value is written as before (`said_value`, `length`, `responds_to`, `expresses`).
 //!
 //! Selection and normalisation are unchanged (the most probable derivation of the most probable said value).
