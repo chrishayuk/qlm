@@ -766,7 +766,16 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
         word_classes: vec![1; vocab.len()],
         word_vectors: some(vocab.len() * 2),
     };
-    let scorer = Arc::new(ScorerData::new(templates, params, &vocab, []).unwrap());
+    let scorer = Arc::new(
+        ScorerData::new(
+            qlm_block::PolicyIdentity::Caller,
+            templates,
+            params,
+            &vocab,
+            [],
+        )
+        .unwrap(),
+    );
     let cfg = config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]);
     let without = Composition::new(cfg.clone(), data(&m, true), m.v1()).unwrap();
     let e = without.session(m.clone(), Policy::Threshold, 64).err();

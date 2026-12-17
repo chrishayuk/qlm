@@ -66,7 +66,13 @@ fn params(t: &Templates, words: usize) -> ScorerParams {
 fn scorer(t: Templates, vocab: &[&str]) -> Result<TemplateScorer, String> {
     let vocab: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
     let p = params(&t, vocab.len());
-    let data = ScorerData::new(t, p, &vocab, lexicon().number_words.keys())?;
+    let data = ScorerData::new(
+        qlm_block::PolicyIdentity::Caller,
+        t,
+        p,
+        &vocab,
+        lexicon().number_words.keys(),
+    )?;
     Ok(TemplateScorer::new(Arc::new(data)))
 }
 
@@ -154,7 +160,16 @@ fn features_equal_the_frozen_scorers() {
     let mut p = params(&t, vocab.len());
     p.word_classes = words.values().map(|c| c.as_i64().unwrap()).collect();
     let lex = lexicon();
-    let data = Arc::new(ScorerData::new(t, p, &vocab, lex.number_words.keys()).unwrap());
+    let data = Arc::new(
+        ScorerData::new(
+            qlm_block::PolicyIdentity::Caller,
+            t,
+            p,
+            &vocab,
+            lex.number_words.keys(),
+        )
+        .unwrap(),
+    );
     let mut chains = 0;
     for c in cases.as_array().unwrap() {
         let state =
@@ -267,7 +282,14 @@ fn bad_data_is_refused() {
     let t = templates();
     let mut p = params(&t, 1);
     p.theta.pop();
-    assert!(ScorerData::new(t, p, &["pens".into()], []).is_err());
+    assert!(ScorerData::new(
+        qlm_block::PolicyIdentity::Caller,
+        t,
+        p,
+        &["pens".into()],
+        []
+    )
+    .is_err());
     let mut j = serde_json::to_value(templates()).unwrap();
     j["pair"][1]["key"][2]["flag"] = "in_ordr".into();
     assert!(serde_json::from_value::<Templates>(j).is_err());
@@ -483,9 +505,14 @@ fn a_read_names_its_search_and_its_policy() {
     let p = params(&t, vocab.len());
     let vocab_s: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
     let id = qlm_block::cycle::Search::PROPOSAL.content_id(); // any content id
-    let data = ScorerData::new(t, p, &vocab_s, lexicon().number_words.keys())
-        .unwrap()
-        .with_policy(id);
+    let data = ScorerData::new(
+        qlm_block::PolicyIdentity::Section(id),
+        t,
+        p,
+        &vocab_s,
+        lexicon().number_words.keys(),
+    )
+    .unwrap();
     let named = derive(
         &state,
         &mut TemplateScorer::new(Arc::new(data)),

@@ -13,6 +13,7 @@
 
 use super::fields::{bad, Sec};
 use super::ReadPolicySection;
+use crate::cycle::PolicyIdentity;
 use crate::quantity::scorer::{ScorerData, ScorerParams, Templates};
 use qlm_format::{Array, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -85,8 +86,13 @@ impl ReadTemplates {
             word_classes: whole(&p.word_classes, get(&p.word_classes)?)?,
             word_vectors: vectors.data.clone(),
         };
-        ScorerData::new(self.templates.clone(), params, vocab, number_words)
-            .map(|d| d.with_policy(policy.content_id()))
+        ScorerData::new(
+            PolicyIdentity::Section(policy.content_id()),
+            self.templates.clone(),
+            params,
+            vocab,
+            number_words,
+        )
     }
 }
 

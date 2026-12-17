@@ -17,7 +17,6 @@ use super::QuantityState;
 use crate::cycle::{DerivationPolicy, PolicyIdentity};
 use document::Document;
 use num_traits::ToPrimitive;
-use qlm_program::capability::Id;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -52,19 +51,16 @@ pub struct ScorerData {
 }
 
 impl ScorerData {
-    /// Named by the `read_policy` section's content id.
-    pub fn with_policy(mut self, id: Id) -> ScorerData {
-        self.policy = PolicyIdentity::Section(id);
-        self
-    }
-
     /// Which policy these parameters are.
     pub fn policy(&self) -> PolicyIdentity {
         self.policy
     }
 
-    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's.
+    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's. `policy` says which
+    /// policy these parameters are (a loader states the section's content id; a caller states Caller): required, so
+    /// none is untracked by default.
     pub fn new<'a>(
+        policy: PolicyIdentity,
         templates: Templates,
         mut params: ScorerParams,
         vocab: &[String],
@@ -96,7 +92,7 @@ impl ScorerData {
             normalise(v);
         }
         Ok(ScorerData {
-            policy: PolicyIdentity::Caller,
+            policy,
             words: (vocab[..n].iter().cloned().zip(0..)).collect(),
             function_words: templates.function_words.iter().cloned().collect(),
             number_words: number_words.into_iter().cloned().collect(),
