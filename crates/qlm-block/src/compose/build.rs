@@ -55,22 +55,7 @@ impl Composition {
                 model.end()
             ));
         }
-        let limits = StoryLimits { max_tokens };
         let end = self.config.end;
-        // The document's working graph, shared with the stages that write state into it.
-        let budgets = self.document_budgets(&model, max_tokens);
-        let graph = token_graph::model_graph(&model, budgets);
-        if let Some(l) = &self.capabilities {
-            l.write_nodes(&mut graph.borrow_mut())?;
-        }
-        let base = StorySession::on_graph_with(
-            model,
-            policy,
-            limits,
-            graph.clone(),
-            self.data.exact.clone(),
-        )?;
-        let doc = Document::with_token_nodes(graph.clone());
         let (stages, complete) = self.order();
         let spell = self.spell_step.clone();
         let own_policy = (!self.top.is_empty()).then_some(read_policy.is_none());
@@ -106,12 +91,24 @@ impl Composition {
                 .filter_map(|c| c.contract.as_ref().map(|p| p.id.to_string()))
                 .collect(),
         };
-        let session = ComposedSession::with_order(base, stages, spell, max_tokens, doc)?;
-        let session = match numeric {
-            Some((step, p)) => session.with_numeric(step, p)?,
-            None => session,
+        // the one construction path: this session and every reconstruction of it are assembled from the recipe,
+        // which keeps the read policy's initial state (a fork, when the policy can be forked)
+        let recipe = reconstruct::Recipe {
+            model: model.clone(),
+            policy: policy.clone(),
+            max_tokens,
+            budgets: self.document_budgets(&model, max_tokens),
+            capabilities: self.capabilities.clone(),
+            exact: self.data.exact.clone(),
+            stages,
+            complete,
+            spell,
+            numeric: (numeric.as_ref()).map(|(step, p): &(Arc<NumericStep>, Box<dyn ReadPolicy>)| (step.clone(), p.initial())),
+            sources,
         };
-        Ok(session.with_complete(complete)?.with_sources(sources))
+        let mut session = recipe.assemble(numeric)?;
+        session.recipe = Some(std::rc::Rc::new(recipe));
+        Ok(session)
     }
 
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each

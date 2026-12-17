@@ -1,7 +1,8 @@
 //! The story's stores as indexes of its Token nodes. The Token nodes, in order (each one's token), and the Sentence
 //! nodes' recorded modes are the story; what the session keeps beside them is a cache, rebuilt from them by one
-//! implementation ([`StorySession::rebuilt`]) that both checks the cache ([`StorySession::check_indexes`]) and
-//! replaces it after an edit of the nodes ([`StorySession::reindex`]):
+//! implementation ([`StorySession::rebuilt`]) that checks the cache ([`StorySession::check_indexes`]). After an edit
+//! the stores are not patched: the session is reconstructed ([`crate::compose::reconstruct`]), and
+//! [`StorySession::first_store_difference`] compares a session's stores with its reconstruction's:
 //! - the counts, current sentence and kept sentences ([`StoryState`]);
 //! - under an admission policy, the story memory, from the folded sentences' nodes and the current words;
 //! - the sentence terms, from the memory;
@@ -160,26 +161,27 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         }
     }
 
-    /// Replaces the stores with their rebuild from the token graph's nodes, after an edit of the nodes (a Token's
-    /// word, [`crate::compose::edit_request::GraphEditRequest::TokenSet`]): the counts, the admitted memory, the
-    /// sentence terms and the open sentence's story-read candidates (its cached next distribution dropped). The
-    /// decayed-mean sums follow by their (node, token) rule at the next read. Refused, with nothing changed, when the
-    /// nodes are not a story the session's limits accept.
-    pub(crate) fn reindex(&mut self) -> Result<(), IndexMismatch> {
-        let Some(r) = self.rebuilt()? else {
-            return Ok(());
-        };
-        self.state = r.state;
-        if let (Some(m), Some(a)) = (r.memory, &mut self.admitted) {
-            a.set_memory(m);
+    /// The first store in which this session differs from `other` (its reconstruction), compared whole, the
+    /// decayed-mean sums bit for bit; `None`: every store is equal.
+    pub fn first_store_difference(&self, other: &Self) -> Option<IndexMismatch> {
+        if self.state != other.state {
+            return Some(IndexMismatch::Counts);
         }
-        self.terms = r.terms;
-        self.sentence.replace_story(r.context);
-        debug_assert_eq!(
-            self.check_indexes(),
-            Ok(()),
-            "a reindex left the story's indexes"
-        );
-        Ok(())
+        if let (Some(a), Some(b)) = (&self.admitted, &other.admitted) {
+            if !a.memory().same_story(b.memory()) {
+                return Some(IndexMismatch::Memory);
+            }
+        }
+        if self.terms != other.terms {
+            return Some(IndexMismatch::Terms);
+        }
+        if self.sentence.story_context() != other.sentence.story_context() {
+            return Some(IndexMismatch::StoryRead);
+        }
+        let decay = |s: &Self| (s.decay.as_ref()).map(|d| {
+            let d = d.borrow();
+            (d.tokens.clone(), d.state.clone())
+        });
+        (decay(self) != decay(other)).then_some(IndexMismatch::Decay)
     }
 }

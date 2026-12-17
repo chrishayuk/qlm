@@ -1,0 +1,381 @@
+//! The one construction path ([`Recipe::assemble`]), the replay of a session's committed transitions on a new
+//! session built by it, the check of the result against the live session's authoritative state, and its adoption.
+
+use super::authority::{node_is_authoritative, AUTHORITATIVE_TYPES};
+use super::identity::{KeyMap, LogicalKey};
+use super::{request_of, LoggedEdit, ReadKind, ReconstructError, Transition};
+use crate::compose::graph_edit::{GraphEdit, NODE_MARK};
+use crate::compose::numeric::ReadPolicy;
+use crate::compose::numeric_step::NumericStep;
+use crate::compose::session::Sources;
+use crate::compose::steps::PlacedStep;
+use crate::compose::{ComposedSession, Document, SpellStep};
+use crate::exact::ExactMemory;
+use crate::model::Model;
+use crate::model_library::ModelLibrary;
+use crate::route::Policy;
+use crate::story::{StoryLimits, StorySession};
+use crate::token_graph;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, StateBudgets};
+use std::ops::Deref;
+use std::sync::Arc;
+
+/// How a composition builds a session over a model ([`crate::compose::Composition::session_with`]): the first
+/// session and every reconstruction of it are made by [`Recipe::assemble`] from the same recipe. It keeps the read
+/// policy as it was at construction (a fork), so a reconstruction starts from the policy's initial state.
+pub struct Recipe<M: Deref<Target = Model> + Clone> {
+    pub(crate) model: M,
+    pub(crate) policy: Policy,
+    pub(crate) max_tokens: usize,
+    pub(crate) budgets: StateBudgets,
+    pub(crate) capabilities: Option<Arc<ModelLibrary>>,
+    pub(crate) exact: Option<Arc<ExactMemory>>,
+    pub(crate) stages: Vec<PlacedStep>,
+    pub(crate) complete: Vec<PlacedStep>,
+    pub(crate) spell: Option<Arc<SpellStep>>,
+    /// The numeric read, with its policy's initial state (`None` inside: the policy cannot be forked).
+    pub(crate) numeric: Option<(Arc<NumericStep>, Option<Box<dyn ReadPolicy>>)>,
+    pub(crate) sources: Sources,
+}
+
+impl<M: Deref<Target = Model> + Clone> Recipe<M> {
+    /// A session as the recipe makes it, with the numeric read's policy `policy` (its own step's state is new).
+    pub(crate) fn assemble(
+        &self,
+        numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
+    ) -> Result<ComposedSession<M>, String> {
+        let graph = token_graph::model_graph(&self.model, self.budgets);
+        if let Some(l) = &self.capabilities {
+            l.write_nodes(&mut graph.borrow_mut())?;
+        }
+        let limits = StoryLimits {
+            max_tokens: self.max_tokens,
+        };
+        let base = StorySession::on_graph_with(
+            self.model.clone(),
+            self.policy.clone(),
+            limits,
+            graph.clone(),
+            self.exact.clone(),
+        )?;
+        let doc = Document::with_token_nodes(graph);
+        let s = ComposedSession::with_order(
+            base,
+            self.stages.clone(),
+            self.spell.clone(),
+            self.max_tokens,
+            doc,
+        )?;
+        let s = match numeric {
+            Some((step, p)) => s.with_numeric(step, p)?,
+            None => s,
+        };
+        Ok(s.with_complete(self.complete.clone())?
+            .with_sources(self.sources.clone()))
+    }
+
+    /// The numeric read for a reconstruction: a new step (no derived index yet) and the policy's initial state.
+    fn numeric_again(
+        &self,
+    ) -> Result<Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>, ReconstructError> {
+        match &self.numeric {
+            None => Ok(None),
+            Some((step, initial)) => {
+                let p = (initial.as_ref())
+                    .and_then(|p| p.initial())
+                    .ok_or(ReconstructError::PolicyNotForkable)?;
+                let step = step.fresh().map_err(|message| ReconstructError::Replay {
+                    at: 0,
+                    message,
+                })?;
+                Ok(Some((Arc::new(step), p)))
+            }
+        }
+    }
+}
+
+/// A transition still to be committed with the replay: a Token edit (logged, its word folded into its push).
+pub(crate) struct Pending {
+    pub edit: LoggedEdit,
+    pub record: GraphEdit,
+}
+
+impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
+    /// The Token words the replay pushes: every Token's current word, and `pending`'s.
+    fn current_words(&self, pending: Option<&Pending>) -> Vec<u32> {
+        let g = self.document().graph();
+        let mut words: Vec<u32> = (g.token_nodes().iter())
+            .map(|&n| g.token(n).unwrap_or_default() as u32)
+            .collect();
+        if let Some(Pending {
+            edit: LoggedEdit::TokenSet { token, word, .. },
+            ..
+        }) = pending
+        {
+            words[*token] = *word;
+        }
+        words
+    }
+
+    /// The session the committed transitions (then `pending`) make when run from construction through the public
+    /// read, push and edit path. The live session is only read.
+    pub(crate) fn replay(
+        &self,
+        pending: Option<&Pending>,
+    ) -> Result<ComposedSession<M>, ReconstructError> {
+        let recipe = self.recipe.clone().ok_or(ReconstructError::NoRecipe)?;
+        let numeric = recipe.numeric_again()?;
+        let mut side = recipe
+            .assemble(numeric)
+            .map_err(|message| ReconstructError::Replay { at: 0, message })?;
+        side.recipe = Some(recipe);
+        side = side.with_allowance(self.allowance()).with_settings_of(self);
+        let words = self.current_words(pending);
+        let live = KeyMap::of(&self.document().graph(), &self.log);
+        let total = self.log.len() + usize::from(pending.is_some());
+        for at in 0..total {
+            self.inject(at)?;
+            let rep = |message: String| ReconstructError::Replay { at, message };
+            match self.log.get(at).map(|c| &c.transition) {
+                Some(Transition::Read(k)) => match k {
+                    ReadKind::Next => side.next_log_probs().map(drop),
+                    ReadKind::Base => side.base_log_probs().map(drop),
+                    ReadKind::Row(name) => side.position_row(name).map(drop),
+                }
+                .map_err(rep)?,
+                Some(&Transition::Push { id, origin, token }) => {
+                    let id = token.map_or(id, |k| words[k]);
+                    match origin {
+                        None => side.push_unscored(id),
+                        Some(m) => side.push_unscored_from(id, m),
+                    }
+                    .map_err(rep)?
+                }
+                Some(Transition::Intervention { edit, record }) => {
+                    side.reapply(at, edit, &self.graph_edits[*record], &live)?
+                }
+                None => {
+                    let p = pending.expect("the pending transition is the last");
+                    side.reapply(at, &p.edit, &p.record, &live)?
+                }
+            }
+        }
+        self.inject(total)?;
+        // history is never rewritten: the log keeps the transitions as they were committed (a push's original
+        // word), with the node ids the replay gave them
+        for (s, l) in side.log.iter_mut().zip(&self.log) {
+            s.transition = l.transition.clone();
+        }
+        Ok(side)
+    }
+
+    /// Re-applies the intervention committed at `at` (logged as `edit`, recorded as `record`) to this replay, through
+    /// the edit route. A Token edit is logged and marked only (its word was pushed). The target must exist and hold
+    /// what it held when the intervention was made.
+    fn reapply(
+        &mut self,
+        at: usize,
+        edit: &LoggedEdit,
+        record: &GraphEdit,
+        live: &KeyMap,
+    ) -> Result<(), ReconstructError> {
+        let here = KeyMap::of(&self.document().graph(), &self.log);
+        let resolve = |k: &LogicalKey| match live.same_anchor(&here, k) {
+            true => here.node(k),
+            false => None,
+        };
+        if let LoggedEdit::TokenSet { token, .. } = edit {
+            let node = (here.node(&LogicalKey::Token(*token))).ok_or_else(|| ReconstructError::TargetGone {
+                at,
+                key: LogicalKey::Token(*token).to_string(),
+            })?;
+            let record = match record {
+                &GraphEdit::TokenSet { old, new, .. } => GraphEdit::TokenSet { node, old, new },
+                other => other.clone(),
+            };
+            return self.log_token_edit(edit.clone(), record).map_err(|e| ReconstructError::Replay {
+                at,
+                message: e.to_string(),
+            });
+        }
+        let req = request_of(edit, &resolve).map_err(|k| match live.same_anchor(&here, &k) {
+            true => ReconstructError::TargetGone {
+                at,
+                key: k.to_string(),
+            },
+            false => ReconstructError::AmbiguousIdentity { key: k.to_string() },
+        })?;
+        let changed = |key: String| ReconstructError::TargetChanged { at, key };
+        let Some(req) = req else {
+            return Ok(());
+        };
+        if let LoggedEdit::SlotSet { at: tick, .. } = edit {
+            let now = crate::compose::slot_edit::clock(&self.document().graph());
+            if now.to_bits() != tick.to_bits() {
+                return Err(changed(format!("the slot memory's clock ({now}, was {tick})")));
+            }
+        }
+        self.apply_graph_edit(req).map_err(|e| changed(e.to_string()))?;
+        let again = self.graph_edits.last().expect("an applied edit is logged");
+        if !same_outcome(again, record) {
+            return Err(changed(format!("{edit:?}")));
+        }
+        Ok(())
+    }
+}
+
+impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
+    /// Checks that `side`, this session's reconstruction with `pending`, keeps its authoritative state
+    /// ([`check_adoption`]).
+    pub(crate) fn check_reconstruction(
+        &self,
+        side: &Self,
+        pending: Option<&Pending>,
+    ) -> Result<(), ReconstructError> {
+        let words = self.current_words(pending);
+        let (lg, sg) = (self.document().graph(), side.document().graph());
+        let (lk, sk) = (KeyMap::of(&lg, &self.log), KeyMap::of(&sg, &side.log));
+        check_adoption((&lg, &lk), (&sg, &sk), &words)
+    }
+
+    /// Whether this session is its own reconstruction: its committed transitions run again from construction give
+    /// the same graph (every node, row and edge, bit for bit, at the same ids) and the same story stores. The check
+    /// that the incremental machinery is a faithful cache of the graph and the log; `Err`: the reconstruction itself
+    /// refused.
+    pub fn replay_difference(&self) -> Result<Option<ReplayDifference>, ReconstructError> {
+        let side = self.replay(None)?;
+        let (lg, sg) = (self.document().graph(), side.document().graph());
+        if let Some(d) = lg.first_difference(&sg, &|_| false) {
+            return Ok(Some(ReplayDifference::Graph(d)));
+        }
+        Ok((self.base().first_store_difference(side.base())).map(ReplayDifference::Store))
+    }
+}
+
+/// Where a session differs from its own reconstruction ([`ComposedSession::replay_difference`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReplayDifference {
+    Graph(qlm_wgraph::GraphDifference),
+    Store(crate::story::IndexMismatch),
+}
+
+impl std::fmt::Display for ReplayDifference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            ReplayDifference::Graph(d) => write!(f, "the graph: {d}"),
+            ReplayDifference::Store(s) => write!(f, "the story's {}: {s}", s.store()),
+        }
+    }
+}
+
+/// Whether two records of one intervention found the same state (their old values), whatever node ids they name.
+fn same_outcome(a: &GraphEdit, b: &GraphEdit) -> bool {
+    use GraphEdit as E;
+    match (a, b) {
+        (E::MentionValue { old: x, new: y, .. }, E::MentionValue { old: p, new: q, .. }) => x == p && y == q,
+        (E::Repoint { from: x, .. }, E::Repoint { from: p, .. }) => x.is_some() == p.is_some(),
+        (E::SlotSet { old: x, new: y, .. }, E::SlotSet { old: p, new: q, .. }) => x == p && y == q,
+        (
+            E::SlotMove {
+                value: x,
+                replaced: y,
+                ..
+            },
+            E::SlotMove {
+                value: p,
+                replaced: q,
+                ..
+            },
+        ) => x == p && y == q,
+        (E::SlotClear { old: x, .. }, E::SlotClear { old: p, .. }) => x == p,
+        _ => false,
+    }
+}
+
+/// Checks that `side` keeps `live`'s authoritative state: every authoritative node of either maps to one of the
+/// other by key, at the same node id, with the same kind, provenance, word (`words`: the live words with the
+/// change), authoritative attributes and authoritative edges (by their targets' keys).
+pub(crate) fn check_adoption(
+    live: (&Graph, &KeyMap),
+    side: (&Graph, &KeyMap),
+    words: &[u32],
+) -> Result<(), ReconstructError> {
+    let ((lg, lk), (sg, sk)) = (live, side);
+    if lg.token_nodes().len() != sg.token_nodes().len() {
+        return Err(ReconstructError::AuthoritativeStateDiffers {
+            key: "the Token nodes".into(),
+            what: "their number",
+        });
+    }
+    let differs = |k: &LogicalKey, what| ReconstructError::AuthoritativeStateDiffers {
+        key: k.to_string(),
+        what,
+    };
+    fn auth(g: &Graph) -> impl Iterator<Item = NodeId> + '_ {
+        (0..g.len()).filter(move |&n| node_is_authoritative(g, n))
+    }
+    for n in auth(lg) {
+        let k = lk.key(n).expect("every node has a key");
+        if !lk.same_anchor(sk, k) {
+            return Err(ReconstructError::AmbiguousIdentity { key: k.to_string() });
+        }
+        let m = sk.node(k).ok_or_else(|| differs(k, "missing after the change"))?;
+        if m != n {
+            return Err(ReconstructError::IdentityMoved {
+                key: k.to_string(),
+                from: n,
+                to: m,
+            });
+        }
+        if !node_is_authoritative(sg, m) || lg.kind(n) != sg.kind(m) {
+            return Err(differs(k, "kind or commitment"));
+        }
+        if lg.provenance(n) != sg.provenance(m) {
+            return Err(differs(k, "provenance"));
+        }
+        if let LogicalKey::Token(i) = k {
+            if sg.token(m).map(|t| t as u32) != Some(words[*i]) {
+                return Err(differs(k, "word"));
+            }
+        }
+        let attr = |g: &Graph, x: NodeId, t: &str| g.types.get(t).and_then(|id| g.attr(x, id)).cloned();
+        for t in AUTHORITATIVE_TYPES.iter().filter(|t| **t != NODE_MARK) {
+            if attr(lg, n, t) != attr(sg, m, t) {
+                return Err(differs(k, t));
+            }
+        }
+        let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
+            let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.out_edges(x).iter())
+                .filter(|e| AUTHORITATIVE_TYPES.contains(&g.types.name(e.rel)))
+                .map(|e| (g.types.name(e.rel).to_string(), keys.key(e.dst).cloned(), e.weight.to_bits()))
+                .collect();
+            v.sort_by(|a, b| format!("{a:?}").cmp(&format!("{b:?}")));
+            v
+        };
+        if edges(lg, lk, n) != edges(sg, sk, m) {
+            return Err(differs(k, "an authoritative relation"));
+        }
+    }
+    // no authoritative node the live session does not have
+    for m in auth(sg) {
+        let k = sk.key(m).expect("every node has a key");
+        if lk.node(k).is_none_or(|n| !node_is_authoritative(lg, n)) {
+            return Err(differs(k, "new after the change"));
+        }
+    }
+    // a caller may hold a mention's node id (a mention edit takes it): it names the same mention or none
+    for n in 0..lg.len() {
+        if let Some(k @ LogicalKey::Mention { .. }) = lk.key(n) {
+            if let Some(m) = sk.node(k).filter(|&m| m != n) {
+                return Err(ReconstructError::IdentityMoved {
+                    key: k.to_string(),
+                    from: n,
+                    to: m,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+

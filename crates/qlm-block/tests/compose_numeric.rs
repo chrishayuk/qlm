@@ -179,6 +179,10 @@ struct Flat {
     begun: usize,
 }
 impl ReadPolicy for Flat {
+    /// Stateful (it counts its reads): its initial state is a count of none.
+    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
+        Some(Box::new(Flat { begun: 0 }))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.begun += 1;
         Ok(())
@@ -1360,6 +1364,9 @@ fn invoke_rows_at_chosen_word_starts() {
 /// Scores a derivation by its level and value: the largest derived value is selected.
 struct Largest;
 impl ReadPolicy for Largest {
+    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
+        Some(Box::new(Largest))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
     }

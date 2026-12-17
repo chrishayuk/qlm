@@ -138,7 +138,7 @@ impl std::fmt::Display for SlotEditError {
 impl std::error::Error for SlotEditError {}
 
 /// The memory's clock: the tick of its newest transition (the weight of the newest `slots.last` edge), 0 before any.
-fn clock(g: &Graph) -> f64 {
+pub(crate) fn clock(g: &Graph) -> f64 {
     let Some(last) = g.types.get(SLOT_LAST) else {
         return 0.0;
     };

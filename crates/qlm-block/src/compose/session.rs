@@ -4,6 +4,7 @@
 use super::document::Document;
 use super::numeric::ReadPolicy;
 use super::numeric_step::{NumericStep, Pending};
+use super::reconstruct::{ReadKind, Transition};
 use super::steps::PlacedStep;
 use super::SpellStep;
 use crate::model::Model;
@@ -73,10 +74,19 @@ pub struct ComposedSession<M: Deref<Target = Model> + Clone> {
     pub(super) graph_edits: Vec<super::graph_edit::GraphEdit>,
     /// The numeric reads made, for their accounts ([`super::read_log`]).
     pub(super) read_log: Vec<super::read_log::ReadEntry>,
+    /// The committed transitions, in order, with what each created ([`super::reconstruct`]).
+    pub(super) log: Vec<super::reconstruct::Committed>,
+    /// How the session was made (a composition's sessions): what reconstruction builds from. `None`: it cannot be
+    /// reconstructed.
+    pub(super) recipe: Option<std::rc::Rc<super::reconstruct::Recipe<M>>>,
+    /// A reconstruction fault to inject at a transition (tests, feature `reconstruct-fault`).
+    #[cfg(feature = "reconstruct-fault")]
+    pub(super) fault: Option<usize>,
 }
 
 /// What a composed session's record says of the parts the model's id does not cover.
-pub(super) struct Sources {
+#[derive(Clone, Default)]
+pub(crate) struct Sources {
     /// The checkpoint whose composition it is.
     pub composition: Option<String>,
     /// The numeric read's derivation policy: the composition's own (`true`), or the caller's;
@@ -110,17 +120,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The document's graph is the base story session's token graph when it has one (one graph
     /// per document: its budgets grow by [`document_budgets`]); otherwise a new graph.
     ///
-    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error
-    /// (RETIREMENT-PLAN): among them [`super::edit_request::TokenEditUnavailable`], whose Display this text is when a
-    /// caller outside the logged edit route claimed the token-edit capability first.
+    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
     pub fn new(
         base: StorySession<M>,
         order: Vec<PlacedStep>,
         spell: Option<Arc<SpellStep>>,
         max_tokens: usize,
     ) -> Result<Self, String> {
-        // before the graph's budgets are touched: a refused construction changes nothing
-        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         let doc = match base.token_graph_ref() {
             Some(tg) => {
                 let g = tg.graph();
@@ -154,9 +160,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// As [`ComposedSession::new`], over a document on the working graph the base story session writes its
     /// Token nodes into ([`Document::with_token_nodes`]); it must be empty.
     ///
-    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error
-    /// (RETIREMENT-PLAN): among them [`super::edit_request::TokenEditUnavailable`], whose Display this text is when a
-    /// caller outside the logged edit route claimed the token-edit capability first.
+    /// Refusals are text (`String`) until 17 Dec 2026, when the constructors return a typed error (RETIREMENT-PLAN).
     pub fn with_order(
         base: StorySession<M>,
         mut order: Vec<PlacedStep>,
@@ -164,8 +168,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         max_tokens: usize,
         doc: Document,
     ) -> Result<Self, String> {
-        // the capability is claimed with the first session, before any caller holds one of its graph handles
-        super::edit_request::token_edit_capability().map_err(|e| e.to_string())?;
         {
             let same = (base.token_graph_ref())
                 .is_some_and(|tg| std::rc::Rc::ptr_eq(&tg.graph(), &doc.shared()));
@@ -239,6 +241,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             },
             graph_edits: Vec::new(),
             read_log: Vec::new(),
+            log: Vec::new(),
+            recipe: None,
+            #[cfg(feature = "reconstruct-fault")]
+            fault: None,
         })
     }
 
@@ -377,30 +383,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         })
     }
 
-    /// The rows a node is given for token `tok` alone ([`crate::token_graph::TokenGraph::token_rows`]); `None` without a
-    /// token graph.
-    pub(super) fn token_rows(&self, tok: u32) -> Option<super::edit_request::TokenRows> {
-        let tg = self.base.token_graph_ref()?;
-        Some(tg.token_rows(self.base.model(), tok as usize))
-    }
 
-    /// Rebuilds the story's stores after a Token edit changed a word ([`StorySession::reindex`]: counts, admitted
-    /// memory, sentence terms, the open sentence's story-read candidates and its cached next distribution). The
-    /// decayed-mean sums and the numeric step's word index restart by the graph's token revision when next read.
-    /// A failure leaves the edit applied: the session is then ended ([`ComposedSession::broken`]).
-    pub(super) fn reindex_after_token_edit(&mut self) -> Result<(), crate::story::IndexMismatch> {
-        let out = self.base.reindex();
-        self.incomplete |= out.is_err();
-        out
-    }
-
-    /// The first step of the order that keeps rows on Token nodes computed from the positions' state (a copy
-    /// read's projection, address, running evidences and gate): a Token edit cannot rebuild those yet.
-    pub(super) fn context_row_stage(&self) -> Option<&str> {
-        (self.order.iter())
-            .find(|s| super::steps::token_room(std::iter::once(*s)).0 > 0)
-            .map(|s| s.name.as_str())
-    }
 
     /// Value reads computed so far (derivations run), for diagnostics.
     pub fn numeric_reads(&self) -> usize {
@@ -513,7 +496,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// model's, then every stage in order.
     pub fn base_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
-        self.stack_log_probs()
+        let start = self.transition_start();
+        let out = self.stack_log_probs()?;
+        self.commit(Transition::Read(ReadKind::Base), start);
+        Ok(out)
     }
 
     /// Drops every distribution computed at the current position (the stack's, the rows its steps keep, and the open
@@ -651,6 +637,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// The next id's log-probabilities over the session's vocabulary.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
         self.usable()?;
+        let start = self.transition_start();
+        let out = self.read_next()?;
+        self.commit(Transition::Read(ReadKind::Next), start);
+        Ok(out)
+    }
+
+    fn read_next(&mut self) -> Result<Vec<f64>, String> {
         let lp = self.below_top()?;
         if self.numeric_at.is_none() {
             return self.at_end(lp);
@@ -728,7 +721,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// [`ComposedSession::next_log_probs`] would and writes nothing.
     pub fn position_row(&mut self, name: &str) -> Result<Option<Vec<f64>>, String> {
         self.usable()?;
+        let start = self.transition_start();
         self.stack_log_probs()?;
+        self.commit(Transition::Read(ReadKind::Row(name.to_string())), start);
         Ok((self.pending_rows().into_iter())
             .find(|r| r.0 == name)
             .map(|r| r.1))
@@ -853,6 +848,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     fn append(&mut self, tok: u32, origin: Option<Mode>) -> Result<(), String> {
         self.admissible(tok, origin)?;
+        let start = self.transition_start();
         let pending = self.numeric_push(tok, origin)?;
         self.extended = None;
         let base_tok = match self.spell.is_some() {
@@ -946,7 +942,66 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             self.forget_position();
         }
         self.incomplete = false;
+        // the Token this id made from a word (not a spelled word's): reconstruction pushes that Token's current word
+        let token = (base_tok == Some(tok)).then(|| self.doc.graph().token_nodes().len() - 1);
+        self.commit(Transition::Push { id: tok, origin, token }, start);
         Ok(())
+    }
+
+    /// Where a transition starts: the number of nodes and of Token nodes on the graph.
+    fn transition_start(&self) -> (usize, usize) {
+        let g = self.doc.graph();
+        (g.len(), g.token_nodes().len())
+    }
+
+    /// Commits `transition`, which started at `start` ([`Self::transition_start`]), to the session's log.
+    pub(super) fn commit(&mut self, transition: Transition, start: (usize, usize)) {
+        let end = self.doc.graph().len().max(start.0);
+        self.log.push(super::reconstruct::Committed {
+            transition,
+            nodes: start.0..end,
+            tokens_before: start.1,
+        });
+    }
+
+    /// The committed transitions, in order ([`super::reconstruct`]).
+    pub fn transitions(&self) -> impl Iterator<Item = &Transition> {
+        self.log.iter().map(|c| &c.transition)
+    }
+
+    /// The settings a replay of this session must share that are not in its recipe: the story's admission policy and
+    /// whether the computation reads derive at every word start.
+    pub(super) fn with_settings_of(mut self, live: &Self) -> Self {
+        self.derive_every = live.derive_every;
+        match live.base.admission() {
+            Some(a) => self.with_admission(a.clone()),
+            None => self,
+        }
+    }
+
+    /// Takes `side`, a reconstruction of this session, in place of it: the session becomes `side`, keeping its own
+    /// records (the scored history and the sources).
+    pub(super) fn adopt(&mut self, mut side: Self) {
+        side.base.set_history(self.base.history().to_vec());
+        side.sources = std::mem::take(&mut self.sources);
+        side.step_costs.set(self.step_costs.get());
+        *self = side;
+    }
+
+    /// A fault injected at transition `at` of a reconstruction ([`Self::inject_reconstruction_fault`]).
+    pub(super) fn inject(&self, _at: usize) -> Result<(), super::reconstruct::ReconstructError> {
+        #[cfg(feature = "reconstruct-fault")]
+        if self.fault == Some(_at) {
+            return Err(super::reconstruct::ReconstructError::Injected { at: _at });
+        }
+        Ok(())
+    }
+
+    /// Makes the next reconstruction fail at transition `at` (`None`: no fault). A test hook, built only with the
+    /// feature `reconstruct-fault`.
+    #[cfg(feature = "reconstruct-fault")]
+    pub fn inject_reconstruction_fault(&mut self, at: Option<usize>) {
+        self.fault = at;
     }
 
     /// The computation reads take `tok`: the read of this word start is made if it was not (so a document

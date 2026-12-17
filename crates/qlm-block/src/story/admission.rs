@@ -207,12 +207,6 @@ impl AdmittedStory {
         )
     }
 
-    /// Replaces the memory's state with `memory`, rebuilt from the graph ([`AdmittedStory::rebuilt_memory`]),
-    /// keeping the count of tokens taken (which counts discarded sentences' words the nodes no longer show).
-    pub(super) fn set_memory(&mut self, memory: StoryState) {
-        self.memory = memory.taking_count_of(&self.memory);
-    }
-
     /// Takes a word of the sentence in progress, which the story has accepted.
     pub(super) fn word(&mut self, tok: usize) {
         self.memory.push(tok).expect("within the story's limits");

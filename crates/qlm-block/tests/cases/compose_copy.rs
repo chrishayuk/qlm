@@ -428,37 +428,76 @@ fn the_step_allowance_moves_only_the_refusal_threshold() {
     );
 }
 
-/// A Token edit in a composition with a copy read is refused, typed, naming the stage, with nothing changed: the
-/// copy read's projection, address, running and gate rows on the Tokens are computed from the positions' state,
-/// which a Token edit cannot rebuild until it replays the recorded transitions (S1b).
+/// A Token edit in a composition with a copy read gives what a session given the edited text from the start gives:
+/// the copy read's projection, address, running and gate rows on the Tokens are computed again from the edited word
+/// by the reconstruction, so the next distribution and the whole graph (but the edit's own mark) are a fresh
+/// session's, bit for bit. The shape of POST's story 73103, the one story S1 left different.
 #[test]
-fn a_token_edit_is_refused_while_the_copy_read_keeps_rows_on_tokens() {
-    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
+    use qlm_block::compose::edit_request::GraphEditRequest;
+    use qlm_block::compose::graph_edit::NODE_MARK;
     let m = model();
     let c = composition(&m, params(&m, 0.0));
-    let mut s = session(&c, &m);
-    for (t, mode) in pushes(&m) {
-        s.next_log_probs().unwrap();
-        s.push_unscored_from(t, mode).unwrap();
-    }
-    let before = (
-        s.next_log_probs().unwrap(),
-        s.record().to_string(),
-        held(&s),
-    );
+    let run = |words: &[(u32, Mode)]| {
+        let mut s = session(&c, &m);
+        for &(t, mode) in words {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(t, mode).unwrap();
+        }
+        s
+    };
+    let words = pushes(&m);
+    let mut edited = run(&words);
+    // word 6 is no committed Result's operand (words 0 and 1 are: see the refusal test below)
+    let (at, new) = (6, 22);
+    let node = edited.document().graph().token_nodes()[at];
+    assert_ne!(words[at].0, new);
+    edited
+        .apply_graph_edit(GraphEditRequest::TokenSet { node, token: new })
+        .unwrap();
+    let mut fresh_words = words.clone();
+    fresh_words[at].0 = new;
+    let mut fresh = run(&fresh_words);
+    let bits = |s: &mut ComposedSession<Arc<Model>>| -> Vec<u64> {
+        (s.next_log_probs().unwrap().iter()).map(|x| x.to_bits()).collect()
+    };
+    let (eg, fg) = (edited.document().graph(), fresh.document().graph());
+    assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
+    drop((eg, fg));
+    assert_eq!(bits(&mut edited), bits(&mut fresh));
+}
+
+/// A Token edit that would change a committed Result (here the first word, an operand of the Result committed at
+/// Token 2) is refused, typed, naming the Result and what would change, and leaves the session as it was: committed
+/// state is authoritative, so a reconstruction never rewrites it.
+#[test]
+fn a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_changed() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let m = model();
+    let c = composition(&m, params(&m, 0.0));
+    let run = || {
+        let mut s = session(&c, &m);
+        for (t, mode) in pushes(&m) {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(t, mode).unwrap();
+        }
+        s
+    };
+    let (mut s, mut twin) = (run(), run());
+    // no read after the last push: an open read would hold every Token
+    let state = |s: &ComposedSession<Arc<Model>>| (s.record().to_string(), held(s), s.transitions().count());
+    let before = state(&s);
     let node = s.document().graph().token_nodes()[0];
     assert_eq!(
-        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 7 }),
-        Err(GraphEditError::ContextRows {
-            stage: "copy".into()
-        })
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 }),
+        Err(GraphEditError::Reconstruct(
+            ReconstructError::AuthoritativeStateDiffers {
+                key: "Result 0 at Token 2".into(),
+                what: "value"
+            }
+        ))
     );
-    assert_eq!(
-        (
-            s.next_log_probs().unwrap(),
-            s.record().to_string(),
-            held(&s)
-        ),
-        before
-    );
+    assert_eq!(state(&s), before);
+    assert_eq!(s.next_log_probs().unwrap(), twin.next_log_probs().unwrap());
 }

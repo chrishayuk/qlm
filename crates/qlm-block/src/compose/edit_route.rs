@@ -54,7 +54,7 @@ fn markable(g: &Graph) -> Result<(), EditRouteError> {
 }
 
 /// Marks `nodes` with the index of their edit; refused with the node that could not be marked.
-fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), (NodeId, StateError)> {
+pub(super) fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), (NodeId, StateError)> {
     let (t, v) = (g.types.id(NODE_MARK), Value::int(index as i64));
     for &n in nodes {
         g.set_attr(n, t, v.clone()).map_err(|e| (n, e))?;
@@ -65,7 +65,7 @@ fn mark(g: &mut Graph, nodes: &[NodeId], index: usize) -> Result<(), (NodeId, St
 /// Logs an applied edit, then marks its nodes with `mark`: the edit is in the log before anything else can fail, so an
 /// applied edit is never unlogged (and the session, having edits, makes no fitting rows). A marking failure is an
 /// error naming the logged edit.
-fn log_and_mark(
+pub(super) fn log_and_mark(
     log: &mut Vec<GraphEdit>,
     g: &mut Graph,
     done: GraphEdit,
@@ -116,6 +116,34 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.incomplete = true;
         }
         Ok(out?)
+    }
+}
+
+impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
+    /// Logs and marks a Token edit a reconstruction made (its word was pushed: nothing else is written), and commits it
+    /// to the session's log.
+    pub(super) fn log_token_edit(
+        &mut self,
+        edit: super::reconstruct::LoggedEdit,
+        record: GraphEdit,
+    ) -> Result<(), EditRouteError> {
+        let start = (self.document().graph().len(), self.document().graph().token_nodes().len());
+        {
+            let shared = self.document().shared();
+            let mut g = (shared.try_borrow_mut()).map_err(|_| EditRouteError::GraphBorrowed)?;
+            markable(&g)?;
+            log_and_mark(&mut self.graph_edits, &mut g, record, mark)?;
+        }
+        self.forget_position();
+        let index = self.graph_edits.len() - 1;
+        self.commit(
+            super::reconstruct::Transition::Intervention {
+                edit,
+                record: index,
+            },
+            start,
+        );
+        Ok(())
     }
 }
 

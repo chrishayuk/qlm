@@ -66,8 +66,9 @@ pub struct NumericStep {
     /// The arithmetic, with no state (resumed from the graph at each id).
     kernel: ValueReadSession,
     spell: Arc<SpellStep>,
-    /// The base vocabulary's words, by id.
+    /// The base vocabulary's words, by id, and their ids by word.
     words: Arc<Vec<String>>,
+    base_words: Arc<HashMap<String, u32>>,
     end: u32,
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
@@ -147,7 +148,7 @@ mod frame_state;
 mod offer;
 pub use author::{SAID_AUTHOR, WORD_AUTHOR};
 use frame_state::FrameState;
-pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, SEGMENT};
+pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, SEGMENT};
 mod rows;
 mod settle;
 #[cfg(test)]
@@ -178,7 +179,7 @@ impl NumericStep {
         };
         let kernel = ValueReadSession::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
-            base_words,
+            base_words: base_words.clone(),
             end,
             sign: cfg.sign.clone(),
             min_lam: cfg.min_lam,
@@ -216,11 +217,25 @@ impl NumericStep {
             kernel,
             spell,
             words,
+            base_words,
             end,
             memory,
             id: h.finish(),
             index: Mutex::default(),
         })
+    }
+
+    /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
+    pub(crate) fn fresh(&self) -> Result<NumericStep, String> {
+        NumericStep::new(
+            self.cfg.clone(),
+            self.data.clone(),
+            self.spell.clone(),
+            self.base_words.clone(),
+            self.words.clone(),
+            self.end,
+            self.memory,
+        )
     }
 
     pub fn config(&self) -> &NumericReadConfig {

@@ -203,6 +203,9 @@ fn data(m: &Model) -> ComposeData {
 
 struct Flat;
 impl ReadPolicy for Flat {
+    fn initial(&self) -> Option<Box<dyn ReadPolicy>> {
+        Some(Box::new(Flat))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
     }

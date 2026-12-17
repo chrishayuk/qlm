@@ -72,21 +72,27 @@ pyo3::create_exception!(
 );
 pyo3::create_exception!(
     qlm,
-    TokenReferenced,
+    ReconstructionRefused,
     GraphEditRefused,
-    "A typed edge leaves or reaches the Token: something on the graph was written from its word."
+    "A Token edit's reconstruction refused (qlm_block::compose::reconstruct::ReconstructError): nothing was changed. Attribute kind is one of RECONSTRUCTION_REFUSAL_KINDS; key names the logical key where the refusal has one (else None)."
 );
 pyo3::create_exception!(
     qlm,
-    ContextRowsEdit,
-    GraphEditRefused,
-    "A stage keeps rows on Tokens computed from the positions' state (attribute stage names it): a Token edit cannot rebuild them yet."
+    ReconstructionConflict,
+    ReconstructionRefused,
+    "An earlier intervention's target is gone or no longer holds what it held after the edit (kind target_gone or target_changed): the edit would contradict it."
 );
 pyo3::create_exception!(
     qlm,
-    GraphEditEndedSession,
-    pyo3::exceptions::PyRuntimeError,
-    "Not a refusal: the edit was applied and logged, but the story's stores could not be rebuilt, so the session is ended (broken)."
+    AmbiguousIdentity,
+    ReconstructionRefused,
+    "An entity cannot be told apart after the edit (the nodes derived from its source differ in number or kind), or would take another node id (kind identity_moved): ids callers hold would not be paired by position."
+);
+pyo3::create_exception!(
+    qlm,
+    PolicyNotForkable,
+    ReconstructionRefused,
+    "The session's read policy cannot give its initial state (a Python policy), so its log cannot be run again."
 );
 pyo3::create_exception!(
     qlm,
@@ -138,7 +144,6 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         }
         E::MentionsQuantity { node } => (TokenMentionsQuantity::new_err(text), Some(node), None),
         E::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
-        E::Referenced { node } => (TokenReferenced::new_err(text), Some(node), None),
         E::Held { node, by } => {
             let err = TokenHeldByOpenRead::new_err(text);
             let (goal, at) = match by {
@@ -152,18 +157,8 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
             }
             (err, Some(node), None)
         }
-        E::MissingRows { node } | E::RowsRefused { node } => {
-            (GraphEditRefused::new_err(text), Some(node), None)
-        }
-        E::Reindex(_) => return GraphEditEndedSession::new_err(text),
-        E::ContextRows { stage } => {
-            let err = ContextRowsEdit::new_err(text);
-            if let Err(x) = err.value(py).setattr("stage", stage.as_str()) {
-                return x;
-            }
-            (err, None, None)
-        }
-        E::NoTokenGraph | E::Unavailable | E::Route(_) | E::Mention(_) | E::Slot(_) => {
+        E::Reconstruct(r) => return reconstruction_err(py, r, text),
+        E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }
     };
@@ -172,6 +167,38 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
         .setattr("node", node)
         .and_then(|_| v.setattr("token", token))
     {
+        Ok(()) => err,
+        Err(x) => x,
+    }
+}
+
+/// A reconstruction's refusal as its typed exception, with kind and key.
+fn reconstruction_err(
+    py: Python<'_>,
+    e: b::compose::reconstruct::ReconstructError,
+    text: String,
+) -> PyErr {
+    use b::compose::reconstruct::ReconstructError as R;
+    let key = match &e {
+        R::TargetGone { key, .. }
+        | R::TargetChanged { key, .. }
+        | R::AmbiguousIdentity { key }
+        | R::AuthoritativeStateDiffers { key, .. }
+        | R::IdentityMoved { key, .. } => Some(key.clone()),
+        _ => None,
+    };
+    let err = match &e {
+        R::TargetGone { .. } | R::TargetChanged { .. } => ReconstructionConflict::new_err(text),
+        R::AmbiguousIdentity { .. } | R::IdentityMoved { .. } => AmbiguousIdentity::new_err(text),
+        R::PolicyNotForkable => PolicyNotForkable::new_err(text),
+        _ => ReconstructionRefused::new_err(text),
+    };
+    let v = err.value(py);
+    let set = (v.setattr("kind", e.kind()))
+        .and_then(|_| v.setattr("key", key))
+        .and_then(|_| v.setattr("node", py.None()))
+        .and_then(|_| v.setattr("token", py.None()));
+    match set {
         Ok(()) => err,
         Err(x) => x,
     }
@@ -225,12 +252,14 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
         py.get_type::<TokenMentionsQuantity>(),
     )?;
     m.add("RegionOpenEdit", py.get_type::<RegionOpenEdit>())?;
-    m.add("TokenReferenced", py.get_type::<TokenReferenced>())?;
     m.add("TokenHeldByOpenRead", py.get_type::<TokenHeldByOpenRead>())?;
-    m.add("ContextRowsEdit", py.get_type::<ContextRowsEdit>())?;
+    m.add("ReconstructionRefused", py.get_type::<ReconstructionRefused>())?;
+    m.add("ReconstructionConflict", py.get_type::<ReconstructionConflict>())?;
+    m.add("AmbiguousIdentity", py.get_type::<AmbiguousIdentity>())?;
+    m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
     m.add(
-        "GraphEditEndedSession",
-        py.get_type::<GraphEditEndedSession>(),
+        "RECONSTRUCTION_REFUSAL_KINDS",
+        b::compose::reconstruct::refusal_kind::ALL.to_vec(),
     )?;
     let keys = PyDict::new(py);
     for (name, v) in e::keys::ALL {

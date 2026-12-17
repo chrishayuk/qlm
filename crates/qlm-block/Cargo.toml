@@ -17,11 +17,17 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
 
+[features]
+# A test hook that makes a reconstruction fail at a chosen transition (ComposedSession::inject_reconstruction_fault):
+# built for this crate's own tests only (the dev-dependency on itself below), never into a release.
+reconstruct-fault = []
+
 [lints]
 workspace = true
 
 [dev-dependencies]
 qlm-synth.workspace = true
+qlm-block = { path = ".", features = ["reconstruct-fault"] }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
 
 [[bench]]

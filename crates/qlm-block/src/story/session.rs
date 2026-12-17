@@ -315,6 +315,12 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         &self.history
     }
 
+    /// Takes `history` as the session's record of scored tokens: a reconstruction keeps the history of the session it
+    /// replaces (the scores given then are a record, never re-scored).
+    pub(crate) fn set_history(&mut self, history: Vec<Option<f64>>) {
+        self.history = history;
+    }
+
     /// The summed log-probability (nats) of the appended tokens; `None` if any was unscored.
     pub fn total_logp(&self) -> Option<f64> {
         self.history.iter().copied().sum()
