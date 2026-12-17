@@ -167,11 +167,9 @@ impl CapabilityAddress {
         }
     }
 
-    /// The table as model data a scorer names: its content id.
+    /// The table as model data a scorer names: its own content id ([`CapabilityAddress::content_id`]), typed.
     pub fn policy_identity(&self) -> PolicyIdentity {
-        // 64 hex digits of a SHA-256 digest always parse as an id
-        let id: Id = (self.content_hex().parse()).expect("a content id's hex form is an id");
-        PolicyIdentity::Section(id)
+        PolicyIdentity::Section(Id::from_bytes(self.content_id()))
     }
 }
 

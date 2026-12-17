@@ -60,6 +60,13 @@ impl Id {
     pub(crate) fn from_digest(bytes: [u8; 32]) -> Id {
         Id(bytes)
     }
+
+    /// An identity from its bytes ([`Id::bytes`]'s inverse): a content id that model data computes itself (a fitted
+    /// capability address table's SHA-256), carried typed. As [`std::str::FromStr`], it does not check that the
+    /// bytes name anything.
+    pub fn from_bytes(bytes: [u8; 32]) -> Id {
+        Id(bytes)
+    }
 }
 
 impl fmt::Display for Id {

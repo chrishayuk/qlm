@@ -39,7 +39,8 @@ pub trait DerivationPolicy {
 /// Which policy scored a read, stated, never defaulted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PolicyIdentity {
-    /// Model data: a checkpoint section's content id (the `read_policy` section; a fitted capability address).
+    /// Model data, by its own content id: the checkpoint's `read_policy` section, or a fitted capability address table
+    /// (`CapabilityAddress::content_id`).
     Section(Id),
     /// A caller's policy (a Python callable, a test policy, parameters given directly): not model data, so a read
     /// under it is untracked.

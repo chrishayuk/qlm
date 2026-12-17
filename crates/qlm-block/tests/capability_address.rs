@@ -453,6 +453,27 @@ fn fitted_from_accepted_chains_it_ranks_the_needed_capability_above_uniform() {
 }
 
 #[test]
+fn the_fitted_scorer_names_the_table_by_its_own_content_id() {
+    let lib = model_library();
+    let table = fitted(false);
+    let a = task(&lib, &[3, 4]);
+    let types = a.t.quantity;
+    let s = table.cycle_scorer(&types, Some(a.goal), &a.cands.caps);
+    let want = qlm_program::capability::Id::from_bytes(table.content_id());
+    assert_eq!(s.identity(), PolicyIdentity::Section(want));
+    assert_eq!(table.policy_identity(), PolicyIdentity::Section(want));
+    assert_eq!(
+        want.to_string(),
+        table.content_hex(),
+        "the same id as the table's hex form"
+    );
+    assert_eq!(s.when(), StepScore::Proposal);
+    // another table (fitted on the inputs alone) is another identity
+    let other = fitted(true);
+    assert_ne!(other.policy_identity(), table.policy_identity());
+}
+
+#[test]
 fn the_fitted_scorer_reaches_held_out_inputs_under_tight_bounds() {
     let lib = model_library();
     let table = fitted(false);
