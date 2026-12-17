@@ -102,7 +102,9 @@ def held_mentions(m, text, what):
     held = [o for o in reads[-1]["operands"] if o in mentions]
     check(bool(held), f"{what}: the open read holds mentions {held}")
     n = held[0]
-    earlier = sorted(c for r in reads[:-1] for c in r["committed"] if c not in mentions and c < n)
+    # ids are StampedNodes of this session's one epoch (no reconstruction here): ordered by their node number
+    earlier = sorted((c for r in reads[:-1] for c in r["committed"] if c not in mentions and c.node < n.node),
+                     key=lambda c: c.node)
     before = state(s)
     edits = [("value", lambda: s.apply_graph_edit(E.MentionValue(n, 40)))]
     check(bool(earlier) or what != "question-framed", f"{what}: an earlier committed Result to re-point to")
