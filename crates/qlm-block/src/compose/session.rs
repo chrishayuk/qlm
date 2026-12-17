@@ -266,8 +266,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The same (empty) session whose base model's story read and story memory see only the
     /// sentences `admission` admits ([`StorySession::with_admission`]). Every id must then come
-    /// with its origin. The composed stages take no policy: they read the whole document.
+    /// with its origin. The composed stages take no policy: they read the whole document. The policy is part of the
+    /// session's recipe: every reconstruction of it is made with it.
     pub fn with_admission(mut self, admission: StoryAdmission) -> Self {
+        *self.recipe.admission.borrow_mut() = Some(admission.clone());
         self.base = self.base.with_admission(admission);
         self
     }

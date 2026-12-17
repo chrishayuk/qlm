@@ -329,15 +329,13 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
     pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
         let edit = self.resolve_epoch(edit.into())?;
-        if let GraphEditRequest::TokenSet { node, token } = edit {
-            return self.apply_token_set(node, token);
-        }
-        self.transition(|s| s.apply_logged(edit))
+        self.transition(|s| s.apply_request(edit))
     }
 
-    /// Applies a mention or slot edit through the edit route and commits it to the log; run as one transition
-    /// ([`super::ComposedSession::transition`]): a refusal after the graph was changed is rolled back.
-    fn apply_logged(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+    /// Applies `edit`, one request ([`super::ComposedSession::transition`]: a refusal after the graph was changed is
+    /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
+    /// the edit route and is committed to the log.
+    fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
         use GraphEditError::{Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
@@ -349,7 +347,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         );
         let at = super::slot_edit::clock(&self.document().graph());
         match edit {
-            GraphEditRequest::TokenSet { .. } => unreachable!("answered above"),
+            GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
             GraphEditRequest::MentionValue { mention, value } => {
                 self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
             }

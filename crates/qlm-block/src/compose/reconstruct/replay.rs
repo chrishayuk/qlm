@@ -14,7 +14,7 @@ use crate::exact::ExactMemory;
 use crate::model::Model;
 use crate::model_library::ModelLibrary;
 use crate::route::Policy;
-use crate::story::{StoryLimits, StorySession};
+use crate::story::{StoryAdmission, StoryLimits, StorySession};
 use crate::token_graph;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, StateBudgets};
@@ -34,9 +34,12 @@ pub struct Recipe<M: Deref<Target = Model> + Clone> {
     pub(crate) stages: Vec<PlacedStep>,
     pub(crate) complete: Vec<PlacedStep>,
     pub(crate) spell: Option<Arc<SpellStep>>,
-    /// The numeric read, with its policy's initial state (`None` inside: the policy cannot be forked).
+    /// The numeric read, with its policy's initial state.
     pub(crate) numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     pub(crate) sources: Sources,
+    /// The story's admission policy (stateless configuration), when the session was given one after construction
+    /// ([`ComposedSession::with_admission`]): part of how every reconstruction is made.
+    pub(crate) admission: std::cell::RefCell<Option<StoryAdmission>>,
 }
 
 impl<M: Deref<Target = Model> + Clone> Recipe<M> {
@@ -72,6 +75,11 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
             Some((step, p)) => s.with_numeric(step, p)?,
             None => s,
         };
+        let admission = self.admission.borrow().clone();
+        let s = match admission {
+            Some(a) => s.with_admission(a),
+            None => s,
+        };
         Ok(s.with_complete(self.complete.clone())?
             .with_sources(self.sources.clone()))
     }
@@ -91,6 +99,12 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
             }
         }
     }
+}
+
+/// One transition a replay runs: a committed one, or the pending one after them.
+enum Step<'a> {
+    Committed(&'a Transition),
+    Pending(&'a Pending),
 }
 
 /// A transition still to be committed with the replay: a Token edit (logged, its word folded into its push).
@@ -127,15 +141,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut side = recipe
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
-        side = side.with_allowance(self.allowance()).with_settings_of(self);
+        side = side.with_allowance(self.allowance());
         let words = self.current_words(pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
         let total = self.log.len() + usize::from(pending.is_some());
-        for at in 0..total {
+        // the committed transitions, then the pending one
+        let steps = (self.log.iter().map(|c| Step::Committed(&c.transition)))
+            .chain(pending.map(Step::Pending));
+        for (at, step) in steps.enumerate() {
             self.inject(at)?;
             let rep = |message: String| ReconstructError::Replay { at, message };
-            match self.log.get(at).map(|c| &c.transition) {
-                Some(Transition::Read(k)) => match k {
+            match step {
+                Step::Committed(Transition::Read(k)) => match k {
                     ReadKind::Next => side.next_log_probs().map(drop),
                     ReadKind::Base => side.base_log_probs().map(drop),
                     ReadKind::Row(name) => side.position_row(name).map(drop),
@@ -151,7 +168,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     },
                 }
                 .map_err(rep)?,
-                Some(&Transition::Push { id, origin, token }) => {
+                Step::Committed(&Transition::Push { id, origin, token }) => {
                     let id = token.map_or(id, |k| words[k]);
                     match origin {
                         None => side.push_unscored(id),
@@ -159,16 +176,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     }
                     .map_err(rep)?
                 }
-                Some(Transition::Intervention { edit, record }) => {
+                Step::Committed(Transition::Intervention { edit, record }) => {
                     side.reapply(at, edit, &self.graph_edits[*record], &live)?
                 }
-                Some(&Transition::DeriveEvery(every)) => side.set_derive_every(every),
-                None => match pending {
-                    Some(p) => side.reapply(at, &p.edit, &p.record, &live)?,
-                    None => {
-                        unreachable!("total counts the pending transition only when there is one")
-                    }
-                },
+                Step::Committed(&Transition::DeriveEvery(every)) => side.set_derive_every(every),
+                Step::Pending(p) => side.reapply(at, &p.edit, &p.record, &live)?,
             }
         }
         self.inject(total)?;
@@ -345,7 +357,7 @@ pub(crate) fn check_adoption(
         (0..g.len()).filter(move |&n| node_is_authoritative(g, n))
     }
     for n in auth(lg) {
-        let k = lk.key(n).expect("every node has a key");
+        let k = lk.key(n).ok_or(ReconstructError::Unkeyed { node: n })?;
         if !lk.same_anchor(sk, k) || sk.is_ambiguous(k) {
             return Err(ReconstructError::AmbiguousIdentity { key: k.to_string() });
         }
@@ -391,7 +403,7 @@ pub(crate) fn check_adoption(
     }
     // no authoritative node the live session does not have
     for m in auth(sg) {
-        let k = sk.key(m).expect("every node has a key");
+        let k = sk.key(m).ok_or(ReconstructError::Unkeyed { node: m })?;
         if lk.node(k).is_none_or(|n| !node_is_authoritative(lg, n)) {
             return Err(differs(k, "new after the change"));
         }

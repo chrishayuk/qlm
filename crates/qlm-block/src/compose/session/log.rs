@@ -127,16 +127,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.log.iter().map(|c| &c.transition)
     }
 
-    /// The setting a replay of this session must share that is not in its recipe: the story's admission policy
-    /// (stateless configuration; whether the computation reads derive at every word start is in the log:
-    /// [`Transition::DeriveEvery`]).
-    pub(in crate::compose) fn with_settings_of(self, live: &Self) -> Self {
-        match live.base.admission() {
-            Some(a) => self.with_admission(a.clone()),
-            None => self,
-        }
-    }
-
     /// Takes `side`, a reconstruction of this session, in place of it: the session becomes `side`, keeping its own
     /// records (the scored history and the sources).
     pub(in crate::compose) fn adopt(&mut self, mut side: Self) {

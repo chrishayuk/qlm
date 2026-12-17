@@ -241,3 +241,45 @@ fn a_token_edit_keeps_the_values_said() {
     let after: Vec<String> = s.traces().iter().map(|t| t.value.clone()).collect();
     assert_eq!(after, said);
 }
+
+/// An earlier mention edit whose mention the Token edit unmakes (the question's "?" taken away: its numbers are no
+/// longer a question's mentions) is refused, typed (TargetGone, naming the mention by its logical key and the
+/// transition), with nothing changed: the edit cannot be reconstructed without dropping the earlier one.
+#[test]
+fn a_token_edit_that_unmakes_an_edited_mention_is_refused_as_target_gone() {
+    use qlm_block::compose::reconstruct::ReconstructError;
+    let mut s = pushed();
+    let mention = s.mentions()[0].node;
+    s.apply_graph_edit(GraphEditRequest::MentionValue {
+        mention,
+        value: qlm_alu::Value::int(5),
+    })
+    .unwrap();
+    s.push_unscored(id("and")).unwrap();
+    // (not read here: a read's open offer would hold every Token)
+    let state = |s: &Session| {
+        let g = s.document().graph();
+        let words: Vec<_> = g.token_nodes().iter().map(|&n| g.token(n)).collect();
+        (
+            g.len(),
+            words,
+            s.record().to_string(),
+            s.transitions().count(),
+        )
+    };
+    let before = state(&s);
+    let transitions = s.transitions().count();
+    let mark = token_node(&s, DONE.iter().position(|w| *w == "?").unwrap());
+    let e = s
+        .apply_graph_edit(set(mark, id("and")).at(s.epoch()))
+        .unwrap_err();
+    match e {
+        GraphEditError::Reconstruct(ReconstructError::TargetGone { at, key }) => {
+            assert!(at < transitions, "names a committed transition ({at})");
+            assert_eq!(key, "mention 0 of Token 2");
+        }
+        other => panic!("expected TargetGone, got {other:?}"),
+    }
+    assert_eq!(state(&s), before, "nothing changed");
+    assert_eq!(s.epoch(), Epoch(0), "no reconstruction was adopted");
+}

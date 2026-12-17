@@ -107,6 +107,7 @@ impl Composition {
                 |(step, p): &(Arc<NumericStep>, Box<dyn ReadPolicy>)| (step.clone(), p.initial()),
             ),
             sources,
+            admission: Default::default(),
         };
         std::rc::Rc::new(recipe).assemble(numeric)
     }

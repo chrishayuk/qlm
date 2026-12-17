@@ -573,7 +573,8 @@ mod reconstruction {
         let twin = run(&c, &m, &words);
         let mut s = run(&c, &m, &words);
         let node = s.document().graph().token_nodes()[6];
-        let last = s.transitions().count(); // the pending edit is transition `last`; `last + 1` is adoption
+        // the pending edit is transition `last`; `last + 1` is after the whole replay, before its result is checked
+        let last = s.transitions().count();
         for at in [0, last / 2, last, last + 1] {
             s.inject_reconstruction_fault(Some(at));
             assert_eq!(

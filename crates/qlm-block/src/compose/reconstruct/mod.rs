@@ -145,6 +145,9 @@ pub enum ReconstructError {
     AmbiguousIdentity { key: String },
     /// Authoritative state would change: a committed fact the change does not account for (`key`, `what`).
     AuthoritativeStateDiffers { key: String, what: &'static str },
+    /// A node with no logical key (an engine invariant: every node of a session's graph has one), so it cannot be
+    /// compared by identity.
+    Unkeyed { node: NodeId },
     /// A fault injected by a test (feature `reconstruct-fault`).
     Injected { at: usize },
 }
@@ -156,14 +159,16 @@ pub mod refusal_kind {
     pub const TARGET_CHANGED: &str = "target_changed";
     pub const AMBIGUOUS_IDENTITY: &str = "ambiguous_identity";
     pub const AUTHORITATIVE_STATE_DIFFERS: &str = "authoritative_state_differs";
+    pub const UNKEYED: &str = "unkeyed";
     pub const INJECTED: &str = "injected";
     /// Every kind, in declaration order.
-    pub const ALL: [&str; 6] = [
+    pub const ALL: [&str; 7] = [
         REPLAY,
         TARGET_GONE,
         TARGET_CHANGED,
         AMBIGUOUS_IDENTITY,
         AUTHORITATIVE_STATE_DIFFERS,
+        UNKEYED,
         INJECTED,
     ];
 }
@@ -179,6 +184,7 @@ impl ReconstructError {
             ReconstructError::AuthoritativeStateDiffers { .. } => {
                 refusal_kind::AUTHORITATIVE_STATE_DIFFERS
             }
+            ReconstructError::Unkeyed { .. } => refusal_kind::UNKEYED,
             ReconstructError::Injected { .. } => refusal_kind::INJECTED,
         }
     }
@@ -206,6 +212,7 @@ impl std::fmt::Display for ReconstructError {
             E::AuthoritativeStateDiffers { key, what } => {
                 write!(f, "authoritative state of {key} would change ({what})")
             }
+            E::Unkeyed { node } => write!(f, "node {node} has no logical key"),
             E::Injected { at } => write!(f, "fault injected at transition {at}"),
         }
     }
