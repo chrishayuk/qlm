@@ -14,10 +14,9 @@ mod templates;
 
 use super::derive::{Derivation, Operand};
 use super::QuantityState;
-use crate::cycle::{DerivationPolicy, PolicyIdentity};
+use crate::cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 use document::Document;
 use num_traits::ToPrimitive;
-use qlm_program::capability::Id;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::ops::Range;
@@ -52,19 +51,16 @@ pub struct ScorerData {
 }
 
 impl ScorerData {
-    /// Named by the `read_policy` section's content id.
-    pub fn with_policy(mut self, id: Id) -> ScorerData {
-        self.policy = PolicyIdentity::Section(id);
-        self
-    }
-
     /// Which policy these parameters are.
     pub fn policy(&self) -> PolicyIdentity {
         self.policy
     }
 
-    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's.
+    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's. `policy` says which
+    /// policy these parameters are (a loader states the section's content id; a caller states Caller): required, so
+    /// none is untracked by default.
     pub fn new<'a>(
+        policy: PolicyIdentity,
         templates: Templates,
         mut params: ScorerParams,
         vocab: &[String],
@@ -96,7 +92,7 @@ impl ScorerData {
             normalise(v);
         }
         Ok(ScorerData {
-            policy: PolicyIdentity::Caller,
+            policy,
             words: (vocab[..n].iter().cloned().zip(0..)).collect(),
             function_words: templates.function_words.iter().cloned().collect(),
             number_words: number_words.into_iter().cloned().collect(),
@@ -198,13 +194,13 @@ impl TemplateScorer {
         state: &QuantityState,
         items: &[Derivation],
         i: usize,
-    ) -> Result<Terms, String> {
+    ) -> Result<Terms, PolicyError> {
         let (data, item) = (self.data.clone(), &items[i]);
         let t = &data.templates;
         let op = match &item.op {
             None => "",
             Some(x) => (t.op_symbols.get(&x.name()))
-                .ok_or_else(|| format!("the read policy has no symbol for {}", x.name()))?,
+                .ok_or_else(|| PolicyError::MissingSymbol { op: x.name() })?,
         };
         let mut facts = Facts {
             state,
@@ -253,8 +249,8 @@ impl TemplateScorer {
         Ok(out)
     }
 
-    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), String> {
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), PolicyError> {
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let sentence = f.record.map_or(0, |r| f.state.records[r].sentence);
         for t in group {
             if t.role.as_ref().is_some_and(|r| r != f.role) {
@@ -307,11 +303,11 @@ impl TemplateScorer {
         crc32(s.as_bytes()) % self.data.templates.buckets
     }
 
-    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, String> {
+    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, PolicyError> {
         if let Some(x) = self.dense.get(&term) {
             return Ok(*x);
         }
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let words = Words {
             of: if term.1.is_some() {
                 Over::Sentence
@@ -395,12 +391,15 @@ impl DerivationPolicy for TemplateScorer {
         state: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, PolicyError> {
         if new.start == 0 {
             self.begin(state);
         }
         if new.start != self.scores.len() {
-            return Err("the scorer was not given every earlier level".into());
+            return Err(PolicyError::LevelOrder {
+                start: new.start,
+                scored: self.scores.len(),
+            });
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;

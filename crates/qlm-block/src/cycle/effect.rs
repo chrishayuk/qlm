@@ -5,7 +5,7 @@
 //! holds (the initial one, or one an earlier step wrote) and records it in its operands, so replay is defined.
 
 use super::types::*;
-use super::{by_score, check_scores, is_rejected, normalise};
+use super::{by_score, is_rejected, normalise, score_checked, Scored, Scorer};
 use crate::effects::{
     apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
 };
@@ -21,7 +21,7 @@ use qlm_wgraph::{Graph, NodeKind};
 /// number is proposed without one. Each effect's proposals share its score uniformly.
 pub struct EffectTransform<'a> {
     pub effects: &'a [EffectCapability],
-    pub score: Scorer<'a>,
+    pub score: &'a dyn Scorer,
     pub alu: &'a Alu,
 }
 
@@ -96,6 +96,10 @@ impl Transform for EffectTransform<'_> {
         Kind::Effect
     }
 
+    fn scorer(&self) -> &dyn Scorer {
+        self.score
+    }
+
     fn propose(
         &self,
         g: &Graph,
@@ -106,8 +110,11 @@ impl Transform for EffectTransform<'_> {
     ) -> Result<Proposed, String> {
         let limit_of = |work: u64| b.effect.work.min(allowance.saturating_sub(work));
         let mut work = 0u64;
-        let scores = (self.score)(g, at)?;
-        check_scores(&scores, self.effects.len(), "effects")?;
+        let what = Scored::Proposal {
+            at,
+            ops: self.effects.len(),
+        };
+        let scores = score_checked(self.score, g, t, what)?;
         for e in self.effects {
             e.check().map_err(|r| format!("{r:?}"))?;
         }

@@ -29,6 +29,7 @@ mod goal;
 mod invoke;
 mod policy;
 mod scoped;
+mod scorer;
 mod search;
 pub mod selection;
 mod template;
@@ -44,18 +45,17 @@ pub use driver::run_cycle;
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
-pub use policy::{DerivationPolicy, PolicyHook, PolicyIdentity};
+pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
 pub use scoped::run_cycle_scoped;
-pub use search::{
-    AppliedScorer, Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS,
-};
+pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
+pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
     GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
-    Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
-    Verdict, Version,
+    Scope, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform, Verdict,
+    Version,
 };
 pub use writes::{
     apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
@@ -80,17 +80,6 @@ pub(crate) fn normalise(xs: &mut [f64]) {
     if z.is_finite() {
         xs.iter_mut().for_each(|x| *x -= z);
     }
-}
-
-/// Checks a scorer's output: one score per op, none NaN or +∞.
-pub(crate) fn check_scores(scores: &[f64], ops: usize, what: &str) -> Result<(), String> {
-    if scores.len() != ops {
-        return Err(format!("{} scores for {ops} {what}", scores.len()));
-    }
-    if scores.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return Err(format!("a {what} score is NaN or +inf"));
-    }
-    Ok(())
 }
 
 /// The order ops are considered in: score descending, then index; −∞ (masked) omitted.

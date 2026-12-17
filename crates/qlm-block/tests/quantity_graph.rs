@@ -31,7 +31,7 @@ impl DerivationPolicy for ByLevel {
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(new
             .map(|i| -(items[i].level as f64) + i as f64 * 1e-3)
             .collect())

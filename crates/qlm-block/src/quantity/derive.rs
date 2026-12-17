@@ -44,10 +44,11 @@ pub struct DeriveConfig {
     pub capabilities: Vec<Invocable>,
     /// Applications the derivation search may attempt, refused ones included. The read FAILS when this is reached
     /// (the cycle stops Spent): a bound that binds is never a silent truncation. Stated by the caller; at least 1
-    /// when `depth` > 0.
+    /// when `depth` > 0 and an operation is offered (unused otherwise).
     pub max_expansions: u64,
-    /// ALU work the derivation search may spend over all its applications, refused ones included; the read fails
-    /// when it is spent. Stated by the caller; at least 1 when `depth` > 0.
+    /// Program execution steps (the unit of `Invocable::work`) the derivation search may spend over all its
+    /// applications, refused ones included; the read fails when it is spent. Not the ALU's `work_bits` (a bit size).
+    /// Stated by the caller; at least 1 when `depth` > 0 and an operation is offered (unused otherwise).
     pub max_work: u64,
 }
 
@@ -72,8 +73,15 @@ impl DeriveConfig {
         {
             return Err("max_abs must be a number".into());
         }
-        if self.depth > 0 && (self.max_expansions == 0 || self.max_work == 0) {
-            return Err("a derivation search with depth > 0 needs max_expansions and max_work of at least 1".into());
+        // with no operation offered nothing is applied, so the budgets are unused (a section with depth > 0 and no
+        // operations loads, as it always has)
+        let offered = !self.ops.is_empty() || !self.capabilities.is_empty();
+        if self.depth > 0 && offered && (self.max_expansions == 0 || self.max_work == 0) {
+            return Err(
+                "a derivation search with depth > 0 and operations to offer needs max_expansions and max_work of at \
+                 least 1"
+                    .into(),
+            );
         }
         Ok(())
     }
@@ -88,8 +96,9 @@ pub struct Derivations {
     /// Applications the ALU refused for a caller bound (not counted: invalid ones such as a
     /// zero divisor, which are never derivations).
     pub refused: usize,
-    /// The search that made them: the content id of the whole configuration that ran, strategy and every bound
-    /// ([`crate::cycle::CycleConfig::content_id`]).
+    /// The search that made them: the cycle configuration (strategy and every bound), the operations offered (by entry
+    /// id, in order) and the result bound (`quantity::derive_cycle::DERIVATION_SEMANTICS`). Not the policy (below)
+    /// nor the inputs.
     pub search: qlm_program::capability::Id,
     /// The policy that scored them ([`crate::cycle::DerivationPolicy::identity`]).
     pub policy: crate::cycle::PolicyIdentity,

@@ -29,7 +29,7 @@
 
 mod derive;
 mod derive_cycle;
-pub(crate) use derive_cycle::derivation_config;
+pub(crate) use derive_cycle::{derivation_id, operations};
 mod express;
 pub mod graph;
 pub mod mention;

@@ -139,7 +139,7 @@ pub use compare::{AnswerTable, Comparison, QuestionStatus};
 pub use compose::{ComposeConfig, ComposeData, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use counted_gate::{CountedGate, GateParams};
-pub use cycle::{DerivationPolicy, PolicyIdentity};
+pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
 pub use explain::{softmax, Candidate, Explanation};

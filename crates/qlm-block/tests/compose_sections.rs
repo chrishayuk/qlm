@@ -221,7 +221,7 @@ impl DerivationPolicy for Flat {
         _: &QuantityState,
         _: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(vec![0.0; new.len()])
     }
 }

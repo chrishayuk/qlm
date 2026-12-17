@@ -15,6 +15,7 @@
 
 use super::template::Hasher;
 use super::types::*;
+use super::{PolicyIdentity, Scored, Scorer, ScorerError, StepScore};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
@@ -266,15 +267,46 @@ fn has(g: &Graph, at: &Partial, t: u16) -> bool {
         .any(|n| g.dense(n, t).is_some())
 }
 
+/// The chain offers at most one fixed next step: nothing is fitted, so every offered op scores 0. It is called like
+/// every scorer, through the one check ([`super::score_checked`]), at each proposal.
+impl Scorer for DistributionSteps<'_> {
+    fn when(&self) -> StepScore {
+        StepScore::Proposal
+    }
+
+    fn score(
+        &self,
+        _g: &Graph,
+        _t: &CycleTypes,
+        what: Scored<'_>,
+    ) -> Result<Vec<f64>, ScorerError> {
+        match what {
+            Scored::Proposal { ops, .. } => Ok(vec![0.0; ops]),
+            Scored::Executed { .. } => Err(ScorerError::WrongCall {
+                scores: StepScore::Proposal,
+                called: StepScore::Executed,
+            }),
+        }
+    }
+
+    fn identity(&self) -> PolicyIdentity {
+        PolicyIdentity::Fixed
+    }
+}
+
 impl Transform for DistributionSteps<'_> {
     fn kind(&self) -> Kind {
         Kind::Dense
     }
 
+    fn scorer(&self) -> &dyn Scorer {
+        self
+    }
+
     fn propose(
         &self,
         g: &Graph,
-        _t: &CycleTypes,
+        t: &CycleTypes,
         at: &Partial,
         _b: &StepBounds,
         _allowance: u64,
@@ -288,16 +320,24 @@ impl Transform for DistributionSteps<'_> {
             let written = g.types.get(s.to).is_some_and(|t| has(g, at, t));
             from.is_some() && !written
         });
-        Ok(Proposed::free(
-            (next.iter())
-                .map(|&(_, &id)| Proposal {
-                    kind: Kind::Dense,
-                    op: id,
-                    operands: vec![r],
-                    log_prob: 0.0,
-                })
-                .collect(),
-        ))
+        let mut proposals: Vec<Proposal> = (next.iter())
+            .map(|&(_, &id)| Proposal {
+                kind: Kind::Dense,
+                op: id,
+                operands: vec![r],
+                log_prob: 0.0,
+            })
+            .collect();
+        // scored like every transform's proposals, through the one check (this scorer's scores are 0)
+        let what = Scored::Proposal {
+            at,
+            ops: proposals.len(),
+        };
+        let scores = super::score_checked(self, g, t, what).map_err(String::from)?;
+        for (p, s) in proposals.iter_mut().zip(scores) {
+            p.log_prob = s;
+        }
+        Ok(Proposed::free(proposals))
     }
 
     fn apply(

@@ -158,6 +158,47 @@ enum PyScorer {
     Address(CapabilityAddress),
 }
 
+/// One kind's scorer as the cycle's [`cy::Scorer`] (at proposal). It names its model data: a `CapabilityAddress`
+/// is the fitted table's content id; a score table or a Python callable is the caller's own scores, so Caller
+/// (untracked). The invoke kind carries the capabilities and goal the address scores.
+struct KindScorer<'a> {
+    scorer: Option<&'a PyScorer>,
+    invoke: Option<(&'a [Invocable], Option<NodeId>)>,
+}
+
+impl cy::Scorer for KindScorer<'_> {
+    fn when(&self) -> cy::StepScore {
+        cy::StepScore::Proposal
+    }
+
+    fn score(
+        &self,
+        g: &Graph,
+        t: &cy::CycleTypes,
+        what: cy::Scored<'_>,
+    ) -> Result<Vec<f64>, cy::ScorerError> {
+        let cy::Scored::Proposal { at, .. } = what else {
+            return Err(cy::ScorerError::WrongCall {
+                scores: cy::StepScore::Proposal,
+                called: cy::StepScore::Executed,
+            });
+        };
+        let scores = match (self.scorer, self.invoke) {
+            (None, _) => Ok(Vec::new()),
+            (Some(s), Some((caps, goal))) => s.score_invoke(g, t, at, caps, goal),
+            (Some(s), None) => s.score(g, t, at),
+        };
+        scores.map_err(|message| cy::ScorerError::Caller { message })
+    }
+
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        match self.scorer {
+            Some(PyScorer::Address(a)) => a.policy_identity(),
+            _ => qlm_block::PolicyIdentity::Caller,
+        }
+    }
+}
+
 impl PyScorer {
     fn new(v: &Bound<'_, PyAny>) -> PyResult<PyScorer> {
         if let Ok(a) = v.cast::<PyCapabilityAddress>() {
@@ -320,8 +361,8 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 /// versions of an entity then make its current state refused as branched).
 ///
 /// The search is the cycle's proposal search ([`cy::Search::PROPOSAL`]). The exhaustive search is not offered here: it
-/// needs a scorer called after execution (cycle::AppliedScorer), which Python cannot supply until S2.2e's
-/// cycle::Scorer; its one caller is the numeric read (qlm.derive and a composed session's read).
+/// needs a scorer called after execution (a [`cy::Scorer`] whose `when` is `Executed`), which no Python scorer form
+/// is; its one caller is the numeric read (qlm.derive and a composed session's read).
 ///
 /// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
 /// the refusals, those a caller's execution bound made)}; each chain {template
@@ -484,18 +525,17 @@ fn run_cycle<'py>(
         kind_log_prior,
         step,
     };
-    let tt = &t;
-    let inv_score = |g: &Graph, at: &cy::Partial| match &inv_parts {
-        Some((_, s, _)) => s.score_invoke(g, tt, at, &caps, goal),
-        None => Ok(vec![]),
+    let inv_score = KindScorer {
+        scorer: inv_parts.as_ref().map(|(_, s, _)| s),
+        invoke: Some((&caps, goal)),
     };
-    let eff_score = |g: &Graph, at: &cy::Partial| match &eff_parts {
-        Some((s, _)) => s.score(g, tt, at),
-        None => Ok(vec![]),
+    let eff_score = KindScorer {
+        scorer: eff_parts.as_ref().map(|(s, _)| s),
+        invoke: None,
     };
-    let den_score = |g: &Graph, at: &cy::Partial| match &dense_score {
-        Some(s) => s.score(g, tt, at),
-        None => Ok(vec![]),
+    let den_score = KindScorer {
+        scorer: dense_score.as_ref(),
+        invoke: None,
     };
     let inv = inv_parts
         .as_ref()

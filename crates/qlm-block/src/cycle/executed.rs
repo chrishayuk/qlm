@@ -1,6 +1,7 @@
 //! The driver's after-execution scoring ([`StepScore::Executed`](super::StepScore::Executed)) and the stopping term
 //! every derivation's score carries.
 
+use super::scorer::{score_checked, Scored};
 use super::search::SearchError;
 use super::types::{CycleTypes, Partial, Transform, Verdict};
 use qlm_wgraph::Graph;
@@ -17,8 +18,8 @@ pub(super) fn stop_term(verdict: Verdict, stop_log_prob: Option<f64>) -> f64 {
 
 /// The transform scores the children one depth applied (`depth`, in application order); each child's score becomes
 /// its log-score (its stopping term kept) and its last step's raw and combined score. Returns the continued children,
-/// in application order: the next frontier before the cut. A wrong count or a score that is not finite is refused,
-/// typed ([`SearchError`]), before any child is changed.
+/// in application order: the next frontier before the cut. The scores are checked by the one scorer contract
+/// ([`score_checked`]); a refusal is typed ([`SearchError::Scorer`]) and comes before any child is changed.
 pub(super) fn score_executed(
     g: &Graph,
     t: &CycleTypes,
@@ -29,17 +30,10 @@ pub(super) fn score_executed(
         return Ok(Vec::new());
     }
     let children: Vec<&Partial> = depth.iter().map(|(p, _)| p).collect();
-    let scores = transform.score_applied(g, t, &children)?;
-    if scores.len() != depth.len() {
-        return Err(SearchError::ScoreCount {
-            got: scores.len(),
-            children: depth.len(),
-        }
-        .into());
-    }
-    if let Some((child, &score)) = scores.iter().enumerate().find(|(_, s)| !s.is_finite()) {
-        return Err(SearchError::NotFinite { child, score }.into());
-    }
+    let what = Scored::Executed {
+        children: &children,
+    };
+    let scores = score_checked(transform.scorer(), g, t, what).map_err(SearchError::Scorer)?;
     let mut next = Vec::new();
     for ((child, verdict), s) in depth.iter_mut().zip(scores) {
         let last = child.steps.last_mut().expect("an applied child has a step");

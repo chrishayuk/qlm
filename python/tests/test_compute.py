@@ -69,7 +69,8 @@ ov = be.inner
 BITS = dict(result_bits=4096, work_bits=1 << 16)  # ALU limits (generous: no reference result comes near them)
 # the derivation search's applications and work, stated (the numeric read's own: NUMERIC_READ_MAX_EXPANSIONS); a bound
 # that binds fails the call, never truncates it
-SEARCH = dict(max_expansions=1_000_000, max_work=1_000_000 << 16)
+# (work: program execution steps, far above any run here; not the ALU's work_bits, a bit size)
+SEARCH = dict(max_expansions=1_000_000, max_work=1 << 40)
 OPS = ["ADD", "SUB", "MUL", "DIV"]
 CAP = "1000000000"  # |v| ≤ 1e9: the reference's bound on depth ≥ 2 results and on said values
 

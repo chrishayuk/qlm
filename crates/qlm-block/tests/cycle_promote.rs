@@ -42,7 +42,7 @@ fn library() -> Library {
 /// Runs the invoke kind on input 9 with constants 1 and 2.
 fn cycle(
     caps: &[Invocable],
-    address: &dyn Fn(&Graph, &Partial) -> Result<Vec<f64>, String>,
+    address: &dyn qlm_block::cycle::Scorer,
     bind: &BindTable,
     max_steps: usize,
 ) -> CycleOutcome {

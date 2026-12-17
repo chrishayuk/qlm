@@ -33,7 +33,7 @@ impl NumericStep {
             .map(|c| (c.id, c.name.clone()))
             .collect();
         // the configuration the read ran under, named as it was when the Results were made
-        let search = crate::quantity::derivation_config(&self.cfg.derive).content_id();
+        let search = crate::quantity::derivation_id(&self.cfg.derive)?;
         let (derivations, nodes) = derivations_of(g, goal, &t, state, &f.nodes, &caps, search)?;
         let support = trace::support(&derivations, &said, &self.cfg.expression);
         // what the selector kept: the selected Result and what it was derived from (records included)

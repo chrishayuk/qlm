@@ -11,11 +11,52 @@ use crate::cycle::{
     InvokeBounds, InvokeTransform, Kind, Partial, PolicyHook, ResultBound, Search, Status,
     StepBounds, Verdict,
 };
-use crate::invoke::Bindings;
+use crate::invoke::{Bindings, Invocable};
 use qlm_alu::Alu;
+use qlm_program::capability::Id;
+use qlm_program::template::ContentHasher as Hasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, StateBudgets};
-use std::cell::RefCell;
+
+/// What [`derivation_id`] hashes: change it when a field is added or its meaning changes.
+pub const DERIVATION_SEMANTICS: &str =
+    "qlm.quantity.derivations/1: the cycle configuration's id; each operation's \
+     entry id, in offer order; max_abs (its exact text, or none); bound_from";
+
+/// The operations a derivation is offered, in order: the supplied ALU operations (library entries), then the acquired
+/// capabilities. The one list the run, its id and its budgets are taken from.
+pub(crate) fn operations(cfg: &DeriveConfig) -> Result<Vec<Invocable>, String> {
+    let supplied = super::supplied::set()?;
+    let mut ops = Vec::with_capacity(cfg.ops.len() + cfg.capabilities.len());
+    for &op in &cfg.ops {
+        let e = (supplied.get(op)).ok_or_else(|| {
+            format!(
+                "{} is not an operation a derivation can be offered",
+                op.name()
+            )
+        })?;
+        ops.push(e.clone());
+    }
+    ops.extend(cfg.capabilities.iter().cloned());
+    Ok(ops)
+}
+
+/// What a derivation set names as its search ([`Derivations::search`]): everything that decides which derivations
+/// exist, namely the cycle configuration (strategy and every bound), the operations offered (by entry id, in order)
+/// and the result bound. Not the policy (named apart) nor the inputs.
+pub(crate) fn derivation_id(cfg: &DeriveConfig) -> Result<Id, String> {
+    let mut h = Hasher::new(DERIVATION_SEMANTICS);
+    h.id(derivation_config(cfg).content_id());
+    for op in operations(cfg)? {
+        h.id(op.id);
+    }
+    match &cfg.max_abs {
+        Some(v) => h.text(&v.to_string()),
+        None => h.text(""),
+    }
+    h.n(cfg.bound_from as u64);
+    Ok(h.finish())
+}
 
 /// The numeric read's derivation search: the one definition of its strategy.
 pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
@@ -88,22 +129,12 @@ pub fn derive_on_graph(
     goal: NodeId,
 ) -> Result<(Derivations, Vec<NodeId>), String> {
     cfg.check()?;
-    let supplied = super::supplied::set()?;
-    let mut ops = Vec::with_capacity(cfg.ops.len() + cfg.capabilities.len());
-    for &op in &cfg.ops {
-        let e = (supplied.get(op)).ok_or_else(|| {
-            format!(
-                "{} is not an operation a derivation can be offered",
-                op.name()
-            )
-        })?;
-        ops.push(e.clone());
-    }
-    ops.extend(cfg.capabilities.iter().cloned());
-    let scorer = RefCell::new(PolicyHook::new(state, policy, &ops, g, t, records)?);
+    let ops = operations(cfg)?;
+    let hook = PolicyHook::new(state, policy, &ops, g, t, records)?;
     let mut refused = 0;
     let ran = derivation_config(cfg);
-    if cfg.depth > 0 {
+    // nothing to offer: the records are the only items (no cycle runs, so its budgets are unused)
+    if cfg.depth > 0 && !ops.is_empty() {
         // the types every composed session interned at its start: no new type name
         let ct = CycleTypes::intern(g, crate::compose::SESSION_EFFECT_ROLES);
         let tr = InvokeTransform {
@@ -113,7 +144,7 @@ pub fn derive_on_graph(
                     max_abs,
                     from_depth: cfg.bound_from,
                 }),
-                scorer: &scorer,
+                scorer: &hook,
             },
             alu,
         };
@@ -130,15 +161,15 @@ pub fn derive_on_graph(
         }
         refused = out.bound_refused_by_kind[Kind::Invoke.index()] as usize;
     }
-    let s = scorer.into_inner();
+    let policy = hook.policy_identity();
+    let s = hook.into_items();
     let probs = softmax(&s.scores);
-    let policy = s.policy_identity();
     let d = Derivations {
         items: s.items,
         scores: s.scores,
         probs,
         refused,
-        search: ran.content_id(),
+        search: derivation_id(cfg)?,
         policy,
     };
     link_candidates(&d, &s.nodes, goal, g, t).map_err(|e| format!("{e:?}"))?;
@@ -222,5 +253,77 @@ mod tests {
         cfg.max_expansions = 0;
         cfg.max_work = 0;
         assert!(cfg.check().is_ok(), "records only: nothing to bound");
+        // depth > 0 with no operation offered loads, and its budget is unused (0)
+        cfg.depth = 2;
+        cfg.ops.clear();
+        assert!(cfg.check().is_ok(), "no operations: nothing to bound");
+        assert_eq!(crate::compose::numeric_read_max_work(&cfg), Ok(0));
+    }
+
+    #[test]
+    fn the_work_budget_is_in_steps_from_the_largest_operation_step_bound() {
+        let mut cfg = DeriveConfig {
+            ops: vec![AluOp::Add, AluOp::Mul],
+            depth: 2,
+            beam: 1,
+            max_abs: None,
+            bound_from: 2,
+            capabilities: Vec::new(),
+            max_expansions: 1,
+            max_work: 1,
+        };
+        let per = (operations(&cfg).unwrap().iter())
+            .map(|c| c.work)
+            .max()
+            .unwrap();
+        assert!(per > 0);
+        assert_eq!(
+            crate::compose::numeric_read_max_work(&cfg),
+            Ok(crate::compose::NUMERIC_READ_MAX_EXPANSIONS * per)
+        );
+        cfg.ops.push(AluOp::Div);
+        let per3 = (operations(&cfg).unwrap().iter())
+            .map(|c| c.work)
+            .max()
+            .unwrap();
+        assert_eq!(
+            crate::compose::numeric_read_max_work(&cfg),
+            Ok(crate::compose::NUMERIC_READ_MAX_EXPANSIONS * per3)
+        );
+    }
+
+    #[test]
+    fn a_changed_operation_list_changes_the_derivation_id() {
+        let cfg = DeriveConfig {
+            ops: vec![AluOp::Add, AluOp::Sub],
+            depth: 2,
+            beam: 3,
+            max_abs: None,
+            bound_from: 2,
+            capabilities: Vec::new(),
+            max_expansions: 10,
+            max_work: 100,
+        };
+        let id = derivation_id(&cfg).unwrap();
+        assert_eq!(derivation_id(&cfg).unwrap(), id);
+        let mut acquired = cfg.clone();
+        let add = super::super::supplied::set()
+            .unwrap()
+            .get(AluOp::Add)
+            .unwrap()
+            .clone();
+        acquired.capabilities.push(add);
+        assert_ne!(
+            derivation_id(&acquired).unwrap(),
+            id,
+            "a capability offered changes the id"
+        );
+        let mut swapped = cfg.clone();
+        swapped.ops.reverse();
+        assert_ne!(
+            derivation_id(&swapped).unwrap(),
+            id,
+            "the offer order is in the id"
+        );
     }
 }

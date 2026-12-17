@@ -57,11 +57,11 @@ def test_the_harnesses_take_it_from_qlm_transitional():
 
 
 def test_the_top_level_names_the_test_only_route():
+    import pytest
+
     import qlm
-    try:
+    with pytest.raises(AttributeError, match="from qlm.transitional import QuantityState"):
         getattr(qlm, NAME)
-    except AttributeError as e:
-        assert "from qlm.transitional import QuantityState" in str(e)
 
 
 def test_only_the_named_harnesses_use_it():

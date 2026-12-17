@@ -158,7 +158,7 @@ impl b::DerivationPolicy for PyPolicy<'_> {
         _: &b::QuantityState,
         items: &[b::Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, b::PolicyError> {
         let py = self.f.py();
         let level = items[new.start].level;
         let run = || -> PyResult<Vec<f64>> {
@@ -166,9 +166,9 @@ impl b::DerivationPolicy for PyPolicy<'_> {
             self.f.call1((level, list))?.extract()
         };
         run().map_err(|e| {
-            let s = e.to_string();
+            let message = e.to_string();
             self.error = Some(e);
-            s
+            b::PolicyError::Caller { message }
         })
     }
 }

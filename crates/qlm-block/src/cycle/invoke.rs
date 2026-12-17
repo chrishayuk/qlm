@@ -4,16 +4,14 @@
 //! logic: address, arity/domain/definedness filter, a bind table) or exhaustive binding (the numeric read's
 //! derivations).
 
-use super::search::AppliedScorer;
 use super::types::*;
-use super::{check_scores, is_rejected};
+use super::{is_rejected, score_checked, Scored, Scorer};
 use crate::invoke::enumerate::{candidates, Enumerate};
 use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
 use crate::quantity::graph::write_result;
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
-use std::cell::RefCell;
 
 /// The library's operations as a step kind: `caps` (supplied operations and acquired capabilities alike), bound as
 /// `binding` says, executed under `alu`.
@@ -29,7 +27,7 @@ pub enum Binding<'a> {
     /// `invoke_step`; `extra` adds binding features to an operand node. Scored at proposal
     /// ([`StepScore::Proposal`]).
     Counted {
-        address: Scorer<'a>,
+        address: &'a dyn Scorer,
         bind: &'a BindTable,
         extra: Option<&'a dyn Fn(NodeId) -> Vec<String>>,
     },
@@ -40,7 +38,7 @@ pub enum Binding<'a> {
     /// Result records its depth (`level`).
     Exhaustive {
         bound: Option<ResultBound>,
-        scorer: &'a RefCell<dyn AppliedScorer + 'a>,
+        scorer: &'a dyn Scorer,
     },
 }
 
@@ -117,6 +115,13 @@ impl Transform for InvokeTransform<'_> {
         Kind::Invoke
     }
 
+    fn scorer(&self) -> &dyn Scorer {
+        match &self.binding {
+            Binding::Counted { address, .. } => *address,
+            Binding::Exhaustive { scorer, .. } => *scorer,
+        }
+    }
+
     fn propose(
         &self,
         g: &Graph,
@@ -129,8 +134,11 @@ impl Transform for InvokeTransform<'_> {
             Binding::Counted { address, bind, .. } => (address, *bind),
             Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
         };
-        let address = address(g, at)?;
-        check_scores(&address, self.caps.len(), "capabilities")?;
+        let what = Scored::Proposal {
+            at,
+            ops: self.caps.len(),
+        };
+        let address = score_checked(*address, g, t, what)?;
         for c in self.caps {
             c.check()?;
         }
@@ -235,18 +243,6 @@ impl Transform for InvokeTransform<'_> {
             event: None,
             work: used,
         })
-    }
-
-    fn score_applied(
-        &self,
-        g: &Graph,
-        t: &CycleTypes,
-        children: &[&Partial],
-    ) -> Result<Vec<f64>, String> {
-        match &self.binding {
-            Binding::Exhaustive { scorer, .. } => scorer.borrow_mut().score(g, t, children),
-            Binding::Counted { .. } => Err("a counted invoke step scores at proposal".into()),
-        }
     }
 }
 

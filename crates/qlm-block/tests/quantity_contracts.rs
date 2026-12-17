@@ -88,7 +88,7 @@ impl DerivationPolicy for ByLevel {
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(new
             .map(|i| self.0[items[i].level] + i as f64 * 1e-3)
             .collect())
@@ -139,7 +139,7 @@ fn derivations_are_exact_bounded_and_scored_by_the_policy() {
             _: &QuantityState,
             _: &[Derivation],
             _: Range<usize>,
-        ) -> Result<Vec<f64>, String> {
+        ) -> Result<Vec<f64>, qlm_block::PolicyError> {
             Ok(vec![0.0])
         }
     }
