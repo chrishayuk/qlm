@@ -2,43 +2,46 @@
 //! `qlm_block::compose::edit_request::GraphEditRequest` variant (exported by `qlm.observe`).
 
 use crate::graph_state::{exact, to_py};
+use crate::stamped::{node_arg, node_out};
 use pyo3::prelude::*;
 use qlm_alu::Value;
-use qlm_block::compose::edit_request::{EditAt, GraphEditRequest as R};
+use qlm_block::compose::edit_request::{EditAt, GraphEditRequest as R, Stamps};
 use qlm_block::compose::reconstruct::Epoch;
 
-/// A Token edit request: Token node `node` of a completed sentence takes word `token`. `epoch`: the reconstruction
-/// epoch the node id was taken in (`record()["epoch"]`, 0 before any; None: the current one).
+/// A Token edit request: Token node `node` (a StampedNode; a bare int only at epoch 0) of a completed sentence takes
+/// word `token`.
 #[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct TokenSet {
-    #[pyo3(get)]
-    node: usize,
+    node: (usize, Option<Epoch>),
     #[pyo3(get)]
     token: u32,
-    #[pyo3(get)]
-    epoch: Option<u32>,
 }
 
 #[pymethods]
 impl TokenSet {
     #[new]
-    #[pyo3(signature = (node, token, epoch=None))]
-    fn new(node: usize, token: u32, epoch: Option<u32>) -> Self {
-        TokenSet { node, token, epoch }
+    fn new(node: &Bound<'_, PyAny>, token: u32) -> PyResult<Self> {
+        Ok(TokenSet {
+            node: node_arg(node)?,
+            token,
+        })
+    }
+    #[getter]
+    fn node(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.node.0, self.node.1)
     }
     fn __repr__(&self) -> String {
-        format!(
-            "TokenSet(node={}, token={}, epoch={})",
-            self.node,
-            self.token,
-            repr_epoch(self.epoch)
-        )
+        format!("TokenSet(node={}, token={})", show(self.node), self.token)
     }
 }
 
-fn repr_epoch(e: Option<u32>) -> String {
-    e.map_or("None".into(), |e| e.to_string())
+/// A node argument as written in a repr.
+fn show((n, e): (usize, Option<Epoch>)) -> String {
+    match e {
+        Some(e) => format!("StampedNode(node={n}, epoch={})", e.0),
+        None => n.to_string(),
+    }
 }
 
 /// A mention value request: mention node `mention` takes `value` (an int or a Fraction). Refused for a node that is
@@ -46,23 +49,22 @@ fn repr_epoch(e: Option<u32>) -> String {
 #[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
 #[derive(Clone, PartialEq, Eq)]
 pub struct MentionValue {
-    #[pyo3(get)]
-    mention: usize,
+    mention: (usize, Option<Epoch>),
     value: Value,
-    #[pyo3(get)]
-    epoch: Option<u32>,
 }
 
 #[pymethods]
 impl MentionValue {
     #[new]
-    #[pyo3(signature = (mention, value, epoch=None))]
-    fn new(mention: usize, value: &Bound<'_, PyAny>, epoch: Option<u32>) -> PyResult<Self> {
+    fn new(mention: &Bound<'_, PyAny>, value: &Bound<'_, PyAny>) -> PyResult<Self> {
         Ok(MentionValue {
-            mention,
+            mention: node_arg(mention)?,
             value: exact(value)?,
-            epoch,
         })
+    }
+    #[getter]
+    fn mention(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.mention.0, self.mention.1)
     }
     #[getter]
     fn value(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -70,10 +72,9 @@ impl MentionValue {
     }
     fn __repr__(&self) -> String {
         format!(
-            "MentionValue(mention={}, value={}, epoch={})",
-            self.mention,
-            self.value,
-            repr_epoch(self.epoch)
+            "MentionValue(mention={}, value={})",
+            show(self.mention),
+            self.value
         )
     }
 }
@@ -84,27 +85,32 @@ impl MentionValue {
 #[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct MentionRepoint {
-    #[pyo3(get)]
-    mention: usize,
-    #[pyo3(get)]
-    to: usize,
-    #[pyo3(get)]
-    epoch: Option<u32>,
+    mention: (usize, Option<Epoch>),
+    to: (usize, Option<Epoch>),
 }
 
 #[pymethods]
 impl MentionRepoint {
     #[new]
-    #[pyo3(signature = (mention, to, epoch=None))]
-    fn new(mention: usize, to: usize, epoch: Option<u32>) -> Self {
-        MentionRepoint { mention, to, epoch }
+    fn new(mention: &Bound<'_, PyAny>, to: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(MentionRepoint {
+            mention: node_arg(mention)?,
+            to: node_arg(to)?,
+        })
+    }
+    #[getter]
+    fn mention(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.mention.0, self.mention.1)
+    }
+    #[getter]
+    fn to(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.to.0, self.to.1)
     }
     fn __repr__(&self) -> String {
         format!(
-            "MentionRepoint(mention={}, to={}, epoch={})",
-            self.mention,
-            self.to,
-            repr_epoch(self.epoch)
+            "MentionRepoint(mention={}, to={})",
+            show(self.mention),
+            show(self.to)
         )
     }
 }
@@ -201,33 +207,33 @@ impl SlotClear {
 /// The typed request a Python edit object stands for, with the epoch its node ids were taken in; a TypeError for any
 /// other object.
 pub(crate) fn graph_edit_request(edit: &Bound<'_, PyAny>) -> PyResult<EditAt> {
-    let at = |request: R, epoch: Option<u32>| EditAt {
+    let at = |request: R, node: Option<Epoch>, to: Option<Epoch>| EditAt {
         request,
-        epoch: epoch.map(Epoch),
+        stamps: Stamps { node, to },
     };
     if let Ok(t) = edit.cast::<TokenSet>() {
         let t = t.get();
         let r = R::TokenSet {
-            node: t.node,
+            node: t.node.0,
             token: t.token,
         };
-        return Ok(at(r, t.epoch));
+        return Ok(at(r, t.node.1, None));
     }
     if let Ok(t) = edit.cast::<MentionValue>() {
         let t = t.get();
         let r = R::MentionValue {
-            mention: t.mention,
+            mention: t.mention.0,
             value: t.value.clone(),
         };
-        return Ok(at(r, t.epoch));
+        return Ok(at(r, t.mention.1, None));
     }
     if let Ok(t) = edit.cast::<MentionRepoint>() {
         let t = t.get();
         let r = R::MentionRepoint {
-            mention: t.mention,
-            to: t.to,
+            mention: t.mention.0,
+            to: t.to.0,
         };
-        return Ok(at(r, t.epoch));
+        return Ok(at(r, t.mention.1, t.to.1));
     }
     if let Ok(t) = edit.cast::<SlotSet>() {
         let t = t.get();
@@ -263,6 +269,7 @@ pub(crate) fn graph_edit_request(edit: &Bound<'_, PyAny>) -> PyResult<EditAt> {
 
 /// The request classes, on the module.
 pub(crate) fn register_requests(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<crate::stamped::StampedNode>()?;
     m.add_class::<TokenSet>()?;
     m.add_class::<MentionValue>()?;
     m.add_class::<MentionRepoint>()?;

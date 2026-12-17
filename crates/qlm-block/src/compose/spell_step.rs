@@ -31,6 +31,8 @@ use std::sync::Arc;
 pub const SPELL_STEP_SEMANTICS: &str = "qlm-block/spell-step/1";
 
 /// Rows on a spelled word's Token node.
+/// The family of the open vocabulary's rows and relations: every name of it starts with this.
+pub const SPELL_PREFIX: &str = "spell.";
 pub const SPELL_KEY: &str = "spell.key";
 pub const SPELL_LENGTH: &str = "spell.length";
 /// Rows and the relation of the word being spelled (inside its region).

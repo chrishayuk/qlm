@@ -102,12 +102,26 @@ impl PyGraph {
 /// ops: [(q, k)] or [(q, k, v)] with v "w" or "succ"; lifts: one LiftTable per op;
 /// cls: the class of each token id (tokens beyond it have class -1); end: the end token;
 /// predict: "final", "all" or "id"; p_uni: the unigram over tokens (needed for dist).
+impl PyGraph {
+    /// Node `n` as this graph hands it out: stamped with a session copy's epoch, else bare.
+    fn id(&self, py: Python<'_>, n: NodeId) -> PyResult<Py<PyAny>> {
+        crate::stamped::node_out(py, n, self.epoch)
+    }
+
+    fn ids(&self, py: Python<'_>, ns: &[NodeId]) -> PyResult<Vec<Py<PyAny>>> {
+        ns.iter().map(|&n| self.id(py, n)).collect()
+    }
+}
+
 #[pyclass(name = "Graph", module = "qlm", unsendable)]
 pub(crate) struct PyGraph {
     pub(crate) inner: g::Graph,
     pub(crate) p_uni: std::sync::Arc<Vec<f64>>,
     /// Open regions, innermost last (closed in that order).
     pub(crate) regions: Vec<g::Region>,
+    /// A composed session's copy: the reconstruction epoch its node ids are of. Its methods return node ids as
+    /// `StampedNode`s of that epoch (`crate::stamped`); `None` (any other graph): bare ids.
+    pub(crate) epoch: Option<qlm_block::compose::reconstruct::Epoch>,
 }
 
 #[pymethods]
@@ -132,6 +146,7 @@ impl PyGraph {
             inner: g::Graph::new(&ops, lifts, cls, end, frozen, parse_predict(predict)?),
             p_uni: std::sync::Arc::new(p_uni.unwrap_or_default()),
             regions: Vec::new(),
+            epoch: None,
         })
     }
 
@@ -264,6 +279,7 @@ impl PyGraph {
             inner,
             p_uni: std::sync::Arc::new(Vec::new()),
             regions: Vec::new(),
+            epoch: None,
         }
     }
 
@@ -404,8 +420,8 @@ impl PyGraph {
     }
 
     /// The nodes of a kind, in id order.
-    fn nodes_of(&self, kind: &str) -> PyResult<Vec<NodeId>> {
-        Ok(self.inner.nodes_of(self::kind(kind)?))
+    fn nodes_of(&self, py: Python<'_>, kind: &str) -> PyResult<Vec<Py<PyAny>>> {
+        self.ids(py, &self.inner.nodes_of(self::kind(kind)?))
     }
 
     /// What produced node `n`: {"mode", "op", "by" (64-hex id or None)}, or None.
@@ -459,12 +475,12 @@ impl PyGraph {
     }
 
     /// The nodes whose attribute `t` equals `v`, in id order (exact addressing's index).
-    fn with_attr(&self, t: &str, v: &Bound<'_, PyAny>) -> PyResult<Vec<NodeId>> {
+    fn with_attr(&self, py: Python<'_>, t: &str, v: &Bound<'_, PyAny>) -> PyResult<Vec<Py<PyAny>>> {
         let v = exact(v)?;
-        Ok(self
-            .known(t)
+        let ns = (self.known(t))
             .map(|t| self.inner.with_attr(t, &v))
-            .unwrap_or_default())
+            .unwrap_or_default();
+        self.ids(py, &ns)
     }
 
     /// Adds an edge `src --rel--> dst` of a finite weight.
@@ -494,23 +510,25 @@ impl PyGraph {
     }
 
     /// The `rel` edges out of `n`: [(target, weight)], in insertion order.
-    fn edges(&self, n: NodeId, rel: &str) -> Vec<(NodeId, f64)> {
-        self.known(rel)
+    fn edges(&self, py: Python<'_>, n: NodeId, rel: &str) -> PyResult<Vec<(Py<PyAny>, f64)>> {
+        let es: Vec<(NodeId, f64)> = (self.known(rel))
             .map(|r| {
-                self.inner
-                    .edges(n, r)
-                    .iter()
+                (self.inner.edges(n, r).iter())
                     .map(|e| (e.dst, e.weight))
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        (es.into_iter())
+            .map(|(d, w)| Ok((self.id(py, d)?, w)))
+            .collect()
     }
 
     /// The sources of `rel` edges into `n`, in insertion order.
-    fn incoming(&self, n: NodeId, rel: &str) -> Vec<NodeId> {
-        self.known(rel)
+    fn incoming(&self, py: Python<'_>, n: NodeId, rel: &str) -> PyResult<Vec<Py<PyAny>>> {
+        let ns = (self.known(rel))
             .map(|r| self.inner.incoming(n, r))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.ids(py, &ns)
     }
 
     /// Node `n` as the computation crates see it (`NodeRef`), or None outside the graph.
@@ -519,8 +537,10 @@ impl PyGraph {
     }
 
     /// The node a `NodeRef` denotes, if it is in this graph.
-    fn resolve(&self, r: &PyNodeRef) -> Option<NodeId> {
-        self.inner.resolve(r.inner)
+    fn resolve(&self, py: Python<'_>, r: &PyNodeRef) -> PyResult<Option<Py<PyAny>>> {
+        (self.inner.resolve(r.inner))
+            .map(|n| self.id(py, n))
+            .transpose()
     }
 
     fn __len__(&self) -> usize {
@@ -576,6 +596,7 @@ impl PyProgram {
             inner: g::Graph::from_program(std::sync::Arc::clone(&self.inner)),
             p_uni: std::sync::Arc::clone(&self.p_uni),
             regions: Vec::new(),
+            epoch: None,
         }
     }
 

@@ -9,10 +9,13 @@
 //! raised as the family's (GraphEditRefused for a Token edit, a ValueError for the others).
 
 use crate::compose_edit_requests::{graph_edit_request, register_requests};
+use crate::stamped::{node_out, stamp};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use qlm_block as b;
+use qlm_block::compose::reconstruct::Epoch;
+use qlm_wgraph::basics::NodeId;
 use std::ops::Deref;
 
 pyo3::create_exception!(
@@ -92,7 +95,13 @@ pyo3::create_exception!(
     qlm,
     StaleNodeId,
     GraphEditRefused,
-    "A node id stamped with an earlier reconstruction epoch (the request's epoch) whose node was derived (rebuilt, not carried). Attribute node is the id. Nothing was changed; take the id again (an id taken now needs no epoch, or the current record()['epoch']). An authoritative node's id of an earlier epoch resolves to the same node and is not refused."
+    "A StampedNode of an earlier reconstruction epoch whose node was derived (rebuilt, not carried). Attribute node is that StampedNode. Nothing was changed; take the id again. An authoritative node's StampedNode of an earlier epoch resolves to the same node and is not refused."
+);
+pyo3::create_exception!(
+    qlm,
+    UnstampedId,
+    GraphEditRefused,
+    "A bare node id (an int, not a StampedNode) once the session has adopted a reconstruction (record()['epoch'] > 0): it could name whatever node holds that number now, so it is refused. Attribute node is the id. Nothing was changed; take the id again (the session's mentions(), reads() and graph() hand out StampedNodes)."
 );
 pyo3::create_exception!(
     qlm,
@@ -122,8 +131,9 @@ pub(crate) fn apply_graph_edit<M: Deref<Target = b::Model> + Clone>(
     use b::compose::edit_request::GraphEditRequest as R;
     let request = graph_edit_request(edit)?;
     let token_edit = matches!(request.request, R::TokenSet { .. });
+    let epoch = s.epoch();
     s.apply_graph_edit(request)
-        .map_err(|e| graph_edit_err(py, e, token_edit))
+        .map_err(|e| graph_edit_err(py, e, token_edit, epoch))
 }
 
 /// A graph edit's refusal as the exception its family raises (the module docs).
@@ -131,31 +141,37 @@ fn graph_edit_err(
     py: Python<'_>,
     e: b::compose::edit_request::GraphEditError,
     token_edit: bool,
+    epoch: Epoch,
 ) -> PyErr {
     use b::compose::edit_request::GraphEditError as E;
     match e {
-        E::Mention(m) => mention_edit_err(py, m),
+        E::Mention(m) => mention_edit_err(py, m, epoch),
         E::Slot(s) => PyValueError::new_err(s.to_string()),
         E::Route(r) if !token_edit => PyValueError::new_err(r.to_string()),
-        e @ E::StaleNodeId { .. } => token_edit_err(py, e),
-        e => token_edit_err(py, e),
+        e => token_edit_err(py, e, epoch),
     }
 }
 
 /// A Token edit's refusal as its typed exception (a [`GraphEditRefused`] subclass, the route's own refusals
 /// [`GraphEditRefused`] itself), with its node and token.
-fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -> PyErr {
+fn token_edit_err(
+    py: Python<'_>,
+    e: b::compose::edit_request::GraphEditError,
+    epoch: Epoch,
+) -> PyErr {
     use b::compose::edit_request::GraphEditError as E;
     let text = e.to_string();
+    // a node of the session's graph now: stamped with its current epoch
+    let now = |n: NodeId| Some((n, Some(epoch)));
     let (err, node, token) = match e {
-        E::NotAToken(n) => (NotATokenNode::new_err(text), Some(n), None),
-        E::OpenSentence { node } => (TokenInOpenSentence::new_err(text), Some(node), None),
+        E::NotAToken(n) => (NotATokenNode::new_err(text), now(n), None),
+        E::OpenSentence { node } => (TokenInOpenSentence::new_err(text), now(node), None),
         E::End => (EndTokenEdit::new_err(text), None, None),
         E::SpelledWord { token } => (SpelledWordEdit::new_err(text), None, Some(token)),
         E::OutsideVocabulary { token } => {
             (TokenOutsideVocabulary::new_err(text), None, Some(token))
         }
-        E::MentionsQuantity { node } => (TokenMentionsQuantity::new_err(text), Some(node), None),
+        E::MentionsQuantity { node } => (TokenMentionsQuantity::new_err(text), now(node), None),
         E::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
         E::Held { node, by } => {
             let err = TokenHeldByOpenRead::new_err(text);
@@ -164,25 +180,28 @@ fn token_edit_err(py: Python<'_>, e: b::compose::edit_request::GraphEditError) -
                 b::compose::graph_edit::OpenRead::Position { token } => (None, Some(token)),
             };
             let v = err.value(py);
-            if let Err(x) = (v.setattr("goal", goal)).and_then(|_| v.setattr("position_token", at))
-            {
+            let stamped = |n: Option<NodeId>| n.map(|n| stamp(py, n, epoch)).transpose();
+            let set = (stamped(goal).and_then(|g| v.setattr("goal", g)))
+                .and_then(|_| stamped(at).and_then(|a| v.setattr("position_token", a)));
+            if let Err(x) = set {
                 return x;
             }
-            (err, Some(node), None)
+            (err, now(node), None)
         }
         E::Reconstruct(r) => return reconstruction_err(py, r, text),
-        E::StaleNodeId { node } => (StaleNodeId::new_err(text), Some(node), None),
+        E::StaleNodeId { node, epoch: e } => {
+            (StaleNodeId::new_err(text), Some((node, Some(e))), None)
+        }
+        E::UnstampedId { node, .. } => (UnstampedId::new_err(text), Some((node, None)), None),
         E::UnknownEpoch { .. } => (UnknownEpoch::new_err(text), None, None),
-        E::Unkeyed { node } => (GraphEditRefused::new_err(text), Some(node), None),
+        E::Unkeyed { node } => (GraphEditRefused::new_err(text), now(node), None),
         E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }
     };
     let v = err.value(py);
-    match v
-        .setattr("node", node)
-        .and_then(|_| v.setattr("token", token))
-    {
+    let node = node.map(|(n, e)| node_out(py, n, e)).transpose();
+    match (node.and_then(|n| v.setattr("node", n))).and_then(|_| v.setattr("token", token)) {
         Ok(()) => err,
         Err(x) => x,
     }
@@ -220,7 +239,11 @@ fn reconstruction_err(
 }
 
 /// A mention edit's refusal: [`HeldByOpenRead`] (a ValueError) with its mention, goal and token, or a ValueError.
-fn mention_edit_err(py: Python<'_>, e: b::compose::graph_edit::MentionEditError) -> PyErr {
+fn mention_edit_err(
+    py: Python<'_>,
+    e: b::compose::graph_edit::MentionEditError,
+    epoch: Epoch,
+) -> PyErr {
     use b::compose::graph_edit::{MentionEditError as E, OpenRead};
     let h = match e {
         E::Held(h) => h,
@@ -232,10 +255,10 @@ fn mention_edit_err(py: Python<'_>, e: b::compose::graph_edit::MentionEditError)
         OpenRead::Position { token } => (None, Some(token)),
     };
     let v = err.value(py);
-    let set = v
-        .setattr("mention", h.mention)
-        .and_then(|_| v.setattr("goal", goal))
-        .and_then(|_| v.setattr("token", token));
+    let stamped = |n: Option<NodeId>| n.map(|n| stamp(py, n, epoch)).transpose();
+    let set = (stamp(py, h.mention, epoch).and_then(|m| v.setattr("mention", m)))
+        .and_then(|_| stamped(goal).and_then(|g| v.setattr("goal", g)))
+        .and_then(|_| stamped(token).and_then(|t| v.setattr("token", t)));
     match set {
         Ok(()) => err,
         Err(x) => x,
@@ -280,6 +303,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("PolicyNotForkable", py.get_type::<PolicyNotForkable>())?;
     m.add("StaleNodeId", py.get_type::<StaleNodeId>())?;
     m.add("UnknownEpoch", py.get_type::<UnknownEpoch>())?;
+    m.add("UnstampedId", py.get_type::<UnstampedId>())?;
     m.add(
         "RECONSTRUCTION_REFUSAL_KINDS",
         b::compose::reconstruct::refusal_kind::ALL.to_vec(),

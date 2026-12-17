@@ -87,6 +87,9 @@ pub use numeric_step::{
 pub use numeric_step::{NUMERIC_READ_BOOLEAN, NUMERIC_READ_KEY};
 pub use question::QuestionSpan;
 pub use rules::SlotRules;
+/// The family of the distributions on a position: every name of it starts with this.
+pub const PREDICTION_PREFIX: &str = "prediction/";
+
 pub use session::{ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH};
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
@@ -409,7 +412,7 @@ impl Composition {
 
     /// The name of the distribution a stage of kind `kind` makes (for a step that reads it by name).
     pub fn stage_output(kind: &str) -> String {
-        format!("prediction/{kind}")
+        format!("{PREDICTION_PREFIX}{kind}")
     }
 
     /// The order as a session applies it: the steps below the open vocabulary (the stages, each a step of the
@@ -421,7 +424,7 @@ impl Composition {
                 rows: false,
                 reads: Vec::new(),
                 name: s.kind().into(),
-                from: format!("prediction/{}/below", s.kind()),
+                from: format!("{PREDICTION_PREFIX}{}/below", s.kind()),
                 to: Self::stage_output(s.kind()),
                 // on the cycle: each operator reads its state from the document's graph
                 op: match s {

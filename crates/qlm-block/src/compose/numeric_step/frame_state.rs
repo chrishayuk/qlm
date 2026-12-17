@@ -31,6 +31,8 @@ pub const MENTIONS: &str = "numeric.mentions";
 /// Edge: a mention → the committed Result its words say (identity).
 pub const MENTION_IS: &str = "numeric.is";
 /// Boolean attribute of a mention: written as a number word.
+/// The family of a quantity mention's attributes: every name of it starts with this.
+pub const MENTION_PREFIX: &str = "mention/";
 pub const MENTION_WORD: &str = "mention/word";
 /// Boolean attribute of a mention: left out when its segment is the frame's question.
 pub const MENTION_SKIP: &str = "mention/skip_in_question";

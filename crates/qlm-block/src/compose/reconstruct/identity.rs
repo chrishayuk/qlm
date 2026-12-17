@@ -173,6 +173,14 @@ impl std::fmt::Display for Epoch {
     }
 }
 
+/// A node id with the reconstruction epoch it was taken in: what the engine hands a caller to name a node by, so the
+/// id is never read in another epoch than its own ([`Epochs::resolve`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StampedNode {
+    pub node: NodeId,
+    pub epoch: Epoch,
+}
+
 /// Why a node id of an earlier epoch does not resolve.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EpochError {

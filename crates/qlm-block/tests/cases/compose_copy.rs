@@ -682,11 +682,15 @@ mod reconstruction {
             Some(22),
             "the epoch-0 id edited the same Token"
         );
-        // epoch 3: word 7 restored, the ids move back up
-        s.apply_graph_edit(GraphEditRequest::TokenSet {
-            node: token_at(&s, 7),
-            token: seventh_word as u32,
-        })
+        // epoch 3: word 7 restored (its id taken now), the ids move back up
+        let now = s.epoch();
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: token_at(&s, 7),
+                token: seventh_word as u32,
+            }
+            .at(now),
+        )
         .unwrap();
         assert_eq!(s.epoch(), Epoch(3));
         assert_eq!(token_at(&s, eleventh), held_token, "the ids moved back");
@@ -711,18 +715,30 @@ mod reconstruction {
         };
         assert_eq!(
             s.apply_graph_edit(stale.clone().at(Epoch(0))),
-            Err(GraphEditError::StaleNodeId { node: held_derived })
+            Err(GraphEditError::StaleNodeId {
+                node: held_derived,
+                epoch: Epoch(0)
+            })
         );
         assert_eq!(
             s.apply_graph_edit(stale.at(Epoch(9))),
             Err(GraphEditError::UnknownEpoch { epoch: Epoch(9) })
         );
-        // a fresh id (taken now, no epoch) is read as it is, whatever an earlier epoch's same id named
-        s.apply_graph_edit(GraphEditRequest::TokenSet {
-            node: token_at(&s, eleventh),
+        // a bare id once the session has adopted a reconstruction is refused (it could name whatever holds that
+        // number now); the same id stamped with the current epoch is read as it is
+        let fresh = token_at(&s, eleventh);
+        let bare = GraphEditRequest::TokenSet {
+            node: fresh,
             token: 22,
-        })
-        .unwrap();
+        };
+        assert_eq!(
+            s.apply_graph_edit(bare.clone()),
+            Err(GraphEditError::UnstampedId {
+                node: fresh,
+                epoch: Epoch(4)
+            })
+        );
+        s.apply_graph_edit(bare.at(s.epoch())).unwrap();
         assert_eq!(word(&s, eleventh), Some(22));
     }
 }

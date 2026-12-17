@@ -246,7 +246,9 @@ impl PyComposedSession {
     /// scorer, "none": no numeric read)}. The last three are "untracked" where the caller gave them, as a
     /// registered read policy: the record then does not identify what ran.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        crate::to_py_json(py, &self.inner.record())
+        let r = crate::to_py_json(py, &self.inner.record())?;
+        crate::compose_graph::stamp_record(py, r.bind(py), self.inner.epoch())?;
+        Ok(r)
     }
 
     /// The id of the engine's supplied operation set (SHA-256 of its entries' content ids, in operation order), in

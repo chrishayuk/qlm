@@ -77,6 +77,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The dense type of the addressing vectors on token and sentence nodes.
+/// The family of the block's rows and relations on Tokens: every name of it starts with this.
+pub const BLOCK_PREFIX: &str = "block.";
 pub const KEY: &str = "block.address";
 /// The dense type of the value rows the primary read sums: the model's value table
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).

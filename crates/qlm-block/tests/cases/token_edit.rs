@@ -5,7 +5,7 @@
 use super::*;
 use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
 use qlm_block::compose::graph_edit::{keys, GraphEdit, NODE_MARK, RECORD_KEY};
-use qlm_block::compose::reconstruct::ReconstructError;
+use qlm_block::compose::reconstruct::{Epoch, ReconstructError};
 use qlm_wgraph::basics::NodeId;
 
 type Session = ComposedSession<Arc<Model>>;
@@ -181,7 +181,9 @@ fn a_token_edit_and_its_inverse_restore_the_distribution() {
     let mut unedited = pushed();
     let question = token_node(&s, 0);
     s.apply_graph_edit(set(question, id("and"))).unwrap();
-    s.apply_graph_edit(set(question, id("question"))).unwrap();
+    // the Token's id was taken in epoch 0 (an authoritative node: it resolves to the same Token)
+    s.apply_graph_edit(set(question, id("question")).at(Epoch(0)))
+        .unwrap();
     let (mut a, mut b) = (snapshot(&mut s), snapshot(&mut unedited));
     // the record differs only by the two logged edits
     (a.4, b.4) = (String::new(), String::new());

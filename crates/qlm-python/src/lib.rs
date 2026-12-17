@@ -89,6 +89,7 @@ mod sections;
 mod sections_write;
 mod slots;
 mod spell;
+mod stamped;
 mod state;
 mod steps;
 mod story;

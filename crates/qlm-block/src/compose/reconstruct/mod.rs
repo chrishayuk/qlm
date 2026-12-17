@@ -34,7 +34,7 @@ mod replay;
 pub use authority::{
     category, is_committed, node_is_authoritative, Category, AUTHORITATIVE_TYPES, DERIVED_TYPES,
 };
-pub use identity::{Epoch, EpochError, Epochs, KeyMap, LogicalKey};
+pub use identity::{Epoch, EpochError, Epochs, KeyMap, LogicalKey, StampedNode};
 pub(crate) use replay::Pending;
 pub(crate) use replay::Recipe;
 pub use replay::ReplayDifference;

@@ -82,9 +82,13 @@ pub enum GraphEditError {
     /// A node id of an earlier reconstruction epoch that no longer names a node: the node it named then is derived
     /// (rebuilt, not carried). An authoritative node's id of an earlier epoch resolves to the same node
     /// ([`super::reconstruct::Epochs`]).
-    StaleNodeId { node: NodeId },
+    StaleNodeId { node: NodeId, epoch: Epoch },
     /// A request stamped with an epoch the session has not reached.
     UnknownEpoch { epoch: Epoch },
+    /// A bare node id (no epoch) once the session has adopted a reconstruction (`epoch`, the current one): it could
+    /// name whatever node holds that number now, so it is refused rather than read as current. A bare id is read
+    /// only in epoch 0.
+    UnstampedId { node: NodeId, epoch: Epoch },
     /// An applied edit names a node that has no logical key (the edit cannot be committed by key).
     Unkeyed { node: NodeId },
     /// A mention edit's refusal ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]).
@@ -141,9 +145,13 @@ impl std::fmt::Display for GraphEditError {
             GraphEditError::RegionOpen => f.write_str("a Token edit while a region is open"),
             GraphEditError::NoTokenGraph => f.write_str("a Token edit needs the token graph"),
             GraphEditError::Reconstruct(e) => write!(f, "the Token edit's reconstruction refused: {e}"),
-            GraphEditError::StaleNodeId { node } => write!(
+            GraphEditError::StaleNodeId { node, epoch } => write!(
                 f,
-                "node id {node} of an earlier reconstruction epoch names a derived node (rebuilt, not carried): take it again"
+                "node id {node} of {epoch} names a derived node (rebuilt, not carried): take it again"
+            ),
+            GraphEditError::UnstampedId { node, epoch } => write!(
+                f,
+                "node id {node} has no epoch, and the session is at {epoch}: take the id again (stamped)"
             ),
             GraphEditError::UnknownEpoch { epoch } => {
                 write!(f, "the session has not reached {epoch}")
@@ -264,18 +272,27 @@ fn logged(record: &GraphEdit, keys: &KeyMap, at: f64) -> Result<LoggedEdit, Grap
     })
 }
 
-/// A graph edit request with the reconstruction epoch its node ids were taken in (`None`: the current one).
+/// A graph edit request with the reconstruction epoch each of its node ids was taken in (`None`: a bare id, read only
+/// while the session is at epoch 0).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EditAt {
     pub request: GraphEditRequest,
-    pub epoch: Option<Epoch>,
+    pub stamps: Stamps,
+}
+
+/// The epochs of a request's node ids: `node` for its first (a Token edit's Token, a mention edit's mention), `to`
+/// for a re-point's target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stamps {
+    pub node: Option<Epoch>,
+    pub to: Option<Epoch>,
 }
 
 impl From<GraphEditRequest> for EditAt {
     fn from(request: GraphEditRequest) -> EditAt {
         EditAt {
             request,
-            epoch: None,
+            stamps: Stamps::default(),
         }
     }
 }
@@ -285,7 +302,10 @@ impl GraphEditRequest {
     pub fn at(self, epoch: Epoch) -> EditAt {
         EditAt {
             request: self,
-            epoch: Some(epoch),
+            stamps: Stamps {
+                node: Some(epoch),
+                to: Some(epoch),
+            },
         }
     }
 }
@@ -340,30 +360,35 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         Ok(())
     }
 
-    /// `edit`'s request with every node id it names read in the epoch the edit names ([`super::reconstruct::Epochs`]);
-    /// refused, typed, when one names a derived node of an earlier epoch, or the epoch is unknown.
+    /// `edit`'s request with every node id it names read in the epoch it was stamped with
+    /// ([`super::reconstruct::Epochs`]); refused, typed, when one names a derived node of an earlier epoch, the epoch
+    /// is unknown, or a bare id is given once the session has adopted a reconstruction.
     fn resolve_epoch(&self, edit: EditAt) -> Result<GraphEditRequest, GraphEditError> {
-        let Some(epoch) = edit.epoch else {
-            return Ok(edit.request);
-        };
-        let resolve = |n: NodeId| {
-            self.epochs.resolve(n, epoch).map_err(|e| match e {
-                EpochError::Stale { node } => GraphEditError::StaleNodeId { node },
+        let current = self.epochs.current();
+        let resolve = |n: NodeId, stamp: Option<Epoch>| match stamp {
+            None if current == Epoch::default() => Ok(n),
+            None => Err(GraphEditError::UnstampedId {
+                node: n,
+                epoch: current,
+            }),
+            Some(epoch) => self.epochs.resolve(n, epoch).map_err(|e| match e {
+                EpochError::Stale { node } => GraphEditError::StaleNodeId { node, epoch },
                 EpochError::Unknown { epoch } => GraphEditError::UnknownEpoch { epoch },
-            })
+            }),
         };
+        let s = edit.stamps;
         Ok(match edit.request {
             GraphEditRequest::TokenSet { node, token } => GraphEditRequest::TokenSet {
-                node: resolve(node)?,
+                node: resolve(node, s.node)?,
                 token,
             },
             GraphEditRequest::MentionValue { mention, value } => GraphEditRequest::MentionValue {
-                mention: resolve(mention)?,
+                mention: resolve(mention, s.node)?,
                 value,
             },
             GraphEditRequest::MentionRepoint { mention, to } => GraphEditRequest::MentionRepoint {
-                mention: resolve(mention)?,
-                to: resolve(to)?,
+                mention: resolve(mention, s.node)?,
+                to: resolve(to, s.to)?,
             },
             slot => slot,
         })

@@ -11,8 +11,10 @@
   with ``mention``, ``goal`` and ``token``; the same edit is accepted once the read no longer holds the mention), and
   the Token edits' refusals (``GraphEditRefused`` and its subclasses, among them the reconstruction's,
   ``ReconstructionRefused`` with ``kind`` (one of ``RECONSTRUCTION_REFUSAL_KINDS``) and ``key``, and
-  ``StaleNodeId`` and ``UnknownEpoch``). Node ids are read in the reconstruction epoch they were taken in:
-  ``record()[RECORD_EPOCH]`` (absent: 0) is the current one; a request's ``epoch`` (None: the current one) names its ids'.
+  ``StaleNodeId``, ``UnknownEpoch`` and ``UnstampedId``). Node ids are ``StampedNode`` (``node``, ``epoch``: the
+  reconstruction epoch it was taken in; ``record()[RECORD_EPOCH]``, absent: 0, is the current one): the session's
+  ``mentions()``, ``reads()``, ``graph()`` and refusals hand them out, and a request reads each in its own epoch. A bare
+  int is read only at epoch 0.
 
 Traces are the mechanisms' own: ``qlm.graph.Graph.take_trace`` (working-graph passes), ``qlm.block.explain``
 (one prediction's account) and the composed session's ``trace`` (each value the numeric read emitted).
@@ -52,8 +54,10 @@ from ._engine import (  # noqa: F401
     TokenInOpenSentence,
     TokenMentionsQuantity,
     TokenOutsideVocabulary,
+    StampedNode,
     TokenSet,
     UnknownEpoch,
+    UnstampedId,
     file_sha256,
 )
 
@@ -63,7 +67,7 @@ __all__ = [
     "HeldByOpenRead", "TokenSet", "MentionValue", "MentionRepoint", "SlotSet", "SlotMove", "SlotClear",
     "GraphEditRefused", "NotATokenNode", "TokenInOpenSentence", "EndTokenEdit",
     "SpelledWordEdit", "TokenOutsideVocabulary", "TokenMentionsQuantity", "RegionOpenEdit",
-    "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
+    "TokenHeldByOpenRead", "StaleNodeId", "UnknownEpoch", "UnstampedId", "StampedNode", "RECORD_EPOCH", "ReconstructionRefused", "ReconstructionConflict",
     "AmbiguousIdentity", "PolicyNotForkable", "RECONSTRUCTION_REFUSAL_KINDS",
     "STORY_DIAGNOSTICS_KEYS", "STORY_INDEX_STORES", "STORY_TERM_LOOKUP", "STORY_TERM_DECAYED",
 ]

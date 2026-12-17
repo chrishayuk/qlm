@@ -48,6 +48,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub const NUMERIC_STEP_SEMANTICS: &str = "qlm-block/numeric-step/1";
+/// The family of the numeric read's state: every name of it starts with this.
+pub const NUMERIC_PREFIX: &str = "numeric.";
 pub const NUMERIC_READ: &str = "numeric.read";
 pub const NUMERIC_OFFER: &str = "numeric.offer";
 pub const NUMERIC_CONTINUES: &str = "numeric.continues";
@@ -148,7 +150,9 @@ mod frame_state;
 mod offer;
 pub use author::{SAID_AUTHOR, WORD_AUTHOR};
 use frame_state::FrameState;
-pub use frame_state::{MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, SEGMENT};
+pub use frame_state::{
+    MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, MENTION_PREFIX, SEGMENT,
+};
 mod rows;
 mod settle;
 #[cfg(test)]

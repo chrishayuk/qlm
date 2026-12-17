@@ -21,8 +21,11 @@ pub enum Category {
     Derived,
 }
 
+use crate::effects::state::names as effect;
+use crate::quantity::graph::names as quantity;
+
 /// The committed-Result attribute: a Result the selector accepted into the computational state.
-pub const COMMITTED: &str = "status/committed";
+pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark, and a committed Result's value, level and operands.
@@ -33,9 +36,9 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
     SAID_AUTHOR,
     NODE_MARK,
     COMMITTED,
-    "value",
-    "level",
-    "derived_from",
+    quantity::VALUE,
+    quantity::LEVEL,
+    quantity::DERIVED_FROM,
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
@@ -45,22 +48,22 @@ pub const DERIVED_TYPES: [&str; 27] = [
     qlm_wgraph::basics::ORIGINAL[2],
     qlm_wgraph::basics::ORIGINAL[3],
     // the cycle's read state (crate::quantity::graph::QuantityTypes, crate::cycle::REJECTED)
-    "sentence",
-    "position",
-    "candidate",
-    "asked",
-    "status/expired",
+    quantity::SENTENCE,
+    quantity::POSITION,
+    quantity::CANDIDATE,
+    quantity::ASKED,
+    quantity::EXPIRED,
     crate::cycle::REJECTED,
-    "responds_to",
-    "expresses",
-    "said_value",
-    "length",
+    quantity::RESPONDS_TO,
+    quantity::EXPRESSES,
+    quantity::SAID_VALUE,
+    quantity::LENGTH,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
-    "number",
-    "unknown",
-    "after",
-    "state_of",
-    "version_of",
+    effect::NUMBER,
+    effect::UNKNOWN,
+    effect::AFTER,
+    effect::STATE_OF,
+    effect::VERSION_OF,
     crate::invoke::CONSTANT,
     // the slot memory's Entity identity (crate::cycle::writes::ENTITY_WORD) and its reads (compose::slot_step)
     crate::cycle::ENTITY_WORD,
@@ -80,13 +83,13 @@ pub const DERIVED_TYPES: [&str; 27] = [
 /// state (`numeric.`) and quantity mentions (`mention/`), effect roles (`role:`; and `p<k>`, `p<k>b`, matched
 /// apart).
 pub const DERIVED_PREFIXES: [&str; 7] = [
-    "block.",
-    "prediction/",
-    "slot/",
-    "spell.",
-    "numeric.",
-    "mention/",
-    "role:",
+    crate::token_graph::BLOCK_PREFIX,
+    crate::compose::PREDICTION_PREFIX,
+    crate::slots::SLOT_PREFIX,
+    crate::compose::spell_step::SPELL_PREFIX,
+    crate::compose::numeric_step::NUMERIC_PREFIX,
+    crate::compose::numeric_step::MENTION_PREFIX,
+    effect::ROLE_PREFIX,
 ];
 
 /// The category of type `name`: `declared` are the derived types the composition's operators declare
@@ -122,4 +125,92 @@ pub fn is_committed(g: &Graph, n: NodeId) -> bool {
     (g.types.get(COMMITTED))
         .and_then(|t| g.attr(n, t))
         .is_some_and(|v| *v == qlm_alu::Value::Bool(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compose::numeric_step as numeric;
+    use crate::compose::spell_step as spell;
+    use crate::token_graph as block;
+
+    /// Every named type of a derived family is inside its family's prefix, so the table's prefixes classify it.
+    #[test]
+    fn the_named_types_of_each_family_carry_its_prefix() {
+        let families: [(&str, &[&str]); 4] = [
+            (
+                block::BLOCK_PREFIX,
+                &[
+                    block::KEY,
+                    block::VALUE,
+                    block::EMBED,
+                    block::HEAD_VALUE,
+                    block::POSITION,
+                    block::ROLE,
+                    block::FIRST,
+                ],
+            ),
+            (
+                spell::SPELL_PREFIX,
+                &[
+                    spell::SPELL_KEY,
+                    spell::SPELL_LENGTH,
+                    spell::SPELL_QUERY,
+                    spell::SPELL_SYMBOL,
+                    spell::SPELL_NEXT,
+                ],
+            ),
+            (
+                numeric::NUMERIC_PREFIX,
+                &[
+                    numeric::NUMERIC_READ,
+                    numeric::NUMERIC_OFFER,
+                    numeric::NUMERIC_CONTINUES,
+                    numeric::NUMERIC_POSTERIOR,
+                    numeric::NUMERIC_ANSWERED,
+                    numeric::NUMERIC_READ_BOOLEAN,
+                    numeric::NUMERIC_READ_KEY,
+                    numeric::MENTIONS,
+                    numeric::MENTION_IS,
+                    numeric::SEGMENT,
+                    crate::compose::numeric::NUMERIC_KEPT,
+                ],
+            ),
+            (numeric::MENTION_PREFIX, &[numeric::MENTION_OFFSET]),
+        ];
+        for (prefix, names) in families {
+            for n in names {
+                assert!(n.starts_with(prefix), "{n} is outside {prefix}");
+                assert_eq!(category(n, &[]), Some(Category::Derived), "{n}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_name_is_in_exactly_one_category() {
+        for n in AUTHORITATIVE_TYPES {
+            assert!(
+                !DERIVED_TYPES.contains(&n) && !DERIVED_PREFIXES.iter().any(|p| n.starts_with(p)),
+                "{n}"
+            );
+            assert_eq!(category(n, &[]), Some(Category::Authoritative));
+        }
+        assert_eq!(
+            category("an.undeclared.type", &[]),
+            None,
+            "a type in no category is a finding"
+        );
+        assert_eq!(
+            category("p3", &[]),
+            Some(Category::Derived),
+            "an effect role"
+        );
+        assert_eq!(category("p3b", &[]), Some(Category::Derived));
+        assert_eq!(category("p", &[]), None);
+        assert_eq!(
+            category("mine", &["mine".into()]),
+            Some(Category::Derived),
+            "declared by an operator"
+        );
+    }
 }

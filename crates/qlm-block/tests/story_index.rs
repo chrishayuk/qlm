@@ -209,7 +209,9 @@ fn reading(s: &mut Session) -> (Vec<u64>, StorySplit, usize, usize) {
 }
 
 fn token_set(s: &mut Session, node: NodeId, token: u32) {
-    s.apply_graph_edit(GraphEditRequest::TokenSet { node, token })
+    // `node` is taken from the graph now: stamped with the current epoch
+    let at = s.epoch();
+    s.apply_graph_edit(GraphEditRequest::TokenSet { node, token }.at(at))
         .unwrap();
     s.base().check_indexes().unwrap();
 }

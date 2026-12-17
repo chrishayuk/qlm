@@ -9,6 +9,7 @@ use super::steps::PlacedStep;
 use super::SpellStep;
 use crate::model::Model;
 use crate::story::{StoryAdmission, StorySession, UNTRACKED};
+use crate::token_graph::BLOCK_PREFIX;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
@@ -236,11 +237,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     fn position_rows(&self) -> Vec<(String, Vec<f64>)> {
         let i = self.base.inspect();
         let mut rows = vec![
-            ("block.x".to_string(), i.x),
-            ("block.base".to_string(), i.reads.base),
+            (format!("{BLOCK_PREFIX}x"), i.x),
+            (format!("{BLOCK_PREFIX}base"), i.reads.base),
         ];
         for p in i.reads.parts {
-            rows.push((format!("block.read.{}", p.source), p.contribution));
+            rows.push((format!("{BLOCK_PREFIX}read.{}", p.source), p.contribution));
         }
         rows
     }

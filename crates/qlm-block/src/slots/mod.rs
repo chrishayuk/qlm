@@ -131,8 +131,11 @@ impl PartialEq for SlotMemory {
 
 /// The slot relation of a class, and back (a slot edge's relation is named `slot/<class>`).
 pub(crate) fn relation(class: u32) -> String {
-    format!("slot/{class}")
+    format!("{SLOT_PREFIX}{class}")
 }
+
+/// The family of the slot relations (`slot/<class>`).
+pub const SLOT_PREFIX: &str = "slot/";
 fn class_of(g: &Graph, rel: qlm_wgraph::basics::TypeId) -> Option<u32> {
     g.types.name(rel).strip_prefix("slot/")?.parse().ok()
 }

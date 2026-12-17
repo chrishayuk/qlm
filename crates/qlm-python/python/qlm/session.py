@@ -139,9 +139,13 @@ class Session:
           told apart after the edit, ``PolicyNotForkable`` for a read policy that cannot give its initial state (a Python factory
           can: it is called again for every read, so it must be a function of its text), and kind
           ``authoritative_state_differs`` when the edit would change a committed Result.
-        - Any request naming a node id held from before a Token edit: an authoritative node's id (a Token, a committed
-          Result) resolves to the same node; a derived node's is refused with ``StaleNodeId`` (``node``), nothing
-          changed.
+        - Node ids: the session hands out ``qlm.observe.StampedNode`` (``node``, ``epoch``: the reconstruction epoch it
+          was taken in; each accepted Token edit is one, ``record()[qlm.observe.RECORD_EPOCH]``) from ``mentions()``,
+          ``reads()``, ``graph()``, ``record()`` and refusals, and a request reads each id in its own epoch: an
+          authoritative node's (a Token, a committed Result) resolves to the same node; a derived node's of an earlier
+          epoch is refused with ``StaleNodeId``; an epoch not reached with ``UnknownEpoch``. A bare int is read only
+          at epoch 0; after a reconstruction it is refused with ``UnstampedId`` (it could name whatever holds that
+          number now). Nothing is changed by a refusal.
         - ``MentionValue(mention, value)``: a mention takes a value (int or Fraction). Refused for a node that is not a
           mention, a value that is not a number and a mention identified with a Result.
         - ``MentionRepoint(mention, to)``: a mention is identified with the earlier committed Result ``to``. Refused

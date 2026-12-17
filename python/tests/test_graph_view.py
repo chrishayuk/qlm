@@ -13,7 +13,10 @@ constant changes the next distribution and is recorded; refusals are named; read
 
     QLM_HOME=... [QLM_NUMERIC_CK=<checkpoint>] python python/tests/test_graph_view.py
 """
-import os, shutil, sys, tempfile
+import os
+import shutil
+import sys
+import tempfile
 import numpy as np
 import qlm
 from qlm import observe as E
@@ -196,7 +199,8 @@ def part2(ck):
     first = [x[V["node"]] for x in s.mentions()[:2]]
     check(said[0][V["operands"]][:2] == first, "the first read's operands are its question's mentions")
     check(all(r[V["results"]] and r[V["step"]] > 0 for r in said), "each read lists the Results it wrote and its step")
-    offered = lambda r: [n for n, _ in r[V["results"]]] + r[V["operands"]]
+    def offered(r):
+        return [n for n, _ in r[V["results"]]] + r[V["operands"]]
     check(all(e in offered(r) for r in said for e in r[V["said"]][0][V["expresses"]]), "a saying expresses what its read offered")
     # an intervention, the text held constant
     a, b = run(), run(lambda s: s.apply_graph_edit(E.MentionValue(s.mentions()[0][V["node"]], 9)))
@@ -252,7 +256,8 @@ def part4():
               token=end + 5)
         unk = m.index["<unk>"]
         typed(E.TokenSet(toks[0], unk), E.SpelledWordEdit, "the spelled-word stand-in", token=unk)
-        typed(E.TokenSet(10 ** 9, word), E.NotATokenNode, "a node that is not a Token", node=10 ** 9)
+        typed(E.TokenSet(10 ** 9, word), E.NotATokenNode, "a node that is not a Token",
+              node=E.StampedNode(10 ** 9, 0))
         try:
             s.apply_graph_edit((toks[0], word))
             check(False, "a tuple is not an edit request")
@@ -271,7 +276,7 @@ def part4():
         check(s.story_diagnostics()["indexes"] is None, "after a Token edit the stores are rebuilt indexes")
         K = E.GRAPH_EDIT_KEYS
         got = s.record().get(E.GRAPH_EDITS_KEY, [])
-        check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == toks[0]
+        check(len(got) == 1 and got[0][K["kind"]] == K["token_set"] and got[0][K["node"]] == s.graph().nodes_of("token")[0]
               and got[0][K["new"]] == word and got[0][K["provenance"]] == E.GRAPH_EDIT_PROVENANCE,
               "a Token edit is recorded")
         check(s.graph().attr(toks[0], E.GRAPH_EDIT_MARK) == 0, "the edited Token carries the mark")
@@ -291,13 +296,20 @@ def part4():
         # the same Token; an id taken now needs no epoch
         check(s.record().get(E.RECORD_EPOCH, 0) == 1, "the edit's reconstruction is epoch 1")
         s.push_text(" and")  # the next word: no read is open
-        s.apply_graph_edit(E.TokenSet(toks[1], word, epoch=0))
-        check(s.graph().token(s.graph().nodes_of("token")[1]) == word, "the epoch-0 Token id edited the same Token")
+        check(isinstance(toks[1], E.StampedNode) and toks[1].epoch == 0, f"the graph hands out stamped ids ({toks[1]!r})")
+        s.apply_graph_edit(E.TokenSet(toks[1], word))
+        now = s.graph().nodes_of("token")[1]
+        check(now.epoch == 2 and s.graph().token(now) == word, "the epoch-0 Token id edited the same Token")
         try:
-            s.apply_graph_edit(E.TokenSet(toks[1], word, epoch=7))
+            s.apply_graph_edit(E.TokenSet(E.StampedNode(now.node, 7), word))
             check(False, "an epoch not reached is refused")
         except E.UnknownEpoch:
             check(True, "an epoch not reached is refused (UnknownEpoch)")
+        try:
+            s.apply_graph_edit(E.TokenSet(now.node, word))
+            check(False, "a bare id after a reconstruction is refused")
+        except E.UnstampedId as e:
+            check(e.node == now.node, "a bare id after a reconstruction is refused (UnstampedId)")
         # the reconstruction's refusals, by name and kind
         kinds = E.RECONSTRUCTION_REFUSAL_KINDS
         check({"target_gone", "target_changed", "ambiguous_identity", "policy_not_forkable",
@@ -358,13 +370,19 @@ def part5_mentions(m):
     epoch = s.record().get(E.RECORD_EPOCH, 0)
     check(epoch == 1, f"one reconstruction ({epoch})")
     after = [x[K["node"]] for x in s.mentions()]
-    s.apply_graph_edit(E.MentionValue(after[0], 3))
-    check(s.mentions()[0][K["value"]] == 3, "a mention id taken after the reconstruction is read as it is")
+    check(after[0].epoch == 1, f"mentions are stamped with the current epoch ({after[0]!r})")
     try:
-        s.apply_graph_edit(E.MentionValue(before[0], 4, epoch=0))
+        s.apply_graph_edit(E.MentionValue(after[0].node, 3))
+        check(False, "a bare mention id after a reconstruction is refused")
+    except E.UnstampedId:
+        check(True, "a bare mention id after a reconstruction is refused (UnstampedId)")
+    s.apply_graph_edit(E.MentionValue(after[0], 3))
+    check(s.mentions()[0][K["value"]] == 3, "a mention id taken after the reconstruction is accepted")
+    try:
+        s.apply_graph_edit(E.MentionValue(before[0], 4))
         check(False, "a mention id of epoch 0 is stale")
     except E.StaleNodeId as e:
-        check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId)")
+        check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId, .node its StampedNode)")
 
 
 part1()
