@@ -469,6 +469,7 @@ fn run_cycle<'py>(
         return Err(err("goal_test is a callable or {\"kind\", \"carries\"}"));
     };
     let cfg = cy::CycleConfig {
+        search: cy::Search::PROPOSAL,
         max_steps,
         beam,
         max_branches,
@@ -495,10 +496,12 @@ fn run_cycle<'py>(
         .as_ref()
         .map(|(bind, _, alu)| cy::InvokeTransform {
             caps: &caps,
-            address: &inv_score,
-            bind,
+            binding: cy::Binding::Counted {
+                address: &inv_score,
+                bind,
+                extra: None,
+            },
             alu,
-            extra: None,
         });
     let eff = eff_parts.as_ref().map(|(_, alu)| cy::EffectTransform {
         effects: &effects,

@@ -85,6 +85,10 @@ pub enum RefusalReason {
     State(StateError),
     /// Anything else the transform refuses (an unknown op id, an operand without a value, an execution refusal).
     Invalid(String),
+    /// A caller's execution bound refused this application: the ALU's result or work bits for a supplied operation,
+    /// the program's step bound for an acquired one. Counted apart ([`CycleOutcome::bound_refused_by_kind`]); the
+    /// cycle goes on.
+    Bound,
     /// The allowance the driver gave (the rest of the kind's work account) ran out: the driver stops, `Spent`.
     Spent,
 }
@@ -146,9 +150,67 @@ pub struct StepBounds {
     pub dense: DenseBounds,
 }
 
+/// Where the beam cuts at each depth.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    /// At most `beam` proposals are applied, best first; every continued child extends.
+    Applied,
+    /// Every proposal is applied, in enumeration order; the best `beam` continued children (by their score) are the
+    /// parents the next depth extends.
+    Parents,
+}
+
+/// When a step is scored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepScore {
+    /// At proposal: each transform's log-probability, plus its kind's prior, renormalised over the union of a
+    /// derivation's proposals; a derivation's score is the sum over its steps.
+    Proposal,
+    /// After execution: the transform scores the children applied at a depth, all at once
+    /// ([`Transform::score_applied`]), and a child's score is that raw score. Needs exactly one transform.
+    Executed,
+}
+
+/// Which applied derivations are kept apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dedup {
+    /// Candidates with one template id: the first in order is kept.
+    Template,
+    /// Every candidate is kept.
+    None,
+}
+
+/// How the one driver searches: declared policy data, so families that search differently share the driver
+/// ("unification does not mean uniformity"; T1.2c).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Search {
+    pub cut: Cut,
+    pub score: StepScore,
+    pub dedup: Dedup,
+}
+
+impl Search {
+    /// Proposals scored and beamed before application, deduplicated by template: the cycle's search since it was
+    /// built (invocation, effects, dense maps, the step chain).
+    pub const PROPOSAL: Search = Search {
+        cut: Cut::Applied,
+        score: StepScore::Proposal,
+        dedup: Dedup::Template,
+    };
+    /// Every proposal applied, scored after execution, the best `beam` extended, nothing deduplicated: the numeric
+    /// read's derivations.
+    pub const EXHAUSTIVE: Search = Search {
+        cut: Cut::Parents,
+        score: StepScore::Executed,
+        dedup: Dedup::None,
+    };
+}
+
 /// The cycle's bounds. Every one is the caller's; per-kind arrays are indexed by [`Kind::index`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CycleConfig {
+    /// How it searches.
+    pub search: Search,
     /// Steps in one derivation.
     pub max_steps: usize,
     /// Steps applied per depth (refused applications do not count).
@@ -382,6 +444,8 @@ pub struct CycleOutcome {
     pub work_by_kind: [u64; 3],
     /// Applications refused (their regions discarded), per kind.
     pub refused_by_kind: [u64; 3],
+    /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
+    pub bound_refused_by_kind: [u64; 3],
 }
 
 /// One step kind. The driver ([`super::run_cycle`]) owns the beam, budgets, regions, templates, goal tests,
@@ -411,6 +475,31 @@ pub trait Transform {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Applied, StepRefusal>;
+    /// Under [`StepScore::Executed`]: one raw score per child applied at this depth (in application order), each
+    /// child's last step being this transform's (log-linear: P ∝ exp(score)). A transform that scores at proposal
+    /// refuses.
+    fn score_applied(
+        &self,
+        _g: &Graph,
+        _t: &CycleTypes,
+        _children: &[&Partial],
+    ) -> Result<Vec<f64>, String> {
+        Err(format!(
+            "a {} transform scores at proposal, not after execution",
+            self.kind().name()
+        ))
+    }
+}
+
+/// Scores the derivations a depth applied, after their execution: the hook of [`StepScore::Executed`] (the numeric
+/// read's derivation policy). Stateful: it is called once per depth, in order.
+pub trait AppliedScorer {
+    fn score(
+        &mut self,
+        g: &Graph,
+        t: &CycleTypes,
+        children: &[&Partial],
+    ) -> Result<Vec<f64>, String>;
 }
 
 /// A goal test's decision, with an optional stopping log-probability.

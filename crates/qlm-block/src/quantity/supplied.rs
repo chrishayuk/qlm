@@ -66,6 +66,22 @@ pub fn set() -> Result<&'static SuppliedSet, String> {
         .map_err(Clone::clone)
 }
 
+/// The provenance of a Result an operation of the library produced: a supplied operation's is Supplied, labelled with
+/// its ALU operation's name (the label its Results have always carried); an acquired capability's is Acquired,
+/// labelled with its name. Both name the entry's content id (`by`): one operation identity.
+pub fn provenance(cap: &Invocable) -> Result<qlm_wgraph::Provenance, String> {
+    use qlm_wgraph::{Mode, ModelRef, Provenance};
+    let (mode, op) = match set()?.op_of(&cap.id.bytes()) {
+        Some(op) => (Mode::Supplied, op.name().to_string()),
+        None => (Mode::Acquired, cap.name.clone()),
+    };
+    Ok(Provenance {
+        mode,
+        by: Some(ModelRef(cap.id.bytes())),
+        op,
+    })
+}
+
 /// What one application of a supplied operation gave: its value, or nothing, and whether a caller bound (the ALU's
 /// result or work bits) refused it, as [`qlm_alu::ErrorClass::Resource`] does for a direct ALU call.
 pub fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {

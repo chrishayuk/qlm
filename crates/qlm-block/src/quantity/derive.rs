@@ -345,7 +345,7 @@ pub(super) fn derive_with(
 }
 
 /// exp(s − max) / Σ, the sum in numpy's pairwise order.
-fn softmax(s: &[f64]) -> Vec<f64> {
+pub(crate) fn softmax(s: &[f64]) -> Vec<f64> {
     if s.is_empty() {
         return Vec::new();
     }

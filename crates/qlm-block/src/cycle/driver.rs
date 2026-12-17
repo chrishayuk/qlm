@@ -66,8 +66,11 @@ pub fn run_cycle(
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
 ) -> Result<CycleOutcome, String> {
-    if cfg.beam == 0 {
-        return Err("a beam of 0".into());
+    if cfg.beam == 0 && cfg.search.cut == Cut::Applied {
+        return Err("a beam of 0 (nothing would be applied)".into());
+    }
+    if cfg.search.score == StepScore::Executed && transforms.len() != 1 {
+        return Err("a search scored after execution takes exactly one transform".into());
     }
     if cfg.max_branches == 0 {
         return Err("max_branches of 0 (the first step is a branch)".into());
@@ -116,6 +119,7 @@ pub fn run_cycle(
     let mut rejected: Vec<Rejection> = Vec::new();
     let mut rejected_nodes = 0usize;
     let (mut expansions, mut work, mut refused) = ([0u64; 3], [0u64; 3], [0u64; 3]);
+    let mut bound_refused = [0u64; 3];
     let mut status = None;
     'depths: for depth in 0..cfg.max_steps {
         if frontier.is_empty() {
@@ -132,21 +136,27 @@ pub fn run_cycle(
                 break 'depths;
             }
         }
-        cands.sort_by(|a, b| {
-            (b.total.total_cmp(&a.total))
-                .then(a.p.kind.cmp(&b.p.kind))
-                .then(a.p.op.cmp(&b.p.op))
-                .then(a.p.operands.cmp(&b.p.operands))
-                .then(a.parent.cmp(&b.parent))
-                .then(a.template.cmp(&b.template))
-        });
-        let mut seen = HashSet::new();
-        cands.retain(|c| seen.insert(c.template));
+        // scored at proposal: best first; scored after execution: applied in enumeration order
+        if cfg.search.score == StepScore::Proposal {
+            cands.sort_by(|a, b| {
+                (b.total.total_cmp(&a.total))
+                    .then(a.p.kind.cmp(&b.p.kind))
+                    .then(a.p.op.cmp(&b.p.op))
+                    .then(a.p.operands.cmp(&b.p.operands))
+                    .then(a.parent.cmp(&b.parent))
+                    .then(a.template.cmp(&b.template))
+            });
+        }
+        if cfg.search.dedup == Dedup::Template {
+            let mut seen = HashSet::new();
+            cands.retain(|c| seen.insert(c.template));
+        }
         let last_depth = depth + 1 == cfg.max_steps;
+        let depth_start = chains.len();
 
         let (mut next, mut applied, mut reached) = (Vec::new(), 0, false);
         for c in cands {
-            if applied >= cfg.beam {
+            if cfg.search.cut == Cut::Applied && applied >= cfg.beam {
                 break;
             }
             if cancelled() {
@@ -184,9 +194,18 @@ pub fn run_cycle(
                 {
                     a
                 }
-                _ => {
+                other => {
                     g.discard_region(&region).map_err(err)?;
                     refused[k] += 1;
+                    if matches!(
+                        other,
+                        Err(StepRefusal {
+                            reason: RefusalReason::Bound,
+                            ..
+                        })
+                    ) {
+                        bound_refused[k] += 1;
+                    }
                     continue;
                 }
             };
@@ -223,11 +242,7 @@ pub fn run_cycle(
                 Verdict::Accept if !child.is_connected() => Verdict::Continue,
                 v => v,
             };
-            child.log_score += match (verdict, d.stop_log_prob) {
-                (Verdict::Accept, Some(lp)) => lp,
-                (Verdict::Continue, Some(lp)) => (-lp.exp_m1()).ln(),
-                _ => 0.0,
-            };
+            child.log_score += stop_term(verdict, d.stop_log_prob);
             child.steps.last_mut().expect("pushed").stop_log_prob = d.stop_log_prob;
             applied += 1;
             // a Reject, or a Continue that can never be extended: stored as marked evidence within the bound
@@ -290,9 +305,19 @@ pub fn run_cycle(
             }
             chains.push((child, verdict));
         }
+        if cfg.search.score == StepScore::Executed {
+            next = score_executed(g, t, transforms[0], &mut chains[depth_start..])?;
+        }
         if reached {
             status = Some(Status::Reached);
             break;
+        }
+        if cfg.search.cut == Cut::Parents {
+            // the best `beam` continued children, by score (stable: ties in application order)
+            next.sort_by(|a, b| {
+                (b.log_score.partial_cmp(&a.log_score)).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            next.truncate(cfg.beam);
         }
         frontier = next;
     }
@@ -309,7 +334,41 @@ pub fn run_cycle(
         expansions_by_kind: expansions,
         work_by_kind: work,
         refused_by_kind: refused,
+        bound_refused_by_kind: bound_refused,
     })
+}
+
+/// [`StepScore::Executed`]: the transform scores the children one depth applied (`depth`, in application order); each
+/// child's score becomes its log-score (its stopping term kept) and its last step's raw and combined score. Returns
+/// the continued children, in application order: the next frontier before the cut.
+fn score_executed(
+    g: &Graph,
+    t: &CycleTypes,
+    transform: &dyn Transform,
+    depth: &mut [(Partial, Verdict)],
+) -> Result<Vec<Partial>, String> {
+    if depth.is_empty() {
+        return Ok(Vec::new());
+    }
+    let children: Vec<&Partial> = depth.iter().map(|(p, _)| p).collect();
+    let scores = transform.score_applied(g, t, &children)?;
+    if scores.len() != depth.len() {
+        return Err(format!(
+            "the transform gave {} scores for {} children",
+            scores.len(),
+            depth.len()
+        ));
+    }
+    let mut next = Vec::new();
+    for ((child, verdict), s) in depth.iter_mut().zip(scores) {
+        let last = child.steps.last_mut().expect("an applied child has a step");
+        (last.raw, last.combined) = (s, s);
+        child.log_score = s + stop_term(*verdict, last.stop_log_prob);
+        if *verdict == Verdict::Continue {
+            next.push(child.clone());
+        }
+    }
+    Ok(next)
 }
 
 /// [`run_cycle`] inside one outer region (`scope.region`): when the cycle ends, only the best `scope.keep`
@@ -462,6 +521,16 @@ fn propose_for(
         });
     }
     Ok(false)
+}
+
+/// What a goal test's stopping probability adds to a derivation's score: log P(stop) for an accept, log(1 − P(stop))
+/// for a continue, nothing otherwise.
+fn stop_term(verdict: Verdict, stop_log_prob: Option<f64>) -> f64 {
+    match (verdict, stop_log_prob) {
+        (Verdict::Accept, Some(lp)) => lp,
+        (Verdict::Continue, Some(lp)) => (-lp.exp_m1()).ln(),
+        _ => 0.0,
+    }
 }
 
 fn chain(p: Partial, verdict: Verdict) -> Chain {

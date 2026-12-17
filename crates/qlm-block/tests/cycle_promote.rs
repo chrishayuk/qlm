@@ -52,10 +52,12 @@ fn cycle(
     let alu = alu();
     let inv = InvokeTransform {
         caps,
-        address,
-        bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address,
+            bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = oracle(45);
     let cfg = config(max_steps, 4, Bindings::Distinct);

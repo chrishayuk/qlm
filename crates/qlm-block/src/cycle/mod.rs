@@ -39,14 +39,14 @@ pub use distribution::{
 pub use driver::{run_cycle, run_cycle_scoped};
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
-pub use invoke::InvokeTransform;
+pub use invoke::{Binding, InvokeTransform, ResultBound};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
-    Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
-    GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
-    Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
-    Verdict, Version,
+    Applied, AppliedScorer, Chain, Cut, CycleConfig, CycleOutcome, CycleTypes, Decision, Dedup,
+    DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
+    RefusalReason, Rejection, Scope, Scorer, Search, Status, StepBounds, StepRecord, StepRefusal,
+    StepScore, Template, TemplateStep, Transform, Verdict, Version,
 };
 pub use writes::{
     apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,

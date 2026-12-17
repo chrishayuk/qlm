@@ -354,7 +354,7 @@ pub fn write_derivations(
     Ok(nodes)
 }
 
-fn link_candidates(
+pub(crate) fn link_candidates(
     d: &Derivations,
     nodes: &[NodeId],
     goal: NodeId,
@@ -417,12 +417,13 @@ impl GraphDerivation<'_> {
     }
 }
 
-/// Derivations over the quantity state held by the graph: the operands of every transformation
-/// are read from the Quantity nodes `records` and from earlier Result nodes, each result is written
-/// as it is derived, and the goal is linked to every item by its probability. Returns the
-/// derivation set (the policy's view) and each item's node.
+pub use super::derive_cycle::derive_on_graph;
+
+/// THE BUILDER'S PATH, kept for one commit as the parity reference of T1.2c-a (tests/derive_driver_parity.rs) and
+/// deleted in the next: the Builder's derivations over the quantity state held by the graph.
+#[doc(hidden)]
 #[allow(clippy::too_many_arguments)]
-pub fn derive_on_graph(
+pub fn derive_on_graph_builder(
     state: &QuantityState,
     policy: &mut dyn DerivationPolicy,
     cfg: &DeriveConfig,

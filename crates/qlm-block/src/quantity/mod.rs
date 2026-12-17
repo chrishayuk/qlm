@@ -28,6 +28,7 @@
 //! and `q-lm-arch/v6/numread.py` (`frame`, `fmt`, `_NS`).
 
 mod derive;
+mod derive_cycle;
 mod express;
 pub mod graph;
 pub mod mention;

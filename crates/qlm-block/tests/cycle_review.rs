@@ -60,10 +60,12 @@ fn invoke_run(
     let (alu, b, address) = (alu(), BindTable::new(0.5).unwrap(), uniform(2));
     let inv = InvokeTransform {
         caps: &c,
-        address: &address,
-        bind: &b,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &address,
+            bind: &b,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     run_cycle(g, t, None, inputs, &[], &[&inv], test, cfg, None).unwrap()
 }
@@ -395,10 +397,12 @@ fn a_malformed_scored_goal_is_refused() {
     let (alu, b, address) = (alu(), BindTable::new(0.5).unwrap(), uniform(1));
     let inv = InvokeTransform {
         caps: &c,
-        address: &address,
-        bind: &b,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &address,
+            bind: &b,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let cfg = config(1, 1, Bindings::WithRepetition);
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &wrong, &cfg, None).unwrap_err();

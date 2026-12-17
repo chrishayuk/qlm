@@ -386,6 +386,7 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
     expansions[Kind::Dense.index()] = chain.len() as u64;
     work[Kind::Dense.index()] = chain.iter().map(|s| s.op.work()).sum();
     CycleConfig {
+        search: crate::cycle::Search::PROPOSAL,
         max_steps: chain.len(),
         beam: 1,
         max_branches: 1,
