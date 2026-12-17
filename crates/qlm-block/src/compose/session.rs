@@ -148,6 +148,9 @@ pub const BROKEN: &str = "the session ended: a failed request could not be rolle
 pub const RECORD_EPOCH: &str = "epoch";
 /// Nodes and edges beyond those of the pushed tokens (a document's own fixed nodes).
 pub const DOCUMENT_SPARE: usize = 16;
+/// The effect roles a composed session's cycle types are interned with ([`crate::cycle::CycleTypes::intern`]): one, the
+/// subject. Every cycle over a session's graph interns the same, so no type name is new.
+pub const SESSION_EFFECT_ROLES: usize = 1;
 
 /// The budgets of a composed session's document graph: typed nodes at most a few per pushed id,
 /// edges per node bounded likewise.
@@ -199,7 +202,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 ));
             }
         }
-        let cycle_types = crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), 1);
+        let cycle_types =
+            crate::cycle::CycleTypes::intern(&mut doc.graph_mut(), SESSION_EFFECT_ROLES);
         let below = order.len();
         super::steps::check(&order, &[below])?;
         super::steps::refuse_reads(&order, 0).map_err(|e| e.to_string())?;

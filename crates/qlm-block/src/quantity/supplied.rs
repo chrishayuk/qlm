@@ -7,7 +7,6 @@
 use crate::invoke::Invocable;
 use crate::quantity::Domain;
 use qlm_alu::{Alu, AluError, AluOp, Value};
-use qlm_program::contract::{Limit, Outcome};
 use qlm_program::primitive::{alu_operation, run, Refusal, PRIMITIVE_ARITY, PRIMITIVE_STEPS};
 use std::sync::OnceLock;
 
@@ -80,22 +79,6 @@ pub fn provenance(cap: &Invocable) -> Result<qlm_wgraph::Provenance, String> {
         by: Some(ModelRef(cap.id.bytes())),
         op,
     })
-}
-
-/// What one application of a supplied operation gave: its value, or nothing, and whether a caller bound (the ALU's
-/// result or work bits) refused it, as [`qlm_alu::ErrorClass::Resource`] does for a direct ALU call.
-pub fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {
-    // No allowance beyond the program's own: the execution is bounded by `min(work, allowance)` = the supplied
-    // program's `work` ([`PRIMITIVE_STEPS`]) and by its declared step bound (max 6), and the ALU's bit limits
-    // are the caller's `alu`. u64::MAX here hides no limit; it only adds none.
-    match op
-        .apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX)
-        .outcome
-    {
-        Outcome::Success(mut v) if v.len() == 1 => (v.pop(), false),
-        Outcome::Exhausted(Limit::ResultBits | Limit::WorkBits) => (None, true),
-        _ => (None, false),
-    }
 }
 
 /// The binary ALU operation `op` as its one-node program ([`qlm_program::primitive`], built once, in [`set`]). Its id

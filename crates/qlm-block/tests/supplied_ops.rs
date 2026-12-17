@@ -3,7 +3,19 @@
 //! bound) over a grid of integers, rationals, zero and values at the ALU's bit limits.
 
 use qlm_alu::{Alu, AluOp, ErrorClass, Limits, SymbolId, Value};
-use qlm_block::quantity::supplied::{apply, supplied};
+use qlm_block::invoke::{Classified, Invocable};
+use qlm_block::quantity::supplied::supplied;
+
+/// One application of a supplied operation by the one refusal rule (Invocable::classify): its value, or nothing, and
+/// whether a caller bound (the ALU's result or work bits) refused it, as ErrorClass::Resource does for the ALU.
+fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, bool) {
+    let applied = op.apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX);
+    match op.classify(applied, u64::MAX) {
+        Classified::Value(v) => (Some(v), false),
+        Classified::BitBound => (None, true),
+        _ => (None, false),
+    }
+}
 
 fn grid() -> Vec<Value> {
     let mut v: Vec<Value> = [-7i64, -1, 0, 1, 2, 3, 12, 1000, 65_536]
@@ -120,7 +132,7 @@ fn a_derivations_refused_count_is_the_alus() {
     }
     .split("100000 and 300000 and 7 .");
     let small = Alu::new(Limits::bounded(20, 64));
-    let st = QuantityState::read(&toks, &lex, &small).unwrap();
+    let st = qlm_block::transitional::quantity_state(&toks, &lex, &small).unwrap();
     let ops = vec![AluOp::Add, AluOp::Sub, AluOp::Mul, AluOp::Div];
     let cfg = DeriveConfig {
         ops: ops.clone(),

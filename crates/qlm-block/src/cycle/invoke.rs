@@ -4,13 +4,13 @@
 //! logic: address, arity/domain/definedness filter, a bind table) or exhaustive binding (the numeric read's
 //! derivations).
 
+use super::search::AppliedScorer;
 use super::types::*;
 use super::{check_scores, is_rejected};
 use crate::invoke::enumerate::{candidates, Enumerate};
-use crate::invoke::{is_constant, BindTable, Invocable, Operand};
+use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
 use crate::quantity::graph::write_result;
 use qlm_alu::{Alu, Value};
-use qlm_program::contract::{Limit, Outcome};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::cell::RefCell;
@@ -201,19 +201,21 @@ impl Transform for InvokeTransform<'_> {
         let applied = cap.apply_outcome(&args, self.alu, allowance);
         let used = applied.steps;
         let refuse = |reason| StepRefusal { reason, work: used };
-        let value = match &applied.outcome {
-            Outcome::Success(v) if v.len() == 1 => v.first().cloned(),
-            _ => None,
-        };
-        let Some(value) = value else {
-            return Err(refuse(refusal(cap, &applied, allowance)));
+        // the one refusal rule (Invocable::classify), read as the driver's reasons
+        let value = match cap.classify(applied, allowance) {
+            Classified::Value(v) => v,
+            Classified::Spent => return Err(refuse(RefusalReason::Spent)),
+            Classified::StepBound | Classified::BitBound => {
+                return Err(refuse(RefusalReason::Bound))
+            }
+            Classified::Refused => {
+                return Err(refuse(RefusalReason::Invalid(REFUSED_ARGUMENTS.into())))
+            }
         };
         let depth = at.depth() + 1;
         if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
             if b.exceeds(&value, depth) {
-                return Err(refuse(RefusalReason::Invalid(
-                    "beyond the result bound".into(),
-                )));
+                return Err(refuse(RefusalReason::ResultBound));
             }
         }
         let prov = crate::quantity::supplied::provenance(cap)
@@ -248,26 +250,8 @@ impl Transform for InvokeTransform<'_> {
     }
 }
 
-/// Why an application that gave no value is refused: the step bound reached with less than the program's work left
-/// is the driver's account running out (Spent); the step bound otherwise, or the ALU's result or work bits, is a
-/// caller's execution bound (Bound); anything else (outside the domain, a contract or execution refusal) is Invalid.
-fn refusal(cap: &Invocable, applied: &crate::invoke::Application, allowance: u64) -> RefusalReason {
-    let limit = cap.work.min(allowance);
-    let steps = match (&applied.outcome, applied.contract) {
-        (Outcome::OutsideDomain { .. }, None) => false,
-        (_, None) => applied.steps >= limit,
-        (o, Some(_)) => matches!(o, Outcome::Exhausted(Limit::TotalSteps)),
-    };
-    let bits = matches!(
-        applied.outcome,
-        Outcome::Exhausted(Limit::ResultBits | Limit::WorkBits)
-    );
-    match (steps, bits) {
-        (true, _) if allowance < cap.work => RefusalReason::Spent,
-        (true, _) | (_, true) => RefusalReason::Bound,
-        _ => RefusalReason::Invalid("the capability refused its arguments".into()),
-    }
-}
+/// The message of an application the capability refused (outside its domain, a contract or execution refusal).
+pub const REFUSED_ARGUMENTS: &str = "the capability refused its arguments";
 
 impl InvokeTransform<'_> {
     /// [`Binding::Exhaustive`]'s proposals for `at` (see there), in its order; each with log-probability 0 (scored

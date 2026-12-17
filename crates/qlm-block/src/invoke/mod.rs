@@ -28,5 +28,5 @@ pub use constant::{is_constant, write_constant, CONSTANT};
 pub use keys::CountedKeys;
 pub use step::{
     invoke_step, operands, state_features, state_features_of, Applied as Application, Bindings,
-    Invocable, InvokeConfig, Operand, StepCandidate,
+    Classified, Invocable, InvokeConfig, Operand, StepCandidate,
 };

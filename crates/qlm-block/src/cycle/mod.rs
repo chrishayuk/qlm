@@ -24,8 +24,11 @@ mod dense;
 mod distribution;
 mod driver;
 mod effect;
+mod executed;
 mod goal;
 mod invoke;
+mod scoped;
+mod search;
 pub mod selection;
 mod template;
 mod types;
@@ -36,17 +39,21 @@ pub use distribution::{
     Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
     Settlement, DISTRIBUTION_STEP_SEMANTICS,
 };
-pub use driver::{run_cycle, run_cycle_scoped};
+pub use driver::run_cycle;
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
+pub use scoped::run_cycle_scoped;
+pub use search::{
+    AppliedScorer, Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS,
+};
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
-    Applied, AppliedScorer, Chain, Cut, CycleConfig, CycleOutcome, CycleTypes, Decision, Dedup,
-    DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
-    RefusalReason, Rejection, Scope, Scorer, Search, Status, StepBounds, StepRecord, StepRefusal,
-    StepScore, Template, TemplateStep, Transform, Verdict, Version,
+    Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
+    GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
+    Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
+    Verdict, Version,
 };
 pub use writes::{
     apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,

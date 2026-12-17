@@ -319,7 +319,12 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 /// else is released, and only the kept chains are reported. Without it every step stays in the graph (sibling state
 /// versions of an entity then make its current state refused as branched).
 ///
-/// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind}; each chain {template
+/// The search is the cycle's proposal search ([`cy::Search::PROPOSAL`]). The exhaustive search is not offered here: it
+/// needs a scorer called after execution (cycle::AppliedScorer), which Python cannot supply until S2.2e's
+/// cycle::Scorer; its one caller is the numeric read (qlm.derive and a composed session's read).
+///
+/// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
+/// the refusals, those a caller's execution bound made)}; each chain {template
 /// (steps of kind, op id hex, operand refs), template_id, results, events (per step, the Event node of an effect
 /// update or None), step_log_scores ([raw, combined]), stop_log_probs, log_score, verdict}.
 #[pyfunction]
@@ -602,6 +607,7 @@ fn run_cycle<'py>(
         ("expansions_by_kind", out.expansions_by_kind),
         ("work_by_kind", out.work_by_kind),
         ("refused_by_kind", out.refused_by_kind),
+        ("bound_refused_by_kind", out.bound_refused_by_kind),
     ] {
         let k = PyDict::new(py);
         for (kn, x) in kinds3(v) {

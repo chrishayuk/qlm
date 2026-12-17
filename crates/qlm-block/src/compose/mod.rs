@@ -92,6 +92,7 @@ pub const PREDICTION_PREFIX: &str = "prediction/";
 
 pub use session::{
     AdmissionAfterPush, ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH,
+    SESSION_EFFECT_ROLES,
 };
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,

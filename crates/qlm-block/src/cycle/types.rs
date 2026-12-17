@@ -1,5 +1,6 @@
 //! The cycle's vocabulary: step kinds, operand references, proposals, derivations in progress, bounds and outcomes.
 
+use super::search::Search;
 use crate::effects::{self, EffectTypes};
 use crate::invoke::Bindings;
 use crate::quantity::graph::QuantityTypes;
@@ -91,6 +92,9 @@ pub enum RefusalReason {
     Bound,
     /// The allowance the driver gave (the rest of the kind's work account) ran out: the driver stops, `Spent`.
     Spent,
+    /// The Result is beyond the caller's result bound ([`super::ResultBound`]). Not an execution bound: it is not
+    /// counted in [`CycleOutcome::bound_refused_by_kind`] (the numeric read has always counted only the ALU's).
+    ResultBound,
 }
 
 /// The goal test's decision on a step's Results.
@@ -148,62 +152,6 @@ pub struct StepBounds {
     pub invoke: InvokeBounds,
     pub effect: EffectBounds,
     pub dense: DenseBounds,
-}
-
-/// Where the beam cuts at each depth.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cut {
-    /// At most `beam` proposals are applied, best first; every continued child extends.
-    Applied,
-    /// Every proposal is applied, in enumeration order; the best `beam` continued children (by their score) are the
-    /// parents the next depth extends.
-    Parents,
-}
-
-/// When a step is scored.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StepScore {
-    /// At proposal: each transform's log-probability, plus its kind's prior, renormalised over the union of a
-    /// derivation's proposals; a derivation's score is the sum over its steps.
-    Proposal,
-    /// After execution: the transform scores the children applied at a depth, all at once
-    /// ([`Transform::score_applied`]), and a child's score is that raw score. Needs exactly one transform.
-    Executed,
-}
-
-/// Which applied derivations are kept apart.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Dedup {
-    /// Candidates with one template id: the first in order is kept.
-    Template,
-    /// Every candidate is kept.
-    None,
-}
-
-/// How the one driver searches: declared policy data, so families that search differently share the driver
-/// ("unification does not mean uniformity"; T1.2c).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Search {
-    pub cut: Cut,
-    pub score: StepScore,
-    pub dedup: Dedup,
-}
-
-impl Search {
-    /// Proposals scored and beamed before application, deduplicated by template: the cycle's search since it was
-    /// built (invocation, effects, dense maps, the step chain).
-    pub const PROPOSAL: Search = Search {
-        cut: Cut::Applied,
-        score: StepScore::Proposal,
-        dedup: Dedup::Template,
-    };
-    /// Every proposal applied, scored after execution, the best `beam` extended, nothing deduplicated: the numeric
-    /// read's derivations.
-    pub const EXHAUSTIVE: Search = Search {
-        cut: Cut::Parents,
-        score: StepScore::Executed,
-        dedup: Dedup::None,
-    };
 }
 
 /// The cycle's bounds. Every one is the caller's; per-kind arrays are indexed by [`Kind::index`].
@@ -489,17 +437,6 @@ pub trait Transform {
             self.kind().name()
         ))
     }
-}
-
-/// Scores the derivations a depth applied, after their execution: the hook of [`StepScore::Executed`] (the numeric
-/// read's derivation policy). Stateful: it is called once per depth, in order.
-pub trait AppliedScorer {
-    fn score(
-        &mut self,
-        g: &Graph,
-        t: &CycleTypes,
-        children: &[&Partial],
-    ) -> Result<Vec<f64>, String>;
 }
 
 /// A goal test's decision, with an optional stopping log-probability.

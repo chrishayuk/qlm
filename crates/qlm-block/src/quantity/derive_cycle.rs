@@ -270,7 +270,7 @@ pub fn derive_on_graph(
     let mut refused = 0;
     if cfg.depth > 0 {
         // the types every composed session interned at its start: no new type name
-        let ct = CycleTypes::intern(g, 1);
+        let ct = CycleTypes::intern(g, crate::compose::SESSION_EFFECT_ROLES);
         let tr = InvokeTransform {
             caps: &ops,
             binding: Binding::Exhaustive {

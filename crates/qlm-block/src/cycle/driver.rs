@@ -1,5 +1,7 @@
 //! The driver: beam, budgets, regions, templates, goal tests, deduplication and determinism.
 
+use super::executed::{score_executed, stop_term};
+use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
 use super::template::{step_content, template_id};
 use super::types::*;
 use crate::effects::current_node;
@@ -67,10 +69,10 @@ pub fn run_cycle(
     cancel: Option<&AtomicBool>,
 ) -> Result<CycleOutcome, String> {
     if cfg.beam == 0 && cfg.search.cut == Cut::Applied {
-        return Err("a beam of 0 (nothing would be applied)".into());
+        return Err(SearchError::BeamZero.into());
     }
     if cfg.search.score == StepScore::Executed && transforms.len() != 1 {
-        return Err("a search scored after execution takes exactly one transform".into());
+        return Err(SearchError::Transforms(transforms.len()).into());
     }
     if cfg.max_branches == 0 {
         return Err("max_branches of 0 (the first step is a branch)".into());
@@ -196,6 +198,16 @@ pub fn run_cycle(
                 }
                 other => {
                     g.discard_region(&region).map_err(err)?;
+                    if let (
+                        OnStateRefusal::Fail,
+                        Err(StepRefusal {
+                            reason: RefusalReason::State(e),
+                            ..
+                        }),
+                    ) = (cfg.search.state, &other)
+                    {
+                        return Err(SearchError::StateWrite(format!("{e:?}")).into());
+                    }
                     refused[k] += 1;
                     if matches!(
                         other,
@@ -338,103 +350,6 @@ pub fn run_cycle(
     })
 }
 
-/// [`StepScore::Executed`]: the transform scores the children one depth applied (`depth`, in application order); each
-/// child's score becomes its log-score (its stopping term kept) and its last step's raw and combined score. Returns
-/// the continued children, in application order: the next frontier before the cut.
-fn score_executed(
-    g: &Graph,
-    t: &CycleTypes,
-    transform: &dyn Transform,
-    depth: &mut [(Partial, Verdict)],
-) -> Result<Vec<Partial>, String> {
-    if depth.is_empty() {
-        return Ok(Vec::new());
-    }
-    let children: Vec<&Partial> = depth.iter().map(|(p, _)| p).collect();
-    let scores = transform.score_applied(g, t, &children)?;
-    if scores.len() != depth.len() {
-        return Err(format!(
-            "the transform gave {} scores for {} children",
-            scores.len(),
-            depth.len()
-        ));
-    }
-    let mut next = Vec::new();
-    for ((child, verdict), s) in depth.iter_mut().zip(scores) {
-        let last = child.steps.last_mut().expect("an applied child has a step");
-        (last.raw, last.combined) = (s, s);
-        child.log_score = s + stop_term(*verdict, last.stop_log_prob);
-        if *verdict == Verdict::Continue {
-            next.push(child.clone());
-        }
-    }
-    Ok(next)
-}
-
-/// [`run_cycle`] inside one outer region (`scope.region`): when the cycle ends, only the best `scope.keep`
-/// ACCEPTED chains are committed (every step's Results, Event nodes and state versions, and what they were derived
-/// from inside the region); everything else the cycle wrote is released: continued derivations, sibling state
-/// versions, rejected evidence. So an entity two derivations changed has one current state afterwards, and a
-/// cycle that ends without an accept leaves the graph as it was.
-///
-/// The outcome reports only the kept chains, under their committed ids; rejections keep their records with
-/// `results: None`. If the enclosing scope refuses the commit, nothing is kept and the status is `Full`. On an
-/// error the outer region is discarded (the graph is as before the call).
-#[allow(clippy::too_many_arguments)]
-pub fn run_cycle_scoped(
-    g: &mut Graph,
-    t: &CycleTypes,
-    goal: Option<NodeId>,
-    inputs: &[NodeId],
-    constants: &[NodeId],
-    transforms: &[&dyn Transform],
-    test: &dyn GoalTest,
-    cfg: &CycleConfig,
-    cancel: Option<&AtomicBool>,
-    scope: Scope,
-) -> Result<CycleOutcome, String> {
-    let outer = g.open_region(scope.region).map_err(err)?;
-    let mut out = match run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel) {
-        Ok(out) => out,
-        Err(e) => {
-            g.discard_region(&outer).map_err(err)?;
-            return Err(e);
-        }
-    };
-    let kept: Vec<Chain> = (out.chains.drain(..))
-        .filter(|c| c.verdict == Verdict::Accept)
-        .take(scope.keep)
-        .collect();
-    let roots: Vec<NodeId> = (kept.iter())
-        .flat_map(|c| c.results.iter().flatten().chain(c.events.iter().flatten()))
-        .copied()
-        .collect();
-    for r in &mut out.rejected {
-        r.results = None;
-    }
-    match g.commit_region(&outer, &roots) {
-        Ok(remap) => {
-            let id = |n: NodeId| remap.get(n).expect("a kept chain's node is kept");
-            out.chains = (kept.into_iter())
-                .map(|mut c| {
-                    for r in c.results.iter_mut().flatten() {
-                        *r = id(*r);
-                    }
-                    for e in c.events.iter_mut().flatten() {
-                        *e = id(*e);
-                    }
-                    c
-                })
-                .collect();
-        }
-        Err(_) => {
-            g.discard_region(&outer).map_err(err)?;
-            out.status = Status::Full;
-        }
-    }
-    Ok(out)
-}
-
 /// Every transform's proposals for derivation `at` (frontier position `pi`), checked, filtered and scored; their
 /// work charged to `work`. True when a work account ran out (the cycle stops, Spent).
 #[allow(clippy::too_many_arguments)]
@@ -521,16 +436,6 @@ fn propose_for(
         });
     }
     Ok(false)
-}
-
-/// What a goal test's stopping probability adds to a derivation's score: log P(stop) for an accept, log(1 − P(stop))
-/// for a continue, nothing otherwise.
-fn stop_term(verdict: Verdict, stop_log_prob: Option<f64>) -> f64 {
-    match (verdict, stop_log_prob) {
-        (Verdict::Accept, Some(lp)) => lp,
-        (Verdict::Continue, Some(lp)) => (-lp.exp_m1()).ln(),
-        _ => 0.0,
-    }
 }
 
 fn chain(p: Partial, verdict: Verdict) -> Chain {
