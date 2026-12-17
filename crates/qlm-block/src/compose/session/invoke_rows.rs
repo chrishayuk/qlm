@@ -2,7 +2,7 @@
 //! own computation of them, so a fit reads them and does not reimplement them.
 
 use super::*;
-use crate::compose::numeric_step::InvokeRow;
+use crate::compose::numeric_step::{EvidenceCaps, InvokeRow, RowCap, RowsRefusal};
 use std::collections::HashMap;
 
 /// Which word starts get a row.
@@ -26,6 +26,8 @@ pub struct InvokeRowsConfig {
     pub positions: RowPositions,
     /// An acquired word class table (model data): the previous words' classes are reported when given.
     pub classes: Option<HashMap<String, String>>,
+    /// The value read's candidates with their scorer terms (req 40), under the caller's caps; None: no terms.
+    pub evidence: Option<EvidenceCaps>,
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
@@ -60,12 +62,28 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut out = Vec::new();
         for (t, &y) in ids.iter().enumerate() {
             if !self.spelling() && self.wanted(numeric, ids, t, cfg)? {
+                if let Some(c) = &cfg.evidence {
+                    if out.len() >= c.max_rows {
+                        return Err(RowsRefusal::OutOfCaps {
+                            what: RowCap::Rows,
+                            cap: c.max_rows,
+                            needed: out.len() + 1,
+                        }
+                        .into());
+                    }
+                }
                 let lp = self.below_top()?;
                 // next_log_probs makes the read of this word start (the chain's read phase), once
                 let v1 = self.next_log_probs()?;
+                // the evidence comes from the read's own policy (a fresh copy of it)
+                let evidence = match (&cfg.evidence, self.policy.as_deref()) {
+                    (Some(c), Some(p)) => Some((c, p)),
+                    (Some(_), None) => return Err(RowsRefusal::NoEvidence.into()),
+                    (None, _) => None,
+                };
                 let g = self.doc.graph();
                 if let Some(mut row) =
-                    numeric.invoke_row(&g, &lp, y, cfg.top_k, cfg.classes.as_ref())?
+                    numeric.invoke_row(&g, &lp, y, cfg.top_k, cfg.classes.as_ref(), evidence)?
                 {
                     row.t = t;
                     row.log_p_v1 = v1[y as usize];

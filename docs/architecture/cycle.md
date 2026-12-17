@@ -46,6 +46,11 @@ Every transform's scores pass one contract, `cycle::Scorer` ([selection.md](sele
 - `identity()` names the model data that scored (`PolicyIdentity`): a checkpoint section's content id (`Section`: a
   fitted capability address, the read policy), `Fixed` (nothing fitted: the distribution-step chain scores 0), or
   `Caller` (a closure, a score table or a Python callable: untracked). A read records it with its derivations.
+- **Evidence** (S2.2e-2, the numeric read): a derivation's score and its terms are one arithmetic
+  (`quantity::scorer::Evidence`): the earlier Result's score, plus the sum of its template bucket weights, plus each dense
+  term, in that order. `Evidence::check` verifies a score bit for bit. Rows for fitting (req 40, `invoke_rows` with
+  `EvidenceCaps`) carry every candidate's terms, rebuilt from the Result tree on the graph by a fresh copy of the read's
+  own policy, and refused unless they make the read's probabilities on the graph bit for bit.
 - Errors are typed (`ScorerError`, `PolicyError`) inside the driver; `propose` and `run_cycle` still return `String`
   (owed: S2.2e-2).
 

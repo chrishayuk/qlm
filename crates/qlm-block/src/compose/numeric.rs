@@ -43,6 +43,16 @@ pub trait ReadPolicy: DerivationPolicy {
     /// failed request) starts from. Every policy gives it: a session is always reconstructible from its log.
     fn initial(&self) -> Box<dyn ReadPolicy>;
     fn begin(&mut self, text: &str) -> Result<(), String>;
+    /// The evidence of every item of a state, as this policy scores them (S2.2e-2, req 40), from the first item;
+    /// None: the policy gives no terms (a caller's policy). Called on a fresh policy ([`ReadPolicy::initial`]), never on
+    /// the session's own.
+    fn evidence(
+        &mut self,
+        _state: &QuantityState,
+        _items: &[crate::quantity::Derivation],
+    ) -> Option<Result<Vec<crate::quantity::scorer::Evidence>, crate::cycle::PolicyError>> {
+        None
+    }
 }
 
 /// The engine's own scorer reads the frame's records, not its text.
@@ -53,6 +63,13 @@ impl ReadPolicy for TemplateScorer {
     }
     fn begin(&mut self, _text: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn evidence(
+        &mut self,
+        state: &QuantityState,
+        items: &[crate::quantity::Derivation],
+    ) -> Option<Result<Vec<crate::quantity::scorer::Evidence>, crate::cycle::PolicyError>> {
+        Some(TemplateScorer::evidence(self, state, items))
     }
 }
 

@@ -503,8 +503,13 @@ impl PyComposedSession {
     /// per read (`value`, `boolean`) its `lam`, `l` (the target's probability under the read), `count`,
     /// `sayable` and `top` [{node, value, q, c_res}]. `positions`: "all", "numbers" (target word is a number) or
     /// a list of word indices. `every`: run the derivations at every word start, whatever today's gate.
-    /// `classes`: an acquired word-class table (model data). No defaults hide a bound: all but `classes` are given.
-    #[pyo3(signature = (ids, top_k, every, positions, classes=None))]
+    /// `classes`: an acquired word-class table (model data). `evidence` (req 40): `(max_rows, max_candidates)`, the
+    /// caller's caps; the value read then also carries `terms`: every candidate with its scorer terms
+    /// [{item, node, level, ops, score, terms: [{earlier, score} | {bucket, weight} | {dense, sentence, value}]}],
+    /// checked by the engine to make the read's probabilities bit for bit; past a cap, or under a caller's policy
+    /// (no terms), refused. No defaults hide a bound: all but `classes` and `evidence` are given.
+    #[pyo3(signature = (ids, top_k, every, positions, classes=None, evidence=None))]
+    #[allow(clippy::too_many_arguments)] // the Python keyword arguments are the API
     fn invoke_rows(
         &mut self,
         py: Python<'_>,
@@ -513,6 +518,7 @@ impl PyComposedSession {
         every: bool,
         positions: &Bound<'_, PyAny>,
         classes: Option<std::collections::HashMap<String, String>>,
+        evidence: Option<(usize, usize)>,
     ) -> PyResult<Vec<Py<PyAny>>> {
         let ids = self::ids(&ids, "invoke_rows")?;
         let positions = match positions.extract::<String>() {
@@ -530,6 +536,10 @@ impl PyComposedSession {
             every,
             positions,
             classes,
+            evidence: evidence.map(|(max_rows, max_candidates)| b::compose::EvidenceCaps {
+                max_rows,
+                max_candidates,
+            }),
         };
         let rows = self.inner.invoke_rows(&ids, &cfg).map_err(err)?;
         rows.iter()

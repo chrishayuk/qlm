@@ -10,6 +10,7 @@
 //! (`('neg', 1, False, True)`), modulo `buckets`. Two keys may share a weight.
 
 mod document;
+mod evidence;
 mod templates;
 
 use super::derive::{Derivation, Operand};
@@ -22,6 +23,7 @@ use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use evidence::{Evidence, EvidenceError, Term};
 pub use templates::{Count, Cue, DenseBlock, Flag, Over, Part, Template, Templates, Words};
 
 /// The fitted parameters, and the tables the templates read.
@@ -324,6 +326,65 @@ impl TemplateScorer {
     }
 }
 
+impl TemplateScorer {
+    /// The earlier item `items[i]` extends (its derived operand), if any; refused unless it comes before `i` (items are
+    /// scored in order, so its score is known).
+    fn earlier(&self, items: &[Derivation], i: usize) -> Result<Option<usize>, PolicyError> {
+        let j = items[i].operands.iter().find_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        });
+        match j {
+            Some(j) if j >= i || j >= self.scores.len() => Err(PolicyError::LevelOrder {
+                start: j,
+                scored: self.scores.len(),
+            }),
+            _ => Ok(j),
+        }
+    }
+
+    /// The evidence of every item of a state (S2.2e-2, req 40): each item's terms, with the values the score adds, in
+    /// the scorer's order, scored from the first item as [`DerivationPolicy::score`] scores them. Each evidence's total
+    /// is its item's score, bit for bit: both are [`evidence::combine`]. Starts the state afresh (as a first level).
+    pub fn evidence(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+    ) -> Result<Vec<Evidence>, PolicyError> {
+        self.begin(state);
+        let mut out = Vec::with_capacity(items.len());
+        for i in 0..items.len() {
+            let t = self.terms(state, items, i)?;
+            let mut terms = Vec::with_capacity(1 + t.features.len() + t.dense.len());
+            if let Some(j) = self.earlier(items, i)? {
+                terms.push(Term::Earlier {
+                    item: j,
+                    score: self.scores[j],
+                });
+            }
+            let theta = &self.data.params.theta;
+            terms.extend((t.features.iter()).map(|&f| Term::Bucket {
+                bucket: f,
+                weight: theta[f as usize],
+            }));
+            for &(block, sentence) in &t.dense {
+                let value = self.dense_value(state, (block, sentence))?;
+                terms.push(Term::Dense {
+                    block,
+                    sentence,
+                    value,
+                });
+            }
+            let e = Evidence { terms };
+            // the terms are built in the scorer's order, so their total is the score
+            let s = e.total().map_err(PolicyError::Evidence)?;
+            self.scores.push(s);
+            out.push(e);
+        }
+        Ok(out)
+    }
+}
+
 fn block(t: &Templates, op: &str, role: usize) -> Option<usize> {
     (t.dense.iter()).position(|d| d.op == op && d.role == t.roles[role])
 }
@@ -403,17 +464,12 @@ impl DerivationPolicy for TemplateScorer {
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;
-            let from = (items[i].operands.iter()).find_map(|o| match o {
-                Operand::Derived(j) => Some(self.scores[*j]),
-                _ => None,
-            });
-            let mut s = from.unwrap_or(0.0);
-            s += (t.features.iter())
-                .map(|f| self.data.params.theta[*f as usize])
-                .sum::<f64>();
-            for d in t.dense {
-                s += self.dense_value(state, d)?;
-            }
+            let from = self.earlier(items, i)?.map(|j| self.scores[j]);
+            let dense = (t.dense.iter())
+                .map(|&d| self.dense_value(state, d))
+                .collect::<Result<Vec<f64>, _>>()?;
+            let theta = &self.data.params.theta;
+            let s = evidence::combine(from, t.features.iter().map(|f| theta[*f as usize]), dense);
             self.scores.push(s);
         }
         Ok(self.scores[new].to_vec())

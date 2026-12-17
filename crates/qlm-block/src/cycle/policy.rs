@@ -89,6 +89,8 @@ pub enum PolicyError {
     Inconsistent(Inconsistency),
     /// A caller's policy (a Python callable, a test policy) refused; its own message.
     Caller { message: String },
+    /// The scorer's evidence of an item is refused (out of its order, or not summing to its score).
+    Evidence(crate::quantity::scorer::EvidenceError),
 }
 
 /// What the hook found inconsistent in a derivation (each would be an engine fault, reported typed).
@@ -120,6 +122,7 @@ impl std::fmt::Display for PolicyError {
             ),
             PolicyError::Inconsistent(i) => write!(f, "{i}"),
             PolicyError::Caller { message } => write!(f, "{message}"),
+            PolicyError::Evidence(e) => write!(f, "{e}"),
         }
     }
 }

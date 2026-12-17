@@ -8,7 +8,115 @@
 //! target.
 
 use super::*;
+use crate::compose::ReadPolicy;
+use crate::quantity::scorer::{Evidence, Term};
+use crate::quantity::{Derivation, Operand};
 use serde_json::{json, Value as Json};
+
+/// The caller's caps on the scorer evidence a row request carries (req 40): no defaults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EvidenceCaps {
+    /// Rows with evidence, at most.
+    pub max_rows: usize,
+    /// Candidates of one read, at most.
+    pub max_candidates: usize,
+}
+
+/// Which cap a request went past.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowCap {
+    Rows,
+    Candidates,
+}
+
+/// Why a row's evidence is refused (typed; a String only at the request's boundary).
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowsRefusal {
+    /// More rows or candidates than the caller's cap.
+    OutOfCaps {
+        what: RowCap,
+        cap: usize,
+        needed: usize,
+    },
+    /// The read's policy gives no terms (a caller's policy, or none).
+    NoEvidence,
+    /// The policy's evidence does not make the read's own probabilities (on the graph) at item `item`, bit for bit.
+    NotTheReadsScores { item: usize },
+    /// The scorer refused (an operation without a symbol, terms out of order, ...).
+    Policy(crate::cycle::PolicyError),
+    /// The read's Results could not be read back from the graph.
+    Read(String),
+}
+
+impl std::fmt::Display for RowsRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            RowsRefusal::OutOfCaps { what, cap, needed } => {
+                write!(f, "row evidence refused: {needed} {what:?} past the caller's cap of {cap}")
+            }
+            RowsRefusal::NoEvidence => {
+                write!(f, "row evidence refused: the read's policy gives no terms (a caller's policy)")
+            }
+            RowsRefusal::NotTheReadsScores { item } => write!(
+                f,
+                "row evidence refused: the policy's evidence does not make the read's probability of item {item}"
+            ),
+            RowsRefusal::Policy(e) => write!(f, "row evidence refused: {e}"),
+            RowsRefusal::Read(e) => write!(f, "row evidence refused: {e}"),
+        }
+    }
+}
+
+impl From<RowsRefusal> for String {
+    fn from(e: RowsRefusal) -> String {
+        e.to_string()
+    }
+}
+
+/// One candidate of a read with its scorer terms (req 40): its item index among the read's candidates (derivation
+/// order, records first), its node, level, the operations of its derivation tree by name (the earliest step first),
+/// its score and the evidence that makes it (`Term::Earlier` names an item index of the same list).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CandidateTerms {
+    pub item: usize,
+    pub node: NodeId,
+    pub level: usize,
+    pub ops: Vec<String>,
+    pub score: f64,
+    pub evidence: Evidence,
+}
+
+impl CandidateTerms {
+    pub fn to_json(&self) -> Json {
+        let terms: Vec<Json> = (self.evidence.terms.iter())
+            .map(|t| match t {
+                Term::Earlier { item, score } => json!({"earlier": item, "score": score}),
+                Term::Bucket { bucket, weight } => json!({"bucket": bucket, "weight": weight}),
+                Term::Dense {
+                    block,
+                    sentence,
+                    value,
+                } => json!({"dense": block, "sentence": sentence, "value": value}),
+            })
+            .collect();
+        json!({"item": self.item, "node": self.node, "level": self.level, "ops": self.ops,
+               "score": self.score, "terms": terms})
+    }
+}
+
+/// The operations of item `i`'s derivation tree by name, the earliest step first.
+fn tree_ops(items: &[Derivation], i: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for o in &items[i].operands {
+        if let Operand::Derived(j) = *o {
+            out.extend(tree_ops(items, j));
+        }
+    }
+    if let Some(op) = &items[i].op {
+        out.push(op.name());
+    }
+    out
+}
 
 /// One candidate of a read: its Result node (None for a value read across a sign word), the value as said, its
 /// probability in the read and its result confidence (1 for an executed Result; refused ones are never written).
@@ -30,6 +138,9 @@ pub struct InvokeRead {
     pub count: usize,
     pub sayable: f64,
     pub top: Vec<InvokeCandidate>,
+    /// Every candidate with its scorer terms, when the caller asked for evidence (req 40); None otherwise, and for a
+    /// read with no derivations (across a sign word, the Boolean read).
+    pub terms: Option<Vec<CandidateTerms>>,
 }
 
 /// One row: the target id `y` at position `t` of the ids (word `word` of the word stream), the features, the
@@ -55,7 +166,12 @@ impl InvokeRow {
             let top: Vec<Json> = (r.top.iter())
                 .map(|c| json!({"node": c.node, "value": c.value, "q": c.q, "c_res": c.c_res}))
                 .collect();
-            json!({"lam": r.lam, "l": r.l, "count": r.count, "sayable": r.sayable, "top": top})
+            let mut j =
+                json!({"lam": r.lam, "l": r.l, "count": r.count, "sayable": r.sayable, "top": top});
+            if let Some(ts) = &r.terms {
+                j["terms"] = Json::Array(ts.iter().map(CandidateTerms::to_json).collect());
+            }
+            j
         };
         json!({"t": self.t, "word": self.word, "y": self.y, "features": self.features,
                "log_p_lang": self.log_p_lang, "log_p_v1": self.log_p_v1, "answered": self.answered,
@@ -65,6 +181,62 @@ impl InvokeRow {
 }
 
 impl NumericStep {
+    /// Every candidate of the read at `goal` with its scorer terms (req 40): the read's Results read back from the graph
+    /// (its derivation tree), scored again with evidence by a fresh copy of the read's own policy, and checked against
+    /// the read's probabilities on the graph, bit for bit.
+    pub(crate) fn read_terms(
+        &self,
+        g: &Graph,
+        words: &[String],
+        goal: NodeId,
+        policy: &dyn ReadPolicy,
+        max_candidates: usize,
+    ) -> Result<Vec<CandidateTerms>, RowsRefusal> {
+        let t = QuantityTypes::lookup(g)
+            .ok_or(RowsRefusal::Read("a read without quantity types".into()))?;
+        let f = self.frame_state(g, words).map_err(RowsRefusal::Read)?;
+        let caps: Vec<(Id, String)> = (self.cfg.derive.capabilities.iter())
+            .map(|c| (c.id, c.name.clone()))
+            .collect();
+        let search = crate::quantity::derivation_id(&self.cfg.derive).map_err(RowsRefusal::Read)?;
+        let (d, nodes) = settle::derivations_of(g, goal, &t, &f.state, &f.nodes, &caps, search)
+            .map_err(RowsRefusal::Read)?;
+        if nodes.len() > max_candidates {
+            return Err(RowsRefusal::OutOfCaps {
+                what: RowCap::Candidates,
+                cap: max_candidates,
+                needed: nodes.len(),
+            });
+        }
+        let mut fresh = policy.initial();
+        let ev = (fresh.evidence(&f.state, &d.items))
+            .ok_or(RowsRefusal::NoEvidence)?
+            .map_err(RowsRefusal::Policy)?;
+        let scores = (ev.iter())
+            .map(|e| e.total())
+            .collect::<Result<Vec<f64>, _>>()
+            .map_err(|e| RowsRefusal::Policy(crate::cycle::PolicyError::Evidence(e)))?;
+        // the read's own probabilities, by the same function the read used
+        let probs = crate::quantity::softmax(&scores);
+        if let Some(item) =
+            (probs.iter().zip(&d.probs)).position(|(a, b)| a.to_bits() != b.to_bits())
+        {
+            return Err(RowsRefusal::NotTheReadsScores { item });
+        }
+        (ev.into_iter().enumerate())
+            .map(|(i, evidence)| {
+                Ok(CandidateTerms {
+                    item: i,
+                    node: nodes[i],
+                    level: d.items[i].level,
+                    ops: tree_ops(&d.items, i),
+                    score: scores[i],
+                    evidence,
+                })
+            })
+            .collect()
+    }
+
     /// The base vocabulary's word of id `y` (None for END and ids beyond the base).
     pub(crate) fn base_word(&self, y: u32) -> Option<String> {
         (y != self.end).then(|| self.words.get(y as usize).cloned())?
@@ -94,6 +266,7 @@ impl NumericStep {
         y: u32,
         top_k: usize,
         classes: Option<&HashMap<String, String>>,
+        evidence: Option<(&EvidenceCaps, &dyn ReadPolicy)>,
     ) -> Result<Option<InvokeRow>, String> {
         if self.spell.open(g).is_some() {
             return Ok(None);
@@ -177,12 +350,20 @@ impl NumericStep {
         let mut top = cands;
         top.sort_by(|a, b| b.q.total_cmp(&a.q));
         top.truncate(top_k);
+        // the scorer terms of every candidate, when asked (only a read with derivations has them)
+        let terms = match (evidence, o.goal, &o.cont) {
+            (Some((c, p)), Some(goal), None) => {
+                Some(self.read_terms(g, &words, goal, p, c.max_candidates)?)
+            }
+            _ => None,
+        };
         let value = InvokeRead {
             lam: given.lam,
             l,
             count,
             sayable,
             top,
+            terms,
         };
         // the Boolean read, whatever its gate weight
         let boolean = match self.answer_lam(g, &words)? {
@@ -216,6 +397,7 @@ impl NumericStep {
                     count,
                     sayable: tot,
                     top,
+                    terms: None,
                 })
             }
         };

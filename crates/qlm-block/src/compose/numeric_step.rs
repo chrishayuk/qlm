@@ -160,7 +160,9 @@ mod settle_tests;
 
 pub use address::{AddressEstimator, AddressTable, Features, ADDRESS_FAMILIES, KINDS};
 
-pub use rows::{InvokeCandidate, InvokeRead, InvokeRow};
+pub use rows::{
+    CandidateTerms, EvidenceCaps, InvokeCandidate, InvokeRead, InvokeRow, RowCap, RowsRefusal,
+};
 
 /// Why a composition with a Boolean read and no slot memory is refused.
 pub(crate) const BOOLEAN_NEEDS_MEMORY: &str = "the Boolean read needs a slots stage below it";

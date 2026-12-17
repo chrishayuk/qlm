@@ -77,8 +77,8 @@ pub use numeric::{
 pub use numeric_config::{numeric_read_max_work, NUMERIC_READ_MAX_EXPANSIONS};
 pub use numeric_step::author;
 pub use numeric_step::{
-    AddressEstimator, AddressTable, Features, InvokeCandidate, InvokeRead, InvokeRow,
-    ADDRESS_FAMILIES, KINDS,
+    AddressEstimator, AddressTable, CandidateTerms, EvidenceCaps, Features, InvokeCandidate,
+    InvokeRead, InvokeRow, RowCap, RowsRefusal, ADDRESS_FAMILIES, KINDS,
 };
 pub use numeric_step::{
     MentionTypes, NumericStep, MENTIONS, MENTION_IS, NUMERIC_ANSWERED, NUMERIC_CONTINUES,

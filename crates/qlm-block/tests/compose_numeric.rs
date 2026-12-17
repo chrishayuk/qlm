@@ -821,6 +821,154 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     assert!(differs, "the scorer's weights have an effect");
 }
 
+/// The model scorer of the fixture model (the read_policy fixture templates, deterministic parameters).
+fn fixture_scorer(m: &Model) -> Arc<qlm_block::quantity::scorer::ScorerData> {
+    use qlm_block::quantity::scorer::{ScorerData, ScorerParams, Templates};
+    let templates: Templates =
+        serde_json::from_str(include_str!("fixtures/read_scorer/templates.json")).unwrap();
+    let some = |n: usize| {
+        (0..n)
+            .map(|i| ((i * 37 + 11) % 101) as f64 / 101.0 - 0.5)
+            .collect()
+    };
+    let vocab = words(m)[..m.v1() - 1].to_vec();
+    let params = ScorerParams {
+        theta: some(templates.buckets as usize),
+        dense: some(templates.dense.len() * 2),
+        dim: 2,
+        word_classes: vec![1; vocab.len()],
+        word_vectors: some(vocab.len() * 2),
+    };
+    Arc::new(
+        ScorerData::new(
+            qlm_block::PolicyIdentity::Caller,
+            templates,
+            params,
+            &vocab,
+            [],
+        )
+        .unwrap(),
+    )
+}
+
+/// Rows with evidence (S2.2e-2, req 40): every candidate of the value read carries the read's own policy's terms,
+/// rebuilt from the Result tree on the graph; they make the read's probabilities on the graph bit for bit (the
+/// engine checks it, or refuses), the records first; asking for them changes no row; the caller's caps refuse, typed.
+#[test]
+fn rows_carry_each_candidates_scorer_terms() {
+    use qlm_block::compose::EvidenceCaps;
+    use qlm_block::quantity::scorer::Term;
+    let m = model();
+    let d = ComposeData {
+        scorer: Some(fixture_scorer(&m)),
+        ..data(&m, true)
+    };
+    let own = Composition::new(
+        config(&m, vec![TopStageConfig::Numeric(numeric_cfg(0.0))]),
+        d,
+        m.v1(),
+    )
+    .unwrap();
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .chain(["answer", ":", "7"].map(id))
+        .collect();
+    let caps = EvidenceCaps {
+        max_rows: 16,
+        max_candidates: 1000,
+    };
+    let rows_of = |evidence: Option<EvidenceCaps>| {
+        let cfg = InvokeRowsConfig {
+            top_k: 3,
+            every: true,
+            positions: RowPositions::All,
+            classes: None,
+            evidence,
+        };
+        let mut s = own.session(m.clone(), Policy::Threshold, 64).unwrap();
+        s.invoke_rows(&ids, &cfg)
+    };
+    let plain = rows_of(None).unwrap();
+    let rows = rows_of(Some(caps)).unwrap();
+    // asking for evidence changes no row but adds the terms
+    assert_eq!(plain.len(), rows.len());
+    let mut with_terms = 0;
+    for (p, r) in plain.iter().zip(&rows) {
+        let mut r2 = r.clone();
+        r2.value.terms = None;
+        assert_eq!(*p, r2, "the row without its terms is the plain row");
+        assert!(p.value.terms.is_none());
+        let Some(ts) = &r.value.terms else { continue };
+        with_terms += 1;
+        assert_eq!(ts.len(), r.value.count, "every candidate, not only the top");
+        for (i, c) in ts.iter().enumerate() {
+            assert_eq!(c.item, i);
+            assert_eq!(
+                c.evidence.check(c.score),
+                Ok(()),
+                "the terms make the score"
+            );
+            match c.level {
+                0 => assert!(c.ops.is_empty(), "a record has no operation"),
+                l => assert_eq!(c.ops.len(), l, "one operation per step of the tree"),
+            }
+            if let Some(Term::Earlier { item, score }) = c.evidence.terms.first() {
+                assert!(*item < i && score.to_bits() == ts[*item].score.to_bits());
+            }
+        }
+        let j = r.to_json();
+        assert_eq!(j["value"]["terms"].as_array().unwrap().len(), ts.len());
+    }
+    assert!(with_terms > 0, "some row has a read with derivations");
+    // the fixture's read derives one step deep (two-step trees and the Earlier term: quantity_scorer's tests)
+    assert!(
+        rows.iter()
+            .flat_map(|r| r.value.terms.iter().flatten())
+            .any(|c| c.level == 1 && c.ops.len() == 1),
+        "a derivation (not only records) is among them"
+    );
+    // the caps: past them, a typed refusal (a String at the boundary), naming the cap
+    let few_rows = rows_of(Some(EvidenceCaps {
+        max_rows: 1,
+        ..caps
+    }))
+    .unwrap_err();
+    assert!(
+        few_rows.contains("Rows past the caller's cap of 1"),
+        "{few_rows}"
+    );
+    let few_cands = rows_of(Some(EvidenceCaps {
+        max_candidates: 1,
+        ..caps
+    }))
+    .unwrap_err();
+    assert!(
+        few_cands.contains("Candidates past the caller's cap of 1"),
+        "{few_cands}"
+    );
+}
+
+/// A read scored by a caller's policy has no model terms: rows with evidence are refused, typed; without, unchanged.
+#[test]
+fn rows_with_evidence_under_a_callers_policy_are_refused() {
+    let (mut a, _, m) = pair(0.0);
+    let ids: Vec<u32> = (["question", ":", "3", "and", "4", "?"].map(id).into_iter())
+        .chain([m.end() as u32])
+        .collect();
+    let cfg = InvokeRowsConfig {
+        top_k: 1,
+        every: true,
+        positions: RowPositions::All,
+        classes: None,
+        evidence: Some(qlm_block::compose::EvidenceCaps {
+            max_rows: 16,
+            max_candidates: 1000,
+        }),
+    };
+    let e = a.invoke_rows(&ids, &cfg).unwrap_err();
+    assert!(e.contains("gives no terms"), "{e}");
+}
+
 /// What the document graph holds after a read, against what was emitted. The read keeps its selection when the
 /// distribution is computed, before any word is emitted: the Result it keeps is the read's SELECTED candidate, not
 /// the EXPRESSED value. They differ whenever another offered value is emitted (here 3, a record read as it stands), and a read after which no value is emitted keeps its selection all the same.
@@ -1257,6 +1405,7 @@ fn invoke_rows_are_the_sessions_own_reads() {
             every,
             positions: RowPositions::All,
             classes: None,
+            evidence: None,
         };
         let rows = a.invoke_rows(&ids, &cfg).unwrap();
         assert_eq!(rows.len(), ids.len(), "one row per word start");
@@ -1376,6 +1525,7 @@ fn invoke_rows_at_chosen_word_starts() {
         every: true,
         positions: RowPositions::Numbers,
         classes: Some(classes),
+        evidence: None,
     };
     let rows = a.invoke_rows(&ids, &cfg).unwrap();
     assert_eq!(
@@ -1390,6 +1540,7 @@ fn invoke_rows_at_chosen_word_starts() {
         every: false,
         positions: RowPositions::Words(vec![9]),
         classes: None,
+        evidence: None,
     };
     let rows = a.invoke_rows(&ids, &cfg).unwrap();
     assert_eq!(rows.len(), 1);

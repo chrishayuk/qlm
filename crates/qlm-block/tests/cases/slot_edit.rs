@@ -294,6 +294,7 @@ fn emptying_the_memory_changes_the_read() {
         every: false,
         positions: RowPositions::All,
         classes: None,
+        evidence: None,
     };
     let e = b.invoke_rows(&[5, 7], &cfg).unwrap_err();
     assert!(e.contains("graph edits"), "{e}");
