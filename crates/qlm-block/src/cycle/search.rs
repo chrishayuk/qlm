@@ -4,11 +4,10 @@
 //! strategy; [`CycleConfig::content_id`] names the strategy with every bound it ran under, so a read that names its
 //! configuration names exactly what ran.
 
-use super::types::{CycleConfig, CycleTypes, Partial, StepBounds};
+use super::types::{CycleConfig, StepBounds};
 use crate::cycle::template::Hasher;
 use crate::invoke::Bindings;
 use qlm_program::capability::Id;
-use qlm_wgraph::Graph;
 
 /// What [`Search::content_id`] hashes, and how: change it when the meaning of a field changes.
 pub const SEARCH_SEMANTICS: &str =
@@ -36,9 +35,33 @@ pub enum StepScore {
     /// At proposal: each transform's log-probability, plus its kind's prior, renormalised over the union of a
     /// derivation's proposals; a derivation's score is the sum over its steps.
     Proposal,
-    /// After execution: the transform scores the children applied at a depth, all at once
-    /// ([`super::Transform::score_applied`]), and a child's score is that raw score. Needs exactly one transform.
+    /// After execution: the transform's scorer ([`super::Scorer`]) scores the children applied at a depth, all at
+    /// once, and a child's score is that raw score. Needs exactly one transform.
     Executed,
+}
+
+impl StepScore {
+    /// Its name, as messages say it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            StepScore::Proposal => "at proposal",
+            StepScore::Executed => "after execution",
+        }
+    }
+    /// What one score is for.
+    pub fn item(&self) -> &'static str {
+        match self {
+            StepScore::Proposal => "op",
+            StepScore::Executed => "child",
+        }
+    }
+    /// What the scores are for.
+    pub fn items(&self) -> &'static str {
+        match self {
+            StepScore::Proposal => "ops",
+            StepScore::Executed => "children",
+        }
+    }
 }
 
 /// Which applied derivations are kept apart.
@@ -204,17 +227,6 @@ fn hash_step(h: &mut Hasher, s: &StepBounds) {
     h.n(s.dense.max_operands as u64);
 }
 
-/// Scores the derivations a depth applied, after their execution: the hook of [`StepScore::Executed`] (the numeric
-/// read's derivation policy). Stateful: it is called once per depth, in order.
-pub trait AppliedScorer {
-    fn score(
-        &mut self,
-        g: &Graph,
-        t: &CycleTypes,
-        children: &[&Partial],
-    ) -> Result<Vec<f64>, String>;
-}
-
 /// What the driver itself refuses (typed; reported at the cycle's boundary as its message).
 #[derive(Clone, Debug, PartialEq)]
 pub enum SearchError {
@@ -222,10 +234,14 @@ pub enum SearchError {
     BeamZero,
     /// [`StepScore::Executed`] needs exactly one transform.
     Transforms(usize),
-    /// The executed scorer gave `got` scores for `children` children.
-    ScoreCount { got: usize, children: usize },
-    /// The executed scorer gave a score that is not finite (NaN or infinite) to child `child` of its call.
-    NotFinite { child: usize, score: f64 },
+    /// A transform's scorer scores at another time than the search does ([`super::Scorer::when`]).
+    ScorerWhen {
+        kind: &'static str,
+        scores: StepScore,
+        search: StepScore,
+    },
+    /// A scorer refused, or gave scores the contract refuses ([`super::ScorerError`]).
+    Scorer(super::ScorerError),
     /// A step's graph write failed under [`OnStateRefusal::Fail`].
     StateWrite(String),
 }
@@ -240,15 +256,17 @@ impl std::fmt::Display for SearchError {
                     "scoring after execution needs exactly one transform, not {n}"
                 )
             }
-            SearchError::ScoreCount { got, children } => {
-                write!(f, "the transform gave {got} scores for {children} children")
-            }
-            SearchError::NotFinite { child, score } => {
-                write!(
-                    f,
-                    "the transform gave child {child} the score {score}, which is not finite"
-                )
-            }
+            SearchError::ScorerWhen {
+                kind,
+                scores,
+                search,
+            } => write!(
+                f,
+                "the {kind} transform's scorer scores {}, the search {}",
+                scores.name(),
+                search.name()
+            ),
+            SearchError::Scorer(e) => write!(f, "{e}"),
             SearchError::StateWrite(e) => write!(f, "a step's graph write failed: {e}"),
         }
     }

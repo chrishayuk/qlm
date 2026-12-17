@@ -15,7 +15,6 @@ use crate::invoke::Bindings;
 use qlm_alu::Alu;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, StateBudgets};
-use std::cell::RefCell;
 
 /// The numeric read's derivation search: the one definition of its strategy.
 pub(crate) const DERIVATION_SEARCH: Search = Search::EXHAUSTIVE;
@@ -100,7 +99,7 @@ pub fn derive_on_graph(
         ops.push(e.clone());
     }
     ops.extend(cfg.capabilities.iter().cloned());
-    let scorer = RefCell::new(PolicyHook::new(state, policy, &ops, g, t, records)?);
+    let hook = PolicyHook::new(state, policy, &ops, g, t, records)?;
     let mut refused = 0;
     let ran = derivation_config(cfg);
     if cfg.depth > 0 {
@@ -113,7 +112,7 @@ pub fn derive_on_graph(
                     max_abs,
                     from_depth: cfg.bound_from,
                 }),
-                scorer: &scorer,
+                scorer: &hook,
             },
             alu,
         };
@@ -130,9 +129,9 @@ pub fn derive_on_graph(
         }
         refused = out.bound_refused_by_kind[Kind::Invoke.index()] as usize;
     }
-    let s = scorer.into_inner();
+    let policy = hook.policy_identity();
+    let s = hook.into_items();
     let probs = softmax(&s.scores);
-    let policy = s.policy_identity();
     let d = Derivations {
         items: s.items,
         scores: s.scores,

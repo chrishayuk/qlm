@@ -15,6 +15,7 @@
 
 use super::template::Hasher;
 use super::types::*;
+use super::{PolicyIdentity, Scored, Scorer, ScorerError, StepScore};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
@@ -266,9 +267,40 @@ fn has(g: &Graph, at: &Partial, t: u16) -> bool {
         .any(|n| g.dense(n, t).is_some())
 }
 
+/// The chain offers at most one fixed next step (log-probability 0): nothing is scored. Asked at proposal, it gives
+/// every offered op the score 0.
+impl Scorer for DistributionSteps<'_> {
+    fn when(&self) -> StepScore {
+        StepScore::Proposal
+    }
+
+    fn score(
+        &self,
+        _g: &Graph,
+        _t: &CycleTypes,
+        what: Scored<'_>,
+    ) -> Result<Vec<f64>, ScorerError> {
+        match what {
+            Scored::Proposal { ops, .. } => Ok(vec![0.0; ops]),
+            Scored::Executed { .. } => Err(ScorerError::WrongCall {
+                scores: StepScore::Proposal,
+                called: StepScore::Executed,
+            }),
+        }
+    }
+
+    fn identity(&self) -> PolicyIdentity {
+        PolicyIdentity::Fixed
+    }
+}
+
 impl Transform for DistributionSteps<'_> {
     fn kind(&self) -> Kind {
         Kind::Dense
+    }
+
+    fn scorer(&self) -> &dyn Scorer {
+        self
     }
 
     fn propose(

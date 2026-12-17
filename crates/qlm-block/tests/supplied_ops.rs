@@ -117,7 +117,7 @@ fn a_derivations_refused_count_is_the_alus() {
             _: &QuantityState,
             items: &[Derivation],
             r: std::ops::Range<usize>,
-        ) -> Result<Vec<f64>, String> {
+        ) -> Result<Vec<f64>, qlm_block::PolicyError> {
             let _ = items;
             Ok(vec![0.0; r.len()])
         }

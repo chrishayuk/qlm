@@ -74,6 +74,14 @@ pub fn run_cycle(
     if cfg.search.score == StepScore::Executed && transforms.len() != 1 {
         return Err(SearchError::Transforms(transforms.len()).into());
     }
+    if let Some(tr) = (transforms.iter()).find(|tr| tr.scorer().when() != cfg.search.score) {
+        return Err(SearchError::ScorerWhen {
+            kind: tr.kind().name(),
+            scores: tr.scorer().when(),
+            search: cfg.search.score,
+        }
+        .into());
+    }
     if cfg.max_branches == 0 {
         return Err("max_branches of 0 (the first step is a branch)".into());
     }

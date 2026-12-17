@@ -201,7 +201,7 @@ impl DerivationPolicy for Flat {
         _: &QuantityState,
         _: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(vec![0.0; new.len()])
     }
 }
@@ -517,7 +517,7 @@ fn errors_and_limits() {
             _: &QuantityState,
             _: &[Derivation],
             _: Range<usize>,
-        ) -> Result<Vec<f64>, String> {
+        ) -> Result<Vec<f64>, qlm_block::PolicyError> {
             unreachable!()
         }
     }
@@ -1422,7 +1422,7 @@ impl DerivationPolicy for Largest {
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok((items[new].iter())
             .map(|d| match &d.value {
                 Value::Int(i) => {

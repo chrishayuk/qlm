@@ -123,7 +123,7 @@ impl DerivationPolicy for Expected<'_> {
         state: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         if new.start == 0 {
             self.scorer.begin(state);
         }

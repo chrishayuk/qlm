@@ -38,7 +38,7 @@ fn run(
     inputs: &[NodeId],
     consts: &[NodeId],
     caps: &[Invocable],
-    address: &dyn Fn(&Graph, &Partial) -> Result<Vec<f64>, String>,
+    address: &dyn qlm_block::cycle::Scorer,
     bind: &BindTable,
     test: &Test<'_>,
     cfg: &CycleConfig,

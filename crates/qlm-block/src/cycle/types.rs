@@ -423,20 +423,9 @@ pub trait Transform {
         b: &StepBounds,
         allowance: u64,
     ) -> Result<Applied, StepRefusal>;
-    /// Under [`StepScore::Executed`]: one raw score per child applied at this depth (in application order), each
-    /// child's last step being this transform's (log-linear: P ∝ exp(score)). A transform that scores at proposal
-    /// refuses.
-    fn score_applied(
-        &self,
-        _g: &Graph,
-        _t: &CycleTypes,
-        _children: &[&Partial],
-    ) -> Result<Vec<f64>, String> {
-        Err(format!(
-            "a {} transform scores at proposal, not after execution",
-            self.kind().name()
-        ))
-    }
+    /// The transform's scorer ([`super::Scorer`]): at proposal it scores the ops the transform offers; after
+    /// execution, the children one depth applied (each child's last step being this transform's).
+    fn scorer(&self) -> &dyn super::Scorer;
 }
 
 /// A goal test's decision, with an optional stopping log-probability.
@@ -492,7 +481,3 @@ where
         Ok(self(g, t, results, at).into())
     }
 }
-
-/// A research-supplied scorer: one log-score per op the transform offers (capability, effect or map), for the
-/// derivation `at` on the current graph. A learned scorer is class A (fitted from counts or by a convex fit).
-pub type Scorer<'a> = &'a dyn Fn(&Graph, &Partial) -> Result<Vec<f64>, String>;

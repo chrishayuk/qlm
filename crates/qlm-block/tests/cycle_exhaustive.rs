@@ -16,30 +16,47 @@ use std::cell::RefCell;
 /// Scores each child by its value and records, per call, the children's values.
 #[derive(Default)]
 struct ByValue {
-    calls: Vec<Vec<i64>>,
+    calls: RefCell<Vec<Vec<i64>>>,
 }
 
-impl AppliedScorer for ByValue {
-    fn score(
-        &mut self,
-        g: &Graph,
-        t: &CycleTypes,
-        children: &[&Partial],
-    ) -> Result<Vec<f64>, String> {
-        let vals: Vec<i64> = (children.iter())
+/// The children an after-execution scorer is asked to score.
+fn children<'a>(what: Scored<'a>) -> &'a [&'a Partial] {
+    match what {
+        Scored::Executed { children } => children,
+        Scored::Proposal { .. } => panic!("an after-execution scorer asked at proposal"),
+    }
+}
+
+impl Scorer for ByValue {
+    fn when(&self) -> StepScore {
+        StepScore::Executed
+    }
+    fn score(&self, g: &Graph, t: &CycleTypes, what: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
+        let vals: Vec<i64> = (children(what).iter())
             .map(|c| value(g, t, c.steps.last().unwrap().results[0]).unwrap())
             .collect();
-        self.calls.push(vals.clone());
+        self.calls.borrow_mut().push(vals.clone());
         Ok(vals.into_iter().map(|v| v as f64).collect())
+    }
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
 }
 
 /// A scorer that always fails: its error is the cycle's.
 struct Failing;
 
-impl AppliedScorer for Failing {
-    fn score(&mut self, _: &Graph, _: &CycleTypes, _: &[&Partial]) -> Result<Vec<f64>, String> {
-        Err("the policy refused".into())
+impl Scorer for Failing {
+    fn when(&self) -> StepScore {
+        StepScore::Executed
+    }
+    fn score(&self, _: &Graph, _: &CycleTypes, _: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
+        Err(ScorerError::Caller {
+            message: "the policy refused".into(),
+        })
+    }
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
 }
 
@@ -100,7 +117,7 @@ fn run(
 ) -> Run {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = values.iter().map(|&v| quantity(&mut g, &t, v)).collect();
-    let scorer = RefCell::new(ByValue::default());
+    let scorer = ByValue::default();
     let tr = InvokeTransform {
         caps,
         binding: Binding::Exhaustive {
@@ -113,7 +130,7 @@ fn run(
     let out = run_cycle(&mut g, &t, None, &inputs, &[], &[&tr], &test, cfg, None);
     Run {
         out,
-        calls: scorer.into_inner().calls,
+        calls: scorer.calls.into_inner(),
     }
 }
 
@@ -256,7 +273,7 @@ fn the_alu_s_bounds_are_counted_refusals() {
 fn the_scorer_s_error_is_the_cycle_s() {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
-    let scorer = RefCell::new(Failing);
+    let scorer = Failing;
     let caps = ops(&[AluOp::Add]);
     let a = alu();
     let tr = InvokeTransform {
@@ -295,10 +312,7 @@ fn the_driver_refuses_configurations_it_cannot_honour() {
     // after-execution scoring needs exactly one transform
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
-    let (s1, s2) = (
-        RefCell::new(ByValue::default()),
-        RefCell::new(ByValue::default()),
-    );
+    let (s1, s2) = (ByValue::default(), ByValue::default());
     let a = alu();
     let t1 = InvokeTransform {
         caps: &caps,
@@ -349,14 +363,18 @@ struct Fixed {
     short: bool,
 }
 
-impl AppliedScorer for Fixed {
-    fn score(
-        &mut self,
-        _: &Graph,
-        _: &CycleTypes,
-        children: &[&Partial],
-    ) -> Result<Vec<f64>, String> {
-        Ok(vec![self.score; children.len() - usize::from(self.short)])
+impl Scorer for Fixed {
+    fn when(&self) -> StepScore {
+        StepScore::Executed
+    }
+    fn score(&self, _: &Graph, _: &CycleTypes, what: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
+        Ok(vec![
+            self.score;
+            children(what).len() - usize::from(self.short)
+        ])
+    }
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
 }
 
@@ -365,7 +383,7 @@ fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, String> {
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     let caps = ops(&[AluOp::Add]);
     let a = alu();
-    let scorer = RefCell::new(s);
+    let scorer = s;
     let tr = InvokeTransform {
         caps: &caps,
         binding: Binding::Exhaustive {
@@ -389,7 +407,7 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     )
     .unwrap_err();
     assert!(
-        nan.starts_with("the transform gave child 0 the score NaN"),
+        nan.starts_with("the scorer gave child 0 the score NaN"),
         "{nan}"
     );
     let inf = with_scorer(
@@ -411,10 +429,11 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     .unwrap_err();
     assert_eq!(
         short,
-        String::from(SearchError::ScoreCount {
+        String::from(SearchError::Scorer(ScorerError::Count {
             got: 1,
-            children: 2
-        })
+            want: 2,
+            when: StepScore::Executed
+        }))
     );
     assert!(with_scorer(
         Fixed {
@@ -436,7 +455,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
     );
     let caps = ops(&[AluOp::Add]);
     let a = alu();
-    let scorer = RefCell::new(ByValue::default());
+    let scorer = ByValue::default();
     let tr = InvokeTransform {
         caps: &caps,
         binding: Binding::Exhaustive {
@@ -492,7 +511,7 @@ fn a_result_names_its_operation_supplied_or_acquired_by_its_entry_id() {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     let a = alu();
-    let scorer = RefCell::new(ByValue::default());
+    let scorer = ByValue::default();
     let tr = InvokeTransform {
         caps: &supplied_add,
         binding: Binding::Exhaustive {
@@ -555,7 +574,7 @@ fn a_failed_graph_write_fails_the_exhaustive_search_and_is_refused_under_proposa
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     let caps = ops(&[AluOp::Add]);
     let a = alu();
-    let scorer = RefCell::new(ByValue::default());
+    let scorer = ByValue::default();
     let tr = InvokeTransform {
         caps: &caps,
         binding: Binding::Exhaustive {

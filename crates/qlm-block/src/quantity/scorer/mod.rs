@@ -14,7 +14,7 @@ mod templates;
 
 use super::derive::{Derivation, Operand};
 use super::QuantityState;
-use crate::cycle::{DerivationPolicy, PolicyIdentity};
+use crate::cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 use document::Document;
 use num_traits::ToPrimitive;
 use std::collections::{HashMap, HashSet};
@@ -194,13 +194,13 @@ impl TemplateScorer {
         state: &QuantityState,
         items: &[Derivation],
         i: usize,
-    ) -> Result<Terms, String> {
+    ) -> Result<Terms, PolicyError> {
         let (data, item) = (self.data.clone(), &items[i]);
         let t = &data.templates;
         let op = match &item.op {
             None => "",
             Some(x) => (t.op_symbols.get(&x.name()))
-                .ok_or_else(|| format!("the read policy has no symbol for {}", x.name()))?,
+                .ok_or_else(|| PolicyError::MissingSymbol { op: x.name() })?,
         };
         let mut facts = Facts {
             state,
@@ -249,8 +249,8 @@ impl TemplateScorer {
         Ok(out)
     }
 
-    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), String> {
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), PolicyError> {
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let sentence = f.record.map_or(0, |r| f.state.records[r].sentence);
         for t in group {
             if t.role.as_ref().is_some_and(|r| r != f.role) {
@@ -303,11 +303,11 @@ impl TemplateScorer {
         crc32(s.as_bytes()) % self.data.templates.buckets
     }
 
-    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, String> {
+    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, PolicyError> {
         if let Some(x) = self.dense.get(&term) {
             return Ok(*x);
         }
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let words = Words {
             of: if term.1.is_some() {
                 Over::Sentence
@@ -391,12 +391,12 @@ impl DerivationPolicy for TemplateScorer {
         state: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, PolicyError> {
         if new.start == 0 {
             self.begin(state);
         }
         if new.start != self.scores.len() {
-            return Err("the scorer was not given every earlier level".into());
+            return Err(PolicyError::LevelOrder);
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;

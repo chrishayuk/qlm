@@ -150,10 +150,16 @@ fn task(lib: &ModelLibrary, xs: &[i64]) -> Task {
     }
 }
 
-type Scored<'a> = &'a dyn Fn(&Graph, &Partial) -> Result<Vec<f64>, String>;
+type CapScorer<'a> = &'a dyn qlm_block::cycle::Scorer;
 
 /// Runs the invoke cycle on `task` toward `want` (an oracle goal test), with `address` and the bounds given.
-fn run(task: &mut Task, address: Scored, want: i64, top_caps: usize, beam: usize) -> CycleOutcome {
+fn run(
+    task: &mut Task,
+    address: CapScorer,
+    want: i64,
+    top_caps: usize,
+    beam: usize,
+) -> CycleOutcome {
     let alu = alu();
     let bind = BindTable::new(0.5).unwrap();
     let inv = InvokeTransform {

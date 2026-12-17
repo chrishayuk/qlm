@@ -97,9 +97,16 @@ impl DerivationPolicy for Lookup {
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        new.map(|i| self.0.get(&label(items, i)).copied().ok_or(label(items, i)))
-            .collect()
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
+        new.map(|i| {
+            self.0
+                .get(&label(items, i))
+                .copied()
+                .ok_or_else(|| qlm_block::PolicyError::Caller {
+                    message: label(items, i),
+                })
+        })
+        .collect()
     }
 }
 

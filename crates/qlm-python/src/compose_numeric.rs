@@ -57,14 +57,16 @@ impl DerivationPolicy for PyReadPolicy {
         _: &b::QuantityState,
         items: &[b::Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        let f = self.current.as_ref().ok_or("score before begin")?;
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
+        let f = (self.current.as_ref()).ok_or(qlm_block::PolicyError::NoState)?;
         let level = items[new.start].level;
         Python::attach(|py| {
             let list = derivation_list(py, items, new.clone())?;
             f.call1(py, (level, list))?.extract::<Vec<f64>>(py)
         })
-        .map_err(|e| e.to_string())
+        .map_err(|e| qlm_block::PolicyError::Caller {
+            message: e.to_string(),
+        })
     }
 }
 

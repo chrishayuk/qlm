@@ -4,7 +4,7 @@
 
 use super::template::Hasher;
 use super::types::*;
-use super::{by_score, check_scores, is_rejected, normalise};
+use super::{by_score, is_rejected, normalise, score_checked, Scored, Scorer};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Matrix, Mode, ModelRef, NodeKind, Provenance};
@@ -73,7 +73,7 @@ impl DenseMap {
 /// share its score uniformly. A map whose types the graph does not declare with its widths is not proposed.
 pub struct DenseTransform<'a> {
     pub maps: &'a [DenseMap],
-    pub score: Scorer<'a>,
+    pub score: &'a dyn Scorer,
 }
 
 impl Transform for DenseTransform<'_> {
@@ -81,16 +81,23 @@ impl Transform for DenseTransform<'_> {
         Kind::Dense
     }
 
+    fn scorer(&self) -> &dyn Scorer {
+        self.score
+    }
+
     fn propose(
         &self,
         g: &Graph,
-        _t: &CycleTypes,
+        t: &CycleTypes,
         at: &Partial,
         b: &StepBounds,
         _allowance: u64,
     ) -> Result<Proposed, String> {
-        let scores = (self.score)(g, at)?;
-        check_scores(&scores, self.maps.len(), "dense maps")?;
+        let what = Scored::Proposal {
+            at,
+            ops: self.maps.len(),
+        };
+        let scores = score_checked(self.score, g, t, what)?;
         for m in self.maps {
             m.check()?;
         }
