@@ -17,10 +17,9 @@
 //!
 //! **What it writes** when a word is accepted ([`Operator::settle`]): those edges, and at an end word the
 //! memory's transition ([`SlotView::transition`]). All of it is one graph-write list
-//! ([`crate::cycle::GraphWrite`]), applied all or nothing by the shared routine. A slot write is an overwrite,
-//! not a new state version, and the rules that choose the subject, whether a span writes and its condition are
-//! compiled here over supplied token sets ([`SlotRules`]): both are recorded debt (the span commit as a versioned
-//! effect transform with its rules as model data).
+//! ([`crate::cycle::GraphWrite`]), applied all or nothing by the shared routine. A slot write retains committed versions when max_versions is supplied,
+//! and the rules that choose the subject, whether a span writes and its condition are
+//! compiled here over supplied token sets ([`SlotRules`]): subject resolution still uses word keys.
 
 use super::config::SlotStageConfig;
 use super::rules::SlotRules;
@@ -106,7 +105,11 @@ impl SlotStep {
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }
-        let mut h = ContentHasher::new(SLOT_STEP_SEMANTICS);
+        let mut h = ContentHasher::new(if stage.rules.max_versions.is_some() {
+            "qlm-block/slot-step/3"
+        } else {
+            SLOT_STEP_SEMANTICS
+        });
         h.n(u64::from(end));
         h.n(cfg.slot_of.len() as u64);
         cfg.slot_of.iter().for_each(|&c| h.n(u64::from(c)));
@@ -144,6 +147,12 @@ impl SlotStep {
         );
         hash_counts(&mut h, &t.post, key, counts);
         let r = &stage.rules;
+        if let Some(limit) = r.max_versions {
+            if limit == 0 {
+                return Err("expected positive max_versions".into());
+            }
+            h.n(u64::from(limit));
+        }
         h.n(u64::from(r.topic));
         h.n(r.pronouns.len() as u64);
         r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
@@ -157,6 +166,10 @@ impl SlotStep {
             rules: SlotRules::new(stage.rules.clone()),
             end,
         })
+    }
+
+    pub(super) fn keeps_history(&self) -> bool {
+        self.rules.cfg.max_versions.is_some()
     }
 
     pub fn config(&self) -> &SlotConfig {
@@ -340,7 +353,13 @@ impl SlotStep {
         let mut newest = at.last.map(|l| l.0);
         if let Some(s) = subject {
             time += 1;
-            list.extend(view.transition(s, &at.span, &self.cfg, time)?);
+            list.extend(view.plan_transition(
+                s,
+                &at.span,
+                &self.cfg,
+                time,
+                self.rules.cfg.max_versions,
+            )?);
             newest = Some(token_of(s)?);
         }
         if let Some(n) = newest {

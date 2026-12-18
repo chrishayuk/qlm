@@ -107,6 +107,7 @@ fn config(m: &Model) -> ComposeConfig {
                 carry: true,
                 consume: false,
                 rules: SlotRulesConfig {
+                    max_versions: None,
                     topic: true,
                     pronouns: vec![20, 21],
                     label: Some(11),

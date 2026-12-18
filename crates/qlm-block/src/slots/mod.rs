@@ -255,6 +255,17 @@ impl<'a> SlotView<'a> {
         cfg: &SlotConfig,
         t: u64,
     ) -> Result<Vec<GraphWrite>, String> {
+        self.plan_transition(subject, span, cfg, t, None)
+    }
+
+    pub(crate) fn plan_transition(
+        &self,
+        subject: u32,
+        span: &[u32],
+        cfg: &SlotConfig,
+        t: u64,
+        limit: Option<u32>,
+    ) -> Result<Vec<GraphWrite>, String> {
         let n = cfg.slot_of.len();
         if subject as usize >= n {
             return Err(format!("subject {subject} outside the vocabulary 0..{n}"));
@@ -273,6 +284,14 @@ impl<'a> SlotView<'a> {
         }
         let back = cfg.slot_of[subject as usize];
         writes.extend(linked.into_iter().map(|o| (o, back, subject)));
+        // Only the final target of each directed slot becomes visible at
+        // span settlement. Preserve entity allocation order for replay.
+        let mut final_write = BTreeMap::new();
+        if limit.is_some() {
+            for (i, &(key, class, _)) in writes.iter().enumerate() {
+                final_write.insert((key, class), i);
+            }
+        }
         let ensure = |word| GraphWrite::Entity {
             word,
             provenance: Provenance {
@@ -282,7 +301,7 @@ impl<'a> SlotView<'a> {
             },
         };
         let mut list = Vec::with_capacity(3 * writes.len());
-        for (key, class, value) in writes {
+        for (i, (key, class, value)) in writes.into_iter().enumerate() {
             // A word-keyed write cannot safely choose a namesake. In
             // particular a Token with the same attribute must not receive it.
             for w in [key, value] {
@@ -292,6 +311,21 @@ impl<'a> SlotView<'a> {
                         "slot write requires unambiguous entity for word {w}"
                     ));
                 }
+            }
+            if let Some(max) = limit {
+                list.push(ensure(key));
+                list.push(ensure(value));
+                if final_write[&(key, class)] == i {
+                    list.extend(self.plan_binding(
+                        Place::Entity(key),
+                        entity(self.g, key),
+                        class,
+                        Place::Entity(value),
+                        t,
+                        max as usize,
+                    )?);
+                }
+                continue;
             }
             if entity(self.g, key).is_some_and(|n| self.bound(n, class)) {
                 return Err("versioned slot requires an identity-bound write".into());

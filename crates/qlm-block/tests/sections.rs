@@ -353,6 +353,7 @@ fn all(reverse: bool) -> Sections {
         ],
         exact_prefix: vec![END],
         slot_rules: Some(compose::SlotRulesConfig {
+            max_versions: None,
             topic: true,
             pronouns: vec![2, 6],
             label: Some(4),

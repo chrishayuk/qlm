@@ -357,6 +357,11 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// without a slot read.
     pub(super) fn slots_to_edit(&self) -> Result<SlotConfig, GraphEditError> {
         self.editable()?;
+        if self.versioned_slots() {
+            return Err(GraphEditError::Slot(SlotEditError::State(
+                StateError::Malformed("word-keyed edits cannot version a slot"),
+            )));
+        }
         (self.slot_config().cloned()).ok_or(GraphEditError::Slot(SlotEditError::NoSlotRead))
     }
 }

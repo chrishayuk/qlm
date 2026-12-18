@@ -1005,3 +1005,132 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
         .zip(restored)
         .all(|(x, y)| x.to_bits() == y.to_bits()));
 }
+
+#[test]
+fn span_versions_survive_checkpoint_and_keep_prior_edges() {
+    use qlm_block::slots::SlotView;
+    let m = model();
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = Some(2);
+    assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let (_dir, path) = write(&c, &m, "span-history");
+    let ck = Checkpoint::open(&path).unwrap();
+    for limit in [json!(0), json!(null), json!(4294967296u64)] {
+        let mut bad = ck.clone();
+        bad.manifest["config"]["composition"]["slot_rules"]["max_versions"] = limit;
+        assert!(Sections::from_checkpoint(&bad).is_err());
+    }
+    let mut bad = Sections::from_checkpoint(&ck).unwrap();
+    bad.slot_rules.as_mut().unwrap().max_versions = Some(0);
+    assert!(bad.check().is_err());
+    let loaded =
+        Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
+    assert_eq!(c.config(), loaded.config());
+    let legacy = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let mut s = session(&loaded, &m);
+    let mut control = session(&legacy, &m);
+    let end = m.end() as u32;
+    assert!(s
+        .apply_graph_edit(R::SlotSet {
+            key: 7,
+            class: 2,
+            value: 5
+        })
+        .is_err());
+    // Span 1 writes class 2 twice. Only the second value is committed.
+    for t in [7, 5, 17, end, 27, 23, end, 7, 29, end] {
+        assert_eq!(
+            s.next_log_probs().unwrap(),
+            control.next_log_probs().unwrap()
+        );
+        s.push(t).unwrap();
+        control.push(t).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let v = SlotView::of(&g);
+        for (key, at, target, revision) in
+            [(7, 1, 17, 1), (7, 2, 17, 1), (7, 3, 29, 3), (27, 3, 23, 2)]
+        {
+            let found = v.binding_at(v.candidates(key)[0], 2, at).unwrap().unwrap();
+            assert_eq!(found.target, v.candidates(target)[0]);
+            assert_eq!(found.revision, revision);
+        }
+    }
+    assert!(s.replay_difference().unwrap().is_none());
+    assert!(s
+        .apply_graph_edit(R::SlotClear { key: 7, class: 2 })
+        .is_err());
+    // Change only the old occurrence. A fresh lookup must see the changed
+    // dependency even though both current answers remain identical.
+    let now = entries(&s);
+    let node = s.document().graph().token_nodes()[2];
+    for replacement in [5, 17] {
+        s.apply_graph_edit(
+            R::TokenSet {
+                node,
+                token: replacement,
+            }
+            .at(qlm_block::compose::reconstruct::Epoch(0)),
+        )
+        .unwrap();
+        let after = entries(&s);
+        assert_eq!(after[&7], now[&7]);
+        assert_eq!(after[&27], now[&27]);
+        // Only 17 is addressable, so its reverse write must track the edit.
+        assert_eq!(after.contains_key(&17), replacement == 17);
+        assert!(s.replay_difference().unwrap().is_none());
+        let g = s.document().graph();
+        let view = SlotView::of(&g);
+        let source = view.candidates(7)[0];
+        assert_eq!(
+            view.binding_at(source, 2, 1).unwrap().unwrap().target,
+            view.candidates(replacement)[0]
+        );
+    }
+    for t in [7, 35] {
+        s.push(t).unwrap();
+    }
+    let before = entries(&s);
+    assert!(s.push(end).unwrap_err().contains("version budget"));
+    let g = s.document().graph();
+    let view = SlotView::of(&g);
+    let source = view.candidates(7)[0];
+    let prior = view.candidates(17)[0];
+    assert_eq!(
+        view.binding_at(source, 2, 1).unwrap().unwrap().target,
+        prior
+    );
+    assert_eq!(
+        view.binding_at(prior, 1, 1).unwrap().unwrap().target,
+        source
+    );
+    drop(g);
+    assert!(s.replay_difference().unwrap().is_none());
+    assert_eq!(entries(&s), before);
+}
+
+#[test]
+fn span_versions_distinguish_legacy_operator_and_reject_zero() {
+    use qlm_block::cycle::Operator;
+    let m = model();
+    let mut cfg = config(&m);
+    let d = data(&m).slots.unwrap();
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    let step =
+        |s: &SlotStageConfig| SlotStep::new(d.slots.clone(), d.tables.clone(), s, m.end() as u32);
+    stage.rules.pronouns = vec![0];
+    let old = step(stage).unwrap().content();
+    stage.rules.max_versions = Some(1);
+    stage.rules.pronouns.clear();
+    assert_ne!(old, step(stage).unwrap().content());
+    stage.rules.max_versions = Some(0);
+    assert!(step(stage).is_err());
+    assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
+}

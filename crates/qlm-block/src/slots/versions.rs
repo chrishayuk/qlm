@@ -1,7 +1,7 @@
 //! Identity-bound updates in an existing graph. The active edge remains the
 //! ordinary slot edge. Each superseded occurrence moves to a history relation
 //! that is never traversed by a current read (including an inverse read).
-//! Only explicit bindings use this history. Neither a legacy overwrite nor
+//! Explicit bindings and opted-in composed spans share this history. Neither a legacy overwrite nor
 //! an absence of evidence licenses a claim about a prior version.
 use super::{relation, SlotView};
 use crate::cycle::{apply_writes, GraphWrite, Place};
@@ -140,30 +140,62 @@ pub fn commit_binding(g: &mut Graph, next: Binding, max_versions: usize) -> Resu
     if source == target {
         return Err("self binding is not a slot value".into());
     }
-    let (prior, n) = view.versions(source, class, u64::MAX)?;
-    if n >= max_versions {
-        return Err("slot version budget exceeded".into());
-    }
-    if revision == 0 || revision > MAX_CLOCK || prior.is_some_and(|b| revision <= b.revision) {
-        return Err("expected an increasing exact slot revision".into());
-    }
-    let edge = |name: String, b: Binding, replace| GraphWrite::Edge {
-        from: Place::Node(source),
-        relation: name,
-        to: Place::Node(b.target),
-        weight: b.revision as f64,
-        replace,
-    };
-    let mut writes = vec![];
-    if let Some(b) = prior {
-        writes.push(edge(history(class), b, false));
-    }
-    writes.push(edge(relation(class), next, true));
-    writes.push(GraphWrite::Attr {
-        at: Place::Node(source),
-        name: count(class),
-        value: Value::Int((n + 1).into()),
-    });
+    let writes = view.plan_binding(
+        Place::Node(source),
+        Some(source),
+        class,
+        Place::Node(target),
+        revision,
+        max_versions,
+    )?;
     apply_writes(g, None, &writes).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+impl SlotView<'_> {
+    // Endpoints were validated by the caller. A newly ensured Entity
+    // has no history until this atomic write list is applied.
+    pub(super) fn plan_binding(
+        &self,
+        from: Place,
+        existing: Option<NodeId>,
+        class: u32,
+        to: Place,
+        revision: u64,
+        max_versions: usize,
+    ) -> Result<Vec<GraphWrite>, String> {
+        let (prior, n) = match existing {
+            Some(source) => self.versions(source, class, u64::MAX)?,
+            None => (None, 0),
+        };
+        if n >= max_versions {
+            return Err("slot version budget exceeded".into());
+        }
+        if revision == 0 || revision > MAX_CLOCK || prior.is_some_and(|b| revision <= b.revision) {
+            return Err("expected an increasing exact slot revision".into());
+        }
+        let mut writes = Vec::new();
+        if let Some(b) = prior {
+            writes.push(GraphWrite::Edge {
+                from: from.clone(),
+                relation: history(class),
+                to: Place::Node(b.target),
+                weight: b.revision as f64,
+                replace: false,
+            });
+        }
+        writes.push(GraphWrite::Edge {
+            from: from.clone(),
+            relation: relation(class),
+            to,
+            weight: revision as f64,
+            replace: true,
+        });
+        writes.push(GraphWrite::Attr {
+            at: from,
+            name: count(class),
+            value: Value::Int((n + 1).into()),
+        });
+        Ok(writes)
+    }
 }

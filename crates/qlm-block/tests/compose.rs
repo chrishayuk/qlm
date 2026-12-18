@@ -650,6 +650,7 @@ fn the_configuration_reads_back_exactly() {
         carry: true,
         consume: false,
         rules: SlotRulesConfig {
+            max_versions: None,
             topic: true,
             pronouns: vec![1, 2],
             label: Some(5),

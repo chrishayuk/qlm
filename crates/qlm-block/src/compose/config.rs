@@ -38,6 +38,9 @@ pub struct SlotStageConfig {
 /// Settings of the slot decision rules: token ids and flags, no word lists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotRulesConfig {
+    /// Maximum committed revisions per directed slot, including current.
+    /// None preserves the legacy overwrite and its checkpoint encoding.
+    pub max_versions: Option<u32>,
     /// A span's subject may be the first token after its last label (a topic).
     pub topic: bool,
     /// Tokens that stand for the most recent subject.
@@ -172,10 +175,16 @@ impl ComposeConfig {
                     "w": num(c.w), "floor": num(c.floor), "prefix": c.prefix}),
                 StageConfig::Evidence(c) => json!({"kind": s.kind(), "g_new": num(c.g_new),
                     "g_old": num(c.g_old), "after_segments": c.after_segments}),
-                StageConfig::Slots(c) => json!({"kind": s.kind(), "recency": num(c.recency),
+                StageConfig::Slots(c) => {
+                    let mut stage = json!({"kind": s.kind(), "recency": num(c.recency),
                     "rho": num(c.rho), "carry": c.carry, "consume": c.consume,
                     "topic": c.rules.topic, "pronouns": c.rules.pronouns,
-                    "label": c.rules.label, "question": c.rules.question}),
+                    "label": c.rules.label, "question": c.rules.question});
+                    if let Some(n) = c.rules.max_versions {
+                        stage["max_versions"] = json!(n);
+                    }
+                    stage
+                }
             })
             .collect();
         let spell = self.spell.as_ref().map(|s| {
@@ -234,6 +243,15 @@ impl ComposeConfig {
                     carry: b(s, "carry")?,
                     consume: b(s, "consume")?,
                     rules: SlotRulesConfig {
+                        max_versions: s
+                            .get("max_versions")
+                            .map(|v| {
+                                v.as_u64()
+                                    .and_then(|n| u32::try_from(n).ok())
+                                    .filter(|&n| n > 0)
+                                    .ok_or("expected positive max_versions")
+                            })
+                            .transpose()?,
                         topic: b(s, "topic")?,
                         pronouns: ids(s, "pronouns")?,
                         label: opt_id(s, "label")?,

@@ -150,6 +150,12 @@ impl Composition {
             (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
         budgets.max_edges = budgets.max_edges.saturating_add(edges);
         if let Some(s) = &self.slot_step {
+            // Each span value can supersede one forward and one reverse edge.
+            if s.keeps_history() {
+                budgets.max_edges = budgets
+                    .max_edges
+                    .saturating_add(max_tokens.saturating_mul(2));
+            }
             let room = crate::cycle::Operator::token_room(&**s);
             budgets.max_edges = budgets.max_edges.saturating_add(room.1);
         }
