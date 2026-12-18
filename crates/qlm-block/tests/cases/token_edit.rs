@@ -140,6 +140,7 @@ fn a_token_edit_is_logged_marked_and_changes_the_tokens_word() {
         every: false,
         positions: qlm_block::compose::RowPositions::All,
         classes: None,
+        evidence: None,
     };
     assert!(s.invoke_rows(&[id("7")], &cfg).is_err());
 }
@@ -218,6 +219,7 @@ fn fitting_rows_commit_their_setting_and_reconstruct() {
         every: true,
         positions: qlm_block::compose::RowPositions::All,
         classes: None,
+        evidence: None,
     };
     s.invoke_rows(&[id("7")], &cfg).unwrap();
     let settings: Vec<bool> = (s.transitions())

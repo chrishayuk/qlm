@@ -10,6 +10,7 @@
 //! (`('neg', 1, False, True)`), modulo `buckets`. Two keys may share a weight.
 
 mod document;
+mod evidence;
 mod templates;
 
 use super::derive::{Derivation, Operand};
@@ -22,6 +23,7 @@ use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use evidence::{Evidence, EvidenceError, Term};
 pub use templates::{Count, Cue, DenseBlock, Flag, Over, Part, Template, Templates, Words};
 
 /// The fitted parameters, and the tables the templates read.
@@ -150,6 +152,7 @@ pub struct TemplateScorer {
     /// An operand's features, by (operation, role, record).
     operands: HashMap<(String, usize, usize), Vec<u32>>,
     dense: HashMap<DenseTerm, f64>,
+    vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
 }
 
 /// What a template's parts are evaluated on.
@@ -172,6 +175,7 @@ impl TemplateScorer {
             scores: Vec::new(),
             operands: HashMap::new(),
             dense: HashMap::new(),
+            vectors: Default::default(),
         }
     }
 
@@ -186,6 +190,7 @@ impl TemplateScorer {
         self.scores.clear();
         self.operands.clear();
         self.dense.clear();
+        self.vectors.clear();
     }
 
     /// The terms of `items[i]`, without those of the earlier result it extends.
@@ -316,11 +321,78 @@ impl TemplateScorer {
             },
             skip_shared_units: true,
         };
-        let v = (self.data).vector(doc.words(words, term.1.unwrap_or(0), state, &self.data));
+        let v = self.vectors.entry(term.1).or_insert_with(|| {
+            self.data
+                .vector(doc.words(words, term.1.unwrap_or(0), state, &self.data))
+        });
         let w = &self.data.params.dense[term.0 * v.len()..];
         let x = v.iter().zip(w).map(|(a, b)| a * b).sum();
         self.dense.insert(term, x);
         Ok(x)
+    }
+}
+
+impl TemplateScorer {
+    /// The earlier item `items[i]` extends (its derived operand), if any; refused unless it comes before `i` (items are
+    /// scored in order, so its score is known).
+    fn earlier(&self, items: &[Derivation], i: usize) -> Result<Option<usize>, PolicyError> {
+        let j = items[i].operands.iter().find_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        });
+        match j {
+            Some(j) if j >= i || j >= self.scores.len() => Err(PolicyError::ExtendsUnscored {
+                item: i,
+                operand: j,
+            }),
+            _ => Ok(j),
+        }
+    }
+
+    /// Consume the vectors of a completed evidence pass. Only used on a discarded scorer.
+    pub(crate) fn take_vectors(&mut self) -> std::collections::BTreeMap<Option<usize>, Vec<f64>> {
+        std::mem::take(&mut self.vectors)
+    }
+
+    /// The evidence of every item of a state (S2.2e-2, req 40): each item's terms, with the values the score adds, in
+    /// the scorer's order, scored from the first item as [`DerivationPolicy::score`] scores them. Each evidence's total
+    /// is its item's score, bit for bit: both are [`evidence::combine`]. Resets scoring state. Only call on a fresh scorer.
+    pub fn evidence(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+    ) -> Result<Vec<Evidence>, PolicyError> {
+        self.begin(state);
+        let mut out = Vec::with_capacity(items.len());
+        for i in 0..items.len() {
+            let t = self.terms(state, items, i)?;
+            let mut terms = Vec::with_capacity(1 + t.features.len() + t.dense.len());
+            if let Some(j) = self.earlier(items, i)? {
+                terms.push(Term::Earlier {
+                    item: j,
+                    score: self.scores[j],
+                });
+            }
+            let theta = &self.data.params.theta;
+            terms.extend((t.features.iter()).map(|&f| Term::Bucket {
+                bucket: f,
+                weight: theta[f as usize],
+            }));
+            for &(block, sentence) in &t.dense {
+                let value = self.dense_value(state, (block, sentence))?;
+                terms.push(Term::Dense {
+                    block,
+                    sentence,
+                    value,
+                });
+            }
+            let e = Evidence { terms };
+            // the terms are built in the scorer's order, so their total is the score
+            let s = e.total().map_err(PolicyError::Evidence)?;
+            self.scores.push(s);
+            out.push(e);
+        }
+        Ok(out)
     }
 }
 
@@ -403,17 +475,12 @@ impl DerivationPolicy for TemplateScorer {
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;
-            let from = (items[i].operands.iter()).find_map(|o| match o {
-                Operand::Derived(j) => Some(self.scores[*j]),
-                _ => None,
-            });
-            let mut s = from.unwrap_or(0.0);
-            s += (t.features.iter())
-                .map(|f| self.data.params.theta[*f as usize])
-                .sum::<f64>();
-            for d in t.dense {
-                s += self.dense_value(state, d)?;
-            }
+            let from = self.earlier(items, i)?.map(|j| self.scores[j]);
+            let dense = (t.dense.iter())
+                .map(|&d| self.dense_value(state, d))
+                .collect::<Result<Vec<f64>, _>>()?;
+            let theta = &self.data.params.theta;
+            let s = evidence::combine(from, t.features.iter().map(|f| theta[*f as usize]), dense);
             self.scores.push(s);
         }
         Ok(self.scores[new].to_vec())

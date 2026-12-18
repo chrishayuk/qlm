@@ -294,6 +294,7 @@ fn the_key_is_the_rows_features_and_the_weight_is_the_tables() {
         every: false,
         positions: RowPositions::All,
         classes: None,
+        evidence: None,
     };
     let rows = s.invoke_rows(&document(&m), &cfg).unwrap();
     assert!(!rows.is_empty());
@@ -483,6 +484,7 @@ fn a_read_across_a_sign_word_keeps_its_weight() {
         every: false,
         positions: RowPositions::All,
         classes: None,
+        evidence: None,
     };
     let rows = s.invoke_rows(&ids, &cfg).unwrap();
     let (at_sign, after) = (&rows[ids.len() - 2], &rows[ids.len() - 1]);

@@ -186,6 +186,119 @@ fn features_equal_the_frozen_scorers() {
     assert!(chains > 1000, "{chains} derivations of two steps");
 }
 
+/// The evidence of every item (S2.2e-2) makes its score bit for bit, on the fixture's states.
+fn evidence_reproduces_scores(
+    state: &QuantityState,
+    cfg: &DeriveConfig,
+    s: &mut TemplateScorer,
+) -> usize {
+    let d = derive(state, s, cfg, &alu()).unwrap();
+    let ev = s.evidence(state, &d.items).unwrap();
+    assert_eq!(ev.len(), d.items.len());
+    for (i, (e, &score)) in ev.iter().zip(&d.scores).enumerate() {
+        assert_eq!(e.check(score), Ok(()), "item {i}: {:?}", d.items[i]);
+        // the earlier term is the item's derived operand, with that item's score
+        let derived = d.items[i].operands.iter().find_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        });
+        let earlier = e.terms.iter().find_map(|t| match t {
+            Term::Earlier { item, score } => Some((*item, *score)),
+            _ => None,
+        });
+        assert_eq!(earlier, derived.map(|j| (j, d.scores[j])), "item {i}");
+    }
+    // asking for evidence changes no score: the scorer scores again from the first item, the same bits
+    let again = derive(state, s, cfg, &alu()).unwrap();
+    assert_eq!(
+        again.scores.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        d.scores.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    d.items.len()
+}
+
+#[test]
+fn every_items_evidence_makes_its_score_bit_for_bit() {
+    let cases = json(include_str!("fixtures/read_scorer/expected.json"));
+    let lex = lexicon();
+    let vocab = ["pens", "books", "bought", "lost", "tom"];
+    let mut s = scorer(templates(), &vocab).unwrap();
+    let mut n = 0;
+    for c in cases.as_array().unwrap() {
+        let state =
+            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+                .unwrap();
+        n += evidence_reproduces_scores(&state, &config(), &mut s);
+    }
+    assert!(n > 1000, "{n} items");
+}
+
+#[test]
+fn a_capability_derivations_evidence_makes_its_score() {
+    // the ALU's subtraction, then an acquired add (a program graph from a library) offered as a capability; it is
+    // named by the symbol the templates know it by
+    let add = qlm_program::capability::json::operation_from_json(&serde_json::json!({
+        "frame": {"data": 4, "constants": [0, 1]},
+        "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}}))
+    .unwrap();
+    let mut lib = qlm_program::capability::Library::new();
+    let id = lib.insert(&add).unwrap();
+    let lib = qlm_block::ModelLibrary::new(lib).unwrap();
+    let cap = (lib.invocable(
+        id,
+        "ADD",
+        qlm_block::quantity::Domain::NonNegativeIntegers,
+        100_000,
+        1 << 16,
+    ))
+    .unwrap();
+    let mut cfg = config();
+    cfg.ops = vec![AluOp::Sub];
+    cfg.capabilities = vec![cap];
+    let text = "tom had 6 pens . tom bought 3 pens . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let mut s = scorer(templates(), &["pens", "bought", "lost", "tom"]).unwrap();
+    let d = derive(&state, &mut s, &cfg, &alu()).unwrap();
+    assert!(
+        d.items.iter().any(|i| matches!(
+            &i.op,
+            Some(qlm_block::quantity::Transform::Capability { .. })
+        )),
+        "a capability derivation is among the items"
+    );
+    evidence_reproduces_scores(&state, &cfg, &mut s);
+}
+
+#[test]
+fn evidence_out_of_the_scorers_order_or_off_by_a_bit_is_refused() {
+    let text = "tom had 6 pens . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let mut s = scorer(templates(), &["pens", "lost", "tom"]).unwrap();
+    let d = derive(&state, &mut s, &config(), &alu()).unwrap();
+    let ev = s.evidence(&state, &d.items).unwrap();
+    // an item whose terms span two phases (a bucket and a dense term, or an earlier result and a bucket)
+    let phase = |t: &Term| match t {
+        Term::Earlier { .. } => 0,
+        Term::Bucket { .. } => 1,
+        Term::Dense { .. } => 2,
+    };
+    let (i, e) = (ev.iter().enumerate())
+        .find(|(_, e)| e.terms.first().map(phase) != e.terms.last().map(phase))
+        .expect("an item whose terms span two phases");
+    let mut swapped = e.clone();
+    swapped.terms.reverse();
+    assert!(matches!(
+        swapped.check(d.scores[i]),
+        Err(EvidenceError::Order { .. })
+    ));
+    let off = f64::from_bits(d.scores[i].to_bits() ^ 1);
+    assert!(matches!(e.check(off), Err(EvidenceError::Sum { .. })));
+}
+
 #[test]
 fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];

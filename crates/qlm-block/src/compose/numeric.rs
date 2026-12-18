@@ -35,6 +35,13 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 use std::sync::Arc;
 
+/// One score decomposition per item and one vector per source sentence (None for the question).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ReadTerms {
+    pub items: Vec<crate::quantity::scorer::Evidence>,
+    pub vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
+}
+
 /// A derivation policy as a session holds one (the learned selector; pluggable): it scores derivations
 /// ([`DerivationPolicy`], the one driver's after-execution hook), can be restored to its state at construction, and is
 /// told each frame's text (its words joined by single spaces) before its derivations are scored.
@@ -43,6 +50,16 @@ pub trait ReadPolicy: DerivationPolicy {
     /// failed request) starts from. Every policy gives it: a session is always reconstructible from its log.
     fn initial(&self) -> Box<dyn ReadPolicy>;
     fn begin(&mut self, text: &str) -> Result<(), String>;
+    /// The evidence of every item of a state, as this policy scores them (S2.2e-2, req 40), from the first item;
+    /// None: the policy gives no terms (a caller's policy). Called on a fresh policy ([`ReadPolicy::initial`]), never on
+    /// the session's own.
+    fn evidence(
+        &mut self,
+        _state: &QuantityState,
+        _items: &[crate::quantity::Derivation],
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
+        None
+    }
 }
 
 /// The engine's own scorer reads the frame's records, not its text.
@@ -53,6 +70,18 @@ impl ReadPolicy for TemplateScorer {
     }
     fn begin(&mut self, _text: &str) -> Result<(), String> {
         Ok(())
+    }
+    fn evidence(
+        &mut self,
+        state: &QuantityState,
+        items: &[crate::quantity::Derivation],
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
+        Some(
+            TemplateScorer::evidence(self, state, items).map(|items| ReadTerms {
+                items,
+                vectors: self.take_vectors(),
+            }),
+        )
     }
 }
 

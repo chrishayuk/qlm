@@ -132,6 +132,30 @@ def main():
         return 0
     m = qlm.load(ck, offline=True)
     check(m.id.startswith("08a5777f"), "the checkpoint is DEL4-base-1 (08a5777f)")
+    ids = list(m.session().push_text("Question: Lily has 3 apples and 4 pears. How many fruits?\nAnswer: 7"))
+    args = (ids, 1, True, "all")
+    plain = m.session()._s.invoke_rows(*args)
+    rows = m.session()._s.invoke_rows(*args, evidence=(len(plain), 10000))
+    dense = 0
+    for row in rows:
+        for name in ("value", "boolean"):
+            read = row[name]
+            if read is None:
+                continue
+            terms = read.pop("terms")
+            if isinstance(terms, dict):
+                assert terms["none"] in ("boolean", "across_sign", "no_goal")
+                continue
+            assert len(terms) == read["count"]
+            vectors = read.pop("vectors")
+            sources = {v["sentence"] for v in vectors if v["vector"]}
+            assert len(sources) == len(vectors)
+            for candidate in terms:
+                for term in candidate["terms"]:
+                    if "dense" in term:
+                        assert term["sentence"] in sources
+                        dense += 1
+    check(dense > 0 and rows == plain, "numeric evidence resolves vectors and preserves ordinary rows")
     slot_edits(m)
     held_mentions(m, QA, "question-framed")
     held_mentions(m, NARRATIVE, "plain narrative")

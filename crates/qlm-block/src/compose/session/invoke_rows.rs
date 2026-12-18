@@ -2,7 +2,7 @@
 //! own computation of them, so a fit reads them and does not reimplement them.
 
 use super::*;
-use crate::compose::numeric_step::InvokeRow;
+use crate::compose::numeric_step::{EvidenceCaps, InvokeRow, RowCap, RowsRefusal};
 use std::collections::HashMap;
 
 /// Which word starts get a row.
@@ -26,6 +26,8 @@ pub struct InvokeRowsConfig {
     pub positions: RowPositions,
     /// An acquired word class table (model data): the previous words' classes are reported when given.
     pub classes: Option<HashMap<String, String>>,
+    /// The value read's candidates with their scorer terms (req 40), under the caller's caps; None: no terms.
+    pub evidence: Option<EvidenceCaps>,
 }
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
@@ -37,13 +39,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         ids: &[u32],
         cfg: &InvokeRowsConfig,
-    ) -> Result<Vec<InvokeRow>, String> {
-        let numeric = (self.numeric.clone()).ok_or("the composition has no computation reads")?;
+    ) -> Result<Vec<InvokeRow>, RowsRefusal> {
+        let numeric = (self.numeric.clone()).ok_or(RowsRefusal::NoReads)?;
         // an edited graph is an experiment's, not the text's: its values must never reach fitting rows
         if !self.graph_edits.is_empty() {
-            return Err(
-                "fitting rows from a session with graph edits (interventions) are refused".into(),
-            );
+            return Err(RowsRefusal::Edited);
         }
         self.set_derive_every(cfg.every);
         let out = self.rows_of(&numeric, ids, cfg);
@@ -56,23 +56,43 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         numeric: &NumericStep,
         ids: &[u32],
         cfg: &InvokeRowsConfig,
-    ) -> Result<Vec<InvokeRow>, String> {
+    ) -> Result<Vec<InvokeRow>, RowsRefusal> {
         let mut out = Vec::new();
         for (t, &y) in ids.iter().enumerate() {
-            if !self.spelling() && self.wanted(numeric, ids, t, cfg)? {
-                let lp = self.below_top()?;
+            if !self.spelling()
+                && self
+                    .wanted(numeric, ids, t, cfg)
+                    .map_err(RowsRefusal::Session)?
+            {
+                let lp = self.below_top().map_err(RowsRefusal::Session)?;
                 // next_log_probs makes the read of this word start (the chain's read phase), once
-                let v1 = self.next_log_probs()?;
+                let v1 = self.next_log_probs().map_err(RowsRefusal::Session)?;
+                // the evidence comes from the read's own policy (a fresh copy of it)
+                let evidence = match (&cfg.evidence, self.policy.as_deref()) {
+                    (Some(c), Some(p)) => Some((c, p)),
+                    (Some(_), None) => return Err(RowsRefusal::NoPolicy),
+                    (None, _) => None,
+                };
                 let g = self.doc.graph();
                 if let Some(mut row) =
-                    numeric.invoke_row(&g, &lp, y, cfg.top_k, cfg.classes.as_ref())?
+                    numeric.invoke_row(&g, &lp, y, cfg.top_k, cfg.classes.as_ref(), evidence)?
                 {
+                    if let Some(c) = &cfg.evidence {
+                        if out.len() >= c.max_rows {
+                            return Err(RowsRefusal::OutOfCaps {
+                                what: RowCap::Rows,
+                                cap: c.max_rows,
+                                needed: out.len() + 1,
+                            });
+                        }
+                    }
                     row.t = t;
                     row.log_p_v1 = v1[y as usize];
                     out.push(row);
                 }
             }
-            self.push_unscored_from(y, Mode::Observed)?;
+            self.push_unscored_from(y, Mode::Observed)
+                .map_err(RowsRefusal::Session)?;
         }
         Ok(out)
     }

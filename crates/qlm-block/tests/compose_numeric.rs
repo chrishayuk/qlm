@@ -821,6 +821,9 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
     assert!(differs, "the scorer's weights have an effect");
 }
 
+#[path = "cases/row_evidence.rs"]
+mod row_evidence;
+
 /// What the document graph holds after a read, against what was emitted. The read keeps its selection when the
 /// distribution is computed, before any word is emitted: the Result it keeps is the read's SELECTED candidate, not
 /// the EXPRESSED value. They differ whenever another offered value is emitted (here 3, a record read as it stands), and a read after which no value is emitted keeps its selection all the same.
@@ -1257,6 +1260,7 @@ fn invoke_rows_are_the_sessions_own_reads() {
             every,
             positions: RowPositions::All,
             classes: None,
+            evidence: None,
         };
         let rows = a.invoke_rows(&ids, &cfg).unwrap();
         assert_eq!(rows.len(), ids.len(), "one row per word start");
@@ -1376,6 +1380,7 @@ fn invoke_rows_at_chosen_word_starts() {
         every: true,
         positions: RowPositions::Numbers,
         classes: Some(classes),
+        evidence: None,
     };
     let rows = a.invoke_rows(&ids, &cfg).unwrap();
     assert_eq!(
@@ -1390,6 +1395,7 @@ fn invoke_rows_at_chosen_word_starts() {
         every: false,
         positions: RowPositions::Words(vec![9]),
         classes: None,
+        evidence: None,
     };
     let rows = a.invoke_rows(&ids, &cfg).unwrap();
     assert_eq!(rows.len(), 1);
@@ -1399,6 +1405,7 @@ fn invoke_rows_at_chosen_word_starts() {
     assert!(below
         .invoke_rows(&ids, &cfg)
         .unwrap_err()
+        .to_string()
         .contains("no computation reads"));
 }
 

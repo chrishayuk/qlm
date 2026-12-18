@@ -39,6 +39,7 @@ pub mod supplied;
 mod tokens;
 mod transform;
 
+pub(crate) use derive::softmax;
 pub use derive::{derive, Derivation, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueReadState};
