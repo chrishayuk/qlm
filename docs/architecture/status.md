@@ -141,8 +141,8 @@ and the appropriate prediction moves, with unrelated predictions unchanged. Bit-
 establish neither dependence nor independence, because two implementations can compute the same
 relationship-dependent function.
 
-**Counts (main 04c4833):** L-identity **4 open**, 0 closed. L-history **11 open**, 0 closed. Newly discovered since the
-18 December audit: **0**.
+**Counts (main cdd8a4f):** L-identity **4 open**, 0 closed. L-history **11 open**, 0 closed. Newly discovered since the
+18 December audit: **9 open** (the code review of 18 December, evening; listed below).
 
 Each entry is rated at three levels:
 - **built**: the infrastructure is implemented;
@@ -153,29 +153,41 @@ Each entry is rated at three levels:
 
 | id | mechanism, where identity is lost | production use | replacement | closure evidence required | built / active / causal |
 |---|---|---|---|---|---|
-| LI-1 | Entities keyed by word: `GraphWrite::Entity` creates a node only when none carries the word (`cycle/writes.rs`), used by slot writes (`slots/mod.rs`) and slot edits (`compose/slot_edit.rs`) | every composed session with a slot stage | entity nodes with mention-to-entity edges; writes keyed to nodes | the audit's priority test 1 (two independently editable namesakes) through ordinary text, plus the integrated scenario above | partly built (#202 and #203 handle namesakes on supplied graphs; #205 explicit bindings, draft) / no / no |
-| LI-2 | A quantity record has no participant: `quantity::Record` holds value, sentence, position and word only | the numeric read, in every composed numeric checkpoint | Quantity nodes linked to holders and to Event `role:<i>` edges | ROLE-ADDRESS-001 arm C (role reversal, namesakes) | no / no / no |
-| LI-3 | Pooled operand context: the scorer's dense term is `W[op, slot] · mean(word vectors of the operand's sentence)`, identical under role reversal (`quantity/scorer`) | the numeric read's derivation scores | a graph-address read whose features are path types (relation, direction, hops, version) | ROLE-ADDRESS-001 primary rule | no / no / no |
-| LI-4 | Gate keys without roles: the address table's families (`R`, `Q`, `P`, `K`, `c1`, `c2`) are counts and word classes (`compose/numeric_step/address.rs`) | opt-in model data; absent from checkpoints using word-keyed gates | features read from addressed role paths | the gate opens on the intended question under role reversal, with unchanged behaviour on controls | no / no / no |
+| LI-1 | Entities keyed by word: `GraphWrite::Entity` creates a node only when none carries the word (`cycle/writes.rs`), used by slot writes (`slots/mod.rs`) and slot edits (`compose/slot_edit.rs`) | every composed session with a slot stage | entity nodes with mention-to-entity edges; writes keyed to nodes | the audit's priority test 1 (two independently editable namesakes) through ordinary text, plus the integrated scenario above | partly built (#202 and #203 handle namesakes on supplied graphs; #205's explicit bindings are merged but have no production caller) / no / no |
+| LI-2 | A quantity record has no participant: `quantity::Record` holds value, sentence, position and word only. Its `QuantityState` is rebuilt from the Token nodes' words as strings (`tokens: Vec<String>`), re-segmented by the lexicon's sentence ends; the graph's Sentence nodes are ignored (`compose/numeric_step/frame_state.rs`) | the numeric read, in every composed numeric checkpoint | Quantity nodes linked to holders and to Event `role:<i>` edges | ROLE-ADDRESS-001 arm C (role reversal, namesakes) | no / no / no |
+| LI-3 | Pooled operand context: the scorer's dense term is `W[op, slot] · mean(word vectors of the operand's sentence)`, identical under role reversal (`quantity/scorer`). The hashed flags separate some reversals, but only through word heuristics (N4) | the numeric read's derivation scores | a graph-address read whose features are path types (relation, direction, hops, version) | ROLE-ADDRESS-001 primary rule | no / no / no |
+| LI-4 | Gate keys without roles. **Production** uses the default `gate_key`: the last two words plus the question words (`compose/numeric.rs`), read by the value and Boolean offers. The opt-in address table's families (`R`, `Q`, `P`, `K`, `c1`, `c2`) are counts and word classes (`compose/numeric_step/address.rs`) | the default key: every numeric checkpoint without an address table, B2Y included; the table: opt-in | features read from addressed role paths | the gate opens on the intended question under role reversal, with unchanged behaviour on controls | no / no / no |
 
 **L-history** (still in a log or replay, but not addressable by later computation):
 
 | id | mechanism | replacement | built / active / causal |
 |---|---|---|---|
-| LH-1 | slot relation overwritten (`replace: true`) | versioned slot history (#210, opt-in, draft) | partly / no / no |
+| LH-1 | slot relation overwritten (`replace: true`) | versioned slot history: #205's explicit bindings (merged, no production caller) and #210's ordinary span history (opt-in, draft) | partly / no / no |
 | LH-2 | copy settles only the best place | keep every matching source and successor pair through observation | no / no / no |
 | LH-3 | spelling's alternative attribution discarded with its scratch region | retain source witnesses across EOW | no / no / no |
-| LH-4 | the graph walk keeps only the winner after an update | witnesses retained, not only read (`Walk::paths` exists; no production caller) | partly / no / no |
+| LH-4 | the graph walk keeps only the winner after an update; production `offers()` scores with `Combine::Max` | witnesses retained, not only read (`Walk::paths` is called only by `SlotView::paths_from`, which only tests call) | partly / no / no |
 | LH-5 | value and Boolean selection pass only output ids and weights to settlement | keep Result, ordered operands and comparison pair | no / no / no |
 | LH-6 | in-word and after-answer: completing the word closes access to unresolved witnesses | carry explanations through the sign, EOW and END | no / no / no |
 | LH-7 | derivation choice commits the leading answer's first support early; `said_result` picks one Result | deferred commitment (`deferred.rs`, test-only probe) | partly / no / no |
 | LH-8 | the cycle keeps only the first template's alternative parents | keep independent parent assignments | no / no / no |
 | LH-9 | distribution scheduling: settlement receives no action ids | one eligible action set and a distinct observation step | no / no / no |
-| LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence | retention with recorded retirement reasons (§2.8) | no / no / no |
+| LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence. Reached only from the Python API (`qlm-python/src/cycle.rs`); composed sessions use `run_cycle` | retention with recorded retirement reasons (§2.8) | no / no / no |
 | LH-11 | edits and reconstruction: an alternative becomes available again only through replay | reweight live state without replay | no / no / no |
 
 **Newly discovered losses.** Record each one here with its date, its finder and the code reference, and count it
-separately so that honest auditing is rewarded. None yet.
+separately so that honest auditing is rewarded.
+
+| id | found | mechanism and code | what is lost | checked |
+|---|---|---|---|---|
+| N1 | 18 Dec, code review | `cycle/writes.rs` `entity()` returns the first node carrying the word, without filtering on `NodeKind::Entity`. It is used by `SlotView::contains`, `timed_values` and `slots()`, and so by the Boolean comparison | reads choose a namesake silently, while writes refuse ambiguity | verified |
+| N2 | 18 Dec, code review | slot values are word-keyed Entity nodes (`slots/mod.rs`, `ensure(value)`) | two entities' equal values are one node, so editing one changes both | reviewer |
+| N3 | 18 Dec, code review | the comparison drops the slot class already on the edge and re-derives the value's kind by embedding cosine (`compare.rs`) | which slot class the value came from | reviewer |
+| N4 | 18 Dec, code review | the scorer's subject (first content non-number word), unit and question entity are word heuristics compared as strings (`quantity/scorer/document.rs`; flags `SubjectIsEntity`, `SameSubject`, `UnitIsQuestionUnit`) | entity identity and role (namesakes, possessives, passives) | verified |
+| N5 | 18 Dec, code review | slot continuation counts are keyed by context words, not by the node that was read (`slots/read.rs`) | which entity or value was read | reviewer |
+| N6 | 18 Dec, code review | `project()` deduplicates offers by word (`slots/mod.rs`) | namesake destinations collapse into one word weight | verified |
+| N7 | 18 Dec, code review | slot memory and quantity mentions are never linked: nothing in `quantity/` or the numeric step writes or reads a mention-to-Entity edge (only `boolean.rs` reads slots) | which entity owns a quantity; the integrated scenario above cannot pass by construction | verified |
+| N8 | 18 Dec, code review | when the graph has no room for a segment's mentions, the numeric step silently falls back to text (`frame_state.rs`, `Source::Text`); the open segment is always text | whether the same input is graph-backed and editable depends on budget and position | verified |
+| N9 | 18 Dec, code review | slot edges use their weight as their clock (`weight: t as f64`; read back as time) | a relation's strength and its time are one number | reviewer |
 
 **Every DEL4 candidate** reports, for each entry above, its level (built, active or causal), with code references
 and, for "causal", the matched-intervention result and its four hashes. A candidate that only adds infrastructure
