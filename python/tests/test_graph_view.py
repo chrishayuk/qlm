@@ -3,7 +3,7 @@ accounts, and typed interventions between pushes with the engine's refusals (nam
 
 Part 1 needs only the published checkpoint bc (downloaded and verified into $QLM_HOME): a session without a numeric
 read has no mentions and no reads, its graph copy is readable, every intervention is refused by name, and an unedited
-record has no graph-edit key. Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
+record has no graph-edit key; a refused push leaves the session usable (`broken` is False). Part 3 (slots, also default) puts bc under a slot read: set, move and clear change
 the slot they name, are recorded and marked on the graph, refusals change nothing, and emptying the memory with the
 text held constant changes the read. Part 4 (default) edits a completed sentence's Token through apply_graph_edit:
 typed refusals change nothing, an accepted edit is recorded and marked, and the story's stores are indexes of the
@@ -68,6 +68,9 @@ def part1():
             check(False, "a push with origin intervention is refused")
         except ValueError as e:
             check("not a token origin" in str(e) and s.ids == ids, "a push with origin intervention is refused")
+        check(not s.broken and s._s.broken is False, "a refused push is rolled back: the session is not broken")
+        s.push(ids[-1], "observed")
+        check(not s.broken, "the session goes on after a refusal")
     finally:
         shutil.rmtree(tmp)
 

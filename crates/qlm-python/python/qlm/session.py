@@ -204,6 +204,12 @@ class Session:
         return self.model.decode(self.ids)
 
     @property
+    def broken(self):
+        """Whether the session has ended: a request failed and could not be rolled back (an engine fault). Any other
+        refused read, push or edit is rolled back to the committed transitions, and the session goes on."""
+        return self._s.broken
+
+    @property
     def words(self):
         """The word stream the stages above the open vocabulary read."""
         return self._s.words
