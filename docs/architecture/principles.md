@@ -7,7 +7,13 @@ its date. An experiment, a port or a refactor that conflicts with them is wrong,
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
 
-*Status (2026-12-08):* graph-native is the target and is partly current. The typed working graph carries slot memory, numeric-read derivations, effects, dense node features and Capability nodes; capabilities are checkpoint-resident (`capabilities/1`). Story and composed sessions write tokens as Token nodes, and the block's attention addresses them and reads their value rows from the graph; the array path remains as the parity reference, and the readout's input row, the story read's candidates and full-sentence execution and fitting still use per-session or token arrays. The composed session's stages do not yet run on the cycle ([`status.md`](status.md)).
+*Status (2026-12-18, source 16be77c).* Composed distribution stages run through the
+cycle. Some execution and writes still bypass its shared machinery. The story stores are
+caches checked against Token nodes. Ordinary slot writes still identify entities by word,
+overwrite relationships and require replay for earlier state. Controlled graphs can represent
+namesakes. Acquired programs can execute, but ordinary selection of a new operation still
+requires fitted scoring data. Live and historical inspection have coverage gaps.
+See [status](status.md) and the [graph-native audit](graph-native-audit.md).
 
 QLM asks whether an intelligent language model can be built without neural networks or backpropagation. It does not
 imitate a transformer internally. It competes with a transformer's observable capabilities.
@@ -17,7 +23,7 @@ attached. Exact program acquisition, composition, merging and verification are a
 part of the core architecture, not an extension.
 
 The table states the target. Today the story, copy and block reads learn query/key projections over token nodes (an
-attention-only function class), and the delivered language models do not yet depend on graph state; see
+attention-only function class), and parity between graph and array paths alone does not establish causal dependence on graph relationships. See
 [`status.md`](status.md).
 
 | | conventional transformer | graph-native QLM (target) |
@@ -50,6 +56,37 @@ These are requirements; which of them the engine meets today is in [`status.md`]
    can update confidence without selecting a single explanation. A later read must be able
    to address the surviving witnesses. An audit record alone cannot do that. See the
    [graph-native audit](graph-native-audit.md) for migration gaps and acceptance tests.
+8. **One graph, five decisions.** Owner decision, 2026-12-18. The working graph is the
+   authoritative record of computational state. Learned parameters guide navigation over
+   directed relationships. Execution writes new structure, provenance identifies the
+   dependencies of a conclusion, and occurrences determine contextual lifetime. Prediction
+   projects from this state. Indexes, caches and dense projections must be reconstructible
+   from the graph and frozen model data.
+
+| Decision | Question | Evidence to preserve |
+|---|---|---|
+| Address | What matters? | Eligible occurrences, directed roles, scope and visible versions |
+| Extend | What is worth computing? | Which parent received work, its alternatives and the budget spent |
+| Select | What should I predict? | Contributions of distinct actions to each observable outcome |
+| Commit | What can I conclude? | The resolved occurrence, supporting dependencies and scope |
+| Retain | What might matter later? | Live alternatives, their weights, dependencies and retirement reasons |
+
+These decisions share the contracts below. They may recur in any order allowed by their
+dependencies. An observation may change weights while several explanations remain open.
+Closing an offer must leave independent live uses of a shared result intact. A consumed
+intermediate can leave the active set once its required effects and provenance remain
+available and any required recovery is safe within the declared budget.
+
+**Acceptance test.** Hold immediate support and budgets fixed. Vary directed relationships
+so an occurrence merits extension alone, retention alone, both or neither. Intervene on
+each allocation independently and inspect downstream loss, actual dependencies, resource
+cost and unrelated branches. A stopping probability alone does not establish the future
+value of either allocation. Distinguish supplied graph controls from learned decisions.
+Test transfer with the same frozen parameters on unfamiliar tasks. No task routing,
+private prediction paths or replacement of graph identity with pooled features.
+
+This is a design requirement. Existing numeric search and settlement still couple some
+decisions, as described in the [graph-native audit](graph-native-audit.md).
 
 **Graph-native does not mean "everything is a lift table".** Embeddings, attention kernels, statistical tables and
 specialised execution kernels stay where they are efficient. What is required is common semantics: shared identity,
