@@ -1,0 +1,175 @@
+# Deferred commitment at a distribution step
+
+**Proposed DEL4 requirement for E3 review, 18 December.** An emitted id records an
+observation. It does not establish which action explained it. Preserve every compatible
+interpretation within the declared budget, with its own weight, dependencies and history.
+Every omission must be measurable. This requirement extends [the joint choice](transition-choice.md).
+It does not change v1 or the frozen delivery contract.
+
+## Why carry alternatives forward?
+
+The [Q-system reconstruction](https://chrishayuk.com/notebook/a-q-system-rule-never-replaced-anything)
+keeps two attachments in one graph. The [prediction experiment](https://chrishayuk.com/notebook/can-a-language-from-1969-predict-the-next-token)
+uses prefix reachability and continuation counts on a finite graph. That works under its
+path measure. QLM cannot assume that another proof is another independent observation.
+The [parity experiment](https://chrishayuk.com/notebook/a-q-system-can-hold-a-trillion-strings-but-never-sees-two-become-one)
+shows why compact storage alone cannot bound repeated work. The [Absys reconstruction](https://chrishayuk.com/notebook/absys-did-not-unify-two-unknowns-it-waited)
+keeps a dependency on both unknowns so binding either can resume the relation. Adopt that
+dependency discipline without importing an equation solver.
+
+## Audit before extension
+
+| Question | Already expressible | Missing production semantics |
+|---|---|---|
+| Can alternatives coexist? | Typed nodes, provenance and weighted edges can represent mutually exclusive role bindings in one graph. | Declare choice scope. Prevent a path from joining incompatible branches. |
+| Can work wait before a Goal? | An Event can reference operands and an operation by identity. No Goal is needed to store a reference. | The numeric offer gates discovery. Generalise the descriptor lifecycle, including pre-Goal mentions and unresolved roles. |
+| Can later evidence matter? | Walk can follow a new edge to the relevant binding. LogScore can update the weights. | Dependency changes must cause bounded re-addressing once per revision, with invalidation and cancellation. |
+| Can predictions combine? | Selection mixes equal id contributions. Reduction records ordered terms. | Outcome ids and scalars cannot recover the binding. Retain the action key before grouping. |
+| Can observation leave uncertainty? | GraphWrite can attach weighted alternatives to successive Tokens. | commit marks a Result and ancestors, expire removes unchosen offers, and numeric_step/frame_state.rs said_result selects one by weight and id. None preserves an unresolved posterior across ordinary words. |
+| Can equivalent states share work? | Distinct paths can point to one immutable node. | Walk combines by destination. It cannot certify proof equivalence or preserve multiple incoming witnesses on its own. |
+
+The current search policy (cycle/search.rs and cycle/driver.rs) either keeps
+the first candidate per template after ordering or applies every candidate. The first
+policy can discard a witness. The second can repeat work. Neither policy constructs an
+equivalence class with a reverse map to all compatible witnesses. Beam width limits
+cost without bounding omitted probability.
+
+The bounded region used for temporary computation cannot span a token append
+(qlm-wgraph/src/graph.rs). Promote only surviving descriptors and version references
+through atomic settlement writes before releasing scratch state. Never keep a scratch
+node id alive by accident. Do not mark a surviving possibility as a committed Result.
+
+## Minimum semantics on the existing graph
+
+1. Bind a choice to an epoch and observation boundary. Address a **witness node** for
+   each distinct action before following edges to any shared value. Give each witness
+   a model content id, ordered role and source versions, pending dependencies, compatible
+   parent choices and expression cursor. Facts are unconditional. Hypotheses and their
+   effects remain conditional. A historical link names a particular earlier version.
+2. Use the existing scorer and selection once over eligible descriptors. For observed id
+   t, update each compatible mass by its own likelihood, then normalise over the entire
+   observed row. Gather equal t for prediction only. If all explanations have zero
+   likelihood, refuse the update explicitly. Do not choose by node order. A completed
+   word may still have several explanations. Record observation, new weights and a
+   predecessor link atomically. Preserve the old version.
+3. Continue the same cycle. A later read carries an assignment of choice ids to branches.
+   Join only compatible assignments. Shared facts are readable in all branches.
+   Conditional writes point to their parent witness. A branch cannot consume its rival's
+   transfer debit. Only an explicit resolution with justification can promote branch-local
+   effects to facts. A high posterior alone does not prove a relation.
+4. For missing inputs keep the operation reference and edges to the unresolved roles.
+   Wake through the normal address phase when a dependency version changes. A change
+   on either endpoint suffices. Deduplicate by witness and dependency revision. No work
+   runs for a still-missing input. Detect cycles by unchanged revisions and charge attempts
+   to the same cycle budget. A deferred descriptor makes no assertion about its output.
+5. Reuse a pure execution only for identical program content, ordered typed inputs,
+   versions, relevant environment and execution semantics, including resource limits.
+   Reuse the immutable output, never the caller's effects. Keep reverse dependencies.
+   Merge entire future states only with a proof of identical future observations,
+   transitions and effects under every legal continuation and edit. Otherwise retain
+   separate witnesses. Equal surface, equal value and equal hash alone are insufficient.
+   Indexes are rebuildable from graph and model data.
+
+An exact duplicate of the same witness and evidence event has one vote. Independent
+observations need distinct evidence ids. Distinct mutually exclusive explanations have
+separate shares of a normalised choice. A shared ancestor's likelihood is applied once
+per path, never multiplied again at a join. Reaching one state by several traversals
+does not license summing them. Require a disjoint partition or deduplicate before scoring.
+
+## Bounded uncertainty
+
+Separate retained ambiguity from omitted mass. A 50/50 pair can be retained exactly with
+zero approximation error. Charge discovery, pending witnesses, dependency edges, work,
+live bytes, depth and age to caller-declared limits. Record retained, refused, deferred
+and omitted mass separately with reasons. A work limit is not evidence against a branch.
+
+For exact pre-execution weights, retain suspended descriptors and sum their mass.
+For a bounded frontier use the total upper bound from the joint proposal. If prior
+omitted mass is at most r and the retained conditional distribution gives observation
+likelihood L, a worst-case posterior omitted share is r / (r + (1-r)L). This assumes
+an omitted likelihood at most one and a nonzero denominator. For r = 0.01 and L = 0.001
+it exceeds 0.90. Re-expand or explicitly lose the guarantee. Never carry a one-step
+epsilon forward unchanged. When the retained row has zero likelihood, seek omitted
+support before declaring the observation impossible. Do not promote a branch because
+its competitors exceeded a budget. A bounded approximate emission needs an explicit
+residual explanation, with no invented source binding.
+
+## Discriminating engineering checks
+
+The permanent test in crates/qlm-block/src/cycle/selection/deferred.rs supplies two
+different directed roles and a common surface Token. It uses Walk, Selection, GraphWrite,
+apply_writes and Reduction. A single emitted id leaves two equal weights on that Token.
+A later cue points to evidence giving likelihoods 3/4 and 1/4. Reversing this edge
+reverses the next-id probabilities. Changing only the losing branch's successor moves
+its mass to a third id with the winner bit-identical. The old weights and both role
+edges remain intact. Clones isolate the two counterfactual trials only. Both alternatives
+within each trial use the same graph. The fixture explicitly schedules writes and uses
+supplied likelihoods. It neither runs a learned session nor proves general branch isolation.
+
+Before delivery, repeat through the composed session with intervening neutral words,
+prefix replay, edit reversal, alias duplication, all-refused and capacity tests.
+
+| Case | Discriminator |
+|---|---|
+| Counted gate and MEAN2 | Retain compatible operand descriptors on low-count prefixes. Measure availability, selected operation and causal intervention separately. Preserve the failed frozen gate. |
+| Pronoun | Two antecedents yield the same pronoun. A later relation favours one. Swapping that relation reverses the next prediction with no entity renaming. |
+| Ownership | Ambiguous donor yields two conditional histories. No mixed debit and credit from different branches. Reversing the source leaves the unchosen holding intact. |
+| History | Retrieve, derive and recall the same number. A later question about its origin selects the appropriate version. Editing the current holding leaves the earlier one intact. |
+| Suspension and reuse | Bind either previously missing role. Resume once per changed dependency. Duplicate aliases add zero probability and zero program executions. Distinct witnesses sharing pure work survive separate edits. |
+
+These are requirements on addressing, weighted selection and graph settlement in the
+existing driver. Execution remains bounded through qlm_program::exec. No private store,
+solver, new learning rule or language-specific routing is proposed. E3 review must cover
+branch compatibility, omission guarantees and promotion policy before fitting.
+
+## Live session probe and the production boundary
+
+`crates/qlm-block/tests/deferred_session.rs` registers a **test-only** operator via
+StepOperator::Other on a synthetic model. It has fixed likelihood rows and no mutable
+state. ComposedSession runs the ordinary distribution driver, push, settlement and
+atomic graph writes. Two Token occurrences are the distinct witnesses. The fixture
+seeds them at the second push. Each following Token has weighted edges to both sources
+and an edge to the previous version. Walk starts at the latest Token. Selection projects
+the addressed weights and supplied conditional distributions into one observable row.
+
+Two common observations and END have equal likelihood under the two witnesses. Their
+odds stay 99:1, including across the sentence boundary. The next observation has a
+likelihood ratio of 9,801 in favour of the minority. Its posterior is now 99%, and the
+next prediction reverses. Only the preceding posterior and the referenced source nodes
+are read for that update. No prefix scan, replay or change of epoch drives the reversal.
+
+A separate intervention uses TokenSet on the second source in the closed sentence.
+This edit deliberately replays the committed log in a new epoch. Equalising the source
+symbols equalises the likelihoods and restores the original 99:1 odds while preserving
+both occurrences. The inverse edit uses the original epoch stamp and restores every
+prediction bit. Replay checks compare graph and story stores after the live reversal,
+the edit and its inverse. The probe tests the existing push path, with supplied emission
+data and an explicit two-witness settlement policy. It neither acquires those likelihoods
+nor changes retention for other reads. The 1% witness never leaves the graph.
+
+### Minimum change to the unified lifecycle
+
+| Event | Existing seam and required effect |
+|---|---|
+| Observe | A push durably records the id and origin. Associate it with the pre-observation action set and expression cursor. Do not mark any interpretation true. |
+| Reweight | advance/settle produces a new immutable posterior version and predecessor edge for each compatible scope. Apply its writes atomically with observation. On refusal roll back both. |
+| Commit | Invoke the existing Result commit operation only on explicit resolution, with a compatible dependency closure and a reason. Committing a word is insufficient. |
+| Retire | Replace unconditional end-of-offer expiry for joint decisions with reachability from pending versions, durable facts and history. Release scratch promptly. Log contradictions, explicit withdrawals and resource truncation separately. |
+
+No new session loop is needed for word-level retention. Move the fixture's scheduling
+responsibility into the common proposal and settlement contract before adoption. Model data
+must supply eligibility, conditional likelihoods and settlement references. A shared decision
+must distinguish the consuming word boundary from intermediate spelling ids, cache the
+actual proposal used for prediction, and preserve enough evidence to reproduce an unscored
+push. A token edit invalidates descendants from the changed version, whereas a prospective
+cue adds a new version. Rebuild from authoritative transitions on historical edits when
+necessary. Test both paths independently.
+
+For shared work, change the driver from discarding duplicate templates to grouping
+eligible **pure** applications by a checked execution key after scoring. Charge discovery
+per witness, execution per distinct key and fan-out per dependency edge. Keep one output
+payload with separate result witnesses and parent assignments. Replay must recover these
+links without a memo table. If a dependency changes, detach only the affected witnesses.
+A mutable effect, branch-specific read or different execution budget requires a distinct
+application unless equivalence is proved. The live fixture demonstrates persistent weights,
+not this driver optimisation.

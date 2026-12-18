@@ -5,8 +5,8 @@
 //! Reference: `q-lm-arch/v6/openvocab.py` (`_OS`).
 
 use super::{CharNgram, SpellParams, SpellVocab};
-use crate::mix::log_add_exp;
-use crate::readout::{logsumexp, pairwise_sum};
+use crate::cycle::selection::Reduction;
+use crate::readout::pairwise_sum;
 use crate::select::Decay;
 
 /// Word mode: the base distribution over its V ids with the unknown token's mass moved to SPELL (the unknown
@@ -96,31 +96,28 @@ pub fn spelling_mode<W: AsRef<[u16]>>(
             }
         }
         let lam = if tot > 0.0 { p.lam } else { 0.0 };
-        let mut joint: Vec<f64> = (0..nsym)
-            .map(|s| {
-                let pc = if tot > 0.0 { num[s] / tot } else { num[s] };
-                let a = if lam > 0.0 {
+        let copy = num
+            .into_iter()
+            .map(|x| {
+                let pc = if tot > 0.0 { x / tot } else { x };
+                if lam > 0.0 {
                     (lam * pc).ln()
                 } else {
                     f64::NEG_INFINITY
-                };
-                let b = if lam < 1.0 {
-                    (-lam).ln_1p() + log_n + ng[s].ln()
-                } else {
-                    f64::NEG_INFINITY
-                };
-                log_add_exp(a, b)
+                }
             })
             .collect();
-        if cur.is_empty() {
-            joint[eow] = f64::NEG_INFINITY;
-        }
-        let lz = logsumexp(&joint);
-        if !lz.is_finite() {
-            // lam 1 and no remembered spelling continues the prefix (the reference gives NaN)
-            return Err("the spelling mixture has no mass at this prefix".into());
-        }
-        sl = joint.iter().map(|x| x - lz).collect();
+        let alternatives = ng.iter().enumerate().map(|(i, p)| {
+            let x = if lam < 1.0 {
+                (-lam).ln_1p() + log_n + p.ln()
+            } else {
+                f64::NEG_INFINITY
+            };
+            (i, x)
+        });
+        sl = Reduction::LogMass
+            .apply(copy, alternatives, cur.is_empty().then_some(eow))
+            .ok_or("the spelling mixture has no mass at this prefix")?;
     }
     let c0 = v.first_char_id() as usize;
     out[c0..c0 + eow].copy_from_slice(&sl[..eow]);

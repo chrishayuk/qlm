@@ -19,7 +19,7 @@
 //! Reference: `q-lm-arch/v6/ngram.py` (`_MixSession.next_log_probs`: the "loglin" branch and the
 //! gated linear branch).
 
-use crate::readout::logsumexp;
+use crate::cycle::selection::Reduction;
 use qlm_wgraph::Graph;
 
 /// Which of the token ids `0..n` are on `g`'s Token nodes (every pushed token, of any origin, the opening and END
@@ -78,30 +78,20 @@ pub(crate) fn log_linear_recorded(
     k_base: f64,
     w: f64,
     floor: f64,
-    mut record: impl FnMut(f64, f64),
+    record: impl FnMut(f64, f64),
 ) -> Result<Vec<f64>, String> {
     check(base_lp, other_p, floor)?;
     if !(k_base.is_finite() && w.is_finite()) {
         return Err(format!("weights ({k_base}, {w}) must be finite"));
     }
-    let mut z: Vec<f64> = base_lp
+    let base: Vec<_> = base_lp.iter().map(|l| k_base * l).collect();
+    let additions = other_p
         .iter()
-        .zip(other_p)
-        .map(|(&l, &p)| {
-            let a = k_base * l;
-            let b = w * p.max(floor).ln();
-            record(a, b);
-            a + b
-        })
-        .collect();
-    let lz = logsumexp(&z);
-    if !lz.is_finite() {
-        return Err("the log-linear mixture has no mass".into());
-    }
-    for x in &mut z {
-        *x -= lz;
-    }
-    Ok(z)
+        .enumerate()
+        .map(|(i, p)| (i, w * p.max(floor).ln()));
+    Reduction::LogScore
+        .recorded(base, additions, None, record)
+        .ok_or_else(|| "the log-linear mixture has no mass".into())
 }
 
 /// log q = log((1 - lam) exp(base) + lam max(other, floor)), elementwise (log-probabilities;
@@ -321,24 +311,17 @@ impl MaskTerm {
         if self.after_end.is_some_and(|e| !seen[e as usize]) {
             return Ok(lp.to_vec());
         }
-        let mut out: Vec<f64> = lp
+        let terms = self
+            .mask
             .iter()
-            .zip(&self.mask)
             .zip(seen)
-            .map(|((&l, &m), &s)| match (m, s) {
-                (true, false) => l + self.g_unseen,
-                (true, true) => l + self.g_seen,
-                _ => l,
-            })
-            .collect();
-        let lz = logsumexp(&out);
-        if !lz.is_finite() {
-            return Err("the mask term left no mass".into());
-        }
-        for x in &mut out {
-            *x -= lz;
-        }
-        Ok(out)
+            .enumerate()
+            .filter_map(|(i, (&active, &known))| {
+                active.then_some((i, if known { self.g_seen } else { self.g_unseen }))
+            });
+        Reduction::LogScore
+            .apply(lp.to_vec(), terms, None)
+            .ok_or_else(|| "the mask term left no mass".into())
     }
 }
 
@@ -362,13 +345,8 @@ pub fn linear_in_probability(
     additions: impl IntoIterator<Item = (usize, f64)>,
     floor: Floor,
 ) -> Vec<f64> {
-    let mut p: Vec<f64> = base_lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
-    for (i, x) in additions {
-        p[i] += x;
-    }
-    match floor {
-        Floor::None => p.iter().map(|&x| x.ln()).collect(),
-        Floor::Max(f) => p.iter().map(|&x| x.max(f).ln()).collect(),
-        Floor::Add(t) => p.iter().map(|&x| (x + t).ln()).collect(),
-    }
+    let base = base_lp.iter().map(|&l| (1.0 - lam) * l.exp()).collect();
+    Reduction::Mass(floor)
+        .apply(base, additions, None)
+        .expect("probability additions do not renormalise")
 }

@@ -2,9 +2,9 @@
 
 use super::transform::Transform;
 use super::QuantityState;
+use crate::cycle::selection::Reduction;
 use crate::cycle::DerivationPolicy;
 use crate::invoke::Invocable;
-use crate::readout::pairwise_sum;
 use qlm_alu::{Alu, AluOp, Value};
 
 /// An operand of a derivation: a record of the state, or an earlier derivation.
@@ -155,11 +155,7 @@ pub fn derive(
 
 /// exp(s − max) / Σ, the sum in numpy's pairwise order.
 pub(crate) fn softmax(s: &[f64]) -> Vec<f64> {
-    if s.is_empty() {
-        return Vec::new();
-    }
-    let m = s.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let e: Vec<f64> = s.iter().map(|&x| (x - m).exp()).collect();
-    let z = pairwise_sum(&e);
-    e.iter().map(|&x| x / z).collect()
+    Reduction::PairwiseProbability
+        .apply(s.to_vec(), [], None)
+        .expect("pairwise reduction accepts the empty set")
 }

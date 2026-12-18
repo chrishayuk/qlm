@@ -1,7 +1,7 @@
 //! The read's arithmetic, in the contract's order.
 
 use super::{EvidenceParams, History};
-use crate::mix::log_add_exp;
+use crate::cycle::selection::Reduction;
 use crate::readout::pairwise_sum;
 use crate::state_read::vec_mat;
 use qlm_wgraph::basics::NodeId;
@@ -187,21 +187,13 @@ pub fn mix(p: &EvidenceParams, lp: &[f64], mut evidence: Vec<f64>) -> Result<Vec
         evidence[c as usize] = 0.0;
     }
     let k = 1.0 + p.scale;
-    let mut q: Vec<f64> = (lp.iter())
+    let base = lp
+        .iter()
         .map(|&x| p.floor.map_or(x, |f| x.max(f)) * k)
         .collect();
-    for (o, x) in q.iter_mut().zip(&evidence) {
-        *o += x;
-    }
-    // the normaliser as the reference takes it: a running log-add from the first entry
-    let z = q[1..].iter().fold(q[0], |a, &b| log_add_exp(a, b));
-    if !z.is_finite() {
-        return Err("the evidence read's distribution has no finite normaliser".into());
-    }
-    for x in &mut q {
-        *x -= z;
-    }
-    Ok(q)
+    Reduction::RunningLogScore
+        .apply(base, evidence.into_iter().enumerate(), None)
+        .ok_or_else(|| "the evidence read's distribution has no finite normaliser".into())
 }
 
 #[cfg(test)]

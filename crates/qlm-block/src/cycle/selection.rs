@@ -36,10 +36,10 @@
 //!   `Empty::Scale`; `Scale::GateOfShare` (`mix`) and `Scale::ShareOfGated` (`post`); all code (the read's weights
 //!   are data).
 //!
-//! - the derivation distribution (`quantity::derive_cycle`, `quantity::derive::softmax`): the policy's scores become
-//!   the probabilities the numeric read's selection acts on, by a softmax in code (its summation order is the
-//!   reference's, numpy's pairwise order), beside `explain`'s own. It is a selection decision outside this
-//!   contract; it moves into the shared scorer (S2.2e).
+//! All proposals reduce through the same ordered contributions. Log scores (exact, mask, evidence),
+//! alternative log masses (spelling), linear probability additions and pairwise softmax
+//! (derivations) keep the arithmetic of their checkpoints. Gated proposals use the same
+//! reduction after opening. A policy says how weights combine, never which family called it.
 //!
 //! **Migration:** each family's four parts (and SLOT_FLOOR's value) become fields of its checkpoint section, read into a
 //! [`Selection`] and its proposal's `Scale` (T8, model-defined parameters).
@@ -54,11 +54,13 @@
 //! **Deletion condition:** that format version is the one written, and every delivered checkpoint has been migrated
 //! and passes the zero-difference gate.
 
+mod reduction;
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
+pub(crate) use reduction::Reduction;
 
 /// The names of the selection's graph types (the strings the quantity graph has always used).
 pub mod names {
@@ -375,3 +377,6 @@ impl Selection {
         json!({"gate":p.gate,"applied":open,"opens":opens,"floor":floor,"scale":scale,"empty":empty,"weights":p.weights,"additions":additions})
     }
 }
+
+#[cfg(test)]
+mod deferred;
