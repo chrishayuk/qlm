@@ -47,6 +47,7 @@ pub enum EvidenceRefusal {
     Position { requested: usize, pushed: usize },
     Reconstruction(ReconstructError),
     NotCovered(Family),
+    StepSum { family: Family, column: usize },
     NotAtPosition(Family),
     MissingValue(ReadSource),
     Sum { source: ReadSource, column: usize },
@@ -157,15 +158,30 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .replay_prefix(end, None)
             .map_err(EvidenceRefusal::Reconstruction)?;
         let records = std::cell::RefCell::new(Vec::new());
+        let mismatch = std::cell::RefCell::new(None);
         let observe = |g: &qlm_wgraph::Graph,
                        pos,
                        step: &crate::compose::steps::PlacedStep,
                        input: &[f64],
                        output: &[f64]| {
-            steps::observe(g, pos, step, input, output, &mut records.borrow_mut())
+            steps::observe(
+                g,
+                pos,
+                step,
+                input,
+                output,
+                &mut records.borrow_mut(),
+                &mut mismatch.borrow_mut(),
+            )
         };
         let replay = |message| {
-            EvidenceRefusal::Reconstruction(ReconstructError::Replay { at: end, message })
+            mismatch
+                .borrow_mut()
+                .take()
+                .unwrap_or(EvidenceRefusal::Reconstruction(ReconstructError::Replay {
+                    at: end,
+                    message,
+                }))
         };
         if !side.spelling() {
             side.forget_position();
@@ -185,11 +201,23 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             Family::Evidence,
         ] {
             if out.decisions.iter().any(|r| r.family == f) {
-                out.covered.push(f)
+                if matches!(
+                    f,
+                    Family::Value
+                        | Family::Boolean
+                        | Family::AfterAnswer
+                        | Family::InWord
+                        | Family::Slot
+                ) {
+                    out.refused.push(EvidenceRefusal::NotCovered(f));
+                } else {
+                    out.covered.push(f)
+                }
             } else {
                 out.refused.push(EvidenceRefusal::NotAtPosition(f))
             }
         }
+        out.decisions.retain(|r| !r.terms.is_null());
         Ok(out)
     }
 

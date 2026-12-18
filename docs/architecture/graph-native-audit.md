@@ -1,7 +1,7 @@
 # Graph-native audit of the unification stack
 
 Owner decision, 18 December 2026, [principles §2.7](principles.md). Scope is the production
-document, prediction and execution paths at 5fa1b26, compared with 4f7215a. Experimental
+document, prediction and execution paths at 6e70a37, including the 71f3d8d and 815eb3b review fixes, compared with 4f7215a. Experimental
 quantity patches are excluded. Paths below start at crates/qlm-block/src unless specified.
 This is a gap register. An entry does not certify production compliance.
 
@@ -28,8 +28,8 @@ for a score can still cause loss when used as the sole identity for a write.
 |---|---|---|
 | #195 scoring evidence | One scoring arithmetic, visible candidate terms and pooled vectors. A vector can be checked against its contribution. | A matching dot product does not recover directed roles or eliminate hash collisions. |
 | #196 admission | Content-addressed program data, verified execution, common library and reference checks. | A supplied program and unfitted operation entry do not show learned use. The gate still controls eligibility. |
-| #197 historical evidence | Replays the prefix, checks route sums and reports provenance. | An inspection record does not make expired Results usable. A projected weight alone must never count as complete source coverage. |
-| #198 addressing and effects | Stored edges control the slot read and supplied effect bindings. Operand ids survive in derivation links. | Maximum-path aggregation, word-keyed entities and destructive slot writes remain. Proposal and application must both exclude rejected operands. |
+| #197 historical evidence | Replays the prefix, checks route sums and copy additions. Active slot, value, Boolean, after-answer and in-word projections return NotCovered. | An inspection record does not make expired Results usable. A projected weight alone must never count as complete source coverage. |
+| #198 addressing and effects | Stored edges control the slot read and supplied effect bindings. Operand ids survive in derivation links. | Maximum-path aggregation, word-keyed entities and destructive slot writes remain. Proposal and application now share the rejection check. |
 | #199 selection | Ordered arithmetic is shared. The tests retain alternative witnesses and reverse a prediction. | The standard proposal still carries outcome weights. The live fixture supplies its own retention and likelihoods. No joint learned decision has been demonstrated. |
 
 ## Production path inventory
@@ -61,8 +61,8 @@ for a score can still cause loss when used as the sole identity for a write.
   route and value reads. Static, HMM and attended role weights (role.rs), optional associative
   top-k retrieval (memory.rs) and readout products are A. Token provenance can survive
   separately. No inverse from a role vector to a uniquely bound entity is implied.
-* **Story.** story/session.rs uses recent StoryState sentences by default. Admitted history
-  has its own filter over recent sentences. Both become ids, distances and keys in
+* **Story.** story/session.rs uses recent StoryState sentences by default. Admission on the graph path
+  filters graph sentences before windowing and assigning distances. Both become ids, distances and keys in
   story/read.rs. The count, trigger, class redistribution and opening corrections in
   story/mod.rs are separate A paths. In readout/rows.rs offset lookup is P while source
   Tokens exist. DecayedMean is A, with rebuildable running sums. Preserve origin weights

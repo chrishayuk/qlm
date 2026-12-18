@@ -52,6 +52,10 @@ def test_evidence():
     report = s.evidence(len(s.ids))
     assert report["numeric"]["chosen"] == s.reads()[-1]["committed"][-1].node
     assert report["numeric"]["policy_id"]
+    incomplete = {"value", "boolean", "slot", "in_word", "after_answer"}
+    assert incomplete.isdisjoint(report["covered"])
+    assert all(r["family"] not in incomplete for r in report["decisions"])
+    assert {"family": "value", "reason": "not_covered"} in report["refused"]
     assert all(r["policy_id"] for r in report["decisions"])
     s = m.session()
     pieces = m.encode("zxqvxxx")

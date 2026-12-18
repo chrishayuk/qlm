@@ -186,3 +186,23 @@ fn numeric_edge_is_atomic_and_tracks_identity() {
     assert_eq!(value, 1);
     assert_eq!(g.edges(result, t.derived_from).last().unwrap().dst, q);
 }
+
+#[test]
+fn rejected_numbers_are_never_event_operands() {
+    let (mut g, t) = graph();
+    let alu = alu();
+    let es = entities(&mut g, &t, &[State::Value(3); 2]);
+    let cap = give(Execution::Supplied);
+    let rejected = g.types.id(qlm_block::cycle::REJECTED);
+    for kind in [NodeKind::Quantity, NodeKind::Result] {
+        let n = g.add_node(kind, observed()).unwrap();
+        g.set_attr(n, t.value, Value::int(1)).unwrap();
+        g.set_attr(n, rejected, Value::Bool(true)).unwrap();
+        let before = fingerprint(&g);
+        assert!(matches!(
+            apply(&mut g, &t, &cap, &es, EffectNumber::Node(n), bounds(&alu)),
+            Err(Refusal::Bindings(_))
+        ));
+        assert_eq!(fingerprint(&g), before);
+    }
+}
