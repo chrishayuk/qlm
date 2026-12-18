@@ -136,9 +136,6 @@ pub(crate) fn relation(class: u32) -> String {
 
 /// The family of the slot relations (`slot/<class>`).
 pub const SLOT_PREFIX: &str = "slot/";
-fn class_of(g: &Graph, rel: qlm_wgraph::basics::TypeId) -> Option<u32> {
-    g.types.name(rel).strip_prefix("slot/")?.parse().ok()
-}
 
 /// The memory as it stands on a graph, read only: every read of the memory is one of these, so a reader holding
 /// the graph (an operator of the cycle) and the [`SlotMemory`] handle read the same thing. It keeps nothing.
@@ -159,22 +156,52 @@ impl<'a> SlotView<'a> {
     }
     /// A node's slots: its edges whose relation is a slot class.
     fn slots_of(&self, n: NodeId) -> BTreeMap<u32, Fact> {
-        (self.g.out_edges(n).iter())
-            .filter_map(|e| {
-                let class = class_of(self.g, e.rel)?;
-                let f = Fact {
-                    value: self
-                        .word(e.dst)
-                        .expect("every memory node carries its token"),
-                    time: e.weight as u64,
-                };
-                Some((class, f))
+        qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX)
+            .into_iter()
+            .map(|(class, e)| {
+                (
+                    class,
+                    Fact {
+                        value: self
+                            .word(e.dst)
+                            .expect("every memory node carries its token"),
+                        time: e.weight as u64,
+                    },
+                )
             })
             .collect()
     }
     pub fn contains(&self, key: u32) -> bool {
         entity(self.g, key).is_some_and(|n| !self.slots_of(n).is_empty())
     }
+    /// One-hop comparison candidates. A comparison asks for the newest
+    /// matching value. If several classes point to one value only the newest
+    /// time for that value can win. Keep the node identity until after the walk.
+    pub(crate) fn timed_values(&self, key: u32) -> Vec<(u32, u64)> {
+        use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
+        let Some(start) = entity(self.g, key) else {
+            return vec![];
+        };
+        let walk = Walk {
+            starts: &[start],
+            exclude: &[],
+            second: None,
+            combine: Combine::Max,
+            relations: Relations::Numbered(SLOT_PREFIX),
+            scoring: EdgeScore::Weight,
+        };
+        walk.scores(self.g, start)
+            .expect("stored edges have finite weights and existing targets")
+            .into_iter()
+            .map(|(dst, t)| {
+                (
+                    self.word(dst).expect("every memory node carries its token"),
+                    t as u64,
+                )
+            })
+            .collect()
+    }
+
     /// The slots of `key` (None if it was never written).
     pub fn slots(&self, key: u32) -> Option<BTreeMap<u32, Fact>> {
         let s = self.slots_of(entity(self.g, key)?);
@@ -242,45 +269,52 @@ impl<'a> SlotView<'a> {
     }
 
     /// Read weights of the values addressed by `focus` (see the module docs), sorted by value;
-    /// `exclude` values are removed. Empty when nothing is addressed.
+    /// Excluded values are removed. Empty for no match or an invalid address (as for Address).
     pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
+        self.checked_weights(focus, cfg, exclude)
+            .unwrap_or_default()
+    }
+
+    /// Checked form used in the composed session. Decay can overflow even with finite parameters.
+    pub(crate) fn checked_weights(
+        &self,
+        focus: &[u32],
+        cfg: &SlotConfig,
+        exclude: &[u32],
+    ) -> Result<Vec<(u32, f64)>, String> {
         let decay = cfg.decay();
         let rho = hop_weight(cfg.rho, 1);
-        let newest = |s: &BTreeMap<u32, Fact>| s.values().map(|f| f.time).max().unwrap_or(0);
-        let mut wt: BTreeMap<u32, f64> = BTreeMap::new();
-        let mut put = |v: u32, w: f64| {
-            let e = wt.entry(v).or_insert(w);
-            if w > *e {
-                *e = w;
-            }
+        use qlm_wgraph::policies::{Combine, ReadAddress, Walk};
+        let mut starts: Vec<_> = focus.iter().filter_map(|&k| entity(self.g, k)).collect();
+        starts.sort_unstable();
+        starts.dedup();
+        let Some(&first) = starts.first() else {
+            return Ok(vec![]);
         };
-        let mut keys: Vec<u32> = focus.to_vec();
-        keys.sort_unstable();
-        keys.dedup();
-        for &e in &keys {
-            let Some(sl) = self.slots(e) else {
-                continue;
-            };
-            let tmax = newest(&sl);
-            for f in sl.values() {
-                let a = decay.weight(tmax - f.time);
-                put(f.value, a);
-                if cfg.rho > 0.0 && (cfg.is(&cfg.addressable, f.value) || self.contains(f.value)) {
-                    if let Some(s2) = self.slots(f.value) {
-                        let t2 = newest(&s2);
-                        for g in s2.values() {
-                            if g.value != e {
-                                put(g.value, rho * a * decay.weight(t2 - g.time));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        for e in keys.iter().chain(exclude) {
-            wt.remove(e);
-        }
-        wt.into_iter().collect()
+        let mut excluded = starts.clone();
+        excluded.extend(exclude.iter().filter_map(|&k| entity(self.g, k)));
+        // Edges are timestamped. The newest clock is local to each source.
+        // A non-key has no outgoing slots, so a second hop there is empty.
+        let walk = Walk {
+            starts: &starts,
+            exclude: &excluded,
+            second: (cfg.rho > 0.).then_some(rho),
+            combine: Combine::Max,
+            relations: qlm_wgraph::policies::Relations::Numbered(SLOT_PREFIX),
+            scoring: qlm_wgraph::policies::EdgeScore::Recency(decay),
+        };
+        let mut out: Vec<_> = walk
+            .scores(self.g, first)
+            .map_err(|e| format!("slot address: {e:?}"))?
+            .into_iter()
+            .map(|(n, w)| {
+                self.word(n)
+                    .map(|word| (word, w))
+                    .ok_or("missing slot value")
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        out.sort_unstable_by_key(|x| x.0);
+        Ok(out)
     }
 }
 

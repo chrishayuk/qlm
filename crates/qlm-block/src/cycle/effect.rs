@@ -244,14 +244,13 @@ impl Transform for EffectTransform<'_> {
             );
             previous.push(node.ok_or_else(|| invalid("no such version"))?);
         }
+        use crate::effects::EffectNumber;
         let n = match p.operands.get(arity) {
-            None => None,
-            Some(r) => match at.value(g, &t.quantity, r) {
-                Some(Value::Int(v)) => {
-                    Some(i64::try_from(v.clone()).map_err(|_| invalid("a number beyond 64 bits"))?)
-                }
-                _ => return Err(invalid("a number operand without an integer value")),
-            },
+            None => EffectNumber::Absent,
+            Some(r) => EffectNumber::Node(
+                at.node(r)
+                    .ok_or_else(|| invalid("no such number operand"))?,
+            ),
         };
         let bounds = Bounds {
             region: b.effect.region,

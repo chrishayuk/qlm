@@ -231,3 +231,42 @@ query includes replaying its prefix. The frozen Python package has no such metho
 - Numeric terms are reconstructed from graph Results by the policy that made the read.
   A caller policy without terms is refused. Inspect both `covered` and `refused`. This interface
   does not yet give all families the same candidate identity and address description.
+
+### Graph addressing (A1–A3, local qualification)
+
+These are policies of the address element. They read the document graph and keep no
+semantic state. A read-only operator uses `ReadAddress::scores`, the checked implementation
+behind `Address::address`. Weights, values and any execution stay with the existing selection
+and program contracts. No optimisation or new task knowledge is involved.
+
+- DenseBilinear supplies mapped rows to Bilinear. Copy supplies the newest address row and
+  filters on each candidate's successor. Only the composed operator reads the graph. The
+  standalone row fixture shares its distance kernel and the complete reduction after scoring.
+- Spelling groups equal remembered spellings, keeping each occurrence. Typed scores the first
+  Token of each group against the open Goal's row. Both copy and spelling restore Token order
+  before normalising. This preserves the floating-point order of the original reads.
+- Slot reads walk numbered graph relations. Edge clocks are relative to the newest edge at
+  each source. Max combines paths before focus and consumed nodes are excluded. Walk can
+  also follow named relations between nodes of different kinds. An edge must exist on the
+  graph. Equal values do not identify the nodes carrying them.
+- No history is synthesised. A relation overwritten without a predecessor edge cannot be
+  addressed later except through prefix replay. A test with supplied version edges establishes
+  traversal, not the production of versions. The story path and its array reference remain
+  outside this migration.
+
+### Relationship interventions and provenance
+
+The local effect probe supplies typed graph relationships and effect programs in
+`tests/effects_support/relationship.rs`. The same Walk policy as the production slot
+reader resolves the roles, with direct Follow parity. The test redirects the source of an
+event to a different owner of an equal holding. It checks the old and new states, a separate
+unrelated holding, the identity of the transfer amount and the queried Result's input edges.
+A scalar caller cannot claim an operand node. A cycle-bound number is now read from its node
+and recorded as a `derived_from` edge in the effect's region. The extra edge is charged
+against the declared budget, and the event is discarded on refusal.
+
+The composed regression in `tests/cases/slot_edit.rs` moves a single timestamped relation
+between existing entities and back. The next-id distribution changes, then returns to the
+same bits. A capability that constructs the original facts from text has not been shown.
+The comparison read now walks one hop with edge time as weight. Its cosine threshold and
+first-key question rule still project candidates onto word ids.

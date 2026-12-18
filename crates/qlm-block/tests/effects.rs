@@ -406,3 +406,6 @@ fn effect_provenance_is_checked() {
     assert_eq!(fingerprint(&g), print);
     assert!(apply(&mut g, &t, &give(Execution::Acquired), &es, 3, bounds(&alu)).is_ok());
 }
+
+#[path = "effects_support/relationship.rs"]
+mod relationship;

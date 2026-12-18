@@ -93,17 +93,36 @@ pub fn read<R: AsRef<[f64]>>(
     if (places.iter().chain([&t])).any(|&j| q[j].as_ref().len() != p.a) {
         return Err("copy read: a place has no address row".into());
     }
-    // one buffer for every place's squared differences (the sum is the same pairwise sum over the same values)
-    let now = q[t].as_ref();
-    let mut sq = vec![0.0; p.a];
-    let score: Vec<f64> = (places.iter())
+    let mut work = Vec::new();
+    let score = places
+        .iter()
         .map(|&j| {
-            for ((o, a), b) in sq.iter_mut().zip(q[j].as_ref()).zip(now) {
-                *o = (a - b) * (a - b);
-            }
-            -pairwise_sum(&sq)
+            qlm_wgraph::policies::Kernel::NegSquaredDistance
+                .score(q[t].as_ref(), q[j].as_ref(), &mut work)
+                .map_err(|e| format!("{e:?}"))
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
+    from_scores(p, h, places, score, evidence, running)
+}
+
+/// The two entry points (graph operator and row parity fixture) share every
+/// operation after addressing, in the original position order.
+pub(super) fn from_scores(
+    p: &CopyParams,
+    h: &History,
+    places: Vec<usize>,
+    score: Vec<f64>,
+    evidence: &[f64],
+    running: &[f64],
+) -> Result<Option<Reading>, String> {
+    if evidence.len() != p.words || running.len() != p.rates.len() {
+        return Err("copy read: incorrect evidence or running row width".into());
+    }
+    if places.is_empty() {
+        return Ok(None);
+    }
+    let y = &h.uses;
+    let t = y.len() - 1;
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut weights: Vec<f64> = score.iter().map(|c| (c - best).exp()).collect();
     let total = pairwise_sum(&weights);

@@ -101,6 +101,11 @@ fn an_effect_then_a_query_reads_the_new_version() {
     let cfg = config(2, 8, Bindings::Distinct);
     let out = run_cycle(&mut g, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
     assert_eq!(out.status, Status::Reached);
+    let events = g.nodes_of(qlm_wgraph::NodeKind::Event);
+    assert!(!events.is_empty());
+    for event in events {
+        assert_eq!(derived_from(&g, &t, event), [n]);
+    }
     // b (2) cannot give 3: only a gives to b, then each entity's new count is read
     let mut got: Vec<(Vec<TemplateStep>, Option<i64>)> = (out.chains.iter())
         .filter(|c| c.verdict == Verdict::Accept)

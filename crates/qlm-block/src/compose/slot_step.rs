@@ -239,11 +239,11 @@ impl SlotStep {
     }
 
     /// The memory's read weights at the position: for the span's focus, or the carried one when it has none.
-    fn weights(&self, view: &SlotView<'_>, at: &Position) -> Vec<(u32, f64)> {
+    fn weights(&self, view: &SlotView<'_>, at: &Position) -> Result<Vec<(u32, f64)>, String> {
         let focus = self.span_focus(view, at);
         let focus = if focus.is_empty() { &at.carry } else { &focus };
         let exclude: &[u32] = if self.cfg.consume { &at.used } else { &[] };
-        view.weights(focus, &self.cfg, exclude)
+        view.checked_weights(focus, &self.cfg, exclude)
     }
 
     /// The read applied to `lp` on `g` (the mixture with the memory's values at the context key and condition,
@@ -258,7 +258,7 @@ impl SlotStep {
         mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
     ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
-        let wt = self.weights(&SlotView::of(g), &at);
+        let wt = self.weights(&SlotView::of(g), &at)?;
         let t = &self.tables;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
             crate::slots::ReadTables::SELECTION
@@ -300,7 +300,7 @@ impl SlotStep {
             replace,
         };
         let mut list = Vec::new();
-        if let Some(&(_, weight)) = self.weights(&view, &at).iter().find(|w| w.0 == word) {
+        if let Some(&(_, weight)) = self.weights(&view, &at)?.iter().find(|w| w.0 == word) {
             list.push(edge(
                 Place::Token,
                 SLOT_READ,
