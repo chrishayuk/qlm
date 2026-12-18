@@ -1321,6 +1321,18 @@ fn a_read_written_before_the_chain_refuses_is_rolled_back() {
         .unwrap();
         s.with_allowance(allowance)
     };
+    let mut no_room = session(StepAllowance {
+        held_per_width: 0,
+        ..StepAllowance::STANDARD
+    });
+    let first = no_room.next_with_evidence().unwrap_err();
+    assert!(matches!(
+        first,
+        qlm_block::compose::EvidenceRefusal::Reconstruction(_)
+    ));
+    assert_eq!(no_room.next_with_evidence().unwrap_err(), first);
+    assert_eq!(no_room.transitions().count(), 0);
+    assert!(!no_room.broken());
     let mut open = session(StepAllowance::STANDARD);
     // two values per distribution value: enough for the steps below (the open vocabulary's step holds two
     // distributions), not for the numeric step's chain, which refuses after its read phase

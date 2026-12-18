@@ -397,6 +397,25 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     }
     let p = DONE.len() + OPEN.len();
     let count = s.transitions().count();
+    let mut stream = session();
+    let mut ordinary = session();
+    for w in DONE.iter().chain(&OPEN) {
+        let tok = if *w == "END" { m.end() as u32 } else { id(w) };
+        let expected = ordinary.evidence(ordinary.pushed()).unwrap();
+        let (lp, e) = stream.next_with_evidence().unwrap();
+        assert_eq!(e, expected);
+        assert_eq!(lp, ordinary.next_log_probs().unwrap());
+        assert!(matches!(
+            stream.next_with_evidence(),
+            Err(EvidenceRefusal::AlreadyRead)
+        ));
+        assert_eq!(stream.transitions().count(), ordinary.transitions().count());
+        assert_eq!(
+            stream.push(tok).unwrap().to_bits(),
+            ordinary.push(tok).unwrap().to_bits()
+        );
+        assert_eq!(stream.evidence(e.position).unwrap(), e);
+    }
     let before = s.evidence(p).unwrap();
     assert_eq!(s.transitions().count(), count);
     assert_eq!(before.covered.len() + before.refused.len(), 11);
@@ -424,6 +443,9 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     let record = s.record();
     assert_eq!(before, s.evidence(p).unwrap());
     let after = s.evidence(p + 1).unwrap();
+    let (_, live) = s.next_with_evidence().unwrap();
+    assert_eq!(after, live);
+    assert_eq!(live.epoch, 1);
     let plain = control.evidence(p + 1).unwrap();
     let story = |e: &PositionEvidence| {
         e.reads

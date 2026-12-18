@@ -17,6 +17,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         body: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<T, E> {
+        self.checked_transition(false, body)
+    }
+
+    /// Observers may fail after populating position caches even if no
+    /// persistent node was written. In that case restore the committed prefix.
+    pub(super) fn checked_transition<T, E>(
+        &mut self,
+        restore_on_error: bool,
+        body: impl FnOnce(&mut Self) -> Result<T, E>,
+    ) -> Result<T, E> {
         let depth = self.depth;
         // a request inside another (a scored push's read and push) is the outer request's: one roll-back, there
         let outer = depth == 0;
@@ -41,7 +51,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         };
         // (restored, not decremented: a Token edit's adoption replaces the session inside the request)
         self.depth = depth;
-        if outer && out.is_err() && !before.incomplete && self.wrote_uncommitted(&before) {
+        if outer
+            && out.is_err()
+            && !before.incomplete
+            && (restore_on_error || self.wrote_uncommitted(&before))
+        {
             self.roll_back(&before);
         }
         out

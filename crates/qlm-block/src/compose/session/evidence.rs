@@ -44,13 +44,24 @@ impl Family {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum EvidenceRefusal {
-    Position { requested: usize, pushed: usize },
+    /// The current stack was already evaluated without an observer.
+    AlreadyRead,
+    Position {
+        requested: usize,
+        pushed: usize,
+    },
     Reconstruction(ReconstructError),
     NotCovered(Family),
-    StepSum { family: Family, column: usize },
+    StepSum {
+        family: Family,
+        column: usize,
+    },
     NotAtPosition(Family),
     MissingValue(ReadSource),
-    Sum { source: ReadSource, column: usize },
+    Sum {
+        source: ReadSource,
+        column: usize,
+    },
     Numeric(RowsRefusal),
     Unusable,
 }
@@ -157,6 +168,36 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut side = self
             .replay_prefix(end, None)
             .map_err(EvidenceRefusal::Reconstruction)?;
+        if !side.spelling() {
+            side.forget_position();
+        }
+        side.observed_read(position, epoch, end)
+            .map(|(_, report)| report)
+    }
+
+    /// Perform one ordinary Next transition and observe it in the same pass.
+    /// Call before requesting the distribution. Historical evidence remains
+    /// available for already evaluated positions. Nothing is retained for
+    /// the next token apart from the normal read's state and transition.
+    pub fn next_with_evidence(&mut self) -> Result<(Vec<f64>, PositionEvidence), EvidenceRefusal> {
+        self.usable().map_err(|_| EvidenceRefusal::Unusable)?;
+        if self.extended.is_some() || (!self.spelling() && self.cache.is_some()) {
+            return Err(EvidenceRefusal::AlreadyRead);
+        }
+        let start = self.transition_start();
+        let out = self.checked_transition(true, |s| {
+            s.observed_read(s.pushed(), s.epoch().0 as usize, s.log.len())
+        })?;
+        self.commit(Transition::Read(ReadKind::Next), start);
+        Ok(out)
+    }
+
+    fn observed_read(
+        &mut self,
+        position: usize,
+        epoch: usize,
+        end: usize,
+    ) -> Result<(Vec<f64>, PositionEvidence), EvidenceRefusal> {
         let records = std::cell::RefCell::new(Vec::new());
         let mismatch = std::cell::RefCell::new(None);
         let observe = |g: &qlm_wgraph::Graph,
@@ -183,12 +224,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     message,
                 }))
         };
-        if !side.spelling() {
-            side.forget_position();
-            side.stack_recorded(Some(&observe)).map_err(replay)?;
+        if !self.spelling() {
+            self.stack_recorded(Some(&observe)).map_err(replay)?;
         }
-        side.read_recorded(Some(&observe)).map_err(replay)?;
-        let mut out = side.inspect_position(position, epoch)?;
+        let lp = self.read_recorded(Some(&observe)).map_err(replay)?;
+        let mut out = self.inspect_position(position, epoch)?;
         out.decisions = records.into_inner();
         for f in [
             Family::Copy,
@@ -218,7 +258,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
         }
         out.decisions.retain(|r| !r.terms.is_null());
-        Ok(out)
+        Ok((lp, out))
     }
 
     fn inspect_position(
@@ -245,6 +285,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             covered: vec![],
             refused: vec![],
         };
+        // Prefix replay rebuilds node identities without adopting live
+        // epoch tables. Stamp the report using its as-of edit count.
+        if epoch > 0 {
+            out.provenance[RECORD_EPOCH] = epoch.into();
+        }
         // Inside a spelling the lower distribution is cached. It is not a fresh read.
         if self.spelling() {
             out.refused

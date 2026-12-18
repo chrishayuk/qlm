@@ -240,6 +240,21 @@ pub struct PyComposedSession {
 
 #[pymethods]
 impl PyComposedSession {
+    /// Read once with a live observer. This opens the same read as next_log_probs.
+    fn next_with_evidence<'py>(
+        &mut self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray1<f64>>, Py<PyAny>)> {
+        let (lp, report) = self
+            .inner
+            .next_with_evidence()
+            .map_err(|e| err(format!("evidence: {e:?}")))?;
+        Ok((
+            lp.into_pyarray(py),
+            crate::to_py_json(py, &report.to_json())?,
+        ))
+    }
+
     /// As-of read evidence before a pushed id or at the current boundary.
     fn evidence(&self, py: Python<'_>, position: usize) -> PyResult<Py<PyAny>> {
         let report = self
