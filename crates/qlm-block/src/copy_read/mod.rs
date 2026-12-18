@@ -22,7 +22,7 @@
 //! numpy in float64). Sums the reference takes with numpy's pairwise reduction use
 //! [`crate::readout::pairwise_sum`]; its matrix products are plain ordered sums here.
 
-mod compute;
+pub(crate) mod compute;
 mod operator;
 mod params;
 

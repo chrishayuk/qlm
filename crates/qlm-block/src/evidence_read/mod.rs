@@ -23,7 +23,7 @@
 //! matrix products are computed here as plain ordered sums (the reference's are BLAS calls, whose internal order
 //! is not specified: the one place a last-bit difference from the reference is possible).
 
-mod compute;
+pub(crate) mod compute;
 mod history;
 mod operator;
 mod params;

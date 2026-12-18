@@ -93,7 +93,8 @@ pub use rules::SlotRules;
 pub const PREDICTION_PREFIX: &str = "prediction/";
 
 pub use session::{
-    AdmissionAfterPush, ComposedSession, InvokeRowsConfig, RowPositions, BROKEN, RECORD_EPOCH,
+    AdmissionAfterPush, ComposedSession, DecisionRecord, EvidenceRefusal, Family, InvokeRowsConfig,
+    PositionEvidence, ReadEvidence, RowPositions, ValueTerm, BROKEN, RECORD_EPOCH,
     SESSION_EFFECT_ROLES,
 };
 pub use slot_step::{

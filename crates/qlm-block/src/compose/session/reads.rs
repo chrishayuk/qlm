@@ -8,6 +8,12 @@ use std::ops::Deref;
 
 impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     pub(super) fn stack_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        self.stack_recorded(None)
+    }
+    pub(super) fn stack_recorded(
+        &mut self,
+        observe: Option<&crate::compose::steps::Observer<'_>>,
+    ) -> Result<Vec<f64>, String> {
         if let Some(c) = &self.cache {
             return Ok(c.clone());
         }
@@ -39,7 +45,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             let g = &mut self.doc.graph_mut();
             let below = 0..self.below;
             let account = (limits, &mut costs);
-            lp = crate::compose::steps::run(
+            lp = crate::compose::steps::run_recorded(
                 g,
                 t,
                 &self.order,
@@ -49,6 +55,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 lp,
                 account,
                 None,
+                observe,
             )?;
         }
         self.step_costs.set(costs);
@@ -160,10 +167,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     }
 
     pub(super) fn read_next(&mut self) -> Result<Vec<f64>, String> {
+        self.read_recorded(None)
+    }
+    pub(super) fn read_recorded(
+        &mut self,
+        observe: Option<&crate::compose::steps::Observer<'_>>,
+    ) -> Result<Vec<f64>, String> {
         let lp = self.below_top()?;
         let range = self.read_range();
         if range.is_empty() {
-            return self.at_end(lp);
+            return self.at_end(lp, observe);
         }
         let (tokens, width) = (self.max_tokens as u64, lp.len() as u64);
         let al = self.allowance;
@@ -183,7 +196,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 made: 0,
                 written: Default::default(),
             });
-            let out = crate::compose::steps::run(
+            let out = crate::compose::steps::run_recorded(
                 g,
                 t,
                 &self.order,
@@ -193,6 +206,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 lp,
                 account,
                 reads.as_mut(),
+                observe,
             );
             if let Some(r) = reads {
                 made += r.made;
@@ -204,12 +218,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         self.count_reads(made, written);
         let out = out?;
         self.step_costs.set(costs);
-        self.at_end(out)
+        self.at_end(out, observe)
     }
 
     /// The steps at the end of the order, on the complete distribution `lp`: at a word start only (inside a
     /// spelled-out word they are silent).
-    pub(super) fn at_end(&mut self, lp: Vec<f64>) -> Result<Vec<f64>, String> {
+    fn at_end(
+        &mut self,
+        lp: Vec<f64>,
+        observe: Option<&crate::compose::steps::Observer<'_>>,
+    ) -> Result<Vec<f64>, String> {
         let t = &self.cycle_types;
         if self.spelling() || self.complete == self.order.len() {
             return Ok(lp);
@@ -230,8 +248,18 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let g = &mut self.doc.graph_mut();
         let end = self.complete..self.order.len();
         let account = (limits, &mut costs);
-        let out =
-            crate::compose::steps::run(g, t, &self.order, end, &rows, &mut kept, lp, account, None);
+        let out = crate::compose::steps::run_recorded(
+            g,
+            t,
+            &self.order,
+            end,
+            &rows,
+            &mut kept,
+            lp,
+            account,
+            None,
+            observe,
+        );
         self.step_costs.set(costs);
         out
     }

@@ -443,9 +443,29 @@ pub fn run(
     range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     kept: &mut Kept,
+    lp: Vec<f64>,
+    account: (StepLimits, &mut StepCosts),
+    reads: Option<&mut StepReads<'_>>,
+) -> Result<Vec<f64>, String> {
+    run_recorded(g, t, order, range, rows, kept, lp, account, reads, None)
+}
+
+/// Invoked before the temporary position and the step's input and output rows expire.
+pub(crate) type Observer<'a> =
+    dyn Fn(&Graph, NodeId, &PlacedStep, &[f64], &[f64]) -> Result<(), String> + 'a;
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_recorded(
+    g: &mut Graph,
+    t: &CycleTypes,
+    order: &[PlacedStep],
+    range: std::ops::Range<usize>,
+    rows: &[(String, Vec<f64>)],
+    kept: &mut Kept,
     mut lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
     reads: Option<&mut StepReads<'_>>,
+    observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let (limits, costs) = account;
     // address, select, write: the steps' reads of this word start, before any transform
@@ -470,10 +490,11 @@ pub fn run(
             g,
             t,
             order,
-            chain(steps),
+            steps,
             unit_rows,
             lp,
             (limits, &mut *costs),
+            observe,
         )?;
         keep(order, kept, &order[j - 1].to, &lp);
         i = j;
@@ -481,15 +502,19 @@ pub fn run(
     Ok(lp)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_chain(
     g: &mut Graph,
     t: &CycleTypes,
     steps: &[PlacedStep],
-    chain: Vec<DistributionStep<'_>>,
+    unit: &[PlacedStep],
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
+    observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
+    let chain = chain(unit);
+
     let (limits, costs) = account;
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
@@ -560,7 +585,27 @@ fn run_chain(
             .and_then(|c| c.results.last()?.first().copied())
             .and_then(|n| g.dense(n, last));
         match row {
-            Some(r) => Ok(r.to_vec()),
+            Some(r) => {
+                if let Some(f) = observe {
+                    let mut previous = pos;
+                    let results = &out.chains[0].results;
+                    if results.len() != unit.len() {
+                        return Err("incomplete distribution evidence".into());
+                    }
+                    for (step, nodes) in unit.iter().zip(results) {
+                        let next = *nodes.first().ok_or("step without a result")?;
+                        let input = g
+                            .dense(previous, ty(g, &step.from))
+                            .ok_or("step without an input row")?;
+                        let output = g
+                            .dense(next, ty(g, &step.to))
+                            .ok_or("step without an output row")?;
+                        f(g, pos, step, input, output)?;
+                        previous = next;
+                    }
+                }
+                Ok(r.to_vec())
+            }
             None => Err(format!(
                 "the distribution steps ending at {last_name} did not finish ({:?}){}",
                 out.status,

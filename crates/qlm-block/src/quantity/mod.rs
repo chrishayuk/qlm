@@ -34,6 +34,13 @@ mod express;
 pub mod graph;
 pub mod mention;
 mod read;
+
+pub(crate) enum ReadStage {
+    Value,
+    Boolean,
+    AfterAnswer,
+    InWord,
+}
 pub mod scorer;
 pub mod supplied;
 mod tokens;

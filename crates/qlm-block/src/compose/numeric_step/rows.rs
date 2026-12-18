@@ -151,6 +151,9 @@ impl NumericStep {
                     Some(Term::Earlier { item, .. }) if *item < i => Some(nodes[*item]),
                     _ => None,
                 },
+                value: d.items[i].value.clone(),
+                probability: d.probs[i],
+                committed: crate::quantity::graph::result_status(g, nodes[i], &t).0,
                 item: i,
                 node: nodes[i],
                 level: d.items[i].level,
@@ -160,9 +163,29 @@ impl NumericStep {
             })
             .collect();
         Ok(CandidateEvidence {
+            chosen: g.edges(goal, t.asked).first().map(|e| e.dst),
+            policy: policy.identity(),
             candidates,
             vectors,
         })
+    }
+
+    /// Inspect only the live offer on the reconstructed graph. No new selection is made here.
+    pub(crate) fn offer_terms(
+        &self,
+        g: &Graph,
+        policy: &dyn ReadPolicy,
+    ) -> Result<Option<(NodeId, CandidateEvidence)>, RowsRefusal> {
+        let words = self.words(g);
+        let Some(offer) = self.offer(g, &words).map_err(RowsRefusal::Session)? else {
+            return Ok(None);
+        };
+        let Some(goal) = offer.goal.filter(|_| offer.cont.is_none()) else {
+            return Ok(None);
+        };
+        let cap = (self.cfg.derive.max_expansions as usize).saturating_add(words.len());
+        self.read_terms(g, &words, goal, policy, cap)
+            .map(|terms| Some((goal, terms)))
     }
 
     /// The base vocabulary's word of id `y` (None for END and ids beyond the base).

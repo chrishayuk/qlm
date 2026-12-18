@@ -331,3 +331,36 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
 #[cfg(test)]
 #[path = "selection_tests.rs"]
 mod tests;
+
+impl Selection {
+    /// The additions in exactly the order and scale used by apply, before flooring.
+    pub(crate) fn evidence(&self, p: &ReadProposal) -> serde_json::Value {
+        use serde_json::json;
+        let open = self.applies(p);
+        let additions: Vec<_> = p
+            .weights
+            .iter()
+            .map(|&(i, w)| (i, if open { p.scale.of(p.gate, w) } else { 0. }))
+            .collect();
+        let opens = match self.opens {
+            Opens::Always => json!("always"),
+            Opens::Above(x) => json!({"above":x}),
+            Opens::AtLeast(x) => json!({"at_least":x}),
+        };
+        let floor = match self.floor {
+            Floor::None => json!("none"),
+            Floor::Max(x) => json!({"max":x}),
+            Floor::Add(x) => json!({"add":x}),
+        };
+        let scale = match p.scale {
+            Scale::Gate => json!("gate"),
+            Scale::GateOfShare(x) => json!({"gate_of_share":x}),
+            Scale::ShareOfGated(x) => json!({"share_of_gated":x}),
+        };
+        let empty = match self.empty {
+            Empty::Skip => "skip",
+            Empty::Scale => "scale",
+        };
+        json!({"gate":p.gate,"applied":open,"opens":opens,"floor":floor,"scale":scale,"empty":empty,"weights":p.weights,"additions":additions})
+    }
+}

@@ -343,6 +343,16 @@ impl ValueReadSession {
         answer: Option<&AnswerRead>,
         read: &ValueRead,
     ) -> Result<Vec<f64>, String> {
+        self.next_recorded(lp, answer, read, |_, _, _| {})
+    }
+
+    pub(crate) fn next_recorded(
+        &mut self,
+        lp: &[f64],
+        answer: Option<&AnswerRead>,
+        read: &ValueRead,
+        mut record: impl FnMut(crate::quantity::ReadStage, &Selection, &ReadProposal),
+    ) -> Result<Vec<f64>, String> {
         self.check(lp)?;
         let e = |e: crate::cycle::SelectionError| e.to_string();
         let Some(pre) = &self.spell else {
@@ -353,6 +363,7 @@ impl ValueReadSession {
             if self.answered {
                 let end = [(self.cfg.end as usize, 1.0)];
                 let p = proposal(self.cfg.post_mu, end, Scale::Gate)?;
+                record(super::ReadStage::AfterAnswer, &AFTER_ANSWER, &p);
                 lp = AFTER_ANSWER.apply(&lp, Some(&p)).map_err(e)?;
             }
             if let Some(p) = answer
@@ -362,12 +373,14 @@ impl ValueReadSession {
             {
                 self.support_ids
                     .extend(p.weights().iter().map(|w| w.0 as u32));
+                record(super::ReadStage::Boolean, &sel, &p);
                 lp = sel.apply(&lp, Some(&p)).map_err(e)?;
             }
             let Some((r, p)) = self.value_proposal(&self.in_force(read))? else {
                 return Ok(lp);
             };
             self.offer_support(&r);
+            record(super::ReadStage::Value, &sel, &p);
             return sel.apply(&lp, Some(&p)).map_err(e);
         };
         let Some((w, vals)) = &self.num else {
@@ -389,6 +402,7 @@ impl ValueReadSession {
             return Ok(lp.to_vec());
         }
         let p = proposal(*w, mass, Scale::ShareOfGated(tot))?;
+        record(super::ReadStage::InWord, &IN_WORD, &p);
         IN_WORD.apply(lp, Some(&p)).map_err(e)
     }
 

@@ -501,27 +501,7 @@ impl Operator for NumericStep {
     /// The distribution at the graph's position: the row below mixed with the reads in force there. Reads the
     /// graph alone; the read of the word start must have been made (the step chain's read phase).
     fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
-        let words = self.words(g);
-        let o = (self.offer(g, &words)?)
-            .ok_or("the numeric read of this word start has not been made")?;
-        let out = match self.spell.open(g) {
-            Some(word) => {
-                let mut s = self.in_word(g, word, &o)?;
-                s.next_log_probs(row, None, &ValueRead::default())?
-            }
-            None => {
-                let answer = self.answer(g, &words)?;
-                let mut s = self.kernel.clone();
-                let answered =
-                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
-                s.set_state(ValueReadState {
-                    answered,
-                    cont: o.cont.clone(),
-                    ..Default::default()
-                });
-                s.next_log_probs(row, answer.as_ref(), &o.given)?
-            }
-        };
+        let out = self.mix_recorded(g, row, |_, _, _| {})?;
         Ok(Output {
             row: out,
             work: self.work(),
@@ -562,5 +542,41 @@ impl Operator for NumericStep {
         at: &mut AdvanceAt<'_>,
     ) -> Result<Advance, String> {
         NumericStep::advance(self, g, word, below, at)
+    }
+}
+
+impl NumericStep {
+    pub(crate) fn mix_recorded(
+        &self,
+        g: &Graph,
+        row: &[f64],
+        record: impl FnMut(
+            crate::quantity::ReadStage,
+            &crate::cycle::selection::Selection,
+            &crate::cycle::selection::ReadProposal,
+        ),
+    ) -> Result<Vec<f64>, String> {
+        let words = self.words(g);
+        let o = (self.offer(g, &words)?)
+            .ok_or("the numeric read of this word start has not been made")?;
+        let out = match self.spell.open(g) {
+            Some(word) => {
+                let mut s = self.in_word(g, word, &o)?;
+                s.next_recorded(row, None, &ValueRead::default(), record)?
+            }
+            None => {
+                let answer = self.answer(g, &words)?;
+                let mut s = self.kernel.clone();
+                let answered =
+                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
+                s.set_state(ValueReadState {
+                    answered,
+                    cont: o.cont.clone(),
+                    ..Default::default()
+                });
+                s.next_recorded(row, answer.as_ref(), &o.given, record)?
+            }
+        };
+        Ok(out)
     }
 }

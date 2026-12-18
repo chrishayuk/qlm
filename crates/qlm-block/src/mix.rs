@@ -69,6 +69,17 @@ pub fn log_linear(
     w: f64,
     floor: f64,
 ) -> Result<Vec<f64>, String> {
+    log_linear_recorded(base_lp, other_p, k_base, w, floor, |_, _| {})
+}
+
+pub(crate) fn log_linear_recorded(
+    base_lp: &[f64],
+    other_p: &[f64],
+    k_base: f64,
+    w: f64,
+    floor: f64,
+    mut record: impl FnMut(f64, f64),
+) -> Result<Vec<f64>, String> {
     check(base_lp, other_p, floor)?;
     if !(k_base.is_finite() && w.is_finite()) {
         return Err(format!("weights ({k_base}, {w}) must be finite"));
@@ -76,7 +87,12 @@ pub fn log_linear(
     let mut z: Vec<f64> = base_lp
         .iter()
         .zip(other_p)
-        .map(|(&l, &p)| k_base * l + w * p.max(floor).ln())
+        .map(|(&l, &p)| {
+            let a = k_base * l;
+            let b = w * p.max(floor).ln();
+            record(a, b);
+            a + b
+        })
         .collect();
     let lz = logsumexp(&z);
     if !lz.is_finite() {

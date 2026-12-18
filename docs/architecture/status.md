@@ -206,3 +206,28 @@ Small, recorded at the merge; none changes a prediction.
 | cand-cr1-em | best pre-training candidate (Python stack over the engine) | TinyStories smoke ppl 19.68; bAbI-gen 37.4%; arithmetic 90.2% / fresh 90.5%; SVAMP 17.0%; GSM8K 1.29%; LAMBADA 4.5% |
 | nr7-em native | engine composition checkpoint | parity with its Python candidate, except 1 ARC-Easy item |
 | MID-CURRICULUM-001 | acquired capability library | 42 qualified capabilities |
+
+### Position evidence (S2.2e-3, local qualification)
+
+`ComposedSession::evidence(p)` and Python `session.evidence(p)` inspect the next id after
+`p` pushed ids. Spelling pieces and END count. For a past position the boundary is immediately
+before push `p`, including any interventions before that push. The live boundary includes all
+committed transitions. Node ids belong to that reconstructed graph and epoch. The transition log
+does not retain snapshots between several calls at the same id boundary.
+
+This is observation of readout and selection. It uses a disposable reconstruction of the common
+working graph and the composition's own policies, executors and ordered distribution steps.
+It adds no learning, persistent evidence store or task-specific interpretation. The cost of a
+query includes replaying its prefix. The frozen Python package has no such method.
+
+- For block and story reads, follow `terms` in order, multiply each candidate's raw vector by
+  its route weight and accumulate at its offset. The bit check is against `retrieved`, before
+  any contextual projection or story distance maps. The resulting contribution is separate.
+  The sentence START is a Sentence node. Inside a spelling these reads are cached and inactive.
+- Step records name the operator content id. Copy includes places and successors. Selection
+  reports additions to probability mass. Exact records hit counts and the two weighted log
+  terms before normalisation. Evidence records bias, ordered recency and context contributions,
+  then the per-word topic term, checked against scores before mixing.
+- Numeric terms are reconstructed from graph Results by the policy that made the read.
+  A caller policy without terms is refused. Inspect both `covered` and `refused`. This interface
+  does not yet give all families the same candidate identity and address description.

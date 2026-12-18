@@ -89,6 +89,8 @@ pub enum NoTerms {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CandidateEvidence {
+    pub chosen: Option<NodeId>,
+    pub policy: crate::PolicyIdentity,
     pub candidates: Vec<CandidateTerms>,
     /// One vector per sentence. None denotes the question.
     pub vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
@@ -99,6 +101,9 @@ pub struct CandidateEvidence {
 /// its score and the evidence that makes it (`Term::Earlier` names an item index of the same list).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CandidateTerms {
+    pub value: qlm_alu::Value,
+    pub probability: f64,
+    pub committed: bool,
     pub item: usize,
     pub node: NodeId,
     pub level: usize,
@@ -124,7 +129,7 @@ impl CandidateTerms {
             })
             .collect();
         let ops:Vec<_>=self.ops.iter().map(|op| json!({"name":op.name(),"id":match op {crate::quantity::Transform::Capability{id,..}=>Some(id.to_string()),_=>None}})).collect();
-        json!({"item": self.item, "node": self.node, "level": self.level, "ops": ops,
+        json!({"value":self.value.to_string(),"probability":self.probability,"committed":self.committed,"item": self.item, "node": self.node, "level": self.level, "ops": ops,
                "score": self.score, "terms": terms})
     }
 }

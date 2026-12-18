@@ -239,6 +239,14 @@ impl ExactMemory {
     /// probability vector over the vocabulary, summing to 1). Errors on a token outside the
     /// vocabulary.
     pub fn dist(&self, history: &[u32]) -> Result<Vec<f64>, String> {
+        self.dist_recorded(history, |_, _, _, _| {})
+    }
+
+    pub(crate) fn dist_recorded(
+        &self,
+        history: &[u32],
+        mut record: impl FnMut(usize, u32, u64, f64),
+    ) -> Result<Vec<f64>, String> {
         if let Some(&t) = history.iter().find(|&&t| t as usize >= self.vocab) {
             return Err(format!("history token {t} outside the vocabulary"));
         }
@@ -262,6 +270,7 @@ impl ExactMemory {
                 *x *= back;
             }
             for i in r {
+                record(l, o.next[i], o.count[i] as u64, back);
                 p[o.next[i] as usize] += (o.count[i] as f64 - d).max(0.0) / tot;
             }
         }

@@ -249,20 +249,40 @@ impl SlotStep {
     /// The read applied to `lp` on `g` (the mixture with the memory's values at the context key and condition,
     /// then the continuation after a value read).
     pub fn read(&self, g: &Graph, lp: &[f64]) -> Result<Vec<f64>, String> {
+        self.read_recorded(g, lp, |_, _| {})
+    }
+    pub(crate) fn read_recorded(
+        &self,
+        g: &Graph,
+        lp: &[f64],
+        mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
+    ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
         let wt = self.weights(&SlotView::of(g), &at);
         let t = &self.tables;
-        let out = match wt.is_empty() {
-            true => lp.to_vec(),
-            false => (t.mix(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond))
-                .map_err(|e| e.to_string())?,
+        let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
+            crate::slots::ReadTables::SELECTION
+                .apply(lp, Some(p))
+                .map_err(|e| e.to_string())
         };
-        Ok(match at.newest_read {
-            true => t
-                .post(&out, &t.key(&at.before))
-                .map_err(|e| e.to_string())?,
-            false => out,
-        })
+        let mut out = lp.to_vec();
+        if let Some(p) = t
+            .proposal(lp, &wt, &self.cfg.slot_of, &t.key(&at.recent), at.cond)
+            .map_err(|e| e.to_string())?
+        {
+            record("read", &p);
+            out = apply(lp, &p)?;
+        }
+        if at.newest_read {
+            if let Some(p) = t
+                .post_proposal(&out, &t.key(&at.before))
+                .map_err(|e| e.to_string())?
+            {
+                record("post", &p);
+                out = apply(&out, &p)?;
+            }
+        }
+        Ok(out)
     }
 
     /// The graph writes of accepting `word` on `g` (see the module docs).
