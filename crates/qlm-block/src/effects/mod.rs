@@ -96,6 +96,20 @@ pub struct Bounds<'a> {
     pub work: u64,
 }
 
+/// Proposal and direct application use the same eligibility and conversion.
+pub(crate) fn number_of(g: &Graph, t: &EffectTypes, node: NodeId) -> Result<i64, Refusal> {
+    if !matches!(g.kind(node), Some(NodeKind::Quantity | NodeKind::Result)) {
+        return Err(Refusal::Bindings("the number is not a quantity or result"));
+    }
+    if crate::cycle::is_rejected(g, node) {
+        return Err(Refusal::Bindings("the number was rejected"));
+    }
+    let Some(Value::Int(v)) = g.attr(node, t.value) else {
+        return Err(Refusal::NotInteger { role: None });
+    };
+    i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })
+}
+
 /// What a committed application wrote (ids after the commit).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Applied {
@@ -236,18 +250,7 @@ pub fn apply_versions_counted(
     let (n, source) = match n.into() {
         EffectNumber::Absent => (None, None),
         EffectNumber::Literal(v) => (Some(v), None),
-        EffectNumber::Node(node) => {
-            if !matches!(g.kind(node), Some(NodeKind::Quantity | NodeKind::Result)) {
-                return Err(Refusal::Bindings("the number is not a quantity or result"));
-            }
-            let Some(Value::Int(v)) = g.attr(node, t.value) else {
-                return Err(Refusal::NotInteger { role: None });
-            };
-            (
-                Some(i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })?),
-                Some(node),
-            )
-        }
+        EffectNumber::Node(node) => (Some(number_of(g, t, node)?), Some(node)),
     };
     // 2. evaluate on it
     let values: Vec<Option<BigInt>> = (snapshot.iter())

@@ -78,6 +78,9 @@ impl CopyRead {
                 .types
                 .get(&p.row(ADDRESS))
                 .ok_or("copy read: missing address type")?;
+            if g.dense_width(kind) != Some(p.a) {
+                return Err("copy read: wrong address width".into());
+            }
             let policy = Bilinear {
                 query: Query::Dense(kind),
                 keys: Keys::Dense(kind),
