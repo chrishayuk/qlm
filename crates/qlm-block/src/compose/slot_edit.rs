@@ -216,6 +216,21 @@ fn class_in(cfg: &SlotConfig, class: u32) -> Result<(), SlotEditError> {
     }
 }
 
+// Word-based interventions cannot pick a namesake or erase a version chain.
+fn lexical(g: &Graph, word: u32, class: Option<u32>) -> Result<(), SlotEditError> {
+    let view = SlotView::of(g);
+    let ids = view.candidates(word);
+    if ids.len() > 1
+        || entity(g, word) != ids.first().copied()
+        || class.is_some_and(|c| ids.first().is_some_and(|&n| view.bound(n, c)))
+    {
+        return Err(SlotEditError::State(StateError::Malformed(
+            "slot edit requires an unambiguous unversioned key",
+        )));
+    }
+    Ok(())
+}
+
 /// Sets slot `class` of entity `key` to the word `value` (a value, or a reverse link's subject). Refused for a word
 /// outside the vocabulary, a class outside the memory's, a word of another slot class, an entity as its own value (a
 /// transition never writes one), and past the graph's budgets (nothing is written).
@@ -236,6 +251,8 @@ pub fn set_slot(
     if own != class {
         return Err(SlotEditError::OtherClass { value, own, class });
     }
+    lexical(g, key, Some(class))?;
+    lexical(g, value, None)?;
     adds_no_node_in_region(g, &[key, value])?;
     let old = held(g, key, class).map(|h| h.0);
     let writes = [
@@ -272,11 +289,14 @@ pub fn move_slot(
     if key == to_key {
         return Err(SlotEditError::MoveToItself { entity: key });
     }
+    lexical(g, key, Some(class))?;
+    lexical(g, to_key, Some(class))?;
     let (value, from) =
         held(g, key, class).ok_or(SlotEditError::EmptySlot { entity: key, class })?;
     if value == to_key {
         return Err(SlotEditError::OwnValue { entity: to_key });
     }
+    lexical(g, value, None)?;
     adds_no_node_in_region(g, &[to_key])?;
     let time = SlotView::of(g).slots(key).expect("held")[&class].time as f64;
     let replaced = held(g, to_key, class).map(|h| h.0);
@@ -320,6 +340,7 @@ pub fn clear_slot(
 ) -> Result<GraphEdit, SlotEditError> {
     word(cfg, key, SlotWord::Entity)?;
     class_in(cfg, class)?;
+    lexical(g, key, Some(class))?;
     let (old, node) = held(g, key, class).ok_or(SlotEditError::EmptySlot { entity: key, class })?;
     let rel = g.types.id(&relation(class));
     g.remove_edges(node, rel).map_err(SlotEditError::State)?;

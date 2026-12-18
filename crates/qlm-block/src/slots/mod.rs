@@ -24,6 +24,8 @@
 //! `_StS._post`).
 
 pub mod read;
+mod versions;
+pub use versions::{commit_binding, Binding};
 mod session;
 
 pub use read::ReadTables;
@@ -290,6 +292,9 @@ impl<'a> SlotView<'a> {
                         "slot write requires unambiguous entity for word {w}"
                     ));
                 }
+            }
+            if entity(self.g, key).is_some_and(|n| self.bound(n, class)) {
+                return Err("versioned slot requires an identity-bound write".into());
             }
             list.push(ensure(key));
             list.push(ensure(value));
