@@ -140,3 +140,24 @@ fn lexical_interventions_do_not_erase_bound_history() {
     assert_eq!(view.binding_at(0, 0, 2).unwrap(), Some(fact(0, 3, 2)));
     assert_eq!(view.slots(1).unwrap()[&0].value, 4);
 }
+
+/// A binding the graph has no room for is refused with the write routine's typed refusal (a budget), not a message:
+/// resource exhaustion stays distinguishable from a malformed history, and nothing is written.
+#[test]
+fn a_binding_over_the_graph_budget_is_a_typed_write_refusal() {
+    use qlm_block::cycle::WriteRefusal;
+    use qlm_block::slots::SlotWriteError;
+    // no edge budget at all (max_edges counts per node)
+    let mut g = fixture(0);
+    let before = g.len();
+    let e = commit_binding(&mut g, fact(0, 2, 1), 3).unwrap_err();
+    assert!(
+        matches!(e, SlotWriteError::Write(WriteRefusal::Budget(_))),
+        "{e:?}"
+    );
+    assert_eq!(g.len(), before);
+    assert!(
+        (0..g.len()).all(|n| g.out_edges(n).is_empty()),
+        "nothing written"
+    );
+}

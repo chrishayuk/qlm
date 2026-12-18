@@ -196,7 +196,7 @@ pub fn commit_binding(
         revision,
         (max_versions, None),
     )?;
-    apply_writes(g, None, &writes).map_err(|e| SlotWriteError::Transition(e.to_string()))?;
+    apply_writes(g, None, &writes)?;
     Ok(())
 }
 

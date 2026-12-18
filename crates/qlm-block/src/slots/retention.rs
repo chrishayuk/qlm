@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 /// Why a slot version was refused: a read of a damaged or retired history, or an identity-bound write (a refused
 /// write writes nothing).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum SlotWriteError {
     /// Every retained occurrence of `source`'s slot `class` is pinned by a live dependency: none can retire.
     AllVersionsRequired {
@@ -37,6 +37,9 @@ pub enum SlotWriteError {
     Dependency,
     /// A word-keyed write onto a slot that keeps identity-bound history.
     Unversioned,
+    /// The one write routine refused the planned writes (`cycle::apply_writes`): a budget, or a malformed
+    /// reference. Kept typed, so resource exhaustion and malformed state stay distinguishable.
+    Write(crate::cycle::WriteRefusal),
     /// A refusal from the slot transition that plans this write (its own message).
     Transition(String),
 }
@@ -62,11 +65,17 @@ impl std::fmt::Display for SlotWriteError {
             Self::Revision => f.write_str("expected an increasing exact slot revision"),
             Self::Dependency => f.write_str("invalid slot dependency"),
             Self::Unversioned => f.write_str("versioned slot requires an identity-bound write"),
+            Self::Write(e) => write!(f, "{e}"),
             Self::Transition(s) => f.write_str(s),
         }
     }
 }
 impl std::error::Error for SlotWriteError {}
+impl From<crate::cycle::WriteRefusal> for SlotWriteError {
+    fn from(e: crate::cycle::WriteRefusal) -> Self {
+        Self::Write(e)
+    }
+}
 /// The slot transition's own refusals (`slots/mod.rs`) are carried as they are.
 impl From<String> for SlotWriteError {
     fn from(s: String) -> Self {
