@@ -13,10 +13,11 @@ where they disagree with "Current state", "Current state" is right.
 
 ## Current state (18 December 2026, main 16be77c)
 
-DEL4-base-3 (main 4f7215a) is the frozen base. Since then, #195 to #204 have merged, one per element of the owner's
-18 December order. None of them refits a model or adds a prediction component. Each was gated with zero differences
-on the frozen reference set (B2Y crosscheck: 301 arithmetic and 41 story lines, 340 replays, 46,313 derivations,
-328 graph interventions).
+Delivery froze DEL4-base-3 on ef9570a (#193) with the unchanged B2Y checkpoint.
+The shared scorer followed in #194 (4f7215a). Delivery qualified DEL4-base-4 on 4b220e6
+after #201. The table covers #195 through #204. These changes did not refit the model.
+The integrated base-4 qualification included 301 arithmetic and 41 story crosscheck lines,
+340 replay matches, 46,313 derivation matches and 328 graph interventions.
 
 | order | PR | what the code now does | what it does not do |
 |---|---|---|---|
