@@ -66,3 +66,16 @@ def test_evidence():
     spelling = s.evidence(len(s.ids))
     assert s.record() == saved
     assert {"numeric", "block", "story"}.isdisjoint(spelling["covered"])
+
+
+@pytest.mark.skipif("QLM_DEL4_CK" not in os.environ, reason="requires a composed checkpoint")
+def test_streamed_evidence_matches_historical():
+    m = qlm.load(os.environ["QLM_DEL4_CK"], offline=True)
+    live, ref = m.session(), m.session()
+    for i, tok in enumerate(m.encode("Lily has three apples.\nTom has two.\nHow many altogether?\nZzxyz")):
+        expected = ref.evidence(i)
+        lp, report = live.next_with_evidence()
+        assert report == expected
+        np.testing.assert_array_equal(lp.view("u8"), ref.next_log_probs().view("u8"))
+        assert live.push(int(tok), "observed") == ref.push(int(tok), "observed")
+        assert live.evidence(i) == report

@@ -103,6 +103,13 @@ class Session:
         ``qlm.transitional.ComposedSession.trace``)."""
         return self._s.trace()
 
+    def next_with_evidence(self):
+        """Return log probabilities and evidence together on the first read.
+        Opens the ordinary read, including its edit restrictions. Use evidence()
+        for an already read position. Push the observed id before reading again.
+        """
+        return self._s.next_with_evidence()
+
     def evidence(self, position):
         """Read evidence before zero-based pushed id position, or now at len(ids).
         Candidate values are pre-projection. Each route term refers to the candidate
