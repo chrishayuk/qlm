@@ -12,7 +12,7 @@ mechanism is finished.
 2. **Every PR names its milestone** and answers two questions: what it unified, and what it removed. A replacement
    deletes what it supersedes in the same PR where practical. Otherwise the deletion is a named milestone with a
    condition, listed in the deletion table below.
-3. **One owner per stream** (proposed below; the owner confirms). The architecture guardian reviews every stream
+3. **One owner per stream** (below). The architecture guardian reviews every stream
    independently and may block. Delivery integrates the streams into one candidate, `DEL4-cand`, rebuilt from main
    after each milestone merges.
 4. **B2Y is the reference to beat, not the specification.** Mechanical refactors pass parity gates. Semantic
@@ -32,7 +32,7 @@ mechanism is finished.
 
 Each milestone lists what it depends on, what it replaces or deletes, and how it is accepted.
 
-### E: engine convergence (owner: engine owner)
+### E: engine convergence (owner: the engine convergence session; confirmed by the owner, 18 December)
 
 | ID | Milestone | Depends | Replaces / deletes | Acceptance |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Each milestone lists what it depends on, what it replaces or deletes, and how it
 | E3 | C5: `invoke_step` and `effects::apply` run on `run_cycle` | E1, E2 | deletes both entries | a parity test against each before deletion |
 | E4 | One `logsumexp` (defined at all −∞), one decay | none | deletes the duplicates in `readout`, `invoke/enumerate`, `readout/rows`, `evidence_read/compute` | zero differences, or a declared refit |
 
-### S: semantic graph (owner: engine owner)
+### S: semantic graph (owner: the semantic graph session, named by the owner; S2's resolver contract is published on this PR first)
 
 | ID | Milestone | Depends | Replaces / deletes | Acceptance |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@ Each milestone lists what it depends on, what it replaces or deletes, and how it
 | S2 | C3: one resolver from mention to weighted candidates, writing the identity edges at mention time | E1, S1 | deletes `entity()` first-match reads (LI-1) | LARQL I1 to I7, asserted on node ids; two Toms through ordinary text |
 | S3 | Quantity occurrences linked to holder, unit and event (`role:<i>`) at mention time; the numeric read takes its frame from Sentence and mention nodes | S2 | deletes the string reconstruction of `QuantityState` in `frame_state` (LI-3) and the silent text fallback (F-1: a typed refusal or provisional mentions) | the same input at two budgets gives the same mention set or a typed refusal; Lily/Tom ownership is one relation that slots, arithmetic and history all read |
 
-### Q: Q-systems (owner: engine owner; LARQL for research controls)
+### Q: Q-systems (owner: the Q-systems session, which holds #216, #217 and D2 to D4; LARQL for research controls)
 
 | ID | Milestone | Depends | Replaces / deletes | Acceptance |
 |---|---|---|---|---|
@@ -59,7 +59,7 @@ Each milestone lists what it depends on, what it replaces or deletes, and how it
 | D4 | Suspended computation: a pending relation with a missing input waits and resumes when it is bound | D2, S2 | deletes the "offer only when supported" gate on pending operands | delayed binding test; independent retirement; bounded execution with no silent fallback |
 | C4-commit | Commit with a typed reason (`Resolved`, `Sole`, `Asserted`), thresholds as checkpoint data, logged | D2 | none | the evidence requirements in `deferred-commitment.md` |
 
-### L: learned navigation (owner: mid-training and LARQL for acquisition; engine owner for the read)
+### L: learned navigation (owner: to be named by the owner; mid-training and LARQL for acquisition)
 
 | ID | Milestone | Depends | Replaces / deletes | Acceptance |
 |---|---|---|---|---|
@@ -77,7 +77,7 @@ E1 ──► S1 ──► S2 ──► S3 ──► L1 ──► L2, L3 ──�
  └──► E2 ──► E3        E4 (any time)
 ```
 
-E1 blocks most of the plan: it is the next engine work. D1 and D2 finish in parallel, because their contracts
+E1 blocks most of the plan: it is engine convergence's first work, and S starts once its write contract is settled. D1 and D2 finish in parallel, because their contracts
 (`is_held`, identity edges) shape C3 and C4. L1's acquisition population and fitting protocol are prepared now, with
 mid-training and delivery, so L1 can fit as soon as S3 lands.
 
