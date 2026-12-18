@@ -430,30 +430,15 @@ pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
     }
 }
 
+/// Invoked before the temporary position and the step's input and output rows expire.
+pub(crate) type Observer<'a> =
+    dyn Fn(&Graph, NodeId, usize, &PlacedStep, &[f64], &[f64]) -> Result<(), String> + 'a;
+
 /// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
 /// values), written on the position node for the steps that read them, with the distributions kept so far when
 /// a step of the unit reads one. With `reads`, the steps' reads of the word start are made first ([`make_reads`]):
 /// what a read writes is document state and stays. Everything else written is discarded before returning, on success
 /// and on refusal alike.
-#[allow(clippy::too_many_arguments)]
-pub fn run(
-    g: &mut Graph,
-    t: &CycleTypes,
-    order: &[PlacedStep],
-    range: std::ops::Range<usize>,
-    rows: &[(String, Vec<f64>)],
-    kept: &mut Kept,
-    lp: Vec<f64>,
-    account: (StepLimits, &mut StepCosts),
-    reads: Option<&mut StepReads<'_>>,
-) -> Result<Vec<f64>, String> {
-    run_recorded(g, t, order, range, rows, kept, lp, account, reads, None)
-}
-
-/// Invoked before the temporary position and the step's input and output rows expire.
-pub(crate) type Observer<'a> =
-    dyn Fn(&Graph, NodeId, &PlacedStep, &[f64], &[f64]) -> Result<(), String> + 'a;
-
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_recorded(
     g: &mut Graph,
@@ -490,7 +475,7 @@ pub(crate) fn run_recorded(
             g,
             t,
             order,
-            steps,
+            i..j,
             unit_rows,
             lp,
             (limits, &mut *costs),
@@ -507,12 +492,13 @@ fn run_chain(
     g: &mut Graph,
     t: &CycleTypes,
     steps: &[PlacedStep],
-    unit: &[PlacedStep],
+    range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
     observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
+    let unit = &steps[range.clone()];
     let chain = chain(unit);
 
     let (limits, costs) = account;
@@ -592,7 +578,7 @@ fn run_chain(
                     if results.len() != unit.len() {
                         return Err("incomplete distribution evidence".into());
                     }
-                    for (step, nodes) in unit.iter().zip(results) {
+                    for (index, (step, nodes)) in range.zip(unit.iter().zip(results)) {
                         let next = *nodes.first().ok_or("step without a result")?;
                         let input = g
                             .dense(previous, ty(g, &step.from))
@@ -600,7 +586,7 @@ fn run_chain(
                         let output = g
                             .dense(next, ty(g, &step.to))
                             .ok_or("step without an output row")?;
-                        f(g, pos, step, input, output)?;
+                        f(g, pos, index, step, input, output)?;
                         previous = next;
                     }
                 }

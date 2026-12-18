@@ -163,6 +163,31 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
         to: "prediction/deferred".into(),
         op: StepOperator::Other(Arc::new(Supplied { rows })),
     };
+    // A name and policy ID need not identify a placement. Observe both
+    // instances at the same boundary, even where they leave the row unchanged.
+    let repeated = Composition::new(
+        ComposeConfig {
+            end,
+            unk: 3,
+            stages: vec![],
+            spell: None,
+            top: vec![],
+        },
+        ComposeData {
+            order: order_of(0, [(Some(0), step.clone()), (Some(0), step.clone())]).unwrap(),
+            ..Default::default()
+        },
+        m.v1(),
+    )
+    .unwrap();
+    let mut dup = repeated.session(m.clone(), Policy::Threshold, 32).unwrap();
+    let (_, report) = dup.next_with_evidence().unwrap();
+    assert_eq!(report, dup.evidence(0).unwrap());
+    let gaps = report.uncovered_steps;
+    assert_eq!(gaps.len(), 2);
+    assert_eq!((gaps[0].index, gaps[1].index), (0, 1));
+    assert_eq!(gaps[0].step, gaps[1].step);
+    assert_eq!(gaps[0].policy_id, gaps[1].policy_id);
     let data = ComposeData {
         order: order_of(0, [(Some(0), step)]).unwrap(),
         ..Default::default()
@@ -196,7 +221,15 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
         assert!((v[0].1 - 0.99).abs() < 1e-12 && (v[1].1 - 0.01).abs() < 1e-12);
     };
     check(&s.document().graph(), old, a, b);
-    let before = s.next_log_probs().unwrap().to_vec();
+    let (before, report) = s.next_with_evidence().unwrap();
+    assert_eq!(report, s.evidence(s.pushed()).unwrap());
+    assert_eq!(report.uncovered_steps.len(), 1);
+    let gap = &report.uncovered_steps[0];
+    assert_eq!(gap.family, Family::Other);
+    assert_eq!(gap.step, "deferred");
+    assert!(report
+        .refused
+        .contains(&EvidenceRefusal::NotCovered(Family::Other)));
     assert!(before[RARE as usize] < before[OTHER as usize]);
     let observed = s.push(RARE).unwrap();
     assert_eq!(observed.to_bits(), before[RARE as usize].to_bits());

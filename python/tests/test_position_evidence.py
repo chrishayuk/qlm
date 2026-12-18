@@ -21,7 +21,20 @@ def test_evidence():
     assert s.record() == before
     np.testing.assert_array_equal(distribution.view("u8"), s.next_log_probs().view("u8"))
     assert {"block", "story"} <= set(live["covered"])
-    assert len(set(live["covered"]) | {f["family"] for f in live["refused"]}) == 11
+    families = set(live["covered"]) | {f["family"] for f in live["refused"]}
+    assert families == {
+        "block", "story", "numeric", "copy", "value", "boolean", "after_answer", "in_word",
+        "slot", "exact", "evidence", "base_readout", "mask_evidence", "spell", "operator",
+    }
+    assert len(live["covered"]) + len(live["refused"]) == len(families)
+    assert {"family": "spell", "reason": "not_covered"} in live["refused"]
+    assert {"family": "base_readout", "reason": "not_covered"} in live["refused"]
+    for gap in live["uncovered_steps"]:
+        assert isinstance(gap["index"], int) and gap["index"] >= 0
+        if gap["family"] == "slot":
+            assert gap["substage"] in {"read", "post"}
+        assert gap["step"] and gap["policy_id"]
+        assert {"family": gap["family"], "reason": gap["reason"]} in live["refused"]
     assert [t for n, t in live["tokens"]] == [s.graph().token(n) for n in s.graph().nodes_of("token")]
     assert all(r["candidates"] for r in live["reads"])
     for read in live["reads"]:
@@ -66,6 +79,13 @@ def test_evidence():
     spelling = s.evidence(len(s.ids))
     assert s.record() == saved
     assert {"numeric", "block", "story"}.isdisjoint(spelling["covered"])
+    assert {"family": "spell", "reason": "not_covered"} in spelling["refused"]
+    assert {"family": "base_readout", "reason": "not_at_position"} in spelling["refused"]
+    assert {"family": "mask_evidence", "reason": "not_at_position"} in spelling["refused"]
+    assert [r["family"] for r in spelling["uncovered_steps"]].count("spell") == 1
+    distribution, streamed = s.next_with_evidence()
+    assert streamed == spelling == s.evidence(len(s.ids))
+    np.testing.assert_array_equal(distribution.view("u8"), s.next_log_probs().view("u8"))
 
 
 @pytest.mark.skipif("QLM_DEL4_CK" not in os.environ, reason="requires a composed checkpoint")

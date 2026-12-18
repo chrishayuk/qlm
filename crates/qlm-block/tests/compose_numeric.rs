@@ -1199,6 +1199,13 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
         a.push_from(t, Mode::Observed).unwrap();
     }
     a.next_log_probs().unwrap();
+    let report = a.evidence(a.pushed()).unwrap().to_json();
+    let gaps = report["uncovered_steps"].as_array().unwrap();
+    for family in ["mask_evidence", "spell"] {
+        assert!(gaps
+            .iter()
+            .any(|r| r["family"] == family && r["policy_id"].is_string()));
+    }
     let before = a.step_costs().applications;
     assert_eq!(before, 9); // the mask term, the placed read and the spelling step, at three positions
                            // SPELL, two symbols, end of word: only the spelling step runs inside the word, and no Token node is added
@@ -1209,7 +1216,10 @@ fn a_spelled_word_reaches_a_placed_read_once_as_the_unknown_word() {
     {
         a.push_from(t, Mode::Statistical).unwrap();
         assert!(a.spelling());
-        a.next_log_probs().unwrap();
+        let (_, live) = a.next_with_evidence().unwrap();
+        assert_eq!(a.evidence(a.pushed()).unwrap(), live);
+        assert_eq!(live.uncovered_steps.len(), 1);
+        assert_eq!(live.uncovered_steps[0].family.name(), "spell");
         assert_eq!(a.step_costs().applications, before + 1 + i as u64);
         assert_eq!(uses(&a).len(), 2);
     }
