@@ -3,6 +3,11 @@
 These are the rules that define QLM. They change only by an explicit decision of the project owner, recorded here with
 its date. An experiment, a port or a refactor that conflicts with them is wrong, however well it scores.
 
+**Owner decision, 18 December 2026.** The [architectural constitution](../../AGENTS.md#architectural-constitution)
+summarises these rules. The [guardian review](guardian.md) applies them to production changes.
+The test of graph authority is whether execution depends on editable relationships and preserves
+the possibilities a later decision needs.
+
 ## 1. What QLM is
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
@@ -157,7 +162,11 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
    research layer.
 3. **One implementation per mechanism.** A fast path has a parity test against the exact path. A migration that is
-   meant to be equivalent is proven by parity.
+   meant to be equivalent is proven by parity. Keep B2Y runnable as a frozen reference. A justified
+   semantic replacement may change predictions, refit affected parameters and evolve the checkpoint.
+   Declare the intended difference, verify unaffected behaviour and deterministic replay exactly,
+   and report quality and resource regressions. Remove the old implementation once its callers migrate
+   and the replacement passes its declared gates.
 4. **Determinism and bounds.** Every search, execution and write takes budgets supplied by the caller. Nothing has a
    default that hides a limit. A refusal is named; nothing is guessed.
 5. **A crate is an architectural responsibility, not a technique.** Add modules before crates. The layering is in
