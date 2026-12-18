@@ -19,6 +19,7 @@ pub(super) fn observe(
     input: &[f64],
     output: &[f64],
     records: &mut Vec<DecisionRecord>,
+    mismatch: &mut Option<EvidenceRefusal>,
 ) -> Result<(), String> {
     let mut add = |family, terms| {
         records.push(DecisionRecord {
@@ -28,34 +29,53 @@ pub(super) fn observe(
             terms,
         })
     };
-    let check = |r: Vec<f64>| {
-        if r.len() != output.len()
-            || r.iter()
-                .zip(output)
-                .any(|(a, b)| a.to_bits() != b.to_bits())
+    let mut fail = |family, column| {
+        *mismatch = Some(EvidenceRefusal::StepSum { family, column });
+        format!("evidence differs from step {}", step.name)
+    };
+    let mut check = |family, r: Vec<f64>| {
+        if let Some(col) = r
+            .iter()
+            .zip(output)
+            .position(|(a, b)| a.to_bits() != b.to_bits())
         {
-            return Err(format!("evidence differs from step {}", step.name));
+            return Err(fail(family, col));
+        }
+        if r.len() != output.len() {
+            return Err(fail(family, r.len().min(output.len())));
         }
         Ok(())
     };
     match &step.op {
         StepOperator::Numeric(n) => {
-            check(n.mix_recorded(g, input, |which, s, p| {
-                let f = match which {
-                    crate::quantity::ReadStage::Value => Family::Value,
-                    crate::quantity::ReadStage::Boolean => Family::Boolean,
-                    crate::quantity::ReadStage::AfterAnswer => Family::AfterAnswer,
-                    crate::quantity::ReadStage::InWord => Family::InWord,
-                };
-                add(f, s.evidence(p));
-            })?)?;
+            check(
+                Family::Numeric,
+                n.mix_recorded(g, input, |which, _, _| {
+                    let f = match which {
+                        crate::quantity::ReadStage::Value => Family::Value,
+                        crate::quantity::ReadStage::Boolean => Family::Boolean,
+                        crate::quantity::ReadStage::AfterAnswer => Family::AfterAnswer,
+                        crate::quantity::ReadStage::InWord => Family::InWord,
+                    };
+                    add(f, Value::Null);
+                })?,
+            )?;
         }
         StepOperator::CopyRead(c) => {
             use crate::copy_read::compute;
             if let Some(r) = c.reading(g, position)? {
-                check(compute::mix(c.params(), Some(&r), input)?)?;
                 let proposal = compute::proposal(&r).map_err(|e| e.to_string())?;
-                let selection = compute::selection(c.params()).evidence(&proposal);
+                let sel = compute::selection(c.params());
+                let mut actual = Vec::new();
+                check(
+                    Family::Copy,
+                    sel.apply_recorded(input, Some(&proposal), |&term| actual.push(term))
+                        .map_err(|e| e.to_string())?,
+                )?;
+                let selection = sel.evidence(&proposal, &actual);
+                if let Err(col) = check_additions(&selection, &actual) {
+                    return Err(fail(Family::Copy, col));
+                }
                 let nodes = g.token_nodes();
                 let places: Vec<_> = r
                     .places
@@ -70,7 +90,10 @@ pub(super) fn observe(
             }
         }
         StepOperator::Slots(s) => {
-            check(s.read_recorded(g,input,|kind,p|add(Family::Slot,json!({"kind":kind,"selection":crate::slots::ReadTables::SELECTION.evidence(p)})))?)?;
+            check(
+                Family::Slot,
+                s.read_recorded(g, input, |_, _| add(Family::Slot, Value::Null))?,
+            )?;
         }
         StepOperator::ExactMix(x) => {
             let history = x.context(g)?;
@@ -82,14 +105,17 @@ pub(super) fn observe(
                 })?;
             let p = x.params();
             let mut weighted = Vec::new();
-            check(crate::mix::log_linear_recorded(
-                input,
-                &dist,
-                p.k_base,
-                p.w,
-                p.floor,
-                |base, memory| weighted.push((base, memory)),
-            )?)?;
+            check(
+                Family::Exact,
+                crate::mix::log_linear_recorded(
+                    input,
+                    &dist,
+                    p.k_base,
+                    p.w,
+                    p.floor,
+                    |base, memory| weighted.push((base, memory)),
+                )?,
+            )?;
             add(
                 Family::Exact,
                 json!({"weighted":weighted,"context":history,"hits":hits,"memory":dist,"k_base":p.k_base,"weight":p.w,"floor":p.floor}),
@@ -121,9 +147,9 @@ pub(super) fn observe(
                 .zip(&scores)
                 .position(|(a, b)| a.to_bits() != b.to_bits())
             {
-                return Err(format!("evidence terms differ in column {col}"));
+                return Err(fail(Family::Evidence, col));
             }
-            check(mix(p, input, scores.clone())?)?;
+            check(Family::Evidence, mix(p, input, scores.clone())?)?;
             add(
                 Family::Evidence,
                 json!({"uses":terms,"topic":topic,"bias":p.bias,"scores":scores}),
@@ -132,4 +158,45 @@ pub(super) fn observe(
         _ => {}
     }
     Ok(())
+}
+
+// Verify the exported sequence itself, including repeated outcomes and order.
+fn check_additions(report: &Value, actual: &[(usize, f64)]) -> Result<(), usize> {
+    let terms = report["additions"].as_array().ok_or(0usize)?;
+    for (i, &(column, x)) in actual.iter().enumerate() {
+        let term = terms.get(i).ok_or(column)?;
+        if term[0].as_u64() != Some(column as u64)
+            || term[1].as_f64().map(f64::to_bits) != Some(x.to_bits())
+        {
+            return Err(column);
+        }
+    }
+    if let Some(extra) = terms.get(actual.len()) {
+        return Err(extra[0].as_u64().unwrap_or_default() as usize);
+    }
+    Ok(())
+}
+
+#[test]
+fn perturbed_export_is_refused_even_when_the_step_output_was_correct() {
+    use crate::cycle::{selection::Empty, Opens, ReadProposal, Scale, Selection};
+    let selection = Selection {
+        opens: Opens::Always,
+        floor: crate::mix::Floor::None,
+        empty: Empty::Skip,
+    };
+    let proposal = ReadProposal::new(0.5, vec![(1, 0.25), (1, 0.75)], Scale::Gate).unwrap();
+    let mut terms = vec![];
+    let row = selection
+        .apply_recorded(&[0., f64::NEG_INFINITY], Some(&proposal), |&term| {
+            terms.push(term)
+        })
+        .unwrap();
+    assert_eq!(row, vec![0.5_f64.ln(); 2]);
+    let mut report = selection.evidence(&proposal, &terms);
+    assert_eq!(check_additions(&report, &terms), Ok(()));
+    report["additions"][1][1] = json!(0.125);
+    assert_eq!(check_additions(&report, &terms), Err(1));
+    report["additions"] = json!([[1, 0.125]]);
+    assert_eq!(check_additions(&report, &terms), Err(1));
 }
