@@ -275,6 +275,60 @@ impl<'a> SlotView<'a> {
             .unwrap_or_default()
     }
 
+    /// Every in-scope Entity matching a display word. A label alone never
+    /// chooses among namesakes. No new graph nodes are allocated on a miss.
+    pub fn candidates(&self, word: u32) -> Vec<NodeId> {
+        let Some(label) = self.g.types.get(ENTITY_WORD) else {
+            return vec![];
+        };
+        self.g
+            .with_attr(label, &Value::Int(word.into()))
+            .into_iter()
+            .filter(|&n| self.g.kind(n) == Some(NodeKind::Entity))
+            .collect()
+    }
+
+    fn walk<'b>(
+        starts: &'b [NodeId],
+        excluded: &'b [NodeId],
+        cfg: &SlotConfig,
+    ) -> qlm_wgraph::policies::Walk<'b> {
+        use qlm_wgraph::policies::{Combine, EdgeScore, Relations, Walk};
+        Walk {
+            starts,
+            exclude: excluded,
+            second: (cfg.rho > 0.).then(|| hop_weight(cfg.rho, 1)),
+            combine: Combine::Max,
+            relations: Relations::Numbered(SLOT_PREFIX),
+            scoring: EdgeScore::Recency(cfg.decay()),
+        }
+    }
+
+    /// Bind a particular entity as the source of an ordinary slot read.
+    /// Keep the edges, intermediates and weights before token projection.
+    /// For ambiguous focus call separately per candidate. Never cross-exclude
+    /// namesakes merely because they share a display word.
+    pub fn paths_from(
+        &self,
+        source: NodeId,
+        cfg: &SlotConfig,
+        exclude: &[NodeId],
+        budget: usize,
+    ) -> Result<Vec<qlm_wgraph::policies::WalkPath<'a>>, String> {
+        if self.g.kind(source) != Some(NodeKind::Entity) {
+            return Err("slot focus must be an entity".into());
+        }
+        cfg.check()?;
+        let mut excluded = vec![source];
+        excluded.extend_from_slice(exclude);
+        Self::walk(&[source], &excluded, cfg)
+            .paths(self.g, budget)
+            .map_err(|e| format!("slot address: {e:?}"))
+    }
+
+    /// Legacy focus and settlement must resolve through the same word key.
+    /// Do not pool paths from namesakes here while SLOT_READ still resolves
+    /// Place::Entity(word). Use paths_from for bound, occurrence-bearing reads.
     /// Checked form used in the composed session. Decay can overflow even with finite parameters.
     pub(crate) fn checked_weights(
         &self,
@@ -282,9 +336,7 @@ impl<'a> SlotView<'a> {
         cfg: &SlotConfig,
         exclude: &[u32],
     ) -> Result<Vec<(u32, f64)>, String> {
-        let decay = cfg.decay();
-        let rho = hop_weight(cfg.rho, 1);
-        use qlm_wgraph::policies::{Combine, ReadAddress, Walk};
+        use qlm_wgraph::policies::ReadAddress;
         let mut starts: Vec<_> = focus.iter().filter_map(|&k| entity(self.g, k)).collect();
         starts.sort_unstable();
         starts.dedup();
@@ -293,16 +345,7 @@ impl<'a> SlotView<'a> {
         };
         let mut excluded = starts.clone();
         excluded.extend(exclude.iter().filter_map(|&k| entity(self.g, k)));
-        // Edges are timestamped. The newest clock is local to each source.
-        // A non-key has no outgoing slots, so a second hop there is empty.
-        let walk = Walk {
-            starts: &starts,
-            exclude: &excluded,
-            second: (cfg.rho > 0.).then_some(rho),
-            combine: Combine::Max,
-            relations: qlm_wgraph::policies::Relations::Numbered(SLOT_PREFIX),
-            scoring: qlm_wgraph::policies::EdgeScore::Recency(decay),
-        };
+        let walk = Self::walk(&starts, &excluded, cfg);
         let mut out: Vec<_> = walk
             .scores(self.g, first)
             .map_err(|e| format!("slot address: {e:?}"))?

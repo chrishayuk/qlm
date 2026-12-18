@@ -293,8 +293,25 @@ pub struct Walk<'a> {
     pub relations: Relations<'a>,
     pub scoring: EdgeScore,
 }
+/// A single contribution before destination reduction. Borrowing the actual
+/// edges ties each occurrence to this graph snapshot, even for equal edges.
+/// The second edge, when present, leaves the first edge's destination.
+#[derive(Clone, Copy, Debug)]
+pub struct WalkPath<'g> {
+    pub start: NodeId,
+    pub first: &'g crate::Edge,
+    pub second: Option<&'g crate::Edge>,
+    pub weight: f64,
+}
+
+impl WalkPath<'_> {
+    pub fn destination(&self) -> NodeId {
+        self.second.unwrap_or(self.first).dst
+    }
+}
+
 impl Walk<'_> {
-    fn follow(&self, g: &Graph, n: NodeId) -> Scores {
+    fn follow<'g>(&self, g: &'g Graph, n: NodeId) -> Vec<(&'g crate::Edge, f64)> {
         let edges: Vec<_> = match self.relations {
             Relations::Only(ids) => g
                 .out_edges(n)
@@ -304,55 +321,99 @@ impl Walk<'_> {
             Relations::Numbered(prefix) => numbered_edges(g, n, prefix).into_values().collect(),
         };
         match self.scoring {
-            EdgeScore::Weight => edges.into_iter().map(|e| (e.dst, e.weight)).collect(),
+            EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
             EdgeScore::Recency(decay) => {
                 let newest = edges.iter().map(|e| e.weight as u64).max().unwrap_or(0);
                 edges
                     .into_iter()
-                    .map(|e| (e.dst, decay.weight(newest - e.weight as u64)))
+                    .map(|e| (e, decay.weight(newest - e.weight as u64)))
                     .collect()
             }
         }
     }
-}
-impl ReadAddress for Walk<'_> {
-    fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
+
+    // Both ordinary reads and inspection visit exactly the same contributions.
+    fn visit<'g>(
+        &self,
+        g: &'g Graph,
+        mut emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(), StateError> {
         if let EdgeScore::Recency(d) = self.scoring {
             d.check().map_err(|_| StateError::Weight)?;
         }
-        let mut weights = BTreeMap::<NodeId, f64>::new();
-        let mut put = |n: NodeId, w: f64| {
-            if n >= g.len() {
+        if self.second.is_some_and(|w| !w.is_finite()) {
+            return Err(StateError::Weight);
+        }
+        let mut put = |path: WalkPath<'g>| {
+            if path.destination() >= g.len() {
                 return Err(StateError::Malformed("unknown walk target"));
             }
-            if !w.is_finite() {
+            if !path.weight.is_finite() {
                 return Err(StateError::Weight);
             }
+            emit(path)
+        };
+        for &start in self.starts {
+            if start >= g.len() {
+                return Err(StateError::Malformed("unknown walk start"));
+            }
+            for (first, a) in self.follow(g, start) {
+                put(WalkPath {
+                    start,
+                    first,
+                    second: None,
+                    weight: a,
+                })?;
+                if let Some(rho) = self.second {
+                    for (second, b) in self.follow(g, first.dst) {
+                        put(WalkPath {
+                            start,
+                            first,
+                            second: Some(second),
+                            weight: rho * a * b,
+                        })?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// All eligible paths in traversal order before Max or Sum. The budget
+    /// counts visited paths including excluded destinations. Refuse an
+    /// incomplete answer rather than silently dropping alternative support.
+    pub fn paths<'g>(
+        &self,
+        g: &'g Graph,
+        mut budget: usize,
+    ) -> Result<Vec<WalkPath<'g>>, StateError> {
+        let mut paths = vec![];
+        self.visit(g, |path| {
+            budget = budget
+                .checked_sub(1)
+                .ok_or(StateError::Budget("walk paths"))?;
+            if !self.exclude.contains(&path.destination()) {
+                paths.push(path);
+            }
+            Ok(())
+        })?;
+        Ok(paths)
+    }
+}
+impl ReadAddress for Walk<'_> {
+    fn scores(&self, g: &Graph, _from: NodeId) -> Result<Scores, StateError> {
+        let mut weights = BTreeMap::<NodeId, f64>::new();
+        self.visit(g, |path| {
+            let w = path.weight;
             weights
-                .entry(n)
+                .entry(path.destination())
                 .and_modify(|v| match self.combine {
                     Combine::Max => *v = v.max(w),
                     Combine::Sum => *v += w,
                 })
                 .or_insert(w);
             Ok(())
-        };
-        if self.second.is_some_and(|w| !w.is_finite()) {
-            return Err(StateError::Weight);
-        }
-        for &start in self.starts {
-            if start >= g.len() {
-                return Err(StateError::Malformed("unknown walk start"));
-            }
-            for (n, a) in self.follow(g, start) {
-                put(n, a)?;
-                if let Some(rho) = self.second {
-                    for (m, b) in self.follow(g, n) {
-                        put(m, rho * a * b)?;
-                    }
-                }
-            }
-        }
+        })?;
         for n in self.exclude {
             weights.remove(n);
         }
