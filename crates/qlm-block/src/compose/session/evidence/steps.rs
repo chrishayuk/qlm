@@ -7,7 +7,10 @@ use qlm_wgraph::Graph;
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecisionRecord {
     pub family: Family,
+    /// Zero-based placement in the composition order, including inactive steps.
+    pub index: usize,
     pub step: String,
+    pub substage: Option<String>,
     pub policy_id: String,
     pub terms: Value,
 }
@@ -15,16 +18,18 @@ pub struct DecisionRecord {
 pub(super) fn observe(
     g: &Graph,
     position: NodeId,
-    step: &PlacedStep,
+    (index, step): (usize, &PlacedStep),
     input: &[f64],
     output: &[f64],
     records: &mut Vec<DecisionRecord>,
     mismatch: &mut Option<EvidenceRefusal>,
 ) -> Result<(), String> {
-    let mut add = |family, terms| {
+    let mut add = |family, terms, substage: Option<&str>| {
         records.push(DecisionRecord {
             family,
+            index,
             step: step.name.clone(),
+            substage: substage.map(str::to_owned),
             policy_id: step.op.operator().content().to_string(),
             terms,
         })
@@ -57,7 +62,7 @@ pub(super) fn observe(
                         crate::quantity::ReadStage::AfterAnswer => Family::AfterAnswer,
                         crate::quantity::ReadStage::InWord => Family::InWord,
                     };
-                    add(f, Value::Null);
+                    add(f, Value::Null, None);
                 })?,
             )?;
         }
@@ -86,13 +91,16 @@ pub(super) fn observe(
                 add(
                     Family::Copy,
                     json!({"places":places,"selection":selection,"features":r.features}),
+                    None,
                 );
             }
         }
         StepOperator::Slots(s) => {
             check(
                 Family::Slot,
-                s.read_recorded(g, input, |_, _| add(Family::Slot, Value::Null))?,
+                s.read_recorded(g, input, |stage, _| {
+                    add(Family::Slot, Value::Null, Some(stage))
+                })?,
             )?;
         }
         StepOperator::ExactMix(x) => {
@@ -119,6 +127,7 @@ pub(super) fn observe(
             add(
                 Family::Exact,
                 json!({"weighted":weighted,"context":history,"hits":hits,"memory":dist,"k_base":p.k_base,"weight":p.w,"floor":p.floor}),
+                None,
             );
         }
         StepOperator::EvidenceRead(r) => {
@@ -153,9 +162,13 @@ pub(super) fn observe(
             add(
                 Family::Evidence,
                 json!({"uses":terms,"topic":topic,"bias":p.bias,"scores":scores}),
+                None,
             );
         }
-        _ => {}
+        // Exhaustive by design. Every new operator must declare coverage.
+        StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
+        StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
+        StepOperator::Other(_) => add(Family::Other, Value::Null, None),
     }
     Ok(())
 }

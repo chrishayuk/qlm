@@ -115,6 +115,11 @@ class Session:
         Candidate values are pre-projection. Each route term refers to the candidate
         by list index. Story offsets identify distance groups in the retrieved row.
         Node ids are local to the returned position and epoch.
+        "uncovered_steps" identifies executed steps lacking verified terms by
+        family, zero-based order index, step, substage and policy_id. Base
+        readout coverage is reported separately from retrieved vectors.
+        "refused" distinguishes not_covered from
+        not_at_position. An uncovered step may have left the row unchanged.
         """
         return self._s.evidence(position)
 

@@ -418,7 +418,7 @@ fn historical_evidence_is_unchanged_and_new_reads_see_edits() {
     }
     let before = s.evidence(p).unwrap();
     assert_eq!(s.transitions().count(), count);
-    assert_eq!(before.covered.len() + before.refused.len(), 11);
+    assert_eq!(before.covered.len() + before.refused.len(), 15);
     assert!(before.covered.contains(&Family::Story));
     assert!(matches!(
         s.evidence(p + 1),

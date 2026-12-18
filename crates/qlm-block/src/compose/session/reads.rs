@@ -66,6 +66,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The distribution below the stages above the open vocabulary.
     pub(super) fn below_top(&mut self) -> Result<Vec<f64>, String> {
+        self.below_top_recorded(None)
+    }
+
+    fn below_top_recorded(
+        &mut self,
+        observe: Option<&crate::compose::steps::Observer<'_>>,
+    ) -> Result<Vec<f64>, String> {
         if let Some(c) = &self.extended {
             return Ok(c.clone());
         }
@@ -85,7 +92,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mut costs = self.step_costs.get();
         let g = &mut self.doc.graph_mut();
         let (t, account) = (&self.cycle_types, (limits, &mut costs));
-        let out = crate::compose::steps::run(
+        let out = crate::compose::steps::run_recorded(
             g,
             t,
             &self.order,
@@ -95,6 +102,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             lp,
             account,
             None,
+            observe,
         )?;
         self.step_costs.set(costs);
         self.extended = Some(out.clone());
@@ -173,7 +181,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,
     ) -> Result<Vec<f64>, String> {
-        let lp = self.below_top()?;
+        let lp = self.below_top_recorded(observe)?;
         let range = self.read_range();
         if range.is_empty() {
             return self.at_end(lp, observe);

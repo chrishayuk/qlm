@@ -22,6 +22,10 @@ pub enum Family {
     Slot,
     Exact,
     Evidence,
+    BaseReadout,
+    MaskEvidence,
+    Spell,
+    Other,
 }
 
 impl Family {
@@ -38,6 +42,10 @@ impl Family {
             Self::Slot => "slot",
             Self::Exact => "exact",
             Self::Evidence => "evidence",
+            Self::BaseReadout => "base_readout",
+            Self::MaskEvidence => "mask_evidence",
+            Self::Spell => "spell",
+            Self::Other => "operator",
         }
     }
 }
@@ -132,6 +140,9 @@ pub struct PositionEvidence {
     pub tokens: Vec<(NodeId, u32)>,
     pub reads: Vec<ReadEvidence>,
     pub decisions: Vec<DecisionRecord>,
+    /// Executed steps without verified terms, in execution order. A family
+    /// refusal alone cannot distinguish multiple instances of an operator.
+    pub uncovered_steps: Vec<DecisionRecord>,
     pub numeric: Option<(NodeId, CandidateEvidence)>,
     pub covered: Vec<Family>,
     pub refused: Vec<EvidenceRefusal>,
@@ -170,6 +181,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .map_err(EvidenceRefusal::Reconstruction)?;
         if !side.spelling() {
             side.forget_position();
+        } else {
+            // Replay may have cached a Next inside a spelled word. Keep the
+            // lower stack frozen but observe the spelling step itself again.
+            side.extended = None;
         }
         side.observed_read(position, epoch, end)
             .map(|(_, report)| report)
@@ -202,13 +217,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let mismatch = std::cell::RefCell::new(None);
         let observe = |g: &qlm_wgraph::Graph,
                        pos,
+                       index,
                        step: &crate::compose::steps::PlacedStep,
                        input: &[f64],
                        output: &[f64]| {
             steps::observe(
                 g,
                 pos,
-                step,
+                (index, step),
                 input,
                 output,
                 &mut records.borrow_mut(),
@@ -239,16 +255,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             Family::Slot,
             Family::Exact,
             Family::Evidence,
+            Family::MaskEvidence,
+            Family::Spell,
+            Family::Other,
         ] {
             if out.decisions.iter().any(|r| r.family == f) {
-                if matches!(
-                    f,
-                    Family::Value
-                        | Family::Boolean
-                        | Family::AfterAnswer
-                        | Family::InWord
-                        | Family::Slot
-                ) {
+                if out
+                    .decisions
+                    .iter()
+                    .any(|r| r.family == f && r.terms.is_null())
+                {
                     out.refused.push(EvidenceRefusal::NotCovered(f));
                 } else {
                     out.covered.push(f)
@@ -257,7 +273,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 out.refused.push(EvidenceRefusal::NotAtPosition(f))
             }
         }
-        out.decisions.retain(|r| !r.terms.is_null());
+        (out.uncovered_steps, out.decisions) =
+            out.decisions.into_iter().partition(|r| r.terms.is_null());
         Ok((lp, out))
     }
 
@@ -281,6 +298,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             provenance: self.record(),
             reads: vec![],
             decisions: vec![],
+            uncovered_steps: vec![],
             numeric: None,
             covered: vec![],
             refused: vec![],
@@ -293,9 +311,12 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         // Inside a spelling the lower distribution is cached. It is not a fresh read.
         if self.spelling() {
             out.refused
-                .extend([Block, Story, Numeric].map(EvidenceRefusal::NotAtPosition));
+                .extend([Block, Story, Numeric, BaseReadout].map(EvidenceRefusal::NotAtPosition));
             return Ok(out);
         }
+        // Route terms cover retrieved vectors, not the final logit projection,
+        // optional readout rows, filters and normalisation of the base distribution.
+        out.refused.push(EvidenceRefusal::NotCovered(BaseReadout));
         let inspection = self.base.inspect();
         for part in inspection.reads.parts {
             let family = if part.source == ReadSource::Story {
@@ -443,8 +464,11 @@ impl PositionEvidence {
                 other => json!({"reason":format!("{other:?}")}),
             })
             .collect();
-        let decisions:Vec<_>=self.decisions.iter().map(|r|json!({"family":r.family.name(),"step":r.step,"policy_id":r.policy_id,"terms":r.terms})).collect();
-        json!({"decisions":decisions,"position":self.position,"epoch":self.epoch,"provenance":self.provenance,"tokens":self.tokens,
+        let decisions:Vec<_>=self.decisions.iter().map(|r|json!({"family":r.family.name(),"step":r.step,"index":r.index,"substage":r.substage,"policy_id":r.policy_id,"terms":r.terms})).collect();
+        let gaps: Vec<_> = self.uncovered_steps.iter().map(|r| json!({
+            "family":r.family.name(), "step":r.step,"index":r.index,"substage":r.substage, "policy_id":r.policy_id, "reason":"not_covered"
+        })).collect();
+        json!({"uncovered_steps":gaps,"decisions":decisions,"position":self.position,"epoch":self.epoch,"provenance":self.provenance,"tokens":self.tokens,
         "reads":reads,"numeric":numeric,"covered":self.covered.iter().map(|f|f.name()).collect::<Vec<_>>(),"refused":refused})
     }
 }
