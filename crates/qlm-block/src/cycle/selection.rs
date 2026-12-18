@@ -54,6 +54,7 @@
 //! **Deletion condition:** that format version is the one written, and every delivered checkpoint has been migrated
 //! and passes the zero-difference gate.
 
+mod lifetime;
 mod reduction;
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};
@@ -302,24 +303,52 @@ pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
     writes
 }
 
-/// The end of `goal`'s offer: its Results that were not committed are marked expired, its `candidate` edges are cut
-/// back to the items it asked for (as the selector left them), and `holder`'s `relation` edges (what held the
-/// offer) are removed.
+/// Close this Goal's occurrences while preserving other offers on the
+/// holder. An uncommitted Result expires only after the last Goal using it
+/// or a dependent has closed. A missing holder link is already closed.
+/// One occurrence is (relation, holder, goal). Apply one closure at a time
+/// on the snapshot used to plan it. Never concatenate independently planned
+/// expiries. The next closure must observe the preceding writes.
 pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<GraphWrite> {
+    let Some(rel) = g.types.get(relation) else {
+        return vec![];
+    };
+    let held = g.edges(holder, rel);
+    if !held.iter().any(|e| e.dst == goal) {
+        return vec![];
+    }
+    let mut detach = vec![GraphWrite::RemoveEdges {
+        from: Place::Node(holder),
+        relation: relation.into(),
+    }];
+    for e in held.into_iter().filter(|e| e.dst != goal) {
+        detach.push(GraphWrite::Edge {
+            from: Place::Node(holder),
+            relation: relation.into(),
+            to: Place::Node(e.dst),
+            weight: e.weight,
+            replace: false,
+        });
+    }
+    if g.incoming(goal, rel).into_iter().any(|h| h != holder) {
+        return detach;
+    }
     let mut w = Vec::new();
-    if let (Some(asked), Some(candidate)) =
-        (g.types.get(names::ASKED), g.types.get(names::CANDIDATE))
-    {
-        let asked: Vec<NodeId> = g.edges(goal, asked).iter().map(|e| e.dst).collect();
+    if let Some(candidate) = g.types.get(names::CANDIDATE) {
+        let asked: std::collections::HashSet<_> = g
+            .types
+            .get(names::ASKED)
+            .into_iter()
+            .flat_map(|r| g.edges(goal, r))
+            .map(|e| e.dst)
+            .collect();
         let candidates = g.edges(goal, candidate);
-        for c in &candidates {
-            if g.kind(c.dst) == Some(NodeKind::Result) && !is_true(g, c.dst, names::COMMITTED) {
-                w.push(GraphWrite::Attr {
-                    at: Place::Node(c.dst),
-                    name: names::EXPIRED.into(),
-                    value: Value::Bool(true),
-                });
-            }
+        for n in lifetime::retiring(g, goal, candidate, &candidates) {
+            w.push(GraphWrite::Attr {
+                at: Place::Node(n),
+                name: names::EXPIRED.into(),
+                value: Value::Bool(true),
+            });
         }
         w.push(GraphWrite::RemoveEdges {
             from: Place::Node(goal),
@@ -335,10 +364,7 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
             });
         }
     }
-    w.push(GraphWrite::RemoveEdges {
-        from: Place::Node(holder),
-        relation: relation.into(),
-    });
+    w.extend(detach);
     w
 }
 

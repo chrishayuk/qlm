@@ -345,6 +345,8 @@ fn a_refused_expiry_leaves_the_graph() {
     let (mut g, [goal, a, _, _, holder]) = result_graph();
     let cand = g.types.id(names::CANDIDATE);
     g.add_edge(goal, cand, a, 1.0).unwrap();
+    let held = g.types.id("test/held");
+    g.add_edge(holder, held, goal, 1.).unwrap();
     let w = expire(&g, goal, holder, "test/held");
     let region = g
         .open_region(qlm_wgraph::StateBudgets {
@@ -359,4 +361,86 @@ fn a_refused_expiry_leaves_the_graph() {
     assert_eq!(attr(&g, a, names::EXPIRED), None);
     assert_eq!(g.edges(goal, cand).len(), 1);
     g.discard_region(&region).unwrap();
+}
+
+#[test]
+fn an_offer_only_retires_its_own_occurrences() {
+    for via_child in [false, true] {
+        for close_second_first in [false, true] {
+            for commit_last in [false, true] {
+                let (mut g, [one, shared, child, private, holder]) = result_graph();
+                let two = g
+                    .add_node(NodeKind::Goal, g.provenance(one).unwrap().clone())
+                    .unwrap();
+                let held = g.types.id("test/held");
+                let candidate = g.types.id(names::CANDIDATE);
+                // On the ordinary graph the numeric types are interned up front.
+                if !close_second_first {
+                    g.types.id(names::ASKED);
+                }
+                let from = g.types.id(names::DERIVED_FROM);
+                g.add_edge(holder, held, one, 0.25).unwrap();
+                g.add_edge(holder, held, two, 0.75).unwrap();
+                g.add_edge(one, candidate, shared, 0.01).unwrap();
+                g.add_edge(one, candidate, private, 0.99).unwrap();
+                let other = if via_child {
+                    g.add_edge(child, from, shared, 1.).unwrap();
+                    child
+                } else {
+                    shared
+                };
+                g.add_edge(two, candidate, other, 1.).unwrap();
+                let (first, last, remaining, mass) = if close_second_first {
+                    (two, one, shared, 0.25)
+                } else {
+                    (one, two, other, 0.75)
+                };
+                let w = expire(&g, first, holder, "test/held");
+                super::super::apply_writes(&mut g, None, &w).unwrap();
+                assert_eq!(attr(&g, shared, names::EXPIRED), None);
+                assert!(g.edges(first, candidate).is_empty());
+                assert_eq!(
+                    g.edges(holder, held)
+                        .iter()
+                        .map(|e| (e.dst, e.weight))
+                        .collect::<Vec<_>>(),
+                    [(last, mass)]
+                );
+                assert!(g.edges(last, candidate).iter().any(|e| e.dst == remaining));
+                assert_eq!(
+                    attr(&g, private, names::EXPIRED).is_some(),
+                    !close_second_first
+                );
+                if commit_last {
+                    let w = commit(&g, last, remaining);
+                    super::super::apply_writes(&mut g, None, &w).unwrap();
+                }
+                let w = expire(&g, last, holder, "test/held");
+                super::super::apply_writes(&mut g, None, &w).unwrap();
+                assert_eq!(attr(&g, shared, names::EXPIRED).is_some(), !commit_last);
+                assert_eq!(attr(&g, shared, names::COMMITTED).is_some(), commit_last);
+                assert!(g.edges(holder, held).is_empty());
+                assert_eq!(attr(&g, private, names::EXPIRED), Some(Value::Bool(true)));
+            }
+        }
+    }
+}
+
+#[test]
+fn another_holder_keeps_the_offer_and_stale_expiry_is_idempotent() {
+    let (mut g, [goal, result, first, second, absent]) = result_graph();
+    let held = g.types.id("test/held");
+    let cand = g.types.id(names::CANDIDATE);
+    g.add_edge(goal, cand, result, 1.).unwrap();
+    for n in [first, second] {
+        g.add_edge(n, held, goal, 1.).unwrap()
+    }
+    assert!(expire(&g, goal, absent, "test/held").is_empty());
+    for n in [first, second] {
+        let writes = expire(&g, goal, n, "test/held");
+        super::super::apply_writes(&mut g, None, &writes).unwrap();
+        assert!(expire(&g, goal, n, "test/held").is_empty());
+        assert_eq!(g.edges(goal, cand).is_empty(), n == second);
+        assert_eq!(attr(&g, result, names::EXPIRED).is_some(), n == second);
+    }
 }

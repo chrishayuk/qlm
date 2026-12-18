@@ -18,8 +18,13 @@ mixture.
   open test and mixture. Bringing it under one weighted selection is T5's destination (with S2.2e's shared scorer).
 - **Commit** (`selection::commit`): the choice (the `asked` edge and the commit marks) is ONE write list through
   `cycle::apply_writes`, recorded (`ComposedSession::last_read_writes`).
-- **Expiry** (`selection::expire`, from the read's settlement): candidates not committed are marked expired (not
-  rejected: no selector judged them) and the Goal's candidate edges are cut back to the committed Result.
+- **Expiry** (`selection::expire`, from the read's settlement): close the holder's link to this Goal.
+  A repeated closure is a no-op. Other Goals on the same holder keep their links and weights.
+  Release the Goal's unasked candidates after its last holder on that relation closes. A Result can
+  expire only after every Goal using it directly or through a dependent Result releases it.
+  Commitment protects the entire dependency chain. Plan and apply one expiry at a time.
+  The ordinary numeric reader still offers a single Goal per token and commits before observation.
+  This rule protects shared occurrences when present. It does not create new alternatives.
 
 ## Policy is data, not a branch
 
