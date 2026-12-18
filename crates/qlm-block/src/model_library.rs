@@ -237,17 +237,22 @@ fn exact_keys(v: &Value, what: &str, keys: &[&str]) -> Result<(), String> {
 /// id of `composed_from` one of its dependencies.
 pub fn check_provenance(library: &Library, id: Id, v: &Value) -> Result<(), String> {
     let what = format!("provenance of {id}");
-    exact_keys(
-        v,
-        &what,
-        &[
-            "mode",
-            "composed_from",
-            "template",
-            "constants",
-            "verification",
-        ],
-    )?;
+    let program = v.get("acquisition").is_some();
+    if program {
+        check_acquisition(id, v, &what)?;
+    } else {
+        exact_keys(
+            v,
+            &what,
+            &[
+                "mode",
+                "composed_from",
+                "template",
+                "constants",
+                "verification",
+            ],
+        )?;
+    }
     let entry = (library.entries())
         .find(|(i, _)| *i == id)
         .map(|(_, e)| e)
@@ -256,7 +261,7 @@ pub fn check_provenance(library: &Library, id: Id, v: &Value) -> Result<(), Stri
         return Err(format!("{what}: mode must be text"));
     }
     let from = (v["composed_from"].as_array())
-        .filter(|a| !a.is_empty())
+        .filter(|a| program || !a.is_empty())
         .ok_or_else(|| format!("{what}: composed_from must be a non-empty list"))?;
     for x in from {
         let dep = id_text(Some(x), &format!("{what}: composed_from"))?;
@@ -266,8 +271,15 @@ pub fn check_provenance(library: &Library, id: Id, v: &Value) -> Result<(), Stri
             ));
         }
     }
-    id_text(v.get("template"), &format!("{what}: template"))?;
-    id_text(v.get("constants"), &format!("{what}: constants"))?;
+    if program {
+        let deps: Vec<String> = entry.dependencies.iter().map(ToString::to_string).collect();
+        if v["composed_from"] != serde_json::json!(deps) {
+            return Err(format!("{what}: dependency mismatch"));
+        }
+    } else {
+        id_text(v.get("template"), &format!("{what}: template"))?;
+        id_text(v.get("constants"), &format!("{what}: constants"))?;
+    }
     let ver = &v["verification"];
     let vw = format!("{what}: verification");
     exact_keys(ver, &vw, &["kind", "cases", "domain", "case_set", "work"])?;
@@ -280,5 +292,61 @@ pub fn check_provenance(library: &Library, id: Id, v: &Value) -> Result<(), Stri
         ));
     }
     id_text(ver.get("case_set"), &format!("{vw}: case_set"))?;
+    Ok(())
+}
+
+fn check_acquisition(id: Id, v: &Value, what: &str) -> Result<(), String> {
+    exact_keys(
+        v,
+        what,
+        &[
+            "mode",
+            "composed_from",
+            "acquisition",
+            "bounds",
+            "verification",
+            "record_id",
+        ],
+    )?;
+    let a = &v["acquisition"];
+    let b = &v["bounds"];
+    let verification = &v["verification"];
+    exact_keys(
+        a,
+        what,
+        &["request", "search", "steps", "max_steps", "claim"],
+    )?;
+    exact_keys(
+        b,
+        what,
+        &[
+            "work",
+            "store_bits",
+            "work_bits",
+            "result_bits",
+            "max_steps",
+        ],
+    )?;
+    id_text(a.get("request"), what)?;
+    let bad = || format!("{what}: invalid acquisition or verification record");
+    if v["mode"] != qlm_program::modes::Mode::Acquired.name()
+        || [&a["search"], &a["claim"], &verification["domain"]]
+            .iter()
+            .any(|x| x.as_str().is_none_or(|s| s.trim().is_empty()))
+        || a["steps"].as_u64().ok_or_else(bad)?
+            > a["max_steps"].as_u64().filter(|n| *n > 0).ok_or_else(bad)?
+        || b.as_object().ok_or_else(bad)?.values().any(|x| !x.is_u64())
+        || verification["work"].as_u64().ok_or_else(bad)?
+            > b["max_steps"].as_u64().ok_or_else(bad)?
+        || verification["cases"].as_u64().is_none_or(|n| n == 0)
+        || verification["kind"] != "functional test (caller cases)"
+    {
+        return Err(bad());
+    }
+    let mut record = v.clone();
+    record.as_object_mut().ok_or_else(bad)?.remove("record_id");
+    if id_text(v.get("record_id"), what)? != qlm_program::capability::provenance_id(id, &record) {
+        return Err(format!("{what}: record id mismatch"));
+    }
     Ok(())
 }

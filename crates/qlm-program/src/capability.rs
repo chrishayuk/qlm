@@ -50,6 +50,17 @@ pub const SEMANTICS: &str = "qlm-program/1";
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id([u8; 32]);
 
+/// Identity of a promotion record, bound to the program it verifies.
+/// Pass the record without its own record_id field.
+pub fn provenance_id(id: Id, record: &serde_json::Value) -> Id {
+    let mut h = crate::template::ContentHasher::new("qlm-program/promotion/1");
+    h.id(id);
+    let mut canonical = record.clone();
+    canonical.sort_all_objects();
+    h.text(&canonical.to_string());
+    h.finish()
+}
+
 impl Id {
     /// The identity's bytes (SHA-256 of the canonical form).
     pub fn bytes(self) -> [u8; 32] {
