@@ -110,6 +110,7 @@ fn mask_evidence_matches_the_reference() {
 /// question 28; topic on for learned_em only.
 fn rules_for(name: &str) -> SlotRulesConfig {
     SlotRulesConfig {
+        max_versions: None,
         topic: name == "learned_em",
         pronouns: vec![20, 21],
         label: Some(27),

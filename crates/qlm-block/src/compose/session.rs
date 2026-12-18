@@ -491,6 +491,11 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             _ => None,
         })
     }
+    pub(super) fn versioned_slots(&self) -> bool {
+        self.order
+            .iter()
+            .any(|s| matches!(&s.op,super::steps::StepOperator::Slots(x) if x.keeps_history()))
+    }
     /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
     /// order), if the stack has a slot read.
     pub fn slot_entries(
