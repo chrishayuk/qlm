@@ -1,6 +1,12 @@
 //! Candidate membership belongs to a Goal. An uncommitted Result can be
 //! retired only when no remaining membership depends on it. All sets here
 //! are transient traversals over one graph snapshot.
+//!
+//! A closed Goal keeps its `candidate` edge to the Result it `asked` for. Today
+//! that Result is always committed, so it never reaches [`retiring`]. When
+//! commitment is deferred, an asked but uncommitted Result would count as held
+//! by the closed Goal and never retire: the closed Goal must then stop counting
+//! as a holder (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Edge, Graph, NodeKind};

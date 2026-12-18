@@ -444,3 +444,38 @@ fn another_holder_keeps_the_offer_and_stale_expiry_is_idempotent() {
         assert_eq!(attr(&g, result, names::EXPIRED).is_some(), n == second);
     }
 }
+
+/// The invariant the lifetime rule relies on: the Result a Goal `asked` for is committed by the same write list, so
+/// a closed Goal's remaining `candidate` edge never holds an uncommitted Result alive. When commitment is deferred
+/// this test fails first, and the closed Goal must stop counting as a holder (`selection/lifetime.rs`).
+#[test]
+fn asked_result_of_a_closed_goal_is_committed() {
+    let (mut g, [goal, a, b, _, holder]) = result_graph();
+    const HELD: &str = "test/held";
+    let held = g.types.id(HELD);
+    g.add_edge(holder, held, goal, 1.0).unwrap();
+    let cand = g.types.id(names::CANDIDATE);
+    for (n, w) in [(a, 0.6), (b, 0.4)] {
+        g.add_edge(goal, cand, n, w).unwrap();
+    }
+    let w = commit(&g, goal, b);
+    super::super::apply_writes(&mut g, None, &w).unwrap();
+    let w = expire(&g, goal, holder, HELD);
+    super::super::apply_writes(&mut g, None, &w).unwrap();
+    let kept: Vec<NodeId> = g.edges(goal, cand).iter().map(|e| e.dst).collect();
+    assert_eq!(kept, vec![b], "the closed Goal keeps only its asked Result");
+    assert_eq!(attr(&g, b, names::COMMITTED), Some(Value::Bool(true)));
+    // a later Goal offering the same Result: it is committed, so it never retires, whoever still holds it
+    let next = (g.add_node(
+        NodeKind::Goal,
+        qlm_wgraph::Provenance {
+            mode: qlm_wgraph::Mode::Verified,
+            by: None,
+            op: "test".into(),
+        },
+    ))
+    .unwrap();
+    g.add_edge(next, cand, b, 1.0).unwrap();
+    let items = g.edges(next, cand);
+    assert!(lifetime::retiring(&g, next, cand, &items).is_empty());
+}
