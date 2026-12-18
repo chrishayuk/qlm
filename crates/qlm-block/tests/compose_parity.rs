@@ -380,3 +380,145 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
     );
     eprintln!("interventions tested: {tested}; the old value lost mass in {fell}");
 }
+
+#[test]
+fn slot_settlement_credits_the_actual_supporting_entities() {
+    use qlm_block::cycle::{apply_writes, ENTITY_WORD};
+    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    let f = json(include_str!("fixtures/slot_state.json"));
+    let c = &f["configs"]["learned_em"];
+    let stage = SlotStageConfig {
+        recency: 0.5,
+        rho: 0.,
+        carry: false,
+        consume: false,
+        rules: rules_for("learned_em"),
+    };
+    let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
+    let mut cfg = slot_data(&f, c);
+    cfg.addressable[1] = true;
+    let step = SlotStep::new(
+        cfg,
+        Arc::new(tab),
+        &stage,
+        f["end"].as_u64().unwrap() as u32,
+    )
+    .unwrap();
+    for (left, right, want) in [
+        (1., 2., vec![(3, 0.5), (4, 1.)]),
+        (2., 1., vec![(3, 1.), (4, 0.5)]),
+        (2., 2., vec![(3, 1.), (4, 1.)]),
+        (0., 2., vec![(4, 1.)]),
+    ] {
+        let mut d = Document::new(StateBudgets {
+            max_nodes: 16,
+            max_edges: 8,
+            max_dense_values: 0,
+        });
+        d.push(1).unwrap();
+        {
+            let mut g = d.graph_mut();
+            let label = g.types.id(ENTITY_WORD);
+            let r = g.types.id("slot/0");
+            let clock = g.types.id("slot/1");
+            // Duplicate both the source and destination labels. An unrelated
+            // Token also carries the target label and must receive no credit.
+            g.set_attr(0, label, qlm_alu::Value::int(2)).unwrap();
+            for w in [1, 1, 2, 2, 3] {
+                let n = g
+                    .add_node(
+                        NodeKind::Entity,
+                        Provenance {
+                            mode: Mode::Supplied,
+                            by: None,
+                            op: "fixture".into(),
+                        },
+                    )
+                    .unwrap();
+                g.set_attr(n, label, qlm_alu::Value::int(w)).unwrap();
+            }
+            for (src, dst, t) in [(1, 3, left), (2, 4, right)] {
+                if t > 0. {
+                    g.add_edge(src, r, dst, t).unwrap();
+                }
+                g.add_edge(src, clock, 5, 2.).unwrap();
+            }
+        }
+        let writes = step.writes(&d.graph(), 2).unwrap();
+        d.push(2).unwrap();
+        let mut g = d.graph_mut();
+        let token = *g.token_nodes().last().unwrap();
+        apply_writes(&mut g, Some(token), &writes).unwrap();
+        let mut actual: Vec<_> = g
+            .edges(token, g.types.get(SLOT_READ).unwrap())
+            .iter()
+            .map(|e| (e.dst, e.weight))
+            .collect();
+        actual.sort_by_key(|x| x.0);
+        assert_eq!(actual, want);
+    }
+}
+
+#[test]
+fn slot_support_at_width_and_beyond_is_all_or_nothing() {
+    use qlm_block::cycle::{Operator, ENTITY_WORD};
+    use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
+    let f = json(include_str!("fixtures/slot_state.json"));
+    let c = &f["configs"]["learned_em"];
+    let stage = SlotStageConfig {
+        recency: 0.5,
+        rho: 0.,
+        carry: false,
+        consume: false,
+        rules: rules_for("learned_em"),
+    };
+    let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
+    let mut cfg = slot_data(&f, c);
+    cfg.addressable[1] = false;
+    let width = cfg.slot_of.len();
+    let step = SlotStep::new(
+        cfg,
+        Arc::new(tab),
+        &stage,
+        f["end"].as_u64().unwrap() as u32,
+    )
+    .unwrap();
+    assert_eq!(step.token_room(), (0, width + 3));
+    let mut d = Document::new(StateBudgets {
+        max_nodes: width + 3,
+        max_edges: width + 3,
+        max_dense_values: 0,
+    });
+    d.push(1).unwrap();
+    let mut g = d.graph_mut();
+    let label = g.types.id(ENTITY_WORD);
+    g.set_attr(0, label, qlm_alu::Value::int(1)).unwrap();
+    let prov = Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "fixture".into(),
+    };
+    for _ in 0..2 {
+        let n = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
+        g.set_attr(n, label, qlm_alu::Value::int(1)).unwrap();
+    }
+    // Only the second namesake has facts. An invalid target must fail the
+    // checked read, without an unwrap in focus discovery.
+    let rel = g.types.id("slot/0");
+    g.add_edge(2, rel, 0, 1.).unwrap();
+    assert_eq!(step.focus(&g).unwrap(), [1]);
+    assert!(step.writes(&g, 2).is_err());
+    g.remove_edges(2, rel).unwrap();
+    for i in 0..=width {
+        let n = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
+        g.set_attr(n, label, qlm_alu::Value::int(2)).unwrap();
+        let r = g.types.id(&format!("slot/{i}"));
+        g.add_edge(2, r, n, 1.).unwrap();
+        if i + 1 == width {
+            assert_eq!(step.writes(&g, 2).unwrap().len(), width);
+        }
+    }
+    assert_eq!(step.writes(&g, 2).unwrap_err(), "slot offer width exceeded");
+    assert!(step.read(&g, &base_lp(0, width)).is_err());
+    assert!(g.types.get(SLOT_READ).is_none());
+}

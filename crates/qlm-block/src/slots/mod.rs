@@ -92,6 +92,22 @@ pub struct Fact {
     pub time: u64,
 }
 
+/// Identity retained until the caller has chosen the observable projection.
+/// Weight is the existing maximum over paths to this specific node.
+pub(crate) struct Offer {
+    pub(crate) node: NodeId,
+    pub(crate) word: u32,
+    pub(crate) weight: f64,
+}
+
+/// Projection only. Offers are ranked by weight. Equal words do not add mass.
+pub(crate) fn project(offers: Vec<Offer>) -> Vec<(u32, f64)> {
+    let mut out: Vec<_> = offers.into_iter().map(|o| (o.word, o.weight)).collect();
+    out.sort_by_key(|x| x.0);
+    out.dedup_by_key(|x| x.0);
+    out
+}
+
 /// key -> {slot -> fact}, with the write clock, held in a working graph: every key or value token
 /// is an Entity node (exact attribute `token`), and a slot is an edge `slot/<class>` from the key's
 /// node to its value's node, overwritten on write ([`Graph::set_edge`]), whose weight is the clock
@@ -172,7 +188,17 @@ impl<'a> SlotView<'a> {
             .collect()
     }
     pub fn contains(&self, key: u32) -> bool {
-        entity(self.g, key).is_some_and(|n| !self.slots_of(n).is_empty())
+        // Legacy comparison and slots(key) still use this same lexical key.
+        entity(self.g, key).is_some_and(|n| {
+            !qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX).is_empty()
+        })
+    }
+
+    /// Focus discovery must not project or unwrap a target before validation.
+    pub(crate) fn has_source(&self, key: u32) -> bool {
+        self.candidates(key)
+            .into_iter()
+            .any(|n| !qlm_wgraph::policies::numbered_edges(self.g, n, SLOT_PREFIX).is_empty())
     }
     /// One-hop comparison candidates. A comparison asks for the newest
     /// matching value. If several classes point to one value only the newest
@@ -255,6 +281,16 @@ impl<'a> SlotView<'a> {
         };
         let mut list = Vec::with_capacity(3 * writes.len());
         for (key, class, value) in writes {
+            // A word-keyed write cannot safely choose a namesake. In
+            // particular a Token with the same attribute must not receive it.
+            for w in [key, value] {
+                let ids = self.candidates(w);
+                if ids.len() > 1 || entity(self.g, w) != ids.first().copied() {
+                    return Err(format!(
+                        "slot write requires unambiguous entity for word {w}"
+                    ));
+                }
+            }
             list.push(ensure(key));
             list.push(ensure(value));
             list.push(GraphWrite::Edge {
@@ -326,38 +362,54 @@ impl<'a> SlotView<'a> {
             .map_err(|e| format!("slot address: {e:?}"))
     }
 
-    /// Legacy focus and settlement must resolve through the same word key.
-    /// Do not pool paths from namesakes here while SLOT_READ still resolves
-    /// Place::Entity(word). Use paths_from for bound, occurrence-bearing reads.
-    /// Checked form used in the composed session. Decay can overflow even with finite parameters.
-    pub(crate) fn checked_weights(
+    fn checked_weights(
         &self,
         focus: &[u32],
         cfg: &SlotConfig,
         exclude: &[u32],
     ) -> Result<Vec<(u32, f64)>, String> {
+        self.offers(focus, cfg, exclude).map(project)
+    }
+
+    /// Common address step for word prediction and settlement. Preserve every
+    /// distinct destination until the read explicitly requests word weights.
+    pub(crate) fn offers(
+        &self,
+        focus: &[u32],
+        cfg: &SlotConfig,
+        exclude: &[u32],
+    ) -> Result<Vec<Offer>, String> {
         use qlm_wgraph::policies::ReadAddress;
-        let mut starts: Vec<_> = focus.iter().filter_map(|&k| entity(self.g, k)).collect();
+        let mut starts: Vec<_> = focus.iter().flat_map(|&k| self.candidates(k)).collect();
         starts.sort_unstable();
         starts.dedup();
         let Some(&first) = starts.first() else {
             return Ok(vec![]);
         };
         let mut excluded = starts.clone();
-        excluded.extend(exclude.iter().filter_map(|&k| entity(self.g, k)));
+        excluded.extend(exclude.iter().flat_map(|&k| self.candidates(k)));
         let walk = Self::walk(&starts, &excluded, cfg);
-        let mut out: Vec<_> = walk
+        let ranked = walk
             .scores(self.g, first)
-            .map_err(|e| format!("slot address: {e:?}"))?
+            .map_err(|e| format!("slot address: {e:?}"))?;
+        // The graph bounds traversal. The declared vocabulary width bounds
+        // the retained offer row and hence the worst-case settlement fan-out.
+        if ranked.len() > cfg.slot_of.len() {
+            return Err("slot offer width exceeded".into());
+        }
+        ranked
             .into_iter()
-            .map(|(n, w)| {
-                self.word(n)
-                    .map(|word| (word, w))
-                    .ok_or("missing slot value")
+            .map(|(node, weight)| {
+                if self.g.kind(node) != Some(NodeKind::Entity) {
+                    return Err("slot target is not an entity".to_string());
+                }
+                let word = self
+                    .word(node)
+                    .filter(|&w| (w as usize) < cfg.slot_of.len())
+                    .ok_or("missing or invalid slot value")?;
+                Ok(Offer { node, word, weight })
             })
-            .collect::<Result<Vec<_>, _>>()?;
-        out.sort_unstable_by_key(|x| x.0);
-        Ok(out)
+            .collect()
     }
 }
 

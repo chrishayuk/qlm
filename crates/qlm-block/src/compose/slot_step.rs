@@ -8,8 +8,8 @@
 //! - The memory: Entity nodes and slot edges ([`SlotView`]).
 //! - What was decided when earlier words were accepted, which cannot be recomputed later because the memory has
 //!   changed since. Each is an edge written at that word's settlement:
-//!   - `slots.read`, Token → Entity: the word was one of the values the memory offered there (weight: its read
-//!     weight);
+//!   - `slots.read`, Token → Entity: one edge per supporting destination of the observed word,
+//!     each carrying its raw address weight before class, beta and gate adjustments. This records support without choosing a referent;
 //!   - on an end word's Token: `slots.last` → the Token of the most recent subject (weight: the memory's clock
 //!     after this span), `slots.condition` → the Token of the condition the span set;
 //!   - `slots.focus`, Token → the end word's Token: the Token's word is in the focus the span carries into the
@@ -33,7 +33,7 @@ use qlm_wgraph::Graph;
 use std::sync::Arc;
 
 /// The version of what a slot step's content means. Part of its id.
-pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/1";
+pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/2";
 
 /// The relations of the step's edges (see the module docs).
 pub const SLOT_READ: &str = "slots.read";
@@ -235,15 +235,19 @@ impl SlotStep {
     /// The span's focus under the rules.
     fn span_focus(&self, view: &SlotView<'_>, at: &Position) -> Vec<u32> {
         let last = at.last.map(|l| l.1);
-        (self.rules).focus(&at.span, &self.cfg, |w| view.contains(w), last)
+        (self.rules).focus(&at.span, &self.cfg, |w| view.has_source(w), last)
     }
 
     /// The memory's read weights at the position: for the span's focus, or the carried one when it has none.
-    fn weights(&self, view: &SlotView<'_>, at: &Position) -> Result<Vec<(u32, f64)>, String> {
+    fn offers(
+        &self,
+        view: &SlotView<'_>,
+        at: &Position,
+    ) -> Result<Vec<crate::slots::Offer>, String> {
         let focus = self.span_focus(view, at);
         let focus = if focus.is_empty() { &at.carry } else { &focus };
         let exclude: &[u32] = if self.cfg.consume { &at.used } else { &[] };
-        view.checked_weights(focus, &self.cfg, exclude)
+        view.offers(focus, &self.cfg, exclude)
     }
 
     /// The read applied to `lp` on `g` (the mixture with the memory's values at the context key and condition,
@@ -258,7 +262,7 @@ impl SlotStep {
         mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
     ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
-        let wt = self.weights(&SlotView::of(g), &at)?;
+        let wt = crate::slots::project(self.offers(&SlotView::of(g), &at)?);
         let t = &self.tables;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
             crate::slots::ReadTables::SELECTION
@@ -300,12 +304,16 @@ impl SlotStep {
             replace,
         };
         let mut list = Vec::new();
-        if let Some(&(_, weight)) = self.weights(&view, &at)?.iter().find(|w| w.0 == word) {
+        for offer in self
+            .offers(&view, &at)?
+            .into_iter()
+            .filter(|o| o.word == word)
+        {
             list.push(edge(
                 Place::Token,
                 SLOT_READ,
-                Place::Entity(word),
-                weight,
+                Place::Node(offer.node),
+                offer.weight,
                 false,
             ));
         }
@@ -428,9 +436,9 @@ impl Operator for SlotStep {
         }))
     }
 
-    /// One read edge, and on an end word its last-subject and condition edges; a Token carried as focus holds
+    /// Up to one full offer row of supporting edges, and on an end word its last-subject and condition edges; a Token carried as focus holds
     /// one focus edge.
     fn token_room(&self) -> (usize, usize) {
-        (0, 4)
+        (0, self.cfg.slot_of.len().saturating_add(3))
     }
 }
