@@ -223,7 +223,7 @@ pub(super) fn offer_in_region(
     cfg: &NumericReadConfig,
     alu: &Alu,
     bound: &[Option<NodeId>],
-) -> Result<Option<(NodeId, crate::cycle::AppliedWrites)>, String> {
+) -> Result<Option<NodeId>, String> {
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let t = QuantityTypes::intern(g);
     let kept = g.declare_dense(NUMERIC_KEPT, 1).map_err(e)?;
@@ -245,21 +245,17 @@ pub(super) fn offer_in_region(
             goal,
         )?;
         let dist = cfg.expression.distribution(&answer_values(g, goal, &t));
-        let top = dist
-            .iter()
-            .fold(None::<&(String, f64)>, |b, x| match b {
-                Some(b) if b.1 >= x.1 => Some(b),
-                _ => Some(x),
-            })
-            .and_then(|(said, _)| trace::support(&d, said, &cfg.expression).first().copied());
-        let Some(i) = top else {
+        // Deferred commitment (Q-systems): the offer commits no Result and asks for none. Every derivation stays
+        // a weighted candidate of the Goal; a saying later holds the Results that explain the value it says
+        // (`expresses`, see `numeric_step::settle`), and the rest expire with the offer. An offer is made only
+        // when the most probable value has a supporting derivation (the first maximum, as before).
+        let top = dist.iter().fold(None::<&(String, f64)>, |b, x| match b {
+            Some(b) if b.1 >= x.1 => Some(b),
+            _ => Some(x),
+        });
+        if !top.is_some_and(|(said, _)| !trace::support(&d, said, &cfg.expression).is_empty()) {
             return Ok(None);
-        };
-        // Deferred commitment (Q-systems): the offer commits no Result. Every derivation stays a weighted
-        // candidate of the Goal; a saying later holds the Results that explain the value it says
-        // (`expresses`), and the rest expire with the offer.
-        let _ = nodes[i];
-        let chosen = crate::cycle::AppliedWrites::default();
+        }
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {
@@ -270,13 +266,11 @@ pub(super) fn offer_in_region(
             }
         }
         g.set_dense(goal, kept, &[count as f64]).map_err(e)?;
-        Ok(Some((goal, chosen)))
+        Ok(Some(goal))
     })();
     match made {
-        Ok(Some((goal, chosen))) => match g.commit_region(&region, &[goal]) {
-            Ok(m) => Ok(m
-                .get(goal)
-                .map(|goal| (goal, chosen.remapped(|n| m.get(n))))),
+        Ok(Some(goal)) => match g.commit_region(&region, &[goal]) {
+            Ok(m) => Ok(m.get(goal)),
             Err(x) => {
                 // a refused commit leaves the region open: release it, then report the refusal
                 g.discard_region(&region).map_err(e)?;

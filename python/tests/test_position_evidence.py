@@ -63,7 +63,9 @@ def test_evidence():
     s.push_text("Question: Tom has 6 cats and 4 dogs. How many pets?\nAnswer:")
     s.next_log_probs()
     report = s.evidence(len(s.ids))
-    assert report["numeric"]["chosen"] == s.reads()[-1]["committed"][-1].node
+    # deferred commitment: the read selects and commits nothing; its offer is open, so nothing is held yet
+    assert report["numeric"]["chosen"] is None
+    assert s.reads()[-1]["committed"] == []
     assert report["numeric"]["policy_id"]
     incomplete = {"value", "boolean", "slot", "in_word", "after_answer"}
     assert incomplete.isdisjoint(report["covered"])

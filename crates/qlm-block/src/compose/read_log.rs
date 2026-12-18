@@ -3,9 +3,10 @@
 //! what was said in answer, and who wrote each saying.
 //!
 //! The session logs only what the graph does not keep: a read's Goal and its candidates as the read wrote them. When
-//! the offer expires, the Goal's candidate edges are cut back to the committed Result (`cycle::selection::expire`). The
-//! rest is read from the graph when asked for: `asked` (committed), `responds_to` and `expresses` (said),
-//! `said/author`. Logging writes nothing and changes no read.
+//! the offer expires, the Goal's candidate edges are cut (`cycle::selection::expire`); commitment is deferred, so
+//! what survives is what a saying holds. The rest is read from the graph when asked for: `asked` (committed: none
+//! from the numeric read), `responds_to` and `expresses` (said and held), `said/author`. Logging writes nothing and
+//! changes no read.
 //!
 //! A read that kept no Goal is not listed: one gated off (below the read's threshold), one whose frame has no
 //! quantity, or one that offered nothing. Such a read still leaves its weight on the Token (`numeric.read`).
@@ -35,8 +36,10 @@ pub struct ReadView {
     pub operands: Vec<NodeId>,
     /// Every Result the read wrote, with its probability: said, committed or orphaned.
     pub results: Vec<(NodeId, f64)>,
-    /// The Results the selector committed for the Goal.
+    /// The Results the selector committed for the Goal (none from the numeric read: commitment is deferred).
     pub committed: Vec<NodeId>,
+    /// The Results this read wrote that are still held ([`crate::cycle::selection::is_held`]), in node order.
+    pub held: Vec<NodeId>,
     /// Each saying in answer: (its first Token, the Results it expresses, its author).
     pub said: Vec<Saying>,
 }
@@ -88,6 +91,7 @@ pub fn view(g: &Graph, e: &ReadEntry) -> ReadView {
             operands,
             results,
             committed: vec![],
+            held: vec![],
             said: vec![],
         };
     };
@@ -102,12 +106,17 @@ pub fn view(g: &Graph, e: &ReadEntry) -> ReadView {
                 .and_then(author::decode),
         })
         .collect();
+    let held = (results.iter())
+        .map(|r| r.0)
+        .filter(|&n| crate::cycle::selection::is_held(g, n))
+        .collect();
     ReadView {
         step: e.step,
         goal: e.goal,
         operands,
         results,
         committed,
+        held,
         said,
     }
 }

@@ -266,6 +266,18 @@ fn is_true(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
 }
 
+/// Whether Result `n` is held: committed, or expressed by an observation (a Token's `expresses` edge: a saying
+/// holds every Result that explains it, committed or not). Under deferred commitment a held Result is a live
+/// hypothesis: it does not expire with its offer, and a mention may be identified with it. The one rule for
+/// "this Result is still part of the computation", used by the lifetime traversal and the graph edits.
+pub fn is_held(g: &Graph, n: NodeId) -> bool {
+    g.kind(n) == Some(NodeKind::Result)
+        && (is_true(g, n, names::COMMITTED)
+            || (g.types.get(names::EXPRESSES)).is_some_and(|r| {
+                (g.incoming(n, r).into_iter()).any(|t| g.kind(t) == Some(NodeKind::Token))
+            }))
+}
+
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`
 /// and every Result it was derived from are committed: each is marked committed (one marked rejected is first
 /// unmarked), in the order of a depth-first walk that takes a node's sources last first. A node already committed is

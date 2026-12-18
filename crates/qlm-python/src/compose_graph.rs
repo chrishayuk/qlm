@@ -21,11 +21,12 @@ mod keys {
     pub const OPERANDS: &str = "operands";
     pub const RESULTS: &str = "results";
     pub const COMMITTED: &str = "committed";
+    pub const HELD: &str = "held";
     pub const SAID: &str = "said";
     pub const EXPRESSES: &str = "expresses";
     pub const AUTHOR: &str = "author";
     /// Every key, by its name (exported to Python as the dict `GRAPH_VIEW_KEYS`).
-    pub const ALL: [(&str, &str); 12] = [
+    pub const ALL: [(&str, &str); 13] = [
         ("node", NODE),
         ("token", TOKEN),
         ("value", VALUE),
@@ -35,6 +36,7 @@ mod keys {
         ("operands", OPERANDS),
         ("results", RESULTS),
         ("committed", COMMITTED),
+        ("held", HELD),
         ("said", SAID),
         ("expresses", EXPRESSES),
         ("author", AUTHOR),
@@ -110,6 +112,7 @@ pub(crate) fn reads<'py, M: Deref<Target = b::Model> + Clone>(
                 .collect::<PyResult<Vec<_>>>()?;
             d.set_item(keys::RESULTS, results)?;
             d.set_item(keys::COMMITTED, stamp_all(py, &r.committed, e)?)?;
+            d.set_item(keys::HELD, stamp_all(py, &r.held, e)?)?;
             let said = (r.said.iter())
                 .map(|x| {
                     let o = PyDict::new(py);

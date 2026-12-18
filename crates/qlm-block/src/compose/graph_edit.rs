@@ -359,9 +359,10 @@ fn derives_from(
     false
 }
 
-/// Identifies mention `n` with the committed Result `to` (replacing the Result it was, if any). Everything is checked
-/// before the old identity is removed, so a refused re-point changes nothing. Refused for a node that is not a
-/// mention; a target that does not exist, is not a Result or is not committed; a Result written after the mention (a
+/// Identifies mention `n` with the held Result `to` (committed, or held by a saying: [`crate::cycle::selection::is_held`];
+/// replacing the Result it was, if any). Everything is checked before the old identity is removed, so a refused
+/// re-point changes nothing. Refused for a node that is not a mention; a target that does not exist, is not a Result
+/// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     editable_mention(g, n)?;
@@ -374,9 +375,9 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
     if kind != NodeKind::Result {
         return Err(format!("node {to} is not a Result (a {kind:?})"));
     }
-    if g.attr(to, q.committed) != Some(&Value::Bool(true)) {
+    if !crate::cycle::selection::is_held(g, to) {
         return Err(format!(
-            "Result {to} is not committed: a mention is identified only with a committed Result"
+            "Result {to} is not held: a mention is identified only with a committed Result or one a saying holds"
         ));
     }
     // node ids only grow: a Result written after the mention cannot be what its words said

@@ -7,11 +7,11 @@
 //! the Results a settlement is about to express (`kept`, written in the same
 //! list as the expiry).
 //!
-//! A closed Goal keeps its `candidate` edge to the Result it `asked` for. Today
-//! that Result is always committed, so it never reaches [`retiring`]. When
-//! commitment is deferred, an asked but uncommitted Result would count as held
-//! by the closed Goal and never retire: the closed Goal must then stop counting
-//! as a holder (see the test `asked_result_of_a_closed_goal_is_committed`).
+//! A closed Goal keeps its `candidate` edge to a Result it `asked` for. The
+//! numeric read defers commitment and asks for nothing, so a closed Goal holds
+//! nothing there. A policy that asks without committing would make the closed
+//! Goal a holder that never lets go: [`super::commit`] asks and commits together
+//! (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Edge, Graph, NodeKind};
@@ -59,13 +59,7 @@ pub(super) fn retiring(
     kept: &[NodeId],
 ) -> Vec<NodeId> {
     let from = g.types.get(names::DERIVED_FROM);
-    let expresses = g.types.get(names::EXPRESSES);
-    let observed = |n: NodeId| {
-        kept.contains(&n)
-            || expresses.is_some_and(|r| {
-                (g.incoming(n, r).into_iter()).any(|t| g.kind(t) == Some(NodeKind::Token))
-            })
-    };
+    let observed = |n: NodeId| kept.contains(&n) || super::is_held(g, n);
     let mut retiring = dependencies(g, items.iter().map(|e| e.dst), from);
     let mut seen = HashSet::new();
     let mut pending = retiring.clone();

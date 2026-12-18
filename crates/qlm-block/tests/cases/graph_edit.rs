@@ -223,14 +223,14 @@ fn refused_edits_change_nothing() {
         }),
         "not a Result",
     );
-    // targets: not committed, written after the mention, derived from the mention (a cycle)
+    // targets: not held (neither committed nor expressed by a saying), written after the mention, derived from the mention (a cycle)
     let loose = result(&s, "9", false, &[]);
     refused(
         s.apply_graph_edit(R::MentionRepoint {
             mention: m,
             to: loose,
         }),
-        "not committed",
+        "not held",
     );
     let later = result(&s, "9", true, &[]);
     refused(
@@ -270,7 +270,7 @@ fn refused_edits_change_nothing() {
             mention: m,
             to: loose,
         }),
-        "not committed",
+        "not held",
     );
     assert_eq!(s.mentions()[0].is, Some(rs[0]), "unchanged");
     // during a read or a push: the graph is borrowed

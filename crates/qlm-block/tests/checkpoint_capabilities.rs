@@ -492,16 +492,20 @@ fn a_checkpoint_loaded_session_executes_the_acquired_capability() {
         ),
         n => panic!("{n:?}"),
     }
-    // its Result node carries the capability's identity and the Acquired mode
     let g = b.document().graph();
-    let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
-    let res = g.edges(goal, g.types.get("candidate").unwrap())[0].dst;
-    let p = g.provenance(res).unwrap();
-    assert_eq!((p.mode, p.by), (Mode::Acquired, Some(model_ref(add))));
-    assert_eq!(
-        g.attr(res, g.types.get("value").unwrap()),
-        Some(&Value::Int(7.into()))
-    );
+    // the said 7 holds the Results that produced it (add(3, 4) and add(4, 3); commitment is deferred, so they
+    // are reached from the saying), each carrying the capability's identity and the Acquired mode
+    let said = *g.token_nodes().last().unwrap();
+    let held = g.edges(said, g.types.get("expresses").unwrap());
+    assert_eq!(held.len(), 2);
+    for e in held {
+        let p = g.provenance(e.dst).unwrap();
+        assert_eq!((p.mode, p.by), (Mode::Acquired, Some(model_ref(add))));
+        assert_eq!(
+            g.attr(e.dst, g.types.get("value").unwrap()),
+            Some(&Value::Int(7.into()))
+        );
+    }
 }
 
 #[test]
