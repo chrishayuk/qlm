@@ -89,7 +89,7 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
   Rust only.
 - **Learning:** no change since 12 December. The `fit/` modules (attention, values, interaction, story read, HMM,
   reads) keep their class B credit ([credit-audit.md](credit-audit.md)); no new mechanism adds credit.
-- **Open draft:** #205 (explicit slot updates with identity and as-of reads; caller-supplied identities only).
+- **#205 merged** (explicit slot updates with identity and as-of reads; caller-supplied identities only; no production caller yet). Open drafts: #208 to #211.
 
 ### Production convergence backlog
 
@@ -128,6 +128,116 @@ a referent is unresolved. Check ordered operand identities, independent acquisit
 operation without an engine edit, complete evidence and replay. Edit the first quantity, verify all
 dependent results and untouched facts, then reverse the edit. A correct token alone cannot pass.
 This scenario supplements the six conditions. It has no registered passing result.
+
+### Lost-identity register
+
+Owner directive, 18 December 2026. A graph-native **engine** is not yet a graph-native **language model**. The model
+needs predictions that depend on graph structure. This register tracks every mechanism that loses a distinction a
+later read needs (classes from [graph-native-audit.md](graph-native-audit.md)).
+
+**Closure.** An entry closes only when its replacement is active in ordinary production execution **and** a matched
+intervention shows the dependence: change the relationship while holding the words, values and parameters fixed,
+and the appropriate prediction moves, with unrelated predictions unchanged. Bit-identical graph and array paths
+establish neither dependence nor independence, because two implementations can compute the same
+relationship-dependent function.
+
+**Aggregation is not loss.** Several graph paths may legitimately add to one predicted word, so deduplicating
+outputs is a recoverable projection while later computation can still tell the paths apart. It is a loss only when
+the next computational state cannot.
+
+**Counts (main cdd8a4f, consolidated):** L-identity **8 open**, 0 closed. Authority fallback **1 open**. L-history
+**11 open**, 0 closed. The 18 December evening code review found 9 candidates:
+- **5 new entries:** LI-6, LI-7, LI-8, LI-2's disconnection and F-1;
+- **2 merged into existing entries:** N1 into LI-1, N4 into LI-3;
+- **1 under investigation:** N2;
+- **1 withdrawn on recheck:** N6.
+
+The N ids are kept so that each finding stays traceable.
+
+Each entry is rated at three levels:
+- **built**: the infrastructure is implemented;
+- **active**: it runs in ordinary production;
+- **causal**: a matched intervention has demonstrated the prediction improvement.
+
+Priority is the owner's (18 December): critical, then high.
+
+**L-identity** (the distinction was never represented):
+
+| id | priority | mechanism, where identity is lost | production use | replacement | closure evidence required | built / active / causal |
+|---|---|---|---|---|---|---|
+| LI-1 | critical | **Entities by word, on write and read.** `GraphWrite::Entity` creates a node only when none carries the word (`cycle/writes.rs`), used by slot writes and slot edits. Reads resolve through `entity()`, which returns the first node carrying the word without checking it is an Entity, and is used by `SlotView::contains`, `timed_values` and `slots()`, and so by the Boolean read (N1). Writes refuse ambiguity; these reads choose silently | every composed session with a slot stage | one mention-to-entity resolver returning every candidate with its weight; writes keyed to nodes | two independently editable namesakes through ordinary text (audit priority test 1); rebinding one mention moves only that entity's predictions | partly (#202 and #203 on supplied graphs; #205 merged, no production caller) / no / no |
+| LI-2 | critical | **Quantities have no participants and are not linked to entities.** `quantity::Record` holds value, sentence, position and word. Nothing in `quantity/` or the numeric step writes or reads a mention-to-Entity, holder, unit or event edge; only `boolean.rs` reads slots (N7). Ownership (slot edges) and arithmetic (strings) share no representation, so the integrated scenario cannot pass by construction | the numeric read, in every composed numeric checkpoint | Quantity occurrences linked to holders, units and events through `role:<i>` edges, written with the mentions | ROLE-ADDRESS-001 arm C; the integrated scenario | no / no / no |
+| LI-3 | critical | **Numeric roles reconstructed from strings.** `QuantityState` is rebuilt from the Token nodes' words as strings and re-split into sentences by the lexicon, ignoring the graph's Sentence nodes (`frame_state.rs`). The subject is the first content word that is not a number, the unit is the first word after the number, and the question entity follows a cue. The flags `SubjectIsEntity`, `SameSubject` and `UnitIsQuestionUnit` compare strings (`quantity/scorer/document.rs`) (N4) | every numeric derivation score | read the mention, Sentence and Entity nodes and their edges; subject-is-entity becomes a path test | role reversal and namesakes with the words held fixed (ROLE-ADDRESS-001) | no / no / no |
+| LI-4 | high | **Pooled operand context.** The scorer's dense term is `W[op, slot] · mean(word vectors of the operand's sentence)`, identical under role reversal (`quantity/scorer`) | the numeric read's derivation scores | a graph-address read over path types (relation, direction, scope, version) | ROLE-ADDRESS-001 primary rule | no / no / no |
+| LI-5 | high | **Gate keyed by words.** Production uses the default `gate_key`, the last two words plus the question words (`compose/numeric.rs`), read by the value and Boolean offers. The opt-in address table keys on counts and word classes (`R`, `Q`, `P`, `K`, `c1`, `c2`) | the default key: every numeric checkpoint without an address table, B2Y included | gate features from addressed role paths | with the same words, removing only the role edge closes the gate; controls unchanged | no / no / no |
+| LI-6 | high | **Comparison re-derives the slot class.** It drops the class already on the `slot/<class>` edge and re-derives the value's kind by embedding cosine (`compare.rs`) (N3) | the Boolean read | compare on the stored class, for every candidate entity | re-class one edge with the words and embedding fixed: only that entity's status moves | no / no / no |
+| LI-7 | high | **Continuations keyed by context words.** Slot continuation counts are keyed by context words, not by the node that was read (`slots/read.rs`) (N5) | the slot read's post continuation | key the counts on the addressed node's type and relation | two namesakes in the same context continue according to the node read | no / no / no |
+| LI-8 | high | **A relation's strength is its clock.** Slot edges store time as their weight (`weight: t as f64`, read back as time), so an edge cannot carry confidence, and editing its weight edits its time (N9) | every slot edge | a time or version attribute on the relation, with the weight kept separate | changing the confidence leaves the recency order unchanged, and the reverse | no / no / no |
+
+**Authority fallback** (the graph silently stops being authoritative):
+
+| id | priority | mechanism | production use | replacement | closure evidence required | built / active / causal |
+|---|---|---|---|---|---|---|
+| F-1 | critical | When the graph has no room for a segment's mentions, the numeric step sets the segment to `Source::Text` and continues (`frame_state.rs`); the open segment is always text (N8) | every numeric read near its budget, and every open segment | refuse with a type, or write provisional mentions in a region; never a silent fallback | the same input at two budgets gives the same editable mention set, or a typed refusal | no / no / no |
+
+**L-history** (still in a log or replay, but not addressable by later computation):
+
+| id | mechanism | replacement | built / active / causal |
+|---|---|---|---|
+| LH-1 | slot relation overwritten (`replace: true`) | versioned slot history: #205's explicit bindings (merged, no production caller) and #210's ordinary span history (opt-in, draft) | partly / no / no |
+| LH-2 | copy settles only the best place | keep every matching source and successor pair through observation | no / no / no |
+| LH-3 | spelling's alternative attribution discarded with its scratch region | retain source witnesses across EOW | no / no / no |
+| LH-4 | the graph walk keeps only the winner after an update; production `offers()` scores with `Combine::Max` | witnesses retained, not only read (`Walk::paths` is called only by `SlotView::paths_from`, which only tests call) | partly / no / no |
+| LH-5 | value and Boolean selection pass only output ids and weights to settlement | keep Result, ordered operands and comparison pair | no / no / no |
+| LH-6 | in-word and after-answer: completing the word closes access to unresolved witnesses | carry explanations through the sign, EOW and END | no / no / no |
+| LH-7 | derivation choice commits the leading answer's first support early; `said_result` picks one Result | deferred commitment (`deferred.rs`, test-only probe) | partly / no / no |
+| LH-8 | the cycle keeps only the first template's alternative parents | keep independent parent assignments | no / no / no |
+| LH-9 | distribution scheduling: settlement receives no action ids | one eligible action set and a distinct observation step | no / no / no |
+| LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence. Reached only from the Python API (`qlm-python/src/cycle.rs`); composed sessions use `run_cycle` | retention with recorded retirement reasons (§2.8) | no / no / no |
+| LH-11 | edits and reconstruction: an alternative becomes available again only through replay | reweight live state without replay | no / no / no |
+
+**Newly discovered losses.** Record each one here with its date, its finder and the code reference, and count it
+separately so that honest auditing is rewarded.
+
+| id | found | where it went | checked |
+|---|---|---|---|
+| N1 | 18 Dec, code review | merged into LI-1 (reads choose the first namesake) | verified |
+| N2 | 18 Dec, code review | **under investigation.** Slot values are word-keyed Entity nodes, so Tom's "red" and Lily's "red" are one node. Edits re-point edges from the owner, so neither owner's edit reaches the other. A value as a type may be defensible; the question is whether a value *occurrence* needs its own identity (where and when it was stated), which today lives only in the edge's weight-as-time (LI-8) | reviewer |
+| N3 | 18 Dec, code review | new entry LI-6 | reviewer |
+| N4 | 18 Dec, code review | merged into LI-3 | verified |
+| N5 | 18 Dec, code review | new entry LI-7 | reviewer |
+| N6 | 18 Dec, code review | **withdrawn.** `project()` deduplicates slot offers by word for the prediction, but since #203 settlement writes one `slots.read` edge per supporting entity, so later computation keeps the distinction (aggregation, not loss) | verified |
+| N7 | 18 Dec, code review | new: LI-2 now records the disconnection | verified |
+| N8 | 18 Dec, code review | new entry F-1 | verified |
+| N9 | 18 Dec, code review | new entry LI-8 | reviewer |
+
+**Which readers consume relationships (checked at cdd8a4f).** The block, story, exact, evidence, copy and readout
+code reads no graph edges; it reads Token rows and ids. Composed budgets do allow edges (`document_budgets` and the
+composition's additions); only the standalone token graph has none. Spelling follows its own `spell.next` symbol
+chain, which is bookkeeping. The numeric read follows its mention and Result bookkeeping edges (`numeric.mentions`,
+`numeric.is`, `candidate`, `derived_from`). Only the slot and Boolean reads consume a relationship between entities
+(`slot/<class>`).
+
+**Every DEL4 candidate** reports, for each entry above, its level (built, active or causal), with code references
+and, for "causal", the matched-intervention result and its four hashes. A candidate that only adds infrastructure
+moves no entry past "built".
+
+### Two DEL4 scorecards
+
+Both scorecards matter. The first is about the engine; the second is about whether the model uses the graph.
+
+| engineering convergence | state | model convergence | state |
+|---|---|---|---|
+| shared graph | partly (condition 1) | stable semantic identity | no: LI-1 |
+| shared execution | partly (condition 2) | relationship-sensitive predictions | partly: supplied slot and number-mention edits move predictions (`tests/cases/`; DEL4 edit pairs). No prediction yet changes because of relationships constructed from text (LI-2, LI-3) |
+| shared addressing | no (condition 3) | learned graph navigation | no: walk weights are edge time or supplied. The learned reads address token nodes only |
+| shared selection | no (condition 3) | learned computational allocation | no: fixed step order, beam of one |
+| complete evidence | partly (condition 5) | preserved computational provenance | partly: `derived_from` and Result trees exist. LH-5, LH-7 and LH-10 remain |
+| capability admission | partly (condition 6) | learned capability selection | no: MEAN2 natural selection 0/20; unknown names refused (`MissingSymbol`) |
+
+The first model-convergence experiment is ROLE-ADDRESS-001 (qlm-archive `experiments/ROLE-ADDRESS-001/PROPOSAL.md`,
+a draft for delivery and E3): "Tom gave Lily three apples" against "Lily gave Tom three apples", with the same
+vocabulary, quantities and parameters, and the prediction and its trace following the relationship.
 
 ## Fixed: expression was tied to commitment (#128)
 
