@@ -129,6 +129,75 @@ operation without an engine edit, complete evidence and replay. Edit the first q
 dependent results and untouched facts, then reverse the edit. A correct token alone cannot pass.
 This scenario supplements the six conditions. It has no registered passing result.
 
+### Lost-identity register
+
+Owner directive, 18 December 2026. A graph-native **engine** is not yet a graph-native **language model**. The model
+needs predictions that depend on graph structure. This register tracks every mechanism that loses a distinction a
+later read needs (classes from [graph-native-audit.md](graph-native-audit.md)).
+
+**Closure.** An entry closes only when its replacement is active in ordinary production execution **and** a matched
+intervention shows the dependence: change the relationship while holding the words, values and parameters fixed,
+and the appropriate prediction moves, with unrelated predictions unchanged. Bit-identical graph and array paths
+establish neither dependence nor independence, because two implementations can compute the same
+relationship-dependent function.
+
+**Counts (main 04c4833):** L-identity **4 open**, 0 closed. L-history **11 open**, 0 closed. Newly discovered since the
+18 December audit: **0**.
+
+Each entry is rated at three levels:
+- **built**: the infrastructure is implemented;
+- **active**: it runs in ordinary production;
+- **causal**: a matched intervention has demonstrated the prediction improvement.
+
+**L-identity** (the distinction was never represented):
+
+| id | mechanism, where identity is lost | production use | replacement | closure evidence required | built / active / causal |
+|---|---|---|---|---|---|
+| LI-1 | Entities keyed by word: `GraphWrite::Entity` creates a node only when none carries the word (`cycle/writes.rs`), used by slot writes (`slots/mod.rs`) and slot edits (`compose/slot_edit.rs`) | every composed session with a slot stage | entity nodes with mention-to-entity edges; writes keyed to nodes | the audit's priority test 1 (two independently editable namesakes) through ordinary text, plus the integrated scenario above | partly built (#202 and #203 handle namesakes on supplied graphs; #205 explicit bindings, draft) / no / no |
+| LI-2 | A quantity record has no participant: `quantity::Record` holds value, sentence, position and word only | the numeric read, in every composed numeric checkpoint | Quantity nodes linked to holders and to Event `role:<i>` edges | ROLE-ADDRESS-001 arm C (role reversal, namesakes) | no / no / no |
+| LI-3 | Pooled operand context: the scorer's dense term is `W[op, slot] · mean(word vectors of the operand's sentence)`, identical under role reversal (`quantity/scorer`) | the numeric read's derivation scores | a graph-address read whose features are path types (relation, direction, hops, version) | ROLE-ADDRESS-001 primary rule | no / no / no |
+| LI-4 | Gate keys without roles: the address table's families (`R`, `Q`, `P`, `K`, `c1`, `c2`) are counts and word classes (`compose/numeric_step/address.rs`) | opt-in model data; absent from checkpoints using word-keyed gates | features read from addressed role paths | the gate opens on the intended question under role reversal, with unchanged behaviour on controls | no / no / no |
+
+**L-history** (still in a log or replay, but not addressable by later computation):
+
+| id | mechanism | replacement | built / active / causal |
+|---|---|---|---|
+| LH-1 | slot relation overwritten (`replace: true`) | versioned slot history (#210, opt-in, draft) | partly / no / no |
+| LH-2 | copy settles only the best place | keep every matching source and successor pair through observation | no / no / no |
+| LH-3 | spelling's alternative attribution discarded with its scratch region | retain source witnesses across EOW | no / no / no |
+| LH-4 | the graph walk keeps only the winner after an update | witnesses retained, not only read (`Walk::paths` exists; no production caller) | partly / no / no |
+| LH-5 | value and Boolean selection pass only output ids and weights to settlement | keep Result, ordered operands and comparison pair | no / no / no |
+| LH-6 | in-word and after-answer: completing the word closes access to unresolved witnesses | carry explanations through the sign, EOW and END | no / no / no |
+| LH-7 | derivation choice commits the leading answer's first support early; `said_result` picks one Result | deferred commitment (`deferred.rs`, test-only probe) | partly / no / no |
+| LH-8 | the cycle keeps only the first template's alternative parents | keep independent parent assignments | no / no / no |
+| LH-9 | distribution scheduling: settlement receives no action ids | one eligible action set and a distinct observation step | no / no / no |
+| LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence | retention with recorded retirement reasons (§2.8) | no / no / no |
+| LH-11 | edits and reconstruction: an alternative becomes available again only through replay | reweight live state without replay | no / no / no |
+
+**Newly discovered losses.** Record each one here with its date, its finder and the code reference, and count it
+separately so that honest auditing is rewarded. None yet.
+
+**Every DEL4 candidate** reports, for each entry above, its level (built, active or causal), with code references
+and, for "causal", the matched-intervention result and its four hashes. A candidate that only adds infrastructure
+moves no entry past "built".
+
+### Two DEL4 scorecards
+
+Both scorecards matter. The first is about the engine; the second is about whether the model uses the graph.
+
+| engineering convergence | state | model convergence | state |
+|---|---|---|---|
+| shared graph | partly (condition 1) | stable semantic identity | no: LI-1 |
+| shared execution | partly (condition 2) | relationship-sensitive predictions | partly: supplied slot and number-mention edits move predictions (`tests/cases/`; DEL4 edit pairs). No prediction yet changes because of relationships constructed from text (LI-2, LI-3) |
+| shared addressing | no (condition 3) | learned graph navigation | no: walk weights are edge time or supplied. The learned reads address token nodes only |
+| shared selection | no (condition 3) | learned computational allocation | no: fixed step order, beam of one |
+| complete evidence | partly (condition 5) | preserved computational provenance | partly: `derived_from` and Result trees exist. LH-5, LH-7 and LH-10 remain |
+| capability admission | partly (condition 6) | learned capability selection | no: MEAN2 natural selection 0/20; unknown names refused (`MissingSymbol`) |
+
+The first model-convergence experiment is ROLE-ADDRESS-001 (qlm-archive `experiments/ROLE-ADDRESS-001/PROPOSAL.md`,
+a draft for delivery and E3): "Tom gave Lily three apples" against "Lily gave Tom three apples", with the same
+vocabulary, quantities and parameters, and the prediction and its trace following the relationship.
+
 ## Fixed: expression was tied to commitment (#128)
 
 Found on main dd57017 after DEL3-B2 was frozen (delivery, confirmed by the engine, 13 December 2026); fixed by #128.
