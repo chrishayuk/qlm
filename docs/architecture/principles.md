@@ -11,8 +11,8 @@ its date. An experiment, a port or a refactor that conflicts with them is wrong,
 cycle. Some execution and writes still bypass its shared machinery. The story stores are
 caches checked against Token nodes. Ordinary slot writes still identify entities by word,
 overwrite relationships and require replay for earlier state. Controlled graphs can represent
-namesakes. Acquired programs can execute, but ordinary selection of a new operation still
-requires fitted scoring data. Live and historical inspection have coverage gaps.
+namesakes. Admitting a program makes execution possible. It does not establish that the
+model has learned when to select it. Live and historical inspection have coverage gaps.
 See [status](status.md) and the [graph-native audit](graph-native-audit.md).
 
 QLM asks whether an intelligent language model can be built without neural networks or backpropagation. It does not
