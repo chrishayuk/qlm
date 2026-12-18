@@ -102,6 +102,21 @@ impl NumericStep {
         ends: Ends,
         author: Option<Mode>,
     ) -> Result<Settlement, String> {
+        // `expire` plans its holder writes from `g`, before this list is applied. That is sound only because a
+        // settlement never both moves an offer (`continues`) and closes one (`expire`).
+        debug_assert!(
+            ends.continues.is_none() || ends.expire.is_none(),
+            "a settlement both continues and expires an offer"
+        );
+        // An expiring offer is held by its Token: without that edge `expire` treats the offer as already closed
+        // and its uncommitted Results would never expire.
+        debug_assert!(
+            ends.expire.is_none_or(|(goal, holder)| g
+                .types
+                .get(NUMERIC_OFFER)
+                .is_some_and(|r| g.edges(holder, r).iter().any(|e| e.dst == goal))),
+            "an expiring offer has no holder edge"
+        );
         let mut w = Vec::new();
         let attr = |at: Place, name: &str, value: Value| GraphWrite::Attr {
             at,
