@@ -1,0 +1,29 @@
+name: constitution
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  answers:
+    runs-on: ubuntu-latest
+    steps:
+      - name: The PR answers the constitution's questions
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          missing=0
+          for h in "What did we unify?" "What did we remove?" "Which principle does this advance?" \
+                   "Where is semantic identity preserved?" "Relationship-only intervention" \
+                   "Missing, ambiguous or exhausted" "Behaviour against B2Y"; do
+            # the heading, followed by a non-empty, non-comment answer before the next heading
+            answer=$(printf '%s\n' "$BODY" | awk -v h="## $h" '
+              $0 == h {on=1; next}
+              /^## / {on=0}
+              on && !/^<!--/ && NF {print; exit}')
+            if [ -z "$answer" ]; then echo "unanswered: $h"; missing=1; fi
+          done
+          exit $missing
