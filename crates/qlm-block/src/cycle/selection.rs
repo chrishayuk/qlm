@@ -226,6 +226,15 @@ impl Selection {
     /// The row after `p`: (1 − g) p_row + the additions, floored and logged; `row` as it is when there is no
     /// proposal or it does not apply.
     pub fn apply(&self, row: &[f64], p: Option<&ReadProposal>) -> Result<Vec<f64>, SelectionError> {
+        self.apply_recorded(row, p, |_| {})
+    }
+
+    pub(crate) fn apply_recorded(
+        &self,
+        row: &[f64],
+        p: Option<&ReadProposal>,
+        record: impl FnMut(&(usize, f64)),
+    ) -> Result<Vec<f64>, SelectionError> {
         let Some(p) = p.filter(|p| self.applies(p)) else {
             return Ok(row.to_vec());
         };
@@ -238,7 +247,10 @@ impl Selection {
         Ok(mix::linear_in_probability(
             row,
             p.gate,
-            p.weights.iter().map(|&(i, x)| (i, p.scale.of(p.gate, x))),
+            p.weights
+                .iter()
+                .map(|&(i, x)| (i, p.scale.of(p.gate, x)))
+                .inspect(record),
             self.floor,
         ))
     }
@@ -334,14 +346,13 @@ mod tests;
 
 impl Selection {
     /// The additions in exactly the order and scale used by apply, before flooring.
-    pub(crate) fn evidence(&self, p: &ReadProposal) -> serde_json::Value {
+    pub(crate) fn evidence(
+        &self,
+        p: &ReadProposal,
+        additions: &[(usize, f64)],
+    ) -> serde_json::Value {
         use serde_json::json;
         let open = self.applies(p);
-        let additions: Vec<_> = p
-            .weights
-            .iter()
-            .map(|&(i, w)| (i, if open { p.scale.of(p.gate, w) } else { 0. }))
-            .collect();
         let opens = match self.opens {
             Opens::Always => json!("always"),
             Opens::Above(x) => json!({"above":x}),
