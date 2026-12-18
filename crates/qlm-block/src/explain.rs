@@ -21,8 +21,8 @@
 //! static, attended) are explained: their columns are part of the state, each block's part of a
 //! logit is reported, and an attended block counts as part of what the position reads.
 
+use crate::cycle::selection::Reduction;
 use crate::model::Model;
-use crate::readout::logsumexp;
 use crate::route::Route;
 
 /// One read candidate: an earlier word, its score by term, and its weight.
@@ -198,8 +198,9 @@ impl Model {
 
 /// exp(z - logsumexp(z)): the probabilities `explain` reports.
 pub fn softmax(z: &[f64]) -> Vec<f64> {
-    let s = logsumexp(z);
-    z.iter().map(|x| (x - s).exp()).collect()
+    Reduction::Probability
+        .apply(z.to_vec(), [], None)
+        .expect("reporting preserves non-finite scores")
 }
 
 impl Explanation {
