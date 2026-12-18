@@ -24,8 +24,8 @@ mechanism is finished.
 |---|---|---|---|
 | C1 | **Write.** Every graph change is data in one plan, applied all or nothing, budget-checked first. New nodes are scoped to the settlement that creates them | `cycle::writes::apply_writes`, `GraphWrite`, `Place` | Node creation is in draft (#213; settlement scoping outstanding). Most producers still call `add_node` directly |
 | C2 | **Versioned relation.** One form for any relation whose value changes over time: an active edge, ordered history, retirement with a reason, dependency pins | `slots::versions` and `slots::retention` | The slot form is on main and in #215. Effects keep their own `version_of`/`state_of` chain. The production slot write overwrites (`replace: true`) |
-| C3 | **Identity.** A mention resolves to every candidate node (occurrence, Entity or Result) with its weight. Never by word, never the first match | none yet | `entity()` takes the first node carrying the word (LI-1). Quantities link to nothing (LI-2). The held-Result identity of D2 is a first instance (#217) |
-| C4 | **Decide.** The five decisions over the graph: Address, Extend, Select, Commit, Retain. Retain and Commit go through `is_held` and a typed commit reason | `cycle::selection`, `Address`, `is_held` | Selection unified (unification-2). Deferred commitment in draft (#216). Commit has no reason type yet. Seven readers are outside `Address` |
+| C3 | **Identity.** A mention resolves to every candidate node (occurrence, Entity or Result) with its weight. Never by word, never the first match | none yet | `entity()` takes the first node carrying the word (LI-1). Quantities link to nothing (LI-2). D2's held-Result identity (#217, draft at 0b533b63) is the first instance; it moves to the one `GraphWrite::Identity` form agreed on #218 before it merges |
+| C4 | **Decide.** The five decisions over the graph: Address, Extend, Select, Commit, Retain. Retain and Commit go through `is_held` and a typed commit reason | `cycle::selection`, `Address`, `is_held` | Not unified. #199 shares the reduction arithmetic only; the decisions still made outside the shared contract are listed in `status.md` (condition 3). Deferred commitment is in draft (#216). Commit has no reason type yet. Seven readers are outside `Address` (E5) |
 | C5 | **Execute.** One driver for every transformation | `cycle::run_cycle` | `invoke_step` and `effects::apply` are separate entries, and errors are `String` |
 
 ## Streams and milestones
@@ -40,6 +40,8 @@ Each milestone lists what it depends on, what it replaces or deletes, and how it
 | E2 | Typed errors from `run_cycle`, `Transform`, `Operator` up to the session boundary | none | deletes `map_err(to_string)` (41 sites) | every refusal matched by variant in a test |
 | E3 | C5: `invoke_step` and `effects::apply` run on `run_cycle` | E1, E2 | deletes both entries | a parity test against each before deletion |
 | E4 | One `logsumexp` (defined at all −∞), one decay | none | deletes the duplicates in `readout`, `invoke/enumerate`, `readout/rows`, `evidence_read/compute` | zero differences, or a declared refit |
+| E5 | The seven readers outside `Address` move onto it, and the decisions outside `Selection::apply` (exact memory, mask evidence, the evidence read, spelling, the derivation softmax, the counted gate's λ) go through the shared decision contract | E1, D2 | each reader's private addressing; each private decision | per reader: same input gives same distribution (mechanical) or a declared semantic delta; Extend and Retain decided independently under equal immediate support (two candidates with equal scores, one extended and the other retained) |
+| E6 | The standalone `SlotSession`, `SpellSession` and `ValueReadSession` are retired as semantic stores: a composed session's graph is the only state | E3, S1 | the standalone sessions (Python callers to `qlm.transitional` with an exit test, or removed) | no production or Python caller holds state outside the composed graph |
 
 ### S: semantic graph (owner: the semantic graph session, named by the owner; S2's resolver contract is published on this PR first)
 
@@ -66,6 +68,7 @@ Each milestone lists what it depends on, what it replaces or deletes, and how it
 | L1 | ROLE-ADDRESS-001 read: a graph-address read over path types (relation, direction, scope, version) fitted on the independent acquisition population | S3 | deletes the pooled operand mean (LI-4) and the string role flags (LI-3) | ROLE-ADDRESS-001 primary rule: Tom/Lily reversed with the words fixed; sham and irrelevant edits move nothing |
 | L2 | Gate from addressed paths | L1 | deletes the word-keyed default `gate_key` (LI-5) | with the same words, removing only the role edge closes the gate |
 | L3 | Comparison on the stored slot class; continuations keyed by the node read | S1, L1 | deletes the embedding-cosine reclassification (LI-6) and word-keyed continuation counts (LI-7) | re-class one edge: only that entity moves |
+| L4 | Capability selection by address: a composed session reads `capability-address/1` | L1, E5 | deletes the `PolicyError::MissingSymbol` stop and the `op_symbols` requirement | a newly acquired capability with an unseen symbol is selected and executed on ordinary input |
 
 ## Critical path and parallelism
 
@@ -85,8 +88,8 @@ mid-training and delivery, so L1 can fit as soon as S3 lands.
 
 | Mechanism | Deleted at | Condition |
 |---|---|---|
-| offer-time commit | D1 | done in #216 |
-| `said_result` argmax | D2 | done in #217 (pending review) |
+| offer-time commit | D1 | removed in #216's draft; counted as deleted only when #216 merges |
+| `said_result` argmax | D2 | removed in #217's draft (0b533b63); counted when #217 merges with D2's acceptance passed. LH-7 stays open until a downstream relationship-only reversal passes, with both dependencies live and no rerun of the original derivations |
 | direct `add_node` in producers | E1 | every producer returns writes |
 | `map_err(to_string)` at contract boundaries | E2 | typed errors to the boundary |
 | `invoke_step`, `effects::apply` | E3 | parity against `run_cycle` |
@@ -98,6 +101,24 @@ mid-training and delivery, so L1 can fit as soon as S3 lands.
 | word-keyed default gate | L2 | the gate passes from addressed paths |
 | cosine reclassification, word-keyed continuations | L3 | the stored-class test passes |
 | test-only deferred operator as evidence | D3 | the learned reversal passes |
+| each reader's private addressing and decision | E5 | per-reader parity or declared delta |
+| standalone `SlotSession`, `SpellSession`, `ValueReadSession` | E6 | no caller holds state outside the composed graph |
+| `PolicyError::MissingSymbol`, `op_symbols` requirement | L4 | an unseen-symbol capability is selected |
+
+## The six DEL4 conditions and the milestones that close them
+
+| Condition | Closed by | Outstanding, not yet owned by a milestone |
+|---|---|---|
+| 1 one authoritative graph | S1 (history on the graph, not only through replay), E1 | the standalone array path's missing token graph |
+| 2 one execution model | E1, E2, E3 | none |
+| 3 one addressing and selection framework | E5, D2, C4-commit, L1, L2 | distribution steps in a fixed order with a beam of one |
+| 4 no independent semantic stores | E6, S1, S2 | `ComposedSession.policy` mutable selector state (audit) |
+| 5 traceable and causally editable | S2, S3, D2 | the evidence gaps listed under "Traceability gaps" in `status.md` |
+| 6 capabilities acquired without engine change | L4 | none once L4 has an owner |
+
+L4: capability selection by address. A composed session reads the fitted `capability-address/1` section, so an admitted capability is selected without a fitted `op_symbols` entry. Deletes the `PolicyError::MissingSymbol` stop (`quantity/scorer/mod.rs`). Acceptance: a newly acquired capability with a symbol no checkpoint has seen is selected and executed on ordinary input. Borrowing `ADD` does not count.
+
+Each condition counts as met only when every milestone that closes it has merged and its acceptance has passed. The counts below are kept beside the conditions, never in place of them.
 
 ## Scorecard (recorded on `status.md` at each merge)
 
