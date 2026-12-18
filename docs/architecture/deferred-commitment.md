@@ -173,3 +173,66 @@ links without a memo table. If a dependency changes, detach only the affected wi
 A mutable effect, branch-specific read or different execution budget requires a distinct
 application unless equivalence is proved. The live fixture demonstrates persistent weights,
 not this driver optimisation.
+
+## Production status: D1 (owner ruling, 18 December: option B)
+
+**Observations are authoritative.** The derivations that support an observation stay conditional graph state: each
+is addressable on its own, and replay can reconstruct it. Since #216 the numeric read's offer asks for and commits
+nothing. When the offer ends, the saying holds every Result that explains the said value (`expresses`), and the
+rest expire. One predicate, `cycle::selection::is_held` (committed, or expressed by a Token), decides three things:
+- what survives an offer (`lifetime::retiring`);
+- what a mention may be re-pointed to (`graph_edit::repoint`);
+- what a read reports (`ReadView::held`).
+
+A Result is in one of four states, and the eventual model needs all four:
+
+| State | Meaning | On the graph | Survives reconstruction as |
+|---|---|---|---|
+| Observed | something was said | a Token with `said/value` and its author | authoritative |
+| Held | an interpretation still has support | a Result some Token `expresses` | derived: replay regenerates it |
+| Committed | evidence establishes the conclusion | `status/committed` on the Result and its dependency closure | authoritative: a reconstruction that changes it is refused |
+| Retired | the interpretation no longer warrants retention | `status/expired` (or `rejected` for a contradiction) | derived |
+
+No production mechanism commits today. That is an intermediate state, not the design: commitment stays a required,
+independent decision. Its refusal contract is kept by a direct regression test (`token_edit::
+a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_changed`), and the same edit without the
+commitment is accepted.
+
+## Commit: the evidence requirements (proposed, for owner and guardian review)
+
+A Result is committed only through `cycle::selection::commit`, and only when all of the following hold:
+1. **A typed reason.** The decision names its reason from a closed set:
+   - `Resolved`: the posterior of its choice scope, over the alternatives compatible with every observation so far,
+     reaches a threshold;
+   - `Sole`: after retirement it is the only compatible alternative, and the omitted mass is under a declared bound;
+   - `Asserted`: a logged intervention or a verified capability states it.
+
+   Observation alone is never a reason: committing a word is not enough.
+2. **Model data, not code.** Thresholds and bounds come from the checkpoint with their provenance. There are no
+   constants in the engine, and a checkpoint without them never commits.
+3. **Logged and replayable.** The commit is a logged transition, so replay reproduces it. A commit that replay cannot
+   reproduce is refused, which is the regression test above.
+4. **The whole closure.** Everything the Result was derived from is committed with it (existing behaviour).
+5. **Explicit withdrawal.** A committed Result is retired only by an explicit withdrawal with a reason (a
+   contradiction, an intervention), never by expiry or by budget.
+
+## D2: consuming the held alternatives (next)
+
+`frame_state::said_result` still reduces a saying to one Result: the highest weight, then the lowest id. A later read
+whose mention says 7 therefore computes from 3 + 4 alone, and 4 + 3 loses its dependants. The D2 change:
+- **A mention is identified with every Result its saying holds.** These are weighted `mention/is` edges, with the
+  saying's `expresses` weights normalised over the Results still held. Today a mention that is several Results is
+  refused; under D2 it is the normal case.
+- **The computation is shared.** All the alternatives carry the said value, so the later derivation runs once on that
+  value (one execution key). Its Result is `derived_from` every alternative: one payload with separate witnesses.
+- **Lifetime follows the witnesses.** A later held Result holds each alternative it was derived from. Retiring one
+  alternative (a contradiction, an edit) leaves the later Result held while another alternative remains.
+- **Re-pointing replaces the set.** A re-point replaces the whole set with the named held Result, as one logged
+  intervention.
+
+**Acceptance:**
+- a later read's Result is derived from both 3 + 4 and 4 + 3;
+- editing the operand of one alternative leaves the later prediction bit-identical while the other alternative holds;
+- removing both changes it;
+- the next distribution is unchanged wherever the alternatives agree in value. That is the mechanical-refactor parity
+  gate for D2. D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
