@@ -437,9 +437,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
     }
     /// The graph writes the steps applied when the last word was accepted, in order (empty when no step wrote): the
-    /// Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
-    /// settlement's rows on the word's Token, and a spelled word's rows on its Goal while it is spelled). Since S2.2
-    /// those rows are recorded too.
+    /// nodes and Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
+    /// settlement's rows on the word's Token, and a spelled word's Goal, symbol nodes and rows while it is spelled).
     ///
     /// **It is not every write a push makes.** Written directly, outside the write list and not recorded here:
     /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);

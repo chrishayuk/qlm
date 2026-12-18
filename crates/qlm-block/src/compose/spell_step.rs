@@ -19,7 +19,9 @@
 //! SPELL, EOW and moving the unknown word's mass to SPELL are mechanics of the vocabulary, not decisions about
 //! language.
 
-use crate::cycle::{Operator, Output, Physical, Settlement};
+use crate::cycle::{
+    apply_writes, AppliedWrites, GraphWrite, Operator, Output, Physical, Place, Settlement,
+};
 use crate::spell::{kernel, CharNgram, SpellParams, SpellVocab};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
@@ -38,6 +40,8 @@ pub const SPELL_LENGTH: &str = "spell.length";
 /// Rows and the relation of the word being spelled (inside its region).
 pub const SPELL_QUERY: &str = "spell.query";
 pub const SPELL_SYMBOL: &str = "spell.symbol";
+/// The operation a spelled word's Goal records as its provenance.
+pub const SPELL_OP: &str = "spell";
 pub const SPELL_NEXT: &str = "spell.next";
 
 const WORD_ROWS: &str = "spell.word.";
@@ -241,7 +245,7 @@ impl SpellStep {
         lp: &[f64],
         origin: Option<Mode>,
         max_symbols: usize,
-    ) -> Result<(Region, NodeId), String> {
+    ) -> Result<(Region, NodeId, AppliedWrites), String> {
         let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
         if lp.len() != self.vocab.base {
             return Err("SPELL needs the base log-probabilities here".into());
@@ -276,24 +280,32 @@ impl SpellStep {
                 max_dense_values: query.len() + weights.len() + 2 * max_symbols + 1,
             })
             .map_err(e)?;
-        let written = (|| {
-            let prov = Provenance {
+        let goal = Place::New(0);
+        let mut writes = vec![GraphWrite::Node {
+            kind: NodeKind::Goal,
+            provenance: Provenance {
                 mode: origin.unwrap_or(Mode::Observed),
                 by: None,
-                op: "spell".into(),
-            };
-            let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
-            g.set_dense(goal, tq, &query).map_err(e)?;
-            if let Some(tw) = tw {
-                g.set_dense(goal, tw, &weights).map_err(e)?;
-            }
-            Ok(goal)
-        })();
-        match written {
-            Ok(goal) => Ok((region, goal)),
+                op: SPELL_OP.into(),
+            },
+        }];
+        writes.push(GraphWrite::Row {
+            at: goal.clone(),
+            name: g.types.name(tq).into(),
+            values: query,
+        });
+        if let Some(tw) = tw {
+            writes.push(GraphWrite::Row {
+                at: goal,
+                name: g.types.name(tw).into(),
+                values: weights,
+            });
+        }
+        match apply_writes(g, None, &writes) {
+            Ok(applied) => Ok((region, applied.nodes[0].1, applied)),
             Err(x) => {
                 g.discard_region(&region).map_err(e)?;
-                Err(x)
+                Err(format!("the spelled word's state: {x}"))
             }
         }
     }
@@ -307,8 +319,7 @@ impl SpellStep {
         goal: NodeId,
         tok: u32,
         origin: Option<Mode>,
-    ) -> Result<(), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
+    ) -> Result<AppliedWrites, String> {
         let k = (self.vocab.char_symbol(tok)).ok_or_else(|| {
             format!("token {tok} is not a character or EOW inside a spelled word")
         })?;
@@ -320,16 +331,31 @@ impl SpellStep {
         while let Some(e) = g.out_edges(last).iter().find(|e| e.rel == next) {
             last = e.dst;
         }
-        g.room_for(1, &[(last, 1)]).map_err(e)?;
-        let prov = Provenance {
-            mode: origin.unwrap_or(Mode::Observed),
-            by: None,
-            op: "spell.symbol".into(),
-        };
-        let n = g.add_node(NodeKind::Result, prov).map_err(e)?;
-        g.set_dense(n, sym, &[k as f64, log_n + ng[k].ln()])
-            .map_err(e)?;
-        g.add_edge(last, next, n, 1.0).map_err(e)
+        // one list: the symbol's node, its row and the edge from the last (room for all is checked first)
+        let symbol = Place::New(0);
+        let writes = [
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: Provenance {
+                    mode: origin.unwrap_or(Mode::Observed),
+                    by: None,
+                    op: SPELL_SYMBOL.into(),
+                },
+            },
+            GraphWrite::Row {
+                at: symbol.clone(),
+                name: g.types.name(sym).into(),
+                values: vec![k as f64, log_n + ng[k].ln()],
+            },
+            GraphWrite::Edge {
+                from: Place::Node(last),
+                relation: g.types.name(next).into(),
+                to: symbol,
+                weight: 1.0,
+                replace: false,
+            },
+        ];
+        apply_writes(g, None, &writes).map_err(|x| format!("the spelled word's state: {x}"))
     }
 
     /// The distribution over the extended vocabulary at the graph's position, from the base distribution `lp`
