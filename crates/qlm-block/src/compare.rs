@@ -182,15 +182,7 @@ impl Comparison {
 
     /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots).
     pub fn status_in(&self, question: &[u32], mem: &SlotView<'_>) -> Option<QuestionStatus> {
-        self.status(
-            question,
-            |t| mem.contains(t),
-            |e| {
-                (mem.slots(e).into_iter().flatten())
-                    .map(|(_, f)| (f.value, f.time))
-                    .collect()
-            },
-        )
+        self.status(question, |t| mem.contains(t), |e| mem.timed_values(e))
     }
 }
 

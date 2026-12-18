@@ -935,3 +935,73 @@ fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
     assert_eq!(entries(&s), slots_before);
     assert_eq!(s.graph_edits().len(), edits_before);
 }
+
+/// A single stored relation moves between existing entities, with its
+/// target, timestamp and the entire token stream fixed. Query the real
+/// composed distribution before and after, including its cached path.
+#[test]
+fn a_relation_move_and_its_inverse_control_the_composed_read() {
+    use qlm_block::cycle::entity;
+    use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let (mut s, initial) = edited(&c, &m, |_| {});
+    let words = s.document().tokens();
+    let original = entries(&s);
+    let (&key, slots) = original.iter().next().unwrap();
+    let (&class, &fact) = slots.iter().next().unwrap();
+    let other = slots
+        .values()
+        .find(|f| f.value != fact.value && !original.contains_key(&f.value))
+        .unwrap()
+        .value;
+    let address = |s: &Session, word| {
+        let g = s.document().graph();
+        let start = entity(&g, word).unwrap();
+        let rel = g
+            .types
+            .get(&format!("{}{}", qlm_block::slots::SLOT_PREFIX, class))
+            .unwrap();
+        Walk {
+            starts: &[start],
+            exclude: &[],
+            second: None,
+            combine: Combine::Max,
+            relations: Relations::Only(&[rel]),
+            scoring: EdgeScore::Weight,
+        }
+        .scores(&g, start)
+        .unwrap()
+    };
+    let old = address(&s, key);
+    assert_eq!(old.len(), 1);
+    assert!(address(&s, other).is_empty());
+    let count = s.document().graph().len();
+    s.apply_graph_edit(R::SlotMove {
+        key,
+        class,
+        to_key: other,
+    })
+    .unwrap();
+    assert_eq!(s.document().graph().len(), count);
+    assert!(address(&s, key).is_empty());
+    assert_eq!(address(&s, other), old);
+    assert_eq!(s.document().tokens(), words);
+    let moved = s.next_log_probs().unwrap();
+    assert!(moved[fact.value as usize] < initial[fact.value as usize]);
+    assert_eq!(entries(&s)[&other][&class], fact);
+    s.apply_graph_edit(R::SlotMove {
+        key: other,
+        class,
+        to_key: key,
+    })
+    .unwrap();
+    assert_eq!(entries(&s), original);
+    assert_eq!(s.document().tokens(), words);
+    let restored = s.next_log_probs().unwrap();
+    assert_eq!(initial.len(), restored.len());
+    assert!(initial
+        .iter()
+        .zip(restored)
+        .all(|(x, y)| x.to_bits() == y.to_bits()));
+}

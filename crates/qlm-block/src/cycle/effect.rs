@@ -5,11 +5,11 @@
 //! holds (the initial one, or one an earlier step wrote) and records it in its operands, so replay is defined.
 
 use super::types::*;
-use super::{by_score, is_rejected, normalise, score_checked, Scored, Scorer};
+use super::{by_score, normalise, score_checked, Scored, Scorer};
 use crate::effects::{
     apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
 };
-use qlm_alu::{Alu, BigInt, Value};
+use qlm_alu::{Alu, BigInt};
 use qlm_program::effect::Refusal as Undefined;
 use qlm_program::exec::Work;
 use qlm_wgraph::basics::NodeId;
@@ -82,10 +82,10 @@ impl EffectTransform<'_> {
         );
         refs.extend(at.results());
         (refs.into_iter())
-            .filter(|&(_, n)| !is_rejected(g, n))
-            .filter_map(|(r, n)| match g.attr(n, t.quantity.value) {
-                Some(Value::Int(v)) => i64::try_from(v.clone()).ok().map(|v| (r, v)),
-                _ => None,
+            .filter_map(|(r, n)| {
+                crate::effects::number_of(g, &t.effect, n)
+                    .ok()
+                    .map(|v| (r, v))
             })
             .collect()
     }
@@ -244,14 +244,13 @@ impl Transform for EffectTransform<'_> {
             );
             previous.push(node.ok_or_else(|| invalid("no such version"))?);
         }
+        use crate::effects::EffectNumber;
         let n = match p.operands.get(arity) {
-            None => None,
-            Some(r) => match at.value(g, &t.quantity, r) {
-                Some(Value::Int(v)) => {
-                    Some(i64::try_from(v.clone()).map_err(|_| invalid("a number beyond 64 bits"))?)
-                }
-                _ => return Err(invalid("a number operand without an integer value")),
-            },
+            None => EffectNumber::Absent,
+            Some(r) => EffectNumber::Node(
+                at.node(r)
+                    .ok_or_else(|| invalid("no such number operand"))?,
+            ),
         };
         let bounds = Bounds {
             region: b.effect.region,

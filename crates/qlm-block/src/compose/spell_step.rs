@@ -40,9 +40,11 @@ pub const SPELL_QUERY: &str = "spell.query";
 pub const SPELL_SYMBOL: &str = "spell.symbol";
 pub const SPELL_NEXT: &str = "spell.next";
 
+const WORD_ROWS: &str = "spell.word.";
+
 /// The dense type of a spelled word of `n` symbols.
 pub fn spell_word(n: usize) -> String {
-    format!("spell.word.{n}")
+    format!("{WORD_ROWS}{n}")
 }
 
 fn spell_weights(m: usize) -> String {
@@ -179,35 +181,50 @@ impl SpellStep {
         Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
     }
 
-    /// The remembered spellings in first-seen order, each with its occurrences.
-    fn remembered_nodes(&self, g: &Graph) -> Vec<Remembered> {
-        let mut out: Vec<Remembered> = Vec::new();
-        let Some(len) = g.types.get(SPELL_LENGTH) else {
-            return out;
+    fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {
+        Some(qlm_wgraph::policies::TypedNodes::Sequences {
+            length: g.types.get(SPELL_LENGTH)?,
+            rows: WORD_ROWS,
+        })
+    }
+
+    /// Occurrences are grouped by the same graph policy that reads the Goal.
+    fn remembered_nodes(&self, g: &Graph) -> Result<Vec<Remembered>, String> {
+        let Some(candidates) = Self::candidates(g) else {
+            return Ok(vec![]);
         };
-        for (i, &n) in g.token_nodes().iter().enumerate() {
-            let Some(&[l]) = g.dense(n, len).and_then(|r| <&[f64; 1]>::try_from(r).ok()) else {
-                continue;
-            };
-            let Some(row) = (g.types.get(&spell_word(l as usize))).and_then(|t| g.dense(n, t))
-            else {
-                continue;
-            };
-            let word: Vec<u16> = row.iter().map(|&k| k as u16).collect();
-            match out.iter_mut().find(|r| r.word == word) {
-                Some(r) => r.at.push((i, n)),
-                None => out.push(Remembered {
-                    word,
-                    at: vec![(i, n)],
-                }),
-            }
-        }
-        out
+        let groups = candidates
+            .groups(g)
+            .map_err(|e| format!("spelling candidates: {e:?}"))?;
+        groups
+            .into_iter()
+            .map(|group| {
+                let n = group[0];
+                let len = g.types.get(SPELL_LENGTH).ok_or("missing length")?;
+                let width = g.dense(n, len).ok_or("missing length row")?[0] as usize;
+                let row = g
+                    .types
+                    .get(&spell_word(width))
+                    .and_then(|t| g.dense(n, t))
+                    .ok_or("missing sequence")?;
+                let word = row.iter().map(|&s| s as u16).collect();
+                let at = group
+                    .into_iter()
+                    .map(|n| {
+                        (
+                            g.token_nodes().binary_search(&n).expect("Token occurrence"),
+                            n,
+                        )
+                    })
+                    .collect();
+                Ok(Remembered { word, at })
+            })
+            .collect()
     }
 
     /// The spellings remembered, with their occurrence counts, in first-seen order.
     pub fn remembered(&self, g: &Graph) -> Vec<(String, usize)> {
-        (self.remembered_nodes(g).iter())
+        (self.remembered_nodes(g).unwrap_or_default().iter())
             .map(|r| {
                 let w = r.word.iter().map(|&k| self.vocab.symbols[k as usize]);
                 (w.collect(), r.at.len())
@@ -232,7 +249,7 @@ impl SpellStep {
         let query: Vec<f64> = kernel::key_of(lp).iter().map(|&x| x as f64).collect();
         let now = g.token_nodes().len() as u64;
         let key = g.types.get(SPELL_KEY);
-        let weights: Vec<f64> = (self.remembered_nodes(g).iter())
+        let weights: Vec<f64> = (self.remembered_nodes(g)?.iter())
             .map(|r| {
                 r.at.iter().fold(0.0, |x, &(i, n)| {
                     let k = key.and_then(|t| g.dense(n, t)).unwrap_or(&[]);
@@ -322,18 +339,31 @@ impl SpellStep {
             return Ok((kernel::word_mode(&self.vocab, lp)?, 0));
         };
         let (cur, log_n) = self.prefix(g, goal);
-        let memory = self.remembered_nodes(g);
+        let memory = self.remembered_nodes(g)?;
         let words: Vec<&[u16]> = memory.iter().map(|r| r.word.as_slice()).collect();
-        let weights = (g.types.get(&spell_weights(words.len())))
-            .and_then(|t| g.dense(goal, t))
-            .unwrap_or(&[]);
-        if weights.len() != words.len() {
-            return Err(
-                "the spelled word's copy weights do not match the remembered spellings".into(),
-            );
+        use qlm_wgraph::policies::{ReadAddress, Typed};
+        let mut weights = Vec::new();
+        if !memory.is_empty() {
+            let policy = Typed {
+                candidates: Self::candidates(g).ok_or("missing spelling type")?,
+                row: g
+                    .types
+                    .get(&spell_weights(words.len()))
+                    .ok_or("missing spelling weights")?,
+            };
+            let mut pairs = policy
+                .scores(g, goal)
+                .map_err(|e| format!("spelling address: {e:?}"))?;
+            pairs.sort_unstable_by_key(|x| x.0);
+            for ((node, weight), group) in pairs.into_iter().zip(&memory) {
+                if node != group.at[0].1 {
+                    return Err("spelling address has a different anchor".into());
+                }
+                weights.push(weight);
+            }
         }
         let (v, p) = (&self.vocab, &self.params);
-        let out = kernel::spelling_mode(v, &self.ngram, p, &cur, log_n, &words, weights)?;
+        let out = kernel::spelling_mode(v, &self.ngram, p, &cur, log_n, &words, &weights)?;
         Ok((out, g.token_nodes().len() + cur.len() + 1))
     }
 }

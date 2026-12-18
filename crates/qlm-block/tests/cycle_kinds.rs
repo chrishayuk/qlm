@@ -101,6 +101,11 @@ fn an_effect_then_a_query_reads_the_new_version() {
     let cfg = config(2, 8, Bindings::Distinct);
     let out = run_cycle(&mut g, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
     assert_eq!(out.status, Status::Reached);
+    let events = g.nodes_of(qlm_wgraph::NodeKind::Event);
+    assert!(!events.is_empty());
+    for event in events {
+        assert_eq!(derived_from(&g, &t, event), [n]);
+    }
     // b (2) cannot give 3: only a gives to b, then each entity's new count is read
     let mut got: Vec<(Vec<TemplateStep>, Option<i64>)> = (out.chains.iter())
         .filter(|c| c.verdict == Verdict::Accept)
@@ -468,4 +473,24 @@ fn a_later_step_reads_one_output_of_a_multi_output_effect() {
     );
     assert_eq!(value(&g, &t, last(c)), Some(10));
     assert_eq!(derived_from(&g, &t, last(c)), [outputs[1], two]);
+}
+
+#[test]
+fn an_integer_on_an_entity_cannot_consume_an_effect_expansion() {
+    let alu = alu();
+    let (mut g, t) = graph();
+    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
+    g.set_attr(a, t.quantity.value, qlm_alu::Value::int(3))
+        .unwrap();
+    let fx = [give()];
+    let score = uniform(1);
+    let tr = EffectTransform {
+        effects: &fx,
+        score: &score,
+        alu: &alu,
+    };
+    let test = result_at(1);
+    let cfg = config(1, 8, Bindings::Distinct);
+    let out = run_cycle(&mut g, &t, None, &[a, b], &[], &[&tr], &test, &cfg, None).unwrap();
+    assert_eq!(out.expansions_by_kind, [0, 0, 0]);
 }

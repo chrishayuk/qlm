@@ -4,7 +4,7 @@
 //! the gate and the place read when it acted) is written on Token nodes by the caller.
 
 use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
-use super::{address, mix, project, read, settle, CopyParams, Reading};
+use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
 use qlm_program::capability::Id;
@@ -71,15 +71,40 @@ impl CopyRead {
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
-        let name = p.row(ADDRESS);
-        // the address rows borrowed from the graph (a node without one reads as empty)
-        let q: Vec<&[f64]> = (nodes.iter())
-            .map(|&n| self.dense(g, n, &name).unwrap_or(&[]))
-            .collect();
+        use qlm_wgraph::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query, ReadAddress};
+        let mut pairs = Vec::new();
+        if nodes.len() >= 3 {
+            let kind = g
+                .types
+                .get(&p.row(ADDRESS))
+                .ok_or("copy read: missing address type")?;
+            if g.dense_width(kind) != Some(p.a) {
+                return Err("copy read: wrong address width".into());
+            }
+            let policy = Bilinear {
+                query: Query::Dense(kind),
+                keys: Keys::Dense(kind),
+                candidates: Candidates::Successors {
+                    except: p.unknown.into(),
+                    modes: &p.sources,
+                },
+                bias: Bias::None,
+                kernel: Kernel::NegSquaredDistance,
+            };
+            pairs = policy
+                .scores(g, nodes[nodes.len() - 1])
+                .map_err(|e| format!("copy address: {e:?}"))?;
+            pairs.sort_unstable_by_key(|x| x.0);
+        }
+        let (places, scores) = pairs
+            .into_iter()
+            .map(|(n, s)| (nodes.binary_search(&n).expect("addressed Token"), s))
+            .unzip();
         let running = (nodes.last())
             .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
-        let reading = read(p, &history, &q, &evidence, &running)?;
+        let reading =
+            super::compute::from_scores(p, &history, places, scores, &evidence, &running)?;
         Ok(Gathered {
             history,
             reading,
