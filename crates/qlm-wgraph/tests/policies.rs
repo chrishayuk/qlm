@@ -212,3 +212,41 @@ fn equal_values_do_not_collapse_distinct_mentions_or_versions() {
         vec![(current, 1.), (old, 0.5), (result, 0.5)]
     );
 }
+
+#[test]
+fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
+    let mut g = fixture();
+    let r = g.types.id("role");
+    for (a, b, w) in [(0, 1, 1.), (0, 2, 2.), (1, 3, 3.), (2, 3, 4.), (2, 3, 4.)] {
+        g.add_edge(a, r, b, w).unwrap();
+    }
+    let mut walk = Walk {
+        starts: &[0],
+        exclude: &[1, 2],
+        second: Some(0.5),
+        combine: Combine::Max,
+        relations: Relations::Only(&[r]),
+        scoring: EdgeScore::Weight,
+    };
+    let paths = walk.paths(&g, 5).unwrap();
+    assert_eq!(
+        paths
+            .iter()
+            .map(|p| (p.start, p.first.dst, p.destination(), p.weight))
+            .collect::<Vec<_>>(),
+        [(0, 1, 3, 1.5), (0, 2, 3, 4.), (0, 2, 3, 4.)]
+    );
+    assert!(!std::ptr::eq(
+        paths[1].second.unwrap(),
+        paths[2].second.unwrap()
+    ));
+    assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 4.)]);
+    walk.combine = Combine::Sum;
+    assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 9.5)]);
+    assert!(matches!(
+        walk.paths(&g, 4),
+        Err(StateError::Budget("walk paths"))
+    ));
+    walk.starts = &[99];
+    assert!(walk.paths(&g, 5).is_err());
+}
