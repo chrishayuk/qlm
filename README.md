@@ -1,41 +1,58 @@
 # qlm
 
-**An experimental engine and statistical learning runtime for a graph-native language model.** The computation
-track is graph-native today; the language model's prediction is graph-mirrored, and its migration is in progress
-(`docs/architecture/status.md`).
+**QLM is an experimental engine for a language model that learns to compute over a graph of possibilities.**
+The graph holds facts, unresolved interpretations and computations that later evidence can change.
+The model learns through statistical estimation and local optimisation, without conventional neural
+networks or end-to-end neural training. Its operations run on a CPU. Training uses counts,
+expectation maximisation, matrix factorisation and local optimisation of individual components
+while their neighbours stay frozen. See the [learning constraints](docs/architecture/principles.md#3-learning-constraints-2026-12-08-tightened-the-same-day).
 
-qlm runs the computation of Q-LM, a language model built from explicit, independently learned
-operations that run on a CPU. Its parts are learned by counting, EM, selection by held-out gain,
-and, for the attention relevance and the readout, local gradients: each operation is fitted with
-its neighbours frozen, alternately, never by end-to-end backpropagation through a stack. It uses
-linear algebra (SVD embeddings, bilinear addressing, a linear-softmax readout); the claim is
-explicit, inspectable operations, not "no matrices".
+Imagine that two people named Tom enter a story. Both could explain the next word, “he”.
+QLM should be able to predict that word, keep both identities available and use a later clue to
+decide which Tom acted. A record of the winning word alone would leave nothing to reconsider.
 
-**Architecture:** [`docs/architecture/`](docs/architecture/README.md) explains each element. Its principles,
-[`docs/architecture/principles.md`](docs/architecture/principles.md), are the rules every change and experiment
-follows: graph-native, neural-network-free, no backpropagation beyond one frozen stage, and acquired capabilities as
-first-class objects.
+This is the design goal. Tests demonstrate parts of it with supplied identities and a test operator.
+Ordinary slot writes still use words as keys. The [production scorecards](docs/architecture/status.md#two-del4-scorecards)
+distinguish what the engine can represent from what a model has learned to do.
 
-**Graph-native: current and transitional.**
+## One graph, five decisions
+
+| Decision | What the model must learn |
+|---|---|
+| Address | Which occurrences and relationships matter here? |
+| Extend | Which possibilities deserve more computation now? |
+| Select | What should influence the next prediction? |
+| Commit | Which conclusions have enough support to settle? |
+| Retain | Which alternatives and dependencies might matter later? |
+
+The [architectural constitution](AGENTS.md#architectural-constitution) governs all five decisions.
+The [architecture guide](docs/architecture/README.md) describes the machinery and the
+[review criteria](docs/architecture/guardian.md) explain how to test it. B2Y remains the frozen
+behavioural reference. DEL4 can change its predictions when an intentional semantic change
+is tested against that reference.
+
+## What runs today
+
 - **Token prediction.** A story or composed session writes each token as a Token node on its working graph
   (`qlm-wgraph`). The block's attention addresses those nodes, and its value reads come from their rows. The token
   array path remains as the parity reference: both paths give the same predictions, bit for bit.
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
-  nodes, and are addressed by a counted table (`capability-address/1`).
+  nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
+  read does not yet use that table to choose newly admitted capabilities.
 - **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
   capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
   prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
-  and the gated copy read. Each reads the document's working graph. The numeric read still re-parses quantities from the text, and the private
-  stores listed under "Still transitional" remain.
+  and the gated copy read. The numeric read uses graph mentions for marked segments. It still parses
+  open segments and can fall back to text when it cannot store a closed segment.
 - **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
   model's own output.
 - **Still transitional.**
-  - The base story session (token history, first-pass states, role filters, story context and counts) keeps its
-    state in arrays beside the graph, and the token array read path remains.
+  - The base story session (token history, first-pass states, role filters, story context and counts) uses
+    caches checked against Token nodes. The token array read path remains available for parity.
   - Standalone sessions (`SlotSession`, `SpellSession`) keep their own state; the composed path uses neither of them.
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
-  - The numeric read keeps its own derivation enumeration, beam and scoring (selection is research, R26).
+  - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
   - Supplied rules remain (for example the slot read's `SlotRules`).
 - **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
   or not; saying never commits. (Fixed by #128; DEL3-B2, frozen before it, links committed Results only:

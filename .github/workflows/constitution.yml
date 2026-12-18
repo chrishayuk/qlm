@@ -12,18 +12,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: The PR answers the constitution's questions
-        env:
-          BODY: ${{ github.event.pull_request.body }}
+        shell: python
         run: |
-          missing=0
-          for h in "What did we unify?" "What did we remove?" "Which principle does this advance?" \
-                   "Where is semantic identity preserved?" "Relationship-only intervention" \
-                   "Missing, ambiguous or exhausted" "Behaviour against B2Y"; do
-            # the heading, followed by a non-empty, non-comment answer before the next heading
-            answer=$(printf '%s\n' "$BODY" | awk -v h="## $h" '
-              $0 == h {on=1; next}
-              /^## / {on=0}
-              on && !/^<!--/ && NF {print; exit}')
-            if [ -z "$answer" ]; then echo "unanswered: $h"; missing=1; fi
-          done
-          exit $missing
+          import json
+          import os
+          import re
+          import sys
+
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as event:
+              body = json.load(event)["pull_request"]["body"] or ""
+          body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S)
+          missing = {
+              "What did we unify?", "What did we remove?", "Which principle does this advance?",
+              "Where is semantic identity preserved?", "Relationship-only intervention",
+              "Missing, ambiguous or exhausted", "Behaviour against B2Y",
+          }
+          current = None
+          for line in body.splitlines():
+              line = line.strip()
+              if line.startswith("## "):
+                  current = line[3:].strip()
+              elif line and not line.startswith("#"):
+                  missing.discard(current)
+          for heading in sorted(missing):
+              print(f"Unanswered question — {heading}")
+          sys.exit(bool(missing))

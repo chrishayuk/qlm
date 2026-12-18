@@ -2,41 +2,45 @@
 
 This repository is the QLM engine (published): the implementation of QLM. `chrishayuk/q-lm` is
 experimentation only; its Python prototypes are parity references for mechanisms ported here.
-This file is the canonical statement of the architectural principles.
+This file contains the architectural constitution and the working rules for agents.
 
-## The constitution (read at the start of every session, and again after a context compaction)
+## Architectural constitution
 
-QLM is a language model whose intelligence comes from computation over a graph of possibilities. It is not a
-statistical language model that happens to contain a graph. Owner ruling, 18 December 2026. These ten principles bind
-every agent and every PR:
+Read these ten rules at the start of every session and again after context compaction.
+QLM aims to learn how to compute over a graph of possibilities. A graph that merely records
+a prediction made elsewhere cannot meet that goal.
 
-1. **The graph is the computational substrate.** It is authoritative, executable and editable.
-2. **Relationships carry semantics.** Preserve identity, direction, scope, history and provenance.
-3. **Possibilities coexist.** Preserve uncertainty until resolution is justified. Do not pick the top candidate.
-4. **Computation is shared.** Independent interpretations may reuse computational structure, and they keep their
-   distinct derivations.
-5. **Unresolved computation can wait** (Absys). Missing information keeps a pending relationship. It never
-   justifies a fallback to text or invented semantics.
-6. **One graph, five decisions:** Address, Extend, Select, Commit and Retain (principles.md §2.8).
-7. **Capabilities are acquired.** No task-specific engine mechanism and no specialist handler.
-8. **Statistics support graph computation.** Counts, vectors and means are allowed when they preserve the
-   distinctions that later computation needs.
-9. **Consolidate and delete.** Every replacement names what it supersedes and removes it in the same PR wherever
-   practical. Any exception is recorded with a removal condition.
-10. **B2Y is the baseline to beat.** It is frozen and runnable. Its implementation is not the specification: DEL4
-    may change predictions, checkpoints and fits, and is judged by causal, quality and cost gates. Exact parity is
-    required only for mechanical refactoring, replay and unaffected behaviour.
+1. **The graph drives computation.** Read, execute, write and re-address editable working state.
+   Rebuild caches from that state and the frozen model.
+2. **Relationships carry meaning.** Preserve occurrence identity, direction, scope, versions and
+   provenance. Equal words or values can have different referents.
+3. **Possibilities coexist.** An observed token can support several interpretations. Keep
+   incompatible branches separate until evidence justifies commitment.
+4. **Share work.** Evaluate equivalent computations once. Preserve each witness and its
+   dependencies without counting duplicate paths as independent evidence.
+5. **Unresolved computation can wait.** Record what is missing and what can resume the work.
+   Never invent a binding or silently switch to a different semantic path.
+6. **One graph, five decisions.** Address, Extend, Select, Commit and Retain have different
+   purposes. A poor immediate answer may be a valuable intermediate or a future explanation.
+7. **Acquire capabilities.** Keep executable knowledge in model data. Use shared machinery
+   without specialist predictors, benchmark routing or hard-coded answers.
+8. **Statistics support graph computation.** Pool scores for prediction only when later reads
+   can still distinguish the necessary identities, paths and alternatives.
+9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
+   Record every temporary exception, its owner and its exit test.
+10. **B2Y is the baseline to beat.** Freeze the reference. Require exact parity for equivalent
+    changes and unaffected controls. Justify semantic changes with causal and quality evidence.
 
-The Q-systems properties are mandatory DEL4 acceptance: packed alternatives, structural sharing, non-destructive
-rewriting, deferred commitment, incremental reweighting, independent retention, marginal prediction and pending
-computation. They are realised through the five decisions, with no separate subsystem. Familiar fixes that drift
-from them are architectural regressions even when tests and benchmarks pass. Examples: pick the best, fall back
-to text, deduplicate by value, overwrite, prune by immediate score, add a discriminative feature or a specialist
-handler.
+DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
+deferred commitment, incremental reweighting, marginal prediction, independent retention
+and pending computation.
+Use the same five decisions for all of them. Remove superseded code in the same PR where practical.
 
-Every production PR answers the questions in `.github/pull_request_template.md`; CI checks that it does. The
-architecture guardian (the independent reviewer) may block a PR that regresses these principles. The Rust agent
-owns implementation, the guardian conformity and delivery empirical acceptance.
+The engine owner implements. The independent architecture guardian can block a regression
+even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer the seven questions in the
+[PR template](.github/pull_request_template.md). CI checks for answers. Use the
+[production PR checklist](docs/architecture/guardian.md#production-pr-checklist) and
+[record open losses](docs/architecture/status.md#lost-identity-register).
 
 ## Read first: the architecture
 
