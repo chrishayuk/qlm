@@ -49,3 +49,32 @@ result that selection works by executing candidates against the state (MID-ADDRE
 - Recency and distance are features of the query or the candidates, not separate decay mechanisms.
 - Identity beats similarity for binding. Where an exact identity exists (an entity node), use exact or relation
   addressing; similarity is for when it does not.
+
+## ADDRESS-MIN-001 acceptance direction (18 December 2026)
+
+This is the provisional contract for convergence. Today's Address returns scored node
+ids. The counterexamples exercise graph primitives with supplied facts. They do not
+implement a learned query constructor or imply that one score or one hop will suffice.
+
+A query binds directed roles and specifies scope, snapshot and result semantics. Keep
+identity independent of display words. Resolve authoritative versions, withdrawals and
+dependency validity before filtering by a mutable role or projecting an answer. A valid
+historical occurrence may be ineligible now. Return occurrence and edge witnesses,
+source revision, operation identity and ordered dependency revisions where applicable.
+
+| Requested meaning | Correct result |
+|---|---|
+| Single fact | One justified binding, an explicit absence, or unresolved alternatives if the evidence cannot decide. |
+| Simultaneous facts | All compatible facts in scope. Normalising competing probabilities over them would imply a false choice. |
+| Aggregation | A transformation of compatible facts with explicit membership, duplicate policy and provenance. Keep mutually exclusive assignments separate. |
+| Unresolved interpretations | Preserve each admissible assignment with its own support until later evidence changes it. A stable tie order does not resolve identity. |
+
+Observe candidate discovery, arbitration, extraction and settlement separately. Test
+the surface answer, occurrence, relation and dependency independently. When a stage
+is unobservable record that limitation instead of inferring success from a matching word.
+
+Permanent Rust cases in `crates/qlm-block/tests/effects_support/address_min.rs` exercise
+ambiguous names with a role swap and deletion, inverse lookup after replacement, and
+a superseded operand returning to the same value. The test supplies the read sequence.
+Automatic enforcement across ordinary reads, tombstones, general snapshot queries
+and text-to-graph construction remain open. See [principles §2.7](principles.md).
