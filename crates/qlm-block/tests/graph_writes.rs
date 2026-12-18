@@ -424,3 +424,80 @@ fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
     );
     assert!(entity(&g, 3).is_none(), "nothing written");
 }
+
+fn node(kind: qlm_wgraph::NodeKind) -> GraphWrite {
+    GraphWrite::Node {
+        kind,
+        provenance: Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: "test".into(),
+        },
+    }
+}
+
+/// A list adds nodes: later writes name them `Place::New(i)`, and the record lists them in order.
+#[test]
+fn a_list_adds_nodes_that_later_writes_name() {
+    use qlm_wgraph::NodeKind::{Goal, Result};
+    let (mut g, t) = graph(4, 4);
+    let w = apply_writes(
+        &mut g,
+        Some(t),
+        &[
+            node(Goal),
+            node(Result),
+            edge(Place::New(0), "test/has", Place::New(1), 0.5, false),
+            edge(Token, "test/asks", Place::New(0), 1.0, false),
+        ],
+    )
+    .unwrap();
+    let [(k0, goal), (k1, result)] = w.nodes[..] else {
+        panic!("two nodes: {:?}", w.nodes)
+    };
+    assert_eq!((k0, k1), (Goal, Result));
+    assert_eq!(g.kind(goal), Some(Goal));
+    let has = g.types.get("test/has").unwrap();
+    assert_eq!(g.edges(goal, has)[0].dst, result);
+    assert_eq!(w.edges[1], (t, "test/asks".into(), goal, 1.0, false));
+}
+
+/// Node writes are all or nothing with the rest of the list, count against the node and edge budgets, may not add
+/// Tokens, and may not be named before they are added.
+#[test]
+fn node_writes_are_checked_before_anything_is_written() {
+    use qlm_wgraph::NodeKind::{Goal, Token as TokenKind};
+    let (mut g, t) = graph(2, 1);
+    let before = g.len();
+    let refused = |g: &mut Graph, w: &[GraphWrite]| apply_writes(g, Some(t), w).unwrap_err();
+    assert_eq!(
+        refused(&mut g, &[node(TokenKind)]),
+        WriteRefusal::Kind(TokenKind)
+    );
+    assert_eq!(
+        refused(
+            &mut g,
+            &[edge(Token, "r", Place::New(0), 1.0, false), node(Goal)]
+        ),
+        WriteRefusal::NoNew(0)
+    );
+    // a budget of one state node: two do not fit
+    let (mut small, s) = graph(1, 1);
+    assert!(matches!(
+        apply_writes(&mut small, Some(s), &[node(Goal), node(Goal)]).unwrap_err(),
+        WriteRefusal::Budget(_) | WriteRefusal::State(_)
+    ));
+    // a new node's edges count against max_edges
+    assert_eq!(
+        refused(
+            &mut g,
+            &[
+                node(Goal),
+                edge(Place::New(0), "r", Token, 1.0, false),
+                edge(Place::New(0), "r", Token, 1.0, false),
+            ]
+        ),
+        WriteRefusal::Budget("max_edges")
+    );
+    assert_eq!(g.len(), before, "nothing written");
+}
