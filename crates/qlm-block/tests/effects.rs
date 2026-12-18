@@ -409,3 +409,6 @@ fn effect_provenance_is_checked() {
 
 #[path = "effects_support/relationship.rs"]
 mod relationship;
+
+#[path = "effects_support/address_min.rs"]
+mod address_min;
