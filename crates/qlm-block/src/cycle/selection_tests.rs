@@ -310,7 +310,7 @@ fn expire_keeps_the_asked_candidates_and_releases_the_holder() {
     let held = g.types.id(HELD);
     g.add_edge(holder, held, goal, 1.0).unwrap();
     assert_eq!(
-        expire(&g, goal, holder, HELD),
+        expire(&g, goal, holder, HELD, &[]),
         vec![GraphWrite::RemoveEdges {
             from: Place::Node(holder),
             relation: HELD.into()
@@ -324,7 +324,7 @@ fn expire_keeps_the_asked_candidates_and_releases_the_holder() {
     g.add_edge(goal, asked, b, 1.0).unwrap();
     let committed = g.types.id(names::COMMITTED);
     g.set_attr(b, committed, Value::Bool(true)).unwrap();
-    let w = expire(&g, goal, holder, HELD);
+    let w = expire(&g, goal, holder, HELD, &[]);
     super::super::apply_writes(&mut g, None, &w).unwrap();
     assert_eq!(attr(&g, a, names::EXPIRED), Some(Value::Bool(true)));
     assert_eq!(attr(&g, c, names::EXPIRED), Some(Value::Bool(true)));
@@ -347,7 +347,7 @@ fn a_refused_expiry_leaves_the_graph() {
     g.add_edge(goal, cand, a, 1.0).unwrap();
     let held = g.types.id("test/held");
     g.add_edge(holder, held, goal, 1.).unwrap();
-    let w = expire(&g, goal, holder, "test/held");
+    let w = expire(&g, goal, holder, "test/held", &[]);
     let region = g
         .open_region(qlm_wgraph::StateBudgets {
             max_nodes: 4,
@@ -395,7 +395,7 @@ fn an_offer_only_retires_its_own_occurrences() {
                 } else {
                     (one, two, other, 0.75)
                 };
-                let w = expire(&g, first, holder, "test/held");
+                let w = expire(&g, first, holder, "test/held", &[]);
                 super::super::apply_writes(&mut g, None, &w).unwrap();
                 assert_eq!(attr(&g, shared, names::EXPIRED), None);
                 assert!(g.edges(first, candidate).is_empty());
@@ -415,7 +415,7 @@ fn an_offer_only_retires_its_own_occurrences() {
                     let w = commit(&g, last, remaining);
                     super::super::apply_writes(&mut g, None, &w).unwrap();
                 }
-                let w = expire(&g, last, holder, "test/held");
+                let w = expire(&g, last, holder, "test/held", &[]);
                 super::super::apply_writes(&mut g, None, &w).unwrap();
                 assert_eq!(attr(&g, shared, names::EXPIRED).is_some(), !commit_last);
                 assert_eq!(attr(&g, shared, names::COMMITTED).is_some(), commit_last);
@@ -435,11 +435,11 @@ fn another_holder_keeps_the_offer_and_stale_expiry_is_idempotent() {
     for n in [first, second] {
         g.add_edge(n, held, goal, 1.).unwrap()
     }
-    assert!(expire(&g, goal, absent, "test/held").is_empty());
+    assert!(expire(&g, goal, absent, "test/held", &[]).is_empty());
     for n in [first, second] {
-        let writes = expire(&g, goal, n, "test/held");
+        let writes = expire(&g, goal, n, "test/held", &[]);
         super::super::apply_writes(&mut g, None, &writes).unwrap();
-        assert!(expire(&g, goal, n, "test/held").is_empty());
+        assert!(expire(&g, goal, n, "test/held", &[]).is_empty());
         assert_eq!(g.edges(goal, cand).is_empty(), n == second);
         assert_eq!(attr(&g, result, names::EXPIRED).is_some(), n == second);
     }
@@ -460,7 +460,7 @@ fn asked_result_of_a_closed_goal_is_committed() {
     }
     let w = commit(&g, goal, b);
     super::super::apply_writes(&mut g, None, &w).unwrap();
-    let w = expire(&g, goal, holder, HELD);
+    let w = expire(&g, goal, holder, HELD, &[]);
     super::super::apply_writes(&mut g, None, &w).unwrap();
     let kept: Vec<NodeId> = g.edges(goal, cand).iter().map(|e| e.dst).collect();
     assert_eq!(kept, vec![b], "the closed Goal keeps only its asked Result");
@@ -477,5 +477,5 @@ fn asked_result_of_a_closed_goal_is_committed() {
     .unwrap();
     g.add_edge(next, cand, b, 1.0).unwrap();
     let items = g.edges(next, cand);
-    assert!(lifetime::retiring(&g, next, cand, &items).is_empty());
+    assert!(lifetime::retiring(&g, next, cand, &items, &[]).is_empty());
 }

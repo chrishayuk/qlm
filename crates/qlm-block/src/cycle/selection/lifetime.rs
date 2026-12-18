@@ -2,6 +2,11 @@
 //! retired only when no remaining membership depends on it. All sets here
 //! are transient traversals over one graph snapshot.
 //!
+//! Holders: another Goal's `candidate` membership, an observation's `expresses`
+//! edge (a saying holds every Result that explains it, committed or not), and
+//! the Results a settlement is about to express (`kept`, written in the same
+//! list as the expiry).
+//!
 //! A closed Goal keeps its `candidate` edge to the Result it `asked` for. Today
 //! that Result is always committed, so it never reaches [`retiring`]. When
 //! commitment is deferred, an asked but uncommitted Result would count as held
@@ -46,8 +51,21 @@ fn dependencies(
 /// reaches an affected Result, even via a child outside the closing offer.
 /// Each pass visits at most the bounded graph's nodes and adjacent edges.
 /// Never iterate a hash set to schedule writes.
-pub(super) fn retiring(g: &Graph, goal: NodeId, candidate: TypeId, items: &[Edge]) -> Vec<NodeId> {
+pub(super) fn retiring(
+    g: &Graph,
+    goal: NodeId,
+    candidate: TypeId,
+    items: &[Edge],
+    kept: &[NodeId],
+) -> Vec<NodeId> {
     let from = g.types.get(names::DERIVED_FROM);
+    let expresses = g.types.get(names::EXPRESSES);
+    let observed = |n: NodeId| {
+        kept.contains(&n)
+            || expresses.is_some_and(|r| {
+                (g.incoming(n, r).into_iter()).any(|t| g.kind(t) == Some(NodeKind::Token))
+            })
+    };
     let mut retiring = dependencies(g, items.iter().map(|e| e.dst), from);
     let mut seen = HashSet::new();
     let mut pending = retiring.clone();
@@ -56,9 +74,10 @@ pub(super) fn retiring(g: &Graph, goal: NodeId, candidate: TypeId, items: &[Edge
         if !seen.insert(n) {
             continue;
         }
-        if g.incoming(n, candidate)
-            .into_iter()
-            .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
+        if observed(n)
+            || g.incoming(n, candidate)
+                .into_iter()
+                .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
         {
             retained.push(n);
         } else if let Some(rel) = from {

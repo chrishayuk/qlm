@@ -255,9 +255,11 @@ pub(super) fn offer_in_region(
         let Some(i) = top else {
             return Ok(None);
         };
-        // the selector's choice: the Goal asked for this Result, and it (with what it consumed) is committed
-        let choice = crate::cycle::selection::commit(g, goal, nodes[i]);
-        let chosen = crate::cycle::apply_writes(g, None, &choice).map_err(|e| e.to_string())?;
+        // Deferred commitment (Q-systems): the offer commits no Result. Every derivation stays a weighted
+        // candidate of the Goal; a saying later holds the Results that explain the value it says
+        // (`expresses`), and the rest expire with the offer.
+        let _ = nodes[i];
+        let chosen = crate::cycle::AppliedWrites::default();
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {

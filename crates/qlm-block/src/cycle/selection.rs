@@ -75,6 +75,9 @@ pub mod names {
     pub const EXPIRED: &str = "status/expired";
     /// Result → each node it was derived from.
     pub const DERIVED_FROM: &str = "derived_from";
+    /// A saying's support: Token `--expresses-->` each Result that produced the said value. An observation holds
+    /// its explanations: a Result it expresses does not expire with the offer that made it.
+    pub const EXPRESSES: &str = "expresses";
 }
 
 /// When a read's gate opens.
@@ -309,7 +312,13 @@ pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
 /// One occurrence is (relation, holder, goal). Apply one closure at a time
 /// on the snapshot used to plan it. Never concatenate independently planned
 /// expiries. The next closure must observe the preceding writes.
-pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<GraphWrite> {
+pub fn expire(
+    g: &Graph,
+    goal: NodeId,
+    holder: NodeId,
+    relation: &str,
+    kept: &[NodeId],
+) -> Vec<GraphWrite> {
     let Some(rel) = g.types.get(relation) else {
         return vec![];
     };
@@ -343,7 +352,7 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
             .map(|e| e.dst)
             .collect();
         let candidates = g.edges(goal, candidate);
-        for n in lifetime::retiring(g, goal, candidate, &candidates) {
+        for n in lifetime::retiring(g, goal, candidate, &candidates, kept) {
             w.push(GraphWrite::Attr {
                 at: Place::Node(n),
                 name: names::EXPIRED.into(),

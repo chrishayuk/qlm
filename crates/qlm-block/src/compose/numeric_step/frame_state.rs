@@ -468,8 +468,8 @@ impl NumericStep {
         })?;
         (g.edges(saying, t.expresses).into_iter())
             .filter(|e| {
-                g.attr(e.dst, t.committed) == yes
-                    && g.attr(e.dst, t.rejected) != yes
+                // an expressed Result explains the saying whether or not it was committed
+                g.attr(e.dst, t.rejected) != yes
                     && g.attr(e.dst, t.expired) != yes
                     && g.attr(e.dst, t.value) == Some(value)
                     && !used.contains(&e.dst)

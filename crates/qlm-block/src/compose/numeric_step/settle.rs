@@ -146,6 +146,10 @@ impl NumericStep {
         if ends.answered {
             w.push(attr(Place::Token, NUMERIC_ANSWERED, Value::Bool(true)));
         }
+        let said_results: Vec<(NodeId, f64)> = ends
+            .said
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.results.clone());
         if let Some(s) = ends.said {
             let back = (s.tokens.checked_sub(1)).ok_or("a said value over no Token node")?;
             let first = token(back);
@@ -191,11 +195,14 @@ impl NumericStep {
             w.push(edge(Place::Token, NUMERIC_OFFER, Place::Node(goal), weight));
         }
         if let Some((goal, holder)) = ends.expire {
+            // what this settlement's saying expresses is held by it: not expired with the offer
+            let kept: Vec<NodeId> = said_results.iter().map(|r| r.0).collect();
             w.extend(crate::cycle::selection::expire(
                 g,
                 goal,
                 holder,
                 NUMERIC_OFFER,
+                &kept,
             ));
         }
         Ok(Settlement {
