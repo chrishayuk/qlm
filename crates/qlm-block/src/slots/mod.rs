@@ -25,7 +25,7 @@
 
 pub mod read;
 mod versions;
-pub use versions::{commit_binding, Binding};
+pub use versions::{commit_binding, Binding, VersionError};
 mod session;
 
 pub use read::ReadTables;

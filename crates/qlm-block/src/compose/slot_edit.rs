@@ -75,6 +75,9 @@ pub enum SlotEditError {
     MoveToItself { entity: u32 },
     /// The entity has no slot of the class.
     EmptySlot { entity: u32, class: u32 },
+    /// A word-keyed slot edit on a session that keeps slot history: the edit cannot name which occurrence it
+    /// changes (versioned edits go through identity-bound bindings).
+    Versioned,
     /// The shared write routine refused the slot's write (nothing written).
     Write(WriteRefusal),
     /// The graph refused to remove the slot (nothing removed).
@@ -119,6 +122,9 @@ impl std::fmt::Display for SlotEditError {
             }
             SlotEditError::EmptySlot { entity, class } => {
                 write!(f, "entity {entity} has no slot {class}")
+            }
+            SlotEditError::Versioned => {
+                f.write_str("a word-keyed slot edit cannot name an occurrence of a versioned slot")
             }
             SlotEditError::Write(e) => write!(f, "{e:?}"),
             SlotEditError::State(e) => write!(f, "{e:?}"),
@@ -358,9 +364,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     pub(super) fn slots_to_edit(&self) -> Result<SlotConfig, GraphEditError> {
         self.editable()?;
         if self.versioned_slots() {
-            return Err(GraphEditError::Slot(SlotEditError::State(
-                StateError::Malformed("word-keyed edits cannot version a slot"),
-            )));
+            return Err(GraphEditError::Slot(SlotEditError::Versioned));
         }
         (self.slot_config().cloned()).ok_or(GraphEditError::Slot(SlotEditError::NoSlotRead))
     }

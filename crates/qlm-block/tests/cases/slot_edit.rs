@@ -1095,23 +1095,25 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
     for t in [7, 35] {
         s.push(t).unwrap();
     }
-    let before = entries(&s);
-    assert!(s.push(end).unwrap_err().contains("version budget"));
+    // A third version of 7's class-2 slot reaches the bound of two: ordinary text settles, and the oldest
+    // occurrence is retired (counted) instead of the text being refused.
+    s.push(end).unwrap();
     let g = s.document().graph();
     let view = SlotView::of(&g);
     let source = view.candidates(7)[0];
-    let prior = view.candidates(17)[0];
     assert_eq!(
-        view.binding_at(source, 2, 1).unwrap().unwrap().target,
-        prior
+        view.binding_at(source, 2, 1),
+        Err(qlm_block::slots::VersionError::Retired)
     );
     assert_eq!(
-        view.binding_at(prior, 1, 1).unwrap().unwrap().target,
-        source
+        view.binding_at(source, 2, u64::MAX)
+            .unwrap()
+            .unwrap()
+            .target,
+        view.candidates(35)[0]
     );
     drop(g);
     assert!(s.replay_difference().unwrap().is_none());
-    assert_eq!(entries(&s), before);
 }
 
 #[test]

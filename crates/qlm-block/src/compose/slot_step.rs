@@ -33,6 +33,9 @@ use std::sync::Arc;
 
 /// The version of what a slot step's content means. Part of its id.
 pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/2";
+/// The same, for a step that keeps a bounded history of every slot it writes (`max_versions`): its transitions
+/// differ, so its id does.
+pub const SLOT_STEP_VERSIONED_SEMANTICS: &str = "qlm-block/slot-step/3";
 
 /// The relations of the step's edges (see the module docs).
 pub const SLOT_READ: &str = "slots.read";
@@ -106,7 +109,7 @@ impl SlotStep {
             return Err(format!("end token {end} outside the vocabulary"));
         }
         let mut h = ContentHasher::new(if stage.rules.max_versions.is_some() {
-            "qlm-block/slot-step/3"
+            SLOT_STEP_VERSIONED_SEMANTICS
         } else {
             SLOT_STEP_SEMANTICS
         });
