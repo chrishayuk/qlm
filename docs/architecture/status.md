@@ -225,7 +225,9 @@ query includes replaying its prefix. The frozen Python package has no such metho
   any contextual projection or story distance maps. The resulting contribution is separate.
   The sentence START is a Sentence node. Inside a spelling these reads are cached and inactive.
 - Step records name the operator content id. Copy includes places and successors. Selection
-  reports additions to probability mass. Exact records hit counts and the two weighted log
+  reports the actual copy additions consumed by the mix, verified in order. Slot, value,
+  Boolean, after-answer and in-word projections report NotCovered when active until source
+  identities and settlement links are available. Exact records hit counts and the two weighted log
   terms before normalisation. Evidence records bias, ordered recency and context contributions,
   then the per-word topic term, checked against scores before mixing.
 - Numeric terms are reconstructed from graph Results by the policy that made the read.
