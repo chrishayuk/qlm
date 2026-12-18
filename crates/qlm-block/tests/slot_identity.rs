@@ -1,4 +1,4 @@
-//! Supplied bindings. Keep bound witnesses out of legacy lexical settlement.
+//! Supplied bindings. The observable projection retains the maximum, never a sum.
 use qlm_block::slots::SlotView;
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
@@ -43,9 +43,11 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     let view = SlotView::of(&g);
     assert_eq!(view.candidates(1), [1, 2]);
     assert!(view.candidates(7).is_empty());
-    // Token 0 shadows both namesakes in the legacy word index. The new
-    // candidate API must skip it, without feeding pooled weights to settlement.
-    assert!(view.weights(&[1], &cfg, &[]).is_empty());
+    // Token 0 shadows the lexical index but cannot supply a binding.
+    assert!(!view.contains(1)); // Legacy comparison and slots() agree.
+    assert!(view.slots(1).is_none());
+    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 1.), (3, 1.)]);
+    assert!(view.transition(1, &[2], &cfg, 3).is_err());
     assert_eq!(view.paths_from(1, &cfg, &[], 2).unwrap()[0].weight, 0.5);
     assert_eq!(view.paths_from(2, &cfg, &[], 1).unwrap()[0].weight, 1.);
     assert!(view.paths_from(2, &cfg, &[4], 1).unwrap().is_empty());
@@ -59,17 +61,12 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     );
     assert!(view.paths_from(0, &cfg, &[], 2).is_err());
     assert!(view.paths_from(1, &cfg, &[], 1).is_err());
-    // Removing the shadow exposes the first legacy focus. Never transfer
-    // node 4's higher score onto the word that resolves to node 3.
     g.set_attr(0, label, qlm_alu::Value::int(7)).unwrap();
-    assert_eq!(
-        SlotView::of(&g).weights(&[1], &cfg, &[]),
-        [(2, 0.5), (3, 1.)]
-    );
+    assert!(SlotView::of(&g).transition(1, &[2], &cfg, 3).is_err());
     // Edit only a relationship. Equal output, different causal witness.
     g.set_edge(2, r, 3, 2.).unwrap();
     let view = SlotView::of(&g);
-    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 0.5), (3, 1.)]);
+    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 1.), (3, 1.)]);
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3
