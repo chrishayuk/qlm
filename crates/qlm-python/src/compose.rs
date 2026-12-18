@@ -462,6 +462,12 @@ impl PyComposedSession {
     fn pushed(&self) -> usize {
         self.inner.pushed()
     }
+    /// Whether the session has ended: a request failed and could not be rolled back (an engine fault). Every other
+    /// failed read, push or edit is rolled back to the committed transitions, and the session goes on.
+    #[getter]
+    fn broken(&self) -> bool {
+        self.inner.broken()
+    }
     /// The document's BASE token stream, in order (the engine's own record): the base-vocabulary ids that reached
     /// the base story session. Not every id pushed: with the open vocabulary, a spelled word's SPELL, character and
     /// EOW ids are one base token (the unknown token), so `len(tokens())` can be less than `pushed`.
