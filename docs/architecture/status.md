@@ -1,6 +1,6 @@
 # Status: implemented, transitional, target
 
-**Last updated:** 2026-12-18, evening (main 16be77c, after #204; checked against the source, not the PR
+**Last updated:** 2026-12-18, evening (main bca9a82, after #207; checked against the source, not the PR
 descriptions). Classes:
 - **F**: implemented, fundamental.
 - **O**: an efficient implementation of a fundamental operation, kept.
@@ -11,7 +11,7 @@ The full inventory is [`../stocktake/`](../stocktake/README.md). The gap registe
 [graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
 where they disagree with "Current state", "Current state" is right.
 
-## Current state (18 December 2026, main 16be77c)
+## Current state (18 December 2026, main bca9a82)
 
 Delivery froze DEL4-base-3 on ef9570a (#193) with the unchanged B2Y checkpoint.
 The shared scorer followed in #194 (4f7215a). Delivery qualified DEL4-base-4 on 4b220e6
@@ -44,6 +44,13 @@ Also on main since 13 December, and stale in the sections below:
   acquired-only mode.
 - **Model identity of `with_*`.** A model changed in memory has its own identity (`Model::derived_from`).
 
+### Five decisions and the completion test
+
+[Principles §2.8](principles.md) landed in #207. Address, Extend, Select, Commit and Retain are
+distinct decisions over one graph. The change was documentation only. All six conditions below
+must pass in ordinary production execution before DEL4 qualifies. The current count is zero complete,
+four partial and two unmet.
+
 ### The DEL4 promotion conditions, by the code
 
 The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL4 regardless of performance. This is a reading of the code at
@@ -51,10 +58,10 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
 
 | condition | state | evidence |
 |---|---|---|
-| 1 one authoritative working graph | **partly** | A composed session's Tokens, Sentences, slots, spelling, numeric read and effects share one graph. Authority is the graph plus the committed-transition log (`compose/reconstruct/authority.rs`); overwritten slot history survives only through replay. Standalone `Session` and the array path keep no graph |
+| 1 one authoritative working graph | **partly** | A composed session's Tokens, Sentences, slots, spelling and numeric read share the document graph. Effects can use that graph when explicitly invoked. Authority is the graph plus the committed-transition log (`compose/reconstruct/authority.rs`); overwritten slot history survives only through replay. The standalone array path keeps no token graph |
 | 2 one execution model | **partly** | Composed distribution steps and numeric derivations run on `run_cycle`, with one refusal rule (`Invocable::classify`). `invoke_step` and `effects::apply` still run outside the driver. The `prepare` and read-phase writes bypass `apply_writes` (`ComposedSession::last_writes`). Errors are `String` at `propose` and `run_cycle` |
 | 3 one addressing and selection framework | **no** | Five readers implement `Address` (block attention, Capability nodes, copy, spelling, slots); seven do not (above). `Selection::apply` decides only the gated families (copy, value, Boolean, after-answer, in-word, slot). Exact memory, mask evidence, the evidence read, spelling, the derivation softmax, `said_result` and the counted gate's λ decide outside it. Distribution steps run in a fixed order with a beam of one |
-| 4 no independent semantic stores | **no** | Semantic state off the graph: the numeric read's selector (`ComposedSession.policy`); the standalone `SlotSession`, `SpellSession` and `ValueReadSession` (exposed to Python); collection state (research Python only); prior slot values (overwritten). Value traces, `read_log` and `graph_edits` are reports beside the graph |
+| 4 no independent semantic stores | **no** | Audit mutable selector state in `ComposedSession.policy` separately from frozen scoring parameters. Remaining concerns include the standalone `SlotSession`, `SpellSession` and `ValueReadSession` (exposed to Python); collection state (research Python only); prior slot values (overwritten). Value traces, `read_log` and `graph_edits` are reports beside the graph |
 | 5 every prediction traceable and causally editable | **partly** | See "Traceability gaps". Edit regressions exist for tokens, slots and graph relations (`tests/cases/`) |
 | 6 capabilities acquired without engine change | **partly** | Admission, checkpoint, load and execution need no engine change. Selection stops: the numeric scorer refuses a capability whose name has no fitted `op_symbols` entry (`PolicyError::MissingSymbol`), and the fitted `capability-address/1` section is loaded but read by no composed session or `qlm run`. The Python admission test reuses the symbol `ADD` |
 
@@ -83,6 +90,44 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
 - **Learning:** no change since 12 December. The `fit/` modules (attention, values, interaction, story read, HMM,
   reads) keep their class B credit ([credit-audit.md](credit-audit.md)); no new mechanism adds credit.
 - **Open draft:** #205 (explicit slot updates with identity and as-of reads; caller-supplied identities only).
+
+### Production convergence backlog
+
+These are acceptance requirements. Each change needs independent source review, ordinary session
+evidence, causal edits with reversal and unrelated controls, and qualification of the exact revision.
+Record checkpoint, engine binary, configuration and population hashes separately for each result.
+
+1. **Graph semantics (1, 4, 5).** Integrate bounded versioned writes, occurrence-scoped offer expiry
+   and ordinary span history. Construct weighted mention-to-entity relationships from input. Multiple
+   namesakes and unresolved mass must survive observation. Keep jointly true facts distinct from
+   mutually exclusive readings. Check the exact source, direction, path and revision after settlement.
+   Resolve version validity before filtering inverse queries. Reject stale derived dependencies even
+   when the answer is unchanged.
+2. **Execution and decisions (2, 3, 4).** Move standalone invocation and effects onto the cycle, route prepare
+   and read-phase mutations through the checked write plan and carry typed refusals to the boundary.
+   Before migrating the outstanding readers and decisions listed above, extend the shared contract.
+   A candidate needs an occurrence identity, eligible scope and snapshot, directed witnesses and
+   dependencies. Keep immediate prediction, extension utility and retention value independent.
+   Record observation, reweighting, commitment and retirement separately. Project output weights
+   only while preserving the references needed for subsequent work. Bound fan-out and report refused
+   work. Test extension and retention independently with matched budgets and test transfer with frozen parameters.
+   Quarantine standalone semantic stores. Frozen parameters may stay in checkpoint tables.
+   Mutable decisions must be recoverable from graph state and the committed transitions.
+3. **Observability and acquisition (5, 6).** Account for every contribution, then verify the mask,
+   base readout and spelling arithmetic. Check identity-dependent projections using stored witnesses.
+   Promote the composed Python API with compatibility aliases and expose session failure state.
+   A graph default for block sessions needs a documented token budget, no-argument compatibility
+   and an explicit array parity path. Use graph-addressed capabilities in composed selection and
+   fit the required statistics in the engine. Test a new operation without borrowing a known symbol.
+
+**Integrated acceptance scenario.** Feed ordinary text describing two people named Lily, one with
+three apples and the other with five pears, then Tom giving the first Lily two apples. Supply neither
+graph facts nor answer destinations. Require distinct identities, directed ownership and transfer,
+the earlier three and current five, isolation of the other five, and persistent alternatives while
+a referent is unresolved. Check ordered operand identities, independent acquisition and use of the
+operation without an engine edit, complete evidence and replay. Edit the first quantity, verify all
+dependent results and untouched facts, then reverse the edit. A correct token alone cannot pass.
+This scenario supplements the six conditions. It has no registered passing result.
 
 ## Fixed: expression was tied to commitment (#128)
 
