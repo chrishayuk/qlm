@@ -17,6 +17,11 @@ processes that operate on one architecture:
                      events · goals · results · capability occurrences
 ```
 
+[One graph, five decisions](principles.md#2-graph-native-requirements-2026-12-08)
+governs how QLM addresses, extends, selects, commits and retains graph occurrences.
+The execution cycle above describes how work is performed. The five decisions describe
+what controls that work and what survives it.
+
 ## The elements
 
 | element | document | responsibility |
