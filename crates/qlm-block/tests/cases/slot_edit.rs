@@ -1095,25 +1095,38 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
     for t in [7, 35] {
         s.push(t).unwrap();
     }
-    // A third version of 7's class-2 slot reaches the bound of two: ordinary text settles, and the oldest
-    // occurrence is retired (counted) instead of the text being refused.
     s.push(end).unwrap();
     let g = s.document().graph();
     let view = SlotView::of(&g);
     let source = view.candidates(7)[0];
+    let prior = view.candidates(17)[0];
+    use qlm_block::slots::{RetirementReason, Visibility};
     assert_eq!(
-        view.binding_at(source, 2, 1),
-        Err(qlm_block::slots::VersionError::Retired)
+        view.visibility_at(source, 2, 0).unwrap(),
+        Visibility::Absent
     );
     assert_eq!(
-        view.binding_at(source, 2, u64::MAX)
-            .unwrap()
-            .unwrap()
-            .target,
-        view.candidates(35)[0]
+        view.visibility_at(source, 2, 2).unwrap(),
+        Visibility::Retired {
+            source,
+            class: 2,
+            revision: 1,
+            at_token: *g.token_nodes().last().unwrap(),
+            reason: RetirementReason::VersionBudget
+        }
+    );
+    assert!(view.binding_at(source, 2, 1).is_err());
+    assert_eq!(
+        view.binding_at(source, 2, 3).unwrap().unwrap().target,
+        view.candidates(29)[0]
+    );
+    assert_eq!(
+        view.binding_at(prior, 1, 1).unwrap().unwrap().target,
+        source
     );
     drop(g);
     assert!(s.replay_difference().unwrap().is_none());
+    assert_eq!(entries(&s)[&7][&2].value, 35);
 }
 
 #[test]
@@ -1135,4 +1148,148 @@ fn span_versions_distinguish_legacy_operator_and_reject_zero() {
     stage.rules.max_versions = Some(0);
     assert!(step(stage).is_err());
     assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
+}
+
+#[test]
+fn span_versions_protect_dependencies_and_refuse_only_when_all_are_held() {
+    use qlm_block::slots::{SlotView, SlotWriteError, Visibility};
+    let m = model();
+    let end = m.end() as u32;
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = Some(2);
+    let d = data(&m).slots.unwrap();
+    let step = SlotStep::new(d.slots, d.tables, stage, end).unwrap();
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let mut s = session(&c, &m);
+    // Read revision one in a query span, then write two new revisions.
+    for t in [7, 5, end, 7, 5, 14, end, 7, 23, end, 7, 29, end] {
+        s.push(t).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let view = SlotView::of(&g);
+        let source = view.candidates(7)[0];
+        assert_eq!(
+            view.binding_at(source, 2, 1).unwrap().unwrap().target,
+            view.candidates(5)[0]
+        );
+        assert!(matches!(
+            view.visibility_at(source, 2, 2).unwrap(),
+            Visibility::Retired { revision: 2, .. }
+        ));
+        assert_eq!(
+            view.binding_at(source, 2, 3).unwrap().unwrap().target,
+            view.candidates(29)[0]
+        );
+    }
+    for t in [7, 29, 14, end, 7, 35] {
+        s.push(t).unwrap();
+    }
+    let before = entries(&s);
+    let words = s.document().tokens();
+    assert!(matches!(
+        step.checked_writes(&s.document().graph(), end),
+        Err(SlotWriteError::AllVersionsRequired {
+            class: 2,
+            limit: 2,
+            ..
+        })
+    ));
+    assert!(s.push(end).unwrap_err().contains("version budget"));
+    assert_eq!(entries(&s), before);
+    assert_eq!(s.document().tokens(), words);
+    assert!(!s.broken());
+    assert!(s.replay_difference().unwrap().is_none());
+}
+
+#[test]
+fn span_versions_two_hop_read_requires_both_directed_occurrences() {
+    use qlm_block::slots::SlotView;
+    let m = model();
+    let end = m.end() as u32;
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = Some(1);
+    stage.carry = false;
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    for key in [7, 17] {
+        let mut s = session(&c, &m);
+        for t in [7, 17, end, 17, 5, end, 7, 5, 14, end] {
+            s.push(t).unwrap();
+        }
+        {
+            let g = s.document().graph();
+            let v = SlotView::of(&g);
+            let token = g.token_nodes()[7];
+            let edges = g.edges(token, g.types.get("slot/requires/2").unwrap());
+            assert_eq!(edges.len(), 2);
+            for (src, rev) in [(7, 1.), (17, 2.)] {
+                assert!(edges
+                    .iter()
+                    .any(|e| e.dst == v.candidates(src)[0] && e.weight == rev));
+            }
+        }
+        s.push(key).unwrap();
+        s.push(23).unwrap();
+        assert!(s.push(end).unwrap_err().contains("every occurrence"));
+        assert!(s.replay_difference().unwrap().is_none());
+    }
+}
+
+#[test]
+fn span_versions_charge_retirement_metadata_to_the_document_bound() {
+    use qlm_block::slots::{RetirementReason, SlotView, Visibility};
+    let m = model();
+    let end = m.end() as u32;
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = Some(1);
+    stage.carry = false;
+    let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
+    let values = [5, 23, 5, 23, 5, 23];
+    let cap = 3 * values.len();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, cap, Some(Box::new(Flat)))
+        .unwrap();
+    for value in values {
+        for t in [7, value, end] {
+            s.push(t).unwrap();
+        }
+    }
+    let verify = |s: &Session| {
+        let g = s.document().graph();
+        let source = SlotView::of(&g).candidates(7)[0];
+        let markers = g.edges(source, g.types.get("slot/retired/budget/2").unwrap());
+        assert_eq!(markers.len(), values.len() - 1);
+        for i in 1..values.len() {
+            assert_eq!(
+                SlotView::of(&g).visibility_at(source, 2, i as u64).unwrap(),
+                Visibility::Retired {
+                    source,
+                    class: 2,
+                    revision: i as u64,
+                    at_token: g.token_nodes()[3 * i + 2],
+                    reason: RetirementReason::VersionBudget
+                }
+            );
+        }
+        // before the first binding nothing was bound: absent, not retired
+        assert_eq!(
+            SlotView::of(&g).visibility_at(source, 2, 0).unwrap(),
+            Visibility::Absent
+        );
+        assert_eq!(SlotView::of(&g).binding_at(source, 2, 0).unwrap(), None);
+        assert_eq!(g.token_nodes().len(), cap);
+    };
+    verify(&s);
+    assert!(s.push(7).is_err());
+    verify(&s);
+    assert!(s.replay_difference().unwrap().is_none());
 }

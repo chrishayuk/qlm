@@ -99,6 +99,7 @@ pub use session::{
 };
 pub use slot_step::{
     SlotStep, SLOT_CONDITION, SLOT_FOCUS, SLOT_LAST, SLOT_READ, SLOT_STEP_SEMANTICS,
+    VERSIONED_SLOT_STEP_SEMANTICS,
 };
 pub use spell_step::{
     spell_word, SpellStep, SPELL_KEY, SPELL_LENGTH, SPELL_NEXT, SPELL_QUERY, SPELL_STEP_SEMANTICS,

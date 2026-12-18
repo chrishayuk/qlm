@@ -1,5 +1,5 @@
 //! Supplied identity and updates only. No lexical rule chooses a referent.
-use qlm_block::slots::{commit_binding, Binding, SlotView, VersionError};
+use qlm_block::slots::{commit_binding, Binding, SlotView};
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 fn fixture(max_edges: usize) -> Graph {
@@ -83,13 +83,8 @@ fn refused_update_keeps_current_and_prior_occurrences() {
     for rev in [0, 1, 1 << 53, u64::MAX] {
         assert!(commit_binding(&mut g, fact(0, 4, rev), 2).is_err())
     }
-    // at the retention bound the oldest occurrence is retired, never refused, and an as-of read before the
-    // oldest retained one says so instead of claiming none
-    let mut kept = g.clone();
-    commit_binding(&mut kept, fact(0, 4, 2), 1).unwrap();
-    let view = SlotView::of(&kept);
-    assert_eq!(view.binding_at(0, 0, 2).unwrap(), Some(fact(0, 4, 2)));
-    assert_eq!(view.binding_at(0, 0, 1), Err(VersionError::Retired));
+    // an explicit binding keeps its hard bound: only the span policy retires, and only an unpinned occurrence
+    assert!(commit_binding(&mut g, fact(0, 4, 2), 1).is_err());
     assert!(commit_binding(&mut g, fact(0, 4, 2), 0).is_err());
     assert!(commit_binding(&mut g, fact(0, 99, 2), 2).is_err());
     commit_binding(&mut g, fact(0, 4, 2), 2).unwrap();
@@ -144,41 +139,4 @@ fn lexical_interventions_do_not_erase_bound_history() {
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.binding_at(0, 0, 2).unwrap(), Some(fact(0, 3, 2)));
     assert_eq!(view.slots(1).unwrap()[&0].value, 4);
-}
-
-/// Retention keeps the newest `max_versions` occurrences, retires the rest in order, and counts every one: the
-/// count of versions ever written is the retained ones plus the retired ones.
-#[test]
-fn retention_retires_the_oldest_and_counts_every_version() {
-    let mut g = fixture(4);
-    let targets = [2, 3, 4, 2, 3];
-    for (i, &t) in targets.iter().enumerate() {
-        commit_binding(&mut g, fact(0, t, i as u64 + 1), 3).unwrap();
-    }
-    let view = SlotView::of(&g);
-    for at in 1..=2 {
-        assert_eq!(view.binding_at(0, 0, at), Err(VersionError::Retired));
-    }
-    for at in 3..=5 {
-        assert_eq!(
-            view.binding_at(0, 0, at).unwrap(),
-            Some(fact(0, targets[at as usize - 1], at))
-        );
-    }
-    let attr = |name: &str| g.attr(0, g.types.get(name).unwrap()).cloned();
-    assert_eq!(attr("slot/versions/0"), Some(qlm_alu::Value::int(5)));
-    assert_eq!(attr("slot/retired/0"), Some(qlm_alu::Value::int(2)));
-    let history = g.types.get("slot/history/0").unwrap();
-    assert_eq!(
-        g.edges(0, history).len(),
-        2,
-        "the bound holds the newest two superseded"
-    );
-    // a damaged retirement count is refused, not read as no retirement
-    let retired = g.types.id("slot/retired/0");
-    g.set_attr(0, retired, qlm_alu::Value::int(0)).unwrap();
-    assert_eq!(
-        SlotView::of(&g).binding_at(0, 0, 5),
-        Err(VersionError::Retirement)
-    );
 }

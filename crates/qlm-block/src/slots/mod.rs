@@ -24,8 +24,11 @@
 //! `_StS._post`).
 
 pub mod read;
+mod retention;
+pub(crate) use retention::Pins;
+pub use retention::{RetirementReason, SlotWriteError, Visibility};
 mod versions;
-pub use versions::{commit_binding, Binding, VersionError};
+pub use versions::{commit_binding, Binding};
 mod session;
 
 pub use read::ReadTables;
@@ -256,6 +259,7 @@ impl<'a> SlotView<'a> {
         t: u64,
     ) -> Result<Vec<GraphWrite>, String> {
         self.plan_transition(subject, span, cfg, t, None)
+            .map_err(|e| e.to_string())
     }
 
     pub(crate) fn plan_transition(
@@ -264,11 +268,11 @@ impl<'a> SlotView<'a> {
         span: &[u32],
         cfg: &SlotConfig,
         t: u64,
-        limit: Option<u32>,
-    ) -> Result<Vec<GraphWrite>, String> {
+        limit: Option<(u32, &Pins)>,
+    ) -> Result<Vec<GraphWrite>, SlotWriteError> {
         let n = cfg.slot_of.len();
         if subject as usize >= n {
-            return Err(format!("subject {subject} outside the vocabulary 0..{n}"));
+            return Err(format!("subject {subject} outside the vocabulary 0..{n}").into());
         }
         // (key, slot class, value), in the order written
         let mut writes = Vec::new();
@@ -307,12 +311,13 @@ impl<'a> SlotView<'a> {
             for w in [key, value] {
                 let ids = self.candidates(w);
                 if ids.len() > 1 || entity(self.g, w) != ids.first().copied() {
-                    return Err(format!(
-                        "slot write requires unambiguous entity for word {w}"
-                    ));
+                    return Err(
+                        format!("slot write requires unambiguous entity for word {w}").into(),
+                    );
                 }
             }
-            if let Some(max) = limit {
+            if let Some((max, pins)) = limit {
+                // Preserve legacy allocation order even for non-final values.
                 list.push(ensure(key));
                 list.push(ensure(value));
                 if final_write[&(key, class)] == i {
@@ -322,13 +327,13 @@ impl<'a> SlotView<'a> {
                         class,
                         Place::Entity(value),
                         t,
-                        max as usize,
+                        (max as usize, Some(pins)),
                     )?);
                 }
                 continue;
             }
             if entity(self.g, key).is_some_and(|n| self.bound(n, class)) {
-                return Err("versioned slot requires an identity-bound write".into());
+                return Err(SlotWriteError::Unversioned);
             }
             list.push(ensure(key));
             list.push(ensure(value));
@@ -410,6 +415,15 @@ impl<'a> SlotView<'a> {
         self.offers(focus, cfg, exclude).map(project)
     }
 
+    fn scope(&self, focus: &[u32], exclude: &[u32]) -> (Vec<NodeId>, Vec<NodeId>) {
+        let mut starts: Vec<_> = focus.iter().flat_map(|&k| self.candidates(k)).collect();
+        starts.sort_unstable();
+        starts.dedup();
+
+        let mut excluded = starts.clone();
+        excluded.extend(exclude.iter().flat_map(|&k| self.candidates(k)));
+        (starts, excluded)
+    }
     /// Common address step for word prediction and settlement. Preserve every
     /// distinct destination until the read explicitly requests word weights.
     pub(crate) fn offers(
@@ -419,14 +433,10 @@ impl<'a> SlotView<'a> {
         exclude: &[u32],
     ) -> Result<Vec<Offer>, String> {
         use qlm_wgraph::policies::ReadAddress;
-        let mut starts: Vec<_> = focus.iter().flat_map(|&k| self.candidates(k)).collect();
-        starts.sort_unstable();
-        starts.dedup();
+        let (starts, excluded) = self.scope(focus, exclude);
         let Some(&first) = starts.first() else {
             return Ok(vec![]);
         };
-        let mut excluded = starts.clone();
-        excluded.extend(exclude.iter().flat_map(|&k| self.candidates(k)));
         let walk = Self::walk(&starts, &excluded, cfg);
         let ranked = walk
             .scores(self.g, first)
