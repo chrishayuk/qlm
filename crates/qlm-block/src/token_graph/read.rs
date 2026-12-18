@@ -38,7 +38,7 @@ pub(crate) enum Reads<'a> {
 
 impl TokenGraph {
     /// The dense type holding `table`'s rows (`None`: a table this graph does not carry).
-    fn table_type(&self, table: Table) -> Option<TypeId> {
+    pub(crate) fn table_type(&self, table: Table) -> Option<TypeId> {
         match table {
             Table::Values => Some(self.rows.value),
             Table::Embed => self.rows.embed,

@@ -1,0 +1,68 @@
+"""Position evidence on a delivered graph, including spelling and historical token edits."""
+import os
+
+import numpy as np
+import pytest
+
+import qlm
+from qlm import observe as E
+
+
+@pytest.mark.skipif("QLM_DEL4_CK" not in os.environ, reason="requires a composed checkpoint")
+def test_evidence():
+    m = qlm.load(os.environ["QLM_DEL4_CK"], offline=True)
+    s = m.session()
+    assert s.evidence(0)["tokens"] == []
+    s.push_text("Lily has a red ball.\nTom sees the ball")
+    p = len(s.ids)
+    distribution = s.next_log_probs()
+    before = s.record()
+    live = s.evidence(p)
+    assert s.record() == before
+    np.testing.assert_array_equal(distribution.view("u8"), s.next_log_probs().view("u8"))
+    assert {"block", "story"} <= set(live["covered"])
+    assert len(set(live["covered"]) | {f["family"] for f in live["refused"]}) == 11
+    assert [t for n, t in live["tokens"]] == [s.graph().token(n) for n in s.graph().nodes_of("token")]
+    assert all(r["candidates"] for r in live["reads"])
+    for read in live["reads"]:
+        total = np.zeros(len(read["retrieved"]))
+        for term in read["terms"]:
+            c = read["candidates"][term["candidate"]]
+            start = c["offset"]
+            total[start:start + len(c["value"])] += term["weight"] * np.array(c["value"])
+        np.testing.assert_array_equal(total.view("u8"), np.array(read["retrieved"]).view("u8"))
+    for decision in live["decisions"]:
+        if decision["family"] == "evidence":
+            terms = decision["terms"]
+            sums = np.array(terms["bias"])
+            for use in terms["uses"]:
+                sums[use["word"]] += use["value"]
+            sums += terms["topic"]
+            np.testing.assert_array_equal(sums.view("u8"), np.array(terms["scores"]).view("u8"))
+    s.push_text(" .")
+    node = s.graph().nodes_of("token")[0]
+    s.apply_graph_edit(E.TokenSet(node, m.index["tom"]))
+    assert s.evidence(p) == live
+    assert s.evidence(len(s.ids))["tokens"][0][1] == m.index["tom"]
+    with pytest.raises(ValueError):
+        s.evidence(len(s.ids) + 1)
+    s = m.session()
+    s.push_text("Question: Tom has 6 cats and 4 dogs. How many pets?\nAnswer:")
+    s.next_log_probs()
+    report = s.evidence(len(s.ids))
+    assert report["numeric"]["chosen"] == s.reads()[-1]["committed"][-1].node
+    assert report["numeric"]["policy_id"]
+    incomplete = {"value", "boolean", "slot", "in_word", "after_answer"}
+    assert incomplete.isdisjoint(report["covered"])
+    assert all(r["family"] not in incomplete for r in report["decisions"])
+    assert {"family": "value", "reason": "not_covered"} in report["refused"]
+    assert all(r["policy_id"] for r in report["decisions"])
+    s = m.session()
+    pieces = m.encode("zxqvxxx")
+    assert len(pieces) > 2
+    for piece in pieces[:2]:
+        s.push(piece, "observed")
+    saved = s.record()
+    spelling = s.evidence(len(s.ids))
+    assert s.record() == saved
+    assert {"numeric", "block", "story"}.isdisjoint(spelling["covered"])

@@ -143,6 +143,20 @@ impl ReadTables {
         key: &Key,
         cond: Option<u32>,
     ) -> Result<Vec<f64>, SelectionError> {
+        match self.proposal(lp, weights, slot_of, key, cond)? {
+            Some(p) => Self::SELECTION.apply(lp, Some(&p)),
+            None => Ok(lp.to_vec()),
+        }
+    }
+
+    pub(crate) fn proposal(
+        &self,
+        lp: &[f64],
+        weights: &[(u32, f64)],
+        slot_of: &[u32],
+        key: &Key,
+        cond: Option<u32>,
+    ) -> Result<Option<ReadProposal>, SelectionError> {
         let lam = self.lam(key);
         let cc = self.class_counts(key, cond);
         let tot: f64 = cc.map(|c| c.values().sum()).unwrap_or(0.0);
@@ -168,14 +182,14 @@ impl ReadTables {
         // the weights' total, which the additions are shares of: none (no weights, or none positive) proposes nothing
         let s: f64 = ps.iter().sum();
         if s <= 0.0 {
-            return Ok(lp.to_vec());
+            return Ok(None);
         }
         let p = ReadProposal::new(
             lam,
             ids.into_iter().zip(ps).collect(),
             Scale::GateOfShare(s),
         )?;
-        Self::SELECTION.apply(lp, Some(&p))
+        Ok(Some(p))
     }
 
     /// The slot reads' selection: always open (a read with no positive weight proposes nothing), each probability
@@ -192,11 +206,19 @@ impl ReadTables {
     /// The post-read continuation of `lp` after a value read at `key` (unchanged when the key
     /// has no continuation counts or post_k is 0: no continuation read). A gate that is not finite is refused.
     pub fn post(&self, lp: &[f64], key: &Key) -> Result<Vec<f64>, SelectionError> {
+        let p = self.post_proposal(lp, key)?;
+        Self::SELECTION.apply(lp, p.as_ref())
+    }
+    pub(crate) fn post_proposal(
+        &self,
+        lp: &[f64],
+        key: &Key,
+    ) -> Result<Option<ReadProposal>, SelectionError> {
         let Some(pc) = self.post.get(key) else {
-            return Ok(lp.to_vec());
+            return Ok(None);
         };
         if pc.is_empty() || self.post_k == 0.0 {
-            return Ok(lp.to_vec());
+            return Ok(None);
         }
         let n: f64 = pc.values().sum();
         let pmax = pc.values().cloned().fold(f64::NEG_INFINITY, f64::max) / n;
@@ -211,7 +233,7 @@ impl ReadTables {
             .map(|(&t, &c)| (t as usize, c))
             .collect();
         let p = ReadProposal::new(mu, weights, Scale::ShareOfGated(kept))?;
-        Self::SELECTION.apply(lp, Some(&p))
+        Ok(Some(p))
     }
 
     /// Approximate bytes of the tables (keys, values and map overhead not counted).

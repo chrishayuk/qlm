@@ -177,7 +177,7 @@ pub fn selection(p: &CopyParams) -> Selection {
 }
 
 /// What the read proposes: its gate, and the copy mass per word (a gate that is not finite is refused).
-pub(super) fn proposal(r: &Reading) -> Result<ReadProposal, crate::cycle::SelectionError> {
+pub(crate) fn proposal(r: &Reading) -> Result<ReadProposal, crate::cycle::SelectionError> {
     ReadProposal::new(
         r.gate,
         r.copy.iter().map(|&(w, v)| (w as usize, v)).collect(),

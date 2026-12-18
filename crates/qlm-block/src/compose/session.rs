@@ -14,6 +14,10 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Mode, StateBudgets};
 use std::ops::Deref;
 
+mod evidence;
+pub use evidence::{
+    DecisionRecord, EvidenceRefusal, Family, PositionEvidence, ReadEvidence, ValueTerm,
+};
 mod invoke_rows;
 mod log;
 mod push;

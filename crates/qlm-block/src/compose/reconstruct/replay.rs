@@ -118,7 +118,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// logged route is not taken as the session's): each Token pushed from a word holds that push's id, then the
     /// word of every committed Token edit of it in order, then `pending`'s. A Token not pushed from a word (a spelled
     /// word's) has none: the replay spells it.
-    fn logged_words(&self, pending: Option<&Pending>) -> Vec<Option<u32>> {
+    fn logged_words(&self, end: usize, pending: Option<&Pending>) -> Vec<Option<u32>> {
         let mut words: Vec<Option<u32>> = Vec::new();
         let mut set = |token: usize, word: u32| {
             if words.len() <= token {
@@ -126,7 +126,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             }
             words[token] = Some(word);
         };
-        for c in &self.log {
+        for c in &self.log[..end] {
             match &c.transition {
                 &Transition::Push {
                     id, token: Some(k), ..
@@ -171,6 +171,16 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         &self,
         pending: Option<&Pending>,
     ) -> Result<ComposedSession<M>, ReconstructError> {
+        self.replay_prefix(self.log.len(), pending)
+    }
+
+    /// Historical evidence uses exactly the same replay as adoption. Bound *both* passes
+    /// by the same transition because token edits are folded into earlier pushes.
+    pub(in crate::compose) fn replay_prefix(
+        &self,
+        end: usize,
+        pending: Option<&Pending>,
+    ) -> Result<Self, ReconstructError> {
         #[cfg(feature = "reconstruct-fault")]
         self.replays.set(self.replays.get() + 1);
         let recipe = self.recipe.clone();
@@ -179,12 +189,14 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             .assemble(numeric)
             .map_err(|message| ReconstructError::Replay { at: 0, message })?;
         side = side.with_allowance(self.allowance());
-        let words = self.logged_words(pending);
+        let words = self.logged_words(end, pending);
         let live = KeyMap::of(&self.document().graph(), &self.log);
-        let total = self.log.len() + usize::from(pending.is_some());
+        let total = end + usize::from(pending.is_some());
         // the committed transitions, then the pending one
-        let steps = (self.log.iter().map(|c| Step::Committed(&c.transition)))
-            .chain(pending.map(Step::Pending));
+        let steps = (self.log[..end]
+            .iter()
+            .map(|c| Step::Committed(&c.transition)))
+        .chain(pending.map(Step::Pending));
         for (at, step) in steps.enumerate() {
             self.inject(at)?;
             let rep = |message: String| ReconstructError::Replay { at, message };

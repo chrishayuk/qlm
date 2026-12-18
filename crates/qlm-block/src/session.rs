@@ -238,7 +238,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let (m, story) = (&self.model, self.story.as_ref());
-        let wants_s1 = story.is_some() && m.story_read.is_some();
+        let wants_s1 =
+            (story.is_some() && m.story_read.is_some()) || (parts.is_some() && m.second_pass());
         let filters = self.filters();
         let (tokens, roles) = (&seq[..], &filters[..]);
         let s1 = match &borrowed {

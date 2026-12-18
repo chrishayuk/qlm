@@ -450,6 +450,10 @@ impl<M: Deref<Target = Model> + Clone> StorySession<M> {
         self.sentence.next_state()
     }
 
+    pub(crate) fn story_distances(&self) -> &[usize] {
+        self.sentence.story_context().map_or(&[], |c| c.distances())
+    }
+
     /// The next position inspected ([`Session::inspect`]): every read's candidates, scores, route,
     /// retrieved values and contribution. On the graph path the story read's candidates name
     /// their Token nodes too.

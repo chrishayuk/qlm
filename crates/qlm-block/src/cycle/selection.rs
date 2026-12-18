@@ -226,6 +226,15 @@ impl Selection {
     /// The row after `p`: (1 − g) p_row + the additions, floored and logged; `row` as it is when there is no
     /// proposal or it does not apply.
     pub fn apply(&self, row: &[f64], p: Option<&ReadProposal>) -> Result<Vec<f64>, SelectionError> {
+        self.apply_recorded(row, p, |_| {})
+    }
+
+    pub(crate) fn apply_recorded(
+        &self,
+        row: &[f64],
+        p: Option<&ReadProposal>,
+        record: impl FnMut(&(usize, f64)),
+    ) -> Result<Vec<f64>, SelectionError> {
         let Some(p) = p.filter(|p| self.applies(p)) else {
             return Ok(row.to_vec());
         };
@@ -238,7 +247,10 @@ impl Selection {
         Ok(mix::linear_in_probability(
             row,
             p.gate,
-            p.weights.iter().map(|&(i, x)| (i, p.scale.of(p.gate, x))),
+            p.weights
+                .iter()
+                .map(|&(i, x)| (i, p.scale.of(p.gate, x)))
+                .inspect(record),
             self.floor,
         ))
     }
@@ -331,3 +343,35 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
 #[cfg(test)]
 #[path = "selection_tests.rs"]
 mod tests;
+
+impl Selection {
+    /// The additions in exactly the order and scale used by apply, before flooring.
+    pub(crate) fn evidence(
+        &self,
+        p: &ReadProposal,
+        additions: &[(usize, f64)],
+    ) -> serde_json::Value {
+        use serde_json::json;
+        let open = self.applies(p);
+        let opens = match self.opens {
+            Opens::Always => json!("always"),
+            Opens::Above(x) => json!({"above":x}),
+            Opens::AtLeast(x) => json!({"at_least":x}),
+        };
+        let floor = match self.floor {
+            Floor::None => json!("none"),
+            Floor::Max(x) => json!({"max":x}),
+            Floor::Add(x) => json!({"add":x}),
+        };
+        let scale = match p.scale {
+            Scale::Gate => json!("gate"),
+            Scale::GateOfShare(x) => json!({"gate_of_share":x}),
+            Scale::ShareOfGated(x) => json!({"share_of_gated":x}),
+        };
+        let empty = match self.empty {
+            Empty::Skip => "skip",
+            Empty::Scale => "scale",
+        };
+        json!({"gate":p.gate,"applied":open,"opens":opens,"floor":floor,"scale":scale,"empty":empty,"weights":p.weights,"additions":additions})
+    }
+}

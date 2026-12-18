@@ -18,7 +18,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// `v[w] += dot(row w of vectors, t)` for every word: the same left-to-right sum per word as [`dot`], taken for
 /// eight words at a time (eight independent sums, so the values are bit for bit those of one word at a time).
-pub(crate) fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64]) {
+fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64], mut record: impl FnMut(f64)) {
     let mut rows = vectors.chunks_exact(d);
     let (eights, rest) = v.as_chunks_mut::<8>();
     for o in eights {
@@ -30,11 +30,14 @@ pub(crate) fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64]) 
             }
         }
         for j in 0..8 {
+            record(s[j]);
             o[j] += s[j];
         }
     }
     for o in rest {
-        *o += dot(rows.next().expect("a vector per word"), t);
+        let x = dot(rows.next().expect("a vector per word"), t);
+        record(x);
+        *o += x;
     }
 }
 
@@ -54,6 +57,16 @@ pub fn state(p: &EvidenceParams, g: &Graph, position: NodeId) -> Result<Vec<f64>
 /// The evidence over the words at the position after `h`'s last use, given the position's state.
 /// Refused if a use inside the window has an origin the read has no weights for.
 pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f64>, String> {
+    evidence_recorded(p, h, state, |_, _, _| {}, |_| {})
+}
+
+pub(crate) fn evidence_recorded(
+    p: &EvidenceParams,
+    h: &History,
+    state: &[f64],
+    mut record: impl FnMut(usize, &str, f64),
+    record_topic: impl FnMut(f64),
+) -> Result<Vec<f64>, String> {
     if state.len() != p.state_width() {
         return Err(format!(
             "a state of {} columns for an evidence read over {}",
@@ -111,7 +124,9 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
             + p.count[b] * ln
             + gate[b]
             + dot(e(u.word), &by_word);
-        v[u.word as usize] += q * (1.0 + t.recency[b]) + t.count[b] * ln;
+        let amount = q * (1.0 + t.recency[b]) + t.count[b] * ln;
+        record(i, "recency", amount);
+        v[u.word as usize] += amount;
     }
 
     // (b) match and context: every use inside the window after the first word, by what preceded it
@@ -127,6 +142,7 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
             + (1.0 + t.match2[b]) * if m2 { p.match2[b] } else { 0.0 }
             + (1.0 + t.context[b]) * dot(e(pre), &ctx);
         if u.word != p.end {
+            record(i, "context", a);
             v[u.word as usize] += a;
         }
     }
@@ -153,7 +169,7 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
         *s /= c;
     }
     let topic = vec_mat(&sums, &p.topic, d);
-    add_products(&mut v, &p.vectors, d, &topic);
+    add_products(&mut v, &p.vectors, d, &topic, record_topic);
     Ok(v)
 }
 
@@ -208,7 +224,7 @@ mod tests {
             let t: Vec<f64> = (0..d).map(|_| next()).collect();
             let start: Vec<f64> = (0..words).map(|_| next()).collect();
             let mut fast = start.clone();
-            add_products(&mut fast, &vectors, d, &t);
+            add_products(&mut fast, &vectors, d, &t, |_| {});
             let slow: Vec<f64> = (start.iter().enumerate())
                 .map(|(w, s)| s + dot(&vectors[w * d..(w + 1) * d], &t))
                 .collect();

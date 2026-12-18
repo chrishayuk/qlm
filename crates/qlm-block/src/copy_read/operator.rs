@@ -53,6 +53,10 @@ impl CopyRead {
 
     /// The read at the pending position: the words and origins, the address rows and the running evidences from
     /// the Token nodes, the evidence distribution from the position node.
+    pub(crate) fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
+        Ok(self.gather(g, position)?.reading)
+    }
+
     fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
         let p = &*self.params;
         let history = history(g, u32::MAX)?;

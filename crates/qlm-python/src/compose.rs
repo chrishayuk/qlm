@@ -240,6 +240,15 @@ pub struct PyComposedSession {
 
 #[pymethods]
 impl PyComposedSession {
+    /// As-of read evidence before a pushed id or at the current boundary.
+    fn evidence(&self, py: Python<'_>, position: usize) -> PyResult<Py<PyAny>> {
+        let report = self
+            .inner
+            .evidence(position)
+            .map_err(|e| err(format!("evidence: {e:?}")))?;
+        crate::to_py_json(py, &report.to_json())
+    }
+
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
     /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
     /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own

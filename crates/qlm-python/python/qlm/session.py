@@ -103,6 +103,14 @@ class Session:
         ``qlm.transitional.ComposedSession.trace``)."""
         return self._s.trace()
 
+    def evidence(self, position):
+        """Read evidence before zero-based pushed id position, or now at len(ids).
+        Candidate values are pre-projection. Each route term refers to the candidate
+        by list index. Story offsets identify distance groups in the retrieved row.
+        Node ids are local to the returned position and epoch.
+        """
+        return self._s.evidence(position)
+
     def reads(self):
         """The account of every numeric read that kept a Goal, said or not (a read that kept none, gated off or offering
         nothing, is not listed): [{step, goal, operands, results,
