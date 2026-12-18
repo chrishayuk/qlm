@@ -1,12 +1,133 @@
 # Status: implemented, transitional, target
 
-**Last updated:** 2026-12-13, night (main dd57017, after #106 to #126; #102 held). Classes:
+**Last updated:** 2026-12-18, evening (main bca9a82, after #207; checked against the source, not the PR
+descriptions). Classes:
 - **F**: implemented, fundamental.
 - **O**: an efficient implementation of a fundamental operation, kept.
 - **T**: transitional, kept until it is migrated, with parity.
 - **Target**: not yet built.
 
-The full inventory is [`../stocktake/`](../stocktake/README.md).
+The full inventory is [`../stocktake/`](../stocktake/README.md). The gap register for identity and reductions is
+[graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
+where they disagree with "Current state", "Current state" is right.
+
+## Current state (18 December 2026, main bca9a82)
+
+Delivery froze DEL4-base-3 on ef9570a (#193) with the unchanged B2Y checkpoint.
+The shared scorer followed in #194 (4f7215a). Delivery qualified DEL4-base-4 on 4b220e6
+after #201. The table covers #195 through #204. These changes did not refit the model.
+The integrated base-4 qualification included 301 arithmetic and 41 story crosscheck lines,
+340 replay matches, 46,313 derivation matches and 328 graph interventions.
+
+| order | PR | what the code now does | what it does not do |
+|---|---|---|---|
+| 1 scoring evidence | #195 | `quantity::scorer::Evidence`: one arithmetic for a derivation's score and its terms, checked bit for bit (`Evidence::check`). `ReadPolicy::evidence`; `invoke_rows` with `EvidenceCaps` (req 40) and a typed `RowsRefusal` | A caller policy (including `PyReadPolicy`) gives no terms and is refused. Refusals become strings at the Python edge |
+| 2 admission | #196 | One admission routine (`qlm_synth::compose::admission::admit`): canonicalise, verify by `exec` on the caller's cases, commit only if valid. `from_program` and Python `promote_program` record acquisition provenance (`provenance_id`), checked on load. `write_sections(numeric_read=, replace=True)` names capability ids, resolved against the library; dangling ids are a typed `NumericConfigError` | The acquisition record is the caller's statement. Admission is a functional test, not formal verification |
+| 3 historical evidence | #197, #204 | `ComposedSession::evidence(position)` replays the prefix into a disposable graph and reports each step's terms; `next_with_evidence()` observes the ordinary live read with no replay (Python both). Block, story, numeric (engine policy), copy, exact and evidence-read terms are checked bit for bit | See "Traceability gaps" below |
+| 4 addressing | #198 | One policy module (`qlm_wgraph::policies`: `Bilinear`, `Typed`, bounded `Walk`) for the composed reads. Effects bind a number to its graph node (`EffectNumber::Node`) and record `derived_from`. Proposal and application share one operand check | Exact memory, mask evidence, the evidence read, the counted gate and address table, comparison and both question-frame finders are not `Address` implementations. Story addressing (A4) is open |
+| 5 selection | #199 | Six ordered `Reduction` forms (`cycle/selection/reduction.rs`) shared by mix, the evidence read, spelling, derivations and explanation | Shared arithmetic, not a shared decision (see condition 3). Deferred commitment exists only as a `#[cfg(test)]` probe |
+| 6 identity | #200 to #203 | Principles §2.7 and the audit. Walk witnesses (`Walk::paths`, refuses rather than truncates). Slot offers keep node identity until projection; `slots.read` writes one edge per supporting Entity (`slot-step/2`); a word-keyed slot write is refused when the word has more than one Entity. ADDRESS-MIN acceptance tests (#201, supplied graphs, no engine change) | Production still creates **one Entity per word** (`cycle/writes.rs`: created only if none exists), so namesakes occur only on graphs built by tests. Slot writes still overwrite (`replace: true`); prior values survive only through replay. `SlotView::paths_from` has no production caller |
+
+Also on main since 13 December, and stale in the sections below:
+- **Atomic requests.** A failed composed request rolls back to the committed transitions
+  (`compose/session/log.rs`, `checked_transition`). Only a panic or a failed replay ends the session.
+- **The `Document` holds only the graph.** Its word stream and `seen` index are gone; tokens are read from the
+  Token nodes.
+- **The story's stores are caches of the graph.** On the graph path, `StoryState`, the admitted memory, the story
+  read's candidates and the decay sums are rebuilt from Token nodes and compared whole (`story/session/index.rs`,
+  `check_indexes`). On the graph path, first-pass states and role filters are node rows.
+- **Every composed step runs on the cycle.** This includes spelling and the numeric read (`StepOperator::Spell`,
+  `StepOperator::Numeric`), and numeric derivations run on `run_cycle` (T1.2c).
+- **A native read policy.** `TemplateScorer` implements `ReadPolicy`. `PyReadPolicy` remains an option.
+- **Contracts on Capability-node and invoke candidates.** They are checked (`ModelLibrary::under_contracts`). A
+  numeric read with no ALU operations derives through its capabilities or not at all (tested). There is no named
+  acquired-only mode.
+- **Model identity of `with_*`.** A model changed in memory has its own identity (`Model::derived_from`).
+
+### Five decisions and the completion test
+
+[Principles §2.8](principles.md) landed in #207. Address, Extend, Select, Commit and Retain are
+distinct decisions over one graph. The change was documentation only. All six conditions below
+must pass in ordinary production execution before DEL4 qualifies. The current count is zero complete,
+four partial and two unmet.
+
+### The DEL4 promotion conditions, by the code
+
+The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL4 regardless of performance. This is a reading of the code at
+16be77c, not a reviewer recount.
+
+| condition | state | evidence |
+|---|---|---|
+| 1 one authoritative working graph | **partly** | A composed session's Tokens, Sentences, slots, spelling and numeric read share the document graph. Effects can use that graph when explicitly invoked. Authority is the graph plus the committed-transition log (`compose/reconstruct/authority.rs`); overwritten slot history survives only through replay. The standalone array path keeps no token graph |
+| 2 one execution model | **partly** | Composed distribution steps and numeric derivations run on `run_cycle`, with one refusal rule (`Invocable::classify`). `invoke_step` and `effects::apply` still run outside the driver. The `prepare` and read-phase writes bypass `apply_writes` (`ComposedSession::last_writes`). Errors are `String` at `propose` and `run_cycle` |
+| 3 one addressing and selection framework | **no** | Five readers implement `Address` (block attention, Capability nodes, copy, spelling, slots); seven do not (above). `Selection::apply` decides only the gated families (copy, value, Boolean, after-answer, in-word, slot). Exact memory, mask evidence, the evidence read, spelling, the derivation softmax, `said_result` and the counted gate's λ decide outside it. Distribution steps run in a fixed order with a beam of one |
+| 4 no independent semantic stores | **no** | Audit mutable selector state in `ComposedSession.policy` separately from frozen scoring parameters. Remaining concerns include the standalone `SlotSession`, `SpellSession` and `ValueReadSession` (exposed to Python); collection state (research Python only); prior slot values (overwritten). Value traces, `read_log` and `graph_edits` are reports beside the graph |
+| 5 every prediction traceable and causally editable | **partly** | See "Traceability gaps". Edit regressions exist for tokens, slots and graph relations (`tests/cases/`) |
+| 6 capabilities acquired without engine change | **partly** | Admission, checkpoint, load and execution need no engine change. Selection stops: the numeric scorer refuses a capability whose name has no fitted `op_symbols` entry (`PolicyError::MissingSymbol`), and the fitted `capability-address/1` section is loaded but read by no composed session or `qlm run`. The Python admission test reuses the symbol `ADD` |
+
+### Traceability gaps (condition 5)
+
+- **Not covered, reported.** Value, Boolean, after-answer, in-word and slot projections return `NotCovered` when
+  active.
+- **Not covered, not reported.** The evidence observer has no family for mask evidence, spelling or `Other` steps
+  and skips them (`compose/session/evidence/steps.rs`, `_ => {}`). Their contribution is neither checked nor
+  listed in `refused`, so "inspect `covered` and `refused`" does not yet account for every step.
+- **Historical evidence** is reconstructed by replay, not read from live state.
+
+### Other open items, verified at 16be77c
+
+- **The array read path** remains: plain `Session::new`, `Model::run` and fitting, the CLI's block commands, and
+  Python `BlockModel.session` (default `read_path="array"`). Story and composed sessions default to the graph.
+- **The capability address in the composed session**, and an invoke stage naming capability ids (`StageConfig` is
+  Exact, Evidence and Slots only). `ComposeConfig::from_json` still cannot name ids; `write_sections` can.
+- **Statistics fitted outside the engine:** value-gate counts (`CountedGate::from_counts`), the Boolean answer table,
+  the numeric read's templates and weights.
+- **Three invocation contexts** (graph-native-audit.md): `invoke_step` (Python only), `run_cycle` with counted
+  binding and the capability address (Python only), and `run_cycle` with exhaustive binding and a policy hook (the
+  production numeric read).
+- **Python surface:** `Composition` and `ComposedSession` are still exported from `qlm.transitional`. `broken()` is
+  Rust only.
+- **Learning:** no change since 12 December. The `fit/` modules (attention, values, interaction, story read, HMM,
+  reads) keep their class B credit ([credit-audit.md](credit-audit.md)); no new mechanism adds credit.
+- **Open draft:** #205 (explicit slot updates with identity and as-of reads; caller-supplied identities only).
+
+### Production convergence backlog
+
+These are acceptance requirements. Each change needs independent source review, ordinary session
+evidence, causal edits with reversal and unrelated controls, and qualification of the exact revision.
+Record checkpoint, engine binary, configuration and population hashes separately for each result.
+
+1. **Graph semantics (1, 4, 5).** Integrate bounded versioned writes, occurrence-scoped offer expiry
+   and ordinary span history. Construct weighted mention-to-entity relationships from input. Multiple
+   namesakes and unresolved mass must survive observation. Keep jointly true facts distinct from
+   mutually exclusive readings. Check the exact source, direction, path and revision after settlement.
+   Resolve version validity before filtering inverse queries. Reject stale derived dependencies even
+   when the answer is unchanged.
+2. **Execution and decisions (2, 3, 4).** Move standalone invocation and effects onto the cycle, route prepare
+   and read-phase mutations through the checked write plan and carry typed refusals to the boundary.
+   Before migrating the outstanding readers and decisions listed above, extend the shared contract.
+   A candidate needs an occurrence identity, eligible scope and snapshot, directed witnesses and
+   dependencies. Keep immediate prediction, extension utility and retention value independent.
+   Record observation, reweighting, commitment and retirement separately. Project output weights
+   only while preserving the references needed for subsequent work. Bound fan-out and report refused
+   work. Test extension and retention independently with matched budgets and test transfer with frozen parameters.
+   Quarantine standalone semantic stores. Frozen parameters may stay in checkpoint tables.
+   Mutable decisions must be recoverable from graph state and the committed transitions.
+3. **Observability and acquisition (5, 6).** Account for every contribution, then verify the mask,
+   base readout and spelling arithmetic. Check identity-dependent projections using stored witnesses.
+   Promote the composed Python API with compatibility aliases and expose session failure state.
+   A graph default for block sessions needs a documented token budget, no-argument compatibility
+   and an explicit array parity path. Use graph-addressed capabilities in composed selection and
+   fit the required statistics in the engine. Test a new operation without borrowing a known symbol.
+
+**Integrated acceptance scenario.** Feed ordinary text describing two people named Lily, one with
+three apples and the other with five pears, then Tom giving the first Lily two apples. Supply neither
+graph facts nor answer destinations. Require distinct identities, directed ownership and transfer,
+the earlier three and current five, isolation of the other five, and persistent alternatives while
+a referent is unresolved. Check ordered operand identities, independent acquisition and use of the
+operation without an engine edit, complete evidence and replay. Edit the first quantity, verify all
+dependent results and untouched facts, then reverse the edit. A correct token alone cannot pass.
+This scenario supplements the six conditions. It has no registered passing result.
 
 ## Fixed: expression was tied to commitment (#128)
 
@@ -18,7 +139,7 @@ probabilities did not change (zero differences on the self-contained gate). On 3
 sayings gained edges to uncommitted Results (43 that expressed nothing before, 192 that now also link the other
 derivations of the same value). **DEL3-B2, frozen on dd57017, still carries the old behaviour.**
 
-## Next milestones (owner's decisions, 12 December 2026; state on 13 December)
+## Next milestones (owner's decisions, 12 December 2026; state on 13 December, history)
 
 1. **Engine consolidation: done.** Read introspection, admission, checkpoint hardening, random-sequence session tests and one-state
    decoding are merged. Qualified together: 39 of 39 correctness checks, 17 of 17 timing and determinism checks
@@ -73,7 +194,7 @@ transformation) is held until research that needs it is qualified. Every require
 | R10 | engine requirement 10, tracing programs that read memory: `call_traced(op, args, alu, bits, trace_bits, caller, work)` takes the same caller memory as `call` (`Option<&Store>`); `exec::caller_memory(cells, window, bits)` builds one for a top-level call (cells at addresses `0..`, an optional window, bounded by `bits`; refusals `Memory(..)`, `WindowOutsideMemory`). Python `memory=[ints]`, `window=(base, stride, len)` on `trace_call`, `Library.trace`, `call_operation`, `Library.call`; a memory read is in `reads` as `("[i]", value)` (registers `"r<i>"`), memory and window returned once at the top level | done: all 9 memory-reading curriculum operations traced; results equal the untraced call on the same memory; replay from `initial` (registers plus the viewed memory) reproduces the final store; without memory still `NoMemory`. The memory is read-only (never written, so not in snapshots) |
 | R11a/R11b | engine requirements 11a/11b, invoke bindings: operand reuse (`InvokeConfig.bindings = Bindings::WithRepetition`, every k-tuple in lexicographic order, bounded by `max_bindings`, refused beyond; `Distinct` is the previous behaviour) and caller-declared constant operands (`invoke::write_constant`, a Quantity node marked `constant`, provenance Supplied; offered by `operands` as `kind:constant`, `constant:<value>`); Python `invoke_step(..., bindings=)`, `write_constant` (formerly `add_constant`, kept as a deprecated alias), `is_constant` | done: `square = multiply(x, x)`, `double = add(x, x)`, `successor = add(x, 1)` in Rust and Python; distinct-mode outputs unchanged; region refusal atomic |
 | C1 | review compromise 1, **capabilities in the model** (review-2026-12-08): (a) the canonical library serialisation moved into `qlm_program::capability::json` (`qlm-synth` re-exports it; one implementation); (b) checkpoint section `capabilities/1` (the store form, every content id verified on load, `qlm_block::ModelLibrary`); (c) `numeric_read` names capability ids (`read.capabilities`), resolved against the section, refused when unknown or without a library; (d) Capability nodes written when a composed session opens, `ModelRef` resolvable (`ModelLibrary::resolve`); (e) **addressing over Capability nodes** (`qlm_block::capability_address`): candidates resolved from the nodes, a counted class-A table P(capability | state features) fitted from the cycle's Accepted chains, an `Address` (`CapabilityNodes`) and the cycle's/`invoke_step`'s scorer, Python `fit_capability_address` and `run_cycle(invoke={"address": table})`; Python `qlm.load(path).capabilities`, `qlm.write_sections(..., capabilities=)` | **done except for three items**: (a)–(e) done. (f) The fitted capability address is a checkpoint section, `capability-address/1` (content id verified on load; it requires `capabilities/1`; Python `model.capability_address`, `write_sections(..., capability_address=)`). (g) Promotion provenance (composed from, template id, constants id, verification record) is persisted as an optional map in `capabilities/1`, outside the content ids. Existing checkpoints load unchanged. **Open:** an invoke stage that names capability ids; the capability address in the numeric read; `ComposeConfig::from_json` (Python's composition builder) cannot name ids (only a checkpoint's sections can) |
-| R11c | engine requirement 11c, the bounded cycle driver (review compromise 2): `qlm_block::cycle` (`Transform` with Invoke, Effect and Dense kinds; `run_cycle` owning beam, per-kind expansion and work budgets, cancellation, a region per step, order-free content-addressed templates, dedup by template id only, deterministic ties, independent branches bounded by `max_branches` with connected acceptance, bounded rejected storage with records, `GoalTest` with a stopping log-probability, `TypeGoal` baseline and `ScoredGoal`); `effects::apply_versions` (an effect at a derivation's own state version, number optional); Python `run_cycle`, `DenseMap` ([cycle.md](cycle.md)) | done for the cycle mechanism: triangular = quotient(multiply(n, add(n, 1)), 2) composed from the curriculum library in Rust and Python; existing `invoke_step` and effects tests unchanged. **Next:** the composed session's stages are NOT yet migrated onto the cycle (parity against `ComposedSession`); R12 done (below) |
+| R11c | engine requirement 11c, the bounded cycle driver (review compromise 2): `qlm_block::cycle` (`Transform` with Invoke, Effect and Dense kinds; `run_cycle` owning beam, per-kind expansion and work budgets, cancellation, a region per step, order-free content-addressed templates, dedup by template id only, deterministic ties, independent branches bounded by `max_branches` with connected acceptance, bounded rejected storage with records, `GoalTest` with a stopping log-probability, `TypeGoal` baseline and `ScoredGoal`); `effects::apply_versions` (an effect at a derivation's own state version, number optional); Python `run_cycle`, `DenseMap` ([cycle.md](cycle.md)) | done for the cycle mechanism: triangular = quotient(multiply(n, add(n, 1)), 2) composed from the curriculum library in Rust and Python; existing `invoke_step` and effects tests unchanged. The composed session's steps and the numeric read's derivations now run on the cycle (W5, T1.2c); R12 done (below) |
 | R12 | engine requirement 12, promotion of a cycle template into an acquired capability: `qlm_synth::compose::from_template` (an invoke-only `qlm_program::template::Template` plus constants compiled by the term stage's own lowering into ONE program with a `Call` node per step by content id, steps in canonical order; refused, named: Effect / Dense steps, bad refs, dead steps, unknown ids, arity, multi-result or memory capabilities; verified by `exec::call` on the caller's cases under per-call work, store bits and a `Meter`, recorded as a FUNCTIONAL TEST; admitted to the `Library` with provenance Acquired, composed from the step ids and the template id, kept beside the store; an identical program not duplicated); JSON `run_request` with `promote`; Python `promote_template`, `Library.entry` / `Library.provenance`. The template vocabulary moved to `qlm_program::template` (re-exported by `qlm_block::cycle`, ids unchanged) | done: triangular = quotient(multiply(n, add(n, 1)), 2) from the cycle promoted, n(n+1)/2 on fresh inputs, stable id, the same id for one template in either step order; a later cycle reaches triangular in ONE invoke step (Rust and Python); refusals leave the library unchanged. **Not built:** a formal or exhaustive verification mode (formal proofs stay research-layer Lean) |
 | C3 | review compromise 3, **token prediction over graph nodes** (review-2026-12-08): sessions write each token as a Token node (token index, `block.position`, dense rows `block.address` and `block.value`, plus `block.embed` and `block.value.head{i}` where the model reads them) and each sentence as a Sentence node carrying START's rows (`qlm_block::token_graph::TokenGraph`, caller budget `max_tokens`, `budgets`/`row_width`, atomic refusal, never inside an open region); the block's bilinear attention is an `Address` over them (`BlockAttention`; band from the token-index distance; same arithmetic as `Addressing::scores`/`score`), for the primary route (`Model::route_on_graph`) and further heads (`Model::head_route_on_graph`); **the reads are graph-addressed**: the primary read, a first-pass state's embedding read and the further heads' reads are `Graph::read_dense` over the route's nodes and weights (`token_graph/read.rs`); **one graph per document**: a composed session's base story writes its Token and Sentence nodes into the document graph (`StorySession::on_graph`, default of `Composition::session`; `Composition::session_on_path` chooses), whose budgets add the token graph's, and the document reads its token stream from the Token nodes (`Document::tokens`/`last_tokens`, the exact stage's context); switch `ReadPath::{Array, Graph}` (the array path is the parity reference) | **done for the session's addressing and reads**: scores, routes, reads, readout inputs, logits, story log-probabilities and composed-session log-probabilities bit-identical on both paths (synthetic: legacy, softmax/top-k/uniform/unit-sum with self, START and windows, `qb`, F3, role blocks, value table, further head, contextual value, story read, interaction block, story memory, sparse tables, matched policy; a composed stack with exact memory, mask term, slots, open vocabulary and numeric read in its regions; published bc and fr, including a composed session), greedy generation identical for 200 steps (`tests/token_graph.rs`, `tests/graph_reads.rs`, `tests/compose_sections.rs`, `python/tests/test_token_graph.py`). Cost (shared machine, noisy; array vs graph): long_context step (F3, top-4 read) 128 nodes 569 vs 550 µs, 1,024: 602 vs 588, 10,240: 690 vs 667, 102,400: 2.64 vs 2.74 ms; a softmax read over every stored node 128: 315 vs 381 µs / 440 vs 421 (two runs), 1,024: 462 vs 411 / 412 vs 450, 10,240: 1.25 vs 1.38 ms / 1.30 vs 1.38; composed session, 200 scored pushes: 97.1 vs 95.5 ms. Default: the graph path for story and composed sessions; sentence `Session::new` stays on the array path (it has no token budget). **Open:** route slots still name sentence positions (mapped back to nodes); the contextual value's read and the story read's candidates (first-pass states), the role filters, the transform and the readout input row are per-session arrays (the readout is a dense kernel over the query node's row); the document's `seen` index and word stream are beside the graph; full-sentence execution and fitting read token arrays; retire the array path to a test-only reference |
 | R13 | engine requirement 13, the readout input per position: `Session::next_state()` and `StorySession::readout_input()` (Python `StorySession.readout_input()`) return the vector the readout multiplies (the state row with the story read added and the interaction block applied), cached beside the next logits at no extra cost per step, so research computes sentence states and generation through one implementation | done: `readout.logits(readout_input())` equals `base_logits()` bit for bit (with and without story memory), reading it leaves every score unchanged; `test_story_read.py` checks it against the frame's readout input (< 1e-10, with story read, interaction block and the distance-aware read) |
@@ -81,10 +202,10 @@ transformation) is held until research that needs it is qualified. Every require
 | R14 | engine requirement 14, admission: `qlm_wgraph::Admission` is a reader's candidate policy over provenance modes (all, or the most recent n, per mode; a mode without a rule is not admitted), applied before scoring. A story session under a `StoryAdmission` (Python `story_session(admission=...)`, `push(tok, origin)`) gives its story read and its story memory their own policies over completed sentences: window, distances, counts, triggers, the previous-sentence term and the opening test are all over the admitted ones. Origins are recorded as the provenance of Token and Sentence nodes | done for story sessions: equals the two rebuilt sessions it replaces bit for bit (six policies, both read paths; on dv3c, all four arms of the delivery fixture exact); no policy, no change. The composed session passes the policy and the origins to its base model (`ComposedStack.session(admission=...)`). **Open:** its own stages (exact memory, entity mask, slots, spelling, numeric read) read the whole document and take no policy; reliability weights |
 | REV | the final integration review of the convergence tree (two independent reviewers; every confirmed defect fixed with a regression test): the cycle's `max_work` charges proposing and refused work and caps each run at the work left (`work_by_kind ≤ max_work` always); a rejected effect version is never current state; `run_cycle_scoped` keeps only the chosen derivations, and `Chain` reports Event ids; entity state versions are not operands or address features; a commit the graph refuses gives `Status::Full` (never a silently dropped Accept); a Continue at `max_steps` is stored like a Reject; the evidence bound counts every kept node; a goal-test error stops the cycle; `ScoredGoal` validated; composed pushes atomic when the base refuses; `Document::push` checks node counts; one-step wrapper templates refused; goal features through an allow-list; `CapabilityAddress` requires its `"id"` | done (#93): correctness 38/38, 786 Rust tests; performance within 3% of the previous main except one bimodal microbenchmark, waived with evidence |
 | H1 | checkpoint hardening (#100): a broken checkpoint is a named error instead of a panic or a different model; safe writes ([SECTIONS.md](../SECTIONS.md#what-the-container-refuses)) | done: none of the 84 checkpoints on the development machine breaks the rules |
-| H2 | a composed push that fails after it has changed something ends the session (#101); random sequences of pushes, refusals, reads, regions and resets equal a clean run (#103, `tests/session_sequences.rs`) | done. No rollback: the caller starts a new session |
+| H2 | a composed push that fails after it has changed something ends the session (#101); random sequences of pushes, refusals, reads, regions and resets equal a clean run (#103, `tests/session_sequences.rs`) | done; **superseded 17 Dec**: a failed request now rolls back to the committed transitions (`compose/session/log.rs`); only a panic or a failed replay ends the session |
 | O1 | one state times the readout without repacking the weights (#99, `readout/linear/row.rs`), bit-identical to the matrix library on aarch64, which stays in use for batches and other processors | done: permanent bit test; generation 2.5 to 2.75 times faster |
 | W5 | the composed session's prediction as one ordered list of distribution steps on the cycle (#119 to #126): the evidence read and copy read (new), then exact memory, mask evidence, the slot read, spelling and the computation reads (migrated); the stage traits and the placement count are gone; the `seen` index is read from Token nodes | done: each PR gated with zero differences on the self-contained reference set and identical outputs on B2-pre and A5; delivery verified B1M and B2-pre |
-| — | collection state; the document's word stream on the graph; the base story session's state on the graph; retiring the array read path to a test-only reference; which statistical features results carry (writing them in the derivations); step-local (span) addressing | target |
+| — | collection state; retiring the array read path to a test-only reference; which statistical features results carry (writing them in the derivations); step-local (span) addressing | target |
 
 A negative G3 result stops only the semantic-addressing hypothesis it tests. Consolidation that preserves parity
 continues ([principles.md](principles.md) §2).
@@ -93,10 +214,10 @@ continues ([principles.md](principles.md) §2).
 
 | element | F / O | T (to migrate) | drift (to retire) |
 |---|---|---|---|
-| state | wgraph typed state and regions; one working graph per composed document, holding its Token and Sentence nodes; versioned entity state and Event nodes (effects); quantity graph writes; slots as Entity nodes and edges; the numeric read in a document-graph region | the document's word stream and `seen` index; the per-session readout-input and first-pass-state arrays; collection state (research layer); span copy and spell memory | remaining private per-document state: span copy, spell, value-read session caches |
-| addressing | Lift, exact, relations; bilinear attention over Token nodes (`BlockAttention`, O); the counted capability address over Capability nodes (class A); story read (O); capability address scores (`invoke`); recency decay and successive-read weight, once each (`select::Decay`, `select::hop_weight`) | counted gate, span overlap, spell dot product, comparison cosine, question-frame finding (to wrap as `Address`) | – |
+| state | wgraph typed state and regions; one working graph per composed document, holding its Token and Sentence nodes; versioned entity state and Event nodes (effects); quantity graph writes; slots as Entity nodes and edges; the numeric read in a document-graph region | word-keyed Entities (one per word) and overwriting slot writes; the story's caches of the graph (checked by `check_indexes`) and the array path's token arrays; collection state (research layer); the numeric read's selector policy | standalone `SlotSession`, `SpellSession`, `ValueReadSession` (Python-exposed, private state) |
+| addressing | Lift, exact, relations; bilinear attention over Token nodes (`BlockAttention`, O); the counted capability address over Capability nodes (class A); story read (O); capability address scores (`invoke`); recency decay and successive-read weight, once each (`qlm_wgraph::decay`, re-exported by `select`); `Bilinear`, `Typed` and bounded `Walk` policies with path witnesses (`qlm_wgraph::policies`, #198, #202) | counted gate and address table, spell kernel (its weight is read through `Typed`; the standalone session calls the kernel), comparison cosine, both question-frame finders, exact memory, mask evidence, evidence read (to wrap as `Address`) | – |
 | transformation | ALU; capability transforms (`Transform::Capability`, `invoke::Invocable`); derivations on the graph; the bounded cycle over Invoke, Effect, Dense and distribution-valued transforms; the composed session's steps; H2x | – (the numeric read's own enumeration, beam and refusal counting were deleted by T1.2c, 17 Dec 2026: its derivations run on the one driver; see below) | – |
-| capabilities | exec, canonical library and its JSON store form (`qlm_program::capability::json`), the checkpoint sections `capabilities/1` (with promotion provenance) and `capability-address/1`, Capability nodes, promotion of cycle templates (functional test), import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |
+| capabilities | exec, canonical library and its JSON store form (`qlm_program::capability::json`), the checkpoint sections `capabilities/1` (with promotion provenance) and `capability-address/1`, Capability nodes, promotion of cycle templates and of acquired programs through one admission routine (`admit`, `from_program`, #196; functional test), acquisition provenance checked on load, import, acquisition, merging, modes | `qlm-synth::library` (splice reuse in search; not a store) | Python executors (reference copies only) |
 | readout | linear readout; KN5 and exact memory (O); spell (O); `select` estimators | the standalone slot and spelling sessions' own state (the span-copy session was retired on 14 Dec 2026) | – |
 | learning | counting, EM, convex fits, program search | one-frozen-component credit (attention, values, reads, story read, INT's own fit): transitional | **class C in the reference lineage**: the dv3 story read was fitted with credit through INT and the readout ([credit-audit.md](credit-audit.md)); INT's upstream option |
 
@@ -124,7 +245,7 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
   that covers it.
   - **Still to wrap as `Address`:**
     - counted gate (`counted_gate.rs`)
-    - spell dot product (`spell/kernel.rs`: one implementation for the standalone session and the cycle step)
+    - spell dot product (`spell/kernel.rs`; in the composed step its weight is stored as a row and read through `Typed`)
     - comparison cosine (`compare.rs`)
     - both question-frame finders
   - **Per-document memory still private to a stage:**
@@ -132,14 +253,13 @@ Retired from the addressing drift (2026-12-08, exact parity, every fixture uncha
     - the composed session's list of value traces (a report, rebuilt from the graph when a value is said) and the
       numeric read's policy object (the selector); the read's offers, marks and posterior are on the graph
     - `SpellSession` occurrences (the standalone session only: the composed path keeps a spelled word's symbols and key as rows on its Token node, and the word in progress in a region)
-    - `Document` word stream (its token stream and the seen words are read from Token nodes)
-    - `StoryState` / `StorySession`: tokens and sentences are on the graph; the first-pass states, the story read's
-      candidates and the readout inputs are still per-session arrays
+    - `StoryState` / `StorySession`: on the graph path these are caches rebuilt from Token nodes and checked whole
+      (`check_indexes`, 16 Dec); the readout input is a per-position cache; on the array path the arrays are the story
   - **Learned statistics fitted in research Python and only consumed by the engine:**
     - value-gate counts (`numread.build_stats`, consumed by `CountedGate`)
     - Boolean answer-table counts (`boolread.stats`, consumed by `AnswerTable`)
     - EM mixture weight `lam_em` (`state_em.py`)
-    - operation-selector scoring: the engine calls Python through `PyReadPolicy`; there is no native `ReadPolicy`
+    - operation-selector templates and weights (the native `TemplateScorer` implements `ReadPolicy` and consumes them; `PyReadPolicy` remains an option)
 - **Intentional changes.** A new mechanism or a research decision, each needing its own evaluation.
   - **Statistical addressing of computed results.** `set_features` / `LiftTyped` exist, but no stage writes features
     on Goal, Result or Quantity nodes. The Boolean read's status is not written to the graph. Choosing the features
@@ -160,20 +280,20 @@ Merged as one branch (PR #193), each slice gated and reviewed; the owner's rule 
 | slice | now ONE | retired | declared debt (each with its deletion condition in the code) |
 |---|---|---|---|
 | S2.1 step lifecycle | every operator's word-start lifecycle (`cycle::Operator`: read, room, advance); one write routine for every settlement (`cycle::apply_writes`) | `ComposedSession::numeric_push`, `NumericStep::settle`/`expire`, `Pending`, `StepOperator::has_read`/`make_read`, `expire_result`, `numeric_at` | some writes of a push are not on the write list (`ComposedSession::last_writes`) |
-| S2.2 selection | every read's open test, mixture, commit and expiry (`cycle::selection`, [selection.md](selection.md)); one write list per push | 9 hand-written gate-open tests, copy read's private `mix`, `CountedGate::open` (Rust and Python), the Boolean pre-filter, per-settlement writes | per-family selection parts still in code for parity; dead `min_lam` fields kept for identity; the derivation softmax outside the contract |
+| S2.2 selection | every read's open test, mixture, commit and expiry (`cycle::selection`, [selection.md](selection.md)); one write list per push | 9 hand-written gate-open tests, copy read's private `mix`, `CountedGate::open` (Rust and Python), the Boolean pre-filter, per-settlement writes | per-family selection parts still in code for parity; dead `min_lam` fields kept for identity; the derivation softmax shares `Reduction::PairwiseProbability` (#199) but is not a `Selection::apply` decision |
 | S2.2e-1 scoring (#194) | every transform's scores through one contract (`cycle::Scorer`: `when()`, `score`, `identity()`) and one check (`cycle::check_scores`: as many scores as asked, at proposal none NaN or +inf, after execution all finite), the derivation policy's own scores and the records' first scores included; a search refuses a scorer for the wrong time before anything runs (`SearchError::ScorerWhen`); a fitted address names its section (`AddressScorer`, `PolicyIdentity::Section`) | `AppliedScorer`, the `Scorer` alias, `Transform::score_applied`, the driver's own count and finite checks (`SearchError::ScoreCount`, `NotFinite`), `PolicyError::Count`; the capability address's closure scorer | a closure or a Python callable scores as `Caller` (untracked); typed errors become `String` at `propose` and `run_cycle`'s return, and at the Python edge (owed: typed to the boundary and S2.2e-1 review n2–n7 and q1–q2 by 18 Dec 2026) |
-| S2.2e-2 numeric evidence (branch engine/s2.2e-2) | one arithmetic for a derivation's score and its evidence (`quantity::scorer::Evidence`: the earlier Result's score, the bucket weights, the dense terms, in the scorer's order; `Evidence::check` bit for bit); req 40's rows carry every candidate's terms, rebuilt from the Result tree on the graph by a fresh copy of the read's own policy (`ReadPolicy::evidence`) and checked against the read's probabilities on the graph, under the caller's caps (`EvidenceCaps`; typed `RowsRefusal`) | the discarded scorer terms (condition 5's gap; req 40's research-side copy of the scorer is not needed) | a caller's policy gives no terms (refused, typed); the learned reads' evidence is S2.2e-3 |
+| S2.2e-2 numeric evidence (#195, merged 18 Dec) | one arithmetic for a derivation's score and its evidence (`quantity::scorer::Evidence`: the earlier Result's score, the bucket weights, the dense terms, in the scorer's order; `Evidence::check` bit for bit); req 40's rows carry every candidate's terms, rebuilt from the Result tree on the graph by a fresh copy of the read's own policy (`ReadPolicy::evidence`) and checked against the read's probabilities on the graph, under the caller's caps (`EvidenceCaps`; typed `RowsRefusal`) | the discarded scorer terms (condition 5's gap; req 40's research-side copy of the scorer is not needed) | a caller's policy gives no terms (refused, typed); the learned reads' evidence is S2.2e-3 |
 | T1.2c derivations | one enumerator, executor, beam and refusal rule (`run_cycle` under `Search::EXHAUSTIVE`; `Invocable::classify`); the derivation policy is the driver's hook (`cycle::PolicyHook`), named by content id | the Builder (205 lines), `derive_with`, `too_large`, `cycle::invoke::refusal`, `quantity::supplied::apply`, the `ReadPolicy` Adapter, the whole-frame parse, `QuantityState::read` | `transitional::quantity_state` is test-only, quarantined (removal: T2); the numeric read's `NUMERIC_READ_MAX_EXPANSIONS` (removal: stated in the section at its next format version) |
 
 ## Implementation debt after convergence (2026-12-08, night)
 
 The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewers then looked for defects; every one they confirmed is fixed and tested. What remains below is debt: none of it blocks capability research. The earlier list in [review-2026-12-08.md](review-2026-12-08.md#remaining-technical-debt) still applies: closed-world loader, `python/research/`, native `ReadPolicy`, naming, sizes.
 
-- **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity and for `Model::run`. The contextual value, story-read candidates, role filters and the transform still read the token arrays. Retire the array path once generation research runs on the graph path. Composed sessions are graph-only: their array path is retired, their document keeps no word array (its tokens are the graph's Token nodes), and the exact-context memory is a distribution step of the cycle that reads its context from those nodes (`qlm_block::exact::ExactMixStep`; with mask evidence and the slot read, three of the five composed stages are steps; spelling and the numeric read are not). A step's writes on accepting a word are a graph-write list (`qlm_block::cycle::apply_writes`: ensure Entity, add or replace edge; all or nothing). Open: slot writes overwrite (no state versions), and the slot rules are compiled over supplied token sets; the span commit as a versioned effect transform with rules as model data is owed.
-- **Parallel streams.** `Document` keeps the word stream beside the Token nodes (the token stream and the `seen` index are read from the nodes). It has one writer, and `Document::push` checks node counts, so it cannot silently diverge, but it is still a second copy.
+- **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity, `Session::new`, `Model::run` and fitting, the CLI's block commands, and Python `BlockModel.session` (default `"array"`). On the graph path the contextual value and role filters read node rows. Retire the array path once generation research runs on the graph path. Composed sessions are graph-only: their array path is retired, their document keeps no word array (its tokens are the graph's Token nodes), and the exact-context memory is a distribution step of the cycle that reads its context from those nodes (`qlm_block::exact::ExactMixStep`; every composed stage, spelling and the numeric read included, is now a step: `StepOperator`). A step's writes on accepting a word are a graph-write list (`qlm_block::cycle::apply_writes`: ensure Entity, add or replace edge; all or nothing). Open: slot writes overwrite (no state versions; since #203 a write whose word has more than one Entity is refused), and the slot rules are compiled over supplied token sets; the span commit as a versioned effect transform with rules as model data is owed.
+- **Parallel streams: resolved.** `Document` holds only the graph (14 Dec); its word stream and `seen` index are gone.
 - **Composed stages on the cycle.** Exact memory, mask evidence, the slot read, the open vocabulary (spelling) and the computation reads (numeric and Boolean) are steps of the cycle that read the working graph; `ComposeStage`, `TopStage` and `TopContext` are gone. A composition's order is one list (`compose::Entry`): its stages, the distribution steps among them, and the place of the open vocabulary; a session applies it as one list of steps (`PlacedStep`), and the placement count (`PlacedStep::after`) is gone. A checkpoint's steps section still names places (`base`, a stage, `end`): it is translated into the order, both ways. Remaining: the session cuts the order at the open vocabulary and caches the distribution below it; the numeric settlement writes through the shared graph-write list since S2.1 (17 Dec 2026), but some writes of a push still do not (the `prepare` rows and the read phase's rows, mentions and candidate edges; listed at `ComposedSession::last_writes`, a dated follow-up); the read's raw policy scores and ALU-refusal count are not on the graph (contract `NUMERIC-READ-CONTRACT-2026-12-13`, section F).
 - **Cycle.**
-  - An applied candidate runs twice, once when proposed and once when applied, and both runs are charged.
+  - With counted binding, an applied candidate runs twice, once when proposed and once when applied, and both runs are charged; effects also evaluate at proposal. Exhaustive binding (the numeric read) proposes without executing.
   - Unscoped `run_cycle` still lets sibling derivations commit versions of the same entity; this is documented, and `run_cycle_scoped` is the route that avoids it.
   - `cycle/driver.rs` and `cycle/types.rs` are close to 500 lines.
 - **Capability address.**
@@ -191,11 +311,8 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 Small, recorded at the merge; none changes a prediction.
 - **Introspection.** `inspect()` is inconsistent on a model without attention.
 - **Admission.** A policy for a reader the model does not have is accepted without warning. The composed session's own stages take no policy.
-- **Failed pushes.**
-  - A prediction that panics does not end the session, and could leave a temporary graph region open.
-  - Some errors that changed nothing still end it.
-  - `broken()` is available in Rust only.
-- **Model identity.** A model changed in memory (`BlockModel.with_*`) still reports its parent's id.
+- **Failed pushes.** Changed 17 Dec: a failed request rolls back; a panic ends the session. `broken()` is available in Rust only.
+- **Model identity: fixed.** A model changed in memory has its own identity (`Model::derived_from`).
 - **Readout input.** `readout_input()` also computes the logits, which a caller with its own table throws away.
 - **Domains.** See [capabilities.md](capabilities.md#validated-domains-built-in-part).
 
@@ -207,7 +324,7 @@ Small, recorded at the merge; none changes a prediction.
 | nr7-em native | engine composition checkpoint | parity with its Python candidate, except 1 ARC-Easy item |
 | MID-CURRICULUM-001 | acquired capability library | 42 qualified capabilities |
 
-### Position evidence (S2.2e-3, local qualification)
+### Position evidence (S2.2e-3, #197; live observation #204)
 
 `ComposedSession::evidence(p)` and Python `session.evidence(p)` inspect the next id after
 `p` pushed ids. Spelling pieces and END count. For a past position the boundary is immediately
@@ -230,11 +347,15 @@ query includes replaying its prefix. The frozen Python package has no such metho
   identities and settlement links are available. Exact records hit counts and the two weighted log
   terms before normalisation. Evidence records bias, ordered recency and context contributions,
   then the per-word topic term, checked against scores before mixing.
+- `Session.next_with_evidence()` (#204) returns the distribution and the same report at a fresh boundary, from
+  the ordinary read, with no replay; a repeated read refuses with `AlreadyRead`.
+- Mask evidence, spelling and `Other` steps have no family and are skipped without a refusal
+  (`compose/session/evidence/steps.rs`). A report's `covered` and `refused` together do not yet list every step.
 - Numeric terms are reconstructed from graph Results by the policy that made the read.
   A caller policy without terms is refused. Inspect both `covered` and `refused`. This interface
   does not yet give all families the same candidate identity and address description.
 
-### Graph addressing (A1–A3, local qualification)
+### Graph addressing (A1–A3, #198; witnesses and per-entity settlement #202, #203)
 
 These are policies of the address element. They read the document graph and keep no
 semantic state. A read-only operator uses `ReadAddress::scores`, the checked implementation
