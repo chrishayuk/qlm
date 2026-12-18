@@ -45,6 +45,11 @@ These are requirements; which of them the engine meets today is in [`status.md`]
 5. **Learning changes the model graph; inference changes the working graph.** The model graph is immutable at
    inference. The working graph is per document and bounded.
 6. **Generation expresses computational state.** The readout says what the state holds.
+7. **Aggregation for prediction must preserve any identities, dependencies and alternatives
+   required for subsequent computation.** Owner decision, 2026-12-18. Observing an output
+   can update confidence without selecting a single explanation. A later read must be able
+   to address the surviving witnesses. An audit record alone cannot do that. See the
+   [graph-native audit](graph-native-audit.md) for migration gaps and acceptance tests.
 
 **Graph-native does not mean "everything is a lift table".** Embeddings, attention kernels, statistical tables and
 specialised execution kernels stay where they are efficient. What is required is common semantics: shared identity,
