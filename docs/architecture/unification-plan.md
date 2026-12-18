@@ -1,0 +1,112 @@
+# DEL4 unification plan (single, authoritative)
+
+**18 December 2026, engine owner.** This is the one implementation plan for DEL4 unification. It replaces the
+per-mechanism sequencing in the review of 18 December (`qlm-archive/experiments/engine-review-2026-12-18/REVIEW.md`,
+section 4), which it absorbs. Its basis is the owner's ruling: integration is the work itself, not a step after every
+mechanism is finished.
+
+## Rules
+
+1. **Contracts first.** Five shared contracts (below) are built or completed first. Every mechanism becomes a consumer
+   of them. No new mechanism is merged outside a milestone of this plan.
+2. **Every PR names its milestone** and answers two questions: what it unified, and what it removed. A replacement
+   deletes what it supersedes in the same PR where practical. Otherwise the deletion is a named milestone with a
+   condition, listed in the deletion table below.
+3. **One owner per stream** (proposed below; the owner confirms). The architecture guardian reviews every stream
+   independently and may block. Delivery integrates the streams into one candidate, `DEL4-cand`, rebuilt from main
+   after each milestone merges.
+4. **B2Y is the reference to beat, not the specification.** Mechanical refactors pass parity gates. Semantic
+   replacements pass causal and quality gates against B2Y.
+
+## The five shared contracts
+
+| | Contract | One implementation | State today |
+|---|---|---|---|
+| C1 | **Write.** Every graph change is data in one plan, applied all or nothing, budget-checked first. New nodes are scoped to the settlement that creates them | `cycle::writes::apply_writes`, `GraphWrite`, `Place` | Node creation is in draft (#213; settlement scoping outstanding). Most producers still call `add_node` directly |
+| C2 | **Versioned relation.** One form for any relation whose value changes over time: an active edge, ordered history, retirement with a reason, dependency pins | `slots::versions` and `slots::retention` | The slot form is on main and in #215. Effects keep their own `version_of`/`state_of` chain. The production slot write overwrites (`replace: true`) |
+| C3 | **Identity.** A mention resolves to every candidate node (occurrence, Entity or Result) with its weight. Never by word, never the first match | none yet | `entity()` takes the first node carrying the word (LI-1). Quantities link to nothing (LI-2). The held-Result identity of D2 is a first instance (#217) |
+| C4 | **Decide.** The five decisions over the graph: Address, Extend, Select, Commit, Retain. Retain and Commit go through `is_held` and a typed commit reason | `cycle::selection`, `Address`, `is_held` | Selection unified (unification-2). Deferred commitment in draft (#216). Commit has no reason type yet. Seven readers are outside `Address` |
+| C5 | **Execute.** One driver for every transformation | `cycle::run_cycle` | `invoke_step` and `effects::apply` are separate entries, and errors are `String` |
+
+## Streams and milestones
+
+Each milestone lists what it depends on, what it replaces or deletes, and how it is accepted.
+
+### E: engine convergence (owner: engine owner)
+
+| ID | Milestone | Depends | Replaces / deletes | Acceptance |
+|---|---|---|---|---|
+| E1 | C1 complete: settlement-scoped `Place::New`; quantity, Goal, Result, effect, constant and token-graph producers return write lists | none | deletes direct `add_node` in production producers (17 sites) | every push's writes are in `last_writes`; the guardian's #213 tests (two settlements in both orders; invalid local reference; late budget refusal leaves nothing); zero differences on the frozen gates |
+| E2 | Typed errors from `run_cycle`, `Transform`, `Operator` up to the session boundary | none | deletes `map_err(to_string)` (41 sites) | every refusal matched by variant in a test |
+| E3 | C5: `invoke_step` and `effects::apply` run on `run_cycle` | E1, E2 | deletes both entries | a parity test against each before deletion |
+| E4 | One `logsumexp` (defined at all −∞), one decay | none | deletes the duplicates in `readout`, `invoke/enumerate`, `readout/rows`, `evidence_read/compute` | zero differences, or a declared refit |
+
+### S: semantic graph (owner: engine owner)
+
+| ID | Milestone | Depends | Replaces / deletes | Acceptance |
+|---|---|---|---|---|
+| S1 | C2 for every changing relation: production slot writes through `commit_binding` and retention (#215); effect state chains on the same form; time as an attribute, weight as strength (LI-8) | E1 | deletes `replace: true` slot overwrite, `move_slot`'s hand rollback, effects' private chain | current and as-of reads after replacement; retirement at the bound with a reason; edit and inverse bit-exact |
+| S2 | C3: one resolver from mention to weighted candidates, writing the identity edges at mention time | E1, S1 | deletes `entity()` first-match reads (LI-1) | LARQL I1 to I7, asserted on node ids; two Toms through ordinary text |
+| S3 | Quantity occurrences linked to holder, unit and event (`role:<i>`) at mention time; the numeric read takes its frame from Sentence and mention nodes | S2 | deletes the string reconstruction of `QuantityState` in `frame_state` (LI-3) and the silent text fallback (F-1: a typed refusal or provisional mentions) | the same input at two budgets gives the same mention set or a typed refusal; Lily/Tom ownership is one relation that slots, arithmetic and history all read |
+
+### Q: Q-systems (owner: engine owner; LARQL for research controls)
+
+| ID | Milestone | Depends | Replaces / deletes | Acceptance |
+|---|---|---|---|---|
+| D1 | Deferred commitment (#216) | none | deleted the offer-time commit | guardian's causal regression; exact-revision qualification |
+| D2 | Consume held alternatives (#217) | D1 | deletes the `said_result` argmax (LH-7) | guardian's acceptance: an identity-sensitive downstream prediction follows the weaker witness when one relation changes, then reverses; witnesses protected by downstream holders; cycle checks across identity links |
+| D3 | Learned reweighting: the 1% → 99% reversal on production input with acquired parameters | D2, L1 | retires the test-only operator as evidence (it stays as a control) | trace and four hashes; across neutral words and a sentence boundary |
+| D4 | Suspended computation: a pending relation with a missing input waits and resumes when it is bound | D2, S2 | deletes the "offer only when supported" gate on pending operands | delayed binding test; independent retirement; bounded execution with no silent fallback |
+| C4-commit | Commit with a typed reason (`Resolved`, `Sole`, `Asserted`), thresholds as checkpoint data, logged | D2 | none | the evidence requirements in `deferred-commitment.md` |
+
+### L: learned navigation (owner: mid-training and LARQL for acquisition; engine owner for the read)
+
+| ID | Milestone | Depends | Replaces / deletes | Acceptance |
+|---|---|---|---|---|
+| L1 | ROLE-ADDRESS-001 read: a graph-address read over path types (relation, direction, scope, version) fitted on the independent acquisition population | S3 | deletes the pooled operand mean (LI-4) and the string role flags (LI-3) | ROLE-ADDRESS-001 primary rule: Tom/Lily reversed with the words fixed; sham and irrelevant edits move nothing |
+| L2 | Gate from addressed paths | L1 | deletes the word-keyed default `gate_key` (LI-5) | with the same words, removing only the role edge closes the gate |
+| L3 | Comparison on the stored slot class; continuations keyed by the node read | S1, L1 | deletes the embedding-cosine reclassification (LI-6) and word-keyed continuation counts (LI-7) | re-class one edge: only that entity moves |
+
+## Critical path and parallelism
+
+```
+E1 ──► S1 ──► S2 ──► S3 ──► L1 ──► L2, L3 ──► DEL4-cand quality gates against B2Y
+ │                    │
+ │      D1 ──► D2 ────┴──► D4
+ │              └────────► D3 (needs L1)
+ └──► E2 ──► E3        E4 (any time)
+```
+
+E1 blocks most of the plan: it is the next engine work. D1 and D2 finish in parallel, because their contracts
+(`is_held`, identity edges) shape C3 and C4. L1's acquisition population and fitting protocol are prepared now, with
+mid-training and delivery, so L1 can fit as soon as S3 lands.
+
+## Deletion table
+
+| Mechanism | Deleted at | Condition |
+|---|---|---|
+| offer-time commit | D1 | done in #216 |
+| `said_result` argmax | D2 | done in #217 (pending review) |
+| direct `add_node` in producers | E1 | every producer returns writes |
+| `map_err(to_string)` at contract boundaries | E2 | typed errors to the boundary |
+| `invoke_step`, `effects::apply` | E3 | parity against `run_cycle` |
+| duplicate `logsumexp` and decay | E4 | zero differences or a declared refit |
+| `replace: true` slot overwrite, `move_slot` rollback, effects' version chain | S1 | all changing relations on C2 |
+| `entity()` first match | S2 | the resolver has no remaining caller gap |
+| `QuantityState` from strings; `Source::Text` fallback | S3 | mention-node frames; typed refusal |
+| pooled operand mean, string role flags | L1 | ROLE-ADDRESS-001 passes |
+| word-keyed default gate | L2 | the gate passes from addressed paths |
+| cosine reclassification, word-keyed continuations | L3 | the stored-class test passes |
+| test-only deferred operator as evidence | D3 | the learned reversal passes |
+
+## Scorecard (recorded on `status.md` at each merge)
+
+The register's counts are the measures:
+- open lost-identity entries (LI, F) and lost-history entries (LH);
+- execution entries, versioning forms and private semantic stores;
+- word-keyed semantic decisions and silent fallbacks;
+- duplicate primitives;
+- production decisions that are graph-addressed;
+- causally verified graph dependencies.
+
+Every merge updates them, so each step is visible as a shorter list.
