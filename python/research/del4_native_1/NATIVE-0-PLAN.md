@@ -38,6 +38,16 @@ The scorer has no feature that links the question's entity to a quantity's holde
 So stage 7's `read_templates` must include features that read holder relations (S3 holder edges, L1).
 Without them ownership stays at 0/48, whatever the population. That is the stage 7 acceptance check.
 
+Section 1's embedding is declared as follows (`fit::embed`, engine/fit-embed):
+- context offsets -2, -1, +1 and +2, kept separate, with START and END padding;
+- PPMI with context smoothing alpha 0.75, keeping entries with pmi > 0;
+- deterministic randomized SVD with dims 64, oversample 10, **power_iters 20** and a declared seed;
+- E = U·sqrt(S).
+
+These are the same statistics as v6/embed.py, computed by the engine on `statistics.txt`. The engine
+reports PPMI as bit-identical to the reference and SVD error below 1e-3 at 20 iterations. The values
+are recorded in the section's provenance.
+
 Stages 1-4 are native-0a: language only. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
@@ -116,6 +126,21 @@ It has its own hashes. Arms are fitted once and only subtracted.
 | N0b-holder | `read_templates` without the holder-relation features | does ownership depend on the holder relation (CAP-OWN-001 G-simplest) |
 
 The graph-edit ablations below are the other kind: the checkpoint stays fixed and the working graph is edited.
+
+## Mandatory comparison (owner 19 Dec)
+
+All five arms use the same population (manifest 27445c90) and are scored on the same harness:
+
+| Arm | What it is |
+|---|---|
+| N0a | fresh statistical acquisition: sections 1-4 |
+| N0b | N0a plus the graph mechanisms: sections 5-7, with holder features |
+| N0b + E-remove | N0b with the relevant edges removed, text fixed |
+| N0b + E-reverse | N0b with the relevant edges reversed or re-pointed, text fixed |
+| N0b + E-control | N0b with irrelevant edges changed. Declared outcome: no change, bit for bit, with zero stale dependents |
+
+The ownership starting point stays recorded as B2Y 0/48 individual, with the product returned on 28/48.
+The other ablation arms above are additional, not substitutes.
 
 ## Early measurements
 
