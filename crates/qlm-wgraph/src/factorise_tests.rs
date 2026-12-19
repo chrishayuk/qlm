@@ -1,0 +1,182 @@
+use super::*;
+
+const BUDGET: SvdBudget = SvdBudget {
+    oversample: 4,
+    power_iters: 4,
+    seed: 0,
+    max_sweeps: 64,
+};
+
+/// A dense row-major matrix as CSR (zeros not stored).
+fn csr(rows: usize, cols: usize, dense: &[f64]) -> Csr {
+    let (mut indptr, mut indices, mut data) = (vec![0], vec![], vec![]);
+    for r in 0..rows {
+        for c in 0..cols {
+            let x = dense[r * cols + c];
+            if x != 0.0 {
+                indices.push(c);
+                data.push(x);
+            }
+        }
+        indptr.push(indices.len());
+    }
+    Csr::new(rows, cols, indptr, indices, data).unwrap()
+}
+
+/// A deterministic rank-`r` matrix `L Rᵀ` with distinct singular values.
+fn low_rank(m: usize, n: usize, r: usize) -> Vec<f64> {
+    let mut g = Gaussian::new(7);
+    let l: Vec<f64> = (0..m * r).map(|_| g.sample()).collect();
+    let rt: Vec<f64> = (0..n * r).map(|_| g.sample()).collect();
+    let mut out = vec![0.0; m * n];
+    for i in 0..m {
+        for j in 0..n {
+            out[i * n + j] = (0..r)
+                .map(|k| l[i * r + k] * rt[j * r + k] * (r - k) as f64)
+                .sum();
+        }
+    }
+    out
+}
+
+#[test]
+fn a_csr_refuses_every_malformed_part() {
+    let bad = |e| matches!(e, Err(FactoriseError::Malformed(_)));
+    assert!(bad(Csr::new(2, 2, vec![0, 1], vec![0], vec![1.0])));
+    assert!(bad(Csr::new(1, 2, vec![1, 1], vec![0], vec![1.0])));
+    assert!(bad(Csr::new(1, 2, vec![0, 1], vec![0], vec![1.0, 2.0])));
+    assert!(bad(Csr::new(1, 2, vec![0, 2], vec![1, 0], vec![1.0, 2.0])));
+    assert!(bad(Csr::new(1, 2, vec![0, 1], vec![2], vec![1.0])));
+    assert!(bad(Csr::new(1, 2, vec![0, 2], vec![1, 1], vec![1.0, 2.0])));
+    assert_eq!(
+        Csr::new(1, 2, vec![0, 1], vec![0], vec![f64::NAN]),
+        Err(FactoriseError::NotFinite)
+    );
+    let ok = Csr::new(2, 3, vec![0, 2, 2], vec![0, 2], vec![1.0, 2.0]).unwrap();
+    assert_eq!((ok.rows(), ok.cols(), ok.nnz()), (2, 3, 2));
+}
+
+#[test]
+fn the_generator_is_a_declared_sequence() {
+    let (mut a, mut b) = (Gaussian::new(3), Gaussian::new(3));
+    let xs: Vec<f64> = (0..1000).map(|_| a.sample()).collect();
+    assert!(xs.iter().all(|x| x.is_finite()));
+    assert_eq!(xs, (0..1000).map(|_| b.sample()).collect::<Vec<_>>());
+    let mean = xs.iter().sum::<f64>() / 1000.0;
+    let var = xs.iter().map(|x| (x - mean) * (x - mean)).sum::<f64>() / 1000.0;
+    assert!(mean.abs() < 0.1 && (var - 1.0).abs() < 0.15, "{mean} {var}");
+    assert_ne!(Gaussian::new(4).sample(), Gaussian::new(3).sample());
+}
+
+#[test]
+fn the_eigensolver_decomposes_a_symmetric_matrix() {
+    let a = [4.0, 1.0, 2.0, 1.0, 3.0, 0.5, 2.0, 0.5, 1.0];
+    let (vals, vecs) = symmetric_eigen(&a, 3, 64).unwrap();
+    assert!(vals.windows(2).all(|w| w[0] >= w[1]));
+    for c in 0..3 {
+        // A v = λ v, and v has unit length
+        for r in 0..3 {
+            let av: f64 = (0..3).map(|k| a[r * 3 + k] * vecs[k * 3 + c]).sum();
+            assert!((av - vals[c] * vecs[r * 3 + c]).abs() < 1e-12);
+        }
+        let norm: f64 = (0..3).map(|r| vecs[r * 3 + c] * vecs[r * 3 + c]).sum();
+        assert!((norm - 1.0).abs() < 1e-12);
+    }
+    let trace: f64 = vals.iter().sum();
+    assert!((trace - 8.0).abs() < 1e-12);
+}
+
+#[test]
+fn the_eigensolver_refuses_rather_than_answering_partly() {
+    let a = [4.0, 1.0, 2.0, 1.0, 3.0, 0.5, 2.0, 0.5, 1.0];
+    assert_eq!(
+        symmetric_eigen(&a, 3, 0),
+        Err(FactoriseError::NotConverged { sweeps: 0 })
+    );
+    assert!(matches!(
+        symmetric_eigen(&a[..8], 3, 64),
+        Err(FactoriseError::Malformed(_))
+    ));
+    assert_eq!(
+        symmetric_eigen(&[f64::INFINITY], 1, 64),
+        Err(FactoriseError::NotFinite)
+    );
+    // already diagonal: no sweep needed
+    assert_eq!(
+        symmetric_eigen(&[2.0, 0.0, 0.0, 5.0], 2, 0).unwrap().0,
+        vec![5.0, 2.0]
+    );
+}
+
+#[test]
+fn the_truncated_svd_recovers_an_exact_low_rank_matrix() {
+    let (m, n, r) = (30, 20, 3);
+    let dense = low_rank(m, n, r);
+    let svd = truncated_svd(&csr(m, n, &dense), r, &BUDGET).unwrap();
+    assert_eq!((svd.rank, svd.u.len(), svd.s.len()), (r, m * r, r));
+    assert!(svd.s.windows(2).all(|w| w[0] > w[1]));
+    // U S Vᵀ reproduces A, with V = Aᵀ U S⁻¹; and U's columns are orthonormal
+    let a = csr(m, n, &dense);
+    let at_u = a.t_mul(&svd.u, r);
+    for i in 0..m {
+        for j in 0..n {
+            let x: f64 = (0..r).map(|k| svd.u[i * r + k] * at_u[j * r + k]).sum();
+            assert!((x - dense[i * n + j]).abs() < 1e-9, "{i} {j}");
+        }
+    }
+    for p in 0..r {
+        for q in 0..r {
+            let d: f64 = (0..m).map(|i| svd.u[i * r + p] * svd.u[i * r + q]).sum();
+            assert!((d - if p == q { 1.0 } else { 0.0 }).abs() < 1e-12);
+        }
+    }
+}
+
+#[test]
+fn the_truncated_svd_is_deterministic_and_sign_fixed() {
+    let dense = low_rank(25, 15, 4);
+    let a = csr(25, 15, &dense);
+    let one = truncated_svd(&a, 2, &BUDGET).unwrap();
+    assert_eq!(one, truncated_svd(&a, 2, &BUDGET).unwrap());
+    for c in 0..2 {
+        let col: Vec<f64> = (0..25).map(|r| one.u[r * 2 + c]).collect();
+        let big = col
+            .iter()
+            .cloned()
+            .fold(0.0f64, |m, x| if x.abs() > m.abs() { x } else { m });
+        assert!(big > 0.0);
+    }
+    // another seed gives the same subspace for an exact low-rank matrix
+    let other = truncated_svd(&a, 4, &SvdBudget { seed: 9, ..BUDGET }).unwrap();
+    let base = truncated_svd(&a, 4, &BUDGET).unwrap();
+    for (x, y) in base.s.iter().zip(&other.s) {
+        assert!((x - y).abs() < 1e-9 * x);
+    }
+}
+
+#[test]
+fn the_truncated_svd_refuses_impossible_ranks() {
+    let a = csr(3, 2, &[1.0, 0.0, 0.0, 1.0, 1.0, 1.0]);
+    assert_eq!(
+        truncated_svd(&a, 0, &BUDGET),
+        Err(FactoriseError::Rank {
+            rank: 0,
+            rows: 3,
+            cols: 2
+        })
+    );
+    assert!(matches!(
+        truncated_svd(&a, 3, &BUDGET),
+        Err(FactoriseError::Rank { .. })
+    ));
+    // a rank-1 matrix asked for rank 2: the basis loses a column
+    let one = csr(3, 3, &[1.0, 2.0, 3.0, 2.0, 4.0, 6.0, 3.0, 6.0, 9.0]);
+    let budget = SvdBudget {
+        oversample: 0,
+        ..BUDGET
+    };
+    assert!(matches!(
+        truncated_svd(&one, 2, &budget),
+        Err(FactoriseError::RankDeficient { .. })
+    ));
+}
