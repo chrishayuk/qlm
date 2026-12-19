@@ -94,6 +94,14 @@ pub enum FrameRefusal {
         placed: usize,
         tokens: usize,
     },
+    /// Whether a mention's Result is current could not be decided: the read is refused, never given either answer.
+    Eligibility(crate::cycle::selection::EligibilityError),
+}
+
+impl From<crate::cycle::selection::EligibilityError> for FrameRefusal {
+    fn from(e: crate::cycle::selection::EligibilityError) -> Self {
+        FrameRefusal::Eligibility(e)
+    }
 }
 
 impl std::fmt::Display for FrameRefusal {
@@ -103,6 +111,7 @@ impl std::fmt::Display for FrameRefusal {
                 f,
                 "{SPLIT_REFUSED}: placed {placed} of {tokens} tokens, the first difference at token {at}"
             ),
+            FrameRefusal::Eligibility(e) => write!(f, "the numeric read: {e}"),
         }
     }
 }
@@ -336,7 +345,7 @@ impl NumericStep {
                 g.set_attr(n, mt.offset, Value::int(a.offset as i64))
                     .map_err(e)?;
                 g.add_edge(nodes[a.word], mt.mentions, n, 1.0).map_err(e)?;
-                let said = self.said_result(g, &qt, a.word, &m.value, &used);
+                let said = self.said_result(g, &qt, a.word, &m.value, &used)?;
                 if let Some(r) = said {
                     used.push(r);
                     g.add_edge(n, mt.is, r, 1.0).map_err(e)?;
@@ -411,10 +420,12 @@ impl NumericStep {
                 };
                 // only an eligible Result is an operand: one computed from a value an edit has since changed is
                 // history, and the mention stands for its own observed value (plan #218, C6)
-                let current: Vec<NodeId> = (g.edges(m, t.is).into_iter())
-                    .map(|e| e.dst)
-                    .filter(|&r| crate::cycle::selection::is_eligible(g, r))
-                    .collect();
+                let mut current: Vec<NodeId> = Vec::new();
+                for r in g.edges(m, t.is).into_iter().map(|e| e.dst) {
+                    if crate::cycle::selection::is_eligible(g, r).map_err(FrameRefusal::from)? {
+                        current.push(r);
+                    }
+                }
                 let node = match current.as_slice() {
                     [] => m,
                     [one] => *one,
@@ -454,10 +465,12 @@ impl NumericStep {
         word: usize,
         value: &Value,
         used: &[NodeId],
-    ) -> Option<NodeId> {
+    ) -> Result<Option<NodeId>, FrameRefusal> {
         let nodes = g.token_nodes();
         let yes = Some(&Value::Bool(true));
-        let author = g.types.get(super::author::SAID_AUTHOR)?;
+        let Some(author) = g.types.get(super::author::SAID_AUTHOR) else {
+            return Ok(None);
+        };
         let saying = (0..=word).find_map(|i| {
             let n = nodes[i];
             g.attr(n, t.said_value)?;
@@ -471,21 +484,26 @@ impl NumericStep {
                 _ => return None,
             };
             (word < i + len && g.attr(n, t.said_value) == Some(value)).then_some(n)
-        })?;
-        (g.edges(saying, t.expresses).into_iter())
-            .filter(|e| {
-                // an expressed Result explains the saying whether or not it was committed
-                g.attr(e.dst, t.rejected) != yes
-                    && g.attr(e.dst, t.expired) != yes
-                    && g.attr(e.dst, t.value) == Some(value)
-                    && !used.contains(&e.dst)
-                    // history (computed from a value an edit has since changed) is never an operand (C6)
-                    && crate::cycle::selection::is_eligible(g, e.dst)
-            })
-            .fold(None::<(f64, NodeId)>, |b, e| match b {
+        });
+        let Some(saying) = saying else {
+            return Ok(None);
+        };
+        let mut best = None::<(f64, NodeId)>;
+        for e in g.edges(saying, t.expresses) {
+            // an expressed Result explains the saying whether or not it was committed
+            let candidate = g.attr(e.dst, t.rejected) != yes
+                && g.attr(e.dst, t.expired) != yes
+                && g.attr(e.dst, t.value) == Some(value)
+                && !used.contains(&e.dst);
+            // history (computed from a value an edit has since changed) is never an operand (C6)
+            if !candidate || !crate::cycle::selection::is_eligible(g, e.dst)? {
+                continue;
+            }
+            best = match best {
                 Some((bw, bn)) if bw > e.weight || (bw == e.weight && bn < e.dst) => Some((bw, bn)),
                 _ => Some((e.weight, e.dst)),
-            })
-            .map(|x| x.1)
+            };
+        }
+        Ok(best.map(|x| x.1))
     }
 }

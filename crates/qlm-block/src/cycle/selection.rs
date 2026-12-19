@@ -301,49 +301,105 @@ pub fn is_held(g: &Graph, n: NodeId) -> bool {
 /// - a source that is not a Result (a mention) with identity candidates must have at least one eligible candidate (an
 ///   explanation whose every witness is stale is stale). A mention with no identity is an observation: eligible.
 ///
-/// Committed Results are eligible: an edit that would change one is refused before any mutation. The traversal visits
-/// each node once (bounded by the graph's nodes and edges).
-pub fn is_eligible(g: &Graph, n: NodeId) -> bool {
+/// Committed Results are eligible: an edit that would change one is refused before any mutation. Each node is visited
+/// once. Refused, never defaulted: a revision that is not a node id ([`EligibilityError::Revision`]) and a dependency
+/// cycle ([`EligibilityError::Cycle`]; the write plan refuses one, so meeting it means the graph was written around it).
+pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
     let mut memo = std::collections::HashMap::new();
     eligible(g, n, &mut memo)
 }
 
-fn eligible(g: &Graph, n: NodeId, memo: &mut std::collections::HashMap<NodeId, bool>) -> bool {
-    if let Some(&known) = memo.get(&n) {
-        return known;
+/// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EligibilityError {
+    /// Node `node`'s [`names::CHANGED_AFTER`] is not a non-negative integer that fits a node id.
+    Revision { node: NodeId },
+    /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
+    Cycle { node: NodeId },
+}
+
+impl std::fmt::Display for EligibilityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EligibilityError::Revision { node } => write!(
+                f,
+                "eligibility: node {node}'s {} is not a node id",
+                names::CHANGED_AFTER
+            ),
+            EligibilityError::Cycle { node } => {
+                write!(f, "eligibility: a dependency cycle through node {node}")
+            }
+        }
     }
-    // a cycle cannot arise over DEPENDENCY (sources are earlier nodes); provisional true keeps the walk finite anyway
-    memo.insert(n, true);
+}
+
+impl std::error::Error for EligibilityError {}
+
+/// A node's state in one eligibility walk.
+#[derive(Clone, Copy)]
+enum Walk {
+    /// Being decided: meeting it again is a cycle.
+    InProgress,
+    Decided(bool),
+}
+
+/// Whether source `d` was unchanged when `n` was computed: no revision, or one before `n`.
+fn unchanged_for(g: &Graph, d: NodeId, n: NodeId) -> Result<bool, EligibilityError> {
+    let Some(t) = g.types.get(names::CHANGED_AFTER) else {
+        return Ok(true);
+    };
+    match g.attr(d, t) {
+        None => Ok(true),
+        Some(Value::Int(at)) => num_traits::ToPrimitive::to_usize(at)
+            .map(|at| at < n)
+            .ok_or(EligibilityError::Revision { node: d }),
+        Some(_) => Err(EligibilityError::Revision { node: d }),
+    }
+}
+
+fn eligible(
+    g: &Graph,
+    n: NodeId,
+    memo: &mut std::collections::HashMap<NodeId, Walk>,
+) -> Result<bool, EligibilityError> {
+    match memo.get(&n) {
+        Some(Walk::Decided(known)) => return Ok(*known),
+        Some(Walk::InProgress) => return Err(EligibilityError::Cycle { node: n }),
+        None => {}
+    }
+    memo.insert(n, Walk::InProgress);
     let result = g.kind(n) == Some(NodeKind::Result);
     let verdict = if result && is_true(g, n, names::COMMITTED) {
         true
     } else if result && (is_true(g, n, names::EXPIRED) || is_true(g, n, super::REJECTED)) {
         false
-    } else {
-        let changed = g.types.get(names::CHANGED_AFTER);
-        let identity = g.types.get(names::IDENTITY);
-        let fresh = |d: NodeId| match changed.and_then(|t| g.attr(d, t)) {
-            Some(Value::Int(at)) => num_traits::ToPrimitive::to_usize(at).is_some_and(|at| at < n),
-            _ => true,
-        };
+    } else if result {
         let mut ok = true;
-        if result {
-            if let Some(from) = g.types.get(names::DERIVED_FROM) {
-                for d in g.edges(n, from).into_iter().map(|e| e.dst) {
-                    if !fresh(d) || !eligible(g, d, memo) {
-                        ok = false;
-                        break;
-                    }
+        if let Some(from) = g.types.get(names::DERIVED_FROM) {
+            for d in g.edges(n, from).into_iter().map(|e| e.dst) {
+                if !unchanged_for(g, d, n)? || !eligible(g, d, memo)? {
+                    ok = false;
+                    break;
                 }
             }
-        } else if let Some(is) = identity {
-            let candidates: Vec<NodeId> = g.edges(n, is).into_iter().map(|e| e.dst).collect();
-            ok = candidates.is_empty() || candidates.into_iter().any(|c| eligible(g, c, memo));
+        }
+        ok
+    } else {
+        // a mention: an observation (no identity), or an explanation with at least one current witness
+        let candidates: Vec<NodeId> = (g.types.get(names::IDENTITY))
+            .map(|is| g.edges(n, is).into_iter().map(|e| e.dst).collect())
+            .unwrap_or_default();
+        let mut ok = candidates.is_empty();
+        for c in candidates {
+            if eligible(g, c, memo)? {
+                ok = true;
+                break;
+            }
         }
         ok
     };
-    memo.insert(n, verdict);
-    verdict
+    memo.insert(n, Walk::Decided(verdict));
+    Ok(verdict)
 }
 
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`

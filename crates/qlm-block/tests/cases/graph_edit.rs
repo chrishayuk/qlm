@@ -582,7 +582,7 @@ fn a_mention_edit_makes_held_results_computed_from_it_ineligible_history() {
                 "kept as history"
             );
             assert!(
-                !qlm_block::cycle::selection::is_eligible(&g, *r),
+                !qlm_block::cycle::selection::is_eligible(&g, *r).unwrap(),
                 "Result {r} was computed from the old 3"
             );
         }
@@ -615,7 +615,7 @@ fn a_mention_edit_makes_held_results_computed_from_it_ineligible_history() {
         }
         if g.kind(c) == Some(NodeKind::Result) {
             assert!(
-                qlm_block::cycle::selection::is_eligible(&g, c),
+                qlm_block::cycle::selection::is_eligible(&g, c).unwrap(),
                 "every new Result is current"
             );
         }

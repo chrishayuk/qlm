@@ -508,26 +508,79 @@ fn eligibility_follows_dependencies_and_separates_history_from_current() {
     g.add_edge(shared, is, r2, 1.0).unwrap();
     g.add_edge(r4, from, only, 1.0).unwrap();
     for n in [r1, r2, r3, r4, only, shared] {
-        assert!(is_eligible(&g, n), "nothing changed yet: {n}");
+        assert!(is_eligible(&g, n).unwrap(), "nothing changed yet: {n}");
     }
     // an edit of m1, after every node so far
     let newest = g.len() - 1;
     g.set_attr(m1, changed, Value::int(newest as i64)).unwrap();
-    assert!(!is_eligible(&g, r1), "computed from the old m1");
-    assert!(!is_eligible(&g, r3), "derived from history");
-    assert!(is_eligible(&g, r2), "an unrelated branch stays current");
-    assert!(!is_eligible(&g, only), "its only witness is history");
-    assert!(!is_eligible(&g, r4), "derived through a stale mention");
+    assert!(!is_eligible(&g, r1).unwrap(), "computed from the old m1");
+    assert!(!is_eligible(&g, r3).unwrap(), "derived from history");
     assert!(
-        is_eligible(&g, shared),
+        is_eligible(&g, r2).unwrap(),
+        "an unrelated branch stays current"
+    );
+    assert!(
+        !is_eligible(&g, only).unwrap(),
+        "its only witness is history"
+    );
+    assert!(
+        !is_eligible(&g, r4).unwrap(),
+        "derived through a stale mention"
+    );
+    assert!(
+        is_eligible(&g, shared).unwrap(),
         "a shared branch keeps its current witness"
     );
     // a Result computed from m1 after the edit is current
     let later = g.add_node(NodeKind::Result, prov()).unwrap();
     g.add_edge(later, from, m1, 1.0).unwrap();
-    assert!(is_eligible(&g, later));
+    assert!(is_eligible(&g, later).unwrap());
     // a committed Result is authoritative: current
     let t = g.types.id(names::COMMITTED);
     g.set_attr(r1, t, Value::Bool(true)).unwrap();
-    assert!(is_eligible(&g, r1));
+    assert!(is_eligible(&g, r1).unwrap());
+}
+
+/// Eligibility is refused, never defaulted: a revision that is not a node id (not an integer, or negative) is a typed
+/// error, and so is a dependency cycle (the write plan refuses one; written around it, the walk meets an in-progress
+/// node and says so).
+#[test]
+fn eligibility_refuses_a_malformed_revision_and_a_cycle() {
+    let (mut g, [_, r1, r2, _, _]) = result_graph();
+    let prov = qlm_wgraph::Provenance {
+        mode: qlm_wgraph::Mode::Verified,
+        by: None,
+        op: "test".into(),
+    };
+    let from = g.types.id(names::DERIVED_FROM);
+    let changed = g.types.id(names::CHANGED_AFTER);
+    let m = g.add_node(NodeKind::Quantity, prov).unwrap();
+    g.add_edge(r1, from, m, 1.0).unwrap();
+    for bad in [Value::Bool(true), Value::int(-1)] {
+        g.set_attr(m, changed, bad).unwrap();
+        assert_eq!(
+            is_eligible(&g, r1),
+            Err(EligibilityError::Revision { node: m })
+        );
+    }
+    g.set_attr(m, changed, Value::int(0)).unwrap();
+    assert_eq!(
+        is_eligible(&g, r1),
+        Ok(true),
+        "changed before r1 was computed"
+    );
+    let newest = g.len() - 1;
+    g.set_attr(m, changed, Value::int(newest as i64)).unwrap();
+    assert_eq!(
+        is_eligible(&g, r1),
+        Ok(false),
+        "changed after r1 was computed"
+    );
+    // a and b derived from each other: a cycle, never a default
+    let (mut g, [_, a, b, _, _]) = result_graph();
+    let from = g.types.id(names::DERIVED_FROM);
+    g.add_edge(a, from, b, 1.0).unwrap();
+    g.add_edge(b, from, a, 1.0).unwrap();
+    assert_eq!(is_eligible(&g, a), Err(EligibilityError::Cycle { node: a }));
+    let _ = r2;
 }

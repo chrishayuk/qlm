@@ -239,6 +239,8 @@ pub enum MentionEditError {
     /// A committed Result depends on the mention (over [`crate::cycle::selection::names::DEPENDENCY`]): it is
     /// authoritative, so a value edit that would make it stale is refused before any mutation.
     Committed { mention: NodeId, result: NodeId },
+    /// Whether the target is current could not be decided ([`crate::cycle::selection::EligibilityError`]).
+    Eligibility(crate::cycle::selection::EligibilityError),
     /// Any other refusal of the mention edit itself (not a mention, not a number, a bad target, the budget): nothing
     /// was written. Text: typed variants for these refusals are a follow-up of their own.
     Refused(String),
@@ -248,6 +250,7 @@ impl std::fmt::Display for MentionEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MentionEditError::Held(h) => h.fmt(f),
+            MentionEditError::Eligibility(e) => e.fmt(f),
             MentionEditError::Committed { mention, result } => write!(
                 f,
                 "mention {mention} is a source of committed Result {result}: a committed Result is authoritative"
@@ -414,6 +417,16 @@ fn derives_from(
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     editable_mention(g, n)?;
+    // a held Result that is history (computed from a value an edit has since changed) is never a mention's identity;
+    // the write's own checks refuse any other target first
+    if g.kind(to) == Some(NodeKind::Result)
+        && crate::cycle::selection::is_held(g, to)
+        && !crate::cycle::selection::is_eligible(g, to).map_err(MentionEditError::Eligibility)?
+    {
+        return Err(MentionEditError::Refused(format!(
+            "Result {to} is history: it was computed from a value an edit has since changed"
+        )));
+    }
     Ok(write_repoint(g, n, to)?)
 }
 
@@ -426,11 +439,6 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
     if !crate::cycle::selection::is_held(g, to) {
         return Err(format!(
             "Result {to} is not held: a mention is identified only with a committed Result or one a saying holds"
-        ));
-    }
-    if !crate::cycle::selection::is_eligible(g, to) {
-        return Err(format!(
-            "Result {to} is history: it was computed from a value an edit has since changed"
         ));
     }
     // node ids only grow: a Result written after the mention cannot be what its words said
