@@ -20,6 +20,7 @@ const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::Identit
     introduced: 1.0,
     introduced_beside: 0.0,
     max_candidates: 1,
+    max_assignments: 1,
 };
 
 fn fixture() -> Value {

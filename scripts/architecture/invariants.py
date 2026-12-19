@@ -10,6 +10,7 @@ CASES = {
         ("compose_numeric", "identity::re_pointing_a_mentions_identity_changes_its_operand"),
     ],
     "ARCH-02": [
+        ("qlm_block", "cycle::identity::tests::pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding"),
         ("slot_identity", "bound_slot_paths_follow_identity_before_word_projection"),
         ("slot_versions", "identities_versions_and_current_inverse_are_independent_of_labels"),
     ],

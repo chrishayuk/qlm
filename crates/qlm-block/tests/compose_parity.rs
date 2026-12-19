@@ -17,6 +17,7 @@ const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::Identit
     introduced: 1.0,
     introduced_beside: 0.0,
     max_candidates: 1,
+    max_assignments: 1,
 };
 
 fn json(s: &str) -> Value {
@@ -402,13 +403,15 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
     use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
     let f = json(include_str!("fixtures/slot_state.json"));
     let c = &f["configs"]["learned_em"];
-    let stage = SlotStageConfig {
+    let mut stage = SlotStageConfig {
         recency: 0.5,
         rho: 0.,
         carry: false,
         consume: false,
         rules: rules_for("learned_em"),
     };
+    // the fixture duplicates the value label (two Entities carry word 2): a mention of it has two candidates
+    stage.rules.identity.max_candidates = 2;
     let tab = read_tables(&f, &c["tables"], c["beta"].as_f64().unwrap());
     let mut cfg = slot_data(&f, c);
     cfg.addressable[1] = true;
@@ -504,7 +507,7 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
     use qlm_wgraph::{Mode, NodeKind, Provenance, StateBudgets};
     let f = json(include_str!("fixtures/slot_state.json"));
     let c = &f["configs"]["learned_em"];
-    let stage = SlotStageConfig {
+    let mut stage = SlotStageConfig {
         recency: 0.5,
         rho: 0.,
         carry: false,
@@ -515,6 +518,8 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
     let mut cfg = slot_data(&f, c);
     cfg.addressable[1] = false;
     let width = cfg.slot_of.len();
+    // the fixture writes width + 1 value Entities carrying word 2: a mention of it has that many candidates
+    stage.rules.identity.max_candidates = width + 1;
     let step = SlotStep::new(
         cfg,
         Arc::new(tab),
@@ -522,8 +527,8 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
         f["end"].as_u64().unwrap() as u32,
     )
     .unwrap();
-    // each supporting path can pin both hops' versions beside its read edge
-    assert_eq!(step.token_room(), (0, 3 * width + 3));
+    // each supporting path can pin both hops' versions beside its read edge, and the Token holds its identity set
+    assert_eq!(step.token_room(), (0, 3 * width + 3 + width + 1));
     // three entities, then one value entity and one version node per slot
     let mut d = Document::new(StateBudgets {
         max_nodes: 2 * width + 6,
@@ -571,7 +576,8 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
             let reads = (w.iter())
                 .filter(|x| matches!(x, qlm_block::cycle::GraphWrite::Edge { relation, .. } if relation == SLOT_READ))
                 .count();
-            assert_eq!((reads, w.len()), (width, 2 * width));
+            // and the accepted word's mention gets its identity set
+            assert_eq!((reads, w.len()), (width, 2 * width + 1));
         }
     }
     assert_eq!(step.writes(&g, 2).unwrap_err(), "slot offer width exceeded");

@@ -256,7 +256,7 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 
 /// An identity policy (C3) from its Python form: a dict with the checkpoint form's keys
-/// (`lexical`, `introduced`, `introduced_beside`, `max_candidates`), read through the one JSON parser.
+/// (`lexical`, `introduced`, `introduced_beside`, `max_candidates`, `max_assignments`), read through the one JSON parser.
 pub(crate) fn identity_policy(v: &Bound<'_, PyAny>) -> PyResult<b::compose::IdentityPolicy> {
     let json = v.py().import("json")?.call_method1("dumps", (v,))?;
     let value: serde_json::Value = serde_json::from_str(json.extract::<&str>()?).map_err(err)?;

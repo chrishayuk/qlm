@@ -1,8 +1,9 @@
 """Graph edits on the delivered checkpoint, through the session the CLI runs: DEL4-base-1 (08a5777f) migrated offline
 to a declared slot version budget (slot_rules.max_versions = 16; checkpoint 5fd7b229, qlm-archive
 delivery-2026-12-12/del3/b2y-mv16) and then to a declared identity policy (slot_rules.identity: one Entity per word;
-checkpoint e5a7de30, del3/b2y-mv16-id), arrays unchanged, each with its DERIVED.txt. The frozen 08a5777f is refused by
-the engine (MISSING_MAX_VERSIONS), and mv16 too (MISSING_IDENTITY).
+checkpoint e5a7de30, del3/b2y-mv16-id) and its per-read identity assignment limit (identity.max_assignments = 1;
+checkpoint df079e6c, del3/b2y-mv16-s2b), arrays unchanged, each with its DERIVED.txt (chain: del3/REDECLARATIONS.md).
+The frozen 08a5777f is refused by the engine (MISSING_MAX_VERSIONS), mv16 (MISSING_IDENTITY) and mv16-id too.
 
 Runs when QLM_DEL4_CK names that checkpoint (the gate sets it); without it, it says so and passes.
 
@@ -26,8 +27,9 @@ import qlm
 from qlm import observe as E
 
 # DEL4-base-1 (08a5777f) with slot_rules.max_versions = 16 (the smallest measured budget the gate never exhausts) and
-# slot_rules.identity = one Entity per word (lexical 1, introduced 1, introduced_beside 0, max_candidates 1)
-DEL4_BASE_MV16_ID = "e5a7de3040c1ba21a4c869d5d66049feffdd8284b37e1c6263e2d0d7a90f8435"
+# slot_rules.identity = one Entity per word (lexical 1, introduced 1, introduced_beside 0, max_candidates 1,
+# max_assignments 1)
+DEL4_BASE_MV16_S2B = "df079e6c60596b4e6053b180285cca97feef9ff7f00869bed05fe85f84079618"
 HELD = E.GRAPH_EDIT_HELD_BY_OPEN_READ
 SLOT_FACTS = "lily has a red ball . the ball is"
 SLOT_VALUES = ["blue", "green", "big", "yellow", "small", "pink"]
@@ -138,8 +140,8 @@ def main():
         print("skip: QLM_DEL4_CK not set")
         return 0
     m = qlm.load(ck, offline=True)
-    check(m.id == DEL4_BASE_MV16_ID,
-          f"the checkpoint is DEL4-base-1 with a declared version budget and identity policy ({DEL4_BASE_MV16_ID[:8]})")
+    check(m.id == DEL4_BASE_MV16_S2B,
+          f"the checkpoint is DEL4-base-1 with a declared version budget and identity policy ({DEL4_BASE_MV16_S2B[:8]})")
     ids = list(m.session().push_text("Question: Lily has 3 apples and 4 pears. How many fruits?\nAnswer: 7"))
     args = (ids, 1, True, "all")
     plain = m.session()._s.invoke_rows(*args)

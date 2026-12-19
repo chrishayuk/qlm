@@ -44,7 +44,8 @@ pub enum GraphEditRequest {
     TokenSet { node: NodeId, token: u32 },
     /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
     MentionValue { mention: NodeId, value: Value },
-    /// Mention `mention` is identified with the earlier committed Result `to` ([`repoint`]).
+    /// Mention `mention` is identified with `to` alone ([`repoint`]): a quantity mention with an earlier held Result,
+    /// a slot mention (a Token identified with Entities) with an Entity.
     MentionRepoint { mention: NodeId, to: NodeId },
     /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
     SlotSet { key: u32, class: u32, value: u32 },

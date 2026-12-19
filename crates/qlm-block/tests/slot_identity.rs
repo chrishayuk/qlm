@@ -14,6 +14,7 @@ const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::Identit
     introduced: 1.0,
     introduced_beside: 0.0,
     max_candidates: 1,
+    max_assignments: 1,
 };
 
 fn bind(g: &mut Graph, source: usize, class: u32, target: usize, revision: u64) {
@@ -77,7 +78,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     };
     assert_eq!(view.contains(1).unwrap_err(), two);
     assert_eq!(view.slots(1).unwrap_err(), two);
-    assert!(view.weights(&[1], &cfg, &[]).is_empty());
+    assert!(view.weights(&[1], &cfg, &[], 1).is_empty());
     assert!(view
         .transition(1, &[2], &cfg, 3, (VERSIONS as u32, &IDENTITY))
         .is_err());
@@ -102,7 +103,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     // Edit only a relationship: entity 2 now holds 3, a new version. Equal output, different causal witness.
     bind(&mut g, 2, 0, 3, 3);
     let view = SlotView::of(&g);
-    assert!(view.weights(&[1], &cfg, &[]).is_empty());
+    assert!(view.weights(&[1], &cfg, &[], 1).is_empty());
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3
@@ -110,7 +111,7 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     g.set_attr(2, label, qlm_alu::Value::int(6)).unwrap();
     let view = SlotView::of(&g);
     assert_eq!(view.candidates(1), [1]);
-    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 0.5), (3, 1.)]);
+    assert_eq!(view.weights(&[1], &cfg, &[], 1), [(2, 0.5), (3, 1.)]);
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3

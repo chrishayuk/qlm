@@ -50,7 +50,7 @@ pub const MISSING_IDENTITY: &str =
 use crate::cycle::construct::keys as identity_keys;
 pub use crate::cycle::construct::IdentityPolicy;
 
-/// The identity policy's JSON form: `{lexical, introduced, introduced_beside, max_candidates}`, weights as numbers or
+/// The identity policy's JSON form: `{lexical, introduced, introduced_beside, max_candidates, max_assignments}`, weights as numbers or
 /// decimal strings; every field required, the policy checked ([`IdentityPolicy::check`]).
 pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
     let o = obj(v, identity_keys::IDENTITY)?;
@@ -60,6 +60,7 @@ pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
             identity_keys::INTRODUCED,
             identity_keys::INTRODUCED_BESIDE,
             identity_keys::MAX_CANDIDATES,
+            identity_keys::MAX_ASSIGNMENTS,
         ]
         .contains(&k.as_str())
     }) {
@@ -71,6 +72,8 @@ pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
         introduced_beside: f(o, identity_keys::INTRODUCED_BESIDE)?,
         max_candidates: usize::try_from(u(o, identity_keys::MAX_CANDIDATES)?)
             .map_err(|_| "identity: max_candidates too large".to_string())?,
+        max_assignments: usize::try_from(u(o, identity_keys::MAX_ASSIGNMENTS)?)
+            .map_err(|_| "identity: max_assignments too large".to_string())?,
     };
     p.check().map_err(|e| e.to_string())?;
     Ok(p)
@@ -80,7 +83,7 @@ pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
 pub fn identity_to_json(p: &IdentityPolicy) -> Value {
     json!({identity_keys::LEXICAL: num(p.lexical), identity_keys::INTRODUCED: num(p.introduced),
         identity_keys::INTRODUCED_BESIDE: num(p.introduced_beside),
-        identity_keys::MAX_CANDIDATES: p.max_candidates})
+        identity_keys::MAX_CANDIDATES: p.max_candidates, identity_keys::MAX_ASSIGNMENTS: p.max_assignments})
 }
 
 /// Settings of the slot decision rules: token ids and flags, no word lists.
