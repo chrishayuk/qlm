@@ -91,7 +91,8 @@ pub(crate) fn mentions<'py, M: Deref<Target = b::Model> + Clone>(
                 m.value.as_ref().map(|v| to_py(py, v)).transpose()?,
             )?;
             d.set_item(keys::IS, m.is.map(|n| stamp(py, n, e)).transpose()?)?;
-            let identities = (m.identities.iter())
+            let shares = (m.identities).map_err(|x| PyValueError::new_err(x.to_string()))?;
+            let identities = (shares.iter())
                 .map(|&(n, w)| Ok((stamp(py, n, e)?, w)))
                 .collect::<PyResult<Vec<_>>>()?;
             d.set_item(keys::IDENTITIES, identities)?;

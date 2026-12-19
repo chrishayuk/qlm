@@ -135,7 +135,13 @@ impl Graph {
             // edges in order: relation by name, target, weight
             let edges = |g: &Graph, x: &crate::node::Node| {
                 (x.edges.iter())
-                    .map(|e| (g.types.name(e.rel).to_string(), (e.dst, bits(e.weight))))
+                    .map(|e| {
+                        let qualifier = e.qualifier.map(|q| g.types.name(q).to_string());
+                        (
+                            g.types.name(e.rel).to_string(),
+                            (e.dst, bits(e.weight), qualifier),
+                        )
+                    })
                     .filter(|e| !derived(&e.0))
                     .collect::<Vec<_>>()
             };

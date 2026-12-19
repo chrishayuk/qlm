@@ -281,8 +281,8 @@ pub(crate) fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> 
 
 fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
     let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
-    let (m, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
-    let is: Vec<NodeId> = g.edges(n, m.is).iter().map(|e| e.dst).collect();
+    let (_, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
+    let is = crate::cycle::identity::targets(g, n);
     let holds = |goal: NodeId| {
         (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || is.contains(&c.dst))
     };
@@ -332,10 +332,10 @@ pub fn set_mention_value(
     n: NodeId,
     v: Value,
 ) -> Result<GraphEdit, MentionEditError> {
-    let (m, _) = editable_mention(g, n)?;
+    editable_mention(g, n)?;
     // a mention that is a Result is refused by the write itself (re-point it instead); for any other, a committed
     // Result computed from it refuses the edit before anything is written
-    if g.edges(n, m.is).is_empty() {
+    if crate::cycle::identity::targets(g, n).is_empty() {
         if let Some(result) = committed_dependant(g, n) {
             return Err(MentionEditError::Committed { mention: n, result });
         }
@@ -378,7 +378,7 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));
     }
-    if !g.edges(n, m.is).is_empty() {
+    if !crate::cycle::identity::targets(g, n).is_empty() {
         return Err(format!(
             "mention {n} is a Result: re-point its identity instead"
         ));
@@ -413,9 +413,10 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
             });
         }
     }
+    // an identified mention was refused above, so it has no identity edge to leave behind
     let version_of = g.types.get(VERSION_OF);
     for e in g.out_edges(n) {
-        if e.rel == m.is || Some(e.rel) == version_of {
+        if Some(e.rel) == version_of {
             continue;
         }
         w.push(GraphWrite::Edge {
@@ -498,7 +499,7 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
 }
 
 fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
-    let (m, q) = mention(g, n)?;
+    let (_, q) = mention(g, n)?;
     let kind = g.kind(to).ok_or_else(|| format!("no node {to}"))?;
     if kind != NodeKind::Result {
         return Err(format!("node {to} is not a Result (a {kind:?})"));
@@ -521,17 +522,21 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
     }
     // the identity replaced: the Result the mention was when resolved; an unresolved set (D2) is replaced whole by
     // the one Result named, and recorded as none (no single Result was the mention)
-    let old = g.edges(n, m.is);
-    let from = match old.as_slice() {
-        [one] => Some(one.dst),
+    let from = match crate::cycle::identity::targets(g, n).as_slice() {
+        [one] => Some(*one),
         _ => None,
     };
-    // the room for the new edge with the old ones gone (replaced in place), checked before anything is written
-    let replaced = usize::from(old.is_empty());
-    g.room_for(0, &[(n, replaced)])
-        .map_err(|e| format!("{e:?}"))?;
-    g.remove_edges(n, m.is).map_err(|e| format!("{e:?}"))?;
-    g.add_edge(n, m.is, to, 1.0).map_err(|e| format!("{e:?}"))?;
+    // one identity write replaces the whole set by the one Result named, an intervention (checked, budget included,
+    // before anything is written)
+    let set = crate::cycle::GraphWrite::Identity {
+        mention: crate::cycle::Place::Node(n),
+        candidates: vec![(
+            crate::cycle::Place::Node(to),
+            1.0,
+            crate::cycle::IdentityReason::Intervention,
+        )],
+    };
+    crate::cycle::apply_writes(g, None, &[set]).map_err(|e| e.to_string())?;
     Ok(GraphEdit::Repoint {
         mention: n,
         from,
@@ -548,9 +553,10 @@ pub struct MentionView {
     pub value: Option<Value>,
     /// The Result the mention is, when its identity is resolved (exactly one).
     pub is: Option<NodeId>,
-    /// Every Result the mention may be, with its weight: one when resolved, several while its saying holds equal-valued
-    /// alternatives (D2), none for a mention of stated text.
-    pub identities: Vec<(NodeId, f64)>,
+    /// Every Result the mention may be, with its share of the evidence ([`crate::cycle::identity::resolve`]): one
+    /// when resolved, several while its saying holds equal-valued alternatives (D2), none for a mention of stated
+    /// text. An identity set the graph cannot read is its typed error, never an empty list.
+    pub identities: Result<Vec<(NodeId, f64)>, crate::cycle::identity::IdentityReadError>,
 }
 
 /// Every mention on the graph, in Token order.
@@ -565,13 +571,15 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
                 node: e.dst,
                 token: t,
                 value: g.attr(e.dst, q.value).cloned(),
-                is: match g.edges(e.dst, m.is).as_slice() {
-                    [one] => Some(one.dst),
+                is: match crate::cycle::identity::targets(g, e.dst).as_slice() {
+                    [one] => Some(*one),
                     _ => None,
                 },
-                identities: (g.edges(e.dst, m.is).iter())
-                    .map(|x| (x.dst, x.weight))
-                    .collect(),
+                identities: crate::cycle::identity::resolve(g, e.dst).map(|r| match r {
+                    crate::cycle::Resolution::Identified(shares) => shares,
+                    crate::cycle::Resolution::Unexamined
+                    | crate::cycle::Resolution::Pending { .. } => Vec::new(),
+                }),
             });
         }
     }
@@ -622,7 +630,15 @@ mod tests {
         g.add_edge(t[0], m.mentions, a, 1.0).unwrap();
         g.add_edge(t[1], m.mentions, b, 1.0).unwrap();
         let r = g.add_node(NodeKind::Result, prov()).unwrap();
-        g.add_edge(b, m.is, r, 1.0).unwrap();
+        let set = crate::cycle::GraphWrite::Identity {
+            mention: crate::cycle::Place::Node(b),
+            candidates: vec![(
+                crate::cycle::Place::Node(r),
+                1.0,
+                crate::cycle::IdentityReason::Said,
+            )],
+        };
+        crate::cycle::apply_writes(&mut g, None, &[set]).unwrap();
         let goal = g.add_node(NodeKind::Goal, prov()).unwrap();
         (g, [a, b], r, goal)
     }

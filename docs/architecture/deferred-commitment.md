@@ -221,8 +221,9 @@ A Result is committed only through `cycle::selection::commit`, and only when all
 `frame_state::said_result` reduced a saying to one Result: the highest weight, then the lowest id. A later read
 whose mention says 7 computed from 3 + 4 alone, and 4 + 3 had no dependants. `said_results` replaces it, and nothing
 is chosen:
-- **A mention is identified with every Result its saying holds.** It gets weighted `numeric.is` edges, with the
-  saying's `expresses` weights normalised to sum to one. With one held Result the mention is that Result, unchanged
+- **A mention is identified with every Result its saying holds.** One identity write (C3, `GraphWrite::Identity`,
+  reason `Said`) sets its whole candidate set, with the saying's `expresses` weights kept unnormalised;
+  `cycle::identity::resolve` is the one normaliser. With one held Result the mention is that Result, unchanged
   from T3 ("identity is the node"). With several, the identity is unresolved, and the mention node itself is the
   operand, standing for the set. This is ABSYS's discipline: an unresolved identity waits; it is not guessed.
 - **The computation is shared.** Every witness carries the mention's value (a set whose witnesses differ in value is

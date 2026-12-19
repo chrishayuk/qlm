@@ -6,9 +6,20 @@
 use super::*;
 use qlm_block::compose::author;
 use qlm_block::compose::{MentionTypes, MENTIONS, SAID_AUTHOR};
+use qlm_block::cycle::{apply_writes, GraphWrite, IdentityReason, Place};
 use qlm_block::quantity::graph::{write_result, QuantityTypes};
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Mode, NodeKind, Provenance};
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
+
+/// Sets mention `m`'s identity to `rs` (equal evidence, `reason`) through the one identity write.
+fn identify(g: &mut Graph, m: NodeId, rs: &[NodeId], reason: IdentityReason) {
+    let candidates = rs.iter().map(|&r| (Place::Node(r), 1.0, reason)).collect();
+    let set = GraphWrite::Identity {
+        mention: Place::Node(m),
+        candidates,
+    };
+    apply_writes(g, None, &[set]).unwrap();
+}
 
 type Session = ComposedSession<Arc<Model>>;
 
@@ -136,7 +147,6 @@ fn re_pointing_a_mentions_identity_changes_its_operand() {
         if let Some(v) = target {
             let mut g = s.document().graph_mut();
             let t = QuantityTypes::intern(&mut g);
-            let is = g.types.id(qlm_block::compose::MENTION_IS);
             let prov = Provenance {
                 mode: Mode::Supplied,
                 by: None,
@@ -163,9 +173,8 @@ fn re_pointing_a_mentions_identity_changes_its_operand() {
             for r in [r1, r2] {
                 g.set_attr(r, t.committed, Value::Bool(true)).unwrap();
             }
-            g.add_edge(m, is, r1, 1.0).unwrap();
-            g.remove_edges(m, is).unwrap();
-            g.add_edge(m, is, r2, 1.0).unwrap();
+            identify(&mut g, m, &[r1], IdentityReason::Said);
+            identify(&mut g, m, &[r2], IdentityReason::Intervention);
             node = Some(r2);
         }
         push_words(&mut s, &ANSWER);
@@ -330,8 +339,9 @@ fn a_bound_result_stays_the_operand_through_later_offers() {
     let bound = mention_at(&s, 9);
     let operand = |s: &Session| {
         let g = s.document().graph();
-        let t = MentionTypes::lookup(&g).unwrap();
-        g.edges(mention_at(s, 9), t.is).first().map(|e| e.dst)
+        qlm_block::cycle::identity::targets(&g, mention_at(s, 9))
+            .first()
+            .copied()
     };
     let first = operand(&s).expect("the produced 7 is a Result");
     assert_eq!(s.document().graph().kind(first), Some(NodeKind::Result));
@@ -396,6 +406,7 @@ fn a_malformed_mention_is_refused() {
             by: None,
             op: "ADD".into(),
         };
+        let mut rs = Vec::new();
         for v in ["5", "6"] {
             let r = write_result(
                 &mut g,
@@ -407,8 +418,9 @@ fn a_malformed_mention_is_refused() {
             .unwrap();
             // committed, so they are held: an unheld witness retires with the offer that reaches it (D2 lifetime)
             g.set_attr(r, qt.committed, Value::Bool(true)).unwrap();
-            g.add_edge(m, t.is, r, 1.0).unwrap();
+            rs.push(r);
         }
+        identify(&mut g, m, &rs, IdentityReason::Said);
     }
     next_fails(s, "a mention whose identities differ in value from it");
     // two mentions of one token

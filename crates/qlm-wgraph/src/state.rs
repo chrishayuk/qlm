@@ -117,12 +117,15 @@ pub struct Provenance {
     pub op: String,
 }
 
-/// One typed edge.
+/// One typed edge. `qualifier`: an optional interned name that refines the relation (an identity candidate's
+/// evidence kind, for instance). It is not part of the edge's identity: a relation's writer keeps at most one edge per
+/// (source, relation, target), and the relation's owner declares the closed set of qualifiers it may carry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edge {
     pub rel: TypeId,
     pub dst: NodeId,
     pub weight: f64,
+    pub qualifier: Option<TypeId>,
 }
 
 /// Bounds on typed state (caller-supplied; no defaults that hide limits).
@@ -326,6 +329,18 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
+        self.add_qualified_edge(src, rel, dst, weight, None)
+    }
+
+    /// [`Graph::add_edge`] with a qualifier on the edge (see [`Edge`]); the same checks and budget.
+    pub fn add_qualified_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+        qualifier: Option<TypeId>,
+    ) -> Result<(), StateError> {
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -335,7 +350,12 @@ impl Graph {
         if self.nodes[src].edges.len() >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.nodes[src].edges.push(Edge { rel, dst, weight });
+        self.nodes[src].edges.push(Edge {
+            rel,
+            dst,
+            weight,
+            qualifier,
+        });
         self.state.incoming.entry(dst).or_default().push((rel, src));
         Ok(())
     }

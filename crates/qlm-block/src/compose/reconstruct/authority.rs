@@ -42,7 +42,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 33] = [
+pub const DERIVED_TYPES: [&str; 35] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -56,6 +56,9 @@ pub const DERIVED_TYPES: [&str; 33] = [
     crate::cycle::REJECTED,
     quantity::RESPONDS_TO,
     quantity::EXPRESSES,
+    // identity (C3) and pending roles: a replay rewrites every set and wait from the Tokens
+    crate::cycle::selection::names::IDENTITY,
+    crate::cycle::selection::names::AWAITS,
     quantity::SAID_VALUE,
     quantity::LENGTH,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
@@ -89,7 +92,9 @@ pub const DERIVED_TYPES: [&str; 33] = [
 /// (`prediction/`), the slot facts (`slot/<class>`), the open vocabulary's rows (`spell.`), the numeric read's
 /// state (`numeric.`) and quantity mentions (`mention/`), effect roles (`role:`; and `p<k>`, `p<k>b`, matched
 /// apart).
-pub const DERIVED_PREFIXES: [&str; 7] = [
+pub const DERIVED_PREFIXES: [&str; 9] = [
+    crate::cycle::identity::IDENTITY_REASON_PREFIX,
+    crate::cycle::identity::PENDING_ROLE_PREFIX,
     crate::token_graph::BLOCK_PREFIX,
     crate::compose::PREDICTION_PREFIX,
     crate::slots::SLOT_PREFIX,
@@ -144,7 +149,11 @@ mod tests {
     /// Every named type of a derived family is inside its family's prefix, so the table's prefixes classify it.
     #[test]
     fn the_named_types_of_each_family_carry_its_prefix() {
-        let families: [(&str, &[&str]); 4] = [
+        let reasons = crate::cycle::IdentityReason::ALL.map(|r| r.qualifier());
+        let roles = crate::cycle::PendingRole::ALL.map(|r| r.qualifier());
+        let families: [(&str, &[&str]); 6] = [
+            (crate::cycle::identity::IDENTITY_REASON_PREFIX, &reasons),
+            (crate::cycle::identity::PENDING_ROLE_PREFIX, &roles),
             (
                 block::BLOCK_PREFIX,
                 &[
@@ -178,7 +187,6 @@ mod tests {
                     numeric::NUMERIC_READ_BOOLEAN,
                     numeric::NUMERIC_READ_KEY,
                     numeric::MENTIONS,
-                    numeric::MENTION_IS,
                     numeric::SEGMENT,
                     crate::compose::numeric::NUMERIC_KEPT,
                 ],
