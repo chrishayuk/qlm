@@ -93,7 +93,8 @@ pub mod names {
     /// relation). Defined for every entry of [`DEPENDENCY`], and the only place each relation's rule is stated.
     pub fn requires(relation: &str) -> Option<super::Requires> {
         match relation {
-            // a derivation is no better than its sources: every one current and eligible
+            // a derivation is no better than its sources: every one current and eligible, and read under what it
+            // is now (an identified source pinned, crate::cycle::identity::read_under_identity)
             DERIVED_FROM => Some(super::Requires::Every),
             // an explanation needs one eligible witness; a mention with no identity is an observation
             IDENTITY => Some(super::Requires::Any),
@@ -386,7 +387,10 @@ fn eligible(
                 Requires::Every => {
                     let mut all = true;
                     for d in to {
-                        if !crate::slots::is_current(g, d) || !eligible(g, d, memo)? {
+                        if !crate::slots::is_current(g, d)
+                            || !crate::cycle::identity::read_under_identity(g, n, d)
+                            || !eligible(g, d, memo)?
+                        {
                             all = false;
                             break;
                         }

@@ -778,3 +778,63 @@ fn successive_mention_edits_keep_each_version_and_each_result_reads_its_own() {
         "replay reproduces the chain"
     );
 }
+
+/// S3 §3 (LI-9), the stale-dependency gate on a quantity mention re-pointed between Results. What was derived from
+/// the mention as an observation (before it was identified) is not eligible once it is identified. What was derived
+/// under its first identity pins that revision and is not eligible once it is re-pointed to another. The pins still
+/// name what was read, and the history keeps the old identity.
+#[test]
+fn a_repoint_between_results_makes_what_was_derived_under_the_old_one_ineligible() {
+    use qlm_block::cycle::identity::{history, revision, revision_candidates};
+    use qlm_block::cycle::selection::{is_eligible, names::DERIVED_FROM};
+    let (mut s, rs) = with_earlier_results(&["9", "8"]);
+    let m = s.mentions()[0].node;
+    // a Result derived from the mention while it is an observation (no identity): nothing to pin, eligible
+    let observed = result(&s, "3", false, &[m]);
+    assert!(is_eligible(&s.document().graph(), observed).unwrap());
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: m,
+        to: rs[0],
+    })
+    .unwrap();
+    let first = {
+        let g = s.document().graph();
+        assert!(
+            !is_eligible(&g, observed).unwrap(),
+            "it read the mention before it was identified"
+        );
+        revision(&g, m).unwrap()
+    };
+    // a Result computed under the first identity pins its revision, and is eligible until the next re-point
+    let pinned = result(&s, "9", false, &[m]);
+    {
+        let g = s.document().graph();
+        let from = g.types.get(DERIVED_FROM).unwrap();
+        assert!(
+            g.edges(pinned, from).iter().any(|e| e.dst == first),
+            "it pins the revision it read"
+        );
+        assert!(is_eligible(&g, pinned).unwrap());
+    }
+    s.apply_graph_edit(R::MentionRepoint {
+        mention: m,
+        to: rs[1],
+    })
+    .unwrap();
+    {
+        let g = s.document().graph();
+        assert!(
+            !is_eligible(&g, pinned).unwrap(),
+            "computed under the old referent: no stale ownership"
+        );
+        let chain = history(&g, m);
+        assert_eq!(chain.len(), 2);
+        assert_eq!(chain[1], first);
+        let old: Vec<NodeId> = (revision_candidates(&g, m, first).unwrap().iter())
+            .map(|c| c.node)
+            .collect();
+        assert_eq!(old, [rs[0]]);
+    }
+    // replay equality is shown on the slot consumer (written by transitions alone): these Results are supplied by
+    // the test outside the transition log, which replay does not key
+}

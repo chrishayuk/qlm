@@ -438,3 +438,47 @@ fn the_assignment_limit_is_declared_and_refused_past() {
     stage.rules.identity = none;
     assert!(Composition::new(cfg, data(&m), m.v1()).is_err());
 }
+
+/// S3 §3 (LI-9), the stale-dependency gate on a slot read: a read that marginalised over a mention's candidates
+/// pins the revision it read (through its support nodes); a re-point supersedes it, so the read's support is not
+/// eligible, while its trace still names the identity edges it went through. Replay is equal.
+#[test]
+fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    use qlm_block::cycle::identity::{history, revision};
+    use qlm_block::cycle::selection::is_eligible;
+    use qlm_block::slots::read_support;
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let mut s = three_spans(&c, &m);
+    // a settled read of the third span with support nodes, and the mention its first support went through
+    let (t, support, mention, to, before) = {
+        let g = s.document().graph();
+        let (t, support, mention) = (last_span(&g, m.end() as u32).into_iter())
+            .find_map(|t| {
+                let r = read_support(&g, t).into_iter().find(|r| r.node.is_some())?;
+                Some((t, r.node?, r.identities.first()?.0))
+            })
+            .expect("a read that marginalised");
+        assert!(is_eligible(&g, support).unwrap());
+        let to = candidates(&g, mention).unwrap()[0].node;
+        (t, support, mention, to, revision(&g, mention).unwrap())
+    };
+    s.apply_graph_edit(R::MentionRepoint { mention, to })
+        .unwrap();
+    let g = s.document().graph();
+    assert!(
+        !is_eligible(&g, support).unwrap(),
+        "the read went through the old identity"
+    );
+    assert_eq!(history(&g, mention)[1], before);
+    // its trace is unchanged: the support node still names the mention it went through
+    let traced = read_support(&g, t);
+    let r = traced
+        .iter()
+        .find(|r| r.node == Some(support))
+        .expect("the support is still traced");
+    assert!(r.identities.iter().any(|i| i.0 == mention));
+    drop(g);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

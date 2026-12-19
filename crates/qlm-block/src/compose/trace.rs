@@ -173,6 +173,7 @@ impl ValueTrace {
             .filter(|(_, n)| g.kind(*n) == Some(NodeKind::Result))
             .map(|&(i, n)| {
                 let from: Vec<Json> = (g.edges(n, q.derived_from).iter())
+                    .filter(|e| !crate::cycle::identity::is_revision(g, e.dst))
                     .map(|e| {
                         let mut x = json!({"node": e.dst, "kind": kind_name(g, e.dst)});
                         if g.kind(e.dst) == Some(NodeKind::Quantity) {
