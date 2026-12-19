@@ -2,9 +2,10 @@
 
 use super::{EvidenceParams, History};
 use crate::cycle::selection::Reduction;
-use crate::readout::pairwise_sum;
+use crate::select::Decay;
 use crate::state_read::vec_mat;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::linalg::pairwise_sum;
 use qlm_wgraph::Graph;
 
 /// Σ a[i]·b[i], left to right.
@@ -155,7 +156,9 @@ pub(crate) fn evidence_recorded(
     let m = n - lo;
     let mut sums = Vec::with_capacity(p.fades.len() * d);
     for &fade in &p.fades {
-        let k: Vec<f64> = (0..m).map(|i| fade.powf(i as f64)).collect();
+        let k: Vec<f64> = (0..m)
+            .map(|i| Decay::PerStep(fade).weight(i as u64))
+            .collect();
         let mut t = vec![0.0; d];
         for (i, w) in k.iter().enumerate() {
             for (o, x) in t.iter_mut().zip(e(y[n - 1 - i].word)) {

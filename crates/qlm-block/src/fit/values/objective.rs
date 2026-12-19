@@ -4,7 +4,7 @@
 use super::optim::{norm, sub, Lbfgs};
 use super::row::{RowResult, Status, LS_MAX};
 use super::{ReadGraph, Work};
-use crate::readout::logsumexp;
+use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
 impl ReadGraph {

@@ -5,6 +5,7 @@ use super::bind::BindTable;
 use super::step::{Bindings, Invocable, Operand, StepCandidate};
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::linalg::logsumexp;
 
 /// The enumeration's bounds and switches (see [`super::InvokeConfig`]).
 pub(crate) struct Enumerate<'a> {
@@ -73,14 +74,6 @@ fn bindings(
             "more than {limit} bindings of {k} slots over {n} operands"
         ))
     }
-}
-
-pub(crate) fn logsumexp(xs: &[f64]) -> f64 {
-    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    if !m.is_finite() {
-        return m;
-    }
-    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
 }
 
 /// What [`candidates`] found, and the work it did.

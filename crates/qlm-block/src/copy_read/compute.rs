@@ -3,8 +3,8 @@
 use super::CopyParams;
 use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection};
 use crate::evidence_read::History;
-use crate::readout::pairwise_sum;
 use crate::state_read::vec_mat;
+use qlm_wgraph::linalg::pairwise_sum;
 
 /// What one read found (None from [`read`] when no place may be copied from).
 #[derive(Clone, Debug, PartialEq)]

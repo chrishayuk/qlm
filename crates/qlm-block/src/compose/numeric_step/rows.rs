@@ -139,7 +139,7 @@ impl NumericStep {
             .collect::<Result<Vec<f64>, _>>()
             .map_err(|e| RowsRefusal::Policy(crate::cycle::PolicyError::Evidence(e)))?;
         // the read's own probabilities, by the same function the read used
-        let probs = crate::quantity::softmax(&scores);
+        let probs = crate::quantity::softmax(&scores).ok_or(RowsRefusal::NoDistribution)?;
         if let Some(item) =
             (probs.iter().zip(&d.probs)).position(|(a, b)| a.to_bits() != b.to_bits())
         {

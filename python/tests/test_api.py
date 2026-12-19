@@ -58,6 +58,17 @@ def main():
         check(hasattr(qlm, n), f"qlm.{n} is still exported")
     check(qlm.__version__ == qlm._engine.__version__, "version from the engine")
     check(qlm.tokenize("Lily's dog ran!") == ["lily", "'", "s", "dog", "ran", "!"], "tokenize (the CLI's tokenizer)")
+    for bad, what in (([-np.inf, -np.inf], "no mass"), ([0.0, np.nan], "NaN"), ([0.0, np.inf], "+inf")):
+        try:
+            qlm.softmax(np.array(bad))
+            check(False, f"softmax refuses {what}")
+        except ValueError:
+            check(True, f"softmax refuses {what} (never a uniform or NaN row)")
+    try:  # the Python step takes finite scores only: a mask is refused at the boundary, not normalised
+        qlm.softmax(np.array([-np.inf, 1.5]))
+        check(False, "softmax refuses a masked score")
+    except ValueError:
+        check(True, "softmax refuses a masked score (finite scores only)")
 
     for path, name in ((BC, "bc"), (FR, "fr")):
         m = qlm.load(path)
