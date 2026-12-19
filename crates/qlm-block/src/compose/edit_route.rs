@@ -93,10 +93,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// Applies one edit to the document's graph, logs it, then marks the nodes it edited ([`NODE_MARK`]). Refused
     /// after a failed push, while the graph is borrowed (a push or a read in progress), and on a graph without budgets
     /// (checked before anything is written). Every node marked was written by the edit under the same checks, so the
-    /// mark cannot fail after the edit. The edit's own refusal is returned as it is. A refusal after the graph was
-    /// changed (one that changed it anyway, [`GraphEditError::graph_changed`], or a marking failure) marks the session
-    /// incomplete, and the request's transition ([`super::ComposedSession::transition`]) rolls it back to its
-    /// committed transitions: refused with nothing changed.
+    /// mark cannot fail after the edit. The edit's own refusal is returned as it is (an edit is one write list: a
+    /// refused edit changed nothing). A marking failure after the edit marks the session incomplete, and the
+    /// request's transition ([`super::ComposedSession::transition`]) rolls it back to its committed transitions:
+    /// refused with nothing changed.
     pub(super) fn edit_graph(
         &mut self,
         edit: impl FnOnce(&mut Graph) -> Result<GraphEdit, GraphEditError>,
@@ -105,16 +105,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
         let shared = self.document().shared();
         let mut g = (shared.try_borrow_mut()).map_err(|_| EditRouteError::GraphBorrowed)?;
         markable(&g)?;
-        let done = match edit(&mut g) {
-            Ok(done) => done,
-            Err(e) => {
-                if e.graph_changed() {
-                    self.incomplete = true;
-                    self.forget_position();
-                }
-                return Err(e);
-            }
-        };
+        let done = edit(&mut g)?;
         // the edit is on the graph: the distributions already read at this position are not (they are read again)
         self.forget_position();
         #[cfg(feature = "reconstruct-fault")]

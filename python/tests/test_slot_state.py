@@ -86,7 +86,8 @@ class RustState:
         V = be.n_vocab
         cls = np.zeros(V, np.int64); n = min(V, len(be.cls)); cls[:n] = be.cls[:n]
         self.m = qlm.SlotSession(cls, np.asarray(be.content[:V], bool), np.asarray(be.ent[:V], bool), be.END, max_tokens,
-                                 recency=be.recency, rho=be.rho, carry=be.carry, consume=be.consume, tables=tab)
+                                 recency=be.recency, rho=be.rho, carry=be.carry, consume=be.consume,
+                                 max_versions=4, tables=tab)
         self.shadow = S._StS(be, None)
         self.focus = []  # the current sentence's focus (the caller's decision), kept between tokens
 

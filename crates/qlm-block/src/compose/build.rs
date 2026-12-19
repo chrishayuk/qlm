@@ -115,6 +115,8 @@ impl Composition {
     /// The budgets of a session's document graph over `model`, for `max_tokens` pushed ids: the base story's, each
     /// stage's, and the numeric read's offers and quantity mentions.
     fn document_budgets(&self, model: &Model, max_tokens: usize) -> qlm_wgraph::StateBudgets {
+        // a pushed id writes at most one forward and one reverse slot version
+        const SLOT_WRITES_PER_TOKEN: usize = 2;
         // The numeric read's offers: each read keeps its Goal, its records and every derived Result (an expired
         // Result stays as a node). The checkpoint's declared budget, or one read per pushed id over the widest frame.
         let mut budgets = session::document_budgets(max_tokens);
@@ -150,12 +152,12 @@ impl Composition {
             (budgets.max_dense_values).saturating_add(max_tokens.saturating_mul(values));
         budgets.max_edges = budgets.max_edges.saturating_add(edges);
         if let Some(s) = &self.slot_step {
-            // Each span value can supersede one forward and one reverse edge.
-            if s.keeps_history() {
-                budgets.max_edges = budgets
-                    .max_edges
-                    .saturating_add(max_tokens.saturating_mul(2));
-            }
+            // Each span value writes at most one version of a forward and one of a reverse slot: a version node
+            // each (retired ones stay), holding its holder, value, predecessor and retirement edges.
+            budgets.max_nodes = budgets
+                .max_nodes
+                .saturating_add(max_tokens.saturating_mul(SLOT_WRITES_PER_TOKEN));
+            budgets.max_edges = budgets.max_edges.max(crate::slots::VERSION_EDGES);
             let room = crate::cycle::Operator::token_room(&**s);
             budgets.max_edges = budgets.max_edges.saturating_add(room.1);
         }

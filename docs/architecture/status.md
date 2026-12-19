@@ -1,17 +1,18 @@
 # Status: implemented, transitional, target
 
-**Last updated:** 2026-12-18, evening (main bca9a82, after #207; checked against the source, not the PR
-descriptions). Classes:
+**18 December 2026.** The original recount is pinned below. The updates through #212
+reflect main at `9215e5c9`. See the [guardian review](guardian.md) for acceptance criteria.
+
 - **F**: implemented, fundamental.
 - **O**: an efficient implementation of a fundamental operation, kept.
-- **T**: transitional, kept until it is migrated, with parity.
+- **T**: transitional, kept until migration. Equivalent changes require parity. Semantic replacements use the [B2Y comparison rules](guardian.md#b2y-and-del4).
 - **Target**: not yet built.
 
 The full inventory is [`../stocktake/`](../stocktake/README.md). The gap register for identity and reductions is
 [graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
 where they disagree with "Current state", "Current state" is right.
 
-## Current state (18 December 2026, main bca9a82)
+## Current state (18 December 2026, main 9215e5c9)
 
 Delivery froze DEL4-base-3 on ef9570a (#193) with the unchanged B2Y checkpoint.
 The shared scorer followed in #194 (4f7215a). Delivery qualified DEL4-base-4 on 4b220e6
@@ -26,7 +27,7 @@ The integrated base-4 qualification included 301 arithmetic and 41 story crossch
 | 3 historical evidence | #197, #204 | `ComposedSession::evidence(position)` replays the prefix into a disposable graph and reports each step's terms; `next_with_evidence()` observes the ordinary live read with no replay (Python both). Block, story, numeric (engine policy), copy, exact and evidence-read terms are checked bit for bit | See "Traceability gaps" below |
 | 4 addressing | #198 | One policy module (`qlm_wgraph::policies`: `Bilinear`, `Typed`, bounded `Walk`) for the composed reads. Effects bind a number to its graph node (`EffectNumber::Node`) and record `derived_from`. Proposal and application share one operand check | Exact memory, mask evidence, the evidence read, the counted gate and address table, comparison and both question-frame finders are not `Address` implementations. Story addressing (A4) is open |
 | 5 selection | #199 | Six ordered `Reduction` forms (`cycle/selection/reduction.rs`) shared by mix, the evidence read, spelling, derivations and explanation | Shared arithmetic, not a shared decision (see condition 3). Deferred commitment exists only as a `#[cfg(test)]` probe |
-| 6 identity | #200 to #203 | Principles §2.7 and the audit. Walk witnesses (`Walk::paths`, refuses rather than truncates). Slot offers keep node identity until projection; `slots.read` writes one edge per supporting Entity (`slot-step/2`); a word-keyed slot write is refused when the word has more than one Entity. ADDRESS-MIN acceptance tests (#201, supplied graphs, no engine change) | Production still creates **one Entity per word** (`cycle/writes.rs`: created only if none exists), so namesakes occur only on graphs built by tests. Slot writes still overwrite (`replace: true`); prior values survive only through replay. `SlotView::paths_from` has no production caller |
+| 6 identity | #200 to #203 | Principles §2.7 and the audit. Walk witnesses (`Walk::paths`, refuses rather than truncates). Slot offers keep node identity until projection; `slots.read` writes one edge per supporting Entity (`slot-step/2`); a word-keyed slot write is refused when the word has more than one Entity. ADDRESS-MIN acceptance tests (#201, supplied graphs, no engine change) | Production still creates **one Entity per word** (`cycle/writes.rs`: created only if none exists), so namesakes occur only on graphs built by tests. Legacy slot writes overwrite. See #210 below for bounded span history. `SlotView::paths_from` has no production caller |
 
 Also on main since 13 December, and stale in the sections below:
 - **Atomic requests.** A failed composed request rolls back to the committed transitions
@@ -67,11 +68,11 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
 
 ### Traceability gaps (condition 5)
 
-- **Not covered, reported.** Value, Boolean, after-answer, in-word and slot projections return `NotCovered` when
-  active.
-- **Not covered, not reported.** The evidence observer has no family for mask evidence, spelling or `Other` steps
-  and skips them (`compose/session/evidence/steps.rs`, `_ => {}`). Their contribution is neither checked nor
-  listed in `refused`, so "inspect `covered` and `refused`" does not yet account for every step.
+- **Reported gaps.** After #208 the observer reports unsupported mask evidence, spelling and
+  other operators. The base readout and active value, Boolean, after-answer, in-word and slot
+  projections still lack full term verification. Reporting missing coverage keeps it visible.
+  See [evidence handling](../../crates/qlm-block/src/compose/session/evidence.rs).
+
 - **Historical evidence** is reconstructed by replay, not read from live state.
 
 ### Other open items, verified at 16be77c
@@ -85,11 +86,16 @@ The owner's bar (16 December): when all six hold, freeze, benchmark and keep DEL
 - **Three invocation contexts** (graph-native-audit.md): `invoke_step` (Python only), `run_cycle` with counted
   binding and the capability address (Python only), and `run_cycle` with exhaustive binding and a policy hook (the
   production numeric read).
-- **Python surface:** `Composition` and `ComposedSession` are still exported from `qlm.transitional`. `broken()` is
-  Rust only.
+- **Python surface, updated after #211.** Composition imports remain transitional. The public Python
+  session exposes the [`broken` property](../../crates/qlm-python/python/qlm/session.py).
 - **Learning:** no change since 12 December. The `fit/` modules (attention, values, interaction, story read, HMM,
   reads) keep their class B credit ([credit-audit.md](credit-audit.md)); no new mechanism adds credit.
-- **#205 merged** (explicit slot updates with identity and as-of reads; caller-supplied identities only; no production caller yet). Open drafts: #208 to #211.
+- **Explicit bindings and span history (#205, #210).** As-of reads work with supplied identities.
+  A positive `max_versions` enables bounded history on ordinary writes. At capacity, main retires
+  the oldest occurrence without checking dependencies. A count alone cannot distinguish a
+  snapshot before the first binding from a retired interval. Legacy checkpoints still overwrite.
+- **Offer lifetime (#209).** Expiring one offer protects shared Results reachable from other live
+  offers. The production numeric read still commits early. See the [D1–D3 tests](guardian.md#deferred-commitment-across-steps).
 
 ### Production convergence backlog
 
@@ -97,8 +103,8 @@ These are acceptance requirements. Each change needs independent source review, 
 evidence, causal edits with reversal and unrelated controls, and qualification of the exact revision.
 Record checkpoint, engine binary, configuration and population hashes separately for each result.
 
-1. **Graph semantics (1, 4, 5).** Integrate bounded versioned writes, occurrence-scoped offer expiry
-   and ordinary span history. Construct weighted mention-to-entity relationships from input. Multiple
+1. **Graph semantics (1, 4, 5).** Protect live dependencies during bounded version retirement.
+   Verify ordinary span history and shared offer expiry together. Construct weighted mention-to-entity relationships from input. Multiple
    namesakes and unresolved mass must survive observation. Keep jointly true facts distinct from
    mutually exclusive readings. Check the exact source, direction, path and revision after settlement.
    Resolve version validity before filtering inverse queries. Reject stale derived dependencies even
@@ -115,9 +121,8 @@ Record checkpoint, engine binary, configuration and population hashes separately
    Mutable decisions must be recoverable from graph state and the committed transitions.
 3. **Observability and acquisition (5, 6).** Account for every contribution, then verify the mask,
    base readout and spelling arithmetic. Check identity-dependent projections using stored witnesses.
-   Promote the composed Python API with compatibility aliases and expose session failure state.
-   A graph default for block sessions needs a documented token budget, no-argument compatibility
-   and an explicit array parity path. Use graph-addressed capabilities in composed selection and
+   Keep the block session default and transitional composition imports unchanged pending explicit
+   API migration. Session health is available through #211. Use graph-addressed capabilities in composed selection and
    fit the required statistics in the engine. Test a new operation without borrowing a known symbol.
 
 **Integrated acceptance scenario.** Feed ordinary text describing two people named Lily, one with
@@ -147,7 +152,7 @@ the next computational state cannot.
 
 **Counts (main cdd8a4f, consolidated):** L-identity **8 open**, 0 closed. Authority fallback **1 open**. L-history
 **11 open**, 0 closed. The 18 December evening code review found 9 candidates:
-- **5 new entries:** LI-6, LI-7, LI-8, LI-2's disconnection and F-1;
+- **4 new entries** (LI-6, LI-7, LI-8 and F-1) and **1 expansion** of LI-2 to include disconnected ownership (N7)
 - **2 merged into existing entries:** N1 into LI-1, N4 into LI-3;
 - **1 under investigation:** N2;
 - **1 withdrawn on recheck:** N6.
@@ -178,19 +183,19 @@ Priority is the owner's (18 December): critical, then high.
 
 | id | priority | mechanism | production use | replacement | closure evidence required | built / active / causal |
 |---|---|---|---|---|---|---|
-| F-1 | critical | When the graph has no room for a segment's mentions, the numeric step sets the segment to `Source::Text` and continues (`frame_state.rs`); the open segment is always text (N8) | every numeric read near its budget, and every open segment | refuse with a type, or write provisional mentions in a region; never a silent fallback | the same input at two budgets gives the same editable mention set, or a typed refusal | no / no / no |
+| F-1 | critical | A closed segment falls back to `Source::Text` when the mark offset exceeds 62 or `room_for` fails. Open segments use text separately (`frame_state.rs`, N8) | closed segments at those limits and open segments | refuse with a type, or write provisional mentions in a region; never a silent fallback | test offsets 62/63 and capacity at and below the bound. Require editable mentions or a typed refusal | no / no / no |
 
 **L-history** (still in a log or replay, but not addressable by later computation):
 
 | id | mechanism | replacement | built / active / causal |
 |---|---|---|---|
-| LH-1 | slot relation overwritten (`replace: true`) | versioned slot history: #205's explicit bindings (merged, no production caller) and #210's ordinary span history (opt-in, draft) | partly / no / no |
+| LH-1 | legacy slot replacement loses the old occurrence | #210 opts ordinary writes into bounded history. Require dependency-aware retirement and distinct absent and retired intervals | partly / opt-in / no |
 | LH-2 | copy settles only the best place | keep every matching source and successor pair through observation | no / no / no |
 | LH-3 | spelling's alternative attribution discarded with its scratch region | retain source witnesses across EOW | no / no / no |
 | LH-4 | the graph walk keeps only the winner after an update; production `offers()` scores with `Combine::Max` | witnesses retained, not only read (`Walk::paths` is called only by `SlotView::paths_from`, which only tests call) | partly / no / no |
 | LH-5 | value and Boolean selection pass only output ids and weights to settlement | keep Result, ordered operands and comparison pair | no / no / no |
 | LH-6 | in-word and after-answer: completing the word closes access to unresolved witnesses | carry explanations through the sign, EOW and END | no / no / no |
-| LH-7 | derivation choice commits the leading answer's first support early; `said_result` picks one Result | deferred commitment (`deferred.rs`, test-only probe) | partly / no / no |
+| LH-7 | numeric selection commits early and `said_result` selects one explanation for reuse | [test observation, reuse and learned reversal separately](guardian.md#deferred-commitment-across-steps) | partly / no / no |
 | LH-8 | the cycle keeps only the first template's alternative parents | keep independent parent assignments | no / no / no |
 | LH-9 | distribution scheduling: settlement receives no action ids | one eligible action set and a distinct observation step | no / no / no |
 | LH-10 | `run_cycle_scoped` releases non-kept chains, including rejected evidence. Reached only from the Python API (`qlm-python/src/cycle.rs`); composed sessions use `run_cycle` | retention with recorded retirement reasons (§2.8) | no / no / no |
@@ -211,8 +216,8 @@ separately so that honest auditing is rewarded.
 | N8 | 18 Dec, code review | new entry F-1 | verified |
 | N9 | 18 Dec, code review | new entry LI-8 | reviewer |
 
-**Which readers consume relationships (checked at cdd8a4f).** The block, story, exact, evidence, copy and readout
-code reads no graph edges; it reads Token rows and ids. Composed budgets do allow edges (`document_budgets` and the
+**Direct relationship use (source check at cdd8a4f).** Block, story, exact, evidence, copy and
+readout consume Token rows and ids. This observation cannot rule out indirect effects through those rows. Composed budgets do allow edges (`document_budgets` and the
 composition's additions); only the standalone token graph has none. Spelling follows its own `spell.next` symbol
 chain, which is bookkeeping. The numeric read follows its mention and Result bookkeeping edges (`numeric.mentions`,
 `numeric.is`, `candidate`, `derived_from`). Only the slot and Boolean reads consume a relationship between entities
@@ -230,10 +235,10 @@ Both scorecards matter. The first is about the engine; the second is about wheth
 |---|---|---|---|
 | shared graph | partly (condition 1) | stable semantic identity | no: LI-1 |
 | shared execution | partly (condition 2) | relationship-sensitive predictions | partly: supplied slot and number-mention edits move predictions (`tests/cases/`; DEL4 edit pairs). No prediction yet changes because of relationships constructed from text (LI-2, LI-3) |
-| shared addressing | no (condition 3) | learned graph navigation | no: walk weights are edge time or supplied. The learned reads address token nodes only |
-| shared selection | no (condition 3) | learned computational allocation | no: fixed step order, beam of one |
-| complete evidence | partly (condition 5) | preserved computational provenance | partly: `derived_from` and Result trees exist. LH-5, LH-7 and LH-10 remain |
-| capability admission | partly (condition 6) | learned capability selection | no: MEAN2 natural selection 0/20; unknown names refused (`MissingSymbol`) |
+| shared addressing and selection | no (condition 3) | learned graph navigation | no: walk weights are edge time or supplied. The learned reads address token nodes only |
+| no independent semantic stores | no (condition 4) | learned computational allocation | no: fixed step order, beam of one |
+| traceable and causally editable predictions | partly (condition 5) | preserved computational provenance | partly: `derived_from` and Result trees exist. LH-5, LH-7 and LH-10 remain |
+| acquisition through selection and execution | partly (condition 6) | learned capability selection | no: MEAN2 natural selection 0/20; unknown names refused (`MissingSymbol`) |
 
 The first model-convergence experiment is ROLE-ADDRESS-001 (qlm-archive `experiments/ROLE-ADDRESS-001/PROPOSAL.md`,
 a draft for delivery and E3): "Tom gave Lily three apples" against "Lily gave Tom three apples", with the same
@@ -399,7 +404,7 @@ Merged as one branch (PR #193), each slice gated and reviewed; the owner's rule 
 
 The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewers then looked for defects; every one they confirmed is fixed and tested. What remains below is debt: none of it blocks capability research. The earlier list in [review-2026-12-08.md](review-2026-12-08.md#remaining-technical-debt) still applies: closed-world loader, `python/research/`, native `ReadPolicy`, naming, sizes.
 
-- **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity, `Session::new`, `Model::run` and fitting, the CLI's block commands, and Python `BlockModel.session` (default `"array"`). On the graph path the contextual value and role filters read node rows. Retire the array path once generation research runs on the graph path. Composed sessions are graph-only: their array path is retired, their document keeps no word array (its tokens are the graph's Token nodes), and the exact-context memory is a distribution step of the cycle that reads its context from those nodes (`qlm_block::exact::ExactMixStep`; every composed stage, spelling and the numeric read included, is now a step: `StepOperator`). A step's writes on accepting a word are a graph-write list (`qlm_block::cycle::apply_writes`: ensure Entity, add or replace edge; all or nothing). Open: slot writes overwrite (no state versions; since #203 a write whose word has more than one Entity is refused), and the slot rules are compiled over supplied token sets; the span commit as a versioned effect transform with rules as model data is owed.
+- **Two read paths.** Story sessions default to `ReadPath::Graph`. `ReadPath::Array` remains for parity, `Session::new`, `Model::run` and fitting, the CLI's block commands, and Python `BlockModel.session` (default `"array"`). On the graph path the contextual value and role filters read node rows. Retire the array path once generation research runs on the graph path. Composed sessions are graph-only: their array path is retired, their document keeps no word array (its tokens are the graph's Token nodes), and the exact-context memory is a distribution step of the cycle that reads its context from those nodes (`qlm_block::exact::ExactMixStep`; every composed stage, spelling and the numeric read included, is now a step: `StepOperator`). A step's writes on accepting a word are a graph-write list (`qlm_block::cycle::apply_writes`: ensure Entity, add or replace edge; all or nothing). Update after #210 — legacy slot writes overwrite. Versioned spans are opt-in. Slot rules still use supplied token sets, and a word-keyed write refuses ambiguous identity.
 - **Parallel streams: resolved.** `Document` holds only the graph (14 Dec); its word stream and `seen` index are gone.
 - **Composed stages on the cycle.** Exact memory, mask evidence, the slot read, the open vocabulary (spelling) and the computation reads (numeric and Boolean) are steps of the cycle that read the working graph; `ComposeStage`, `TopStage` and `TopContext` are gone. A composition's order is one list (`compose::Entry`): its stages, the distribution steps among them, and the place of the open vocabulary; a session applies it as one list of steps (`PlacedStep`), and the placement count (`PlacedStep::after`) is gone. A checkpoint's steps section still names places (`base`, a stage, `end`): it is translated into the order, both ways. Remaining: the session cuts the order at the open vocabulary and caches the distribution below it; the numeric settlement writes through the shared graph-write list since S2.1 (17 Dec 2026), but some writes of a push still do not (the `prepare` rows and the read phase's rows, mentions and candidate edges; listed at `ComposedSession::last_writes`, a dated follow-up); the read's raw policy scores and ALU-refusal count are not on the graph (contract `NUMERIC-READ-CONTRACT-2026-12-13`, section F).
 - **Cycle.**
@@ -421,7 +426,7 @@ The convergence tree is merged: #93, then main 28bb9ed. Two independent reviewer
 Small, recorded at the merge; none changes a prediction.
 - **Introspection.** `inspect()` is inconsistent on a model without attention.
 - **Admission.** A policy for a reader the model does not have is accepted without warning. The composed session's own stages take no policy.
-- **Failed pushes.** Changed 17 Dec: a failed request rolls back; a panic ends the session. `broken()` is available in Rust only.
+- **Failed pushes.** A failed request rolls back. A panic ends the session. Since #211 the public Python session also exposes `broken` as a property.
 - **Model identity: fixed.** A model changed in memory has its own identity (`Model::derived_from`).
 - **Readout input.** `readout_input()` also computes the logits, which a caller with its own table throws away.
 - **Domains.** See [capabilities.md](capabilities.md#validated-domains-built-in-part).

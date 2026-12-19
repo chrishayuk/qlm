@@ -129,7 +129,6 @@ impl NumericStep {
             relation: relation.into(),
             to,
             weight,
-            replace: false,
         };
         // the Token `back` words before the word's own (0: its own)
         let token = |back: usize| match back {

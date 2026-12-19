@@ -42,7 +42,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 27] = [
+pub const DERIVED_TYPES: [&str; 33] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -69,8 +69,15 @@ pub const DERIVED_TYPES: [&str; 27] = [
     crate::cycle::ENTITY_WORD,
     crate::compose::slot_step::SLOT_READ,
     crate::compose::slot_step::SLOT_LAST,
+    crate::compose::slot_step::SLOT_CLOCK,
     crate::compose::slot_step::SLOT_CONDITION,
     crate::compose::slot_step::SLOT_FOCUS,
+    // the slot versions (crate::slots::versions::names), written by a committed transition or an edit
+    crate::slots::versions::names::VALUE_OF,
+    crate::slots::versions::names::REVISION,
+    crate::slots::versions::names::RELATION,
+    crate::slots::versions::names::RETIRED,
+    crate::slots::versions::names::RETIRED_AT,
     // the capability library's source (crate::model_library), written at construction from the model graph
     crate::model_library::NODE_SOURCE,
     // the numeric read's kept rows

@@ -110,7 +110,7 @@ fn mask_evidence_matches_the_reference() {
 /// question 28; topic on for learned_em only.
 fn rules_for(name: &str) -> SlotRulesConfig {
     SlotRulesConfig {
-        max_versions: None,
+        max_versions: 4,
         topic: name == "learned_em",
         pronouns: vec![20, 21],
         label: Some(27),
@@ -170,10 +170,15 @@ fn slot_rules_make_the_reference_decisions() {
         let rules = SlotRules::new(rules_for(name));
         for run in c["runs"].as_array().unwrap() {
             // the memory driven by the rules' decisions; every decision compared with the reference's
-            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000).unwrap();
+            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000, 4).unwrap();
             let (mut last, mut cond) = (None, None);
             for st in run["steps"].as_array().unwrap() {
-                let focus = rules.focus(s.span(), s.config(), |w| s.memory().contains(w), last);
+                let focus = rules.focus(
+                    s.span(),
+                    s.config(),
+                    |w| s.memory().contains(w).unwrap(),
+                    last,
+                );
                 assert_eq!(focus, u32s(&st["focus"]), "{name}: focus");
                 assert_eq!(cond, opt(&st["cond"]), "{name}: condition");
                 let tok = st["tok"].as_u64().unwrap() as u32;
@@ -181,7 +186,8 @@ fn slot_rules_make_the_reference_decisions() {
                 if tok == end {
                     let span = s.span().to_vec();
                     let write = rules.writes(&span);
-                    let carry = rules.focus(&span, s.config(), |w| s.memory().contains(w), last);
+                    let carry =
+                        rules.focus(&span, s.config(), |w| s.memory().contains(w).unwrap(), last);
                     let subject = if write {
                         rules.subject(&span, s.config(), last)
                     } else {
@@ -256,7 +262,7 @@ fn the_slot_step_matches_the_reference() {
                 qlm_block::cycle::apply_writes(&mut g, Some(token), &writes).unwrap();
             }
             let want: Vec<Value> = run["state"].as_array().unwrap().clone();
-            let got = state_of(SlotView::of(&d.graph()).entries());
+            let got = state_of(SlotView::of(&d.graph()).entries().unwrap());
             assert_eq!(got, want, "{name}: final state");
         }
         assert!(worst < 1e-12, "{name}: max |diff| {worst:e}");
@@ -271,8 +277,7 @@ fn the_slot_step_matches_the_reference() {
 /// (labelled Supplied, op "intervention"); no mechanism is added.
 #[test]
 fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
-    use qlm_block::cycle::{apply_writes, GraphWrite, Place};
-    use qlm_wgraph::{Mode, Provenance};
+    use qlm_block::cycle::apply_writes;
     let f = json(include_str!("fixtures/slot_state.json"));
     let v = f["vocab"].as_u64().unwrap() as usize;
     let end = f["end"].as_u64().unwrap() as u32;
@@ -301,7 +306,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                 // a focused key with a slot whose class has another value word to point it at
                 let focus = s.focus(&d.graph()).unwrap();
                 let target = focus.iter().find_map(|&k| {
-                    let slots = SlotView::of(&d.graph()).slots(k)?;
+                    let slots = SlotView::of(&d.graph()).slots(k).unwrap()?;
                     slots.iter().find_map(|(&class, fact)| {
                         let new = (0..v as u32).find(|&w| {
                             w != fact.value
@@ -315,7 +320,7 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                 });
                 // only where the read raises the slot's value above the base (log-probabilities; the memory is addressed here)
                 let target = target.filter(|t| before[t.2 as usize] > lp[t.2 as usize]);
-                if let Some((k, class, old, new, time)) = target {
+                if let Some((k, class, old, new, _time)) = target {
                     let ids = |g: &qlm_wgraph::Graph| -> Vec<String> {
                         g.token_nodes()
                             .iter()
@@ -323,34 +328,20 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                             .collect()
                     };
                     let tokens = ids(&d.graph());
+                    // an intervention through the edit API: a new version of the slot at the memory's clock
                     let edit = |value: u32| {
                         let mut g2 = d.graph().clone();
-                        let prov = Provenance {
-                            mode: Mode::Supplied,
-                            by: None,
-                            op: "intervention".into(),
-                        };
-                        let w = [
-                            GraphWrite::Entity {
-                                word: value,
-                                provenance: prov,
-                            },
-                            GraphWrite::Edge {
-                                from: Place::Entity(k),
-                                relation: format!("slot/{class}"),
-                                to: Place::Entity(value),
-                                weight: time as f64,
-                                replace: true,
-                            },
-                        ];
-                        apply_writes(&mut g2, None, &w).unwrap();
+                        qlm_block::compose::slot_edit::set_slot(&mut g2, &cfg, 4, k, class, value)
+                            .unwrap();
                         assert_eq!(ids(&g2), tokens, "the text is unchanged");
                         s.read(&g2, &lp).unwrap()
                     };
+                    // restating the same value is a newer statement of it: it never loses mass (the slot's other
+                    // relations may age relative to it)
                     let same = edit(old);
-                    assert_eq!(
-                        same, before,
-                        "{name} pos {pos}: re-writing the same relation changes nothing"
+                    assert!(
+                        same[old as usize] >= before[old as usize],
+                        "{name} pos {pos}: restating the same relation never weakens it"
                     );
                     let after = edit(new);
                     assert_ne!(after, before);
@@ -406,10 +397,10 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
     )
     .unwrap();
     for (left, right, want) in [
-        (1., 2., vec![(3, 0.5), (4, 1.)]),
-        (2., 1., vec![(3, 1.), (4, 0.5)]),
-        (2., 2., vec![(3, 1.), (4, 1.)]),
-        (0., 2., vec![(4, 1.)]),
+        (1, 2, vec![(3, 0.5), (4, 1.)]),
+        (2, 1, vec![(3, 1.), (4, 0.5)]),
+        (2, 2, vec![(3, 1.), (4, 1.)]),
+        (0, 2, vec![(4, 1.)]),
     ] {
         let mut d = Document::new(StateBudgets {
             max_nodes: 16,
@@ -420,8 +411,6 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
         {
             let mut g = d.graph_mut();
             let label = g.types.id(ENTITY_WORD);
-            let r = g.types.id("slot/0");
-            let clock = g.types.id("slot/1");
             // Duplicate both the source and destination labels. An unrelated
             // Token also carries the target label and must receive no credit.
             g.set_attr(0, label, qlm_alu::Value::int(2)).unwrap();
@@ -438,11 +427,21 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
                     .unwrap();
                 g.set_attr(n, label, qlm_alu::Value::int(w)).unwrap();
             }
+            // each source's class-0 version at revision `t` (none at 0) and its class-1 version at revision 2
+            let bind = |g: &mut qlm_wgraph::Graph, source, class, target, revision| {
+                let b = qlm_block::slots::Binding {
+                    source,
+                    class,
+                    target,
+                    revision,
+                };
+                qlm_block::slots::commit_binding(g, b, 2).unwrap();
+            };
             for (src, dst, t) in [(1, 3, left), (2, 4, right)] {
-                if t > 0. {
-                    g.add_edge(src, r, dst, t).unwrap();
+                if t > 0 {
+                    bind(&mut g, src, 0, dst, t);
                 }
-                g.add_edge(src, clock, 5, 2.).unwrap();
+                bind(&mut g, src, 1, 5, 2);
             }
         }
         let writes = step.writes(&d.graph(), 2).unwrap();
@@ -484,9 +483,11 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
         f["end"].as_u64().unwrap() as u32,
     )
     .unwrap();
-    assert_eq!(step.token_room(), (0, width + 3));
+    // each supporting path can pin both hops' versions beside its read edge
+    assert_eq!(step.token_room(), (0, 3 * width + 3));
+    // three entities, then one value entity and one version node per slot
     let mut d = Document::new(StateBudgets {
-        max_nodes: width + 3,
+        max_nodes: 2 * width + 6,
         max_edges: width + 3,
         max_dense_values: 0,
     });
@@ -513,10 +514,20 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
     for i in 0..=width {
         let n = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
         g.set_attr(n, label, qlm_alu::Value::int(2)).unwrap();
-        let r = g.types.id(&format!("slot/{i}"));
-        g.add_edge(2, r, n, 1.).unwrap();
+        let b = qlm_block::slots::Binding {
+            source: 2,
+            class: i as u32,
+            target: n,
+            revision: 1,
+        };
+        qlm_block::slots::commit_binding(&mut g, b, 1).unwrap();
         if i + 1 == width {
-            assert_eq!(step.writes(&g, 2).unwrap().len(), width);
+            // one read edge per supported value, each with its dependency on the version it went through
+            let w = step.writes(&g, 2).unwrap();
+            let reads = (w.iter())
+                .filter(|x| matches!(x, qlm_block::cycle::GraphWrite::Edge { relation, .. } if relation == SLOT_READ))
+                .count();
+            assert_eq!((reads, w.len()), (width, 2 * width));
         }
     }
     assert_eq!(step.writes(&g, 2).unwrap_err(), "slot offer width exceeded");

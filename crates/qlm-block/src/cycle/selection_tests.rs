@@ -262,7 +262,6 @@ fn commit_writes_the_choice_and_marks_a_diamond_once() {
             relation: names::ASKED.into(),
             to: Place::Node(top),
             weight: 1.0,
-            replace: false
         }
     );
     let marked: Vec<NodeId> = (w.iter())

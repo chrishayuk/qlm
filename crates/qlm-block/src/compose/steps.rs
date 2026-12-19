@@ -698,15 +698,19 @@ pub fn write(
     settlements: &[crate::cycle::Settlement],
 ) -> Result<crate::cycle::AppliedWrites, String> {
     use crate::cycle::{GraphWrite, Place};
-    let mut list = Vec::new();
-    for s in settlements {
-        list.extend(s.rows.iter().map(|(name, values)| GraphWrite::Row {
-            at: Place::Token,
-            name: name.clone(),
-            values: values.clone(),
-        }));
-        list.extend(s.writes.iter().cloned());
-    }
+    // each settlement's list, rows first; its fresh-node references stay its own (`join_scoped`)
+    let lists: Vec<Vec<GraphWrite>> = (settlements.iter())
+        .map(|s| {
+            let rows = s.rows.iter().map(|(name, values)| GraphWrite::Row {
+                at: Place::Token,
+                name: name.clone(),
+                values: values.clone(),
+            });
+            rows.chain(s.writes.iter().cloned()).collect()
+        })
+        .collect();
+    let list =
+        crate::cycle::join_scoped(lists.iter().map(Vec::as_slice)).map_err(|e| e.to_string())?;
     crate::cycle::apply_writes(g, Some(token), &list).map_err(|e| e.to_string())
 }
 

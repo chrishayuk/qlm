@@ -18,28 +18,35 @@
 //! **What it writes** when a word is accepted ([`Operator::settle`]): those edges, and at an end word the
 //! memory's transition ([`SlotView::transition`]). All of it is one graph-write list
 //! ([`crate::cycle::GraphWrite`]), applied all or nothing by the shared routine. A slot write retains committed versions when max_versions is supplied,
-//! and the rules that choose the subject, whether a span writes and its condition are
+//! bounded per source and class. Each observing Token pins the exact revisions on
+//! every supporting path for its lifetime (currently the session). These pins
+//! preserve witnesses, not the normalisation or recency clock of a past read.
+//! On replacement at capacity, retire the oldest unpinned occurrence and record
+//! the budget reason and settling Token on the graph. If every version is
+//! required, checked_writes refuses with AllVersionsRequired before mutation.
+//! The rules that choose the subject, whether a span writes and its condition are
 //! compiled here over supplied token sets ([`SlotRules`]): subject resolution still uses word keys.
 
 use super::config::SlotStageConfig;
 use super::rules::SlotRules;
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
-use crate::slots::{ReadTables, SlotConfig, SlotView};
+use crate::slots::{Pins, ReadTables, SlotConfig, SlotView, SlotWriteError};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
-/// The version of what a slot step's content means. Part of its id.
-pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/2";
-/// The same, for a step that keeps a bounded history of every slot it writes (`max_versions`): its transitions
-/// differ, so its id does.
-pub const SLOT_STEP_VERSIONED_SEMANTICS: &str = "qlm-block/slot-step/3";
+/// The version of what a slot step's content means. Part of its id. 5: every slot write is a version node
+/// (declared version budget, read dependencies on versions, budget retirement); the overwrite is gone.
+pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/5";
 
 /// The relations of the step's edges (see the module docs).
 pub const SLOT_READ: &str = "slots.read";
 pub const SLOT_LAST: &str = "slots.last";
+/// The memory's clock on the end Token that closed a span: the transitions committed so far, an exact integer
+/// attribute (a version's revision is the clock of the transition that wrote it). Not an edge weight.
+pub const SLOT_CLOCK: &str = "slots.clock";
 pub const SLOT_CONDITION: &str = "slots.condition";
 pub const SLOT_FOCUS: &str = "slots.focus";
 
@@ -88,6 +95,17 @@ fn hash_counts<K: Ord + std::hash::Hash, V>(
     }
 }
 
+/// The memory's clock on end Token `end` ([`SLOT_CLOCK`]); an end Token with a last subject but no exact clock is
+/// refused.
+pub(crate) fn clock_at(g: &Graph, end: NodeId) -> Result<u64, String> {
+    let malformed = || format!("slot step: end token {end} without its exact clock");
+    let t = g.types.get(SLOT_CLOCK).ok_or_else(malformed)?;
+    match g.attr(end, t) {
+        Some(qlm_alu::Value::Int(v)) => u64::try_from(v).map_err(|_| malformed()),
+        _ => Err(malformed()),
+    }
+}
+
 impl SlotStep {
     /// The step of slot data `slots` under a stage's settings (which replace the data's read parameters, as the
     /// stage always did), with tables already checked.
@@ -108,11 +126,7 @@ impl SlotStep {
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }
-        let mut h = ContentHasher::new(if stage.rules.max_versions.is_some() {
-            SLOT_STEP_VERSIONED_SEMANTICS
-        } else {
-            SLOT_STEP_SEMANTICS
-        });
+        let mut h = ContentHasher::new(SLOT_STEP_SEMANTICS);
         h.n(u64::from(end));
         h.n(cfg.slot_of.len() as u64);
         cfg.slot_of.iter().for_each(|&c| h.n(u64::from(c)));
@@ -150,12 +164,10 @@ impl SlotStep {
         );
         hash_counts(&mut h, &t.post, key, counts);
         let r = &stage.rules;
-        if let Some(limit) = r.max_versions {
-            if limit == 0 {
-                return Err("expected positive max_versions".into());
-            }
-            h.n(u64::from(limit));
+        if r.max_versions == 0 {
+            return Err(super::config::NONPOSITIVE_MAX_VERSIONS.into());
         }
+        h.n(u64::from(r.max_versions));
         h.n(u64::from(r.topic));
         h.n(r.pronouns.len() as u64);
         r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
@@ -171,8 +183,9 @@ impl SlotStep {
         })
     }
 
-    pub(super) fn keeps_history(&self) -> bool {
-        self.rules.cfg.max_versions.is_some()
+    /// The live versions each slot keeps (the stage's declared budget).
+    pub fn max_versions(&self) -> u32 {
+        self.rules.cfg.max_versions
     }
 
     pub fn config(&self) -> &SlotConfig {
@@ -218,9 +231,9 @@ impl SlotStep {
             .collect();
         let (mut last, mut time, mut cond, mut carry) = (None, 0, None, Vec::new());
         if let Some(&end) = start.checked_sub(1).and_then(|i| nodes.get(i)) {
-            if let Some((n, w, t)) = Self::out(g, end, SLOT_LAST)? {
+            if let Some((n, w, _)) = Self::out(g, end, SLOT_LAST)? {
                 last = Some((n, w));
-                time = t as u64;
+                time = clock_at(g, end)?;
             }
             cond = Self::out(g, end, SLOT_CONDITION)?.map(|(_, w, _)| w);
             if let Some(r) = g.types.get(SLOT_FOCUS) {
@@ -254,16 +267,21 @@ impl SlotStep {
         (self.rules).focus(&at.span, &self.cfg, |w| view.has_source(w), last)
     }
 
-    /// The memory's read weights at the position: for the span's focus, or the carried one when it has none.
-    fn offers(
+    /// Address once per phase. Settlement uses the same scope for offers
+    /// and their directed dependencies, including carried and consumed words.
+    fn read_scope<'a>(
         &self,
         view: &SlotView<'_>,
-        at: &Position,
-    ) -> Result<Vec<crate::slots::Offer>, String> {
+        at: &'a Position,
+    ) -> (std::borrow::Cow<'a, [u32]>, &'a [u32]) {
         let focus = self.span_focus(view, at);
-        let focus = if focus.is_empty() { &at.carry } else { &focus };
+        let focus = if focus.is_empty() {
+            std::borrow::Cow::Borrowed(at.carry.as_slice())
+        } else {
+            std::borrow::Cow::Owned(focus)
+        };
         let exclude: &[u32] = if self.cfg.consume { &at.used } else { &[] };
-        view.offers(focus, &self.cfg, exclude)
+        (focus, exclude)
     }
 
     /// The read applied to `lp` on `g` (the mixture with the memory's values at the context key and condition,
@@ -278,7 +296,9 @@ impl SlotStep {
         mut record: impl FnMut(&str, &crate::cycle::selection::ReadProposal),
     ) -> Result<Vec<f64>, String> {
         let at = self.position(g)?;
-        let wt = crate::slots::project(self.offers(&SlotView::of(g), &at)?);
+        let view = SlotView::of(g);
+        let (focus, exclude) = self.read_scope(&view, &at);
+        let wt = crate::slots::project(view.offers(&focus, &self.cfg, exclude)?);
         let t = &self.tables;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
             crate::slots::ReadTables::SELECTION
@@ -307,21 +327,26 @@ impl SlotStep {
 
     /// The graph writes of accepting `word` on `g` (see the module docs).
     pub fn writes(&self, g: &Graph, word: u32) -> Result<Vec<GraphWrite>, String> {
+        self.checked_writes(g, word).map_err(|e| e.to_string())
+    }
+
+    /// Typed settlement planning. The cycle currently renders errors as strings.
+    pub fn checked_writes(&self, g: &Graph, word: u32) -> Result<Vec<GraphWrite>, SlotWriteError> {
         if word as usize >= self.cfg.slot_of.len() {
-            return Err(format!("token {word} outside the vocabulary"));
+            return Err(format!("token {word} outside the vocabulary").into());
         }
         let view = SlotView::of(g);
         let at = self.position(g)?;
-        let edge = |from, relation: &str, to, weight, replace| GraphWrite::Edge {
+        let edge = |from, relation: &str, to, weight| GraphWrite::Edge {
             from,
             relation: relation.into(),
             to,
             weight,
-            replace,
         };
         let mut list = Vec::new();
-        for offer in self
-            .offers(&view, &at)?
+        let (focus, exclude) = self.read_scope(&view, &at);
+        for offer in view
+            .offers(&focus, &self.cfg, exclude)?
             .into_iter()
             .filter(|o| o.word == word)
         {
@@ -330,9 +355,14 @@ impl SlotStep {
                 SLOT_READ,
                 Place::Node(offer.node),
                 offer.weight,
-                false,
             ));
         }
+        let pins = if !list.is_empty() {
+            view.pins(&focus, &self.cfg, exclude, word)?
+        } else {
+            Pins::default()
+        };
+        list.extend(pins.writes(Place::Token));
         if word != self.end {
             return Ok(list);
         }
@@ -361,18 +391,18 @@ impl SlotStep {
                 &at.span,
                 &self.cfg,
                 time,
-                self.rules.cfg.max_versions,
+                (self.rules.cfg.max_versions, &pins),
+                Some(Place::Token),
             )?);
             newest = Some(token_of(s)?);
         }
         if let Some(n) = newest {
-            list.push(edge(
-                Place::Token,
-                SLOT_LAST,
-                Place::Node(n),
-                time as f64,
-                false,
-            ));
+            list.push(edge(Place::Token, SLOT_LAST, Place::Node(n), 1.0));
+            list.push(GraphWrite::Attr {
+                at: Place::Token,
+                name: SLOT_CLOCK.into(),
+                value: qlm_alu::Value::int(time),
+            });
         }
         if let Some(c) = self.rules.condition(&at.span) {
             list.push(edge(
@@ -380,7 +410,6 @@ impl SlotStep {
                 SLOT_CONDITION,
                 Place::Node(token_of(c)?),
                 1.0,
-                false,
             ));
         }
         if self.cfg.carry {
@@ -388,13 +417,13 @@ impl SlotStep {
             carried.sort_unstable();
             carried.dedup();
             for w in carried {
-                list.push(edge(
-                    Place::Node(token_of(w)?),
-                    SLOT_FOCUS,
-                    Place::Token,
-                    1.0,
-                    true,
-                ));
+                // a carried word's focus moves to this span's end: its earlier focus edge is removed first
+                let from = Place::Node(token_of(w)?);
+                list.push(GraphWrite::RemoveEdges {
+                    from: from.clone(),
+                    relation: SLOT_FOCUS.into(),
+                });
+                list.push(edge(from, SLOT_FOCUS, Place::Token, 1.0));
             }
         }
         Ok(list)
@@ -461,6 +490,15 @@ impl Operator for SlotStep {
     /// Up to one full offer row of supporting edges, and on an end word its last-subject and condition edges; a Token carried as focus holds
     /// one focus edge.
     fn token_room(&self) -> (usize, usize) {
-        (0, self.cfg.slot_of.len().saturating_add(3))
+        // Each supporting path can pin both the first and second occurrence.
+        let factor = 3;
+        (
+            0,
+            self.cfg
+                .slot_of
+                .len()
+                .saturating_mul(factor)
+                .saturating_add(3),
+        )
     }
 }

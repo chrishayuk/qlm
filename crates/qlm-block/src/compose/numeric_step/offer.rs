@@ -172,7 +172,6 @@ impl NumericStep {
                 relation: NUMERIC_OFFER.into(),
                 to: crate::cycle::Place::Node(goal),
                 weight: 1.0,
-                replace: false,
             }];
             written.extend(crate::cycle::apply_writes(g, None, &held).map_err(|e| e.to_string())?);
         }

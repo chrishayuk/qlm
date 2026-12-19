@@ -53,8 +53,7 @@ pub enum GraphEditRequest {
     SlotClear { key: u32, class: u32 },
 }
 
-/// Why a graph edit was refused. Nothing was changed, except where [`GraphEditError::graph_changed`] says so (the
-/// session then ends).
+/// Why a graph edit was refused. Nothing was changed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEditError {
     /// The node is not a Token node.
@@ -99,14 +98,6 @@ pub enum GraphEditError {
     /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
     /// budgets; or an applied edit that could not be marked).
     Route(EditRouteError),
-}
-
-impl GraphEditError {
-    /// Whether the graph was changed anyway: a slot move whose undo failed ([`SlotEditError::graph_changed`]). The
-    /// request is then rolled back to the committed transitions ([`super::ComposedSession::transition`]).
-    pub fn graph_changed(&self) -> bool {
-        matches!(self, GraphEditError::Slot(e) if e.graph_changed())
-    }
 }
 
 impl From<EditRouteError> for GraphEditError {
@@ -239,7 +230,7 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
 
 /// An applied edit's record as a logged intervention, by the logical keys of the nodes it names (`keys`); a slot
 /// set's write time is `at`.
-fn logged(record: &GraphEdit, keys: &KeyMap, at: f64) -> Result<LoggedEdit, GraphEditError> {
+fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, GraphEditError> {
     let key = |n: NodeId| (keys.key(n).cloned()).ok_or(GraphEditError::Unkeyed { node: n });
     Ok(match record {
         GraphEdit::MentionValue { mention, old, new } => LoggedEdit::MentionValue {
@@ -345,7 +336,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             self.document().graph().len(),
             self.document().graph().token_nodes().len(),
         );
-        let at = super::slot_edit::clock(&self.document().graph());
+        let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
         match edit {
             GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
             GraphEditRequest::MentionValue { mention, value } => {
@@ -355,15 +346,15 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
             }
             GraphEditRequest::SlotSet { key, class, value } => {
-                let cfg = self.slots_to_edit()?;
-                self.edit_graph(|g| set_slot(g, &cfg, key, class, value).map_err(Slot))
+                let (cfg, max) = self.slots_to_edit()?;
+                self.edit_graph(|g| set_slot(g, &cfg, max, key, class, value).map_err(Slot))
             }
             GraphEditRequest::SlotMove { key, class, to_key } => {
-                let cfg = self.slots_to_edit()?;
-                self.edit_graph(|g| move_slot(g, &cfg, key, class, to_key).map_err(Slot))
+                let (cfg, max) = self.slots_to_edit()?;
+                self.edit_graph(|g| move_slot(g, &cfg, max, key, class, to_key).map_err(Slot))
             }
             GraphEditRequest::SlotClear { key, class } => {
-                let cfg = self.slots_to_edit()?;
+                let (cfg, _) = self.slots_to_edit()?;
                 self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
             }
         }?;
@@ -437,7 +428,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             old,
             new: token,
         };
-        let edit = logged(&record, &keys, 0.0)?;
+        let edit = logged(&record, &keys, 0)?;
         let pending = super::reconstruct::Pending { edit, record };
         let side = (self.replay(Some(&pending))).map_err(GraphEditError::Reconstruct)?;
         self.check_reconstruction(&side, Some(&pending))

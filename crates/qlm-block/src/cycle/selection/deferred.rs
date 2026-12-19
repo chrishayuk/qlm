@@ -14,6 +14,7 @@ fn follow(g: &Graph, at: NodeId, relations: &[TypeId]) -> Vec<(NodeId, f64)> {
         second: None,
         combine: Combine::Max,
         relations: Relations::Only(relations),
+        through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, at)
@@ -109,7 +110,6 @@ fn observing_one_surface_keeps_two_bound_actions_until_later_evidence() {
                 relation: g.types.name(rel).into(),
                 to: Place::Node(dst),
                 weight,
-                replace: false,
             })
             .collect();
         apply_writes(g, Some(at), &writes).unwrap();

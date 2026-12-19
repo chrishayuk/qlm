@@ -437,9 +437,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         }
     }
     /// The graph writes the steps applied when the last word was accepted, in order (empty when no step wrote): the
-    /// Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
-    /// settlement's rows on the word's Token, and a spelled word's rows on its Goal while it is spelled). Since S2.2
-    /// those rows are recorded too.
+    /// nodes and Entity nodes added, the edges added, replaced or removed, the attributes set, and the rows set (each
+    /// settlement's rows on the word's Token, and a spelled word's Goal, symbol nodes and rows while it is spelled).
     ///
     /// **It is not every write a push makes.** Written directly, outside the write list and not recorded here:
     /// - each operator's `prepare` rows on the newest Token (`steps::prepare`; the copy read's projection row);
@@ -491,18 +490,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             _ => None,
         })
     }
-    pub(super) fn versioned_slots(&self) -> bool {
-        self.order
-            .iter()
-            .any(|s| matches!(&s.op,super::steps::StepOperator::Slots(x) if x.keeps_history()))
+    /// The live versions each slot of the stack's slot read keeps, if it has one.
+    pub(super) fn slot_versions(&self) -> Option<u32> {
+        (self.order.iter()).find_map(|s| match &s.op {
+            super::steps::StepOperator::Slots(x) => Some(x.max_versions()),
+            _ => None,
+        })
     }
     /// The slot memory of the stack as it stands on the document's graph (every key and its slots, in key
     /// order), if the stack has a slot read.
     pub fn slot_entries(
         &self,
-    ) -> Option<Vec<(u32, std::collections::BTreeMap<u32, crate::slots::Fact>)>> {
+    ) -> Result<
+        Option<Vec<(u32, std::collections::BTreeMap<u32, crate::slots::Fact>)>>,
+        crate::slots::SlotWriteError,
+    > {
         self.has_slots()
             .then(|| crate::slots::SlotView::of(&self.doc.graph()).entries())
+            .transpose()
     }
 
     /// The traces of the values the stages above the open vocabulary emitted, in order.

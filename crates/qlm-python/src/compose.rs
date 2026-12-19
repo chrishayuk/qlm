@@ -440,7 +440,7 @@ impl PyComposedSession {
     }
     /// The stack's slot memory {key: {slot: (value, time)}}, or None without a slots stage.
     fn slot_state<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(entries) = self.inner.slot_entries() else {
+        let Some(entries) = self.inner.slot_entries().map_err(err)? else {
             return Ok(None);
         };
         let d = PyDict::new(py);

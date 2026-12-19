@@ -299,7 +299,8 @@ pub fn said_writes(
     let at_token = match at {
         Place::Node(n) => g.kind(n) == Some(NodeKind::Token),
         Place::Token | Place::Earlier(_) => true,
-        Place::Entity(_) => false,
+        // a node this list adds is never a Token (the document adds Tokens)
+        Place::Entity(_) | Place::New(_) => false,
     };
     if !at_token || g.kind(goal) != Some(NodeKind::Goal) {
         return Err(StateError::Malformed(
@@ -322,7 +323,6 @@ pub fn said_writes(
         relation: relation.into(),
         to: Place::Node(to),
         weight,
-        replace: false,
     };
     let mut w = vec![
         attr(names::SAID_VALUE, value),

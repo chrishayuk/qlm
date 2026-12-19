@@ -180,9 +180,21 @@ impl Comparison {
         Some(res)
     }
 
-    /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots).
-    pub fn status_in(&self, question: &[u32], mem: &SlotView<'_>) -> Option<QuestionStatus> {
-        self.status(question, |t| mem.contains(t), |e| mem.timed_values(e))
+    /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots); refused for a
+    /// malformed memory.
+    pub fn status_in(
+        &self,
+        question: &[u32],
+        mem: &SlotView<'_>,
+    ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
+        // every question token's state, read (and checked) once before the comparison
+        let mut state = std::collections::BTreeMap::new();
+        for &t in question {
+            state.insert(t, (mem.contains(t)?, mem.timed_values(t)?));
+        }
+        let has = |t: u32| state.get(&t).is_some_and(|s| s.0);
+        let values = |e: u32| state.get(&e).map(|s| s.1.clone()).unwrap_or_default();
+        Ok(self.status(question, has, values))
     }
 }
 

@@ -98,7 +98,7 @@ pub enum LoggedEdit {
         class: u32,
         value: u32,
         old: Option<u32>,
-        at: f64,
+        at: u64,
     },
     /// Slot `class`'s value moved from entity `key` to `to_key`.
     SlotMove { key: u32, class: u32, to_key: u32 },
