@@ -149,13 +149,15 @@ fn bounded_local_estimates_and_explicit_refusals() {
         }),
         Err(Refusal::Token { .. })
     ));
-    let (fit, base, check, control) =
+    let (fit, base, check, control, positions) =
         mixture(&m, mem, p, &docs, &[vec![vec![3, 2]]], LIMITS, &|| false).unwrap();
+    assert_eq!(positions, 3);
     assert!(fit.loss < base && check.is_finite() && control.is_finite());
 }
 
 #[test]
 fn readout_features_match_every_frozen_reference_row_before_push() {
+    // The array reference applies only to the N0a base without story memory.
     let (model, _, _) = fixture();
     let docs = [vec![vec![2, 2, 1], vec![3]], vec![vec![1, 2]]];
     let mut expected = Vec::new();
@@ -195,4 +197,24 @@ fn readout_features_match_every_frozen_reference_row_before_push() {
     )
     .unwrap();
     assert_eq!(seen, expected);
+}
+
+#[test]
+fn convergence_records_the_final_gradient_and_stopping_test() {
+    let run = |x, ftol| {
+        minimize(vec![x], Limits { ftol, ..LIMITS }, 1, &|| false, |x| {
+            Ok((x[0] * x[0], vec![2. * x[0]]))
+        })
+        .unwrap()
+    };
+    let a = run(0., 0.);
+    assert_eq!(
+        (a.criterion, a.gradient_inf, a.iterations),
+        (Convergence::Gtol, 0., 0)
+    );
+    let b = run(3., 1.);
+    assert_eq!(
+        (b.criterion, b.gradient_inf, b.iterations),
+        (Convergence::Ftol, 4., 1)
+    );
 }

@@ -71,3 +71,78 @@ pub(in crate::fit) fn norm(a: &[f64]) -> f64 {
 pub(in crate::fit) fn sub(a: &[f64], b: &[f64]) -> Vec<f64> {
     a.iter().zip(b).map(|(x, y)| x - y).collect()
 }
+
+const FIRST_STEP: f64 = 1.0;
+const CONTRACTION: f64 = 0.5;
+const SUFFICIENT_DECREASE: f64 = 1e-4;
+
+#[derive(Debug)]
+pub(in crate::fit) enum SearchError<E> {
+    Stalled(usize),
+    Evaluation(E),
+}
+
+pub(in crate::fit) type Step = (Vec<f64>, f64, Vec<f64>, usize);
+
+/// Backtrack without mutating the current iterate. A non-finite trial is
+/// rejected, while cancellation and objective errors propagate immediately.
+/// The evaluation count includes rejected trials.
+pub(in crate::fit) fn armijo<E>(
+    current: &[f64],
+    loss: f64,
+    gradient: &[f64],
+    direction: &[f64],
+    limit: usize,
+    mut objective: impl FnMut(&[f64]) -> Result<(f64, Vec<f64>), E>,
+) -> Result<Step, SearchError<E>> {
+    let slope = dot(gradient, direction);
+    if !slope.is_finite() || slope >= 0. {
+        return Err(SearchError::Stalled(0));
+    }
+    let mut t = FIRST_STEP;
+    for count in 1..=limit {
+        let trial: Vec<_> = current
+            .iter()
+            .zip(direction)
+            .map(|(x, d)| x + t * d)
+            .collect();
+        let (value, g) = objective(&trial).map_err(SearchError::Evaluation)?;
+        if value.is_finite()
+            && value < loss
+            && value <= loss + SUFFICIENT_DECREASE * t * slope
+            && g.len() == current.len()
+            && g.iter().all(|x| x.is_finite())
+            && trial.iter().all(|x| x.is_finite())
+        {
+            return Ok((trial, value, g, count));
+        }
+        t *= CONTRACTION;
+    }
+    Err(SearchError::Stalled(limit))
+}
+
+#[cfg(test)]
+mod search_tests {
+    use super::*;
+    #[test]
+    fn rejects_nonfinite_trials_counts_steps_and_propagates_errors() {
+        let x = [1.];
+        let search = |d: f64, n| {
+            armijo(&x, 1., &[2.], &[d], n, |t| {
+                Ok::<_, ()>(if t[0] == -1. {
+                    (f64::NAN, vec![0.])
+                } else {
+                    (t[0] * t[0], vec![2. * t[0]])
+                })
+            })
+        };
+        assert_eq!(search(-2., 2).unwrap(), (vec![0.], 0., vec![0.], 2));
+        assert!(matches!(search(-2., 1), Err(SearchError::Stalled(1))));
+        assert!(matches!(search(2., 1), Err(SearchError::Stalled(0))));
+        assert!(matches!(
+            armijo(&x, 1., &[2.], &[-1.], 3, |_| Err("cancel")),
+            Err(SearchError::Evaluation("cancel"))
+        ));
+        assert_eq!(x, [1.]);
+    }
+}

@@ -2,7 +2,7 @@
 //! (damped Newton, L-BFGS), with an Armijo line search that rejects steps without sufficient
 //! decrease.
 
-use super::optim::{norm, sub, Lbfgs};
+use super::optim::{armijo, norm, sub, Lbfgs, SearchError};
 use super::{ReadGraph, Work};
 use qlm_wgraph::factorise::Cholesky;
 use qlm_wgraph::linalg::logsumexp;
@@ -327,21 +327,12 @@ impl ReadGraph {
         cache: &mut Vec<Vec<f64>>,
         work: &mut Work,
     ) -> Result<(Vec<f64>, f64, Vec<f64>, usize), usize> {
-        let slope: f64 = gr.iter().zip(dir).map(|(a, b)| a * b).sum();
-        if slope.is_nan() || slope >= 0.0 {
-            return Err(0);
-        }
-        let mut t = 1.0;
-        for k in 1..=LS_MAX {
-            let trial: Vec<f64> = delta.iter().zip(dir).map(|(a, s)| a + t * s).collect();
+        armijo(delta, f, gr, dir, LS_MAX, |trial| {
             let (ft, gt, _) =
-                self.row_eval(j, vals, v0, lambda, &trial, false, max_cached, cache, work);
-            if ft.is_finite() && ft < f && ft <= f + 1e-4 * t * slope {
-                return Ok((trial, ft, gt, k));
-            }
-            t *= 0.5;
-        }
-        Err(LS_MAX)
+                self.row_eval(j, vals, v0, lambda, trial, false, max_cached, cache, work);
+            Ok::<_, std::convert::Infallible>((ft, gt))
+        })
+        .map_err(|SearchError::Stalled(trials)| trials)
     }
 }
 
