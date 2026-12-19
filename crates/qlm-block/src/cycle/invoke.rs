@@ -8,7 +8,6 @@ use super::types::*;
 use super::{is_rejected, score_checked, Scored, Scorer};
 use crate::invoke::enumerate::{candidates, Enumerate};
 use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
-use crate::quantity::graph::write_result;
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
@@ -229,15 +228,22 @@ impl Transform for InvokeTransform<'_> {
         let prov = crate::quantity::supplied::provenance(cap)
             .map_err(|e| refuse(RefusalReason::Invalid(e)))?;
         let types = (t.quantity.value, t.quantity.derived_from);
-        let state = |e| refuse(RefusalReason::State(e));
-        let n = write_result(g, types, value, &nodes, prov).map_err(state)?;
+        // the Result, its value, its sources and (exhaustive binding) its level: one checked write
+        let mut w = crate::quantity::graph::result_writes(g, types, value, &nodes, prov);
         if let Binding::Exhaustive { .. } = &self.binding {
             let level = Value::int(
                 i64::try_from(depth)
                     .map_err(|_| refuse(RefusalReason::Invalid("a depth past i64".into())))?,
             );
-            g.set_attr(n, t.quantity.level, level).map_err(state)?;
+            w.push(crate::cycle::GraphWrite::Attr {
+                at: crate::cycle::Place::New(0),
+                name: g.types.name(t.quantity.level).to_string(),
+                value: level,
+            });
         }
+        let applied =
+            crate::cycle::apply_writes(g, None, &w).map_err(|e| refuse(RefusalReason::Write(e)))?;
+        let n = applied.nodes[0].1;
         Ok(Applied {
             results: vec![n],
             event: None,

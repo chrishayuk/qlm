@@ -10,8 +10,8 @@ use qlm_alu::{AluOp, Value};
 use qlm_block::cycle::{apply_writes, Place};
 use qlm_block::invoke::Invocable;
 use qlm_block::quantity::graph::{
-    answer_values, derive_on_graph, reject_result, result_status, said_writes, write_derivations,
-    write_records, QuantityTypes,
+    answer_values, derive_on_graph, reject_result, result_status, said_writes, write_records,
+    QuantityTypes,
 };
 use qlm_block::{derive, Derivation, DerivationPolicy, Domain, Operand, QuantityState, Transform};
 use qlm_program::capability::Library;
@@ -72,12 +72,21 @@ fn the_graph_read_equals_the_derivation_set() {
     for c in f["derive"].as_array().unwrap() {
         let st =
             qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
-        let d = derive(&st, &mut ByLevel, &config(4, 2), &alu()).unwrap();
         let mut g = graph();
         let t = QuantityTypes::intern(&mut g);
         let recs = write_records(&st, &mut g, &t).unwrap();
         let q = goal(&mut g);
-        let nodes = write_derivations(&d, &recs, q, &mut g, &t).unwrap();
+        let (d, nodes) = derive_on_graph(
+            &st,
+            &mut ByLevel,
+            &config(4, 2),
+            &alu(),
+            &mut g,
+            &t,
+            &recs,
+            q,
+        )
+        .unwrap();
         assert_eq!(answer_values(&g, q, &t), d.values(), "{}", c["text"]);
         assert_eq!(nodes.len(), d.items.len());
         // Every derived item is a Result node whose value and operands are on the graph.
@@ -106,12 +115,21 @@ fn a_later_derivation_consumes_an_earlier_result_node() {
     let lex = lexicon(&fixture());
     let st =
         qlm_block::transitional::quantity_state(&toks("2 and 3 and 4 ."), &lex, &alu()).unwrap();
-    let d = derive(&st, &mut ByLevel, &config(100, 2), &alu()).unwrap();
     let mut g = graph();
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
     let q = goal(&mut g);
-    let nodes = write_derivations(&d, &recs, q, &mut g, &t).unwrap();
+    let (d, nodes) = derive_on_graph(
+        &st,
+        &mut ByLevel,
+        &config(100, 2),
+        &alu(),
+        &mut g,
+        &t,
+        &recs,
+        q,
+    )
+    .unwrap();
     // (2 + 3) * 4: the level-2 Result node reads the level-1 Result node for 5 through the graph.
     let top = (d.items.iter().position(|x| {
         x.level == 2
@@ -184,7 +202,9 @@ fn an_acquired_capability_is_a_transformation_with_its_identity() {
     let t = QuantityTypes::intern(&mut g);
     let recs = write_records(&st, &mut g, &t).unwrap();
     let q = goal(&mut g);
-    let nodes = write_derivations(&c, &recs, q, &mut g, &t).unwrap();
+    let (on_graph, nodes) =
+        derive_on_graph(&st, &mut ByLevel, &only_cap, &alu(), &mut g, &t, &recs, q).unwrap();
+    assert_eq!(on_graph, c, "the on-graph derivation is the derivation");
     let derived: Vec<usize> = (0..c.items.len())
         .filter(|&i| c.items[i].op.is_some())
         .collect();
@@ -251,7 +271,13 @@ fn typed_writes_respect_the_budgets() {
         max_edges: 4,
         max_dense_values: 0,
     });
-    assert!(write_records(&st, &mut g, &t).is_err()); // three records, two nodes allowed
+    let before = g.len();
+    // three records, two nodes allowed: the one list is refused whole, so not even the first is written
+    assert_eq!(
+        write_records(&st, &mut g, &t),
+        Err(qlm_block::cycle::WriteRefusal::Budget("max_nodes"))
+    );
+    assert_eq!(g.len(), before, "a refused list writes nothing");
 }
 
 #[test]

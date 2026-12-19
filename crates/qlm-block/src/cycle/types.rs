@@ -61,7 +61,7 @@ pub struct Applied {
 
 /// Why a proposal was not applied, with the work done before the refusal (the driver charges it). The driver
 /// discards the step's region, so a refusal writes nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StepRefusal {
     pub reason: RefusalReason,
     pub work: u64,
@@ -80,10 +80,12 @@ impl StepRefusal {
 }
 
 /// What a [`StepRefusal`] refuses for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum RefusalReason {
     Effect(effects::Refusal),
     State(StateError),
+    /// The write contract refused the Result's write list (nothing of it was written).
+    Write(crate::cycle::WriteRefusal),
     /// Anything else the transform refuses (an unknown op id, an operand without a value, an execution refusal).
     Invalid(String),
     /// A caller's execution bound refused this application: the ALU's result or work bits for a supplied operation,
