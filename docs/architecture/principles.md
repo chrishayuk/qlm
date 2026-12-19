@@ -36,6 +36,18 @@ debt found during review from debt introduced by the change. Count a retirement 
 the deletion merges. Block duplicate paths, unjustified flags and abstractions without an
 architectural purpose, even when scores improve.
 
+## Evidence integrity
+
+**Owner decision, 19 December 2026.** Each of the five decisions must preserve what the
+evidence establishes and what remains unknown. Use shared contracts to distinguish missing
+support, pending identity, retired history and incomplete search. Count computations by
+identity and preserve every operand position and distinct witness.
+
+Commitment requires a recorded justification, scope, eligible dependencies, search
+completeness and remaining uncertainty. A threshold applies only within a complete declared
+scope. A sole survivor after pruning cannot establish uniqueness. See the
+[guardian checks](guardian.md#evidence-integrity).
+
 ## 1. What QLM is
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**

@@ -1,0 +1,54 @@
+name: QLM-ARCH
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  architecture-invariants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 scripts/architecture/invariants.py
+
+  architecture-structure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked -p qlm-block --test architecture_structure
+
+  guardian-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Use the base revision's policy even if a PR changes the checker.
+      - name: Check removals and independent approval
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git cat-file -e "$BASE:scripts/architecture/review.py"; then
+            git show "$BASE:scripts/architecture/review.py" > "$RUNNER_TEMP/review.py"
+            python3 -I "$RUNNER_TEMP/review.py" "$BASE"
+          else
+            echo "Initial QLM-ARCH inventory requires manual guardian review before merge."
+          fi
