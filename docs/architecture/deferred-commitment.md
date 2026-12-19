@@ -216,23 +216,33 @@ A Result is committed only through `cycle::selection::commit`, and only when all
 5. **Explicit withdrawal.** A committed Result is retired only by an explicit withdrawal with a reason (a
    contradiction, an intervention), never by expiry or by budget.
 
-## D2: consuming the held alternatives (next)
+## D2: consuming the held alternatives
 
-`frame_state::said_result` still reduces a saying to one Result: the highest weight, then the lowest id. A later read
-whose mention says 7 therefore computes from 3 + 4 alone, and 4 + 3 loses its dependants. The D2 change:
-- **A mention is identified with every Result its saying holds.** These are weighted `mention/is` edges, with the
-  saying's `expresses` weights normalised over the Results still held. Today a mention that is several Results is
-  refused; under D2 it is the normal case.
-- **The computation is shared.** All the alternatives carry the said value, so the later derivation runs once on that
-  value (one execution key). Its Result is `derived_from` every alternative: one payload with separate witnesses.
-- **Lifetime follows the witnesses.** A later held Result holds each alternative it was derived from. Retiring one
-  alternative (a contradiction, an edit) leaves the later Result held while another alternative remains.
-- **Re-pointing replaces the set.** A re-point replaces the whole set with the named held Result, as one logged
-  intervention.
+`frame_state::said_result` reduced a saying to one Result: the highest weight, then the lowest id. A later read
+whose mention says 7 computed from 3 + 4 alone, and 4 + 3 had no dependants. `said_results` replaces it, and nothing
+is chosen:
+- **A mention is identified with every Result its saying holds.** It gets weighted `numeric.is` edges, with the
+  saying's `expresses` weights normalised to sum to one. With one held Result the mention is that Result, unchanged
+  from T3 ("identity is the node"). With several, the identity is unresolved, and the mention node itself is the
+  operand, standing for the set. This is ABSYS's discipline: an unresolved identity waits; it is not guessed.
+- **The computation is shared.** Every witness carries the mention's value (a set whose witnesses differ in value is
+  refused as malformed), so the later derivation runs once. Its Result is `derived_from` the mention, whose identity
+  edges reach every witness: one payload, separate witnesses.
+- **Re-pointing replaces the set.** A re-point replaces the whole set with the one held Result it names. The record's
+  `from` is none for an unresolved set.
+- **The views.** `MentionView::is` is the resolved identity (exactly one). `MentionView::identities` lists every
+  witness with its weight. Python's `mentions()` has the same `is` and `identities` keys, and `reads()` has `held`.
 
-**Acceptance:**
-- a later read's Result is derived from both 3 + 4 and 4 + 3;
-- editing the operand of one alternative leaves the later prediction bit-identical while the other alternative holds;
-- removing both changes it;
-- the next distribution is unchanged wherever the alternatives agree in value. That is the mechanical-refactor parity
-  gate for D2. D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
+**Tested:**
+- a said 7 holding 3 + 4 and 4 + 3 is a mention with two equal-weight identities, in digit and in spelled form;
+- a later read's derivations from it are `derived_from` the mention, never from one witness alone;
+- both witnesses stay held;
+- every other qlm-block test is unchanged, including the next-distribution and parity tests (the alternatives agree
+  in value, so D2 is a mechanical-refactor change for prediction).
+
+**Not yet:**
+- the lifetime traversal (`cycle::selection::lifetime`) does not follow identity edges, so a later held Result does
+  not itself hold the witnesses (today their saying holds them);
+- `graph_edit::derives_from` checks cycles through `derived_from` only.
+
+D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.

@@ -350,7 +350,8 @@ fn a_bound_result_stays_the_operand_through_later_offers() {
 }
 
 /// Malformed mentions are refused by the next read, never read as something else: a mention without an integer
-/// offset, a mention that is several Results, and two mentions of one token.
+/// offset, a mention whose several identities (an unresolved set, D2) do not carry its value, and two mentions of
+/// one token.
 #[test]
 fn a_malformed_mention_is_refused() {
     let base = || {
@@ -383,7 +384,7 @@ fn a_malformed_mention_is_refused() {
         g.set_attr(m, t.offset, Value::Bool(true)).unwrap();
     }
     next_fails(s, "a mention without its offset");
-    // several Results
+    // several Results of other values than the mention's (a set of witnesses must carry the mention's value)
     let s = base();
     {
         let mut g = s.document().graph_mut();
@@ -404,10 +405,12 @@ fn a_malformed_mention_is_refused() {
                 prov.clone(),
             )
             .unwrap();
+            // committed, so they are held: an unheld witness retires with the offer that reaches it (D2 lifetime)
+            g.set_attr(r, qt.committed, Value::Bool(true)).unwrap();
             g.add_edge(m, t.is, r, 1.0).unwrap();
         }
     }
-    next_fails(s, "a mention that is several Results");
+    next_fails(s, "a mention whose identities differ in value from it");
     // two mentions of one token
     let s = base();
     {
@@ -471,4 +474,76 @@ fn a_typed_sign_word_and_a_generated_number_are_not_produced() {
         author_of(true).is_some_and(author::produced),
         "produced whole"
     );
+}
+
+/// No silent fallback when a closed segment's mentions do not fit (plan #218, DB-11): the read is refused, typed,
+/// and never reads them from the text instead. The question is pushed with its last segment closed and not yet
+/// written; the node budget is then set to what the graph already holds, and the read that would write the mentions
+/// is refused with [`ROOM_REFUSED`].
+#[test]
+fn mentions_that_do_not_fit_refuse_the_read_never_fall_back_to_text() {
+    use qlm_block::compose::ROOM_REFUSED;
+    let mut s = session();
+    for w in QUESTION {
+        s.next_log_probs().unwrap();
+        s.push_unscored(id(w)).unwrap();
+    }
+    {
+        let mut g = s.document().graph_mut();
+        let mut b = g.state_budgets().expect("the session sets budgets");
+        b.max_nodes = g.len() - g.token_nodes().len();
+        g.set_state_budgets(b);
+    }
+    let e = s
+        .next_log_probs()
+        .map(|_| ())
+        .expect_err("no room for the mentions");
+    assert!(e.contains(ROOM_REFUSED), "{e}");
+}
+
+/// No invented confidence (plan #218, DB-11): a saying whose every explanation has zero weight supports none of them,
+/// so the read that would identify its mention is refused, typed ([`UNSUPPORTED_REFUSED`]), never given equal weights.
+#[test]
+fn a_saying_with_no_supported_explanation_refuses_the_read_never_uniform_weights() {
+    use qlm_block::compose::UNSUPPORTED_REFUSED;
+    let (_, _, m) = pair(0.0);
+    let end = m.end() as u32;
+    let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    ids.push(end);
+    ids.extend(["answer", ":", "7"].map(id));
+    let seven = ids.len() - 1;
+    let (mut s, _) = bound_session(false);
+    for (i, &y) in ids.iter().enumerate() {
+        s.next_log_probs().unwrap();
+        let origin = if i == seven {
+            Mode::Statistical
+        } else {
+            Mode::Observed
+        };
+        s.push_unscored_from(y, origin).unwrap();
+    }
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let token = *g.token_nodes().last().unwrap();
+        let held: Vec<NodeId> = g.edges(token, t.expresses).iter().map(|e| e.dst).collect();
+        assert!(!held.is_empty(), "the said 7 holds its explanations");
+        g.remove_edges(token, t.expresses).unwrap();
+        for r in held {
+            g.add_edge(token, t.expresses, r, 0.0).unwrap();
+        }
+    }
+    let r = (|| -> Result<(), String> {
+        s.next_log_probs()?;
+        s.push_unscored(end)?;
+        for w in ["and", "4", "?"] {
+            s.next_log_probs()?;
+            s.push_unscored(id(w))?;
+        }
+        s.next_log_probs()?;
+        s.push_unscored(end)?;
+        s.next_log_probs().map(|_| ())
+    })();
+    let e = r.expect_err("the 7's mention has no supported identity");
+    assert!(e.contains(UNSUPPORTED_REFUSED), "{e}");
 }

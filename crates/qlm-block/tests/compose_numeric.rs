@@ -1528,23 +1528,31 @@ fn bound_session(largest: bool) -> (ComposedSession<Arc<Model>>, Arc<Model>) {
     )
 }
 
-/// The records of the newest read, as its Goal's first candidates (one per record, in record order), and whether
-/// each is committed.
+/// The newest read's first `n` records: (kind, value, committed, identities). Identities are the Results a mention
+/// node stands for (its weighted `is` edges: several while its saying holds equal-valued alternatives, D2), with
+/// their values; empty for a Result operand or a mention of stated text.
 fn newest_records(
     s: &ComposedSession<Arc<Model>>,
     n: usize,
-) -> Vec<(qlm_wgraph::NodeKind, Value, bool)> {
+) -> Vec<(qlm_wgraph::NodeKind, Value, bool, Vec<(Value, f64)>)> {
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
+    let is = g.types.get(qlm_block::compose::MENTION_IS);
     let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
     let c = g.types.get("candidate").unwrap();
     (g.edges(goal, c).iter().take(n))
         .map(|e| {
             let committed = g.attr(e.dst, t.committed) == Some(&Value::Bool(true));
+            let ids = is.map_or(vec![], |is| {
+                (g.edges(e.dst, is).iter())
+                    .map(|x| (g.attr(x.dst, t.value).unwrap().clone(), x.weight))
+                    .collect()
+            });
             (
                 g.kind(e.dst).unwrap(),
                 g.attr(e.dst, t.value).unwrap().clone(),
                 committed,
+                ids,
             )
         })
         .collect()
@@ -1557,7 +1565,7 @@ fn pushed_records(
     produced: Range<usize>,
     largest: bool,
     n: usize,
-) -> Vec<(qlm_wgraph::NodeKind, Value, bool)> {
+) -> Vec<(qlm_wgraph::NodeKind, Value, bool, Vec<(Value, f64)>)> {
     let (mut s, _) = bound_session(largest);
     for (i, &y) in ids.iter().enumerate() {
         s.next_log_probs().unwrap();
@@ -1571,13 +1579,71 @@ fn pushed_records(
     newest_records(&s, n)
 }
 
-/// T3 (identity, replacing E7's match by value): a mention whose words the session produced, saying a value its
-/// saying holds Results for (uncommitted: commitment is deferred), is one of those Results, so a later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
-/// that said nothing committed is a Quantity node, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen checkpoint is
+/// D2, structural sharing with distinct witnesses: a later read that consumes a said 7 whose saying holds two
+/// Results (3 + 4 and 4 + 3) computes from the 7 once. Each of its derivations that uses the 7 is `derived_from`
+/// the mention, and the mention's identity edges reach both earlier Results. Both stay held, neither is chosen,
+/// and neither is lost to the later computation.
+#[test]
+fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
+    let (_, _, m) = pair(0.0);
+    let end = m.end() as u32;
+    let mut ids: Vec<u32> = ["question", ":", "3", "and", "4", "?"].map(id).to_vec();
+    ids.push(end);
+    ids.extend(["answer", ":", "7"].map(id));
+    ids.push(end);
+    ids.extend(["and", "4", "?"].map(id));
+    ids.push(end);
+    ids.extend(["answer", ":"].map(id));
+    let seven = ids.iter().position(|&y| y == id("7")).unwrap();
+    let (mut s, _) = bound_session(false);
+    for (i, &y) in ids.iter().enumerate() {
+        s.next_log_probs().unwrap();
+        let origin = match i == seven {
+            true => qlm_wgraph::Mode::Statistical,
+            false => qlm_wgraph::Mode::Observed,
+        };
+        s.push_unscored_from(y, origin).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
+    let is = g.types.get(qlm_block::compose::MENTION_IS).unwrap();
+    let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
+    let candidates: Vec<_> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
+    // the operand standing for the said 7: a mention with two identity edges, both to held Results of 7
+    let mention = *candidates
+        .iter()
+        .find(|&&n| g.edges(n, is).len() == 2)
+        .expect("the said 7's mention is an operand");
+    for e in g.edges(mention, is) {
+        assert_eq!(g.attr(e.dst, t.value), Some(&Value::Int(7.into())));
+        assert!(qlm_block::cycle::selection::is_held(&g, e.dst));
+        assert!(e.dst < mention, "an earlier read's Result");
+    }
+    // the later read's derivations that use the 7 consume the one mention node (computed once, not per witness)
+    let users: Vec<_> = (candidates.iter().copied())
+        .filter(|&r| g.kind(r) == Some(qlm_wgraph::NodeKind::Result))
+        .filter(|&r| g.edges(r, t.derived_from).iter().any(|e| e.dst == mention))
+        .collect();
+    assert!(!users.is_empty(), "a derivation from the said 7");
+    let witnesses: Vec<_> = g.edges(mention, is).iter().map(|e| e.dst).collect();
+    for r in users {
+        assert!(
+            (g.edges(r, t.derived_from).iter()).all(|e| !witnesses.contains(&e.dst)),
+            "never derived from one witness alone"
+        );
+    }
+}
+
+/// T3 (identity, replacing E7's match by value) under D2: a mention whose words the session produced is every Result
+/// its saying holds (uncommitted: commitment is deferred). One held Result is the operand itself; here the saying
+/// holds two equal-valued Results (3 + 4 and 4 + 3; 3 * 4 and 4 * 3), so the mention keeps a weighted identity edge
+/// to each and stands for both, in digit form (a base word) and in spelled form. A mention that said nothing is a
+/// Quantity with no identity, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen checkpoint is
 /// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
 fn a_mention_that_says_a_held_result_is_that_result() {
-    use qlm_wgraph::NodeKind::{Quantity, Result};
+    use qlm_wgraph::NodeKind::Quantity;
     let (_, _, m) = pair(0.0);
     let end = m.end() as u32;
     let spell = m.v1() as u32;
@@ -1597,13 +1663,19 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         on.iter().map(|r| r.1.clone()).collect::<Vec<_>>(),
         [3, 4, 7, 4].map(v)
     );
+    // D2: the said 7's saying holds two equal-valued Results (3 + 4 and 4 + 3, equally weighted); nothing chooses
+    // between them, so the mention stands for both (its identity is unresolved) and is the operand itself
     assert_eq!(
-        (on[2].0, on[2].2),
-        (Result, false),
-        "the said 7 is a Result read 1's saying holds (uncommitted: commitment is deferred)"
+        (on[2].0, on[2].2, on[2].3.clone()),
+        (Quantity, false, vec![(v(7), 0.5), (v(7), 0.5)]),
+        "the said 7 is the two Results read 1's saying holds"
     );
     for i in [0, 1, 3] {
-        assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
+        assert_eq!(
+            (on[i].0, on[i].3.is_empty()),
+            (Quantity, true),
+            "record {i} said nothing: a Quantity with no identity"
+        );
     }
     // equality is not identity: the same 7 stated in the input text (not the session's output) stays a Quantity
     let typed = pushed_records(&ids, 0..0, false, 4);
@@ -1612,7 +1684,7 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         [3, 4, 7, 4].map(v)
     );
     assert!(
-        typed.iter().all(|r| r.0 == Quantity),
+        typed.iter().all(|r| r.0 == Quantity && r.3.is_empty()),
         "a typed 7 equal to the offer is not its Result"
     );
     // spelled form: read 1 (largest) commits 3 * 4 and SPELL 1 2 EOW says it
@@ -1631,12 +1703,16 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         [3, 4, 12, 3].map(v)
     );
     assert_eq!(
-        (on[2].0, on[2].2),
-        (Result, false),
-        "the spelled 12 is a Result read 1's saying holds"
+        (on[2].0, on[2].2, on[2].3.clone()),
+        (Quantity, false, vec![(v(12), 0.5), (v(12), 0.5)]),
+        "the spelled 12 is the two Results read 1's saying holds (3 * 4 and 4 * 3)"
     );
     for i in [0, 1, 3] {
-        assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
+        assert_eq!(
+            (on[i].0, on[i].3.is_empty()),
+            (Quantity, true),
+            "record {i} said nothing: a Quantity with no identity"
+        );
     }
     // mixed origin: the digits typed, only the end of the spelled word generated: not the session's 12
     let mixed = pushed_records(&ids, spelled + 3..spelled + 4, true, 4);
@@ -1645,7 +1721,7 @@ fn a_mention_that_says_a_held_result_is_that_result() {
         [3, 4, 12, 3].map(v)
     );
     assert!(
-        mixed.iter().all(|r| r.0 == Quantity),
+        mixed.iter().all(|r| r.0 == Quantity && r.3.is_empty()),
         "a word only partly produced is not a Result"
     );
     // a checkpoint's numbers are read up to MAX_DIGITS decimal digits, and refused past it

@@ -16,6 +16,7 @@ mod keys {
     pub const TOKEN: &str = "token";
     pub const VALUE: &str = "value";
     pub const IS: &str = "is";
+    pub const IDENTITIES: &str = "identities";
     pub const STEP: &str = "step";
     pub const GOAL: &str = "goal";
     pub const OPERANDS: &str = "operands";
@@ -26,11 +27,12 @@ mod keys {
     pub const EXPRESSES: &str = "expresses";
     pub const AUTHOR: &str = "author";
     /// Every key, by its name (exported to Python as the dict `GRAPH_VIEW_KEYS`).
-    pub const ALL: [(&str, &str); 13] = [
+    pub const ALL: [(&str, &str); 14] = [
         ("node", NODE),
         ("token", TOKEN),
         ("value", VALUE),
         ("is", IS),
+        ("identities", IDENTITIES),
         ("step", STEP),
         ("goal", GOAL),
         ("operands", OPERANDS),
@@ -71,8 +73,9 @@ pub(crate) fn snapshot<M: Deref<Target = b::Model> + Clone>(
     })
 }
 
-/// The session's mentions, in Token order: dicts of `node`, `token` (node ids), `value` (exact, or None) and
-/// `is` (the Result node the mention is, or None).
+/// The session's mentions, in Token order: dicts of `node`, `token` (node ids), `value` (exact, or None), `is` (the
+/// Result node the mention is when its identity is resolved, or None) and `identities` [(node, weight)] (every Result
+/// the mention may be: several while its saying holds equal-valued alternatives).
 pub(crate) fn mentions<'py, M: Deref<Target = b::Model> + Clone>(
     py: Python<'py>,
     s: &b::ComposedSession<M>,
@@ -88,6 +91,10 @@ pub(crate) fn mentions<'py, M: Deref<Target = b::Model> + Clone>(
                 m.value.as_ref().map(|v| to_py(py, v)).transpose()?,
             )?;
             d.set_item(keys::IS, m.is.map(|n| stamp(py, n, e)).transpose()?)?;
+            let identities = (m.identities.iter())
+                .map(|&(n, w)| Ok((stamp(py, n, e)?, w)))
+                .collect::<PyResult<Vec<_>>>()?;
+            d.set_item(keys::IDENTITIES, identities)?;
             Ok(d)
         })
         .collect()
@@ -95,7 +102,7 @@ pub(crate) fn mentions<'py, M: Deref<Target = b::Model> + Clone>(
 
 /// The account of every numeric read that kept a Goal (a read that kept none is not listed) (`qlm_block::compose::read_log`): dicts of `step`, `goal`,
 /// `operands` (node ids), `results` [(node, p)] (every Result the read wrote: said, committed or orphaned),
-/// `committed` (node ids) and `said` [{token, expresses, author}] (author: a mode's name, or None).
+/// `committed` and `held` (node ids) and `said` [{token, expresses, author}] (author: a mode's name, or None).
 pub(crate) fn reads<'py, M: Deref<Target = b::Model> + Clone>(
     py: Python<'py>,
     s: &b::ComposedSession<M>,

@@ -29,7 +29,7 @@ use std::ops::Range;
 
 /// Edge: Token → each quantity mention its word says.
 pub const MENTIONS: &str = "numeric.mentions";
-/// Edge: a mention → the committed Result its words say (identity).
+/// Edge: a mention → each held Result its words may be (the identity relation, C3; D2: several while unresolved).
 pub const MENTION_IS: &str = crate::cycle::selection::names::IDENTITY;
 /// Boolean attribute of a mention: written as a number word.
 /// The family of a quantity mention's attributes: every name of it starts with this.
@@ -94,6 +94,17 @@ pub enum FrameRefusal {
         placed: usize,
         tokens: usize,
     },
+    /// A closed segment's mentions do not fit the graph's budgets (`mentions` nodes, or their edges on the Tokens),
+    /// or its last token's offset `offset` is past the segment mark. Never read from the text instead (plan #218: no
+    /// silent fallbacks).
+    Room {
+        word: usize,
+        mentions: usize,
+        offset: usize,
+    },
+    /// The saying that covers word `word` expresses Results with that value, and every one of them has zero (or no
+    /// finite) weight: nothing supports it, and no weight is invented (deferred-commitment.md, minimum semantics 2).
+    Unsupported { word: usize },
     /// Whether a mention's Result is current could not be decided: the read is refused, never given either answer.
     Eligibility(crate::cycle::selection::EligibilityError),
 }
@@ -112,6 +123,15 @@ impl std::fmt::Display for FrameRefusal {
                 "{SPLIT_REFUSED}: placed {placed} of {tokens} tokens, the first difference at token {at}"
             ),
             FrameRefusal::Eligibility(e) => write!(f, "the numeric read: {e}"),
+            FrameRefusal::Room {
+                word,
+                mentions,
+                offset,
+            } => write!(
+                f,
+                "{ROOM_REFUSED}: {mentions} mentions of the segment ending at word {word} (offset {offset})"
+            ),
+            FrameRefusal::Unsupported { word } => write!(f, "{UNSUPPORTED_REFUSED}: at word {word}"),
         }
     }
 }
@@ -122,6 +142,12 @@ impl From<FrameRefusal> for String {
     }
 }
 
+/// The message of [`FrameRefusal::Room`].
+pub const ROOM_REFUSED: &str =
+    "a closed segment's mentions do not fit the graph's budgets; no numeric read is made";
+/// The message of [`FrameRefusal::Unsupported`].
+pub const UNSUPPORTED_REFUSED: &str =
+    "a saying whose every explanation has zero weight; no numeric read is made";
 /// The message of [`FrameRefusal::Split`].
 pub const SPLIT_REFUSED: &str =
     "the frame's words do not split into its tokens one by one; no numeric read is made";
@@ -323,18 +349,30 @@ impl NumericStep {
             if last.word >= nodes.len() || anchors.iter().any(|a| a.word >= nodes.len()) {
                 return Err("a segment's token beyond the document's Token nodes".into());
             }
-            // room: one node per mention, a mentions edge on each anchor's Token and an identity edge at most each
-            // (counted on the anchor: an upper bound)
-            let per_token: Vec<(NodeId, usize)> =
-                anchors.iter().map(|a| (nodes[a.word], 2)).collect();
+            // each mention's identity: every Result its saying holds (D2: none, one, or an unresolved set)
+            let mut used: Vec<NodeId> = Vec::new();
+            let mut identities: Vec<Vec<(NodeId, f64)>> = Vec::with_capacity(anchors.len());
+            for (m, a) in s.mentions.iter().zip(&anchors) {
+                let held = self.said_results(g, &qt, a.word, &m.value, &used)?;
+                used.extend(held.iter().map(|r| r.0));
+                identities.push(held);
+            }
+            // room: one node per mention, a mentions edge on each anchor's Token and its identity edges (counted on
+            // the anchor: an upper bound)
+            let per_token: Vec<(NodeId, usize)> = (anchors.iter().zip(&identities))
+                .map(|(a, held)| (nodes[a.word], 1 + held.len()))
+                .collect();
             let mark = with_bit(g.attr(nodes[last.word], seg_t), last.offset)?;
             if mark.is_none() || g.room_for(s.mentions.len(), &per_token).is_err() {
-                f.segments[si].source = Source::Text;
-                continue;
+                return Err(FrameRefusal::Room {
+                    word: last.word,
+                    mentions: s.mentions.len(),
+                    offset: last.offset,
+                }
+                .into());
             }
-            let mut used: Vec<NodeId> = Vec::new();
             let mut written = Vec::with_capacity(anchors.len());
-            for (m, a) in s.mentions.iter().zip(&anchors) {
+            for ((m, a), held) in s.mentions.iter().zip(&anchors).zip(&identities) {
                 let n = g
                     .add_node(NodeKind::Quantity, QuantityOp::Mention.observed())
                     .map_err(e)?;
@@ -345,12 +383,10 @@ impl NumericStep {
                 g.set_attr(n, mt.offset, Value::int(a.offset as i64))
                     .map_err(e)?;
                 g.add_edge(nodes[a.word], mt.mentions, n, 1.0).map_err(e)?;
-                let said = self.said_result(g, &qt, a.word, &m.value, &used)?;
-                if let Some(r) = said {
-                    used.push(r);
-                    g.add_edge(n, mt.is, r, 1.0).map_err(e)?;
+                for &(r, w) in held {
+                    g.add_edge(n, mt.is, r, w).map_err(e)?;
                 }
-                written.push(Some(said.unwrap_or(n)));
+                written.push(Some(operand(n, held)));
             }
             let mark = mark.expect("checked above");
             g.set_attr(nodes[last.word], seg_t, mark).map_err(e)?;
@@ -419,18 +455,22 @@ impl NumericStep {
                     continue; // a mention of another segment of this word
                 };
                 // only an eligible Result is an operand: one computed from a version an edit has since superseded is
-                // history, and the mention stands for its own observed value (plan #218, C6)
-                let mut current: Vec<NodeId> = Vec::new();
-                for r in g.edges(m, t.is).into_iter().map(|e| e.dst) {
-                    if crate::cycle::selection::is_eligible(g, r).map_err(FrameRefusal::from)? {
-                        current.push(r);
+                // history (plan #218, C6). With none current the mention stands for its own observed value.
+                let mut held: Vec<(NodeId, f64)> = Vec::new();
+                for e in g.edges(m, t.is) {
+                    if crate::cycle::selection::is_eligible(g, e.dst).map_err(FrameRefusal::from)? {
+                        held.push((e.dst, e.weight));
                     }
                 }
-                let node = match current.as_slice() {
-                    [] => m,
-                    [one] => *one,
-                    _ => return Err("a mention that is several Results".into()),
-                };
+                // an unresolved identity is a set of equal-valued witnesses of the mention's own value
+                if held.len() > 1
+                    && held
+                        .iter()
+                        .any(|r| g.attr(r.0, qt.value) != g.attr(m, qt.value))
+                {
+                    return Err("a mention whose identities differ in value from it".into());
+                }
+                let node = operand(m, &held);
                 let value = g
                     .attr(node, qt.value)
                     .cloned()
@@ -452,24 +492,24 @@ impl NumericStep {
         Ok(out.into_iter().map(|(_, m, n)| (m, n)).collect())
     }
 
-    /// The committed Result the words at `word` say with `value`, if they do: `word` lies in a said span (the
-    /// earliest covering it) that the session produced, whose saying has that value and expresses a committed,
-    /// unrejected, unexpired Result with it (several: the highest weight, then the lowest id). One not already
-    /// `used` by an earlier mention of the segment. A span lies in one segment, so this is per frame too. Words
-    /// stated in the input text, or pushed without an origin, are never a Result: an equal value is not the same
-    /// quantity.
-    fn said_result(
+    /// The Results the words at `word` say with `value`, with their weights normalised to sum to one: `word` lies in
+    /// a said span (the earliest covering it) that the session produced, whose saying has that value; the Results
+    /// are those it expresses with that value that are neither rejected nor expired nor already `used` by an earlier
+    /// mention of the segment, in the saying's edge order. Several is the normal case under deferred commitment
+    /// (D2): nothing is chosen among them. A span lies in one segment, so this is per frame too. Words stated in the
+    /// input text, or pushed without an origin, are never a Result: an equal value is not the same quantity.
+    fn said_results(
         &self,
         g: &Graph,
         t: &QuantityTypes,
         word: usize,
         value: &Value,
         used: &[NodeId],
-    ) -> Result<Option<NodeId>, FrameRefusal> {
+    ) -> Result<Vec<(NodeId, f64)>, FrameRefusal> {
         let nodes = g.token_nodes();
         let yes = Some(&Value::Bool(true));
         let Some(author) = g.types.get(super::author::SAID_AUTHOR) else {
-            return Ok(None);
+            return Ok(vec![]);
         };
         let saying = (0..=word).find_map(|i| {
             let n = nodes[i];
@@ -486,9 +526,9 @@ impl NumericStep {
             (word < i + len && g.attr(n, t.said_value) == Some(value)).then_some(n)
         });
         let Some(saying) = saying else {
-            return Ok(None);
+            return Ok(vec![]);
         };
-        let mut best = None::<(f64, NodeId)>;
+        let mut held: Vec<(NodeId, f64)> = Vec::new();
         for e in g.edges(saying, t.expresses) {
             // an expressed Result explains the saying whether or not it was committed
             let candidate = g.attr(e.dst, t.rejected) != yes
@@ -496,14 +536,29 @@ impl NumericStep {
                 && g.attr(e.dst, t.value) == Some(value)
                 && !used.contains(&e.dst);
             // history (computed from a version an edit has since superseded) is never an operand (C6)
-            if !candidate || !crate::cycle::selection::is_eligible(g, e.dst)? {
-                continue;
+            if candidate && crate::cycle::selection::is_eligible(g, e.dst)? {
+                held.push((e.dst, e.weight));
             }
-            best = match best {
-                Some((bw, bn)) if bw > e.weight || (bw == e.weight && bn < e.dst) => Some((bw, bn)),
-                _ => Some((e.weight, e.dst)),
-            };
         }
-        Ok(best.map(|x| x.1))
+        if held.is_empty() {
+            return Ok(held);
+        }
+        // the saying's weights are the evidence; with none (all zero, or not finite) nothing supports any of them,
+        // and the read is refused rather than given invented equal weights
+        let total: f64 = held.iter().map(|r| r.1).sum();
+        if !(total.is_finite() && total > 0.0) {
+            return Err(FrameRefusal::Unsupported { word });
+        }
+        Ok(held.into_iter().map(|(r, w)| (r, w / total)).collect())
+    }
+}
+
+/// The node a mention stands for as an operand, given its identities: the one Result it is when its identity is
+/// resolved (T3: identity is the node), else the mention itself, whose weighted `is` edges keep every Result its
+/// saying holds (D2: an unresolved identity waits; nothing is chosen among equal-valued witnesses), or that has none.
+fn operand(mention: NodeId, held: &[(NodeId, f64)]) -> NodeId {
+    match held {
+        [(one, _)] => *one,
+        _ => mention,
     }
 }

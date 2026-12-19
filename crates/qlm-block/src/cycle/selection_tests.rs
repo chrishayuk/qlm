@@ -555,3 +555,57 @@ fn eligibility_refuses_a_cycle() {
     g.add_edge(b, from, a, 1.0).unwrap();
     assert_eq!(is_eligible(&g, a), Err(EligibilityError::Cycle { node: a }));
 }
+
+/// D2 (plan #218, Q3): downstream holders protect their witnesses. Goal `first` offered Results `a` and `b` (held by
+/// nothing else). A mention may be either (two `identity` edges: unresolved), and a later Result `c` is derived from
+/// the mention and held by another Goal. Closing `first` retires neither witness; a witness the mention cannot be
+/// retires; with `c` held by nothing, both retire.
+#[test]
+fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
+    let prov = || qlm_wgraph::Provenance {
+        mode: qlm_wgraph::Mode::Verified,
+        by: None,
+        op: "test".into(),
+    };
+    let build = |witnesses: &[usize], held: bool| {
+        let (mut g, [first, a, b, c, _]) = result_graph();
+        let cand = g.types.id(names::CANDIDATE);
+        let from = g.types.id(names::DERIVED_FROM);
+        let is = g.types.id(names::IDENTITY);
+        for n in [a, b] {
+            g.add_edge(first, cand, n, 0.5).unwrap();
+        }
+        let mention = g.add_node(NodeKind::Quantity, prov()).unwrap();
+        for &i in witnesses {
+            g.add_edge(mention, is, [a, b][i], 0.5).unwrap();
+        }
+        g.add_edge(c, from, mention, 1.0).unwrap();
+        if held {
+            let next = g.add_node(NodeKind::Goal, prov()).unwrap();
+            g.add_edge(next, cand, c, 1.0).unwrap();
+        }
+        let items = g.edges(first, cand);
+        (lifetime::retiring(&g, first, cand, &items, &[]), [a, b])
+    };
+    let (retiring, _) = build(&[0, 1], true);
+    assert!(
+        retiring.is_empty(),
+        "both witnesses are held by c: {retiring:?}"
+    );
+    let (retiring, [_, b]) = build(&[0], true);
+    assert_eq!(retiring, vec![b], "the mention cannot be b: only a is held");
+    let (retiring, [a, b]) = build(&[0, 1], false);
+    assert_eq!(
+        retiring,
+        vec![a, b],
+        "nothing holds c, so nothing holds the witnesses"
+    );
+}
+
+/// One list of dependency relations, in its order: what a Result was derived from, then a mention's identity
+/// candidates. The eligibility rule and the lifetime traversal read it; the commit closure and the write plan's cycle
+/// check are to read it.
+#[test]
+fn the_dependency_list_is_derived_from_then_identity() {
+    assert_eq!(names::DEPENDENCY, [names::DERIVED_FROM, names::IDENTITY]);
+}

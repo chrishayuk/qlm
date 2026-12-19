@@ -7,6 +7,11 @@
 //! the Results a settlement is about to express (`kept`, written in the same
 //! list as the expiry).
 //!
+//! Dependencies are followed over [`names::DEPENDENCY`]: a Result's
+//! `derived_from` sources, and through a mention its `identity` candidates. A
+//! held Result derived from a mention whose identity is unresolved holds every
+//! Result the mention may be: downstream holders protect their witnesses (D2).
+//!
 //! A closed Goal keeps its `candidate` edge to a Result it `asked` for. The
 //! numeric read defers commitment and asks for nothing, so a closed Goal holds
 //! nothing there. A policy that asks without committing would make the closed
@@ -17,34 +22,75 @@ use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Edge, Graph, NodeKind};
 use std::collections::HashSet;
 
+/// The interned [`names::DEPENDENCY`] relations of `g` (those it has), in order.
+fn dependency_types(g: &Graph) -> Vec<TypeId> {
+    names::DEPENDENCY
+        .iter()
+        .filter_map(|name| g.types.get(name))
+        .collect()
+}
+
 /// Collect uncommitted Results once in stable discovery order. Traversal
-/// stops at commitments, which already include the dependency closure.
-fn dependencies(
-    g: &Graph,
-    roots: impl Iterator<Item = NodeId>,
-    from: Option<TypeId>,
-) -> Vec<NodeId> {
+/// stops at commitments, which already include the dependency closure. A
+/// Result's sources are followed over every dependency relation; a node that
+/// is not a Result (a mention) is passed through, never collected, and only
+/// its identity candidates are followed on.
+fn dependencies(g: &Graph, roots: impl Iterator<Item = NodeId>, deps: &[TypeId]) -> Vec<NodeId> {
+    let identity = g.types.get(names::IDENTITY);
     let mut seen = HashSet::new();
     let mut ordered = Vec::new();
-    let mut visit = |n: NodeId, out: &mut Vec<NodeId>| {
-        if seen.insert(n) && g.kind(n) == Some(NodeKind::Result) && !is_true(g, n, names::COMMITTED)
-        {
-            out.push(n);
+    // discovery order: a queue of every node reached (Results and the mentions between them)
+    let mut queue: Vec<NodeId> = Vec::new();
+    let mut visit = |n: NodeId, queue: &mut Vec<NodeId>| {
+        if !seen.insert(n) {
+            return;
+        }
+        match g.kind(n) {
+            Some(NodeKind::Result) if !is_true(g, n, names::COMMITTED) => queue.push(n),
+            Some(NodeKind::Result) => {}
+            _ => queue.push(n),
         }
     };
     for n in roots {
-        visit(n, &mut ordered);
+        visit(n, &mut queue);
     }
-    if let Some(rel) = from {
-        let mut i = 0;
-        while i < ordered.len() {
-            for edge in g.edges(ordered[i], rel) {
-                visit(edge.dst, &mut ordered);
+    let mut i = 0;
+    while i < queue.len() {
+        let n = queue[i];
+        i += 1;
+        let result = g.kind(n) == Some(NodeKind::Result);
+        if result {
+            ordered.push(n);
+        }
+        for &rel in deps {
+            if !result && Some(rel) != identity {
+                continue;
             }
-            i += 1;
+            for edge in g.edges(n, rel) {
+                visit(edge.dst, &mut queue);
+            }
         }
     }
     ordered
+}
+
+/// The Results that depend on `n` directly: those derived from it, and those derived from a mention that may be
+/// it (an `identity` candidate of a mention one of them was derived from).
+fn dependants(g: &Graph, n: NodeId, from: Option<TypeId>, identity: Option<TypeId>) -> Vec<NodeId> {
+    let results = |m: NodeId| -> Vec<NodeId> {
+        from.map_or_else(Vec::new, |rel| {
+            (g.incoming(m, rel).into_iter())
+                .filter(|&child| g.kind(child) == Some(NodeKind::Result))
+                .collect()
+        })
+    };
+    let mut out = results(n);
+    if let Some(is) = identity {
+        for mention in g.incoming(n, is) {
+            out.extend(results(mention));
+        }
+    }
+    out
 }
 
 /// Follow inverse dependencies to discover any other Goal that still
@@ -59,8 +105,10 @@ pub(super) fn retiring(
     kept: &[NodeId],
 ) -> Vec<NodeId> {
     let from = g.types.get(names::DERIVED_FROM);
+    let identity = g.types.get(names::IDENTITY);
+    let deps = dependency_types(g);
     let observed = |n: NodeId| kept.contains(&n) || super::is_held(g, n);
-    let mut retiring = dependencies(g, items.iter().map(|e| e.dst), from);
+    let mut retiring = dependencies(g, items.iter().map(|e| e.dst), &deps);
     let mut seen = HashSet::new();
     let mut pending = retiring.clone();
     let mut retained = Vec::new();
@@ -74,16 +122,12 @@ pub(super) fn retiring(
                 .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
         {
             retained.push(n);
-        } else if let Some(rel) = from {
-            pending.extend(
-                g.incoming(n, rel)
-                    .into_iter()
-                    .filter(|&child| g.kind(child) == Some(NodeKind::Result)),
-            );
+        } else {
+            pending.extend(dependants(g, n, from, identity));
         }
     }
     if !retained.is_empty() {
-        let live: HashSet<_> = dependencies(g, retained.into_iter(), from)
+        let live: HashSet<_> = dependencies(g, retained.into_iter(), &deps)
             .into_iter()
             .collect();
         retiring.retain(|n| !live.contains(n));
