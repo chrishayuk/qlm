@@ -255,8 +255,8 @@ impl Sections {
             return bad("slot rules without the slots section");
         }
         if let Some(r) = &self.slot_rules {
-            if r.max_versions == Some(0) {
-                return bad("expected positive max_versions");
+            if r.max_versions == 0 {
+                return bad(crate::compose::NONPOSITIVE_MAX_VERSIONS);
             }
             if r.label.is_some() && r.label == r.question {
                 return bad("slot rules: the label and question tokens must differ");

@@ -322,7 +322,6 @@ pub fn said_writes(
         relation: relation.into(),
         to: Place::Node(to),
         weight,
-        replace: false,
     };
     let mut w = vec![
         attr(names::SAID_VALUE, value),

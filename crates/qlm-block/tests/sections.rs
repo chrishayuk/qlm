@@ -353,7 +353,7 @@ fn all(reverse: bool) -> Sections {
         ],
         exact_prefix: vec![END],
         slot_rules: Some(compose::SlotRulesConfig {
-            max_versions: None,
+            max_versions: 4,
             topic: true,
             pronouns: vec![2, 6],
             label: Some(4),
@@ -528,8 +528,8 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         SlotRead::Learned(t) => Some((**t).clone()),
         _ => None,
     };
-    let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100).unwrap();
-    let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100).unwrap();
+    let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, 4).unwrap();
+    let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, 4).unwrap();
     for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
         assert_eq!(
             ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),

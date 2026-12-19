@@ -1,11 +1,15 @@
-//! Supplied identity and updates only. No lexical rule chooses a referent.
-use qlm_block::slots::{commit_binding, Binding, SlotView};
+//! Versioned relations (C2) under supplied identity. No lexical rule chooses a referent.
+//! - every binding is a version node: `state_of` its holder, `value_of` its value, `version_of` its predecessor, an
+//!   exact `revision`; the holder's slot edge points at the current version;
+//! - recency is the revision, the slot edge's weight is confidence: one never stands in for the other (LI-8);
+//! - as-of reads follow the chain, never eligibility; a retired version holds no value and is never claimed.
+use qlm_block::slots::{commit_binding, is_current, is_version, Binding, SlotView};
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 fn fixture(max_edges: usize) -> Graph {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
-        max_nodes: 5,
+        max_nodes: 5 + 16,
         max_edges,
         max_dense_values: 0,
     });
@@ -50,9 +54,13 @@ fn identities_versions_and_current_inverse_are_independent_of_labels() {
     for b in [fact(0, 2, 1), fact(1, 3, 1), fact(0, 3, 3), fact(0, 2, 5)] {
         commit_binding(&mut g, b, 3).unwrap();
     }
-    let rel = g.types.get("slot/0").unwrap();
-    assert_eq!(g.incoming(2, rel), [0]);
-    assert_eq!(g.incoming(3, rel), [1]);
+    // each holder's slot points at its current version, which holds the value
+    let (rel, value_of) = (
+        g.types.get("slot/0").unwrap(),
+        g.types.get("value_of").unwrap(),
+    );
+    let current = |g: &Graph, holder: usize| g.edges(g.edges(holder, rel)[0].dst, value_of)[0].dst;
+    assert_eq!((current(&g, 0), current(&g, 1)), (2, 3));
     let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
     g.set_attr(0, label, qlm_alu::Value::int(6)).unwrap();
     let view = SlotView::of(&g);
@@ -74,13 +82,18 @@ fn identities_versions_and_current_inverse_are_independent_of_labels() {
         view.paths_from(1, &cfg(), &[], 1).unwrap()[0].destination(),
         3
     );
-    assert!(view.transition(6, &[3], &cfg(), 6).is_err());
+    // a word-keyed transition onto a supplied entity is a new version of its slot, never an overwrite
+    let writes = view.transition(6, &[3], &cfg(), 6, 3).unwrap();
+    assert!(writes
+        .iter()
+        .any(|w| matches!(w, qlm_block::cycle::GraphWrite::Node { .. })));
 }
 #[test]
 fn refused_update_keeps_current_and_prior_occurrences() {
-    let mut g = fixture(2);
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
-    for rev in [0, 1, 1 << 53, u64::MAX] {
+    // a revision is exact and must follow the newest: 0 and a restatement of 1 are refused (no float limit)
+    for rev in [0, 1] {
         assert!(commit_binding(&mut g, fact(0, 4, rev), 2).is_err())
     }
     // an explicit binding keeps its hard bound: only the span policy retires, and only an unpinned occurrence
@@ -88,7 +101,8 @@ fn refused_update_keeps_current_and_prior_occurrences() {
     assert!(commit_binding(&mut g, fact(0, 4, 2), 0).is_err());
     assert!(commit_binding(&mut g, fact(0, 99, 2), 2).is_err());
     commit_binding(&mut g, fact(0, 4, 2), 2).unwrap();
-    assert!(commit_binding(&mut g, fact(0, 2, 3), 3).is_err());
+    // the hard bound holds: a third live version under a bound of two is refused, nothing retired
+    assert!(commit_binding(&mut g, fact(0, 2, 3), 2).is_err());
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.binding_at(0, 0, 3).unwrap(), Some(fact(0, 4, 2)));
@@ -96,8 +110,10 @@ fn refused_update_keeps_current_and_prior_occurrences() {
     g.add_edge(1, rel, 2, 1.).unwrap();
     assert!(SlotView::of(&g).binding_at(1, 0, 1).is_err());
     assert!(commit_binding(&mut g, fact(1, 4, 2), 3).is_err());
-    let old = g.types.id("slot/history/0");
-    g.remove_edges(0, old).unwrap();
+    // a version stripped of its value is an incomplete history, refused, not read as absent
+    let head = g.edges(0, g.types.get("slot/0").unwrap())[0].dst;
+    let value_of = g.types.get("value_of").unwrap();
+    g.remove_edges(head, value_of).unwrap();
     assert!(SlotView::of(&g).binding_at(0, 0, 3).is_err());
 }
 
@@ -120,9 +136,9 @@ fn aliases_and_self_edges_cannot_split_current_and_historical_reads() {
 }
 
 #[test]
-fn lexical_interventions_do_not_erase_bound_history() {
+fn interventions_are_versions_and_keep_bound_history() {
     use qlm_block::compose::slot_edit::{clear_slot, move_slot, set_slot};
-    let mut g = fixture(4);
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
     let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
     for n in 0..5 {
         g.set_attr(n, label, qlm_alu::Value::int(n as i64)).unwrap();
@@ -130,15 +146,104 @@ fn lexical_interventions_do_not_erase_bound_history() {
     let cfg = cfg();
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     commit_binding(&mut g, fact(0, 3, 2), 2).unwrap();
-    set_slot(&mut g, &cfg, 1, 0, 4).unwrap();
-    assert!(set_slot(&mut g, &cfg, 0, 0, 4).is_err());
-    assert!(move_slot(&mut g, &cfg, 0, 0, 1).is_err());
-    assert!(move_slot(&mut g, &cfg, 1, 0, 0).is_err());
-    assert!(clear_slot(&mut g, &cfg, 0, 0).is_err());
+    // set: a new version restated at the slot's newest revision; the earlier versions stay readable
+    set_slot(&mut g, &cfg, 3, 0, 0, 4).unwrap();
+    let view = SlotView::of(&g);
+    assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
+    assert_eq!(view.slots(0).unwrap().unwrap()[&0].value, 4);
+    // move: one write list, the key's version retired by the intervention, the other key's new version holds it
+    move_slot(&mut g, &cfg, 3, 0, 0, 1).unwrap();
+    let view = SlotView::of(&g);
+    assert!(view.slots(0).unwrap().is_none_or(|s| !s.contains_key(&0)));
+    assert_eq!(view.slots(1).unwrap().unwrap()[&0].value, 4);
+    assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
+    // clear: the current version retired; nothing left to clear
+    clear_slot(&mut g, &cfg, 1, 0).unwrap();
+    assert!(clear_slot(&mut g, &cfg, 1, 0).is_err());
+    assert!(SlotView::of(&g)
+        .slots(1)
+        .unwrap()
+        .is_none_or(|s| s.is_empty()));
+    // an entity as its own value and a move onto itself are refused, writing nothing
+    let before = g.len();
+    assert!(set_slot(&mut g, &cfg, 3, 2, 0, 2).is_err());
+    assert!(move_slot(&mut g, &cfg, 3, 2, 0, 2).is_err());
+    assert_eq!(g.len(), before);
+}
+
+/// LI-8: the slot edge's weight is the relation's confidence and the version's revision is its clock; changing
+/// either leaves the other's reading unchanged.
+#[test]
+fn recency_is_the_revision_and_confidence_the_edge_weight() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
+    let mut c = Binding {
+        class: 1,
+        ..fact(0, 3, 3)
+    };
+    commit_binding(&mut g, c, 2).unwrap();
+    let walk = |g: &Graph| -> Vec<(usize, f64)> {
+        let mut p: Vec<_> = (SlotView::of(g)
+            .paths_from(0, &cfg(), &[], 4)
+            .unwrap()
+            .iter())
+        .map(|p| (p.destination(), p.weight))
+        .collect();
+        p.sort_by_key(|x| x.0);
+        p
+    };
+    // class 0 is two ticks older than class 1
+    assert_eq!(walk(&g), [(2, 0.25), (3, 1.)]);
+    // lowering the class-0 edge's confidence leaves its recency as it was
+    let slot0 = g.types.get("slot/0").unwrap();
+    let head = g.edges(0, slot0)[0].dst;
+    g.set_edge(0, slot0, head, 0.1).unwrap();
+    assert_eq!(walk(&g), [(2, 0.25), (3, 1.)]);
+    // a newer revision of class 1 is a new version: class 0 ages, no weight changes
+    c.revision = 4;
+    commit_binding(&mut g, c, 2).unwrap();
+    assert_eq!(walk(&g), [(2, 0.125), (3, 1.)]);
+    assert_eq!(g.edges(0, slot0)[0].weight, 0.1);
+}
+
+/// C6: a node is current until something supersedes it or it retires; a slot's superseded versions stay on the graph
+/// and are read as of their revision, never as current. The same definition holds for any kind.
+#[test]
+fn only_the_head_version_is_current() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
+    let slot0 = g.types.get("slot/0").unwrap();
+    let first = g.edges(0, slot0)[0].dst;
+    assert!(is_version(&g, first) && is_current(&g, first));
+    commit_binding(&mut g, fact(0, 3, 2), 2).unwrap();
+    let second = g.edges(0, slot0)[0].dst;
+    assert_ne!(first, second);
+    assert!(is_version(&g, first) && !is_current(&g, first));
+    assert!(is_current(&g, second));
+    // a node never superseded is current, whatever its kind; supersede makes it not current and keeps its edges
+    assert!(!is_version(&g, 2) && is_current(&g, 2));
+    let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
+    let held = g.out_edges(2).len();
+    qlm_block::cycle::apply_writes(
+        &mut g,
+        None,
+        &[qlm_block::slots::supersede(
+            qlm_block::cycle::Place::Node(2),
+            qlm_block::cycle::Place::Node(3),
+        )],
+    )
+    .unwrap();
+    assert!(!is_current(&g, 2) && is_current(&g, 3));
+    // decidable from the graph alone, for any id: a node not on the graph is not current
+    assert!(!is_current(&g, g.len()) && !is_current(&g, usize::MAX));
+    assert_eq!(g.out_edges(2).len(), held);
+    assert!(
+        g.attr(2, label).is_some(),
+        "the superseded node keeps what it held"
+    );
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.binding_at(0, 0, 2).unwrap(), Some(fact(0, 3, 2)));
-    assert_eq!(view.slots(1).unwrap()[&0].value, 4);
 }
 
 /// A binding the graph has no room for is refused with the write routine's typed refusal (a budget), not a message:

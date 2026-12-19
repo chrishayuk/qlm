@@ -4,9 +4,11 @@
 //! listed at [`crate::compose::ComposedSession::last_writes`].
 //!
 //! A write list is **not** an effect ([`crate::effects`]): it has no content id, no roles and no state versions.
-//! It adds nodes, ensures Entity nodes, adds, replaces or removes edges, sets attributes and sets dense rows, nothing
-//! else. A node the list adds is named by the writes after it as [`Place::New`]. A
-//! replaced edge, attribute or row is an overwrite: the old value is gone, not superseded by a new version.
+//! It adds nodes, ensures Entity nodes, adds or removes edges, sets attributes and sets dense rows, nothing else. A
+//! node the list adds is named by the writes after it as [`Place::New`]. There is no edge overwrite: a relation
+//! that changes is a new version node (see [`crate::slots::versions`]), and moving a pointer to it is an explicit
+//! [`GraphWrite::RemoveEdges`] then [`GraphWrite::Edge`]. A set attribute or row is an overwrite: the old value is
+//! gone, not superseded by a new version.
 //!
 //! **All or nothing.** Every write is checked before the first one is made: against the graph's budgets in force
 //! (new nodes, the edges each source node would hold at every point of the list, new dense values), that every node
@@ -62,14 +64,12 @@ pub enum GraphWrite {
     },
     /// Ensure the Entity node of `word` (attribute [`ENTITY_WORD`]); a new one carries `provenance`.
     Entity { word: u32, provenance: Provenance },
-    /// An edge `from --relation--> to` with `weight`. `replace`: it takes the place of every `relation` edge
-    /// out of `from` (an overwrite); otherwise it is added beside them.
+    /// An edge `from --relation--> to` with `weight`, added beside any other `relation` edges out of `from`.
     Edge {
         from: Place,
         relation: String,
         to: Place,
         weight: f64,
-        replace: bool,
     },
     /// Every `relation` edge out of `from` is removed (none: nothing to remove). Edges a later write of the
     /// same list adds out of `from` take the room these held.
@@ -169,13 +169,13 @@ fn state(e: StateError) -> WriteRefusal {
 
 /// What a list wrote, in order, every node by its id: the nodes it added (kind, node), the Entity nodes it added
 /// (word, node), its edges (from,
-/// relation, to, weight, whether it replaced), the relations it cleared (node, relation), the attributes it set
+/// relation, to, weight), the relations it cleared (node, relation), the attributes it set
 /// (node, name, value) and the rows it set (node, name). Kept by the caller for traces and replay.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppliedWrites {
     pub nodes: Vec<(NodeKind, NodeId)>,
     pub entities: Vec<(u32, NodeId)>,
-    pub edges: Vec<(NodeId, String, NodeId, f64, bool)>,
+    pub edges: Vec<(NodeId, String, NodeId, f64)>,
     pub removed: Vec<(NodeId, String)>,
     pub attrs: Vec<(NodeId, String, Value)>,
     pub rows: Vec<(NodeId, String)>,
@@ -202,7 +202,7 @@ impl AppliedWrites {
                 .filter_map(|(w, n)| Some((w, id(n)?)))
                 .collect(),
             edges: (self.edges.into_iter())
-                .filter_map(|(a, r, b, w, x)| Some((id(a)?, r, id(b)?, w, x)))
+                .filter_map(|(a, r, b, w)| Some((id(a)?, r, id(b)?, w)))
                 .collect(),
             removed: (self.removed.into_iter())
                 .filter_map(|(a, r)| Some((id(a)?, r)))
@@ -266,13 +266,11 @@ pub fn join_scoped<'a>(
                     relation,
                     to,
                     weight,
-                    replace,
                 } => GraphWrite::Edge {
                     from: local(from, added)?,
                     relation: relation.clone(),
                     to: local(to, added)?,
                     weight: *weight,
-                    replace: *replace,
                 },
                 GraphWrite::RemoveEdges { from, relation } => GraphWrite::RemoveEdges {
                     from: local(from, added)?,
@@ -386,14 +384,13 @@ pub fn apply_writes(
                 relation,
                 to,
                 weight,
-                replace,
             } => {
                 if !weight.is_finite() {
                     return Err(WriteRefusal::Weight);
                 }
                 let src = place(g, &new, fresh, from)?;
                 place(g, &new, fresh, to)?;
-                change(src, relation, &|now| if *replace { 1 } else { now + 1 });
+                change(src, relation, &|now| now + 1);
             }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = place(g, &new, fresh, from)?;
@@ -485,17 +482,11 @@ pub fn apply_writes(
                 relation,
                 to,
                 weight,
-                replace,
             } => {
                 let (src, dst) = (node(g, &out, from), node(g, &out, to));
                 let r = g.types.id(relation);
-                match replace {
-                    true => g.set_edge(src, r, dst, *weight),
-                    false => g.add_edge(src, r, dst, *weight),
-                }
-                .map_err(state)?;
-                out.edges
-                    .push((src, relation.clone(), dst, *weight, *replace));
+                g.add_edge(src, r, dst, *weight).map_err(state)?;
+                out.edges.push((src, relation.clone(), dst, *weight));
             }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = node(g, &out, from);

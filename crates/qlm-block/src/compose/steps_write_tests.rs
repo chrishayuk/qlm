@@ -43,7 +43,6 @@ fn a_refused_settlement_leaves_nothing_of_an_earlier_one() {
             relation: LINK.into(),
             to: Place::Node(usize::MAX / 2),
             weight: 1.0,
-            replace: false,
         }],
     };
     let len = g.len();
@@ -98,7 +97,6 @@ fn adds_one(op: &str) -> Settlement {
                 relation: LINK.into(),
                 to: Place::New(0),
                 weight: 1.0,
-                replace: false,
             },
             GraphWrite::Attr {
                 at: Place::New(0),

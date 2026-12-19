@@ -352,7 +352,6 @@ impl SpellStep {
                 relation: g.types.name(next).into(),
                 to: symbol,
                 weight: 1.0,
-                replace: false,
             },
         ];
         apply_writes(g, None, &writes).map_err(|x| format!("the spelled word's state: {x}"))

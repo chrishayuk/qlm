@@ -52,8 +52,7 @@ impl NumericStep {
         let q: Vec<u32> = (self.cfg.question.words(words).iter())
             .filter_map(|w| index.get(w).copied())
             .collect();
-        Ok(b.comparison
-            .status_in(&q, &mem)
-            .and_then(|s| b.table.distribution(s)))
+        let status = (b.comparison.status_in(&q, &mem)).map_err(String::from)?;
+        Ok(status.and_then(|s| b.table.distribution(s)))
     }
 }

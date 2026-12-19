@@ -267,9 +267,14 @@ pub enum Relations<'a> {
 #[derive(Clone, Copy, Debug)]
 pub enum EdgeScore {
     Weight,
-    /// Interpret edge weights as clocks relative to the newest selected
-    /// edge of this source. Recompute the reference clock at each hop.
-    Recency(crate::decay::Decay),
+    /// Recency by a clock: `clock`, the exact non-negative integer attribute of the node each selected edge reaches
+    /// (for a reified relation, its version node's revision), relative to the newest selected edge of the same
+    /// source and decayed by age. Recomputed at each hop. A reached node without the clock attribute is refused,
+    /// never read as age 0. The edge's weight is not a clock: it stays the relation's confidence.
+    Recency {
+        decay: crate::decay::Decay,
+        clock: TypeId,
+    },
 }
 
 /// Indexed view used both to enumerate facts and to follow them.
@@ -285,51 +290,116 @@ pub fn numbered_edges<'a>(g: &'a Graph, n: NodeId, prefix: &str) -> BTreeMap<u32
 
 /// One hop, optionally followed by a second weighted hop. Exclusions
 /// apply to the output only, never prune intermediate paths.
+///
+/// `through`: each hop is a **reified relation**. The selected edge reaches a relation node (a version), and the
+/// hop continues along that node's edges of `through` to the value (every one is a contribution of the hop, with
+/// the selected edge's score). None: a hop is the selected edge alone. The relation node stays on the path
+/// ([`Hop::edge`]), so a consumer can depend on the exact version a read used.
 pub struct Walk<'a> {
     pub starts: &'a [NodeId],
     pub exclude: &'a [NodeId],
     pub second: Option<f64>,
     pub combine: Combine,
     pub relations: Relations<'a>,
+    pub through: Option<Relations<'a>>,
     pub scoring: EdgeScore,
 }
+
+/// One hop of a path: the selected edge and, for a reified relation, the edge out of its relation node.
+#[derive(Clone, Copy, Debug)]
+pub struct Hop<'g> {
+    pub edge: &'g crate::Edge,
+    pub through: Option<&'g crate::Edge>,
+}
+
+impl Hop<'_> {
+    /// Where the hop arrives: the value (the relation node's target), or the selected edge's destination.
+    pub fn dst(&self) -> NodeId {
+        self.through.unwrap_or(self.edge).dst
+    }
+    /// The relation node of a reified hop (the selected edge's destination).
+    pub fn relation_node(&self) -> Option<NodeId> {
+        self.through.map(|_| self.edge.dst)
+    }
+}
+
 /// A single contribution before destination reduction. Borrowing the actual
 /// edges ties each occurrence to this graph snapshot, even for equal edges.
-/// The second edge, when present, leaves the first edge's destination.
+/// The second hop, when present, leaves the first hop's arrival.
 #[derive(Clone, Copy, Debug)]
 pub struct WalkPath<'g> {
     pub start: NodeId,
-    pub first: &'g crate::Edge,
-    pub second: Option<&'g crate::Edge>,
+    pub first: Hop<'g>,
+    pub second: Option<Hop<'g>>,
     pub weight: f64,
 }
 
 impl WalkPath<'_> {
     pub fn destination(&self) -> NodeId {
-        self.second.unwrap_or(self.first).dst
+        self.second.unwrap_or(self.first).dst()
+    }
+}
+
+/// The edges of `n` a relation filter selects.
+fn select<'g>(g: &'g Graph, n: NodeId, relations: Relations<'_>) -> Vec<&'g crate::Edge> {
+    match relations {
+        Relations::Only(ids) => g
+            .out_edges(n)
+            .iter()
+            .filter(|e| ids.contains(&e.rel))
+            .collect(),
+        Relations::Numbered(prefix) => numbered_edges(g, n, prefix).into_values().collect(),
+    }
+}
+
+/// The exact clock attribute `clock` of `n` (refused when absent, negative or not an integer).
+fn clock_of(g: &Graph, n: NodeId, clock: TypeId) -> Result<u64, StateError> {
+    match g.attr(n, clock) {
+        Some(qlm_alu::Value::Int(i)) => {
+            u64::try_from(i).map_err(|_| StateError::Malformed("walk clock"))
+        }
+        _ => Err(StateError::Malformed("walk clock")),
     }
 }
 
 impl Walk<'_> {
-    fn follow<'g>(&self, g: &'g Graph, n: NodeId) -> Vec<(&'g crate::Edge, f64)> {
-        let edges: Vec<_> = match self.relations {
-            Relations::Only(ids) => g
-                .out_edges(n)
-                .iter()
-                .filter(|e| ids.contains(&e.rel))
-                .collect(),
-            Relations::Numbered(prefix) => numbered_edges(g, n, prefix).into_values().collect(),
-        };
-        match self.scoring {
+    /// The hops out of `n`, each with its score.
+    fn follow<'g>(&self, g: &'g Graph, n: NodeId) -> Result<Vec<(Hop<'g>, f64)>, StateError> {
+        let edges = select(g, n, self.relations);
+        let scored: Vec<(&crate::Edge, f64)> = match self.scoring {
             EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
-            EdgeScore::Recency(decay) => {
-                let newest = edges.iter().map(|e| e.weight as u64).max().unwrap_or(0);
-                edges
-                    .into_iter()
-                    .map(|e| (e, decay.weight(newest - e.weight as u64)))
+            EdgeScore::Recency { decay, clock } => {
+                let clocks = (edges.iter())
+                    .map(|e| clock_of(g, e.dst, clock))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let newest = clocks.iter().copied().max().unwrap_or(0);
+                (edges.into_iter().zip(clocks))
+                    .map(|(e, c)| (e, decay.weight(newest - c)))
                     .collect()
             }
+        };
+        let mut out = Vec::with_capacity(scored.len());
+        for (edge, w) in scored {
+            match self.through {
+                None => out.push((
+                    Hop {
+                        edge,
+                        through: None,
+                    },
+                    w,
+                )),
+                Some(through) => out.extend((select(g, edge.dst, through).into_iter()).map(|t| {
+                    (
+                        Hop {
+                            edge,
+                            through: Some(t),
+                        },
+                        w,
+                    )
+                })),
+            }
         }
+        Ok(out)
     }
 
     // Both ordinary reads and inspection visit exactly the same contributions.
@@ -338,8 +408,8 @@ impl Walk<'_> {
         g: &'g Graph,
         mut emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
     ) -> Result<(), StateError> {
-        if let EdgeScore::Recency(d) = self.scoring {
-            d.check().map_err(|_| StateError::Weight)?;
+        if let EdgeScore::Recency { decay, .. } = self.scoring {
+            decay.check().map_err(|_| StateError::Weight)?;
         }
         if self.second.is_some_and(|w| !w.is_finite()) {
             return Err(StateError::Weight);
@@ -357,7 +427,7 @@ impl Walk<'_> {
             if start >= g.len() {
                 return Err(StateError::Malformed("unknown walk start"));
             }
-            for (first, a) in self.follow(g, start) {
+            for (first, a) in self.follow(g, start)? {
                 put(WalkPath {
                     start,
                     first,
@@ -365,7 +435,7 @@ impl Walk<'_> {
                     weight: a,
                 })?;
                 if let Some(rho) = self.second {
-                    for (second, b) in self.follow(g, first.dst) {
+                    for (second, b) in self.follow(g, first.dst())? {
                         put(WalkPath {
                             start,
                             first,

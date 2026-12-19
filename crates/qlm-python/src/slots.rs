@@ -133,7 +133,7 @@ pub struct PySlotSession {
 #[pymethods]
 impl PySlotSession {
     #[new]
-    #[pyo3(signature = (slot_of, value, addressable, end, max_tokens, *, recency, rho, carry, consume, tables=None))]
+    #[pyo3(signature = (slot_of, value, addressable, end, max_tokens, *, recency, rho, carry, consume, max_versions, tables=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         slot_of: PyReadonlyArray1<'_, i64>,
@@ -145,6 +145,7 @@ impl PySlotSession {
         rho: f64,
         carry: bool,
         consume: bool,
+        max_versions: u32,
         tables: Option<PyRef<'_, PySlotTables>>,
     ) -> PyResult<Self> {
         let cfg = b::SlotConfig {
@@ -158,7 +159,8 @@ impl PySlotSession {
         };
         let t = tables.map(|t| t.inner.clone());
         Ok(PySlotSession {
-            inner: b::SlotSession::new(cfg, t, tok(end, "end")?, max_tokens).map_err(err)?,
+            inner: b::SlotSession::new(cfg, t, tok(end, "end")?, max_tokens, max_versions)
+                .map_err(err)?,
         })
     }
 
@@ -215,7 +217,7 @@ impl PySlotSession {
     /// {key: {slot: (value, time)}}.
     fn state<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let d = PyDict::new(py);
-        for (k, slots) in self.inner.memory().entries() {
+        for (k, slots) in self.inner.memory().entries().map_err(err)? {
             let s = PyDict::new(py);
             for (c, f) in slots {
                 s.set_item(c, (f.value, f.time))?;

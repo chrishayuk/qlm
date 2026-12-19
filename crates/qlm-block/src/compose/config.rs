@@ -35,12 +35,19 @@ pub struct SlotStageConfig {
     pub rules: SlotRulesConfig,
 }
 
+/// The refusal of a slot stage that does not declare its version budget: every slot write is a version, and the
+/// engine supplies no default.
+pub const MISSING_MAX_VERSIONS: &str =
+    "a slot stage must declare max_versions (the live versions each slot keeps)";
+/// The refusal of a declared version budget that is not a positive integer.
+pub const NONPOSITIVE_MAX_VERSIONS: &str = "expected positive max_versions";
+
 /// Settings of the slot decision rules: token ids and flags, no word lists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotRulesConfig {
-    /// Maximum committed revisions per directed slot, including current.
-    /// None preserves the legacy overwrite and its checkpoint encoding.
-    pub max_versions: Option<u32>,
+    /// Maximum live versions per directed slot, including the current one (declared, positive: a slot stage that
+    /// does not declare it is refused, [`MISSING_MAX_VERSIONS`]).
+    pub max_versions: u32,
     /// A span's subject may be the first token after its last label (a topic).
     pub topic: bool,
     /// Tokens that stand for the most recent subject.
@@ -180,9 +187,7 @@ impl ComposeConfig {
                     "rho": num(c.rho), "carry": c.carry, "consume": c.consume,
                     "topic": c.rules.topic, "pronouns": c.rules.pronouns,
                     "label": c.rules.label, "question": c.rules.question});
-                    if let Some(n) = c.rules.max_versions {
-                        stage["max_versions"] = json!(n);
-                    }
+                    stage["max_versions"] = json!(c.rules.max_versions);
                     stage
                 }
             })
@@ -245,13 +250,11 @@ impl ComposeConfig {
                     rules: SlotRulesConfig {
                         max_versions: s
                             .get("max_versions")
-                            .map(|v| {
-                                v.as_u64()
-                                    .and_then(|n| u32::try_from(n).ok())
-                                    .filter(|&n| n > 0)
-                                    .ok_or("expected positive max_versions")
-                            })
-                            .transpose()?,
+                            .ok_or(MISSING_MAX_VERSIONS)?
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .filter(|&n| n > 0)
+                            .ok_or(NONPOSITIVE_MAX_VERSIONS)?,
                         topic: b(s, "topic")?,
                         pronouns: ids(s, "pronouns")?,
                         label: opt_id(s, "label")?,

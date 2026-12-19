@@ -35,6 +35,7 @@ fn active(g: &Graph, at: usize) -> Vec<(usize, f64)> {
         second: None,
         combine: Combine::Max,
         relations: Relations::Only(&[rel]),
+        through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, at)
@@ -109,7 +110,6 @@ impl Operator for Supplied {
             relation: name.into(),
             to,
             weight,
-            replace: false,
         };
         // Seed two occurrence witnesses once. All later steps use only the preceding
         // posterior and its bound graph nodes, never a text scan or reconstruction.

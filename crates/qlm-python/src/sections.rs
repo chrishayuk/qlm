@@ -266,15 +266,20 @@ impl PyCheckpointSections {
         })
     }
 
-    /// A slot session over at most `max_tokens` tokens.
+    /// A slot session over at most `max_tokens` tokens, keeping the versions the checkpoint's slot rules declare
+    /// (refused without them).
     fn slot_session(&self, max_tokens: usize) -> PyResult<PySlotSession> {
         let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
         let t = match &s.read {
             b::SlotRead::Learned(t) => Some((**t).clone()),
             b::SlotRead::Boost { .. } => None,
         };
+        let max_versions = (self.s.slot_rules.as_ref())
+            .map(|r| r.max_versions)
+            .ok_or_else(|| err(b::compose::MISSING_MAX_VERSIONS))?;
         Ok(PySlotSession {
-            inner: b::SlotSession::new(s.config.clone(), t, s.end, max_tokens).map_err(err)?,
+            inner: b::SlotSession::new(s.config.clone(), t, s.end, max_tokens, max_versions)
+                .map_err(err)?,
         })
     }
 

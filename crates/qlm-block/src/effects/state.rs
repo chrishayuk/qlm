@@ -91,7 +91,7 @@ pub fn current_node(
         return Err(StateError::NoNode(entity));
     }
     let states: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
-        .filter(|&s| !is_rejected(g, s))
+        .filter(|&s| !is_rejected(g, s) && !crate::slots::is_version(g, s))
         .collect();
     // only a (kept) state node of the same entity supersedes one: a `version_of` edge from any other node is
     // not part of this entity's chain
@@ -118,7 +118,8 @@ pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
 
 /// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).
 pub(crate) fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId) -> bool {
-    g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
+    // a slot version shares `state_of` with an entity's state chain until both are one form (S1-2, DB-8)
+    !crate::slots::is_version(g, s) && g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
 }
 
 /// What state node `s` holds.
@@ -226,7 +227,10 @@ pub fn observe(
     if state == State::Absent {
         return Err(StateError::Malformed("absent is not written"));
     }
-    if g.incoming(entity, t.state_of).len() >= max_versions {
+    let states = (g.incoming(entity, t.state_of).into_iter())
+        .filter(|&s| !crate::slots::is_version(g, s))
+        .count();
+    if states >= max_versions {
         return Err(StateError::Budget("max_versions"));
     }
     let previous = current_node(g, t, entity)?;

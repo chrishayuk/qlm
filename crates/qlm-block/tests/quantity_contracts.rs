@@ -356,18 +356,30 @@ fn comparison_primitives() {
         carry: false,
         consume: false,
     };
-    let mut mem = SlotMemory::new(qlm_wgraph::StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut mem = SlotMemory::new(
+        qlm_wgraph::StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        4,
+    );
     mem.commit(0, &[2], &cfg).unwrap();
     let graph = mem.graph();
     let mem = qlm_block::SlotView::of(&graph);
-    assert_eq!(cmp.status_in(&[0, 2], &mem), Some(QuestionStatus::Match));
-    assert_eq!(cmp.status_in(&[0, 3], &mem), Some(QuestionStatus::Mismatch));
-    assert_eq!(cmp.status_in(&[0, 1], &mem), Some(QuestionStatus::Unknown));
-    assert_eq!(cmp.status_in(&[1, 2], &mem), None);
+    assert_eq!(
+        cmp.status_in(&[0, 2], &mem).unwrap(),
+        Some(QuestionStatus::Match)
+    );
+    assert_eq!(
+        cmp.status_in(&[0, 3], &mem).unwrap(),
+        Some(QuestionStatus::Mismatch)
+    );
+    assert_eq!(
+        cmp.status_in(&[0, 1], &mem).unwrap(),
+        Some(QuestionStatus::Unknown)
+    );
+    assert_eq!(cmp.status_in(&[1, 2], &mem).unwrap(), None);
     assert!(Comparison::new(vec![1.0; 5], 2, true, vec![], 0.4).is_err());
     // the answer table: smoothing over every answer; no entry, no read
     let t = AnswerTable::new(

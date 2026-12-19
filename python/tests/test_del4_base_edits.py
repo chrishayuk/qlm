@@ -1,4 +1,7 @@
-"""Graph edits on the delivered checkpoint (DEL4-base-1, 08a5777f), through the session the CLI runs.
+"""Graph edits on the delivered checkpoint, through the session the CLI runs: DEL4-base-1 (08a5777f) migrated offline
+to a declared slot version budget (slot_rules.max_versions = 16, arrays unchanged; checkpoint 5fd7b229, at
+qlm-archive delivery-2026-12-12/del3/b2y-mv16 with its DERIVED.txt). The frozen 08a5777f declares no budget and is
+refused by the engine (MISSING_MAX_VERSIONS).
 
 Runs when QLM_DEL4_CK names that checkpoint (the gate sets it); without it, it says so and passes.
 
@@ -21,6 +24,8 @@ import numpy as np
 import qlm
 from qlm import observe as E
 
+# DEL4-base-1 (08a5777f) with slot_rules.max_versions = 16: the smallest measured budget the gate never exhausts
+DEL4_BASE_MV16 = "5fd7b2296c9ff1dc210c79036a7565cde018910624cbb58dd687d140d24760ee"
 HELD = E.GRAPH_EDIT_HELD_BY_OPEN_READ
 SLOT_FACTS = "lily has a red ball . the ball is"
 SLOT_VALUES = ["blue", "green", "big", "yellow", "small", "pink"]
@@ -131,7 +136,7 @@ def main():
         print("skip: QLM_DEL4_CK not set")
         return 0
     m = qlm.load(ck, offline=True)
-    check(m.id.startswith("08a5777f"), "the checkpoint is DEL4-base-1 (08a5777f)")
+    check(m.id == DEL4_BASE_MV16, f"the checkpoint is DEL4-base-1 with a declared version budget ({DEL4_BASE_MV16[:8]})")
     ids = list(m.session().push_text("Question: Lily has 3 apples and 4 pears. How many fruits?\nAnswer: 7"))
     args = (ids, 1, True, "all")
     plain = m.session()._s.invoke_rows(*args)
