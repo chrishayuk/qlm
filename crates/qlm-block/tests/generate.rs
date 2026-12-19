@@ -17,7 +17,7 @@ fn session(m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
     // the empty stack (the story session) with the composition's generation loop
     let cfg = ComposeConfig {
         end: m.end() as u32,
-        unk: 3,
+        unk: None,
         stages: vec![],
         spell: None,
         top: vec![],

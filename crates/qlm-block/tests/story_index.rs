@@ -160,7 +160,7 @@ fn policies() -> Vec<Option<StoryAdmission>> {
 fn session<'a>(m: &'a Model, policy: &Option<StoryAdmission>) -> Session<'a> {
     let config = qlm_block::compose::ComposeConfig {
         end: m.end() as u32,
-        unk: 0,
+        unk: None,
         stages: vec![],
         spell: None,
         top: vec![],

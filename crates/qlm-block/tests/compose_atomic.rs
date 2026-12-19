@@ -26,7 +26,7 @@ fn ngram() -> CharNgram {
 fn spelled(m: &Model) -> Composition {
     let cfg = ComposeConfig {
         end: m.end() as u32,
-        unk: 3,
+        unk: Some(3),
         stages: vec![],
         spell: Some(SpellStageConfig {
             symbols: vec!['a', 'b', 'c', '?'],
@@ -75,7 +75,7 @@ fn a_push_the_base_refuses_changes_nothing() {
         spell: None,
         top: vec![],
         end: m.end() as u32,
-        unk: 3,
+        unk: None,
     };
     let c = Composition::new(cfg, ComposeData::default(), m.v1()).unwrap();
     let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
@@ -292,7 +292,7 @@ fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<M
     };
     let config = ComposeConfig {
         end: m.end() as u32,
-        unk: 0,
+        unk: None,
         stages: vec![],
         spell: None,
         top: vec![],

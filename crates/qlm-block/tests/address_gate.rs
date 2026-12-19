@@ -141,7 +141,7 @@ fn config(m: &Model) -> ComposeConfig {
     symbols.push('?');
     ComposeConfig {
         end: m.end() as u32,
-        unk: UNK,
+        unk: Some(UNK),
         stages: vec![],
         spell: Some(SpellStageConfig {
             symbols,

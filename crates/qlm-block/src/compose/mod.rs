@@ -66,7 +66,7 @@ mod trace;
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
     SpellStageConfig, StageConfig, TopStageConfig, MISSING_MAX_VERSIONS, NONPOSITIVE_MAX_VERSIONS,
-    VERSION,
+    UNK_WITHOUT_SPELL, UNK_WITHOUT_SPELL_MISSING, VERSION,
 };
 pub use document::Document;
 pub use evidence::{evidence_config, mask_term, MaskEvidence, MASK_EVIDENCE_SEMANTICS};
@@ -258,9 +258,9 @@ impl Composition {
                 }
             }
         }
-        if config.end as usize >= v1 || config.unk as usize >= v1 {
+        if config.end as usize >= v1 || config.unk.is_some_and(|u| u as usize >= v1) {
             return Err(format!(
-                "end {} and unknown {} tokens must be inside the {v1} base ids",
+                "end {} and unknown {:?} tokens must be inside the {v1} base ids",
                 config.end, config.unk
             ));
         }
@@ -367,7 +367,8 @@ impl Composition {
             .transpose()?;
         let spell_step = match &config.spell {
             Some(s) => {
-                let v = SpellVocab::new(v1, config.unk, s.symbols.clone(), s.fallback)?;
+                let unk = config.unk.ok_or(config::UNK_WITHOUT_SPELL_MISSING)?;
+                let v = SpellVocab::new(v1, unk, s.symbols.clone(), s.fallback)?;
                 let ng = data.char_ngram.as_ref().expect("checked above");
                 // validates the parameters and the n-gram against the alphabet
                 Some(Arc::new(SpellStep::new(
