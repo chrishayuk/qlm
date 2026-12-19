@@ -188,19 +188,23 @@ checkpoint exists. Nothing is fitted on them or on their templates.
   - Dev: 48 cases, G-construct to G-controls.
   - Confirm: 192 cases, sealed, read once after the freeze.
   - B2Y reference: 0/48 individual, with the product returned on 28/48.
-- **Identity:** equal words with different referents (two Lilys) and different words with one referent
-  (a name and its pronoun). The S2a/S2b gate items are the model. A fresh unseen set is requested from the
-  semantic graph session.
-- **Corrections:** "Lily has 3 apples. No, she has 4."
-  - The read must use the latest version.
-  - The superseded version is retained, with provenance.
-  - Results derived from the superseded version are ineligible.
-  - Fresh set requested.
-- **Deferred resolution:** the question comes before the text that binds it.
-  - The read is Pending with a recorded resumer.
-  - It resumes when the binding arrives.
-  - It never invents a binding.
-  - Fresh set requested.
+- **Identity, corrections, deferred resolution:** frozen 19 Dec by the semantic graph session, evaluation only.
+  - Location: `qlm-archive/experiments/sem-acq-2026-12-19/`.
+  - PREREG.md: `18f5807d4e29bf8fe7e6f2294177a84f4fa5cdd279c29cddb7b9be0c2e8cf466`.
+  - Generator population.py: `6fba991a7520abef658f71b8cfaeaeeeb2ea982ce01a96a65a481dccb7f4db26`.
+  - Simplest-rule control simplest-rule.json: `5becdb8b97020f35e554af5d64ae359642be42887b09cee9ebf5952c69456b4e`.
+  - The sets run under that PREREG with the same arms as CAP-OWN-001: S3/D-only, L1 and L1-ablated.
+  - Every row has a graph-edit arm with the text fixed. On the namesake, coreference, current and
+    unaffected families, the simplest rule also passes, so G-edit is the gate there.
+  - `version_retract` and `evidence_repoint` are N/A until S3 is in production.
+  - Confirm sets are sealed and read once after the freeze. Hashes were verified by pre-training without
+    reading the rows.
+
+| Set | dev (rows) | confirm (rows, sealed) |
+|---|---|---|
+| CAP-ID-001 (equal words with different referents; name and pronoun) | `24cee5d4762973d7322e364c9adc1ec4eebb965923f093954ff2f0f6f2b69ccb` (48, 40 scored) | `3f250141e4bb4bbd8979cc23faa85c1f3bb53796989fb93c3d253c73c9852efa` (96) |
+| CAP-CORR-001 (latest version read, superseded version retained, stale results ineligible) | `6f47eb04886c2d52ac831fed78f1b3947351c892c51cc4b6bead8dad35b3e03a` (48) | `2d196a71bc7f39cda748ddee9cc3195b10dfc111971e158e6aed52dddfcd3cb8` (96) |
+| CAP-DEFER-001 (Pending with a resumer, resumed on binding, never invented) | `c9ca384c81da4d422eb5001f57068e0e33a4b42986d0585be981d75dbcab81e7` (48) | `701a378cff759357cabc637f6286228ff529e4222199a169e6713b26827cda3c` (96) |
 
 On N0 every semantic measure is N/A, because N0 has no numeric or slot sections. They are first scored on
 N0b.
