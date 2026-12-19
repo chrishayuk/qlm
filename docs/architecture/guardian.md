@@ -118,12 +118,22 @@ deletion claims independently. Green checks alone cannot close a DEL4 condition.
 ### Protecting the checks
 
 The [workflow](../../.github/workflows/architecture.yml) compares the proposed merge against
-the PR base. After initial adoption, a change to the checker, workflow, manifest or named
-test needs an independent guardian's GitHub approval at the current head. Include `QLM-ARCH`
-on its own line in the approving review and rerun the guardian check. Inspect the diff and
-explain any changed coverage first. The check accepts a non-author owner, member or collaborator. Delivery must verify that the reviewer was independent of implementation. The first
-inventory requires independent manual review. Repository administrators control required
-checks and workflow protection separately.
+the PR base. Changes to the checker, workflow, manifest or named tests require one
+decision at the current head. Keep the guardian's architectural assessment separate from
+the GitHub account recording the decision. Inspect the diff and explain coverage changes
+first. Resolve blocking findings before approval.
+
+* For a personal repository owner's own PR, the owner can post a standalone PR comment
+  `QLM-ARCH APPROVE <full-head-sha>` and rerun guardian-review. Use `QLM-ARCH BLOCK <full-head-sha>`
+  to withdraw it and rerun. The last matching comment in creation order controls. A new
+  commit requires a new decision. This records owner authorization, without claiming
+  independent GitHub identity. No additional account or formal review is required.
+* A non-author owner, member or collaborator can still approve the current revision with
+  `QLM-ARCH` on its own line in a formal review. This remains the route for outside authors
+  and organizations. An explicit owner block above takes precedence.
+
+The workflow uses the base checker. A policy amendment cannot authorize itself.
+Repository administrators control required checks and workflow protection separately.
 
 ## Acceptance evidence
 
