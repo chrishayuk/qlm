@@ -2,7 +2,10 @@
 use crate::{args::err, block::PyBlockModel, exact::PyExactMemory};
 use numpy::{ndarray::Array2, IntoPyArray};
 use pyo3::{prelude::*, types::PyDict};
-use qlm_block::{compose::ExactMixConfig, fit::native};
+use qlm_block::{
+    compose::ExactMixConfig,
+    fit::{corpus, native},
+};
 use serde_json::json;
 
 type Documents = Vec<Vec<Vec<u32>>>;
@@ -79,7 +82,52 @@ fn native_mixture(
     )
 }
 
+#[pyfunction]
+#[pyo3(signature=(statistics, readout, stats_limit, readout_limit))]
+fn readout_corpus(
+    py: Python<'_>,
+    statistics: corpus::Source,
+    readout: corpus::Source,
+    stats_limit: Option<usize>,
+    readout_limit: usize,
+) -> PyResult<Py<PyAny>> {
+    let r = py
+        .detach(|| {
+            corpus::readout(
+                &statistics,
+                &readout,
+                stats_limit,
+                readout_limit,
+                &cancelled,
+            )
+        })
+        .map_err(|e| err(format!("readout corpus: {e:?}")))?;
+    Ok((r.vocab, r.statistics, r.readout)
+        .into_pyobject(py)?
+        .unbind()
+        .into_any())
+}
+
+#[pyfunction]
+fn exact_corpus(
+    py: Python<'_>,
+    statistics: corpus::Source,
+    readout: corpus::Source,
+    heldout: corpus::Source,
+    positions: usize,
+) -> PyResult<Py<PyAny>> {
+    let r = py
+        .detach(|| corpus::exact(&statistics, &readout, &heldout, positions, &cancelled))
+        .map_err(|e| err(format!("exact corpus: {e:?}")))?;
+    Ok((r.vocab, r.memory, r.prefix, r.train, r.check)
+        .into_pyobject(py)?
+        .unbind()
+        .into_any())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(readout_corpus, m)?)?;
+    m.add_function(wrap_pyfunction!(exact_corpus, m)?)?;
     m.add_function(wrap_pyfunction!(native_readout, m)?)?;
     m.add_function(wrap_pyfunction!(native_mixture, m)?)?;
     Ok(())

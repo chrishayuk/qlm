@@ -141,7 +141,7 @@ try:
     del parts["arrays"]["w"]
     weights, info = native_readout(parts, train, [.1, .1], limits)
     check_readout(m1, train, V, weights, info, check)
-    sample = ExactMemory.from_documents([[0, 1, V, 2, 3, V], [2, 1, 4, V]], V + 1,
+    sample = ExactMemory.from_documents([[V, 0, 1, V, 2, 3, V], [V, 2, 1, 4, V]], V + 1,
                                         order=3, discount=.75, floor=.01)
     estimate, validation = native_mixture(m1, sample, train, holdout, [1., 0.], 1e-30, [V], limits)
     check(estimate["positions"] == 10 and validation["positions"] == 4, "fit and validation stay separate")
