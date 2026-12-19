@@ -158,6 +158,23 @@ fn extreme_magnitudes_are_solved_not_reported_converged() {
 
 /// The scaled solve is exact: a matrix times 2^k (beyond the scaling bounds either way) has its eigenvalues times 2^k
 /// and the same eigenvectors, bit for bit.
+/// Guardian, 9ea2c1c5: every entry finite, the spectrum not. `[[1e308, 1e308], [1e308, 1e308]]` has eigenvalues
+/// 2e308 (past f64's range) and 0; scaled back that read Ok([inf, 0]). It is refused, as a non-finite input is, and
+/// the largest representable spectrum still solves.
+#[test]
+fn a_spectrum_past_the_range_is_refused_not_inf() {
+    assert_eq!(
+        symmetric_eigen(&[1e308; 4], 2, 50),
+        Err(FactoriseError::NotFinite)
+    );
+    let (vals, _) = symmetric_eigen(&[0.5e308; 4], 2, 50).unwrap();
+    assert!(vals.iter().all(|x| x.is_finite()));
+    assert!(
+        (vals[0] / 1e308 - 1.0).abs() < 1e-15 && vals[1].abs() < 1e293,
+        "{vals:?}"
+    );
+}
+
 #[test]
 fn scaling_by_a_power_of_two_is_exact() {
     let a = [4.0, 1.0, 2.0, 1.0, 3.0, 0.5, 2.0, 0.5, 1.0];

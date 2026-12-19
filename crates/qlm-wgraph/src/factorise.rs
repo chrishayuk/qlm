@@ -312,7 +312,12 @@ pub fn symmetric_eigen(
         let (down, up) = (2.0_f64.powi(-e), 2.0_f64.powi(e));
         let scaled: Vec<f64> = a.iter().map(|x| x * down).collect();
         let (values, vectors) = jacobi(scaled, n, max_sweeps)?;
-        return Ok((values.into_iter().map(|x| x * up).collect(), vectors));
+        let values: Vec<f64> = values.into_iter().map(|x| x * up).collect();
+        // an eigenvalue past f64's range (the matrix's are finite, its spectrum need not be): refused, not inf
+        if values.iter().any(|x| !x.is_finite()) {
+            return Err(FactoriseError::NotFinite);
+        }
+        return Ok((values, vectors));
     }
     jacobi(a.to_vec(), n, max_sweeps)
 }
