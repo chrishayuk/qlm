@@ -28,13 +28,15 @@ use crate::quantity::graph::names as quantity;
 pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
-/// an intervention's mark, and a committed Result's value, level and operands.
-pub const AUTHORITATIVE_TYPES: [&str; 9] = [
+/// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
+pub const AUTHORITATIVE_TYPES: [&str; 10] = [
     // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
     qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
     SAID_AUTHOR,
     NODE_MARK,
+    // the control edit's edge between Tokens (an intervention, replayed from the log)
+    crate::compose::control_edit::CONTROL_RELATION,
     COMMITTED,
     quantity::VALUE,
     quantity::LEVEL,

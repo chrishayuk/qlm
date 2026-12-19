@@ -406,9 +406,51 @@ def part5_mentions(m):
         check(e.node == before[0], "a mention id of epoch 0 is stale (StaleNodeId, .node its StampedNode)")
 
 
+def part6():
+    """The control edit (ControlEdge, an edge of a relation no read addresses): every later log-probability is
+    bit-identical to an unedited twin's, the edge is recorded, and a non-Token end is refused, typed, with nothing
+    changed."""
+    tmp = tempfile.mkdtemp()
+    try:
+        m = qlm.load(spell_composed(tmp))
+        s, twin = m.session(), m.session()
+        end = m.engine.v
+        for t in (s, twin):
+            t.push_text("the dog ran to the park")
+            t.push(end)
+            t.push_text("the cat")
+        toks = s.graph().nodes_of("token")
+        ids, rec = list(s.ids), s.record()
+        try:
+            s.apply_graph_edit(E.ControlEdge(toks[0], 10 ** 9))
+            check(False, "a control edge to a non-Token (not refused)")
+        except E.NotATokenNode as e:
+            check(e.node == E.StampedNode(10 ** 9, 0), f"a control edge to a non-Token is refused ({e})")
+        try:
+            s.apply_graph_edit(E.ControlEdge(toks[0], toks[0]))
+            check(False, "a control self-loop (not refused)")
+        except E.GraphEditRefused as e:
+            check(e.node == toks[0], f"a control self-loop is refused ({e})")
+        check(s.ids == ids and s.record() == rec, "the refused control edits changed nothing")
+        s.apply_graph_edit(E.ControlEdge(toks[0], toks[3]))
+        edits = s.record()[E.GRAPH_EDITS_KEY]
+        check(len(edits) == 1 and edits[0][E.GRAPH_EDIT_KEYS["kind"]] == E.GRAPH_EDIT_KEYS["control_edge"],
+              "the control edge is recorded")
+        same = True
+        for w in ["ran", "to", "the", "park"]:
+            a, b = np.asarray(s.next_log_probs()), np.asarray(twin.next_log_probs())
+            same &= np.array_equal(a.view(np.uint64), b.view(np.uint64))
+            t = m.index[w]
+            same &= s.push(t) == twin.push(t)
+        check(same, "every later log-probability is bit-identical to the unedited twin's")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 part1()
 part3()
 part4()
+part6()
 base = os.environ.get("QLM_BASE_CK")
 if base:
     part5(base)

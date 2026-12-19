@@ -42,6 +42,7 @@
 
 mod build;
 mod config;
+pub mod control_edit;
 mod document;
 pub mod edit_request;
 pub mod edit_route;
