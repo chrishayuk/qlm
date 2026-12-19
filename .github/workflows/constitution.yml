@@ -23,7 +23,8 @@ jobs:
               body = json.load(event)["pull_request"]["body"] or ""
           body = re.sub(r"<!--.*?(?:-->|\Z)", "", body, flags=re.S)
           missing = {
-              "What did we unify?", "What did we remove?", "Which principle does this advance?",
+              "What did we unify?", "What did we remove?", "What architectural debt did we eliminate?",
+              "Which principle does this advance?",
               "Where is semantic identity preserved?", "Relationship-only intervention",
               "Missing, ambiguous or exhausted", "Behaviour against B2Y",
           }

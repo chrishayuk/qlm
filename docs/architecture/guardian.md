@@ -26,7 +26,7 @@ separate repository settings.
 
 ## Production PR checklist
 
-Keep the seven headings in the [PR template](../../.github/pull_request_template.md).
+Keep the eight headings in the [PR template](../../.github/pull_request_template.md).
 The [constitution workflow](../../.github/workflows/constitution.yml) checks for answers.
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.
@@ -35,17 +35,28 @@ inapplicable item. Link the relevant code and executable checks.
    contract and the production callers that now use it.
 2. **What did we remove?** Name the old mechanism and any remaining callers, flags and
    deletion conditions.
-3. **Which principle does this advance?** Identify the constitutional rule, DEL4 condition
+3. **What architectural debt did we eliminate?** Name the
+   [debt-burndown register](status.md#debt-burndown-register) entries closed. A PR that adds an entry is refused
+   unless the owner records an exception.
+4. **Which principle does this advance?** Identify the constitutional rule, DEL4 condition
    and decisions affected.
-4. **Where is semantic identity preserved?** Identify the occurrence, directed path, scope,
+5. **Where is semantic identity preserved?** Identify the occurrence, directed path, scope,
    revision and dependencies that remain addressable after prediction. Which caches can be rebuilt?
-5. **Relationship-only intervention.** What changes when just one edge changes? Which
+6. **Relationship-only intervention.** What changes when just one edge changes? Which
    unrelated bindings stay fixed, and what happens on reversal?
-6. **Missing, ambiguous or exhausted.** What stays unresolved, how can work resume and
+7. **Missing, ambiguous or exhausted.** What stays unresolved, how can work resume and
    which dependencies must survive? Give the bounds, retirement reasons and atomic refusal
    when no candidate can safely retire.
-7. **Behaviour against B2Y.** Separate the equivalent refactor from intentional semantic
+8. **Behaviour against B2Y.** Separate the equivalent refactor from intentional semantic
    changes. Give the relevant parity, quality and cost evidence.
+
+**Block** (owner, 19 December 2026), even when CI and benchmarks pass, any PR that introduces:
+- compatibility code that exists only to load or reproduce historical checkpoints;
+- a duplicate computational mechanism;
+- a hidden semantic fallback or an invented default;
+- an unjustified feature flag;
+- premature commitment or irreversible identity loss;
+- a new abstraction without a stated architectural purpose.
 
 For each temporary exception, record the affected rule, reason, scope, owner, tracking link
 and a testable removal condition in the register. A recorded gap remains open. A permanent
@@ -170,8 +181,15 @@ separately on the production path.
 
 ## B2Y and DEL4
 
-Keep B2Y runnable with its compatible engine, checkpoint, evaluation settings and recorded
-results. Classify the change before evaluating it.
+**No backwards compatibility requirement** (owner, 19 December 2026). History lives in git, release tags,
+archived checkpoints and frozen reference packages, not in the current engine. Keep B2Y runnable with its own
+frozen engine, checkpoint, evaluation settings and recorded results, and compare DEL4 against it natively. The
+current engine must refuse an incompatible checkpoint at load, with a typed error naming what is missing, before any
+session is built; it never invents a parameter or keeps a legacy path. This is required behaviour, not a claim that
+every loader already complies: a loader that still defaults is inherited debt in the register. Archived engine
+history (git, frozen packages) is separate from historical facts in the working graph (versioned relations and the
+precise versions a computation used). A one-time offline migration is allowed where justified. DEL4 checkpoints
+declare their resource and retention policies explicitly. Classify the change before evaluating it.
 
 | Change | Evidence required |
 |---|---|
@@ -179,8 +197,9 @@ results. Classify the change before evaluating it.
 | Semantic replacement | Declared differences, causal tests, held-out gains and regressions, and measured cost against B2Y |
 | Mixed change | Separate the refactor, semantic change and any refit with controlled comparisons |
 
-DEL4 may refit affected parameters, change checkpoint formats and delete obsolete paths.
-Provide a migration or explicitly refuse incompatible inputs and preserve the runnable reference.
+DEL4 refits affected parameters, changes checkpoint formats and deletes obsolete paths. Existing capabilities
+are re-established through the target architecture, not carried over. Correctness, architectural integrity and
+simplification take precedence over short-term benchmark preservation.
 Require deterministic replay within each pinned revision. Investigate unexplained differences.
 Record the commit and hashes of the checkpoint, engine binary, configuration and population.
 Report coverage, refusals and resource use alongside scores.

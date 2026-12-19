@@ -3,7 +3,10 @@
 ## What did we unify?
 
 ## What did we remove?
-<!-- The superseded mechanism, and if it is not removed here, its removal condition. -->
+<!-- The superseded mechanism, removed here with its callers migrated. A replacement that leaves its predecessor in place is rejected. -->
+
+## What architectural debt did we eliminate?
+<!-- The debt-burndown register entries this closes (status.md), or "none" with why. Newly discovered inherited debt is added to the register; introducing debt is refused. -->
 
 ## Which principle does this advance?
 
