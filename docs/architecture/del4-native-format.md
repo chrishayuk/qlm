@@ -54,10 +54,12 @@ Delivery's evaluation protocol is in `qlm-archive/experiments/DEL4/DEL4-native-1
 | `capabilities` without `execution_contracts` (the library then runs without contracts) | `sections/mod.rs:343-351` | contracts are required when capabilities are present |
 | An absent optional key meaning "none" (`after_end`, `max_words`, `columns`) | `sections/{mixture,spell,steps}.rs` | key present, value `null` |
 
-Deleting format-2 loading removes every row above from the engine, not only from format 3. That happens when
-DEL4-native-1 replaces B2Y as the engine's acceptance model, which delivery decides on the protocol's release
-conditions. Until then, the format-2 path is a recorded transitional exception (owner: engine; exit: the release
-decision).
+Deleting format-2 loading removes every row above from the engine, not only from format 3. **It is a promotion
+condition (owner, 19 Dec):** DEL4-native-1 is not promoted while the engine still loads format 2. The B2Y gate
+checkpoints move to their frozen engines (built from the tag at which format 2 was last loadable), and the engine's
+parity gates compare against those engines' outputs. Until that deletion lands, the format-2 path is a recorded
+transitional exception (owner: engine; exit test: a format-2 checkpoint is refused with a typed error, and no
+format-2 branch remains in `model/load.rs` or `sections/`).
 
 ## Export without a base
 
@@ -77,5 +79,6 @@ runs a declared plan and invents no step of its own.
 
 1. Policy block schema, and the typed refusal of a missing key (engine; no fitting).
 2. `write_native` with round-trip tests on a small synthetic model (engine).
-3. The format-2 refusal path in a format-3 build (engine). Format 2 stays loadable until the release decision.
+3. Format-2 loading deleted and refused with a typed error (engine), with gates re-pointed at the frozen engines. This
+   must land before DEL4-native-1 is promoted.
 4. Plan-driven `fit --from-scratch`. It starts only when the owner opens fitting.
