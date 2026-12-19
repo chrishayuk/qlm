@@ -9,7 +9,7 @@ use qlm_program::exec::{self, Work};
 use qlm_program::graph::{
     Action, Control, GraphNode, Memory, Next, Operation, ProgramGraph, StepBound,
 };
-use qlm_step::{Instr, Operand};
+use qlm_step::{Instr, Operand, Target};
 use qlm_store::Reg;
 use qlm_synth::eval;
 use qlm_synth::task::{MIN_RESULT_BITS, MIN_WORK_BITS};
@@ -118,8 +118,8 @@ fn both_refuse_a_constant_write_and_a_wrong_argument_count() {
     );
 }
 
-/// Random operations over the supported vocabulary, nested two deep: the two executors give the
-/// same value, refuse the same calls, and count the same work.
+/// Random operations over the supported vocabulary and register copies (`WRITE rD rS`), nested two
+/// deep: the two executors give the same value, refuse the same calls, and count the same work.
 #[test]
 fn fast_and_exact_agree_on_random_nested_operations() {
     let alu = Alu::new(Limits::bounded(MIN_RESULT_BITS, MIN_WORK_BITS));
@@ -139,6 +139,12 @@ fn fast_and_exact_agree_on_random_nested_operations() {
                             dsts: vec![r(&mut g, 2)],
                             args: vec![r(&mut g, 4), r(&mut g, 4)],
                             window: None,
+                        })
+                    } else if g.range(0, 3) == 0 {
+                        let (d, s) = (g.range(0, 2), g.range(0, 4));
+                        Action::Instr(Instr::Write {
+                            target: Target::Reg(Reg(d as usize)),
+                            src: Operand::Reg(Reg(s as usize)),
                         })
                     } else {
                         let op = eval::SUPPORTED[g.range(0, 4) as usize];
@@ -166,6 +172,11 @@ fn fast_and_exact_agree_on_random_nested_operations() {
         }
         let op = inner.unwrap();
         assert!(op.is_valid());
+        assert_eq!(
+            eval::unrunnable(&op.graph),
+            None,
+            "every generated step runs"
+        );
         let (x, y) = if g.range(0, 3) == 0 {
             (edge(&mut g), edge(&mut g))
         } else {
@@ -290,6 +301,10 @@ fn shadow(op: &Operation, args: &[i128], work: &mut Work) -> Result<Option<i128>
                 };
                 (*dst, v)
             }
+            Action::Instr(Instr::Write {
+                target: Target::Reg(dst),
+                src: Operand::Reg(r),
+            }) => (*dst, Some(regs[r.0])),
             Action::Instr(_) => unreachable!("not generated"),
         };
         let Some(v) = v else { return Ok(None) };
