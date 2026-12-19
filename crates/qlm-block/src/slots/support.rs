@@ -180,11 +180,11 @@ pub(crate) fn read_scope(
     })
 }
 
-/// One recorded support of a settled read: what [`read_support`] returns per support node.
+/// One support of a settled read: per support node of a read that marginalised, or per read edge of a resolved one.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadSupport {
-    /// The support node.
-    pub node: NodeId,
+    /// The support node (None: a resolved read, whose support is its pins).
+    pub node: Option<NodeId>,
     /// The value node supported and the assignment's own offer for it.
     pub value: NodeId,
     pub offer: f64,
@@ -194,9 +194,80 @@ pub struct ReadSupport {
     pub versions: Vec<NodeId>,
 }
 
-/// The support of the read settled at Token `t`, from the graph alone: one entry per support node it is derived
-/// from (empty for a resolved read, whose support is its pins).
+/// The support of the read settled at Token `t`, from the graph alone (replay rebuilds it equal):
+/// - a read that marginalised: one entry per support node it is derived from, each with the identity edges its
+///   assignment went through;
+/// - a resolved read: one entry per `slots.read` edge, with the versions it pinned that reach the value and the
+///   identity edge of the holder it started from: the latest identified mention before `t` whose set holds that
+///   holder (the mention the read resolved, [`mention_of`]).
 pub fn read_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
+    let marginal = marginal_support(g, t);
+    if !marginal.is_empty() {
+        return marginal;
+    }
+    resolved_support(g, t)
+}
+
+fn resolved_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
+    use super::versions::names::VALUE_OF;
+    use crate::effects::state::names::STATE_OF;
+    let (Some(read), Some(from), Some(value_of), Some(state_of)) = (
+        g.types.get(crate::compose::SLOT_READ),
+        g.types.get(DERIVED_FROM),
+        g.types.get(VALUE_OF),
+        g.types.get(STATE_OF),
+    ) else {
+        return Vec::new();
+    };
+    let one = |n: NodeId, rel| g.edges(n, rel).first().map(|e| e.dst);
+    let pinned: Vec<NodeId> = (g.edges(t, from).iter())
+        .map(|e| e.dst)
+        .filter(|&n| super::versions::is_version(g, n))
+        .collect();
+    let mut out = Vec::new();
+    for e in g.edges(t, read) {
+        let mut versions = Vec::new();
+        let mut identities = Vec::new();
+        for &d in pinned.iter().filter(|&&d| one(d, value_of) == Some(e.dst)) {
+            versions.push(d);
+            // a second hop: the first hop's version holds the holder this one starts from
+            let holder = one(d, state_of);
+            let first = pinned
+                .iter()
+                .copied()
+                .find(|&f| holder.is_some() && one(f, value_of) == holder);
+            if let Some(f) = first {
+                versions.push(f);
+            }
+            let Some(h) = first.and_then(|f| one(f, state_of)).or(holder) else {
+                continue;
+            };
+            let mention = (g.token_nodes().iter().rev())
+                .copied()
+                .filter(|&m| m < t)
+                .find(|&m| crate::cycle::identity::targets(g, m).contains(&h));
+            if let Some(m) = mention {
+                if let Ok(Resolution::Identified(set)) = resolve(g, m) {
+                    if let Some(&(_, share)) = set.iter().find(|x| x.0 == h) {
+                        if !identities.contains(&(m, h, share)) {
+                            identities.push((m, h, share));
+                        }
+                    }
+                }
+            }
+        }
+        out.push(ReadSupport {
+            node: None,
+            value: e.dst,
+            offer: e.weight,
+            identities,
+            versions,
+        });
+    }
+    out
+}
+
+fn marginal_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
     let (Some(from), Some(value), Some(via)) = (
         g.types.get(DERIVED_FROM),
         g.types.get(SUPPORT_VALUE),
@@ -227,7 +298,7 @@ pub fn read_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
             .filter(|&n| super::versions::is_version(g, n))
             .collect();
         out.push(ReadSupport {
-            node: s,
+            node: Some(s),
             value: v.0,
             offer: v.1,
             identities,

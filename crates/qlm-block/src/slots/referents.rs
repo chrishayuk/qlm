@@ -28,8 +28,9 @@ pub(crate) struct Referents<'a> {
     policy: &'a IdentityPolicy,
     /// The Entities this list introduces: (word, node index in the list).
     local: Vec<(u32, usize)>,
-    /// The mentions already given their set in this list.
-    identified: Vec<Place>,
+    /// The mentions already given their set in this list, with the referent that set gave: a later write naming the
+    /// same mention reuses it, never constructs again (which would propose another candidate beside it).
+    identified: Vec<(Place, Referred)>,
 }
 
 impl<'a> Referents<'a> {
@@ -51,6 +52,11 @@ impl<'a> Referents<'a> {
         mention: Option<Place>,
         provenance: &Provenance,
     ) -> Result<Referred, SlotWriteError> {
+        if let Some((_, r)) =
+            (mention.as_ref()).and_then(|m| self.identified.iter().find(|(p, _)| p == m))
+        {
+            return Ok(r.clone());
+        }
         if let Some(Place::Node(n)) = &mention {
             let set = candidates(self.g, *n).map_err(|e| SlotWriteError::from(e.to_string()))?;
             if !set.is_empty() {
@@ -91,18 +97,17 @@ impl<'a> Referents<'a> {
             };
             placed.push((p, weight, reason));
         }
-        if let Some(m) = mention {
-            if !self.identified.contains(&m) {
-                self.identified.push(m.clone());
-                list.push(GraphWrite::Identity {
-                    mention: m,
-                    candidates: placed.clone(),
-                });
-            }
-        }
-        Ok(match one {
-            Some(_) => Referred::One(placed.swap_remove(0).0),
+        let referred = match one {
+            Some(_) => Referred::One(placed[0].0.clone()),
             None => Referred::Several,
-        })
+        };
+        if let Some(m) = mention {
+            self.identified.push((m.clone(), referred.clone()));
+            list.push(GraphWrite::Identity {
+                mention: m,
+                candidates: placed,
+            });
+        }
+        Ok(referred)
     }
 }
