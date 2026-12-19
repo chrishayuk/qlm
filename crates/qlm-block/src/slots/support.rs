@@ -96,7 +96,12 @@ pub(crate) fn focus_set(g: &Graph, word: u32) -> Result<FocusSet, SlotWriteError
                     members,
                 });
             }
-            Resolution::Unexamined | Resolution::Identified(_) => continue,
+            // A slot requires Entity assignments. A non-Entity alternative
+            // cannot be discarded or replaced by an earlier namesake.
+            Resolution::Identified(_) => return Ok(FocusSet::Waiting),
+            // An unexamined token has no identity claim (e.g. ordinary
+            // surface text), so it does not supersede an examined mention.
+            Resolution::Unexamined => continue,
         }
     }
     match crate::cycle::construct::labelled(g, word).as_slice() {
