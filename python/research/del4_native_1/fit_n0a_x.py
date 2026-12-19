@@ -14,7 +14,7 @@ power and an output directory that does not exist yet.
     python3 -B fit_n0a_x.py PKG_PYTHON_DIR N0A_R2_CKPT POPULATION_DIR HELDOUT_DIR OUT_DIR [--fit]
 """
 import argparse
-import hashlib
+from story_files import checked_stories, pinned_manifest
 import json
 import resource
 import time
@@ -70,15 +70,10 @@ def memory_stream(sentences, end):
     return np.asarray(out, np.int64)
 
 
-def documents(text_lines, id_lines):
-    """Held-out stories as [[sentence tokens]] in file order (whole stories)."""
-    stories, last = [], None
-    for line, sid in zip(text_lines, id_lines):
-        if sid != last:
-            stories.append([])
-            last = sid
-        stories[-1].append(line.split())
-    return stories
+def heldout_stories(directory):
+    manifest = pinned_manifest(directory, HELDOUT_MANIFEST, HELDOUT_SHA256)
+    stories = checked_stories(directory, manifest.get(HELDOUT_ROLE), HELDOUT_ROLE)
+    return [[line.split() for line in lines] for _, lines in stories]
 
 
 def take_positions(stories, cap, start=0):
@@ -159,14 +154,7 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N
     pop = base.load_population(population_dir)
     if base.vocabulary(pop["statistics"]) != vocab:
         raise ValueError("the population's vocabulary is not N0a-r2's")
-    hraw = (Path(heldout_dir) / HELDOUT_MANIFEST).read_bytes()
-    if hashlib.sha256(hraw).hexdigest() != HELDOUT_SHA256:
-        raise ValueError("held-out manifest is not heldout-x1-a1")
-    hman = json.loads(hraw)[HELDOUT_ROLE]
-    htext = Path(heldout_dir) / hman["text"]
-    if base.sha256(htext) != hman["text_sha256"]:
-        raise ValueError("held-out text does not match its manifest")
-    stories = documents(htext.read_text().splitlines(), (Path(str(htext) + ".story")).read_text().splitlines())
+    stories = heldout_stories(heldout_dir)
     fit_set, nxt, n_fit = take_positions(stories, FIT["positions"])
     check_set, _, n_check = take_positions(stories, FIT["positions"], nxt)
     wid = {w: i for i, w in enumerate(vocab)}

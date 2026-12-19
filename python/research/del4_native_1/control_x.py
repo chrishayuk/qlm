@@ -54,12 +54,10 @@ def composed_check(qlm, learn, new, n0a_r2, population_dir, heldout_dir, base_id
     wid = {t: i for i, t in enumerate(vocab)}
     end = len(vocab)
     pop = base.load_population(population_dir)
+    story = fx.heldout_stories(heldout_dir)[0]
     stream = fx.memory_stream(base.encode(pop["statistics"], wid) + base.encode(pop["readout"], wid), end)
     mem = learn.ExactMemory(stream, end + 1, order=int(mc["order"]), discount=float(mc["discount"]),
                             floor=float(mc["floor"]))
-    hman = json.loads(Path(heldout_dir, fx.HELDOUT_MANIFEST).read_text())[fx.HELDOUT_ROLE]
-    htext = Path(heldout_dir, hman["text"])
-    story = fx.documents(htext.read_text().splitlines(), Path(str(htext) + ".story").read_text().splitlines())[0]
     model, _ = qlm.block.open_checkpoint(str(n0a_r2))
     seqs = [[wid.get(t, wid[base.UNKNOWN]) for t in s] + [end] for s in story]
     session = qlm.load(str(new)).session(sum(map(len, seqs)) + 8)

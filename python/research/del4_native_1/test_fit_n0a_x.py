@@ -1,4 +1,5 @@
 import unittest
+from story_files import grouped
 
 import numpy as np
 
@@ -12,7 +13,7 @@ class FitN0aXTest(unittest.TestCase):
             f.memory_stream([[9]], 9)
 
     def test_documents_group_whole_stories(self):
-        self.assertEqual(f.documents(["a b", "c", "d"], ["1", "1", "2"]), [[["a", "b"], ["c"]], [["d"]]])
+        self.assertEqual(grouped(["a b", "c", "d"], ["1", "1", "2"]), [(1, ["a b", "c"]), (2, ["d"])])
 
     def test_positions_take_whole_stories_within_the_cap(self):
         stories = [[["a", "b"]], [["c"]], [["d", "e", "f"]]]  # 3, 2, 4 positions

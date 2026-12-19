@@ -20,17 +20,22 @@ def population(folder, stories):
     ids = "".join(f"{sid}\n" for sid, lines in stories for _ in lines)
     (d / "readout.txt").write_text(text)
     (d / "readout.txt.story").write_text(ids)
-    manifest = {"readout": dict(text="readout.txt", text_sha256=hashlib.sha256(text.encode()).hexdigest()),
+    manifest = {"readout": dict(text="readout.txt", story_ids_sha256=hashlib.sha256(ids.encode()).hexdigest(),
+                                text_sha256=hashlib.sha256(text.encode()).hexdigest()),
                 "statistics": {"text": "statistics.txt"}}
     (d / a.MANIFEST).write_text(json.dumps(manifest))
     return d
+
+
+def digest(d):
+    return hashlib.sha256((d / a.MANIFEST).read_bytes()).hexdigest()
 
 
 class AmendA1(unittest.TestCase):
     def test_drops_whole_stories_only(self):
         with tempfile.TemporaryDirectory() as folder:
             d = population(folder, [(1, ["a b", RUN + " x"]), (2, ["c d"]), (3, ["e", "f"])])
-            entry, _ = a.amend(d, toks, {tuple(RUN.split())})
+            entry, _ = a.amend(d, toks, {tuple(RUN.split())}, manifest_sha256=digest(d))
             self.assertEqual((d / "readout-a1.txt").read_text(), "c d\ne\nf\n")
             self.assertEqual((d / "readout-a1.txt.story").read_text(), "2\n3\n3\n")
             m = entry["amendment"]
@@ -45,17 +50,17 @@ class AmendA1(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             d = population(folder, [(2, ["a"]), (1, ["b"])])
             with self.assertRaisesRegex(ValueError, "out-of-order"):
-                a.amend(d, toks, {tuple(RUN.split())})
+                a.amend(d, toks, {tuple(RUN.split())}, manifest_sha256=digest(d))
         with tempfile.TemporaryDirectory() as folder:
             d = population(folder, [(1, ["a"])])
             (d / "readout.txt").write_text("changed\n")
             with self.assertRaisesRegex(ValueError, "manifest"):
-                a.amend(d, toks, {tuple(RUN.split())})
+                a.amend(d, toks, {tuple(RUN.split())}, manifest_sha256=digest(d))
         with tempfile.TemporaryDirectory() as folder:
             d = population(folder, [(1, ["a"])])
-            a.amend(d, toks, {tuple(RUN.split())})
+            a.amend(d, toks, {tuple(RUN.split())}, manifest_sha256=digest(d))
             with self.assertRaises(FileExistsError):
-                a.amend(d, toks, {tuple(RUN.split())})
+                a.amend(d, toks, {tuple(RUN.split())}, manifest_sha256=digest(d))
             runs = Path(folder) / "runs"
             for bad in ("a b c\n", ""):
                 runs.write_text(bad)
