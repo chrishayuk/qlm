@@ -294,6 +294,7 @@ impl Transform for EffectTransform<'_> {
             results,
             event,
             work: used,
+            reused: false,
         })
     }
 }

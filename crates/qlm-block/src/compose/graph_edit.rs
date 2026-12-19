@@ -52,8 +52,9 @@ pub mod keys {
     pub const SLOT_CLEAR: &str = "slot_clear";
     pub const NODE: &str = "node";
     pub const TOKEN_SET: &str = "token_set";
+    pub const CONTROL_EDGE: &str = "control_edge";
     /// Every key and kind, by its Rust name lower-cased (as exported to Python).
-    pub const ALL: [(&str, &str); 19] = [
+    pub const ALL: [(&str, &str); 20] = [
         ("kind", KIND),
         ("provenance", PROVENANCE),
         ("mention", MENTION),
@@ -73,6 +74,7 @@ pub mod keys {
         ("slot_clear", SLOT_CLEAR),
         ("node", NODE),
         ("token_set", TOKEN_SET),
+        ("control_edge", CONTROL_EDGE),
     ];
 }
 
@@ -121,6 +123,8 @@ pub enum GraphEdit {
     },
     /// Token node `node` (of a completed sentence) took word `new` (it had `old`) ([`super::edit_request`]).
     TokenSet { node: NodeId, old: u32, new: u32 },
+    /// The control edge `from --control.unused--> to` between two Token nodes ([`super::control_edit`]).
+    ControlEdge { from: NodeId, to: NodeId },
 }
 
 impl GraphEdit {
@@ -160,6 +164,8 @@ impl GraphEdit {
                 k::KIND: k::SLOT_CLEAR, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old}),
             GraphEdit::TokenSet { node, old, new } => json!({
                 k::KIND: k::TOKEN_SET, k::PROVENANCE: PROVENANCE, k::NODE: node, k::OLD: old, k::NEW: new}),
+            GraphEdit::ControlEdge { from, to } => json!({
+                k::KIND: k::CONTROL_EDGE, k::PROVENANCE: PROVENANCE, k::FROM: from, k::TO: to}),
         }
     }
 
@@ -174,6 +180,7 @@ impl GraphEdit {
             | GraphEdit::SlotClear { node, .. }
             | GraphEdit::TokenSet { node, .. } => vec![node],
             GraphEdit::SlotMove { nodes, .. } => nodes.to_vec(),
+            GraphEdit::ControlEdge { from, to } => vec![from, to],
         }
     }
 }

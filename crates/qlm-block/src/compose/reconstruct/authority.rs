@@ -28,13 +28,15 @@ use crate::quantity::graph::names as quantity;
 pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
-/// an intervention's mark, and a committed Result's value, level and operands.
-pub const AUTHORITATIVE_TYPES: [&str; 9] = [
+/// an intervention's mark and control edge, a committed Result's value, level and operands, and who holds a quantity.
+pub const AUTHORITATIVE_TYPES: [&str; 10] = [
     // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
     qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
     SAID_AUTHOR,
     NODE_MARK,
+    // the control edit's edge between Tokens (an intervention, replayed from the log)
+    crate::compose::control_edit::CONTROL_RELATION,
     COMMITTED,
     quantity::VALUE,
     quantity::LEVEL,
@@ -44,7 +46,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 9] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 39] = [
+pub const DERIVED_TYPES: [&str; 40] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -63,6 +65,7 @@ pub const DERIVED_TYPES: [&str; 39] = [
     crate::cycle::selection::names::AWAITS,
     quantity::SAID_VALUE,
     quantity::LENGTH,
+    quantity::RECORDS,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
     effect::NUMBER,
     effect::UNKNOWN,

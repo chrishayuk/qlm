@@ -104,6 +104,8 @@ pub enum LoggedEdit {
     SlotMove { key: u32, class: u32, to_key: u32 },
     /// Slot `class` of entity `key` was emptied.
     SlotClear { key: u32, class: u32 },
+    /// The control edge from Token `from` to Token `to` ([`super::control_edit`]).
+    ControlEdge { from: LogicalKey, to: LogicalKey },
 }
 
 impl LoggedEdit {
@@ -117,6 +119,7 @@ impl LoggedEdit {
             LoggedEdit::SlotSet { .. } => k::SLOT_SET,
             LoggedEdit::SlotMove { .. } => k::SLOT_MOVE,
             LoggedEdit::SlotClear { .. } => k::SLOT_CLEAR,
+            LoggedEdit::ControlEdge { .. } => k::CONTROL_EDGE,
         }
     }
 }
@@ -248,5 +251,9 @@ pub(super) fn request_of(
             GraphEditRequest::SlotMove { key, class, to_key }
         }
         &LoggedEdit::SlotClear { key, class } => GraphEditRequest::SlotClear { key, class },
+        LoggedEdit::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
+            from: node(from)?,
+            to: node(to)?,
+        },
     }))
 }
