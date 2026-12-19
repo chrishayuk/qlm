@@ -111,6 +111,9 @@ pub enum WriteRefusal {
     Kind(NodeKind),
     /// A write names a node the list has not added yet ([`Place::New`]).
     NoNew(usize),
+    /// A write of joined list `list` names a node that list has not added yet ([`join_scoped`]): a fresh-node
+    /// reference never reaches another list's nodes.
+    NoLocalNew { list: usize, index: usize },
     /// The graph refused otherwise.
     State(StateError),
 }
@@ -146,6 +149,10 @@ impl std::fmt::Display for WriteRefusal {
                     "graph writes refused: new node {i} is named before it is added"
                 )
             }
+            WriteRefusal::NoLocalNew { list, index } => write!(
+                f,
+                "graph writes refused: settlement {list} names its new node {index} before adding it"
+            ),
             WriteRefusal::State(e) => write!(f, "graph writes refused: {e:?}"),
         }
     }
@@ -232,6 +239,64 @@ enum Source {
     Old(NodeId),
     New(u32),
     Fresh(usize),
+}
+
+/// Joins independently produced lists (one per settlement) into ONE list for one [`apply_writes`], keeping each
+/// list's [`Place::New`] references scoped to the list that produced them: list `k`'s `New(i)` names the `i`-th node
+/// list `k` adds, never a node of another list. A reference to a node its own list has not added (yet) is refused
+/// here, by list and index, before anything is applied, so an invalid local reference can never become valid
+/// through an earlier list's nodes.
+pub fn join_scoped<'a>(
+    lists: impl IntoIterator<Item = &'a [GraphWrite]>,
+) -> Result<Vec<GraphWrite>, WriteRefusal> {
+    let mut out = Vec::new();
+    let mut offset = 0;
+    for (k, list) in lists.into_iter().enumerate() {
+        let mut added = 0;
+        let local = |p: &Place, added: usize| match p {
+            Place::New(i) if *i < added => Ok(Place::New(offset + i)),
+            Place::New(i) => Err(WriteRefusal::NoLocalNew { list: k, index: *i }),
+            other => Ok(other.clone()),
+        };
+        for w in list {
+            let w = match w {
+                GraphWrite::Node { .. } | GraphWrite::Entity { .. } => w.clone(),
+                GraphWrite::Edge {
+                    from,
+                    relation,
+                    to,
+                    weight,
+                    replace,
+                } => GraphWrite::Edge {
+                    from: local(from, added)?,
+                    relation: relation.clone(),
+                    to: local(to, added)?,
+                    weight: *weight,
+                    replace: *replace,
+                },
+                GraphWrite::RemoveEdges { from, relation } => GraphWrite::RemoveEdges {
+                    from: local(from, added)?,
+                    relation: relation.clone(),
+                },
+                GraphWrite::Attr { at, name, value } => GraphWrite::Attr {
+                    at: local(at, added)?,
+                    name: name.clone(),
+                    value: value.clone(),
+                },
+                GraphWrite::Row { at, name, values } => GraphWrite::Row {
+                    at: local(at, added)?,
+                    name: name.clone(),
+                    values: values.clone(),
+                },
+            };
+            if matches!(w, GraphWrite::Node { .. }) {
+                added += 1;
+            }
+            out.push(w);
+        }
+        offset += added;
+    }
+    Ok(out)
 }
 
 /// Applies `writes` to `g` in order, with `token` the accepted word's Token node, if a word is being accepted
