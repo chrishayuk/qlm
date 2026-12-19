@@ -18,6 +18,17 @@ fn cancelled() -> bool {
     Python::attach(|py| py.check_signals().is_err())
 }
 
+fn report(estimate: &native::Estimate) -> serde_json::Value {
+    json!({
+        "nll":estimate.loss,
+        "iterations":estimate.iterations,
+        "positions":estimate.positions,
+        "criterion":estimate.criterion,
+        "gradient_inf":estimate.gradient_inf,
+        "converged":true,
+    })
+}
+
 #[pyfunction]
 fn native_readout(
     py: Python<'_>,
@@ -32,10 +43,7 @@ fn native_readout(
     let estimate = py
         .detach(|| native::readout(&m, &documents, penalties, limits, &cancelled))
         .map_err(|e| err(format!("readout acquisition: {e:?}")))?;
-    let report = crate::to_py_json(
-        py,
-        &json!({"nll":estimate.loss,"iterations":estimate.iterations,"positions":estimate.positions,"converged":true}),
-    )?;
+    let report = crate::to_py_json(py, &report(&estimate))?;
     let w = Array2::from_shape_vec((m.width() + 1, m.v1()), estimate.parameters)
         .map_err(err)?
         .into_pyarray(py);
@@ -62,7 +70,7 @@ fn native_mixture(
         floor,
         prefix,
     };
-    let (estimate, baseline, nll, control) = py
+    let (estimate, baseline, nll, control, check_positions) = py
         .detach(|| {
             native::mixture(
                 &model.inner,
@@ -75,11 +83,12 @@ fn native_mixture(
             )
         })
         .map_err(|e| err(format!("mixture acquisition: {e:?}")))?;
-    crate::to_py_json(
-        py,
-        &json!([{"k_base":estimate.parameters[0],"w":estimate.parameters[1],"nll":estimate.loss,"iterations":estimate.iterations,"positions":estimate.positions,"nll_base_alone":baseline,"converged":true},
-        {"nll":nll,"nll_base_alone":control,"positions":check.iter().flatten().map(|s|s.len()+1).sum::<usize>()}]),
-    )
+    let mut fitted = report(&estimate);
+    fitted["k_base"] = json!(estimate.parameters[0]);
+    fitted["w"] = json!(estimate.parameters[1]);
+    fitted["nll_base_alone"] = json!(baseline);
+    let validation = json!({"nll":nll,"nll_base_alone":control,"positions":check_positions});
+    crate::to_py_json(py, &json!([fitted, validation]))
 }
 
 #[pyfunction]

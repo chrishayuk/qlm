@@ -1,7 +1,7 @@
 //! Frozen graph observations for the native linear readout and exact mixture.
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
-use super::values::optim::{dot, sub, Lbfgs};
+use super::values::optim::{armijo, sub, Lbfgs, SearchError};
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
 use std::sync::Arc;
@@ -36,8 +36,17 @@ pub struct Limits {
     pub ftol: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Convergence {
+    Gtol,
+    Ftol,
+}
+
 #[derive(Debug)]
 pub struct Estimate {
+    pub criterion: Convergence,
+    pub gradient_inf: f64,
     pub parameters: Vec<f64>,
     pub loss: f64,
     pub iterations: usize,
@@ -144,22 +153,25 @@ fn minimize(
     loss_and_gradient: impl Fn(&[f64]) -> Result<(f64, Vec<f64>), Refusal>,
 ) -> Result<Estimate, Refusal> {
     limits.validate()?;
-    let eval = |x: &[f64]| {
-        if cancel() {
-            return Err(Refusal::Cancelled);
-        }
-        let (loss, g) = loss_and_gradient(x)?;
-        if !loss.is_finite() || g.len() != x.len() || g.iter().any(|v| !v.is_finite()) {
-            return Err(Refusal::NonFinite);
-        }
-        Ok((loss, g))
-    };
-    let (mut loss, mut g) = eval(&x)?;
+    if cancel() {
+        return Err(Refusal::Cancelled);
+    }
+    let (mut loss, mut g) = loss_and_gradient(&x)?;
+    if !loss.is_finite() || g.len() != x.len() || g.iter().any(|v| !v.is_finite()) {
+        return Err(Refusal::NonFinite);
+    }
     let mut hist = Lbfgs::new(limits.memory);
     let mut small_change = false;
     for iterations in 0..=limits.iterations {
-        if small_change || g.iter().all(|a| a.abs() <= limits.gtol) {
+        let gradient_inf = g.iter().map(|a| a.abs()).fold(0., f64::max);
+        if small_change || gradient_inf <= limits.gtol {
             return Ok(Estimate {
+                criterion: if gradient_inf <= limits.gtol {
+                    Convergence::Gtol
+                } else {
+                    Convergence::Ftol
+                },
+                gradient_inf,
                 parameters: x,
                 loss,
                 iterations,
@@ -170,26 +182,16 @@ fn minimize(
             return Err(Refusal::Iterations);
         }
         let direction = hist.direction(&g);
-        let slope = dot(&direction, &g);
-        if !slope.is_finite() || slope >= 0. {
-            return Err(Refusal::LineSearch);
-        }
-        let mut scale = 1.;
-        let mut accepted = None;
-        for _ in 0..limits.trials {
-            let trial: Vec<_> = x
-                .iter()
-                .zip(&direction)
-                .map(|(a, b)| a + scale * b)
-                .collect();
-            let (f, grad) = eval(&trial)?;
-            if f < loss && f <= loss + 1e-4 * scale * slope {
-                accepted = Some((trial, f, grad));
-                break;
+        let (next, f, grad, _) = armijo(&x, loss, &g, &direction, limits.trials, |trial| {
+            if cancel() {
+                return Err(Refusal::Cancelled);
             }
-            scale *= 0.5;
-        }
-        let (next, f, grad) = accepted.ok_or(Refusal::LineSearch)?;
+            loss_and_gradient(trial)
+        })
+        .map_err(|e| match e {
+            SearchError::Stalled(_) => Refusal::LineSearch,
+            SearchError::Evaluation(e) => e,
+        })?;
         hist.push(sub(&next, &x), sub(&grad, &g));
         small_change = loss - f <= limits.ftol * loss.abs().max(f.abs()).max(1.);
         (x, loss, g) = (next, f, grad);
@@ -323,7 +325,7 @@ pub fn mixture(
     check: &Documents,
     limits: Limits,
     cancel: &dyn Fn() -> bool,
-) -> Result<(Estimate, f64, f64, f64), Refusal> {
+) -> Result<(Estimate, f64, f64, f64, usize), Refusal> {
     let train = rows(model, mem.clone(), &params, fit, limits, cancel)?;
     let loss_and_gradient = |x: &[f64]| objective(&train, params.floor, x, cancel);
     let baseline = loss_and_gradient(&[1., 0.])?.0;
@@ -343,7 +345,7 @@ pub fn mixture(
     if ![loss, control, baseline].iter().all(|f| f.is_finite()) {
         return Err(Refusal::NonFinite);
     }
-    Ok((estimate, baseline, loss, control))
+    Ok((estimate, baseline, loss, control, holdout.len()))
 }
 
 #[cfg(test)]

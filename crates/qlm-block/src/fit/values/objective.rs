@@ -1,7 +1,7 @@
 //! The joint objective F(V) with its exact gradient, and the joint reference optimiser
 //! (L-BFGS over the whole table).
 
-use super::optim::{norm, sub, Lbfgs};
+use super::optim::{armijo, norm, sub, Lbfgs, SearchError};
 use super::row::{RowResult, Status, LS_MAX};
 use super::{ReadGraph, Work};
 use qlm_wgraph::linalg::logsumexp;
@@ -81,35 +81,30 @@ impl ReadGraph {
         let (mut f, mut steps, mut evals) = (f0, 0, 1);
         let mut hist = Lbfgs::new(memory);
         let mut status = Status::MaxSteps;
-        'outer: while steps < max_steps {
+        while steps < max_steps {
             if norm(&gr) < tol {
                 status = Status::Converged;
                 break;
             }
             let dir = hist.direction(&gr);
-            let slope: f64 = gr.iter().zip(&dir).map(|(a, b)| a * b).sum();
-            if slope.is_nan() || slope >= 0.0 {
-                status = Status::Stalled;
-                break;
-            }
-            let mut t = 1.0;
-            for _ in 0..LS_MAX {
-                let trial: Vec<f64> = vals.iter().zip(&dir).map(|(a, s)| a + t * s).collect();
-                let (ft, gt, w) = self.objective(&trial, v0, lambda);
+            let step = armijo(vals, f, &gr, &dir, LS_MAX, |trial| {
+                let (ft, gt, w) = self.objective(trial, v0, lambda);
                 work.add(&w);
                 evals += 1;
-                if ft.is_finite() && ft < f && ft <= f + 1e-4 * t * slope {
-                    hist.push(sub(&trial, vals), sub(&gt, &gr));
-                    vals.copy_from_slice(&trial);
-                    f = ft;
-                    gr = gt;
-                    steps += 1;
-                    continue 'outer;
+                Ok::<_, std::convert::Infallible>((ft, gt))
+            });
+            let (trial, ft, gt, _) = match step {
+                Ok(step) => step,
+                Err(SearchError::Stalled(_)) => {
+                    status = Status::Stalled;
+                    break;
                 }
-                t *= 0.5;
-            }
-            status = Status::Stalled;
-            break;
+            };
+            hist.push(sub(&trial, vals), sub(&gt, &gr));
+            vals.copy_from_slice(&trial);
+            f = ft;
+            gr = gt;
+            steps += 1;
         }
         if status == Status::MaxSteps && norm(&gr) < tol {
             status = Status::Converged;
