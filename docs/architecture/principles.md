@@ -8,6 +8,34 @@ summarises these rules. The [guardian review](guardian.md) applies them to produ
 The test of graph authority is whether execution depends on editable relationships and preserves
 the possibilities a later decision needs.
 
+## DEL4 architectural reset
+
+**Owner decision, 19 December 2026.** This supersedes conflicting compatibility and delivery
+instructions. See the [owner ruling](https://github.com/chrishayuk/qlm/pull/218#issuecomment-7857220583).
+Correctness, architectural integrity and simplification take precedence over short-term scores.
+
+- Use one authoritative working graph, one implementation per mechanism and shared contracts for
+  execution, mutation and the five decisions. Re-establish capabilities through these contracts.
+- Preserve Q-systems semantics. Share equivalent work while keeping distinct witnesses, roles,
+  alternatives and their weights. Unresolved computations can wait. Aggregation for prediction
+  must preserve every distinction needed later.
+- Retention and current eligibility are separate. A historical result must still point to the
+  source versions it used. Validate each witness before current use. Never silently substitute
+  text, invent support or consume a stale dependency.
+- DEL4 may break APIs and checkpoint formats, refit or retrain within §3. Preserve old code in
+  Git and releases and preserve models with their frozen engines, settings, hashes and results.
+  Incompatible inputs receive typed refusals. Optional migration is explicit and offline.
+- Introduce no new architectural debt. Migrate callers and delete superseded mechanisms with
+  each replacement. Existing transitional code is [inherited debt](status.md). Its presence
+  grants no permission to build on it or preserve it for compatibility.
+
+Every implementation PR answers **What did we unify? What did we remove? What architectural
+debt did we eliminate?** Update the debt register alongside the lost-identity register.
+Cite the affected callers, deletion diff and independent production test. Distinguish inherited
+debt found during review from debt introduced by the change. Count a retirement only after
+the deletion merges. Block duplicate paths, unjustified flags and abstractions without an
+architectural purpose, even when scores improve.
+
 ## 1. What QLM is
 
 **Graph-native, neural-network-free, backpropagation-free (the target; see §3), with independently acquired and composable capabilities.**
@@ -137,7 +165,7 @@ features *and* exact typed values side by side.
 | the local gradient of a single statistical objective with respect to that objective's own parameters | allowed |
 | exact program synthesis, refinement, induction, composition, content-addressed merging | allowed |
 | formal verification | allowed |
-| **credit propagated backwards through another component**, even a single frozen one (the attention step, value tables, read and story-read credit through the frozen readout, the interaction block) | **transitional**: kept for parity with the reference models, to be replaced by allowed methods (EM over addressing, counted relevance, closed-form fits). No new mechanism may introduce it |
+| **credit propagated backwards through another component**, even a single frozen one (the attention step, value tables, read and story-read credit through the frozen readout, the interaction block) | **transitional**: inherited debt, to be replaced by allowed methods (EM over addressing, counted relevance, closed-form fits). No new mechanism may introduce it |
 | credit across two or more components; end-to-end backpropagation | not allowed |
 | neural networks, MLPs/FFNs, learned affine and activation stacks, random-feature networks, learned projection stacks fitted jointly | not allowed |
 | neural embeddings, transformer-derived features, distillation from neural language models | not allowed |
@@ -161,12 +189,12 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
    provenance. They are never compiled into Rust functions.
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
    research layer.
-3. **One implementation per mechanism.** A fast path has a parity test against the exact path. A migration that is
+3. **One implementation per mechanism.** Optimisations preserve the same semantics and require parity tests. A migration that is
    meant to be equivalent is proven by parity. Keep B2Y runnable as a frozen reference. A justified
    semantic replacement may change predictions, refit affected parameters and evolve the checkpoint.
    Declare the intended difference, verify unaffected behaviour and deterministic replay exactly,
-   and report quality and resource regressions. Remove the old implementation once its callers migrate
-   and the replacement passes its declared gates.
+   and report quality and resource regressions. Migrate callers and remove the old
+   implementation in the replacement PR.
 4. **Determinism and bounds.** Every search, execution and write takes budgets supplied by the caller. Nothing has a
    default that hides a limit. A refusal is named; nothing is guessed.
 5. **A crate is an architectural responsibility, not a technique.** Add modules before crates. The layering is in
