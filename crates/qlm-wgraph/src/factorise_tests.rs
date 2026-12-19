@@ -56,6 +56,40 @@ fn a_csr_refuses_every_malformed_part() {
     assert_eq!((ok.rows(), ok.cols(), ok.nnz()), (2, 3, 2));
 }
 
+/// Guardian, 1ca81c9d: an intermediate offset past the entries was sliced before the order was checked (a panic).
+/// Every offset is checked before any is used.
+#[test]
+fn an_intermediate_offset_out_of_range_is_refused() {
+    assert!(matches!(
+        Csr::new(2, 1, vec![0, 2, 1], vec![0], vec![1.0]),
+        Err(FactoriseError::Malformed(_))
+    ));
+    assert!(Csr::new(2, 1, vec![0, 1, 1], vec![0], vec![1.0]).is_ok());
+}
+
+#[test]
+fn sizes_from_the_callers_shape_or_budget_never_overflow() {
+    assert_eq!(
+        Csr::new(usize::MAX, 1, vec![0], vec![], vec![]),
+        Err(FactoriseError::Overflow("rows + 1"))
+    );
+    let a = csr(2, 2, &[1.0, 0.0, 0.0, 2.0]);
+    let huge = SvdBudget {
+        oversample: usize::MAX,
+        ..BUDGET
+    };
+    assert_eq!(
+        truncated_svd(&a, 1, &huge).unwrap_err(),
+        FactoriseError::Overflow("rank + oversample")
+    );
+    // a valid matrix whose working matrix could not be allocated: refused, not a capacity panic
+    let wide = Csr::new(1, usize::MAX, vec![0, 1], vec![0], vec![1.0]).unwrap();
+    assert_eq!(
+        truncated_svd(&wide, 1, &BUDGET).unwrap_err(),
+        FactoriseError::Overflow("cols x (rank + oversample)")
+    );
+}
+
 #[test]
 fn the_generator_is_a_declared_sequence() {
     let (mut a, mut b) = (Gaussian::new(3), Gaussian::new(3));

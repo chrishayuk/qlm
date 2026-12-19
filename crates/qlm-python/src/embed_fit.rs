@@ -53,14 +53,19 @@ pub fn embed_svd<'py>(
     seed: u64,
     max_sweeps: usize,
 ) -> PyResult<Bound<'py, PyArray2<f64>>> {
-    let us = |a: &PyReadonlyArray1<'py, u64>| {
-        a.as_array().iter().map(|&x| x as usize).collect::<Vec<_>>()
+    // checked: a u64 offset or index that a usize cannot hold is refused, never truncated
+    let us = |a: &PyReadonlyArray1<'py, u64>, what: &str| {
+        (a.as_array().iter())
+            .map(|&x| {
+                usize::try_from(x).map_err(|_| err(format!("{what} {x} does not fit a usize")))
+            })
+            .collect::<PyResult<Vec<_>>>()
     };
     let p = Csr::new(
         shape.0,
         shape.1,
-        us(&indptr),
-        us(&indices),
+        us(&indptr, "indptr")?,
+        us(&indices, "indices")?,
         data.as_array().to_vec(),
     )
     .map_err(err)?;

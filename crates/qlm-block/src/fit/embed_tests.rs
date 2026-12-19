@@ -68,7 +68,14 @@ fn ppmi_refuses_malformed_input() {
         ppmi(&[vec![0], vec![1, 5]], 3, &spec()),
         Err(EmbedError::WordOutOfRange { sentence: 1, id: 5 })
     );
-    for offsets in [vec![0], vec![3], vec![-3], vec![1, 1]] {
+    for offsets in [
+        vec![0],
+        vec![3],
+        vec![-3],
+        vec![1, 1],
+        vec![i64::MIN],
+        vec![i64::MAX],
+    ] {
         let bad = PpmiSpec {
             offsets: offsets.clone(),
             alpha: 0.75,
@@ -78,6 +85,15 @@ fn ppmi_refuses_malformed_input() {
             "{offsets:?}"
         );
     }
+    // sizes from the vocabulary are checked, never wrapped
+    assert_eq!(
+        ppmi(&[vec![0]], usize::MAX, &spec()),
+        Err(EmbedError::Overflow("vocabulary + 2"))
+    );
+    assert_eq!(
+        ppmi(&[vec![0]], usize::MAX / 2, &spec()),
+        Err(EmbedError::Overflow("offsets x (vocabulary + 2)"))
+    );
     let none = PpmiSpec {
         offsets: vec![],
         alpha: 0.75,

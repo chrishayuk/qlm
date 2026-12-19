@@ -140,6 +140,12 @@ def check_refusals():
     assert refused(embed_svd, *args, 4, **dict(BUDGET, max_sweeps=0))
     bad = P.data.copy(); bad[0] = np.nan
     assert refused(embed_svd, args[0], args[1], bad, P.shape, 4, **BUDGET)
+    # guardian, 1ca81c9d: an intermediate offset past the entries was a panic, not a refusal
+    u = lambda xs: np.array(xs, dtype=np.uint64)
+    assert refused(embed_svd, u([0, 2, 1]), u([0]), np.array([1.0]), (2, 1), 1, **BUDGET)
+    assert refused(embed_svd, u([0, 1, 1]), u([0]), np.array([1.0]), (2, 1), 2, **BUDGET)  # rank above cols
+    assert refused(embed_svd, *args, 4, **dict(BUDGET, oversample=2**64 - 1))  # rank + oversample overflows
+    assert refused(embed_ppmi, [[0]], 3, [-2**63], ALPHA)  # no i64 magnitude
     print("ok: malformed input and budgets are refused")
 
 

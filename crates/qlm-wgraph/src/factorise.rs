@@ -40,12 +40,15 @@ pub enum FactoriseError {
     RankDeficient { column: usize },
     /// The eigensolver did not converge within its declared sweeps.
     NotConverged { sweeps: usize },
+    /// A size computed from the caller's shape or budget does not fit in a `usize` (named).
+    Overflow(&'static str),
 }
 
 impl fmt::Display for FactoriseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FactoriseError::Malformed(m) => write!(f, "a malformed sparse matrix: {m}"),
+            FactoriseError::Overflow(what) => write!(f, "{what} overflows"),
             FactoriseError::NotFinite => write!(f, "a value that is not finite"),
             FactoriseError::Rank { rank, rows, cols } => {
                 write!(
@@ -68,6 +71,9 @@ impl fmt::Display for FactoriseError {
 
 impl std::error::Error for FactoriseError {}
 
+/// The most `f64` values one allocation can hold (`isize::MAX` bytes).
+const MAX_VALUES: usize = isize::MAX as usize / std::mem::size_of::<f64>();
+
 impl Csr {
     /// A matrix from its parts. Refused: `indptr` not `rows + 1` long, not starting at 0, decreasing, or not ending at
     /// `indices.len()`; `indices` and `data` of different lengths; a row's columns not strictly increasing or not
@@ -80,18 +86,19 @@ impl Csr {
         data: Vec<f64>,
     ) -> Result<Csr, FactoriseError> {
         let bad = |m| Err(FactoriseError::Malformed(m));
-        if indptr.len() != rows + 1 || indptr[0] != 0 || indptr[rows] != indices.len() {
+        let offsets = (rows.checked_add(1)).ok_or(FactoriseError::Overflow("rows + 1"))?;
+        if indptr.len() != offsets || indptr[0] != 0 || indptr[rows] != indices.len() {
             return bad("indptr is not rows + 1 offsets from 0 to the entry count");
         }
         if indices.len() != data.len() {
             return bad("indices and data of different lengths");
         }
+        // every offset is checked before any is used: nondecreasing from 0 to the entry count keeps each in range
+        if indptr.windows(2).any(|w| w[0] > w[1]) {
+            return bad("indptr decreases");
+        }
         for r in 0..rows {
-            let (a, b) = (indptr[r], indptr[r + 1]);
-            if a > b {
-                return bad("indptr decreases");
-            }
-            let row = &indices[a..b];
+            let row = &indices[indptr[r]..indptr[r + 1]];
             if row.iter().any(|&c| c >= cols) || row.windows(2).any(|w| w[0] >= w[1]) {
                 return bad("a row's columns are not strictly increasing below cols");
             }
@@ -347,7 +354,19 @@ pub fn truncated_svd(a: &Csr, rank: usize, budget: &SvdBudget) -> Result<Svd, Fa
             cols: n,
         });
     }
-    let k = (rank + budget.oversample).min(m.min(n));
+    let k = (rank.checked_add(budget.oversample))
+        .ok_or(FactoriseError::Overflow("rank + oversample"))?
+        .min(m.min(n));
+    // the working matrices are cols x k and rows x k: each must be a length a Vec<f64> can have
+    for (dim, what) in [
+        (n, "cols x (rank + oversample)"),
+        (m, "rows x (rank + oversample)"),
+    ] {
+        match dim.checked_mul(k) {
+            Some(len) if len <= MAX_VALUES => {}
+            _ => return Err(FactoriseError::Overflow(what)),
+        }
+    }
     let mut g = Gaussian::new(budget.seed);
     let omega: Vec<f64> = (0..n * k).map(|_| g.sample()).collect();
     let mut q = a.mul(&omega, k);

@@ -49,12 +49,15 @@ pub enum EmbedError {
     Alpha(f64),
     /// The factorisation refused.
     Factorise(FactoriseError),
+    /// A size computed from the vocabulary does not fit in a `usize` (named).
+    Overflow(&'static str),
 }
 
 impl std::fmt::Display for EmbedError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             EmbedError::EmptyVocabulary => write!(f, "a vocabulary of 0 words"),
+            EmbedError::Overflow(what) => write!(f, "{what} overflows"),
             EmbedError::EmptyCorpus => write!(f, "a corpus without a word"),
             EmbedError::WordOutOfRange { sentence, id } => {
                 write!(
@@ -89,7 +92,8 @@ impl PpmiSpec {
             return Err(EmbedError::NoOffsets);
         }
         for (i, &o) in self.offsets.iter().enumerate() {
-            if o == 0 || o.abs() > PAD || self.offsets[..i].contains(&o) {
+            // unsigned_abs: i64::MIN has no i64 magnitude
+            if o == 0 || o.unsigned_abs() > PAD.unsigned_abs() || self.offsets[..i].contains(&o) {
                 return Err(EmbedError::Offset(o));
             }
         }
@@ -107,8 +111,10 @@ pub fn ppmi(sentences: &[Vec<usize>], v: usize, spec: &PpmiSpec) -> Result<Csr, 
     if v == 0 {
         return Err(EmbedError::EmptyVocabulary);
     }
-    let (end, start, width) = (v, v + 1, v + 2);
-    let cols = spec.offsets.len() * width;
+    let width = (v.checked_add(2)).ok_or(EmbedError::Overflow("vocabulary + 2"))?;
+    let (end, start) = (v, v + 1);
+    let cols = (spec.offsets.len().checked_mul(width))
+        .ok_or(EmbedError::Overflow("offsets x (vocabulary + 2)"))?;
     // co-occurrence pairs, then counted by sorting: (word, context)
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (si, s) in sentences.iter().enumerate() {
