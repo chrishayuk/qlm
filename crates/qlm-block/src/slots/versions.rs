@@ -114,16 +114,19 @@ pub fn is_version(g: &Graph, v: NodeId) -> bool {
         && targets(g, v, STATE_OF).len() == 1
 }
 
-/// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of`) and it was not
-/// retired. A node never superseded (a Token, an unedited mention) is current; a superseded one is not, and keeps
-/// what it held for reads as of its time. A slot's head version is its only version without a successor. The one
-/// definition every eligibility check uses.
+/// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of` from a node the
+/// cycle did not reject) and it was not retired. A node never superseded (a Token, an unedited mention) is current; a
+/// superseded one is not, and keeps what it held for reads as of its time. A slot's head version is its only version
+/// without a successor. A node the cycle's goal test rejected (`crate::cycle::REJECTED`, kept as evidence) is never
+/// current, and as a successor it supersedes nothing, as an effect state's rejected step never did. The one definition every eligibility check and
+/// every state chain uses.
 pub fn is_current(g: &Graph, n: NodeId) -> bool {
     // a node that is not on the graph is not current; any `retired` attribute retires (its code is read elsewhere)
     let on_graph = g.kind(n).is_some();
-    let superseded = (g.types.get(VERSION_OF)).is_some_and(|r| !g.incoming(n, r).is_empty());
+    let superseded = (g.types.get(VERSION_OF))
+        .is_some_and(|r| (g.incoming(n, r).into_iter()).any(|s| !crate::cycle::is_rejected(g, s)));
     let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some());
-    on_graph && !superseded && !retired
+    on_graph && !crate::cycle::is_rejected(g, n) && !superseded && !retired
 }
 
 /// The write that makes `new` supersede `old` (C2, for any kind): one edge `new --version_of--> old`, nothing else.
