@@ -27,6 +27,9 @@ Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
 and change one directed edge. Trace which prediction or later computation changes, which witnesses
 survive and which unrelated bindings stay intact.
 
+Read the [native acquisition assessment](native-acquisition.md) and
+[Python dependency register](python-debt.md) before changing training or execution.
+
 ## The elements
 
 | element | document | responsibility |
@@ -43,7 +46,7 @@ survive and which unrelated bindings stay intact.
 | readout | [readout.md](readout.md) | expressing the resulting state as language |
 | learning | [learning.md](learning.md) | how each part is learned, and what is allowed |
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
-| code | [code.md](code.md) | crates and their layering, where code goes, how Python wraps the engine |
+| code | [code.md](code.md) | crates and their layering, where code goes, optional Python interfaces |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
 | review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 

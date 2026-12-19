@@ -1,9 +1,12 @@
 <!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
 
 ## What did we unify?
+<!-- Give the Rust CLI reproduction without Python, including acquisition and inference
+where applicable. Trace the same graph evidence through both. Name any untested stages. -->
 
 ## What did we remove?
-<!-- The superseded mechanism, and if it is not removed here, its removal condition. -->
+<!-- Link the deletion diff, migrated callers and Python debt IDs before and after.
+Identify any independent references and show that their outputs cannot enter the model. -->
 
 ## Which principle does this advance?
 

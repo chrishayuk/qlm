@@ -3,6 +3,11 @@
 How each part of QLM is learned. The constraint is in [principles.md](principles.md) §3. The audit of every
 procedure is [`../stocktake/09-learning-audit.md`](../stocktake/09-learning-audit.md).
 
+**Owner rule, 19 December 2026.** Rust owns every fit including vocabulary, loss,
+optimisation, state construction and checkpoint assembly. The table records historical
+implementations. Research-layer entries cannot feed a new candidate. See the
+[Python register](python-debt.md) and [lifecycle rule](principles.md#rust-only-model-lifecycle).
+
 **Status (2026-12-08):** [credit-audit.md](credit-audit.md) audits, at the level of the code, every place where credit
 passes from one component back into another, classifies each place (A allowed, B transitional, C not allowed), and
 plans the replacements. **One class-C fit is in the current references.** The dv3 story read was fitted through the
@@ -11,7 +16,7 @@ public checkpoints bc and fr contain no class-C fit.
 
 | what is learned | method | derivatives | where |
 |---|---|---|---|
-| embeddings, classes | counting, PPMI, SVD, k-means | none | research layer |
+| embeddings, classes | counting, PPMI, SVD, k-means | none | `qlm_block::fit::embed` for PPMI and SVD, historical research layer for classes |
 | contextual roles | Baum-Welch (EM); role projection by SVD | none | `qlm_block::fit::hmm` |
 | lift tables, triggers, counted gates, n-gram memory | counting with smoothing | none | `qlm_wgraph::lift`, `qlm_block` |
 | readout, signed decoder | convex penalised log-linear fit (L-BFGS in the research layer over the engine's objective; Newton in the decoder) | local, one component | `qlm_block::readout::linear`, `qlm_wgraph::decoder` |

@@ -459,3 +459,36 @@ fn an_admitted_read_with_unadmitted_content_is_refused_before_writing() {
     assert!(!out.exists(), "the refusal wrote nothing");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Probe the fit objective on the exact rows offered by the live graph.
+/// No optimiser, private history or second implementation of the readout.
+#[test]
+fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
+    let m = with_roles(false, &[], 17);
+    let model = parts(&m);
+    let c = Composition::from_sections(exact_sections(&m), &model.vocab).unwrap();
+    let docs = [vec![1, 1, m.end(), 1, 2, m.end()], vec![1, 2, m.end()]];
+    for doc in docs {
+        let mut live = c.session(&m, Policy::Threshold, doc.len()).unwrap();
+        let mut observed = Vec::new();
+        for t in doc {
+            let base = live.base();
+            assert!(matches!(base.read_path(), ReadPath::Graph { .. }));
+            let x = base.readout_input();
+            let (loss, _) = readout::linear::nll_grad(&x, &[t], m.width(), &m.readout.w, m.v1());
+            assert!((loss + base.next_log_probs()[t]).abs() < 1e-12);
+            let (lp, report) = live.next_with_evidence().unwrap();
+            assert_eq!(report.tokens, observed);
+            assert!(report.uncovered_steps.is_empty());
+            assert!(report.covered.iter().any(|f| f.name() == "exact"));
+            for read in &report.reads {
+                read.check().unwrap();
+            }
+            assert_eq!(lp[t].to_bits(), live.push(t as u32).unwrap().to_bits());
+            let graph = live.document().graph();
+            let node = *graph.token_nodes().last().unwrap();
+            assert_eq!(graph.token(node), Some(t as i64));
+            observed.push((node, t as u32));
+        }
+    }
+}

@@ -43,6 +43,13 @@ CASES = {
         ("checkpoint_capabilities", "a_checkpoint_loaded_session_executes_the_acquired_capability"),
         ("checkpoint_capabilities", "the_numeric_read_refuses_ids_it_cannot_resolve"),
     ],
+    "ARCH-09": [
+        ("native_write", "graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries"),
+        ("native_write", "the_exact_memory_composition_round_trips_and_is_read"),
+        ("exact_mix", "the_operator_reads_its_context_from_the_token_nodes"),
+        ("qlm_block", "fit::embed::tests::the_embedding_is_u_root_s_and_deterministic"),
+        ("qlm_block", "fit::relevance::tests::running_sums_form_the_reference_system"),
+    ],
 }
 
 
