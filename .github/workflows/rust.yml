@@ -41,3 +41,11 @@ jobs:
         run: cargo build --workspace --release --locked --lib --bins
       - name: Test
         run: cargo test --workspace --release --locked
+      - name: Graph dependence on the frozen development cases
+        run: sh scripts/architecture/graph-dependence.sh target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GRAPH-DEPENDENCE-001-${{ github.sha }}
+          path: target/graph-dependence-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: warn

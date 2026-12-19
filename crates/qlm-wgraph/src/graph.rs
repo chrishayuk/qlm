@@ -630,3 +630,20 @@ impl std::fmt::Debug for Graph {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(feature = "test-permutation")]
+impl Graph {
+    pub(crate) fn permute_sparse_index(&mut self, ids: &[NodeId]) -> Result<(), StateError> {
+        if !self.trace.is_empty() || !self.all_addr.is_empty() {
+            return Err(StateError::Malformed(
+                "expected a graph without decoder scratch state",
+            ));
+        }
+        for index in &mut self.index {
+            for nodes in index.values_mut() {
+                *nodes = nodes.iter().map(|&n| ids[n]).collect();
+            }
+        }
+        Ok(())
+    }
+}

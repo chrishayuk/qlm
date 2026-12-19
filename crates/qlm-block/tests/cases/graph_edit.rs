@@ -778,3 +778,50 @@ fn successive_mention_edits_keep_each_version_and_each_result_reads_its_own() {
         "replay reproduces the chain"
     );
 }
+
+#[test]
+fn graph_dependence_001_arithmetic() {
+    use super::score::{compare, measure, Expect};
+    let run = |which: usize, control: bool| {
+        measure(|| {
+            // Identical supplied Results in both graphs. Only the chosen endpoint changes.
+            let (mut s, results) = with_earlier_results(&["3", "10"]);
+            let mention = s.mentions()[0].node;
+            let to = results[which];
+            s.apply_graph_edit(R::MentionRepoint { mention, to })
+                .unwrap();
+            assert_eq!(s.mentions()[0].is, Some(to));
+            if control {
+                let order = s.document().graph().token_sequence().unwrap();
+                s.apply_graph_edit(R::ControlEdge {
+                    from: order[2],
+                    to: order[0],
+                })
+                .unwrap();
+            }
+            push_words(&mut s, &ANSWER);
+            let p = s.next_log_probs().unwrap();
+            let g = s.document().graph();
+            (
+                vec![p],
+                serde_json::json!({"supplied":results,"mention":mention,"to":to,
+            "mode":g.provenance(to).unwrap().mode.name(),"work":s.step_costs().work,"control":control}),
+            )
+        })
+    };
+    let full = run(0, false);
+    compare(
+        "arithmetic/control",
+        &[id("7")],
+        &full,
+        &run(0, true),
+        Expect::Equal,
+    );
+    compare(
+        "arithmetic/redirect",
+        &[id("7")],
+        &full,
+        &run(1, false),
+        Expect::Lower,
+    );
+}

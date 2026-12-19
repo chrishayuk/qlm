@@ -806,3 +806,6 @@ mod slot_edit;
 
 #[path = "cases/slot_identity_sets.rs"]
 mod slot_identity_sets;
+
+#[path = "dependence/semantic.rs"]
+mod graph_dependence_001;
