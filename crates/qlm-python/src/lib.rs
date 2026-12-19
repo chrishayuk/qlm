@@ -69,6 +69,7 @@ mod compose_numeric;
 mod cycle;
 mod decoder;
 mod effects;
+mod embed_fit;
 mod exact;
 mod features;
 mod graph;
@@ -128,6 +129,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_state::register(m)?;
     graph_address::register(m)?;
     graph_dense::register(m)?;
+    embed_fit::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
