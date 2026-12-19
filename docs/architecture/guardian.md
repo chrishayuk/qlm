@@ -24,6 +24,35 @@ them from text? A trace of a discarded explanation cannot answer that question.
 These are review responsibilities. GitHub branch protection and reviewer permissions are
 separate repository settings.
 
+## Major integration review
+
+**If the graph disappeared, which parts of this model would still work?**
+
+Repeat all three reviews on the combined tree at each major integration milestone, including
+a stack entering main, a new native checkpoint composition and a model proposed for promotion.
+Review the interactions even when every component has approval. Record the base and integrated
+SHAs, checkpoint digest or fixture, policy sources, reviewer and reproducible commands.
+The independent guardian gives a verdict for each review. Delivery records empirical acceptance
+separately. Revisit affected findings whenever the integrated path changes.
+
+| Review | Evidence required on the integrated path |
+|---|---|
+| Architecture | Trace ordinary input through acquisition, reload, prediction, edit and replay. Identify which graph nodes and directed edges choose candidates, which decisions consume them and which caches can be rebuilt. Identify any result still computable from words, positions or a private store alone. |
+| Information loss | At each reduction, name the distinctions the next operation requires. Follow equal labels, repeated values, competing witnesses and corrections through projection. Invalidate one dependency and verify the other remains usable. Record the first irreversible loss, owner and exit test in the register. |
+| Causal behaviour | Predict the direction of the change before testing. Hold words, parameters and budgets fixed. Redirect a relevant edge, remove its support, add an irrelevant edge, undo and replay. Check unaffected distributions bit for bit. Permute node identifiers consistently and compare witnesses under a one-to-one mapping, including multiplicity, weights, revisions, pins and provenance. |
+
+For every active read, report the number of eligible examples, successful constructions,
+directional changes, invariant controls, refusals and incomplete runs. Separate supplied
+fixtures from acquired policies and ordinary held-out language. Distinguish a prediction
+that survives edge removal from a typed refusal or a read that never ran. Check whether a
+sequence-only control reproduces the intact computation. A crash on deleting graph storage
+does not demonstrate dependence on a relationship.
+
+Attach the three verdicts and evidence to the integration record. Mark missing evidence
+untested and keep the corresponding claim open. Classify differences as consistent
+renumbering, a declared semantic effect or unexplained. Any unexplained difference blocks
+acceptance. Technical CI and component approvals cannot substitute for these verdicts.
+
 ## Production PR checklist
 
 Keep the seven headings in the [PR template](../../.github/pull_request_template.md).
