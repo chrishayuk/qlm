@@ -1,7 +1,7 @@
 """DEL4-native-0 N0a-minimal: embedding, least-squares relevance and penalised readout, from scratch.
 
-Every mechanism is the engine's (qlm.learn). This file only orders the steps, holds the
-declared settings and writes the result with the engine's native writer. Nothing is
+Historical experimental driver. Vocabulary, state acquisition and checkpoint orchestration
+still require convergence before another fit. Nothing is
 inherited from B2Y: no array, no vocabulary file, no embedding file and no base checkpoint.
 
 Without --fit it checks the inputs and the engine API, prints the plan, and stops.
@@ -63,13 +63,16 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def load_population(population_dir):
+def load_stories(population_dir):
     manifest = pinned_manifest(population_dir, MANIFEST, MANIFEST_SHA256)
-    out = {}
-    for role in ("statistics", "readout"):
-        stories = checked_stories(population_dir, manifest[role], role)
-        out[role] = [line.split() for _, lines in stories for line in lines]
-    return out
+    return {role: [[line.split() for line in lines]
+                   for _, lines in checked_stories(population_dir, manifest[role], role)]
+            for role in ("statistics", "readout")}
+
+
+def load_population(population_dir):
+    return {role: [sentence for story in stories for sentence in story]
+            for role, stories in load_stories(population_dir).items()}
 
 
 def vocabulary(sentences):
