@@ -1,0 +1,53 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+import fit_n0a as f
+
+
+class FitN0a(unittest.TestCase):
+    def test_vocabulary_is_by_count_then_word_and_needs_unk(self):
+        self.assertEqual(f.vocabulary([["b", "a", "<unk>"], ["a", "c", "b", "a"]]), ["a", "b", "<unk>", "c"])
+        with self.assertRaisesRegex(ValueError, "<unk>"):
+            f.vocabulary([["a"]])
+
+    def test_unknown_readout_words_map_to_unk_and_empty_lines_drop(self):
+        wid = {"a": 0, "<unk>": 1}
+        self.assertEqual(f.encode([["a", "zz"], []], wid), [[0, 1]])
+
+    def test_config_declares_every_format3_key_and_no_legacy_key(self):
+        c = f.config(64, 16, 30000)
+        for k in ("attention", "memory_semantics", "use_memory"):
+            self.assertIn(k, c)
+        for k in ("use_ffn", "role", "requires", "policies"):
+            self.assertNotIn(k, c)
+        self.assertEqual(sorted(f.POLICIES), sorted(
+            ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]))
+        self.assertTrue(all(v is None for v in f.POLICIES.values()))
+
+    def test_population_other_than_the_cleared_one_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / f.MANIFEST).write_text("{}")
+            with self.assertRaisesRegex(ValueError, "not the cleared population"):
+                f.load_population(d)
+
+    def test_engine_without_the_api_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "qlm"
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text("ENGINE_REVISION = 'x'\n")
+            (pkg / "learn.py").write_text("def embed_ppmi(): pass\n")
+            import sys
+            saved = {k: sys.modules.pop(k) for k in list(sys.modules) if k == "qlm" or k.startswith("qlm.")}
+            try:
+                with self.assertRaisesRegex(RuntimeError, "lacks"):
+                    f.engine(d)
+            finally:
+                sys.path.remove(d)
+                for k in [k for k in sys.modules if k == "qlm" or k.startswith("qlm.")]:
+                    del sys.modules[k]
+                sys.modules.update(saved)
+
+
+if __name__ == "__main__":
+    unittest.main()
