@@ -46,8 +46,9 @@ pub enum Binding<'a> {
 /// computations once): produced as `prov` says, derived from exactly `operands` in order, at `level` (None: no
 /// level), retained (held by a saying or committed, [`super::selection::is_held`]) and eligible for current
 /// computation (C6); the provenance carries the operation's content id (a supplied entry's or a capability's), so two
-/// operations with one name are never equivalent. Two such Results are refused, typed ([`AMBIGUOUS_EQUIVALENT`]),
-/// never one picked. Addressed through the graph's own reverse `derived_from` index on the first operand; nothing is
+/// operations with one name are never equivalent. Two distinct such Results, or eligibility the graph cannot decide,
+/// are refused, typed ([`RefusalReason::Undecided`], a cut), never one picked; a repeated operand is one Result. A
+/// Result without a value is not a computation to reuse, so it never matches. Addressed through the graph's own reverse `derived_from` index on the first operand; nothing is
 /// cached. A read's own fresh candidates are not retained until a saying or a commit holds them, so two derivations
 /// within one read are never merged, and the derivation set (its items, scores and probabilities) is unchanged.
 fn equivalent(
@@ -71,6 +72,7 @@ fn equivalent(
         let same = g.kind(r) == Some(qlm_wgraph::NodeKind::Result)
             && g.provenance(r) == Some(prov)
             && g.attr(r, t.quantity.level) == level
+            && g.attr(r, t.quantity.value).is_some()
             && (g.edges(r, from).iter().map(|e| e.dst)).eq(operands.iter().copied())
             && super::selection::is_held(g, r);
         let undecided = |u| StepRefusal::new(RefusalReason::Undecided(u));
@@ -258,11 +260,11 @@ impl Transform for InvokeTransform<'_> {
             .map_err(|e| StepRefusal::new(RefusalReason::Invalid(e)))?;
         // constitution rule 4: an equivalent computation the graph already holds is that computation, evaluated
         // once (nothing executes, no work is spent)
-        if let Some(n) = equivalent(g, t, &prov, &nodes, level.as_ref())? {
+        // (equivalence matches only Results with a value: one without is not a computation to reuse)
+        let held = equivalent(g, t, &prov, &nodes, level.as_ref())?;
+        if let Some((n, value)) = held.and_then(|n| g.attr(n, t.quantity.value).map(|v| (n, v))) {
             // held to this read's bounds on the value, as a fresh Result is: the ALU's result bits and the caller's
             // result bound. Not to the execution's (steps, work bits): nothing executes.
-            let value = (g.attr(n, t.quantity.value))
-                .ok_or_else(|| invalid("a held Result without a value"))?;
             if (self.alu.limits().result_bits()).is_some_and(|bits| value.bits() > bits) {
                 return Err(StepRefusal::new(RefusalReason::Bound));
             }

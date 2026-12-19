@@ -214,3 +214,21 @@ fn undecidable_eligibility_is_typed_and_a_cut() {
     );
     assert_eq!(got.reason.class(), RefusalClass::Undecided);
 }
+
+/// A Result without a value is not a computation to reuse (guardian, 16:4x on #225: no new untyped refusal for it).
+#[test]
+fn a_result_without_a_value_is_never_equivalent() {
+    let (mut g, t) = graph();
+    let [a, b] = operands(&mut g);
+    let r = g.add_node(NodeKind::Result, prov(1)).unwrap();
+    for o in [a, b] {
+        g.add_edge(r, t.quantity.derived_from, o, 1.0).unwrap();
+    }
+    g.set_attr(r, t.quantity.level, Value::int(1)).unwrap();
+    let c = g.types.id(names::COMMITTED);
+    g.set_attr(r, c, Value::Bool(true)).unwrap();
+    assert_eq!(
+        equivalent(&g, &t, &prov(1), &[a, b], Some(&Value::int(1))),
+        Ok(None)
+    );
+}
