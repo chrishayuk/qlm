@@ -21,7 +21,8 @@ Show how one dependency can change without invalidating another. -->
 
 ## Relationship-only intervention
 <!-- Causal behaviour review. Give the predicted direction, removal, irrelevant-edge,
-renumbering, undo and replay results. Count incomplete and refused cases separately. -->
+renumbering, undo and replay results. At milestones link the fixed-population ablations,
+signed bits lost, changed distributions and coverage per read and overall. -->
 <!-- Can changing only a relationship (words, values and parameters fixed) demonstrate the effect? Name the test. -->
 
 ## Missing, ambiguous or exhausted
