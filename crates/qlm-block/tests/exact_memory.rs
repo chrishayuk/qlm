@@ -227,6 +227,14 @@ fn evidence_reports_types_and_totals() {
 
 #[test]
 fn every_distribution_sums_to_one() {
+    // [1,2] occurs only at the start while [1,3] has a left extension.
+    let ids = [1, 2, 1, 3];
+    let mixed = ExactMemory::build(&ids, 4, cfg(3)).unwrap();
+    assert_eq!(
+        mixed,
+        ExactMemory::build_documents(&[&ids], 4, cfg(3)).unwrap()
+    );
+    assert!((mixed.dist(&[1]).unwrap().iter().sum::<f64>() - 1.).abs() < 1e-12);
     let toks: Vec<u32> = (0..500u32).map(|i| (i * 7 + i / 3) % 11).collect();
     let m = ExactMemory::build(&toks, 12, cfg(4)).unwrap();
     for i in 0..60 {
@@ -434,7 +442,8 @@ fn a_single_document_always_uses_the_same_normalized_counter() {
     archived[1].count.insert(row, 0);
     let loaded = ExactMemory::from_tables(4, cfg(3), archived.clone()).unwrap();
     assert_eq!(loaded.tables(), archived);
-    assert!((loaded.dist(&[1]).unwrap().iter().sum::<f64>() - 1.75).abs() < 1e-12);
+    assert_eq!(loaded.dist(&[1]), m.dist(&[1]));
+    assert_eq!(loaded.evidence(&[1]), m.evidence(&[1]));
 }
 
 #[test]

@@ -13,8 +13,8 @@
 //! smoothed unigram p_1(w) ∝ n_1(w) + floor and, for each context length L = 1..=N - 1 whose
 //! context (the last L tokens of h) has rows in order L + 1, interpolates
 //! p_{L+1}(w) = max(n(w) - D, 0) / T + (D · types / T) · p_L(w),
-//! with T the sum of the context's counts and `types` its number of rows (rows with count 0
-//! included for historical tables). A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
+//! with T the sum of the context's counts and `types` its number of positive counts.
+//! Stored zero rows carry no evidence and receive no discount. A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
 //! discount D is used at every order.
 //!
 //! Context keys pack the context's tokens at [`ExactMemory::bits`] bits each, oldest token most
@@ -56,6 +56,10 @@ impl OrderRows {
     pub fn is_empty(&self) -> bool {
         self.ctx.is_empty()
     }
+    fn positive_types(&self, rows: std::ops::Range<usize>) -> usize {
+        self.count[rows].iter().filter(|&&count| count > 0).count()
+    }
+
     /// The row range of context `key` (empty when the context was never seen).
     pub fn range(&self, key: u64) -> std::ops::Range<usize> {
         let a = self.ctx.partition_point(|&c| c < key);
@@ -69,7 +73,7 @@ impl OrderRows {
 pub struct ContextEvidence {
     /// Context length L (tokens); the rows are order L + 1's.
     pub length: usize,
-    /// Rows of the context (distinct next tokens).
+    /// Distinct next tokens with positive counts.
     pub types: usize,
     /// Sum of the rows' counts.
     pub total: u64,
@@ -94,6 +98,7 @@ pub fn key_bits(vocab: usize) -> u32 {
 #[derive(Debug, PartialEq, Eq)]
 pub enum DocumentError {
     Config(String),
+    Tables(String),
     Capacity,
     Token {
         document: usize,
@@ -106,9 +111,12 @@ pub enum DocumentError {
 impl std::fmt::Display for DocumentError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Config(msg)=>f.write_str(msg),
+            Self::Config(msg) | Self::Tables(msg) => f.write_str(msg),
             Self::Capacity=>f.write_str("exact memory corpus exceeds u32 count capacity"),
-            Self::Token{document,offset,id,vocab}=>write!(f,"token {id} outside the vocabulary 0..{vocab} at document {document}, offset {offset}"),
+            Self::Token {document, offset, id, vocab} => write!(
+                f,
+                "token {id} outside the vocabulary 0..{vocab} at document {document}, offset {offset}"
+            ),
         }
     }
 }
@@ -117,6 +125,8 @@ impl std::error::Error for DocumentError {}
 impl ExactMemory {
     /// Count tables from a token stream (every id below `vocab`). The stream is taken as one
     /// sequence: separators (e.g. END between sentences) are ordinary tokens the caller inserts.
+    /// Identical to one document, including on the frozen B2Y and N0a-r2x
+    /// tables, which contain no zero continuation rows.
     pub fn build(tokens: &[u32], vocab: usize, config: ExactConfig) -> Result<Self, String> {
         Self::build_documents(&[tokens], vocab, config).map_err(|e| e.to_string())
     }
@@ -147,7 +157,7 @@ impl ExactMemory {
             }
         }
         let orders = build::document_rows(docs, config.order, key_bits(vocab));
-        Self::from_tables(vocab, config, orders).map_err(DocumentError::Config)
+        Self::from_tables(vocab, config, orders).map_err(DocumentError::Tables)
     }
 
     /// A memory from its tables (as [`ExactMemory::tables`] gives them, or from the reference's
@@ -276,7 +286,7 @@ impl ExactMemory {
                 let r = o.range(key);
                 Some(ContextEvidence {
                     length: l,
-                    types: r.len(),
+                    types: o.positive_types(r.clone()),
                     total: o.count[r].iter().map(|&c| c as u64).sum(),
                 })
             })
@@ -313,11 +323,14 @@ impl ExactMemory {
             if tot <= 0.0 {
                 continue;
             }
-            let back = d * r.len() as f64 / tot;
+            let back = d * o.positive_types(r.clone()) as f64 / tot;
             for x in p.iter_mut() {
                 *x *= back;
             }
             for i in r {
+                if o.count[i] == 0 {
+                    continue;
+                }
                 record(l, o.next[i], o.count[i] as u64, back);
                 p[o.next[i] as usize] += (o.count[i] as f64 - d).max(0.0) / tot;
             }
