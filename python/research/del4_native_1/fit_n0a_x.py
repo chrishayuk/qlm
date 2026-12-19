@@ -39,12 +39,12 @@ FIT = {"positions": 25000, "start": (1.0, 0.0), "maxiter": 100,
        "positions_rule": "first whole held-out stories while the running total stays within the cap"}
 
 
-def verify_base(ckpt):
-    """N0a-r2's arrays and vocabulary, each array checked against its manifest sha256."""
+def verify_base(ckpt, expected_id=N0A_R2_ID):
+    """The base's arrays and vocabulary, each array checked against its manifest sha256."""
     ckpt = Path(ckpt)
     man = json.loads((ckpt / "manifest.json").read_text())
-    if man["checkpoint_id"] != N0A_R2_ID:
-        raise ValueError(f"{ckpt} is {man['checkpoint_id']}, not N0a-r2")
+    if man["checkpoint_id"] != expected_id:
+        raise ValueError(f"{ckpt} is {man['checkpoint_id']}, not the declared base {expected_id}")
     arrays = {}
     for name in BASE_ARRAYS:
         entry = man["arrays"][name]
@@ -152,10 +152,10 @@ def engine(package):
     return qlm, learn
 
 
-def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit):
+def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N0A_R2_ID, name="N0a-r2x"):
     qlm, learn = engine(package)
     so = Path(package) / base.ENGINE_SO
-    man, arrays, vocab = verify_base(n0a_r2)
+    man, arrays, vocab = verify_base(n0a_r2, base_id)
     pop = base.load_population(population_dir)
     if base.vocabulary(pop["statistics"]) != vocab:
         raise ValueError("the population's vocabulary is not N0a-r2's")
@@ -172,7 +172,7 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit):
     wid = {w: i for i, w in enumerate(vocab)}
     end = len(vocab)
     stream = memory_stream(base.encode(pop["statistics"], wid) + base.encode(pop["readout"], wid), end)
-    plan = dict(engine=qlm.ENGINE_REVISION, engine_so_sha256=base.sha256(so), base=N0A_R2_ID,
+    plan = dict(engine=qlm.ENGINE_REVISION, engine_so_sha256=base.sha256(so), base=base_id,
                 population=base.MANIFEST_SHA256, heldout=HELDOUT_SHA256, memory_tokens=int(len(stream)),
                 memory=MEMORY, fit=FIT, fit_stories=len(fit_set), fit_positions=n_fit,
                 check_stories=len(check_set), check_positions=n_check, out=str(out_dir), do_fit=do_fit)
@@ -217,12 +217,12 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit):
             "composition": {"writer": "del4_native_1/fit_n0a_x.py", "sources": sources}}
     mp = dict(man["provenance"]["model"])
     mp["writer"] = "del4_native_1/fit_n0a_x.py"
-    mp["sources"] = mp["sources"] + [{"path": "DEL4-N0a-r2/weights", "sha256": N0A_R2_ID}]
+    mp["sources"] = mp["sources"] + [{"path": str(n0a_r2), "sha256": base_id}]
     native = {"vocab": vocab, "arrays": arrays, "ints": {}, "config": {k: v for k, v in man["config"].items()
                                                                     if k in base.CONFIG_KEYS},
               "model_provenance": mp, "policies": base.POLICIES,
               "hashes": {"engine": plan["engine_so_sha256"], "population": base.MANIFEST_SHA256}}
-    final = out_dir / "N0a-r2x"
+    final = out_dir / name
     qlm.block.write_sections(None, str(final), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), provenance=prov,
                              native=native, exact=mem, exact_prefix=[end], mixture=mixture,
                              composition=["exact_memory"])
@@ -244,5 +244,7 @@ if __name__ == "__main__":
     p.add_argument("heldout_dir", type=Path)
     p.add_argument("out_dir", type=Path)
     p.add_argument("--fit", action="store_true")
+    p.add_argument("--base-id", default=N0A_R2_ID, help="the declared base checkpoint id")
+    p.add_argument("--name", default="N0a-r2x")
     a = p.parse_args()
-    run(a.package, a.n0a_r2, a.population_dir, a.heldout_dir, a.out_dir, a.fit)
+    run(a.package, a.n0a_r2, a.population_dir, a.heldout_dir, a.out_dir, a.fit, a.base_id, a.name)

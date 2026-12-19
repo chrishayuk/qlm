@@ -142,18 +142,18 @@ def decimal_strings(value):
     raise TypeError(f"cannot record {type(value).__name__} in a manifest")
 
 
-def write(qlm, out, vocab, arrays, cfg, sources, hashes, readout_sentences):
+def write(qlm, out, vocab, arrays, cfg, sources, hashes, readout_sentences, settings=None):
     native = {"vocab": vocab, "arrays": arrays, "ints": {}, "config": cfg,
               "model_provenance": {"writer": "del4_native_1/fit_n0a.py", "sources": sources,
                                    "absent_by_design": ABSENT_BY_DESIGN,
-                                   "settings": decimal_strings(SETTINGS),
+                                   "settings": decimal_strings(settings or SETTINGS),
                                    "readout_sentences": readout_sentences},
               "policies": POLICIES, "hashes": hashes}
     qlm.block.write_sections(None, str(out), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                              provenance={}, native=native)  # keyed by section; native-0a writes none
 
 
-def fit_readout(learn, x, y, v1, lam_w, lam_b, maxiter):
+def fit_readout(learn, x, y, v1, lam_w, lam_b, maxiter, tolerances=None):
     from scipy.optimize import minimize
     # The width is the vocabulary plus END, never the largest target seen: a word absent from
     # the fitted rows still needs its column.
@@ -167,20 +167,27 @@ def fit_readout(learn, x, y, v1, lam_w, lam_b, maxiter):
         return value, np.asarray(grad).ravel()
 
     result = minimize(f, np.zeros(np.prod(shape)), jac=True, method="L-BFGS-B",
-                      options={"maxiter": maxiter})
+                      options={"maxiter": maxiter, **(tolerances or {})})
     return result.x.reshape(shape), dict(nll=float(result.fun), iterations=int(result.nit),
                                          converged=bool(result.success), message=str(result.message))
 
 
-def run(package, population_dir, out_dir, do_fit, slice_=None):
-    """slice_ = (statistics sentences, readout sentences, maxiter) for a cost check, never a result."""
+def run(package, population_dir, out_dir, do_fit, slice_=None, readout_maxiter=None, tolerances=None):
+    """slice_ = (statistics sentences, readout sentences, maxiter) for a cost check, never a result.
+    readout_maxiter and tolerances (L-BFGS-B ftol, gtol) override the declared readout settings; both are
+    recorded in the model provenance."""
+    settings = json.loads(json.dumps(SETTINGS))
+    if readout_maxiter is not None:
+        settings["readout"]["maxiter"] = readout_maxiter
+    if tolerances:
+        settings["readout"]["tolerances"] = tolerances
     qlm, learn = engine(package)
     so = Path(package) / ENGINE_SO
     pop = load_population(population_dir)
     vocab = vocabulary(pop["statistics"])
     wid = {w: i for i, w in enumerate(vocab)}
     stats, readout = encode(pop["statistics"], wid), encode(pop["readout"], wid)
-    n_ro, maxiter = SETTINGS["readout"]["sentences"], SETTINGS["readout"]["maxiter"]
+    n_ro, maxiter = settings["readout"]["sentences"], settings["readout"]["maxiter"]
     if slice_ is not None:
         n_stats, n_ro, maxiter = slice_
         if min(slice_) < 1:
@@ -244,12 +251,12 @@ def run(package, population_dir, out_dir, do_fit, slice_=None):
     log[-1]["stage_checkpoint_id"] = stage_id
     log[-1]["end_targets"] = end_targets
     ro = SETTINGS["readout"]
-    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), v1, ro["lam_w"], ro["lam_b"], maxiter)
+    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), v1, ro["lam_w"], ro["lam_b"], maxiter, tolerances)
     if w.shape != (2 * d + 1, v1):
         raise RuntimeError(f"readout is {w.shape}, expected {(2 * d + 1, v1)}")
     stage("readout")
     final = out_dir / ("slice-cost-check" if slice_ else "N0a-minimal")
-    write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes, n_used)
+    write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes, n_used, settings)
     stage("written")
     m = json.loads((final / "manifest.json").read_text())
     report = dict(plan, readout_fit=fit, stages=log, checkpoint=str(final),
@@ -266,7 +273,12 @@ if __name__ == "__main__":
     parser.add_argument("population_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--fit", action="store_true")
+    parser.add_argument("--readout-maxiter", type=int, help="override the declared readout maxiter (recorded)")
+    parser.add_argument("--readout-tol", nargs=2, type=float, metavar=("FTOL", "GTOL"),
+                        help="L-BFGS-B convergence tolerances (recorded)")
     parser.add_argument("--slice", nargs=3, type=int, metavar=("STATS", "READOUT", "MAXITER"),
                         help="a bounded cost check on prefixes; its checkpoint is never measured")
     args = parser.parse_args()
-    run(args.package, args.population_dir, args.out_dir, args.fit, tuple(args.slice) if args.slice else None)
+    tol = dict(ftol=args.readout_tol[0], gtol=args.readout_tol[1]) if args.readout_tol else None
+    run(args.package, args.population_dir, args.out_dir, args.fit, tuple(args.slice) if args.slice else None,
+        args.readout_maxiter, tol)
