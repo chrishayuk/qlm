@@ -89,7 +89,7 @@ mid-training and delivery, so L1 can fit as soon as S3 lands.
 
 ## Deletion table (inherited debt only)
 
-The one register is `status.md`'s debt-burndown register (DB-1 to DB-38); this table maps each milestone to what it deletes. Every row is debt already on main. A PR that adds a parallel path is rejected, not listed here.
+The one register is `status.md`'s debt-burndown register (DB-1 to DB-39); this table maps each milestone to what it deletes. Every row is debt already on main. A PR that adds a parallel path is rejected, not listed here.
 
 | Mechanism | Deleted at | Condition |
 |---|---|---|
