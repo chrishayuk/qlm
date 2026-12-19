@@ -138,12 +138,36 @@ The container sets `QLM_REQUIRE_NO_PYTHON=1` to reject an interpreter on PATH.
 ### Protecting the checks
 
 The [workflow](../../.github/workflows/architecture.yml) compares the proposed merge against
-the PR base. After adoption, changes to core crate sources, Python bindings, research and CLI scripts,
-the Python register, constitution, checker, architecture workflow, manifest or named tests need an independent guardian's GitHub approval at the current head. Include `QLM-ARCH`
-on its own line in the approving review and rerun the guardian check. Inspect the diff and
-explain any changed coverage first. The check accepts a non-author owner, member or collaborator. Delivery must verify that the reviewer was independent of implementation. The first
-inventory requires independent manual review. Repository administrators control required
-checks and workflow protection separately.
+the PR base. Changes to core crate sources, Python bindings, research and CLI scripts,
+the Python register, constitution, checker, architecture workflow, manifest or named tests require one
+decision at the current head. Keep the guardian's architectural assessment separate from
+the GitHub account recording the decision. Inspect the diff and explain coverage changes
+first. Resolve blocking findings before approval.
+
+* For a personal repository owner's own PR, the owner can post a standalone PR comment
+  `QLM-ARCH APPROVE <full-head-sha>` and rerun guardian-review. Use `QLM-ARCH BLOCK <full-head-sha>`
+  to withdraw it and rerun. The last matching comment in creation order controls. A new
+  commit requires a new decision. This records owner authorization, without claiming
+  independent GitHub identity. No additional account or formal review is required.
+* A non-author owner, member or collaborator can still approve the current revision with
+  `QLM-ARCH` on its own line in a formal review. This remains the route for outside authors
+  and organizations. An explicit owner block above takes precedence.
+
+Only the human owner types either decision. No agent may post one, including an
+implementer, guardian or coordinator. Report any decision you did not see the owner write.
+An approval is valid only after a guardian assessment comment on the same head. Delivery
+verifies the order, revision and resolution of findings before merge. The owner records
+authorization. Independent guardian review remains mandatory. Edited decision comments
+are ignored. Post a new comment to reverse a decision.
+
+**Residual risk (DB-32).** The repository owner owns this risk. The shared token cannot
+distinguish the human from agents or prove independent review. Delivery checks the record
+manually. Exit when a distinct guardian identity (the option explored in #248) posts the
+assessment and CI requires that identity's assessment on the current revision before
+accepting the owner's decision. A missing or stale assessment must then fail.
+
+The workflow uses the base checker. A policy amendment cannot authorize itself.
+Repository administrators control required checks and workflow protection separately.
 
 ## Acceptance evidence
 

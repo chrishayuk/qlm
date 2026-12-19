@@ -49,19 +49,47 @@ def review_required(base):
     return False
 
 
-def check_approval():
-    pr = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())["pull_request"]
-    head = pr["head"]["sha"]
-    url = f'repos/{os.environ["GITHUB_REPOSITORY"]}/pulls/{pr["number"]}/reviews'
+def entries(url):
     pages = json.loads(subprocess.check_output(["gh", "api", "--paginate", "--slurp", url]))
+    return [entry for page in pages for entry in page]
+
+
+def check_approval():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    pr = event["pull_request"]
+    head = pr["head"]["sha"]
+    repo = os.environ["GITHUB_REPOSITORY"]
+    owner = event["repository"]["owner"]
+    # GitHub cannot approve its author's PR. For a personal repository only,
+    # accept an explicit decision from that same owner on this exact revision.
+    if owner["type"] == "User" and pr["user"]["id"] == owner["id"]:
+        url = f'repos/{repo}/issues/{pr["number"]}/comments'
+        approve = f"QLM-ARCH APPROVE {head}"
+        block = f"QLM-ARCH BLOCK {head}"
+        decision = None
+        for comment in sorted(entries(url), key=lambda c: (c["created_at"], c["id"])):
+            if comment["created_at"] != comment["updated_at"]:
+                continue
+            if (comment.get("user") or {}).get("id") != owner["id"]:
+                continue
+            body = (comment.get("body") or "").strip()
+            if body in (approve, block):
+                decision = body
+        if decision == block:
+            raise SystemExit(f"Owner blocked {head}")
+        if decision == approve:
+            print(f"Solo owner decision on {head} by {owner['login']}")
+            return
+        print(f"Owner may comment exactly {approve} and rerun this check.")
+
+    url = f'repos/{repo}/pulls/{pr["number"]}/reviews'
     latest = {}
-    for page in pages:
-        for review in page:
-            reviewer = review["user"]["login"]
-            if (reviewer != pr["user"]["login"] and review["commit_id"] == head
-                    and review["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}
-                    and review["state"] != "COMMENTED"):
-                latest[reviewer] = review
+    for review in entries(url):
+        reviewer = review["user"]["login"]
+        if (reviewer != pr["user"]["login"] and review["commit_id"] == head
+                and review["author_association"] in {"OWNER", "MEMBER", "COLLABORATOR"}
+                and review["state"] != "COMMENTED"):
+            latest[reviewer] = review
     for reviewer, review in latest.items():
         if review["state"] == "APPROVED" and "QLM-ARCH" in (review["body"] or "").splitlines():
             print(f"Independent QLM-ARCH approval on {head} by {reviewer}")

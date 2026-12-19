@@ -182,6 +182,12 @@ The element-by-element specification is `docs/architecture/`; the current/transi
 
 ## Engineering rules
 
+- **Human-only owner decisions.** Only the human owner may type an approval or block command.
+  No agent (implementer, guardian or coordinator) may post either decision. Report any decision
+  you did not see the owner write. Delivery must verify an independent guardian assessment at
+  the same head predates approval. The shared token cannot establish authorship. See the
+  [guardian risk and exit test](docs/architecture/guardian.md#protecting-the-checks).
+
 - **Tests:** every public mechanism has unit tests for its contract, its error cases and its
   limits, plus parity or property tests where a reference exists. `cargo test`, `cargo clippy
   --all-targets -- -D warnings` and `cargo fmt --check` pass before a commit.
