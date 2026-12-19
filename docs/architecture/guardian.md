@@ -190,8 +190,9 @@ separately on the production path.
 
 ## B2Y and DEL4
 
-Keep B2Y runnable with its compatible engine, checkpoint, evaluation settings and recorded
-results. Classify the change before evaluating it.
+Pin the historical B2Y package, revision, checkpoint, evaluation settings and results.
+Run the comparator separately. Classify each claim before evaluating it. Exact parity with
+B2Y applies only to explicit claims of mathematical equivalence.
 
 | Change | Evidence required |
 |---|---|
@@ -200,7 +201,19 @@ results. Classify the change before evaluating it.
 | Mixed change | Separate the refactor, semantic change and any refit with controlled comparisons |
 
 DEL4 may refit affected parameters, change checkpoint formats and delete obsolete paths.
-Provide a migration or explicitly refuse incompatible inputs and preserve the runnable reference.
+Refuse incompatible inputs explicitly. Keep historical execution in the historical package.
+
+For each semantic replacement identify the new information, the directed relationship that
+controls the read, the deleted mechanism and the predicted effect. Hold words and parameters
+fixed within DEL4. Reverse or repoint the relevant edge and check the predicted direction.
+Add an irrelevant edge as a negative control. Check the evidence as well as the distribution.
+State the resource envelope and distinguish refusal from invariance.
+
+Report supplied fixtures, production execution and learned behaviour separately. Model acceptance
+requires ordinary input on independently held-out examples. Report quality, generalisation,
+latency and peak memory against frozen B2Y, including regressions. Mark missing measurements
+as outstanding. A passing synthetic intervention alone cannot qualify a fitted model.
+
 Require deterministic replay within each pinned revision. Investigate unexplained differences.
 Record the commit and hashes of the checkpoint, engine binary, configuration and population.
 Report coverage, refusals and resource use alongside scores.

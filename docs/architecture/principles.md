@@ -223,11 +223,18 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
    research layer.
 3. **One implementation per mechanism.** Optimisations preserve the same semantics and require parity tests. A migration that is
-   meant to be equivalent is proven by parity. Keep B2Y runnable as a frozen reference. A justified
-   semantic replacement may change predictions, refit affected parameters and evolve the checkpoint.
-   Declare the intended difference, verify unaffected behaviour and deterministic replay exactly,
-   and report quality and resource regressions. Migrate callers and remove the old
-   implementation in the replacement PR.
+   meant to be equivalent is proven by parity within its declared scope. Preserve B2Y in its
+   historical package and revision. Its implementation and predictions impose no constraints on DEL4.
+   Never introduce a compatibility path, duplicate state or fallback to match the benchmark.
+   A semantic replacement may change predictions, refit parameters and evolve the checkpoint.
+   Migrate callers and delete the superseded implementation in the replacement PR.
+
+   Fit DEL4 from observations of its own working graph. Graph addressing determines which
+   occurrences and relationships enter semantic computation. Dense arrays may store attributes,
+   score addressed candidates or buffer optimisation. Preserve the paths, versions and witnesses
+   required by later decisions through aggregation. Rebuild caches from the graph and model.
+   Native-0a is a statistical baseline. Native-0b requires evidence of relationship use under
+   the [guardian criteria](guardian.md#b2y-and-del4).
 4. **Determinism and bounds.** Every search, execution and write takes budgets supplied by the caller. Nothing has a
    default that hides a limit. A refusal is named; nothing is guessed.
 5. **A crate is an architectural responsibility, not a technique.** Add modules before crates. The layering is in

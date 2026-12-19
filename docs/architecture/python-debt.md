@@ -11,23 +11,21 @@ assessment explicitly. Do not trade one debt item for a different one.
 
 ## Proposed removals awaiting acceptance
 
-[Engine #246](https://github.com/chrishayuk/qlm/pull/246) at `b331ed7c` and
-[pretraining #247](https://github.com/chrishayuk/qlm/pull/247) at `b9ce459f` address
-**four of eight** responsibilities together. Rust observes live pre-push readout and
-exact-memory evidence (PY-03, PY-05) and owns both local optimisations (PY-04, PY-06).
-The drivers delete array state calls, scratch checkpoints, reconstructed history and
-NumPy/SciPy fitting. Synthetic tests check every observation, edits, replay, gradients,
-refusals and format-3 reload. The paired corpus dry run counted 398,216 readout targets
-and 24,895 fit and 24,999 validation targets. Optimiser changes require empirical
-requalification. The dry run establishes no perplexity, capability score or cost result.
+**Six of eight** have proposed replacements. No row is retired.
+[Engine #246](https://github.com/chrishayuk/qlm/pull/246) and
+[caller deletion #247](https://github.com/chrishayuk/qlm/pull/247) move live pre-push
+observations and history (PY-03, PY-05) and local optimisation (PY-04, PY-06) to Rust.
+[#250](https://github.com/chrishayuk/qlm/pull/250) shares the bounded line search.
+Keep historical controls such as control_x.py isolated from fitting.
 
-PY-02 remains partial. [#243](https://github.com/chrishayuk/qlm/pull/243) verifies
-identity and alignment. [#244](https://github.com/chrishayuk/qlm/pull/244) at `dbc0e627`
-and [#245](https://github.com/chrishayuk/qlm/pull/245) isolate 14,692 documents and
-remove flattened counting. Both builders now exclude zero continuations above unigram
-order without a compatibility switch. Stored tables remain frozen. Python still groups
-the inputs. PY-01, PY-07 and PY-08 remain open. The continuous Rust CLI workflow and
-causal qualification of native-0b remain outstanding.
+[#249](https://github.com/chrishayuk/qlm/pull/249) brings the supported drivers alongside
+the engine and proposes Rust vocabulary, encoding and document preparation (PY-01, PY-02).
+It builds on population integrity (#243), document counting (#244) and caller migration
+(#245). Verify adoption and caller deletion together when the supported drivers land.
+The corpus dry run counted 14,692 documents, 398,216 readout targets, 24,895 mixture fit
+targets and 24,999 validation targets. Quality and peak resource use remain unmeasured.
+Checkpoint assembly (PY-07), callable policy (PY-08), the continuous Rust CLI workflow
+and causal qualification of native-0b remain outstanding.
 
 ## Baseline responsibilities
 

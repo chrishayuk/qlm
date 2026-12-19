@@ -31,8 +31,9 @@ a prediction made elsewhere cannot meet that goal.
    can still distinguish the necessary identities, paths and alternatives.
 9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
    Record every temporary exception, its owner and its exit test.
-10. **B2Y is the baseline to beat.** Freeze the reference. Require exact parity for equivalent
-    changes and unaffected controls. Justify semantic changes with causal and quality evidence.
+10. **DEL4 learns from its own graph.** Freeze B2Y in its historical package and revision.
+    Require exact parity only for declared equivalence. Never add paths to reproduce B2Y.
+    Measure semantic changes with causal controls, held-out quality, generalisation and cost.
 
 DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
 deferred commitment, incremental reweighting, marginal prediction, independent retention
