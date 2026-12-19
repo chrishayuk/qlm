@@ -27,6 +27,20 @@ targets and 24,999 validation targets. Quality and peak resource use remain unme
 Checkpoint assembly (PY-07), callable policy (PY-08), the continuous Rust CLI workflow
 and causal qualification of native-0b remain outstanding.
 
+### Duplicate drivers pending adoption (PY-01 through PY-06)
+
+Acquisition convergence owns the duplicate until #249 lands and the guardian verifies
+retirement. Only the engine pair in #249 is intended for supported use. Freeze the copies
+of fit_n0a.py and fit_n0a_x.py on pretraining/del4-native-1 and the #247 stack, including
+the Python grouping and verification in story_files.py and integrity.py. Preserve the old
+revisions for reproducibility. No new fits or backports on those copies.
+
+Exit test after adoption: close superseded driver PRs or remove those entry points from
+active branches. Verify that supported commands, CI and docs use only the engine pair,
+that neither driver imports the historical population helpers and that a clean checkout
+passes both dry runs without a research worktree. Keep all six IDs open until the deletion
+and acceptance checks above pass.
+
 ## Baseline responsibilities
 
 | ID | Python authority and use | Required deletion and proof |

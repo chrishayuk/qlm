@@ -32,7 +32,8 @@ a prediction made elsewhere cannot meet that goal.
 9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
    Record every temporary exception, its owner and its exit test.
 10. **DEL4 learns from its own graph.** Freeze B2Y in its historical package and revision.
-    Require exact parity only for declared equivalence. Never add paths to reproduce B2Y.
+    Require exact parity for declared equivalence and all unaffected behaviour against
+    the PR base revision. Verify deterministic replay exactly. Never add paths to reproduce B2Y.
     Measure semantic changes with causal controls, held-out quality, generalisation and cost.
 
 DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,

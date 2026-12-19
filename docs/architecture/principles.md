@@ -227,7 +227,11 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
    historical package and revision. Its implementation and predictions impose no constraints on DEL4.
    Never introduce a compatibility path, duplicate state or fallback to match the benchmark.
    A semantic replacement may change predictions, refit parameters and evolve the checkpoint.
-   Migrate callers and delete the superseded implementation in the replacement PR.
+   Declare the intended difference before evaluation. Verify unaffected behaviour exactly
+   against the PR base revision, including other reads, unaffected positions and sessions
+   without the triggering structure. Require exact deterministic replay at each revision.
+   Report regressions in quality and resource use. Migrate callers and delete the superseded
+   implementation in the replacement PR.
 
    Fit DEL4 from observations of its own working graph. Graph addressing determines which
    occurrences and relationships enter semantic computation. Dense arrays may store attributes,

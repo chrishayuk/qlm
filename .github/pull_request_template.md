@@ -20,7 +20,8 @@ Identify any independent references and show that their outputs cannot enter the
 consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
 
 ## Behaviour against B2Y
-<!-- Declare the equivalence scope and parity evidence. For semantic changes name the new
+<!-- Declare the affected scope. Give exact parity evidence against the PR base for equivalent
+and unaffected behaviour, including deterministic replay. For semantic changes name the new
 information, controlling edge, deletion and expected direction. Report relevant and irrelevant
 interventions at fixed words and weights. Separate supplied fixtures from learned behaviour.
 Give held-out quality, generalisation, cost and regressions against frozen B2Y or list gaps. -->

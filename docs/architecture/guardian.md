@@ -200,6 +200,11 @@ B2Y applies only to explicit claims of mathematical equivalence.
 | Semantic replacement | Declared differences, causal tests, held-out gains and regressions, and measured cost against B2Y |
 | Mixed change | Separate the refactor, semantic change and any refit with controlled comparisons |
 
+For every change, including a semantic replacement, declare the affected scope before testing.
+Compare all unaffected behaviour bit for bit with the PR base revision. Cover other reads,
+unaffected positions and sessions without the trigger. An irrelevant-edge intervention alone
+does not cover these controls. Investigate collateral changes before acceptance.
+
 DEL4 may refit affected parameters, change checkpoint formats and delete obsolete paths.
 Refuse incompatible inputs explicitly. Keep historical execution in the historical package.
 
