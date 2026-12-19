@@ -201,6 +201,7 @@ impl Transform for DenseTransform<'_> {
             results: vec![n],
             event: None,
             work,
+            reused: false,
         })
     }
 }

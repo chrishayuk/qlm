@@ -409,6 +409,7 @@ impl Transform for DistributionSteps<'_> {
             results: vec![n],
             event: None,
             work,
+            reused: false,
         })
     }
 }

@@ -1294,6 +1294,9 @@ mod d2_reuse;
 #[path = "cases/token_edit.rs"]
 mod token_edit;
 
+#[path = "cases/control_edit.rs"]
+mod control_edit;
+
 #[path = "cases/trace_reads.rs"]
 mod trace_reads;
 

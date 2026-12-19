@@ -7,7 +7,8 @@
 //! Every graph edit is a request of this entry point: a Token's word ([`GraphEditRequest::TokenSet`]), a mention's
 //! value or identity ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]: [`super::graph_edit`])
 //! and a slot of the slot memory ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
-//! [`GraphEditRequest::SlotClear`]: [`super::slot_edit`]). Each family's refusals are typed variants of
+//! [`GraphEditRequest::SlotClear`]: [`super::slot_edit`]), and the control edge ([`GraphEditRequest::ControlEdge`]: [`super::control_edit`]), a
+//! relation no read addresses. Each family's refusals are typed variants of
 //! [`GraphEditError`] (the Token edit's own, [`GraphEditError::Mention`], [`GraphEditError::Slot`]), and the route's
 //! own refusals, whatever the edit, are [`GraphEditError::Route`].
 //!
@@ -22,6 +23,7 @@
 //! The mention and slot edits are applied to the live graph through the edit route and committed to the session's
 //! log by logical key ([`super::reconstruct::LoggedEdit`]), at the push they were made at, so a later reconstruction
 //! re-applies them in order.
+use super::control_edit::{add_control_edge, ControlEditError};
 use super::edit_route::EditRouteError;
 use super::graph_edit::{
     repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
@@ -51,6 +53,9 @@ pub enum GraphEditRequest {
     SlotMove { key: u32, class: u32, to_key: u32 },
     /// Slot `class` of entity `key` is emptied ([`clear_slot`]).
     SlotClear { key: u32, class: u32 },
+    /// The control edge `from --control.unused--> to` between two Token nodes, a relation no read addresses
+    /// ([`add_control_edge`]): the control arm of a graph-dependence comparison.
+    ControlEdge { from: NodeId, to: NodeId },
 }
 
 /// Why a graph edit was refused. Nothing was changed.
@@ -95,6 +100,8 @@ pub enum GraphEditError {
     /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
     /// [`GraphEditRequest::SlotClear`]).
     Slot(SlotEditError),
+    /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
+    Control(ControlEditError),
     /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
     /// budgets; or an applied edit that could not be marked).
     Route(EditRouteError),
@@ -152,6 +159,7 @@ impl std::fmt::Display for GraphEditError {
             }
             GraphEditError::Mention(e) => e.fmt(f),
             GraphEditError::Slot(e) => e.fmt(f),
+            GraphEditError::Control(e) => e.fmt(f),
             GraphEditError::Route(e) => e.fmt(f),
         }
     }
@@ -220,6 +228,7 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
     let nodes: &[NodeId] = match edit {
         GraphEditRequest::MentionValue { mention, .. } => &[*mention],
         GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
+        GraphEditRequest::ControlEdge { from, to } => &[*from, *to],
         _ => &[],
     };
     match nodes.iter().find(|&&n| n < len && keys.key(n).is_none()) {
@@ -268,6 +277,10 @@ fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, Grap
             to_key,
         },
         &GraphEdit::SlotClear { key: k, class, .. } => LoggedEdit::SlotClear { key: k, class },
+        &GraphEdit::ControlEdge { from, to } => LoggedEdit::ControlEdge {
+            from: key(from)?,
+            to: key(to)?,
+        },
         &GraphEdit::TokenSet { node, old, new } => LoggedEdit::TokenSet {
             token: match key(node)? {
                 LogicalKey::Token(i) => i,
@@ -287,8 +300,8 @@ pub struct EditAt {
     pub stamps: Stamps,
 }
 
-/// The epochs of a request's node ids: `node` for its first (a Token edit's Token, a mention edit's mention), `to`
-/// for a re-point's target.
+/// The epochs of a request's node ids: `node` for its first (a Token edit's Token, a mention edit's mention, a control
+/// edge's `from`), `to` for a re-point's target and a control edge's `to`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stamps {
     pub node: Option<Epoch>,
@@ -329,7 +342,7 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
     /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
     /// the edit route and is committed to the log.
     fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
-        use GraphEditError::{Mention, Slot};
+        use GraphEditError::{Control, Mention, Slot};
         // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
         // here, with nothing changed (the edit could not be committed to the log by key)
         let keys = KeyMap::of(&self.document().graph(), &self.log);
@@ -362,6 +375,9 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             GraphEditRequest::SlotClear { key, class } => {
                 let (cfg, _) = self.slots_to_edit()?;
                 self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
+            }
+            GraphEditRequest::ControlEdge { from, to } => {
+                self.edit_graph(|g| add_control_edge(g, from, to).map_err(Control))
             }
         }?;
         // committed to the log by the logical keys taken before it was applied (checked then)
@@ -407,6 +423,10 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
             },
             GraphEditRequest::MentionRepoint { mention, to } => GraphEditRequest::MentionRepoint {
                 mention: resolve(mention, s.node)?,
+                to: resolve(to, s.to)?,
+            },
+            GraphEditRequest::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
+                from: resolve(from, s.node)?,
                 to: resolve(to, s.to)?,
             },
             slot => slot,
