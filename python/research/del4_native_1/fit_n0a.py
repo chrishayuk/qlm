@@ -64,7 +64,7 @@ def sha256(path):
 def load_stories(population_dir):
     manifest = pinned_manifest(population_dir, MANIFEST, MANIFEST_SHA256)
     return {role: [[line.split() for line in lines]
-                   for _, lines in checked_stories(population_dir, manifest[role], role)]
+                   for _, lines in checked_stories(population_dir, manifest.get(role), role)]
             for role in ("statistics", "readout")}
 
 
