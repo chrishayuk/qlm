@@ -58,7 +58,6 @@ loader qlm-block/src/sections/slots.rs to_section map_or f87208fc7a6c2c32 #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default a2aee2718badb30c #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default ae006ade74950a7e #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default ee101d5994ca4a90 #1
-loader qlm-block/src/sections/write.rs add unwrap_or b39d48b55a9b8809 #1
 loader qlm-format/src/checkpoint.rs format_version unwrap_or 911980f0a200c263 #1
 loader qlm-format/src/checkpoint.rs open unwrap_or_default adecc88dbd4aaee0 #1
 loader qlm-format/src/checkpoint.rs provenance unwrap_or 61fc07c46aa2a6f7 #1

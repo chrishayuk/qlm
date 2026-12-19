@@ -64,8 +64,7 @@ impl Checkpoint {
         }
         let typed = matches!(version, Some(VERSION_INT) | Some(VERSION_NATIVE));
         if version == Some(VERSION_NATIVE) {
-            let get = |k: &str| obj.get(k).cloned().unwrap_or(Value::Null);
-            native::check(&get("config"), &get("provenance"))?;
+            native::check_manifest(obj.get("config"), obj.get("provenance"))?;
         }
         let id = obj
             .get("checkpoint_id")

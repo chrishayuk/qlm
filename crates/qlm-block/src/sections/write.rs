@@ -240,12 +240,16 @@ pub(super) fn assemble(
             return bad(format!("array {k} exists in the base"));
         }
     }
-    let take = |k: &str| manifest.get(k).cloned().unwrap_or(json!({}));
+    // config and provenance were made objects above; data is written by every writer: an absent one is refused
+    let take = |k: &str| {
+        (manifest.get(k).cloned())
+            .ok_or_else(|| Error::Format(format!("the base manifest has no {k}")))
+    };
     Ok(Assembled {
         floats,
         ints,
-        config: take("config"),
-        data: take("data"),
-        provenance: take("provenance"),
+        config: take("config")?,
+        data: take("data")?,
+        provenance: take("provenance")?,
     })
 }

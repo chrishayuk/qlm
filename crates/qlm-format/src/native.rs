@@ -140,6 +140,16 @@ pub fn config_hash(config: &Value) -> Result<String> {
     Ok(sha256_hex(canonical(config)?.as_bytes()))
 }
 
+/// [`check`] of a manifest's entries, which may be absent: an absent config has no policy block, an absent
+/// provenance is not an object (each refused as such).
+pub fn check_manifest(config: Option<&Value>, provenance: Option<&Value>) -> Result<()> {
+    match (config, provenance) {
+        (None, _) => refuse(NativeRefusal::NoPolicies),
+        (_, None) => refuse(NativeRefusal::Provenance),
+        (Some(c), Some(p)) => check(c, p),
+    }
+}
+
 /// Checks a version 3 manifest's config and provenance (see the module documentation).
 pub fn check(config: &Value, provenance: &Value) -> Result<()> {
     use NativeRefusal as R;
