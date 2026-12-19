@@ -48,6 +48,11 @@ pub struct EffectTypes {
     pub number: TypeId,
     /// `role:<i>`: Event → the entity bound to role `i`, for `i < roles.len()`.
     pub roles: Vec<TypeId>,
+    /// The relation an entity's state versions belong to (declared, [`crate::slots::Declared::EntityState`]).
+    pub relation: crate::slots::RelationKey,
+    /// A version's relation and revision attributes ([`crate::slots::versions::names`]).
+    pub relation_attr: TypeId,
+    pub revision: TypeId,
 }
 
 /// The names of the effects' types (one constant per name, shared with the reconstruction's authority table).
@@ -64,7 +69,12 @@ pub mod names {
 impl EffectTypes {
     /// The types, with role relations for effects of up to `max_roles` roles.
     pub fn intern(g: &mut Graph, max_roles: usize) -> EffectTypes {
+        crate::slots::declare_relations(g, &[crate::slots::Declared::EntityState]);
+        let relation = versions::entity_state_key(g).expect("declared above");
         EffectTypes {
+            relation,
+            relation_attr: g.types.id(versions::names::RELATION),
+            revision: g.types.id(versions::names::REVISION),
             value: g.types.id(crate::quantity::graph::names::VALUE),
             unknown: g.types.id(names::UNKNOWN),
             state_of: g.types.id(names::STATE_OF),
@@ -90,8 +100,12 @@ pub fn current_node(
     if g.kind(entity).is_none() {
         return Err(StateError::NoNode(entity));
     }
-    let states: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
-        .filter(|&s| !crate::slots::is_version(g, s))
+    let incoming = g.incoming(entity, t.state_of);
+    if (incoming.iter()).any(|&s| versions::relation(g, s).is_err()) {
+        return Err(StateError::Malformed("a state without a declared relation"));
+    }
+    let states: Vec<NodeId> = (incoming.into_iter())
+        .filter(|&s| of_entity_state(g, t, s))
         .collect();
     // currency is derived (C2/C6): the one state of the entity that is current; rejected states are evidence
     versions::current_of(g, &states).map_err(chain_error)
@@ -118,8 +132,13 @@ pub fn is_state_node(g: &Graph, n: NodeId) -> bool {
 
 /// Whether `s` is a state node of `entity` (it has a `state_of` edge to it).
 pub(crate) fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId) -> bool {
-    // a slot version shares `state_of` with an entity's state chain until both are one form (S1-2, DB-8)
-    !crate::slots::is_version(g, s) && g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
+    of_entity_state(g, t, s) && g.edges(s, t.state_of).iter().any(|e| e.dst == entity)
+}
+
+/// Whether `s` is a version of an entity's state (its relation is [`EffectTypes::relation`]); a slot version shares
+/// `state_of` and is told apart by its relation.
+fn of_entity_state(g: &Graph, t: &EffectTypes, s: NodeId) -> bool {
+    versions::relation(g, s) == Ok(t.relation)
 }
 
 /// What state node `s` holds.
@@ -165,17 +184,20 @@ pub(crate) fn chain_len(
         .map_err(chain_error)
 }
 
-/// Writes a new state node for `entity` holding `state` (Unknown or a Value), superseding `previous`.
+/// Writes a new state node for `entity` holding `state` (Unknown or a Value), superseding `previous`, as a version
+/// of the entity's state relation at revision `revision` (its place in the chain, 1 for the first).
 /// The caller checks room first; used by [`observe`] and by effect application.
 pub(super) fn write_state(
     g: &mut Graph,
     t: &EffectTypes,
     entity: NodeId,
     state: State,
-    previous: Option<NodeId>,
+    (previous, revision): (Option<NodeId>, usize),
     prov: Provenance,
 ) -> Result<NodeId, StateError> {
     let s = g.add_node(NodeKind::Quantity, prov)?;
+    g.set_attr(s, t.relation_attr, Value::Int(BigInt::from(t.relation.0)))?;
+    g.set_attr(s, t.revision, Value::Int(BigInt::from(revision)))?;
     match state {
         State::Value(v) => g.set_attr(s, t.value, Value::Int(BigInt::from(v)))?,
         State::Unknown => g.set_attr(s, t.unknown, Value::Bool(true))?,
@@ -207,7 +229,7 @@ pub fn observe(
         return Err(StateError::Malformed("absent is not written"));
     }
     let states = (g.incoming(entity, t.state_of).into_iter())
-        .filter(|&s| !crate::slots::is_version(g, s))
+        .filter(|&s| of_entity_state(g, t, s))
         .count();
     if states >= max_versions {
         return Err(StateError::Budget("max_versions"));
@@ -219,5 +241,6 @@ pub fn observe(
     if g.scope_budgets()?.max_edges < 1 + usize::from(previous.is_some()) {
         return Err(StateError::Budget("max_edges"));
     }
-    write_state(g, t, entity, state, previous, prov)
+    let revision = chain_len(g, t, entity, previous)? + 1;
+    write_state(g, t, entity, state, (previous, revision), prov)
 }

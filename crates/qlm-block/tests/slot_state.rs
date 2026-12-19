@@ -198,6 +198,7 @@ fn commit_overwrites_and_links_back() {
             max_dense_values: 0,
         },
         VERSIONS,
+        c.declared(),
     );
     // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
     m.commit(0, &[0, 4, 1, 5], &c).unwrap();
@@ -229,6 +230,7 @@ fn recency_and_successive_reads() {
             max_dense_values: 0,
         },
         VERSIONS,
+        c.declared(),
     );
     m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
     m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
@@ -381,7 +383,8 @@ fn errors_and_limits() {
             max_edges: 16,
             max_dense_values: 0,
         },
-        VERSIONS
+        VERSIONS,
+        cfg(5).declared()
     )
     .commit(9, &[1], &cfg(5))
     .is_err());
@@ -400,6 +403,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
             max_dense_values: 0,
         },
         VERSIONS,
+        c.declared(),
     );
     m.commit(0, &[1, 2], &c).unwrap();
     let g = m.graph();
@@ -420,6 +424,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
             max_dense_values: 0,
         },
         VERSIONS,
+        c.declared(),
     );
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
@@ -509,7 +514,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     // first: subject 0 gets 4 (slot 1) and 5 (slot 2). Second: subject 0 gets 7 (slot 1,
     // overwrite), 2 (slot 2, addressable: linked back), 6 (slot 0), 1 (slot 1, linked back).
     let (first, second): (&[u32], &[u32]) = (&[4, 5], &[7, 2, 6, 1]);
-    let mut free = SlotMemory::new(b(64, 16), VERSIONS);
+    let mut free = SlotMemory::new(b(64, 16), VERSIONS, c.declared());
     free.commit(0, first, &c).unwrap();
     let before = whole(&free);
     free.commit(0, second, &c).unwrap();
@@ -517,7 +522,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     let (nodes, edges_of_subject) = (after.2, 3);
 
     let run = |budgets| {
-        let mut m = SlotMemory::new(budgets, VERSIONS);
+        let mut m = SlotMemory::new(budgets, VERSIONS, c.declared());
         m.commit(0, first, &c).unwrap();
         assert_eq!(whole(&m), before);
         let r = m.commit(0, second, &c);
@@ -603,7 +608,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
             max_edges: 1 << 20,
             max_dense_values: 0,
         };
-        let mut unbounded = SlotMemory::new(free, VERSIONS);
+        let mut unbounded = SlotMemory::new(free, VERSIONS, cfg.declared());
         for x in commits
             .iter()
             .chain((!c["refused"].is_null()).then_some(&c["refused"]))
@@ -619,6 +624,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
                 max_dense_values: 0,
             },
             VERSIONS,
+            cfg.declared(),
         );
         let (last, earlier) = match c["refused"].is_null() {
             // the control: its last commit is the one that fits

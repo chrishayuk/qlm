@@ -320,8 +320,8 @@ pub fn apply_versions_counted(
                     states.push(match s {
                         None => None,
                         Some(s) => {
-                            let w =
-                                state::write_state(g, t, bindings[i], *s, nodes[i], prov.clone())?;
+                            let at = (nodes[i], history[i] + 1);
+                            let w = state::write_state(g, t, bindings[i], *s, at, prov.clone())?;
                             g.add_edge(ev, t.after, w, 1.0)?;
                             Some(w)
                         }

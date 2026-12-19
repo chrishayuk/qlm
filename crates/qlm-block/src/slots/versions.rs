@@ -22,11 +22,14 @@
 //!
 //! Every write is a write list applied by [`crate::cycle::apply_writes`] (all or nothing).
 
-use super::{relation, retention::RetirementReason, SlotView, SlotWriteError, Visibility};
+use super::{
+    relation as slot_relation_name, retention::RetirementReason, SlotView, SlotWriteError,
+    Visibility,
+};
 use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use qlm_alu::Value;
-use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
 use std::collections::BTreeSet;
 
@@ -42,6 +45,8 @@ pub mod names {
     pub const RETIRED: &str = "retired";
     /// Retired version node → the Token whose observation retired it.
     pub const RETIRED_AT: &str = "retired_at";
+    /// The relation of an entity's state (its count, [`crate::effects`]).
+    pub const ENTITY_STATE: &str = "state/count";
 }
 use names::{RELATION, RETIRED, RETIRED_AT, REVISION, VALUE_OF};
 
@@ -110,7 +115,7 @@ fn targets(g: &Graph, n: NodeId, name: &str) -> Vec<NodeId> {
 /// Whether `v` is a version node: of [`VERSION_KIND`], with a relation attribute and a holder.
 pub fn is_version(g: &Graph, v: NodeId) -> bool {
     g.kind(v) == Some(VERSION_KIND)
-        && int(g, v, RELATION).is_some()
+        && relation(g, v).is_ok_and(|k| g.types.name(k.0).starts_with(super::SLOT_PREFIX))
         && targets(g, v, STATE_OF).len() == 1
 }
 
@@ -149,6 +154,67 @@ fn is_retired(g: &Graph, n: NodeId) -> bool {
     (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some())
 }
 
+/// A relation's identity (C2): the interned type of its name (`slot/<class>`, [`names::ENTITY_STATE`]), stored as a
+/// version's [`names::RELATION`] attribute. Declared by the stage that owns the relation, never by a write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RelationKey(pub TypeId);
+
+/// The relations a stage declares (model data: a checkpoint's slot tables, the effect stage).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Declared {
+    /// `slot/0` .. `slot/<n - 1>`: the slot read's classes.
+    SlotClasses(u32),
+    /// An entity's state, [`names::ENTITY_STATE`].
+    EntityState,
+}
+
+/// Interns the relations `declared` (the one place a relation enters the type table): called when a stage, session
+/// or reconstruction is built. Idempotent.
+pub fn declare_relations(g: &mut Graph, declared: &[Declared]) {
+    for d in declared {
+        match *d {
+            Declared::SlotClasses(n) => {
+                for c in 0..n {
+                    g.types.id(&slot_relation_name(c));
+                }
+            }
+            Declared::EntityState => {
+                g.types.id(names::ENTITY_STATE);
+            }
+        }
+    }
+}
+
+/// The key of slot `class`, if the stage declared it.
+pub fn slot_key(g: &Graph, class: u32) -> Option<RelationKey> {
+    g.types.get(&slot_relation_name(class)).map(RelationKey)
+}
+
+/// The key of an entity's state, if declared.
+pub fn entity_state_key(g: &Graph) -> Option<RelationKey> {
+    g.types.get(names::ENTITY_STATE).map(RelationKey)
+}
+
+/// Version `v`'s relation: its [`names::RELATION`] attribute, a declared relation's interned type. The one reader
+/// of a version's relation. Refused: no relation, or a value that is not an interned type.
+pub fn relation(g: &Graph, v: NodeId) -> Result<RelationKey, VersionError> {
+    let id = int(g, v, RELATION).ok_or(VersionError::NoRelation)?;
+    let t = TypeId::try_from(id).map_err(|_| VersionError::NoRelation)?;
+    if usize::from(t) >= g.types.len() {
+        return Err(VersionError::NoRelation);
+    }
+    Ok(RelationKey(t))
+}
+
+/// The attribute write of a version's relation.
+fn relation_attr(at: Place, key: RelationKey) -> GraphWrite {
+    GraphWrite::Attr {
+        at,
+        name: RELATION.into(),
+        value: Value::Int(key.0.into()),
+    }
+}
+
 /// What a version holds (C2): one accessor for every value form, so no caller branches on how a relation stores its
 /// value. A slot's version holds a node (`value_of`), an entity's state an exact value or the `unknown` mark.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -182,6 +248,8 @@ pub enum VersionError {
     ForeignPredecessor,
     /// A chain that returns to a version it has passed.
     Loop,
+    /// No relation attribute, or one that is not a declared relation.
+    NoRelation,
 }
 
 impl std::fmt::Display for VersionError {
@@ -196,6 +264,7 @@ impl std::fmt::Display for VersionError {
             VersionError::SeveralPredecessors => "a version that supersedes two",
             VersionError::ForeignPredecessor => "a version that supersedes another relation's",
             VersionError::Loop => "a version chain that loops",
+            VersionError::NoRelation => "a version without a declared relation",
         })
     }
 }
@@ -321,7 +390,7 @@ impl SlotView<'_> {
     /// the slot is not on the chain.
     pub(crate) fn chain(&self, source: NodeId, class: u32) -> Result<Vec<Version>, SlotWriteError> {
         self.endpoint(source)?;
-        let canonical = relation(class);
+        let canonical = slot_relation_name(class);
         // Walk accepts any parseable numeric suffix. Never let an alias
         // override the active edge while a snapshot sees a different fact.
         for e in self.g.out_edges(source) {
@@ -335,7 +404,8 @@ impl SlotView<'_> {
                 return Err(SlotWriteError::Shadowed);
             }
         }
-        let of_slot = |v: NodeId| int(self.g, v, RELATION) == Some(u64::from(class));
+        let key = slot_key(self.g, class).ok_or(SlotWriteError::Undeclared { class })?;
+        let of_slot = |v: NodeId| relation(self.g, v) == Ok(key);
         let members: BTreeSet<NodeId> = (self.g.types.get(STATE_OF))
             .map(|t| self.g.incoming(source, t))
             .unwrap_or_default()
@@ -597,16 +667,13 @@ impl SlotView<'_> {
                 &at.observed_at,
             ));
         }
+        let key = slot_key(self.g, class).ok_or(SlotWriteError::Undeclared { class })?;
         let version = Place::New(at.new);
         writes.push(GraphWrite::Node {
             kind: VERSION_KIND,
             provenance: at.provenance,
         });
-        writes.push(GraphWrite::Attr {
-            at: version.clone(),
-            name: RELATION.into(),
-            value: Value::Int(class.into()),
-        });
+        writes.push(relation_attr(version.clone(), key));
         writes.push(GraphWrite::Attr {
             at: version.clone(),
             name: REVISION.into(),
@@ -626,9 +693,9 @@ impl SlotView<'_> {
         // the head moves to the new version; the old one stays on the chain (not an overwrite)
         writes.push(GraphWrite::RemoveEdges {
             from: from.clone(),
-            relation: relation(class),
+            relation: slot_relation_name(class),
         });
-        writes.push(edge(from, &relation(class), version));
+        writes.push(edge(from, &slot_relation_name(class), version));
         Ok(writes)
     }
 }
