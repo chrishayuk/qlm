@@ -16,7 +16,7 @@
 //! counts; the natural hook is another mark on the state node beside `unknown` (for example `negated`),
 //! read here as a further variant.
 
-use crate::cycle::is_rejected;
+use crate::slots::versions;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
@@ -91,22 +91,22 @@ pub fn current_node(
         return Err(StateError::NoNode(entity));
     }
     let states: Vec<NodeId> = (g.incoming(entity, t.state_of).into_iter())
-        .filter(|&s| !is_rejected(g, s) && !crate::slots::is_version(g, s))
+        .filter(|&s| !crate::slots::is_version(g, s))
         .collect();
-    // only a (kept) state node of the same entity supersedes one: a `version_of` edge from any other node is
-    // not part of this entity's chain
-    let heads: Vec<NodeId> = (states.iter().copied())
-        .filter(|&s| {
-            !(g.incoming(s, t.version_of).into_iter())
-                .any(|v| is_state_of(g, t, v, entity) && !is_rejected(g, v))
-        })
-        .collect();
-    match heads[..] {
-        [] if states.is_empty() => Ok(None),
-        [] => Err(StateError::Malformed("a state chain with no current state")),
-        [one] => Ok(Some(one)),
-        _ => Err(StateError::Malformed("an entity with two current states")),
-    }
+    // currency is derived (C2/C6): the one state of the entity that is current; rejected states are evidence
+    versions::current_of(g, &states).map_err(chain_error)
+}
+
+/// A chain refusal as the state error it has always been.
+fn chain_error(e: versions::VersionError) -> StateError {
+    use versions::VersionError as V;
+    StateError::Malformed(match e {
+        V::NoCurrent => "a state chain with no current state",
+        V::Branched => "an entity with two current states",
+        V::ForeignPredecessor => "a version_of edge to a node that is not a state of the entity",
+        V::SeveralPredecessors | V::Loop => "a state chain that branches or cycles",
+        _ => "not a state node",
+    })
 }
 
 /// Whether `n` is an entity's state version: a node with a `state_of` edge (reads only: a graph that never
@@ -123,12 +123,14 @@ pub(crate) fn is_state_of(g: &Graph, t: &EffectTypes, s: NodeId, entity: NodeId)
 }
 
 /// What state node `s` holds.
-pub fn state_of_node(g: &Graph, t: &EffectTypes, s: NodeId) -> Result<State, StateError> {
-    match (g.attr(s, t.value), g.attr(s, t.unknown)) {
-        (None, Some(Value::Bool(true))) => Ok(State::Unknown),
-        (Some(Value::Int(v)), None) => (i64::try_from(v.clone()))
+pub fn state_of_node(g: &Graph, _t: &EffectTypes, s: NodeId) -> Result<State, StateError> {
+    use crate::slots::versions::{value, VersionValue};
+    match value(g, s) {
+        Ok(Some(VersionValue::Unknown)) => Ok(State::Unknown),
+        Ok(Some(VersionValue::Exact(Value::Int(v)))) => (i64::try_from(v))
             .map(State::Value)
             .map_err(|_| StateError::Malformed("a state value beyond 64 bits")),
+        // a count is exact: a node value, another value type, a retired state or a malformed form is not a state
         _ => Err(StateError::Malformed("not a state node")),
     }
 }
@@ -143,23 +145,9 @@ pub fn current_state(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<State
 
 /// Every state node of the entity, oldest first (following `version_of` back from the current one).
 pub fn versions(g: &Graph, t: &EffectTypes, entity: NodeId) -> Result<Vec<NodeId>, StateError> {
-    let mut out = Vec::new();
-    let mut at = current_node(g, t, entity)?;
-    while let Some(s) = at {
-        out.push(s);
-        let prev = g.edges(s, t.version_of);
-        if prev.len() > 1 || out.len() > g.len() {
-            return Err(StateError::Malformed(
-                "a state chain that branches or cycles",
-            ));
-        }
-        at = prev.first().map(|e| e.dst);
-        if at.is_some_and(|p| !is_state_of(g, t, p, entity)) {
-            return Err(StateError::Malformed(
-                "a version_of edge to a node that is not a state of the entity",
-            ));
-        }
-    }
+    let head = current_node(g, t, entity)?;
+    let mut out =
+        versions::history(g, head, |p| is_state_of(g, t, p, entity)).map_err(chain_error)?;
     out.reverse();
     Ok(out)
 }
@@ -172,18 +160,9 @@ pub(crate) fn chain_len(
     entity: NodeId,
     s: Option<NodeId>,
 ) -> Result<usize, StateError> {
-    let mut len = 0;
-    let mut at = s;
-    while let Some(s) = at {
-        len += 1;
-        if len > g.len() {
-            return Err(StateError::Malformed("a state chain that cycles"));
-        }
-        at = (g.edges(s, t.version_of).into_iter())
-            .map(|e| e.dst)
-            .find(|&p| is_state_of(g, t, p, entity));
-    }
-    Ok(len)
+    versions::history(g, s, |p| is_state_of(g, t, p, entity))
+        .map(|h| h.len())
+        .map_err(chain_error)
 }
 
 /// Writes a new state node for `entity` holding `state` (Unknown or a Value), superseding `previous`.

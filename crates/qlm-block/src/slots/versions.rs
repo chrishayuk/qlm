@@ -123,10 +123,158 @@ pub fn is_version(g: &Graph, v: NodeId) -> bool {
 pub fn is_current(g: &Graph, n: NodeId) -> bool {
     // a node that is not on the graph is not current; any `retired` attribute retires (its code is read elsewhere)
     let on_graph = g.kind(n).is_some();
-    let superseded = (g.types.get(VERSION_OF))
-        .is_some_and(|r| (g.incoming(n, r).into_iter()).any(|s| !crate::cycle::is_rejected(g, s)));
-    let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some());
-    on_graph && !crate::cycle::is_rejected(g, n) && !superseded && !retired
+    on_graph && !crate::cycle::is_rejected(g, n) && !superseded(g, n) && !is_retired(g, n)
+}
+
+/// Whether a version of `n`'s own relation, not rejected by the cycle, supersedes `n` (an incoming `version_of`).
+/// A `version_of` from any other node (a stray Goal, another holder's or another relation's version) supersedes
+/// nothing: it is not part of this relation's chain.
+fn superseded(g: &Graph, n: NodeId) -> bool {
+    (g.types.get(VERSION_OF)).is_some_and(|r| {
+        (g.incoming(n, r).into_iter())
+            .any(|s| !crate::cycle::is_rejected(g, s) && same_relation(g, s, n))
+    })
+}
+
+/// Whether `a` and `b` are versions of one relation: the same kind, the same holders (`state_of`; none for a
+/// mention) and the same relation attribute (none for an entity's state).
+fn same_relation(g: &Graph, a: NodeId, b: NodeId) -> bool {
+    let holders = |n: NodeId| -> BTreeSet<NodeId> { targets(g, n, STATE_OF).into_iter().collect() };
+    let relation = |n: NodeId| (g.types.get(RELATION)).and_then(|t| g.attr(n, t));
+    g.kind(a) == g.kind(b) && holders(a) == holders(b) && relation(a) == relation(b)
+}
+
+/// Whether `n` carries a `retired` attribute.
+fn is_retired(g: &Graph, n: NodeId) -> bool {
+    (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some())
+}
+
+/// What a version holds (C2): one accessor for every value form, so no caller branches on how a relation stores its
+/// value. A slot's version holds a node (`value_of`), an entity's state an exact value or the `unknown` mark.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VersionValue {
+    /// `v --value_of--> node`.
+    Node(NodeId),
+    /// An exact value attribute (an entity's count).
+    Exact(Value),
+    /// Marked unknown: the value was destroyed or never given.
+    Unknown,
+}
+
+/// Why a node's value could not be read: its form is malformed (typed; never read as empty).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionError {
+    /// Not retired and holding no value.
+    NoValue,
+    /// More than one value form, or more than one `value_of` edge.
+    SeveralValues,
+    /// An `unknown` mark other than `true`.
+    BadUnknown,
+    /// Retired, yet still holding a value.
+    HeldAfterRetirement,
+    /// A relation's versions exist but none is current.
+    NoCurrent,
+    /// More than one current version: branched, never resolved by a guess.
+    Branched,
+    /// A version superseding more than one predecessor.
+    SeveralPredecessors,
+    /// A predecessor that is not a version of the same relation.
+    ForeignPredecessor,
+    /// A chain that returns to a version it has passed.
+    Loop,
+}
+
+impl std::fmt::Display for VersionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            VersionError::NoValue => "a version that holds no value",
+            VersionError::SeveralValues => "a version that holds more than one value",
+            VersionError::BadUnknown => "a version whose unknown mark is not true",
+            VersionError::HeldAfterRetirement => "a retired version that still holds a value",
+            VersionError::NoCurrent => "a relation with versions and no current one",
+            VersionError::Branched => "a relation with two current versions",
+            VersionError::SeveralPredecessors => "a version that supersedes two",
+            VersionError::ForeignPredecessor => "a version that supersedes another relation's",
+            VersionError::Loop => "a version chain that loops",
+        })
+    }
+}
+
+impl std::error::Error for VersionError {}
+
+/// What version `v` holds: `None` once retired (it keeps its node and revision, not its value). The one reader of
+/// a version's value (slots and entity state). Typed refusal for a malformed form.
+pub fn value(g: &Graph, v: NodeId) -> Result<Option<VersionValue>, VersionError> {
+    let nodes = targets(g, v, VALUE_OF);
+    let exact = (g.types.get(crate::quantity::graph::names::VALUE)).and_then(|t| g.attr(v, t));
+    let unknown = (g.types.get(crate::effects::state::names::UNKNOWN)).and_then(|t| g.attr(v, t));
+    let held = usize::from(!nodes.is_empty())
+        + usize::from(exact.is_some())
+        + usize::from(unknown.is_some());
+    let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(v, t).is_some());
+    if retired {
+        return if held == 0 {
+            Ok(None)
+        } else {
+            Err(VersionError::HeldAfterRetirement)
+        };
+    }
+    match (held, &nodes[..], exact, unknown) {
+        (0, ..) => Err(VersionError::NoValue),
+        (1, [n], None, None) => Ok(Some(VersionValue::Node(*n))),
+        (1, [], Some(x), None) => Ok(Some(VersionValue::Exact(x.clone()))),
+        (1, [], None, Some(Value::Bool(true))) => Ok(Some(VersionValue::Unknown)),
+        (1, [], None, Some(_)) => Err(VersionError::BadUnknown),
+        _ => Err(VersionError::SeveralValues),
+    }
+}
+
+/// The current version of one relation (C2/C6): `members` are its versions (one holder's, one relation). Currency is
+/// derived, never stored: the one member nothing supersedes, when it is not retired (then [`is_current`]). `None`:
+/// no versions, or the newest is retired (the relation was cleared; its history stays). A member the cycle rejected
+/// is evidence, not a version, and is passed over. Refused: versions of which every one is superseded
+/// ([`VersionError::NoCurrent`]), or two unsuperseded ([`VersionError::Branched`]: hypothetical histories are
+/// kept apart, never resolved here). A head edge, where a
+/// relation has one, is an address and must agree with this; it is never a second currency.
+pub fn current_of(g: &Graph, members: &[NodeId]) -> Result<Option<NodeId>, VersionError> {
+    let versions: Vec<NodeId> = (members.iter().copied())
+        .filter(|&v| !crate::cycle::is_rejected(g, v))
+        .collect();
+    let newest: Vec<NodeId> = (versions.iter().copied())
+        .filter(|&v| !superseded(g, v))
+        .collect();
+    match newest[..] {
+        [] if versions.is_empty() => Ok(None),
+        [] => Err(VersionError::NoCurrent),
+        [one] => Ok(Some(one).filter(|&v| is_current(g, v))),
+        _ => Err(VersionError::Branched),
+    }
+}
+
+/// The chain from `from` back through `version_of`, newest first (empty for `None`). Every predecessor must
+/// satisfy `belongs` (a version of the same relation); refused when a version supersedes two, a predecessor is
+/// foreign, or the chain loops. The one chain walk (slots and entity state).
+pub fn history(
+    g: &Graph,
+    from: Option<NodeId>,
+    belongs: impl Fn(NodeId) -> bool,
+) -> Result<Vec<NodeId>, VersionError> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut at = from;
+    while let Some(v) = at {
+        if !seen.insert(v) {
+            return Err(VersionError::Loop);
+        }
+        out.push(v);
+        at = match targets(g, v, VERSION_OF)[..] {
+            [] => None,
+            [u] if belongs(u) => Some(u),
+            [_] => return Err(VersionError::ForeignPredecessor),
+            _ => return Err(VersionError::SeveralPredecessors),
+        };
+    }
+    Ok(out)
 }
 
 /// The write that makes `new` supersede `old` (C2, for any kind): one edge `new --version_of--> old`, nothing else.
@@ -156,11 +304,15 @@ impl SlotView<'_> {
             return Err(SlotWriteError::Incomplete);
         }
         let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
-        match (int(self.g, v, RETIRED), &targets(self.g, v, VALUE_OF)[..]) {
-            (Some(_), []) => Ok(None),
-            (None, [t]) => Ok(Some((*t, revision))),
-            (Some(_), _) => Err(SlotWriteError::Tombstone),
-            (None, _) => Err(SlotWriteError::Incomplete),
+        match value(self.g, v) {
+            Ok(None) => Ok(None),
+            Ok(Some(VersionValue::Node(t))) => Ok(Some((t, revision))),
+            // a slot holds an entity: an exact value or an unknown mark is not a slot's form
+            Ok(Some(VersionValue::Exact(_) | VersionValue::Unknown)) => {
+                Err(SlotWriteError::Incomplete)
+            }
+            Err(VersionError::HeldAfterRetirement) => Err(SlotWriteError::Tombstone),
+            Err(_) => Err(SlotWriteError::Incomplete),
         }
     }
 
@@ -191,17 +343,23 @@ impl SlotView<'_> {
             .filter(|&v| self.g.kind(v) == Some(VERSION_KIND) && of_slot(v))
             .collect();
         let head = targets(self.g, source, &canonical);
-        let mut at = match head[..] {
+        let head = match head[..] {
             [] if members.is_empty() => return Ok(vec![]),
-            [v] => Some(v),
+            [v] if members.contains(&v) => v,
             _ => return Err(SlotWriteError::Incomplete),
         };
+        let walked = history(self.g, Some(head), |u| members.contains(&u))
+            .map_err(|_| SlotWriteError::Incomplete)?;
+        // the head is an address: it must agree with the relation's derived currency (C2): the current version, or
+        // a retired newest version when the slot was cleared
+        let listed: Vec<NodeId> = members.iter().copied().collect();
+        let derived = current_of(self.g, &listed);
+        if derived != Ok(Some(head).filter(|&h| is_current(self.g, h))) || superseded(self.g, head)
+        {
+            return Err(SlotWriteError::Incomplete);
+        }
         let mut out = Vec::new();
-        let mut seen = BTreeSet::new();
-        while let Some(v) = at {
-            if !members.contains(&v) || !seen.insert(v) {
-                return Err(SlotWriteError::Incomplete);
-            }
+        for &v in &walked {
             let revision = int(self.g, v, REVISION)
                 .filter(|&r| r > 0)
                 .ok_or(SlotWriteError::Clock)?;
@@ -225,7 +383,7 @@ impl SlotView<'_> {
                         [t] if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
                         _ => return Err(SlotWriteError::Tombstone),
                     };
-                    if !targets(self.g, v, VALUE_OF).is_empty() {
+                    if value(self.g, v) != Ok(None) {
                         return Err(SlotWriteError::Tombstone);
                     }
                     (None, Some((reason, at_token)))
@@ -237,13 +395,8 @@ impl SlotView<'_> {
                 target,
                 retired,
             });
-            at = match targets(self.g, v, VERSION_OF)[..] {
-                [] => None,
-                [u] => Some(u),
-                _ => return Err(SlotWriteError::Incomplete),
-            };
         }
-        if seen.len() != members.len() {
+        if walked.len() != members.len() {
             return Err(SlotWriteError::Incomplete);
         }
         Ok(out)
