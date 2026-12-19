@@ -1,4 +1,4 @@
-# Code: crates, layering, and how Python wraps the engine
+# Code: crates, layering, and optional Python interfaces
 
 ## Crates (no crate depends on one above it)
 

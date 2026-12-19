@@ -262,7 +262,7 @@ experiment must answer these questions before it is built:
 5. **Is it general?** No benchmark-specific rules, no routing by benchmark, no gold answers used at inference.
 
 A mechanism that cannot answer these questions may still be explored as a **labelled spike**, but it is not merged
-into a model, a candidate or the engine until it does.
+into a model, a candidate or the engine until it does. A spike cannot fit a model in Python or supply candidate parameters.
 
 ## 6. Public language
 

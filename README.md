@@ -419,7 +419,6 @@ e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, cover
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
 sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
-f, g = qlm.linear_nll_grad(X, y, W)                # readout objective + gradient (for L-BFGS)
 
 # ask the engine for its state instead of rebuilding it (python/tests/test_native_state.py)
 blk.roles()                                        # role blocks: kind, P, mu, scl, table / HMM

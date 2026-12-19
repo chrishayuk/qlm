@@ -9,7 +9,8 @@ REGISTER = "scripts/architecture/sites.txt"
 GUARDED = (
     "Cargo.toml", "Cargo.lock", "AGENTS.md", "docs/architecture/python-debt.md", "docs/architecture/principles.md",
     "python/research/", "python/bin/", "crates/qlm-python/",
-    "scripts/architecture/",
+    "scripts/architecture/", "docs/architecture/guardian.md", "docs/architecture/code.md",
+    ".github/pull_request_template.md", ".github/workflows/constitution.yml",
     ".github/workflows/architecture.yml",
     "crates/qlm-block/tests/architecture.rs",
     "crates/qlm-block/tests/architecture_structure.rs",
@@ -34,7 +35,7 @@ def review_required(base):
     for path in paths:
         if path == REGISTER:  # removals are checked against actual syntax by Rust
             continue
-        if path.startswith(GUARDED) or (path.startswith("crates/") and
+        if path.endswith(".py") or path.startswith(GUARDED) or (path.startswith("crates/") and
                                         ("/src/" in path or path.endswith(("Cargo.toml", "build.rs")))):
             return True
         if path.startswith("crates/qlm-block/") and path.endswith(".rs"):

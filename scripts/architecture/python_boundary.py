@@ -7,7 +7,25 @@ import subprocess
 import sys
 
 DEBT = "docs/architecture/python-debt.md"
-ROOTS = ("crates/", "python/bin/", "python/research/")
+# Reference-only locations. A writer or policy registration still triggers review.
+FIXTURES = ("crates/qlm-block/tests/fixtures/", "crates/qlm-alu/tests/fixtures/",
+            "crates/qlm-program/tests/fixtures/", "python/tests/")
+NATIVE = "python/research/del4_native_1/"
+REFERENCES = {NATIVE + name for name in ("control_x.py", "test_fit_n0a_x.py")}
+# For each responsibility require removal of the named implementation on its owning path.
+# The independent reviewer checks replacement, call sites and cross-branch lineage.
+BASE = NATIVE + "fit_n0a.py"
+EXACT = NATIVE + "fit_n0a_x.py"
+RETIRE = {
+    "PY-01": [(BASE, "vocabulary"), (BASE, "encode")],
+    "PY-02": [(EXACT, "take_positions")],
+    "PY-03": [(BASE, "states"), (EXACT, "states")],
+    "PY-04": [(BASE, "fit_readout")],
+    "PY-05": [(EXACT, "tables")],
+    "PY-06": [(EXACT, "objective"), (EXACT, "fit_mixture")],
+    "PY-07": [(BASE, "write_sections"), (EXACT, "write_sections")],
+    "PY-08": [("crates/qlm-python/python/qlm/session.py", "register_read_policy")],
+}
 
 
 def sites(path, source):
@@ -31,9 +49,7 @@ def sites(path, source):
     calls = [name(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)]
     writer = any(c.split(".")[-1] in {"write_sections", "write_native", "register_read_policy"}
                  for c in calls)
-    production = writer or path.startswith("crates/") or Path(path).stem.startswith(
-        ("fit_", "train_", "acquire_", "pretrain_", "midtrain_"))
-    if not production:
+    if not writer and (path.startswith(FIXTURES) or path in REFERENCES):
         return Counter()
     out = Counter()
     for n in ast.walk(tree):
@@ -44,10 +60,11 @@ def sites(path, source):
         callee = name(n.func)
         method = callee.split(".")[-1]
         if (callee.startswith(("scipy.optimize.", "numpy.linalg.", "sklearn.", "torch.",
+                               "mlx.", "jax.", "autograd.",
                                "qlm.transitional.", "numpy.random."))
                 or method in {"states", "dist", "register_read_policy", "minimize", "softmax",
                               "logsumexp", "backward", "matmul", "einsum", "dot"}
-                or callee in {"numpy.log", "numpy.exp", "numpy.mean", "math.log", "math.exp"}):
+                or callee in {"numpy.logaddexp", "numpy.log", "numpy.exp", "numpy.mean", "math.log", "math.exp"}):
             out[callee] += 1
     return out
 
@@ -60,11 +77,25 @@ def ids(text):
     return set(re.findall(r"^\| (PY-\d+) \|", text, re.MULTILINE))
 
 
-def removed_code(before, after):
-    def operations(source):
-        return Counter(ast.dump(n) for n in ast.walk(ast.parse(source))
-                       if isinstance(n, (ast.Call, ast.BinOp, ast.Import, ast.ImportFrom)))
-    return bool(operations(before) - operations(after))
+def implements(source, symbol):
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == symbol:
+            return True
+        if isinstance(node, ast.Call):
+            if isinstance(node.func, ast.Attribute) and node.func.attr == symbol:
+                return True
+            if isinstance(node.func, ast.Name) and node.func.id == symbol:
+                return True
+    return False
+
+
+def retirement_errors(retired, before, after):
+    for item in sorted(retired):
+        if item not in RETIRE:
+            yield f"{item} has no registered deletion evidence"
+        for path, symbol in RETIRE.get(item, ()):
+            if not implements(before(path), symbol) or implements(after(path), symbol):
+                yield f"{item} requires deletion of {path} {symbol}"
 
 
 def check(base):
@@ -72,7 +103,7 @@ def check(base):
     old = set(git("ls-tree", "-r", "--name-only", base).splitlines())
     errors = []
     for path in paths:
-        if not path.endswith(".py") or not path.startswith(ROOTS):
+        if not path.endswith(".py"):
             continue
         previous = git("show", f"{base}:{path}") if path in old else ""
         added = sites(path, git("show", f"HEAD:{path}")) - sites(path, previous)
@@ -80,21 +111,18 @@ def check(base):
             errors.append(f"{path} adds Python model operations {dict(added)}")
     ledger = git("show", f"HEAD:{DEBT}")
     current = ids(ledger)
-    if f"**{len(current)} open," not in ledger:
+    summary = re.search(r"\b(\d+) open,\s*(\d+) retired\b", ledger)
+    if not summary or tuple(map(int, summary.groups())) != (len(current), len(RETIRE) - len(current)):
         errors.append("Python debt summary and open responsibility IDs disagree")
     if DEBT in old:
         prior = ids(git("show", f"{base}:{DEBT}"))
         if current - prior:
             errors.append(f"New Python debt {sorted(current - prior)}")
         if prior - current:
-            # A fall in the inventory needs a deletion, then independent
-            # verification that the end-to-end responsibility really moved.
-            changed = git("diff", "--no-renames", "--name-only", base, "HEAD", "--", *ROOTS)
-            if not any(path.endswith(".py") and path in old and
-                       (path not in paths or removed_code(git("show", f"{base}:{path}"),
-                                                          git("show", f"HEAD:{path}")))
-                       for path in changed.splitlines()):
-                errors.append("Python debt retired without a Python deletion")
+            head = set(git("ls-tree", "-r", "--name-only", "HEAD").splitlines())
+            errors.extend(retirement_errors(prior - current,
+                          lambda p: git("show", f"{base}:{p}") if p in old else "",
+                          lambda p: git("show", f"HEAD:{p}") if p in head else ""))
     if errors:
         raise SystemExit("\n".join(errors))
 

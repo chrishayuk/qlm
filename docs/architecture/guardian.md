@@ -124,8 +124,12 @@ deletion claims independently. Green checks alone cannot close a DEL4 condition.
 
 ### Python and Rust boundaries
 
-The [Python check](../../scripts/architecture/python_boundary.py) compares calls in bindings,
-fitting modules and checkpoint writers against the PR base. Check the [open responsibilities](python-debt.md)
+The [Python check](../../scripts/architecture/python_boundary.py) compares changes in every Python file
+against the PR base, including renamed drivers and imported helpers. Explicit verification
+paths cover fixture generators, Python tests and named native references. Checkpoint writers
+remain subject to the scan. Check each retired ID against its own recorded source deletions.
+Branches based on ad60c254 lack this workflow. Run the scan and guardian review manually on
+pretraining and mid-training until the workflow is present there. Check the [open responsibilities](python-debt.md)
 when reviewing a deletion. Explicitly inspect imported helpers, callbacks and renamed entry
 points. The check detects known syntax and cannot determine whether arbitrary code participates
 in training. Check the standalone Rust build with `sh scripts/architecture/rust-only.sh`.

@@ -1,7 +1,7 @@
 # qlm engine: instructions for agents
 
 This repository is the QLM engine (published): the implementation of QLM. `chrishayuk/q-lm` is
-experimentation only; its Python prototypes are parity references for mechanisms ported here.
+experimentation only; its isolated Python references may verify Rust results only.
 This file contains the architectural constitution and the working rules for agents.
 
 ## Architectural constitution

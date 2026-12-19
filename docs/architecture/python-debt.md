@@ -34,12 +34,12 @@ causal qualification of native-0b remain outstanding.
 | ID | Python authority and use | Required deletion and proof |
 |---|---|---|
 | PY-01 | fit_n0a.vocabulary, encode. Counts, frequency and lexical tie order, unknown mapping | Rust corpus vocabulary and encoding. Verify byte order, unknowns and deterministic tie breaks. |
-| PY-02 | fit_n0a.load_population, with_end, fit_n0a_x.documents and memory_stream. Identity, grouping, sentence and context boundaries | One Rust document input contract with typed atomic refusal. Verify digest, cardinality, order, split disjointness, END and window resets. Keep curation external. |
+| PY-02 | fit_n0a.load_population, with_end, fit_n0a_x.documents, memory_stream and take_positions (training row selection). Identity, grouping, sentence and context boundaries | One Rust document input contract with typed atomic refusal. Verify digest, cardinality, order, split disjointness, END and window resets. Keep curation external. |
 | PY-03 | Both fit drivers call BlockModel.states. Rust executes the array route chosen by Python | Remove both calls and scratch checkpoint dependency. Read live graph states before each observation. Prove occurrence, target and state parity against direct production reads. |
 | PY-04 | fit_n0a.fit_readout. SciPy chooses steps and stopping, Rust computes penalised NLL and gradient | Rust bounded optimiser over the existing objective. Test gradients, deterministic replay, limits and non-convergence. |
 | PY-05 | fit_n0a_x.tables rebuilds history and calls dist beside the model | Observe the ordinary composed read on the same graph. Verify all positions, prefix, END, document reset, edits and replay with no private history. |
 | PY-06 | fit_n0a_x.objective, fit_mixture. NumPy softmax, mean loss, two gradients and SciPy search | Rust local objective over shared reduction and bounded optimisation. Compare values and finite differences against isolated references. No credit through the frozen base. |
-| PY-07 | fit_n0a.write and fit_n0a_x.run choose arrays, stage composition, policies, hashes, inheritance and provenance. Rust serialises | Engine-owned construction and validation from declared inputs. Reopen through CLI, reject undeclared or inherited parameters and partial output. |
+| PY-07 | fit_n0a.write and fit_n0a_x.run choose SETTINGS, kernel order, arrays, stage composition, policies, hashes, inheritance and provenance. Rust serialises | Engine-owned construction and validation from declared inputs. Reopen through CLI, reject undeclared or inherited parameters and partial output. |
 | PY-08 | qlm/session.py policy_for and register_read_policy, qlm.transitional and numop_policy.py allow named Python derivation scores on older models | Replace live callable selection with engine data through Address and the cycle. Remove registry, callback route and dependent adapters. Refuse incompatible legacy inputs explicitly. |
 
 ## Scope of the count
