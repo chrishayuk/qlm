@@ -1,0 +1,210 @@
+//! **Format version 3**, the native DEL4 checkpoint (docs/architecture/del4-native-format.md): written from fitted
+//! parts alone, with no base checkpoint, every policy declared and its identity hashes recorded.
+//!
+//! What this crate checks (the format's own rules; what a policy *means* is checked by the engine that reads it):
+//! - `config.policies` is an object holding every key of [`POLICY_KEYS`], each an object or an explicit `null`
+//!   ("this checkpoint has no read that uses it"), and no other key;
+//! - `provenance.hashes` holds the engine binary's and the acquisition population's sha256 (supplied by the caller,
+//!   who built and drew them) and the config's (computed here from the canonical config, so it cannot disagree);
+//! - `provenance` names no base: no `sections_base` and no `derived_from` (rule 1: no inherited checkpoint).
+//!
+//! The checkpoint's own hash is its id. A version 3 checkpoint may hold integer arrays, with every dtype given, as
+//! version 2 does.
+
+use crate::canonical::canonical;
+use crate::checkpoint::write_versioned;
+use crate::{sha256_hex, Array, Error, IntArray, Result};
+use serde_json::{Map, Value};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+/// Format version of a native checkpoint.
+pub const VERSION_NATIVE: u64 = 3;
+
+/// The policy groups every native checkpoint declares (an object, or `null` when no read uses the group).
+pub const POLICY_KEYS: &[&str] = &[
+    "search",
+    "versions",
+    "identity",
+    "commit",
+    "reweight",
+    "wake",
+    "retention",
+];
+
+/// The config key holding the policy block.
+pub const POLICIES: &str = "policies";
+/// The provenance key holding the identity hashes.
+pub const HASHES: &str = "hashes";
+/// The identity hashes [`HASHES`] holds.
+pub const HASH_ENGINE: &str = "engine";
+pub const HASH_CONFIG: &str = "config";
+pub const HASH_POPULATION: &str = "population";
+/// Provenance keys that name a base checkpoint, refused in version 3.
+pub const BASE_KEYS: &[&str] = &["sections_base", "derived_from"];
+
+/// The caller's identity hashes: sha256 hex of the engine binary that fitted and wrote the checkpoint, and of the
+/// acquisition population's manifest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeHashes {
+    pub engine: String,
+    pub population: String,
+}
+
+/// Why a version 3 checkpoint is refused: a format rule, named, never a string to parse.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NativeRefusal {
+    /// `config.policies` is absent or not an object.
+    NoPolicies,
+    /// A policy group of [`POLICY_KEYS`] is absent (nothing defaults: `null` declares "no read uses it").
+    MissingPolicy(&'static str),
+    /// A policy group is neither an object nor `null`.
+    PolicyType(&'static str),
+    /// `config.policies` holds a key that is not a policy group.
+    UnknownPolicy(String),
+    /// `provenance` is not an object.
+    Provenance,
+    /// `provenance` names a base checkpoint (one of [`BASE_KEYS`]).
+    Base(&'static str),
+    /// `provenance.hashes` is absent or not an object.
+    NoHashes,
+    /// An identity hash is absent or not 64 lower-case hex digits.
+    Hash(&'static str),
+    /// `provenance.hashes.config` is not the config's canonical hash (the config changed after it was hashed).
+    ConfigHash { recorded: String, computed: String },
+    /// The caller gave `provenance.hashes`; the writer records them.
+    HashesGiven,
+}
+
+impl std::fmt::Display for NativeRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let v = VERSION_NATIVE;
+        match self {
+            Self::NoPolicies => write!(
+                f,
+                "a v{v} checkpoint declares config.{POLICIES} (an object)"
+            ),
+            Self::MissingPolicy(k) => {
+                write!(
+                    f,
+                    "config.{POLICIES} lacks {k:?} (an object, or null: nothing defaults)"
+                )
+            }
+            Self::PolicyType(k) => write!(f, "config.{POLICIES}.{k} is not an object or null"),
+            Self::UnknownPolicy(k) => write!(f, "config.{POLICIES}.{k} is not a policy group"),
+            Self::Provenance => write!(f, "provenance is not an object"),
+            Self::Base(k) => write!(f, "provenance.{k}: a v{v} checkpoint has no base"),
+            Self::NoHashes => write!(f, "provenance.{HASHES} is required in a v{v} checkpoint"),
+            Self::Hash(k) => {
+                write!(
+                    f,
+                    "provenance.{HASHES}.{k} is not a sha256 (64 lower-case hex digits)"
+                )
+            }
+            Self::ConfigHash { recorded, computed } => write!(
+                f,
+                "provenance.{HASHES}.{HASH_CONFIG} {recorded} is not the config's hash ({computed})"
+            ),
+            Self::HashesGiven => {
+                write!(f, "provenance.{HASHES} is written by the writer, not given")
+            }
+        }
+    }
+}
+
+fn refuse<T>(r: NativeRefusal) -> Result<T> {
+    Err(Error::Native(r))
+}
+
+fn is_sha256(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The sha256 of a config, canonically serialised.
+pub fn config_hash(config: &Value) -> Result<String> {
+    Ok(sha256_hex(canonical(config)?.as_bytes()))
+}
+
+/// Checks a version 3 manifest's config and provenance (see the module documentation).
+pub fn check(config: &Value, provenance: &Value) -> Result<()> {
+    use NativeRefusal as R;
+    let Some(policies) = config.get(POLICIES).and_then(Value::as_object) else {
+        return refuse(R::NoPolicies);
+    };
+    for k in POLICY_KEYS {
+        match policies.get(*k) {
+            None => return refuse(R::MissingPolicy(k)),
+            Some(Value::Object(_) | Value::Null) => {}
+            Some(_) => return refuse(R::PolicyType(k)),
+        }
+    }
+    if let Some(k) = policies.keys().find(|k| !POLICY_KEYS.contains(&k.as_str())) {
+        return refuse(R::UnknownPolicy(k.clone()));
+    }
+    let Some(p) = provenance.as_object() else {
+        return refuse(R::Provenance);
+    };
+    if let Some(k) = BASE_KEYS.iter().find(|k| p.contains_key(**k)) {
+        return refuse(R::Base(k));
+    }
+    let Some(h) = p.get(HASHES).and_then(Value::as_object) else {
+        return refuse(R::NoHashes);
+    };
+    for k in [HASH_ENGINE, HASH_CONFIG, HASH_POPULATION] {
+        if !h.get(k).and_then(Value::as_str).is_some_and(is_sha256) {
+            return refuse(R::Hash(k));
+        }
+    }
+    let computed = config_hash(config)?;
+    let recorded = h
+        .get(HASH_CONFIG)
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    if recorded != computed {
+        return refuse(R::ConfigHash {
+            recorded: recorded.into(),
+            computed,
+        });
+    }
+    Ok(())
+}
+
+/// Write a native (version 3) checkpoint from its parts: the arrays, the vocabulary, the config (with its policy
+/// block), data, provenance and the caller's [`NativeHashes`]. The config hash is computed and recorded with them in
+/// `provenance.hashes`. Refuses what [`check`] refuses, and everything [`crate::write_typed`] refuses (an existing
+/// `out` among them: checkpoints are immutable). Returns the checkpoint id.
+#[allow(clippy::too_many_arguments)]
+pub fn write_native(
+    out: impl AsRef<Path>,
+    arrays: &BTreeMap<String, Array>,
+    ints: &BTreeMap<String, IntArray>,
+    vocab: &[String],
+    config: Value,
+    data: Value,
+    provenance: Map<String, Value>,
+    hashes: &NativeHashes,
+    created: &str,
+) -> Result<String> {
+    let mut provenance = provenance;
+    if provenance.contains_key(HASHES) {
+        return refuse(NativeRefusal::HashesGiven);
+    }
+    let mut h = Map::new();
+    h.insert(HASH_ENGINE.into(), hashes.engine.clone().into());
+    h.insert(HASH_CONFIG.into(), config_hash(&config)?.into());
+    h.insert(HASH_POPULATION.into(), hashes.population.clone().into());
+    provenance.insert(HASHES.into(), Value::Object(h));
+    let provenance = Value::Object(provenance);
+    check(&config, &provenance)?;
+    write_versioned(
+        out,
+        arrays,
+        ints,
+        vocab,
+        config,
+        data,
+        provenance,
+        created,
+        VERSION_NATIVE,
+    )
+}
