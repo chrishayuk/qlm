@@ -88,6 +88,22 @@ def encode(sentences, wid):
     return [[wid.get(w, unk) for w in s] for s in sentences if s]
 
 
+def with_end(sentences, end):
+    """Each sentence followed by END, so the sentence end is a readout target."""
+    out = [list(s) + [end] for s in sentences]
+    if any(end in s[:-1] for s in out):
+        raise ValueError("END inside a sentence")
+    return out
+
+
+def check_targets(y, end, n_sentences):
+    """Refuse a readout fit whose targets do not include END once per sentence."""
+    count = int(np.sum(np.asarray(y) == end))
+    if count != n_sentences:
+        raise ValueError(f"END is a target {count} times, expected once per sentence ({n_sentences})")
+    return count
+
+
 def on_ac_power():
     out = subprocess.run(["pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
     return "AC Power" in out
@@ -216,12 +232,17 @@ def run(package, population_dir, out_dir, do_fit, slice_=None):
         model, sections = qlm.block.open_checkpoint(str(scratch))
         if sections is not None:
             raise RuntimeError("the stage checkpoint opened with sections; native-0a writes none")
-        x, y = model.states(readout[:plan["readout_sentences"]])
+        # states() takes each sequence exactly as given, unlike the relevance fits, which append END
+        # themselves. The readout must see END as a target. N0a (a4e45671) was fitted without it: finding,
+        # 19 Dec.
+        x, y = model.states(with_end(readout[:plan["readout_sentences"]], len(vocab)))
+        end_targets = check_targets(y, len(vocab), plan["readout_sentences"])
         del model, sections
     finally:
         shutil.rmtree(tmp)
     stage("states")
     log[-1]["stage_checkpoint_id"] = stage_id
+    log[-1]["end_targets"] = end_targets
     ro = SETTINGS["readout"]
     w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), v1, ro["lam_w"], ro["lam_b"], maxiter)
     if w.shape != (2 * d + 1, v1):

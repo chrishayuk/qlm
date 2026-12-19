@@ -34,6 +34,15 @@ class FitN0a(unittest.TestCase):
             f.decimal_strings({"x": object()})
         self.assertNotIn("float", repr(type(f.decimal_strings(f.SETTINGS))))
 
+    def test_end_is_a_readout_target_once_per_sentence(self):
+        seqs = f.with_end([[1, 2], [3]], 9)
+        self.assertEqual(seqs, [[1, 2, 9], [3, 9]])
+        self.assertEqual(f.check_targets([1, 2, 9, 3, 9], 9, 2), 2)
+        with self.assertRaisesRegex(ValueError, "END is a target 0 times"):
+            f.check_targets([1, 2, 3], 9, 2)
+        with self.assertRaisesRegex(ValueError, "inside"):
+            f.with_end([[9, 1]], 9)
+
     def test_population_other_than_the_cleared_one_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / f.MANIFEST).write_text("{}")
