@@ -7,10 +7,15 @@ import fit_n0a_x as f
 
 
 class FitN0aXTest(unittest.TestCase):
-    def test_stream_puts_end_after_every_sentence(self):
-        self.assertEqual(f.memory_stream([[1, 2], [3]], 9).tolist(), [1, 2, 9, 3, 9])
+    def test_document_boundaries_preserve_the_sentence_encoding(self):
+        pop = {"statistics": [[["a"], ["b"]], [["a"]]], "readout": [[["b"]]]}
+        wid = {f.base.UNKNOWN: 0, "a": 1, "b": 2}
+        self.assertEqual(f.memory_documents(pop, wid, 3), [[1, 3, 2, 3], [1, 3], [2, 3]])
         with self.assertRaisesRegex(ValueError, "inside"):
-            f.memory_stream([[9]], 9)
+            f.memory_documents(pop, wid, 2)
+        pop["readout"] = [[[]]]
+        with self.assertRaisesRegex(ValueError, "empty"):
+            f.memory_documents(pop, wid, 3)
 
     def test_documents_group_whole_stories(self):
         self.assertEqual(grouped(["a b", "c", "d"], ["1", "1", "2"]), [(1, ["a b", "c"]), (2, ["d"])])

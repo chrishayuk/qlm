@@ -1,4 +1,4 @@
-"""N0a-r2x control (registration N0a-r2x-REGISTRATION), checked before any measure is read.
+"""Document-reset memory control. The original N0a-r2x registration covers the flat stream only.
 
 (a) The base is N0a-r2's: ein, eq1, m, bb, w and the vocabulary are byte-identical (manifest sha256 per array).
 (b) Checked by storybits_n0 --base-only: the checkpoint's base alone scores the dev mask bit-identically to N0a-r2.
@@ -53,11 +53,10 @@ def composed_check(qlm, learn, new, n0a_r2, population_dir, heldout_dir, base_id
     mc = cfg["exact_memory"]
     wid = {t: i for i, t in enumerate(vocab)}
     end = len(vocab)
-    pop = base.load_population(population_dir)
+    pop = base.load_stories(population_dir)
     story = fx.heldout_stories(heldout_dir)[0]
-    stream = fx.memory_stream(base.encode(pop["statistics"], wid) + base.encode(pop["readout"], wid), end)
-    mem = learn.ExactMemory(stream, end + 1, order=int(mc["order"]), discount=float(mc["discount"]),
-                            floor=float(mc["floor"]))
+    docs = fx.memory_documents(pop, wid, end)
+    mem = fx.build_memory(learn, docs, end, mc)
     model, _ = qlm.block.open_checkpoint(str(n0a_r2))
     seqs = [[wid.get(t, wid[base.UNKNOWN]) for t in s] + [end] for s in story]
     session = qlm.load(str(new)).session(sum(map(len, seqs)) + 8)
