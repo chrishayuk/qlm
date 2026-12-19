@@ -24,7 +24,7 @@ use super::graph_edit::{GraphEdit, PROVENANCE};
 use super::slot_step::{clock_at, SLOT_CLOCK};
 use crate::cycle::construct::IdentityPolicy;
 use crate::cycle::{apply_writes, AppliedWrites, GraphWrite, Place, WriteRefusal};
-use crate::slots::referents::Referents;
+use crate::slots::referents::{Referents, Referred};
 use crate::slots::versions::{BindingWrite, Retain};
 use crate::slots::{Pins, RetirementReason, SlotConfig, SlotView, SlotWriteError};
 use qlm_wgraph::basics::NodeId;
@@ -268,9 +268,14 @@ fn referents(
 ) -> Result<Vec<Place>, SlotEditError> {
     let mut r = Referents::new(g, identity);
     (words.iter())
-        .map(|&w| {
-            r.of(writes, w, None, &provenance())
-                .map_err(SlotEditError::Version)
+        .map(|&w| match r.of(writes, w, None, &provenance()) {
+            Ok(Referred::One(p)) => Ok(p),
+            // an edit by word names one Entity: several are refused, never a choice among them
+            Ok(Referred::Several) => Err(SlotEditError::Version(SlotWriteError::Ambiguous {
+                word: w,
+                candidates: crate::cycle::construct::labelled(g, w).len(),
+            })),
+            Err(e) => Err(SlotEditError::Version(e)),
         })
         .collect()
 }

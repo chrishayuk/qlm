@@ -3,13 +3,24 @@
 //! Entity on the graph, one this list introduced, or a new one (a `Node` write with its label). A mention node (the
 //! Token of the word) gets its whole identity set in the same list ([`GraphWrite::Identity`]), once.
 //!
-//! A binding needs one referent: a set of several candidates is refused ([`SlotWriteError::Unresolved`]), never
-//! resolved by a pick.
+//! A mention whose identity set was written earlier (at its Token's push, S2b) keeps it: the set is reused, never
+//! constructed again. A binding needs one referent: a set of several candidates is [`Referred::Several`], and the
+//! caller waits ([`crate::cycle::identity::PendingRole::Holder`]), never picks.
 
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
+use crate::cycle::identity::candidates;
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use qlm_wgraph::{Graph, NodeKind, Provenance};
+
+/// A mention's referent for a binding.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Referred {
+    /// Its one referent.
+    One(Place),
+    /// Several candidates: unresolved.
+    Several,
+}
 
 /// The referents of one write list being planned.
 pub(crate) struct Referents<'a> {
@@ -39,7 +50,22 @@ impl<'a> Referents<'a> {
         word: u32,
         mention: Option<Place>,
         provenance: &Provenance,
-    ) -> Result<Place, SlotWriteError> {
+    ) -> Result<Referred, SlotWriteError> {
+        if let Some(Place::Node(n)) = &mention {
+            let set = candidates(self.g, *n).map_err(|e| SlotWriteError::from(e.to_string()))?;
+            if !set.is_empty() {
+                if let Some(c) = set
+                    .iter()
+                    .find(|c| self.g.kind(c.node) != Some(NodeKind::Entity))
+                {
+                    return Err(SlotWriteError::NotEntity(c.node));
+                }
+                return Ok(match set.as_slice() {
+                    [c] => Referred::One(Place::Node(c.node)),
+                    _ => Referred::Several,
+                });
+            }
+        }
         let set =
             construct(self.g, word, &self.local, self.policy).map_err(SlotWriteError::Identity)?;
         let one = sole(&set);
@@ -74,9 +100,9 @@ impl<'a> Referents<'a> {
                 });
             }
         }
-        match one {
-            Some(_) => Ok(placed.swap_remove(0).0),
-            None => Err(SlotWriteError::Unresolved { word }),
-        }
+        Ok(match one {
+            Some(_) => Referred::One(placed.swap_remove(0).0),
+            None => Referred::Several,
+        })
     }
 }

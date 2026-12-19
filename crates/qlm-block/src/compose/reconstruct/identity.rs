@@ -107,6 +107,8 @@ impl KeyMap {
                     (word.and_then(|t| g.attr(n, t))).map(|w| LogicalKey::Entity(w.to_string()))
                 }
                 NodeKind::Quantity => mention(),
+                // anchored: its read Token's settlement, ordered as written (by assignment, then value)
+                NodeKind::Support => None,
                 _ => None,
             };
             let key = key.unwrap_or_else(|| {

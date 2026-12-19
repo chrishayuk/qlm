@@ -7,6 +7,7 @@ const ONE_PER_WORD: IdentityPolicy = IdentityPolicy {
     introduced: 1.0,
     introduced_beside: 0.0,
     max_candidates: 1,
+    max_assignments: 1,
 };
 
 fn graph(words: &[u32]) -> Graph {
