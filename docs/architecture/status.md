@@ -230,30 +230,36 @@ moves no entry past "built".
 ### Debt-burndown register
 
 Owner directive, 19 December 2026: architectural debt ends here. Every implementation PR answers "What architectural
-debt did we eliminate?" by naming entries below; a PR that adds one is refused unless the owner records an exception.
-Each entry closes when the mechanism is deleted from the engine, not when a replacement exists beside it. The plan
-that schedules each one is [unification-plan.md](unification-plan.md).
+debt did we eliminate?" by naming entries below. The register lists **inherited** debt, present on main at
+`2d823a81`; newly discovered inherited debt is added with its source. **Introducing** debt is not registered: it is
+rejected before merge (for example #217's zero-mass uniform weighting, which is not on main). An entry closes only
+when the mechanism is deleted from main and the surviving production path is independently verified, never when a
+replacement exists beside it. Standing prohibition, not an entry: no loader or reader may emulate a checkpoint that
+lacks a required declaration.
 
-| ID | Debt (parallel path, obsolete interface or duplicate) | Kind | Closes at |
-|---|---|---|---|
-| DB-1 | Producers that call `add_node`/`add_edge` directly instead of returning writes (17 sites) | parallel mutation path | E1 |
-| DB-2 | `map_err(to_string)` at contract boundaries (41 sites); `String` errors at `propose` and `run_cycle` | obsolete interface | E2 |
-| DB-3 | `invoke_step` and `effects::apply` outside `run_cycle` | parallel execution entry | E3 |
-| DB-4 | Duplicate `logsumexp` and decay implementations | duplicate primitive | E4 |
-| DB-5 | Seven readers outside `Address`; decisions outside `Selection::apply` | parallel decision paths | E5 |
-| DB-6 | Standalone `SlotSession`, `SpellSession`, `ValueReadSession` | private semantic stores | E6 |
-| DB-7 | `replace: true` slot overwrite, `move_slot` hand rollback, `Clock::EdgeWeight` (weight as time) | destructive write, legacy clock | S1 |
-| DB-8 | Effects' own `version_of`/`state_of` chain beside slot versions | duplicate versioning form | S1 |
-| DB-9 | `entity()` first match, `Place::Entity`, `GraphWrite::Entity` (word-keyed Entity identity) | lossy identity interface | S2 |
-| DB-10 | `QuantityState` reconstructed from strings; `Source::Text` fallback when room is spent | semantic reconstruction, silent fallback | S3 |
-| DB-11 | `said_result` argmax; zero-mass uniform weights; room-exhausted text fallback in `frame_state` | premature resolution, invented default | D2 (#217) |
-| DB-12 | `numeric.is` written by `add_edge` beside the C1 identity write | duplicate identity form | D2 (#217) |
-| DB-13 | Test-only deferred operator used as evidence | transitional evidence | D3 |
-| DB-14 | Pooled operand mean, string role flags | bag of bits | L1 |
-| DB-15 | Word-keyed default numeric gate | bag of bits | L2 |
-| DB-16 | Embedding-cosine reclassification; word-keyed continuation counts | bag of bits | L3 |
-| DB-17 | `PolicyError::MissingSymbol` and the `op_symbols` requirement for capability selection | obsolete interface | L4 |
-| DB-18 | Any branch that loads or emulates a checkpoint lacking a required declaration | compatibility code | removed on sight |
+| ID | Debt (source on main `2d823a81`) | Kind | Owner / milestone | Removal evidence |
+|---|---|---|---|---|
+| DB-1 | Producers calling `add_node`/`add_edge` directly instead of returning writes (17 sites) | parallel mutation path | engine convergence / E1 | no direct call outside `cycle::writes` |
+| DB-2 | `map_err(to_string)` at contract boundaries (41 sites); `String` errors at `propose`, `run_cycle` | obsolete interface | engine convergence / E2 | typed errors to the boundary |
+| DB-3 | `invoke_step` (`invoke/step.rs:350`) and `effects::apply` (`effects/mod.rs:174`) outside `run_cycle` | parallel execution entry | engine convergence / E3 | both run through `run_cycle`; old entries deleted |
+| DB-4 | Two `logsumexp` (`invoke/enumerate.rs:78`, `readout/mod.rs:84`) and duplicate decays | duplicate primitive | engine convergence / E4 | one implementation, zero differences or a declared refit |
+| DB-5 | Seven readers outside `Address`; decisions outside `Selection::apply` | parallel decision paths | engine convergence / E5 | per-reader parity or declared delta |
+| DB-6 | Standalone `SlotSession`, `SpellSession`, `ValueReadSession` | private semantic stores | engine convergence / E6 | no caller holds state outside the composed graph |
+| DB-7 | `replace: true` overwrite (`slots/mod.rs:340`, `compose/slot_edit.rs:212`), `move_slot` hand rollback, edge weight as clock | destructive write, legacy clock | semantic graph / S1 | field and `set_edge` deleted |
+| DB-8 | Effects' `version_of`/`state_of` chain (`effects/state.rs`) beside slot versions | duplicate versioning form | semantic graph / S1 | one versioned-relation module |
+| DB-9 | `entity()` first match (`cycle/writes.rs:195`), `Place::Entity`, `GraphWrite::Entity` | lossy identity interface | semantic graph / S2 | no caller; variants deleted |
+| DB-10 | `QuantityState` from strings; `Source::Text` fallback when room is spent (`frame_state.rs:250,323`) | semantic reconstruction, silent fallback | semantic graph / S3 (Q-systems for the read) | typed refusal or explicit pending; fallback deleted |
+| DB-11 | `said_result` argmax (`frame_state.rs:444`) | premature resolution | Q-systems / D2 | argmax deleted; downstream reversal passes |
+| DB-12 | `numeric.is` written by `add_edge` (`frame_state.rs`) | identity outside the write plan | engine convergence and Q-systems / C1 + D2 | production writes through `GraphWrite::Identity`; old write and read deleted |
+| DB-13 | Test-only deferred operator used as evidence (`cycle/selection/deferred.rs`) | transitional evidence | Q-systems / D3 | learned reversal on production input |
+| DB-14 | Pooled operand mean, string role flags | bag of bits | learned navigation / L1 | ROLE-ADDRESS-001 passes |
+| DB-15 | Word-keyed default numeric gate (`compose/numeric.rs:142-158`) | bag of bits | learned navigation / L2 | gate from addressed paths |
+| DB-16 | Embedding-cosine reclassification; word-keyed continuation counts | bag of bits | learned navigation / L3 | stored-class test passes |
+| DB-17 | `PolicyError::MissingSymbol` (`quantity/scorer/mod.rs:208`) and the `op_symbols` requirement | obsolete interface | learned navigation / L4 | unseen-symbol capability selected |
+| DB-18 | The standalone array execution path (no token graph; `session.rs`) beside the composed graph path | parallel execution path | engine convergence / E3 | one execution path over the graph |
+| DB-19 | `CountedGate.min_lam` (`counted_gate.rs:44`), kept for parity though the read's own `min_lam` is the one selection uses | dead parameter | engine convergence / E5 | field and its checkpoint key deleted |
+| DB-20 | `NUMERIC_READ_MAX_EXPANSIONS` (`compose/numeric_config.rs:332`), a compiled bound instead of a caller-supplied budget | hidden default | engine convergence / E2 | the bound is checkpoint or caller data |
+| DB-21 | Transitional frozen-readout credit (`fit/interact.rs`, `fit/attention.rs`) | transitional learning | learned navigation / L1 | replaced by local graph credit, then deleted |
 
 ### Two DEL4 scorecards
 

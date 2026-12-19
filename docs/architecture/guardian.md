@@ -110,8 +110,11 @@ separately on the production path.
 **No backwards compatibility requirement** (owner, 19 December 2026). History lives in git, release tags,
 archived checkpoints and frozen reference packages, not in the current engine. Keep B2Y runnable with its own
 frozen engine, checkpoint, evaluation settings and recorded results, and compare DEL4 against it natively. The
-current engine refuses an incompatible checkpoint with a typed error naming what is missing; it never invents a
-parameter or keeps a legacy path. A one-time offline migration is allowed where justified. DEL4 checkpoints
+current engine must refuse an incompatible checkpoint at load, with a typed error naming what is missing, before any
+session is built; it never invents a parameter or keeps a legacy path. This is required behaviour, not a claim that
+every loader already complies: a loader that still defaults is inherited debt in the register. Archived engine
+history (git, frozen packages) is separate from historical facts in the working graph (versioned relations and the
+precise versions a computation used). A one-time offline migration is allowed where justified. DEL4 checkpoints
 declare their resource and retention policies explicitly. Classify the change before evaluating it.
 
 | Change | Evidence required |

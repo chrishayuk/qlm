@@ -7,25 +7,28 @@ mechanism is finished.
 
 ## Rules
 
-1. **Contracts first.** Five shared contracts (below) are built or completed first. Every mechanism becomes a consumer
+1. **Contracts first.** Six shared contracts (below) are built or completed first. Every mechanism becomes a consumer
    of them. No new mechanism is merged outside a milestone of this plan.
-2. **Every PR names its milestone** and answers two questions: what it unified, and what it removed. A replacement
-   deletes what it supersedes in the same PR where practical. Otherwise the deletion is a named milestone with a
-   condition, listed in the deletion table below.
+2. **Every PR names its milestone** and answers three questions: what it unified, what it removed, and which
+   architectural debt it eliminated. A replacement deletes what it supersedes in the same PR, with its callers
+   migrated and the surviving production path verified (owner, 19 December 2026). A later deletion milestone never
+   justifies landing a parallel implementation. The deletion table below lists **inherited** debt (already on main),
+   which stays visible until removed; a PR that would **introduce** a parallel path is rejected before merge.
 3. **One owner per stream** (below). The architecture guardian reviews every stream
    independently and may block. Delivery integrates the streams into one candidate, `DEL4-cand`, rebuilt from main
    after each milestone merges.
 4. **B2Y is the reference to beat, not the specification.** Mechanical refactors pass parity gates. Semantic
    replacements pass causal and quality gates against B2Y.
 
-## The five shared contracts
+## The six shared contracts
 
 | | Contract | One implementation | State today |
 |---|---|---|---|
-| C1 | **Write.** Every graph change is data in one plan, applied all or nothing, budget-checked first. New nodes are scoped to the settlement that creates them | `cycle::writes::apply_writes`, `GraphWrite`, `Place` | Node creation is in draft (#213; settlement scoping outstanding). Most producers still call `add_node` directly |
+| C1 | **Write.** Every graph change is data in one plan, applied all or nothing, budget-checked first. New nodes are scoped to the settlement that creates them | `cycle::writes::apply_writes`, `GraphWrite`, `Place` | Node creation and settlement scoping are in #213 (scoping fixed at `e9512031` and independently tested; unmerged). The identity and pending writes are in #219 (draft), which lands only with its production migration (DB-12). Most producers still call `add_node` directly |
 | C2 | **Versioned relation.** One form for any relation whose value changes over time: an active edge, ordered history, retirement with a reason, dependency pins | `slots::versions` and `slots::retention` | The slot form is on main and in #215. Effects keep their own `version_of`/`state_of` chain. The production slot write overwrites (`replace: true`) |
 | C3 | **Identity.** A mention resolves to every candidate node (occurrence, Entity or Result) with its weight. Never by word, never the first match | none yet | `entity()` takes the first node carrying the word (LI-1). Quantities link to nothing (LI-2). D2's held-Result identity (#217, draft at 0b533b63) is the first instance; it moves to the one `GraphWrite::Identity` form agreed on #218 before it merges |
 | C4 | **Decide.** The five decisions over the graph: Address, Extend, Select, Commit, Retain. Retain and Commit go through `is_held` and a typed commit reason | `cycle::selection`, `Address`, `is_held` | Not unified. #199 shares the reduction arithmetic only; the decisions still made outside the shared contract are listed in `status.md` (condition 3). Deferred commitment is in draft (#216). Commit has no reason type yet. Seven readers are outside `Address` (E5) |
+| C6 | **Eligibility.** Historical truth and current eligibility are separate: `is_eligible` is computed over `DEPENDENCY` and, for versioned relations, `versions::is_current` (the one definition of a current version); never stored as a flag. As-of reads skip it | `cycle::selection::is_eligible` | In #216 (Q-systems): a mention edit stamps the mention and makes stale derivations ineligible. Version-specific eligibility comes with S1 |
 | C5 | **Execute.** One driver for every transformation | `cycle::run_cycle` | `invoke_step` and `effects::apply` are separate entries, and errors are `String` |
 
 ## Streams and milestones
@@ -84,7 +87,9 @@ E1 blocks most of the plan: it is engine convergence's first work, and S starts 
 (`is_held`, identity edges) shape C3 and C4. L1's acquisition population and fitting protocol are prepared now, with
 mid-training and delivery, so L1 can fit as soon as S3 lands.
 
-## Deletion table
+## Deletion table (inherited debt only)
+
+The one register is `status.md`'s debt-burndown register (DB-1 to DB-21); this table maps each milestone to what it deletes. Every row is debt already on main. A PR that adds a parallel path is rejected, not listed here.
 
 | Mechanism | Deleted at | Condition |
 |---|---|---|
