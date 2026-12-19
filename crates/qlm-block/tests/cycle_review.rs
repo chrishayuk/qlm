@@ -186,6 +186,20 @@ fn a_rejected_effect_step_is_not_current_state() {
         assert_eq!(versions(&g, &t.effect, a).unwrap().len(), 1);
         // one currency definition: the state effects read as current is current for eligibility too, so a Result
         // derived from it stays eligible after the rejected step (a rejected successor supersedes nothing)
+        // and the rejected state nodes themselves are evidence, never current
+        let rejected_states: Vec<NodeId> = (0..g.len())
+            .filter(|&s| is_rejected(&g, s) && qlm_block::effects::is_state_node(&g, s))
+            .collect();
+        assert!(
+            !rejected_states.is_empty(),
+            "{verdict:?}: the rejected step kept state nodes"
+        );
+        for s in rejected_states {
+            assert!(
+                !qlm_block::slots::is_current(&g, s),
+                "{verdict:?}: rejected state {s} is not current"
+            );
+        }
         let held = current_node(&g, &t.effect, a).unwrap().unwrap();
         assert!(
             qlm_block::slots::is_current(&g, held),
