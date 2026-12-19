@@ -258,6 +258,10 @@ lacks a required declaration.
 | DB-17 | `PolicyError::MissingSymbol` (`quantity/scorer/mod.rs:208`) and the `op_symbols` requirement | obsolete interface | learned navigation / L4 | unseen-symbol capability selected |
 | DB-18 | The standalone array execution path (no token graph; `session.rs`) beside the composed graph path | parallel execution path | engine convergence / E3 | one execution path over the graph |
 | DB-19 | `CountedGate.min_lam` (`counted_gate.rs:44`), kept for parity though the read's own `min_lam` is the one selection uses | dead parameter | engine convergence / E5 | field and its checkpoint key deleted |
+| DB-20 | Wildcard arms on `NodeKind` in matches that decide something, so a new kind passes silently | hidden default | engine convergence / E2 | every deciding match on `NodeKind` names each kind |
+| DB-21 | No cascading wakes: a wake's consumer list can't contain `Identity` or `Pending` writes (D4 contract) | temporary bound on rule 5 | Q-systems / D4 | chained bindings resolve without new text under a declared per-call wake budget |
+| DB-22 | D3's prior is the numeric scorer's weights, which carry N4's word heuristics | temporary exception | Q-systems / D3 | the prior comes from the role read (S3 + L1) |
+| DB-23 | Read support nodes kept for the document's lifetime and never retired (S2b-1) | temporary exception, rule 6 | semantic graph / S2b | support nodes join rule-6 retention of read history in `selection/lifetime.rs`, with no fork |
 | DB-20 | `NUMERIC_READ_MAX_EXPANSIONS` (`compose/numeric_config.rs:332`), a compiled bound instead of a caller-supplied budget | hidden default | engine convergence / E2 | the bound is checkpoint or caller data |
 | DB-21 | Transitional frozen-readout credit (`fit/interact.rs`, `fit/attention.rs`) | transitional learning | learned navigation / L1 | replaced by local graph credit, then deleted |
 
@@ -267,9 +271,10 @@ that verification is done.
 | ID | Deleted by | Evidence |
 |---|---|---|
 | DB-7 | #221 (S1-1) | `GraphWrite::Edge.replace` deleted (`Graph::set_edge` remains, used by the deferred fixture, tests and the Python graph: a direct overwrite outside C1, still DB-1); slot clock moved off edge weights (`slots.clock` attribute); `RetirementReason::Overwritten` deleted; mv16 gate PASS |
+| DB-8 | #224, #226 (S1-2, #226 pending review) | Effects' private `current_node` scan, `chain_len` and the `is_version` filters replaced by `versions::{value, current_of, history}`, with relations declared at build; #224 fixed `is_current` for rejected nodes |
 | DB-11 | #217 (D2) | `said_result` argmax deleted; `said_results` keeps every held witness; typed `Unsupported` and `Room` refusals; the weaker-wins downstream reversal is still open (#223) |
 | DB-12 | #219 (C3) | `numeric.is`, `MENTION_IS` and every direct edge on it deleted; one `GraphWrite::Identity`; every reader goes through `cycle::identity`; gate-mv16 0 differences |
-| DB-1 (part) | #213, #222 | Spelling's nodes (#213); quantity records, Results and candidates, and the invoke steps' Results (#222, if merged): 75 → 64 direct mutation sites in `qlm-block/src` |
+| DB-1 (part) | #213, #222 | Spelling's nodes (#213); quantity records, Results and candidates, and the invoke steps' Results (#222): 75 → 64 direct mutation sites in `qlm-block/src` |
 
 ### Two DEL4 scorecards
 
