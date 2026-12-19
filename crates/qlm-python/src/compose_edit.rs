@@ -189,6 +189,14 @@ fn token_edit_err(
         E::UnstampedId { node, .. } => (UnstampedId::new_err(text), Some((node, None)), None),
         E::UnknownEpoch { .. } => (UnknownEpoch::new_err(text), None, None),
         E::Unkeyed { node } => (GraphEditRefused::new_err(text), now(node), None),
+        E::Control(c) => {
+            use b::compose::control_edit::ControlEditError as C;
+            match c {
+                C::NotAToken(n) => (NotATokenNode::new_err(text), now(n), None),
+                C::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
+                C::Write(_) => (GraphEditRefused::new_err(text), None, None),
+            }
+        }
         E::NoTokenGraph | E::Route(_) | E::Mention(_) | E::Slot(_) => {
             (GraphEditRefused::new_err(text), None, None)
         }

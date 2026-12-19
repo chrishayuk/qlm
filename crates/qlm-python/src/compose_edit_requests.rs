@@ -115,6 +115,44 @@ impl MentionRepoint {
     }
 }
 
+/// A control edit request: the edge `from --control.unused--> to` between two Token nodes (StampedNodes; bare ints only
+/// at epoch 0), a relation no read addresses. The control arm of a graph-dependence comparison: predictions afterwards
+/// are expected bit-identical. Refused (NotATokenNode, RegionOpenEdit, or GraphEditRefused past a budget) with nothing
+/// changed.
+#[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ControlEdge {
+    from: (usize, Option<Epoch>),
+    to: (usize, Option<Epoch>),
+}
+
+#[pymethods]
+impl ControlEdge {
+    #[new]
+    #[pyo3(signature = (from_, to))]
+    fn new(from_: &Bound<'_, PyAny>, to: &Bound<'_, PyAny>) -> PyResult<Self> {
+        Ok(ControlEdge {
+            from: node_arg(from_)?,
+            to: node_arg(to)?,
+        })
+    }
+    #[getter]
+    fn from_(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.from.0, self.from.1)
+    }
+    #[getter]
+    fn to(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
+        node_out(py, self.to.0, self.to.1)
+    }
+    fn __repr__(&self) -> String {
+        format!(
+            "ControlEdge(from_={}, to={})",
+            show(self.from),
+            show(self.to)
+        )
+    }
+}
+
 /// A slot set request: slot `slot_class` of entity `key` (a token id) takes the word `value`, at the memory's clock.
 /// Refused without a slot read, for a word outside the vocabulary, a class outside the memory's, a word of another
 /// class, an entity as its own value, and past the graph's budgets.
@@ -235,6 +273,14 @@ pub(crate) fn graph_edit_request(edit: &Bound<'_, PyAny>) -> PyResult<EditAt> {
         };
         return Ok(at(r, t.mention.1, t.to.1));
     }
+    if let Ok(t) = edit.cast::<ControlEdge>() {
+        let t = t.get();
+        let r = R::ControlEdge {
+            from: t.from.0,
+            to: t.to.0,
+        };
+        return Ok(at(r, t.from.1, t.to.1));
+    }
     if let Ok(t) = edit.cast::<SlotSet>() {
         let t = t.get();
         return Ok(R::SlotSet {
@@ -276,5 +322,6 @@ pub(crate) fn register_requests(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<SlotSet>()?;
     m.add_class::<SlotMove>()?;
     m.add_class::<SlotClear>()?;
+    m.add_class::<ControlEdge>()?;
     Ok(())
 }
