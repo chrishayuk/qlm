@@ -234,6 +234,8 @@ fn only_the_head_version_is_current() {
     )
     .unwrap();
     assert!(!is_current(&g, 2) && is_current(&g, 3));
+    // decidable from the graph alone, for any id: a node not on the graph is not current
+    assert!(!is_current(&g, g.len()) && !is_current(&g, usize::MAX));
     assert_eq!(g.out_edges(2).len(), held);
     assert!(
         g.attr(2, label).is_some(),

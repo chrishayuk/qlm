@@ -119,8 +119,11 @@ pub fn is_version(g: &Graph, v: NodeId) -> bool {
 /// what it held for reads as of its time. A slot's head version is its only version without a successor. The one
 /// definition every eligibility check uses.
 pub fn is_current(g: &Graph, n: NodeId) -> bool {
+    // a node that is not on the graph is not current; any `retired` attribute retires (its code is read elsewhere)
+    let on_graph = g.kind(n).is_some();
     let superseded = (g.types.get(VERSION_OF)).is_some_and(|r| !g.incoming(n, r).is_empty());
-    !superseded && int(g, n, RETIRED).is_none()
+    let retired = (g.types.get(RETIRED)).is_some_and(|t| g.attr(n, t).is_some());
+    on_graph && !superseded && !retired
 }
 
 /// The write that makes `new` supersede `old` (C2, for any kind): one edge `new --version_of--> old`, nothing else.
