@@ -19,6 +19,7 @@ pub mod attention;
 pub mod embed;
 pub mod hmm;
 pub mod interact;
+mod optim;
 pub mod plan;
 pub mod reads;
 pub mod relevance;

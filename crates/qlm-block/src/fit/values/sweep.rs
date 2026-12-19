@@ -88,6 +88,7 @@ pub struct SweepStats {
     pub evals: usize,
     pub converged: usize,
     pub stalled: usize,
+    pub dimension_errors: usize,
     pub max_steps: usize,
     /// Rows stopped because Newton's Hessian was not positive definite.
     pub indefinite: usize,
@@ -104,6 +105,7 @@ impl SweepStats {
         self.evals += r.evals;
         match r.status {
             Status::Converged => self.converged += 1,
+            Status::Dimension => self.dimension_errors += 1,
             Status::Stalled => self.stalled += 1,
             Status::MaxSteps => self.max_steps += 1,
             Status::Indefinite => self.indefinite += 1,

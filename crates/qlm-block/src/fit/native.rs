@@ -1,7 +1,7 @@
 //! Frozen graph observations for the native linear readout and exact mixture.
 //! One document owns one composed session. Rows are observations before a
 //! push, never an alternative execution path. Only local parameters vary.
-use super::values::optim::{armijo, sub, Lbfgs, SearchError};
+use super::optim::{armijo, sub, Lbfgs, SearchError};
 use crate::compose::{ExactMixConfig, StageConfig};
 use crate::{ComposeConfig, ComposeData, ComposedSession, Composition, ExactMemory, Model, Policy};
 use std::sync::Arc;
@@ -20,6 +20,7 @@ pub enum Refusal {
     Execution(String),
     NonFinite,
     LineSearch,
+    Dimension,
     Iterations,
 }
 
@@ -157,7 +158,10 @@ fn minimize(
         return Err(Refusal::Cancelled);
     }
     let (mut loss, mut g) = loss_and_gradient(&x)?;
-    if !loss.is_finite() || g.len() != x.len() || g.iter().any(|v| !v.is_finite()) {
+    if g.len() != x.len() {
+        return Err(Refusal::Dimension);
+    }
+    if !loss.is_finite() || g.iter().any(|v| !v.is_finite()) {
         return Err(Refusal::NonFinite);
     }
     let mut hist = Lbfgs::new(limits.memory);
@@ -189,6 +193,7 @@ fn minimize(
             loss_and_gradient(trial)
         })
         .map_err(|e| match e {
+            SearchError::Dimension(_) => Refusal::Dimension,
             SearchError::Stalled(_) => Refusal::LineSearch,
             SearchError::Evaluation(e) => e,
         })?;
