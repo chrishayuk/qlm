@@ -90,16 +90,77 @@ pub fn key_bits(vocab: usize) -> u32 {
     (usize::BITS - (vocab.max(2) - 1).leading_zeros()).max(1)
 }
 
+/// A corpus is validated before allocating any count tables.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DocumentError {
+    Config(String),
+    Capacity,
+    Token {
+        document: usize,
+        offset: usize,
+        id: u32,
+        vocab: usize,
+    },
+}
+
+impl std::fmt::Display for DocumentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(msg)=>f.write_str(msg),
+            Self::Capacity=>f.write_str("exact memory corpus exceeds u32 count capacity"),
+            Self::Token{document,offset,id,vocab}=>write!(f,"token {id} outside the vocabulary 0..{vocab} at document {document}, offset {offset}"),
+        }
+    }
+}
+impl std::error::Error for DocumentError {}
+
 impl ExactMemory {
     /// Count tables from a token stream (every id below `vocab`). The stream is taken as one
     /// sequence: separators (e.g. END between sentences) are ordinary tokens the caller inserts.
     pub fn build(tokens: &[u32], vocab: usize, config: ExactConfig) -> Result<Self, String> {
-        check_config(&config, vocab)?;
-        if let Some(&t) = tokens.iter().find(|&&t| t as usize >= vocab) {
-            return Err(format!("token {t} outside the vocabulary 0..{vocab}"));
+        Self::count(&[tokens], vocab, config, false).map_err(|e| e.to_string())
+    }
+
+    /// Each slice is an independent document including any caller-supplied
+    /// prefix and sentence delimiters. No window can cross a slice boundary.
+    /// Omit zero-continuation rows above the unigram. They cannot contribute
+    /// a discount, even alongside positive counts for the same context.
+    pub fn build_documents(
+        docs: &[&[u32]],
+        vocab: usize,
+        config: ExactConfig,
+    ) -> Result<Self, DocumentError> {
+        Self::count(docs, vocab, config, true)
+    }
+
+    fn count(
+        docs: &[&[u32]],
+        vocab: usize,
+        config: ExactConfig,
+        omit_zero: bool,
+    ) -> Result<Self, DocumentError> {
+        check_config(&config, vocab).map_err(DocumentError::Config)?;
+        let mut total = 0u32;
+        for (document, doc) in docs.iter().enumerate() {
+            let size = u32::try_from(doc.len()).map_err(|_| DocumentError::Capacity)?;
+            total = total.checked_add(size).ok_or(DocumentError::Capacity)?;
+            if let Some((offset, &id)) = doc.iter().enumerate().find(|(_, t)| **t as usize >= vocab)
+            {
+                return Err(DocumentError::Token {
+                    document,
+                    offset,
+                    id,
+                    vocab,
+                });
+            }
         }
-        let orders = count_rows(tokens, config.order, key_bits(vocab));
-        Self::from_tables(vocab, config, orders)
+        let mut orders = build::document_rows(docs, config.order, key_bits(vocab));
+        if omit_zero {
+            for rows in orders.iter_mut().skip(1) {
+                build::retain_positive(rows);
+            }
+        }
+        Self::from_tables(vocab, config, orders).map_err(DocumentError::Config)
     }
 
     /// A memory from its tables (as [`ExactMemory::tables`] gives them, or from the reference's

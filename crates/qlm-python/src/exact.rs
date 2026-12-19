@@ -61,6 +61,33 @@ impl PyExactMemory {
         })
     }
 
+    /// Independent token sequences, including prefix and delimiters.
+    #[staticmethod]
+    #[pyo3(signature = (documents, vocab, *, order, discount, floor))]
+    fn from_documents(
+        py: Python<'_>,
+        documents: Vec<Vec<u32>>,
+        vocab: usize,
+        order: usize,
+        discount: f64,
+        floor: f64,
+    ) -> PyResult<Self> {
+        let config = b::ExactConfig {
+            order,
+            discount,
+            floor,
+        };
+        let inner = py
+            .detach(|| {
+                let docs: Vec<_> = documents.iter().map(Vec::as_slice).collect();
+                b::ExactMemory::build_documents(&docs, vocab, config)
+            })
+            .map_err(err)?;
+        Ok(Self {
+            inner: Arc::new(inner),
+        })
+    }
+
     /// A memory from its tables: a list, order 1 first, of (ctx uint64, next int64, count
     /// int64) arrays sorted by (ctx, next); keys pack `bits_for(vocab)` bits per token, oldest
     /// token most significant (the layout of `tables()` and of q-lm-arch v6/ngram5.py's npz).

@@ -351,3 +351,62 @@ fn mixture_errors() {
     assert!(linear(&a, &[0.5; 3], 1.5, 1e-30).is_err());
     assert!(linear(&[], &[], 0.5, 1e-30).is_err());
 }
+
+#[test]
+fn windows_reset_at_documents_but_keep_sentence_transitions() {
+    let a = [0, 1, 4, 2, 4];
+    let b = [3, 1, 4, 0, 4];
+    let docs = ExactMemory::build_documents(&[&a, &b], 5, cfg(5)).unwrap();
+    let flat = ExactMemory::build(&[a, b].concat(), 5, cfg(5)).unwrap();
+    let count = |m: &ExactMemory| m.tables()[4].count.iter().sum::<u32>();
+    assert_eq!((count(&flat), count(&docs)), (6, 2));
+    assert_eq!(docs.evidence(&a[..4])[3].total, 1);
+    assert_eq!(flat.evidence(&a[1..])[3].total, 1);
+    assert_eq!(docs.evidence(&a[1..])[3].total, 0);
+    let swapped = ExactMemory::build_documents(&[&b, &[], &a], 5, cfg(5)).unwrap();
+    assert_eq!(docs.tables(), swapped.tables());
+}
+
+#[test]
+fn document_continuations_are_distinct_and_only_positive_counts_are_discounted() {
+    // 1 -> 2 occurs only at a start. 1 -> 3 has one distinct predecessor,
+    // even though the same trigram occurs in two documents.
+    let docs: &[&[u32]] = &[&[1, 2], &[0, 1, 3], &[0, 1, 3]];
+    let m = ExactMemory::build_documents(docs, 4, cfg(3)).unwrap();
+    let e = m.evidence(&[0, 1]);
+    assert_eq!((e[0].types, e[0].total, e[1].total), (1, 1, 2));
+    assert_eq!(m.unigram()[2], m.unigram()[3]);
+    let roundtrip = ExactMemory::from_tables(4, cfg(3), m.tables().to_vec()).unwrap();
+    for a in 0..4 {
+        for b in 0..4 {
+            let p = m.dist(&[a, b]).unwrap();
+            assert!((p.iter().sum::<f64>() - 1.).abs() < 1e-12);
+            assert_eq!(roundtrip.dist(&[a, b]).unwrap(), p);
+        }
+    }
+}
+
+#[test]
+fn document_errors_identify_the_input_and_order_one_counts_occurrences() {
+    use qlm_block::exact::DocumentError;
+    assert_eq!(
+        ExactMemory::build_documents(&[&[0, 1], &[1, 4]], 4, cfg(2)).unwrap_err(),
+        DocumentError::Token {
+            document: 1,
+            offset: 1,
+            id: 4,
+            vocab: 4
+        }
+    );
+    assert!(matches!(
+        ExactMemory::build_documents(&[], 4, cfg(0)),
+        Err(DocumentError::Config(_))
+    ));
+    assert_eq!(
+        ExactMemory::build_documents(&[&[0, 1], &[1]], 2, cfg(1))
+            .unwrap()
+            .tables()[0]
+            .count,
+        [1, 2]
+    );
+}

@@ -127,6 +127,9 @@ try:
 
     # the admitted read: an exact memory composed log-linearly, the composition's only stage
     stream = np.array([(i * 7 + i // 3) % (V + 1) for i in range(600)], np.int64)
+    docs = ExactMemory.from_documents([[1, 2], [0, 1, 3], [0, 1, 3]], 4, order=3, discount=0.75, floor=0.01)
+    assert list(docs.rows) == [4, 1, 1]
+    assert abs(docs.dist([1]).sum() - 1.) < 1e-12
     mem = ExactMemory(stream, V + 1, order=3, discount=0.75, floor=0.01)
     mix = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
     prov = {k: {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}
