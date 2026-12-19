@@ -257,7 +257,8 @@ fn a_new_entity_candidate_is_scoped_to_its_settlement() {
 
 #[test]
 fn a_set_over_the_edge_budget_is_refused_and_leaves_the_old_set() {
-    let (mut g, [m, r1, r2, e, _]) = graph(2);
+    // a revision holds its candidates, its mention and its predecessor: one candidate fits in 4, three do not
+    let (mut g, [m, r1, r2, e, _]) = graph(4);
     apply_writes(
         &mut g,
         None,
@@ -292,15 +293,29 @@ fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
         IdentityReason::from_qualifier("identity.reason/guessed"),
         None
     );
-    // an identity edge without a declared qualifier is a read error, not a silent default
+    // an identity edge that does not head a revision is a read error, never read as unidentified
     let (mut g, [m, r1, ..]) = graph(4);
     let rel = g.types.id(IDENTITY);
     g.add_edge(m, rel, r1, 1.0).unwrap();
     assert_eq!(
         candidates(&g, m),
+        Err(IdentityReadError::Head { mention: m })
+    );
+    // a revision's candidate edge without a declared qualifier is a read error, not a silent default
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = crate::cycle::identity::revision(&g, m).unwrap();
+    g.add_edge(rev, rel, r2, 1.0).unwrap();
+    assert_eq!(
+        candidates(&g, m),
         Err(IdentityReadError::Qualifier {
             mention: m,
-            candidate: r1
+            candidate: r2
         })
     );
 }
@@ -482,4 +497,111 @@ fn an_absent_or_non_token_accepted_word_is_a_typed_refusal_with_the_graph_unchan
         resolve(&g, m).unwrap(),
         Resolution::Identified(vec![(t, 1.0)])
     );
+}
+
+/// S3 §3 (LI-9): a consumer pins the identity revision it read; a re-point supersedes it, so the consumer is not
+/// eligible, while the pin still names what it read and the history keeps the old set.
+#[test]
+fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
+    use crate::cycle::identity::{history, revision, revision_candidates};
+    use crate::cycle::selection::is_eligible;
+    let (mut g, [m, r1, r2, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let first = revision(&g, m).expect("a revision");
+    // a consumer derived from the mention pins its current revision, reported beside the edge
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    let c = out.nodes[0].1;
+    assert_eq!(out.pins, [(c, first)]);
+    assert!(is_eligible(&g, c).unwrap());
+    // the re-point: a new revision supersedes the one the consumer read
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[set(
+            m,
+            &[(Place::Node(r2), 1.0, IdentityReason::Intervention)],
+        )],
+    )
+    .unwrap();
+    let second = revision(&g, m).unwrap();
+    assert_eq!(out.revisions, [(m, second)]);
+    assert_ne!(second, first);
+    assert_eq!(targets(&g, m), [r2]);
+    assert!(
+        !is_eligible(&g, c).unwrap(),
+        "computed under the old referent: no stale ownership"
+    );
+    // history: the pin still names the revision read, which keeps its set
+    let read: Vec<NodeId> = g
+        .edges(c, g.types.get(DERIVED_FROM).unwrap())
+        .iter()
+        .map(|e| e.dst)
+        .collect();
+    assert!(read.contains(&first) && !read.contains(&second));
+    assert_eq!(history(&g, m), [second, first]);
+    let old: Vec<NodeId> = revision_candidates(&g, m, first)
+        .unwrap()
+        .iter()
+        .map(|c| c.node)
+        .collect();
+    assert_eq!(old, [r1]);
+    // a consumer written after the re-point pins the new revision and is eligible
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(out.pins, [(out.nodes[0].1, second)]);
+    assert!(is_eligible(&g, out.nodes[0].1).unwrap());
+}
+
+/// A dependency edge to a node with no identity pins nothing.
+#[test]
+fn an_unidentified_source_is_not_pinned() {
+    let (mut g, [m, r1, ..]) = graph(8);
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[GraphWrite::Edge {
+            from: Place::Node(r1),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.0,
+        }],
+    )
+    .unwrap();
+    assert!(out.pins.is_empty());
 }

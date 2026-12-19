@@ -608,4 +608,17 @@ fn a_held_result_derived_through_an_unresolved_mention_holds_every_witness() {
 #[test]
 fn the_dependency_list_is_derived_from_then_identity() {
     assert_eq!(names::DEPENDENCY, [names::DERIVED_FROM, names::IDENTITY]);
+    // every dependency relation states its rule, and nothing else has one
+    for name in names::DEPENDENCY {
+        assert!(
+            names::requires(name).is_some(),
+            "{name} has no eligibility rule"
+        );
+    }
+    assert_eq!(
+        names::requires(names::DERIVED_FROM),
+        Some(super::Requires::Every)
+    );
+    assert_eq!(names::requires(names::IDENTITY), Some(super::Requires::Any));
+    assert_eq!(names::requires(names::EXPRESSES), None);
 }

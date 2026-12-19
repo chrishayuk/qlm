@@ -81,10 +81,10 @@ pub(crate) fn derivation_config(cfg: &DeriveConfig) -> CycleConfig {
         max_work: by_invoke(cfg.max_work),
         kind_log_prior: [0.0; 3],
         step: StepBounds {
-            // one Result node, its operand edges
+            // one Result node, its operand edges and the identity revision each operand may pin
             region: StateBudgets {
                 max_nodes: 1,
-                max_edges: 2,
+                max_edges: 2 * (1 + crate::cycle::identity::PINS_PER_DEPENDENCY),
                 max_dense_values: 0,
             },
             invoke: InvokeBounds {
