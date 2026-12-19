@@ -67,7 +67,7 @@ def load_population(population_dir):
     manifest = pinned_manifest(population_dir, MANIFEST, MANIFEST_SHA256)
     out = {}
     for role in ("statistics", "readout"):
-        stories = checked_stories(population_dir, manifest[role], role)
+        stories = checked_stories(population_dir, manifest.get(role), role)
         out[role] = [line.split() for _, lines in stories for line in lines]
     return out
 
