@@ -227,6 +227,34 @@ chain, which is bookkeeping. The numeric read follows its mention and Result boo
 and, for "causal", the matched-intervention result and its four hashes. A candidate that only adds infrastructure
 moves no entry past "built".
 
+### Debt-burndown register
+
+Owner directive, 19 December 2026: architectural debt ends here. Every implementation PR answers "What architectural
+debt did we eliminate?" by naming entries below; a PR that adds one is refused unless the owner records an exception.
+Each entry closes when the mechanism is deleted from the engine, not when a replacement exists beside it. The plan
+that schedules each one is [unification-plan.md](unification-plan.md).
+
+| ID | Debt (parallel path, obsolete interface or duplicate) | Kind | Closes at |
+|---|---|---|---|
+| DB-1 | Producers that call `add_node`/`add_edge` directly instead of returning writes (17 sites) | parallel mutation path | E1 |
+| DB-2 | `map_err(to_string)` at contract boundaries (41 sites); `String` errors at `propose` and `run_cycle` | obsolete interface | E2 |
+| DB-3 | `invoke_step` and `effects::apply` outside `run_cycle` | parallel execution entry | E3 |
+| DB-4 | Duplicate `logsumexp` and decay implementations | duplicate primitive | E4 |
+| DB-5 | Seven readers outside `Address`; decisions outside `Selection::apply` | parallel decision paths | E5 |
+| DB-6 | Standalone `SlotSession`, `SpellSession`, `ValueReadSession` | private semantic stores | E6 |
+| DB-7 | `replace: true` slot overwrite, `move_slot` hand rollback, `Clock::EdgeWeight` (weight as time) | destructive write, legacy clock | S1 |
+| DB-8 | Effects' own `version_of`/`state_of` chain beside slot versions | duplicate versioning form | S1 |
+| DB-9 | `entity()` first match, `Place::Entity`, `GraphWrite::Entity` (word-keyed Entity identity) | lossy identity interface | S2 |
+| DB-10 | `QuantityState` reconstructed from strings; `Source::Text` fallback when room is spent | semantic reconstruction, silent fallback | S3 |
+| DB-11 | `said_result` argmax; zero-mass uniform weights; room-exhausted text fallback in `frame_state` | premature resolution, invented default | D2 (#217) |
+| DB-12 | `numeric.is` written by `add_edge` beside the C1 identity write | duplicate identity form | D2 (#217) |
+| DB-13 | Test-only deferred operator used as evidence | transitional evidence | D3 |
+| DB-14 | Pooled operand mean, string role flags | bag of bits | L1 |
+| DB-15 | Word-keyed default numeric gate | bag of bits | L2 |
+| DB-16 | Embedding-cosine reclassification; word-keyed continuation counts | bag of bits | L3 |
+| DB-17 | `PolicyError::MissingSymbol` and the `op_symbols` requirement for capability selection | obsolete interface | L4 |
+| DB-18 | Any branch that loads or emulates a checkpoint lacking a required declaration | compatibility code | removed on sight |
+
 ### Two DEL4 scorecards
 
 Both scorecards matter. The first is about the engine; the second is about whether the model uses the graph.

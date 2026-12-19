@@ -36,6 +36,13 @@ deferred commitment, incremental reweighting, marginal prediction, independent r
 and pending computation.
 Use the same five decisions for all of them. Remove superseded code in the same PR where practical.
 
+**Architectural reset (owner, 19 December 2026).** DEL4 is a clean graph-native successor to B2Y, with no
+backwards compatibility requirement. History lives in git, tags, archived checkpoints and frozen packages, not in the
+engine. Breaking API and checkpoint changes are permitted; refit where required. No legacy paths, invented defaults,
+silent fallbacks, bags of bits, permanent transitional implementations or new debt. Every replacement removes what
+it supersedes, and every PR names the [debt-burndown register](docs/architecture/status.md#debt-burndown-register)
+entries it closes.
+
 The engine owner implements. The independent architecture guardian can block a regression
 even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer the seven questions in the
 [PR template](.github/pull_request_template.md). CI checks for answers. Use the

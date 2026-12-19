@@ -5,6 +5,9 @@
 ## What did we remove?
 <!-- The superseded mechanism, and if it is not removed here, its removal condition. -->
 
+## What architectural debt did we eliminate?
+<!-- The debt-burndown register entries this closes (status.md), or "none" with why. Adding debt is refused. -->
+
 ## Which principle does this advance?
 
 ## Where is semantic identity preserved?
