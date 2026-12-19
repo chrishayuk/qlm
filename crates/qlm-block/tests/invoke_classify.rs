@@ -65,10 +65,12 @@ fn answers() -> Vec<Outcome> {
 }
 
 /// Every declared limit other than the shared step budget.
-const EXEC_BOUNDS: [Limit; 4] = [
+const EXEC_BOUNDS: [Limit; 6] = [
     Limit::ResultBits,
     Limit::WorkBits,
     Limit::StoreBits,
+    Limit::StoreCells,
+    Limit::TraceBits,
     Limit::OwnSteps,
 ];
 

@@ -91,11 +91,13 @@ pub enum RefusalReason {
     State(StateError),
     /// The write contract refused the Result's write list (nothing of it was written).
     Write(crate::cycle::WriteRefusal),
-    /// Evaluated, never a bound: a proposal that does not match the graph or the transform's own data (an
+    /// Classed `Evaluated`, never a bound: a proposal that does not match the graph or the transform's own data (an
     /// unknown id, an operand the derivation lacks, an undeclared type), a capability's own answer on its
     /// arguments ([`crate::invoke::Classified::Refused`]: outside its domain or contract, undefined, a malformed
     /// call, a failure that is not a limit), the provenance of a supplied operation, or a step that broke its
-    /// declared cost. Every bound a transform meets has its own variant ([`Self::Bound`], [`Self::ResultBound`],
+    /// declared cost. **Known exceptions (DB-34):** an operand the ALU finds unknown (`AluError::Undetermined`) is
+    /// missing information, not an evaluation, but is counted as one (against rule 5) until D4 gives it a pending
+    /// record; a broken cost contract is a defect in the step, not an evaluation. Every bound a transform meets has its own variant ([`Self::Bound`], [`Self::ResultBound`],
     /// [`Self::Range`], [`Self::Spent`], and budgets inside [`Self::State`], [`Self::Write`], [`Self::Effect`]).
     Invalid(String),
     /// A declared execution bound refused this application: the program's step bound

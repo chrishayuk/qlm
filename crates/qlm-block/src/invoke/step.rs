@@ -49,7 +49,8 @@ pub enum Classified {
     /// The program's own step bound stopped it.
     StepBound,
     /// A declared execution bound other than the step budget refused it: the ALU's result or work bits, the
-    /// store's size, or (checked) the per-call step allowance its contract declares. A larger bound might give a
+    /// store's size or cell capacity, a step trace's budget, or (checked) the per-call step allowance its contract
+    /// declares. A larger bound might give a
     /// value, so the cycle counts it as a cut, never as an evaluation.
     ExecBound,
     /// The program's answer on these arguments: outside its domain or contract, undefined, a malformed call, an
@@ -131,8 +132,8 @@ impl Invocable {
     /// - the step bound stopped it (unchecked: the steps reached `min(work, allowance)`, never outside the declared
     ///   domain; checked: the outcome says the step budget) with `allowance < work`: the caller's account (`Spent`);
     /// - the step bound otherwise: the program's own bound (`StepBound`);
-    /// - any other declared limit (the ALU's result or work bits, the store's size, a contract's per-call step
-    ///   allowance): an execution bound (`ExecBound`);
+    /// - any other declared limit (the ALU's result or work bits, the store's size or cells, a trace's budget, a
+    ///   contract's per-call step allowance): an execution bound (`ExecBound`);
     /// - the program's answer otherwise (outside the domain or contract, undefined, a malformed call, an execution
     ///   failure that is not a limit, not one value): `Refused`.
     ///
@@ -154,7 +155,12 @@ impl Invocable {
             Outcome::Exhausted(Limit::TotalSteps) if allowance < self.work => Classified::Spent,
             Outcome::Exhausted(Limit::TotalSteps) => Classified::StepBound,
             Outcome::Exhausted(
-                Limit::ResultBits | Limit::WorkBits | Limit::StoreBits | Limit::OwnSteps,
+                Limit::ResultBits
+                | Limit::WorkBits
+                | Limit::StoreBits
+                | Limit::StoreCells
+                | Limit::TraceBits
+                | Limit::OwnSteps,
             ) => Classified::ExecBound,
             Outcome::Success(_)
             | Outcome::NoContract
