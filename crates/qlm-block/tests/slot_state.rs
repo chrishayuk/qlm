@@ -14,6 +14,13 @@ use std::collections::{BTreeMap, HashMap};
 /// The live versions each slot keeps: every write is a version, and the oldest unpinned one retires at the bound,
 /// so the reference's overwrite reads the same at any positive bound.
 const VERSIONS: u32 = 4;
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/slot_state.json")).expect("fixture json")
@@ -121,7 +128,9 @@ fn sessions_match_the_reference() {
         let mut worst = 0.0f64;
         for (d, run) in c["runs"].as_array().unwrap().iter().enumerate() {
             let end = f["end"].as_u64().unwrap() as u32;
-            let mut s = SlotSession::new(cfg.clone(), tab.clone(), end, 10_000, VERSIONS).unwrap();
+            let mut s =
+                SlotSession::new(cfg.clone(), tab.clone(), end, 10_000, (VERSIONS, IDENTITY))
+                    .unwrap();
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 let focus = u32s(&st["focus"]);
                 let cond = st["cond"].as_u64().map(|q| q as u32);
@@ -198,6 +207,7 @@ fn commit_overwrites_and_links_back() {
             max_dense_values: 0,
         },
         VERSIONS,
+        IDENTITY,
     );
     // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
     m.commit(0, &[0, 4, 1, 5], &c).unwrap();
@@ -229,6 +239,7 @@ fn recency_and_successive_reads() {
             max_dense_values: 0,
         },
         VERSIONS,
+        IDENTITY,
     );
     m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
     m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
@@ -297,7 +308,7 @@ fn session_carry_consume_and_read_key() {
     c.carry = true;
     c.consume = true;
     let end = 9;
-    let mut s = SlotSession::new(c, Some(tabs()), end, 100, VERSIONS).unwrap();
+    let mut s = SlotSession::new(c, Some(tabs()), end, 100, (VERSIONS, IDENTITY)).unwrap();
     s.push(4, &[]).unwrap();
     s.push(end, &[]).unwrap();
     assert!(s.push(5, &[]).is_err(), "commit first");
@@ -325,7 +336,7 @@ fn session_carry_consume_and_read_key() {
 #[test]
 fn boost_is_log_linear() {
     let c = cfg(4);
-    let mut s = SlotSession::new(c, None, 3, 10, VERSIONS).unwrap();
+    let mut s = SlotSession::new(c, None, 3, 10, (VERSIONS, IDENTITY)).unwrap();
     s.push(1, &[]).unwrap();
     s.push(3, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
@@ -343,24 +354,24 @@ fn boost_is_log_linear() {
 fn errors_and_limits() {
     let mut c = cfg(5);
     c.value.pop();
-    assert!(SlotSession::new(c, None, 4, 10, VERSIONS).is_err());
+    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     let mut c = cfg(5);
     c.recency = -1.0;
-    assert!(SlotSession::new(c, None, 4, 10, VERSIONS).is_err());
+    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     assert!(
-        SlotSession::new(cfg(5), None, 5, 10, VERSIONS).is_err(),
+        SlotSession::new(cfg(5), None, 5, 10, (VERSIONS, IDENTITY)).is_err(),
         "end outside"
     );
     let mut t = tabs();
     t.n.insert(vec![1], 1.0);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10, VERSIONS).is_err(),
+        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "key length"
     );
     let mut t = tabs();
     t.lam.insert(vec![1, 1], 1.5);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10, VERSIONS).is_err(),
+        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "λ outside [0, 1]"
     );
     let t = ReadTables {
@@ -368,8 +379,8 @@ fn errors_and_limits() {
         b: 0.0,
         ..tabs()
     };
-    assert!(SlotSession::new(cfg(5), Some(t), 4, 10, VERSIONS).is_err());
-    let mut s = SlotSession::new(cfg(5), None, 4, 2, VERSIONS).unwrap();
+    assert!(SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err());
+    let mut s = SlotSession::new(cfg(5), None, 4, 2, (VERSIONS, IDENTITY)).unwrap();
     assert!(s.push(7, &[]).is_err(), "token outside");
     s.push(1, &[]).unwrap();
     s.push(2, &[]).unwrap();
@@ -381,7 +392,8 @@ fn errors_and_limits() {
             max_edges: 16,
             max_dense_values: 0,
         },
-        VERSIONS
+        VERSIONS,
+        IDENTITY
     )
     .commit(9, &[1], &cfg(5))
     .is_err());
@@ -400,6 +412,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
             max_dense_values: 0,
         },
         VERSIONS,
+        IDENTITY,
     );
     m.commit(0, &[1, 2], &c).unwrap();
     let g = m.graph();
@@ -420,6 +433,7 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
             max_dense_values: 0,
         },
         VERSIONS,
+        IDENTITY,
     );
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
@@ -455,11 +469,12 @@ fn the_memory_shares_the_documents_graph() {
         n
     };
     let end = 3;
-    let mut s = SlotSession::on_graph(cfg(4), None, end, 10, VERSIONS, doc.shared()).unwrap();
+    let mut s =
+        SlotSession::on_graph(cfg(4), None, end, 10, (VERSIONS, IDENTITY), doc.shared()).unwrap();
     s.push(1, &[]).unwrap();
     s.push(end, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
-    let mut alone = SlotSession::new(cfg(4), None, end, 10, VERSIONS).unwrap();
+    let mut alone = SlotSession::new(cfg(4), None, end, 10, (VERSIONS, IDENTITY)).unwrap();
     alone.push(1, &[]).unwrap();
     alone.push(end, &[]).unwrap();
     alone.commit(Some(0), true, &[]).unwrap();
@@ -509,7 +524,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     // first: subject 0 gets 4 (slot 1) and 5 (slot 2). Second: subject 0 gets 7 (slot 1,
     // overwrite), 2 (slot 2, addressable: linked back), 6 (slot 0), 1 (slot 1, linked back).
     let (first, second): (&[u32], &[u32]) = (&[4, 5], &[7, 2, 6, 1]);
-    let mut free = SlotMemory::new(b(64, 16), VERSIONS);
+    let mut free = SlotMemory::new(b(64, 16), VERSIONS, IDENTITY);
     free.commit(0, first, &c).unwrap();
     let before = whole(&free);
     free.commit(0, second, &c).unwrap();
@@ -517,7 +532,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     let (nodes, edges_of_subject) = (after.2, 3);
 
     let run = |budgets| {
-        let mut m = SlotMemory::new(budgets, VERSIONS);
+        let mut m = SlotMemory::new(budgets, VERSIONS, IDENTITY);
         m.commit(0, first, &c).unwrap();
         assert_eq!(whole(&m), before);
         let r = m.commit(0, second, &c);
@@ -603,7 +618,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
             max_edges: 1 << 20,
             max_dense_values: 0,
         };
-        let mut unbounded = SlotMemory::new(free, VERSIONS);
+        let mut unbounded = SlotMemory::new(free, VERSIONS, IDENTITY);
         for x in commits
             .iter()
             .chain((!c["refused"].is_null()).then_some(&c["refused"]))
@@ -619,6 +634,7 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
                 max_dense_values: 0,
             },
             VERSIONS,
+            IDENTITY,
         );
         let (last, earlier) = match c["refused"].is_null() {
             // the control: its last commit is the one that fits

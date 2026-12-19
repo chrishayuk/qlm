@@ -43,6 +43,13 @@ pub enum SlotWriteError {
     Write(crate::cycle::WriteRefusal),
     /// A refusal from the slot transition that plans this write (its own message).
     Transition(String),
+    /// A mention's identity set could not be constructed ([`crate::cycle::construct`]).
+    Identity(crate::cycle::construct::ConstructError),
+    /// A mention of `word` whose identity set has several candidates: a binding needs one referent and none is
+    /// picked (S2b: the binding waits on the holder's pending role).
+    Unresolved { word: u32 },
+    /// A read of `word` whose label several Entities carry: the read takes one referent, never a choice among them.
+    Ambiguous { word: u32, candidates: usize },
 }
 impl std::fmt::Display for SlotWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,6 +63,14 @@ impl std::fmt::Display for SlotWriteError {
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
+            Self::Identity(e) => write!(f, "{e}"),
+            Self::Unresolved { word } => {
+                write!(f, "a mention of word {word} is unresolved: a slot binding needs one referent")
+            }
+            Self::Ambiguous { word, candidates } => write!(
+                f,
+                "word {word} labels {candidates} Entities: a slot read takes one referent"
+            ),
             Self::Shadowed => f.write_str("noncanonical relation shadows slot version"),
             Self::Incomplete => f.write_str("slot has no complete version history"),
             Self::SelfBinding => f.write_str("self binding is not a slot value"),
@@ -155,7 +170,7 @@ impl SlotView<'_> {
         exclude: &[u32],
         word: u32,
     ) -> Result<Pins, String> {
-        let (starts, excluded) = self.scope(focus, exclude);
+        let (starts, excluded) = self.scope(focus, exclude)?;
         let mut pins = Pins::default();
         let mut pin = |v: Option<NodeId>| -> Result<(), StateError> {
             let v = v.ok_or(StateError::Malformed("a slot hop without its version"))?;

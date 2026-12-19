@@ -12,6 +12,7 @@
 
 use super::read::{Key, ReadTables};
 use super::{SlotConfig, SlotMemory};
+use crate::cycle::construct::IdentityPolicy;
 use crate::readout::logsumexp;
 use qlm_wgraph::StateBudgets;
 use std::sync::Arc;
@@ -34,7 +35,8 @@ pub struct SlotSession {
 }
 
 impl SlotSession {
-    /// A session over at most `max_tokens` tokens, each slot keeping at most `max_versions` live versions (declared;
+    /// A session over at most `max_tokens` tokens, each mention's referent constructed under `identity` (declared;
+    /// an invalid policy is refused), each slot keeping at most `max_versions` live versions (declared;
     /// 0 is refused); `tables` enable the learned read ([`SlotSession::next_log_probs`]); without them only
     /// [`SlotSession::boost`] reads.
     pub fn new(
@@ -42,9 +44,15 @@ impl SlotSession {
         tables: Option<ReadTables>,
         end: u32,
         max_tokens: usize,
-        max_versions: u32,
+        (max_versions, identity): (u32, IdentityPolicy),
     ) -> Result<Self, String> {
-        Self::shared(cfg, tables.map(Arc::new), end, max_tokens, max_versions)
+        Self::shared(
+            cfg,
+            tables.map(Arc::new),
+            end,
+            max_tokens,
+            (max_versions, identity),
+        )
     }
 
     /// As [`SlotSession::new`], reading tables shared with other sessions.
@@ -53,12 +61,12 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
-        max_versions: u32,
+        (max_versions, identity): (u32, IdentityPolicy),
     ) -> Result<Self, String> {
         if let Some(t) = &tables {
             t.check()?;
         }
-        Self::with_checked_tables(cfg, tables, end, max_tokens, max_versions)
+        Self::with_checked_tables(cfg, tables, end, max_tokens, (max_versions, identity))
     }
 
     /// As [`SlotSession::shared`], for tables the caller has already checked
@@ -69,7 +77,7 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
-        max_versions: u32,
+        (max_versions, identity): (u32, IdentityPolicy),
     ) -> Result<Self, String> {
         // Entities: at most every pushed token and every committed subject. Versions: at most two slot writes per
         // pushed token (its value and its reverse link), each one version node, retired ones included. Edges per
@@ -85,7 +93,7 @@ impl SlotSession {
             tables,
             end,
             max_tokens,
-            max_versions,
+            (max_versions, identity),
             qlm_wgraph::shared_graph(budgets),
         )
     }
@@ -97,10 +105,11 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
-        max_versions: u32,
+        (max_versions, identity): (u32, IdentityPolicy),
         g: qlm_wgraph::SharedGraph,
     ) -> Result<Self, String> {
         cfg.check()?;
+        identity.check().map_err(|e| e.to_string())?;
         if max_versions == 0 {
             return Err(super::SlotWriteError::Bound { limit: 0 }.to_string());
         }
@@ -112,7 +121,7 @@ impl SlotSession {
             tables,
             end,
             max_tokens,
-            mem: SlotMemory::on(g, max_versions),
+            mem: SlotMemory::on(g, max_versions, identity),
             pushed: 0,
             recent: Vec::new(),
             span: Vec::new(),

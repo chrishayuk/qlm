@@ -491,9 +491,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         })
     }
     /// The live versions each slot of the stack's slot read keeps, if it has one.
-    pub(super) fn slot_versions(&self) -> Option<u32> {
+    /// The stack's slot read, if it has one.
+    pub(super) fn slot_step(&self) -> Option<&super::SlotStep> {
         (self.order.iter()).find_map(|s| match &s.op {
-            super::steps::StepOperator::Slots(x) => Some(x.max_versions()),
+            super::steps::StepOperator::Slots(x) => Some(&**x),
             _ => None,
         })
     }

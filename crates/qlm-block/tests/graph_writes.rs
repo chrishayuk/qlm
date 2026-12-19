@@ -1,12 +1,13 @@
 //! Graph-write lists (qlm_block::cycle::apply_writes): the one routine a settlement's writes go through.
-//! - Entity nodes are ensured once per word; edges are added beside their relation's edges, and a pointer moves by an
-//!   explicit removal then an edge (there is no overwrite);
-//! - all or nothing: a list that does not fit the budgets, or names a node or Entity that is not there, is
-//!   refused with its cause before anything is written;
+//! - nodes are added by `Node` writes and named by the writes after them (`Place::New`); an Entity is a node like any
+//!   other (no write finds one by its word, C3); edges are added beside their relation's edges, and a pointer moves by
+//!   an explicit removal then an edge (there is no overwrite);
+//! - all or nothing: a list that does not fit the budgets, or names a node that is not there, is refused with its
+//!   cause before anything is written;
 //! - what was written is returned in order.
 
-use qlm_block::cycle::{apply_writes, entity, GraphWrite, Place, WriteRefusal};
-use qlm_wgraph::{Graph, Mode, Predict, Provenance, StateBudgets};
+use qlm_block::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 
 fn graph(max_nodes: usize, max_edges: usize) -> (Graph, usize) {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
@@ -19,9 +20,9 @@ fn graph(max_nodes: usize, max_edges: usize) -> (Graph, usize) {
     let t = *g.token_nodes().last().unwrap();
     (g, t)
 }
-fn ensure(word: u32) -> GraphWrite {
-    GraphWrite::Entity {
-        word,
+fn entity() -> GraphWrite {
+    GraphWrite::Node {
+        kind: NodeKind::Entity,
         provenance: Provenance {
             mode: Mode::Observed,
             by: None,
@@ -45,22 +46,24 @@ fn remove(from: Place, relation: &str) -> GraphWrite {
         relation: relation.into(),
     }
 }
-use Place::{Entity, Node, Token};
+use Place::{New, Node, Token};
 
 #[test]
-fn entities_are_ensured_once_and_edges_added_or_moved() {
+fn nodes_are_added_and_edges_added_or_moved() {
     let (mut g, t) = graph(8, 4);
     let list = [
-        ensure(3),
-        ensure(5),
-        ensure(3),
-        remove(Entity(3), "slot/1"),
-        edge(Entity(3), "slot/1", Entity(5), 1.0),
-        edge(Token, "read", Entity(5), 0.25),
+        entity(),
+        entity(),
+        remove(New(0), "slot/1"),
+        edge(New(0), "slot/1", New(1), 1.0),
+        edge(Token, "read", New(1), 0.25),
     ];
     let a = apply_writes(&mut g, Some(t), &list).unwrap();
-    let (e3, e5) = (entity(&g, 3).unwrap(), entity(&g, 5).unwrap());
-    assert_eq!(a.entities, vec![(3, e3), (5, e5)]);
+    let (e3, e5) = (a.nodes[0].1, a.nodes[1].1);
+    assert_eq!(
+        a.nodes,
+        vec![(NodeKind::Entity, e3), (NodeKind::Entity, e5)]
+    );
     assert_eq!(
         a.edges,
         vec![
@@ -68,15 +71,14 @@ fn entities_are_ensured_once_and_edges_added_or_moved() {
             (t, "read".to_string(), e5, 0.25)
         ]
     );
-    // a second list: the Entity is there already; the moved relation keeps one edge, the added one gains one
+    // a second list on the nodes already there: the moved relation keeps one edge, the added one gains one
     let again = [
-        ensure(3),
-        remove(Entity(3), "slot/1"),
-        edge(Entity(3), "slot/1", Entity(3), 2.0),
+        remove(Node(e3), "slot/1"),
+        edge(Node(e3), "slot/1", Node(e3), 2.0),
         edge(Token, "read", Node(e3), 0.5),
     ];
     let b = apply_writes(&mut g, Some(t), &again).unwrap();
-    assert!(b.entities.is_empty());
+    assert!(b.nodes.is_empty());
     let slot = g.types.get("slot/1").unwrap();
     let out: Vec<_> = (g.out_edges(e3).iter()).filter(|e| e.rel == slot).collect();
     assert_eq!((out.len(), out[0].dst, out[0].weight), (1, e3, 2.0));
@@ -91,13 +93,14 @@ fn entities_are_ensured_once_and_edges_added_or_moved() {
 
 #[test]
 fn a_refused_list_names_its_cause_and_writes_nothing() {
+    // the graph holds only its Token
     let unchanged = |g: &Graph, t| {
-        assert!(entity(g, 3).is_none() && entity(g, 5).is_none());
+        assert_eq!(g.len(), 1);
         assert!(g.out_edges(t).is_empty());
     };
     // nodes: one Entity fits (the budget counts typed nodes, not Tokens), a second does not
     let (mut g, t) = graph(1, 4);
-    let two = [ensure(3), edge(Token, "read", Entity(3), 1.0), ensure(5)];
+    let two = [entity(), edge(Token, "read", New(0), 1.0), entity()];
     assert_eq!(
         apply_writes(&mut g, Some(t), &two),
         Err(WriteRefusal::Budget("max_nodes"))
@@ -106,24 +109,24 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
     // edges of an existing source: one fits, two do not
     let (mut g, t) = graph(8, 1);
     let fan = [
-        ensure(3),
-        ensure(5),
-        edge(Token, "read", Entity(3), 1.0),
-        edge(Token, "read", Entity(5), 1.0),
+        entity(),
+        entity(),
+        edge(Token, "read", New(0), 1.0),
+        edge(Token, "read", New(1), 1.0),
     ];
     assert_eq!(
         apply_writes(&mut g, Some(t), &fan),
         Err(WriteRefusal::Budget("max_edges"))
     );
     unchanged(&g, t);
-    // edges of an Entity the list itself adds
+    // edges of a node the list itself adds
     let wide = [
-        ensure(3),
-        ensure(5),
-        remove(Entity(3), "slot/1"),
-        edge(Entity(3), "slot/1", Entity(5), 1.0),
-        remove(Entity(3), "slot/2"),
-        edge(Entity(3), "slot/2", Entity(5), 1.0),
+        entity(),
+        entity(),
+        remove(New(0), "slot/1"),
+        edge(New(0), "slot/1", New(1), 1.0),
+        remove(New(0), "slot/2"),
+        edge(New(0), "slot/2", New(1), 1.0),
     ];
     assert_eq!(
         apply_writes(&mut g, Some(t), &wide),
@@ -132,15 +135,15 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
     unchanged(&g, t);
     // a moved relation the source already holds takes no room
     let first = [
-        ensure(3),
+        entity(),
         remove(Token, "focus"),
-        edge(Token, "focus", Entity(3), 1.0),
+        edge(Token, "focus", New(0), 1.0),
     ];
     apply_writes(&mut g, Some(t), &first).unwrap();
     let over = [
-        ensure(5),
+        entity(),
         remove(Token, "focus"),
-        edge(Token, "focus", Entity(5), 2.0),
+        edge(Token, "focus", New(0), 2.0),
     ];
     apply_writes(&mut g, Some(t), &over).unwrap();
     assert_eq!(g.out_edges(t).len(), 1);
@@ -148,20 +151,20 @@ fn a_refused_list_names_its_cause_and_writes_nothing() {
     let (mut g, t) = graph(8, 4);
     for (list, cause) in [
         (
-            vec![edge(Token, "read", Entity(3), 1.0)],
-            WriteRefusal::NoEntity(3),
+            vec![edge(Token, "read", New(0), 1.0)],
+            WriteRefusal::NoNew(0),
         ),
         (
-            // ensured only after the edge that names it
-            vec![edge(Token, "read", Entity(3), 1.0), ensure(3)],
-            WriteRefusal::NoEntity(3),
+            // added only after the edge that names it
+            vec![edge(Token, "read", New(0), 1.0), entity()],
+            WriteRefusal::NoNew(0),
         ),
         (
-            vec![ensure(3), edge(Token, "read", Node(99), 1.0)],
+            vec![entity(), edge(Token, "read", Node(99), 1.0)],
             WriteRefusal::NoNode(99),
         ),
         (
-            vec![ensure(3), edge(Token, "read", Entity(3), f64::NAN)],
+            vec![entity(), edge(Token, "read", New(0), f64::NAN)],
             WriteRefusal::Weight,
         ),
     ] {
@@ -419,10 +422,11 @@ fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
     );
     assert!(g.types.get("fresh").is_none(), "nothing declared");
     // an Entity the list adds, with a row of 2 values, beside a Token row of 1: 3 values, over the budget of 2
+    let before = g.len();
     let on_new = [
-        ensure(3),
+        entity(),
         GraphWrite::Row {
-            at: Entity(3),
+            at: New(0),
             name: "wide".into(),
             values: vec![1.0, 2.0],
         },
@@ -436,7 +440,7 @@ fn rows_of_a_new_type_agree_and_new_nodes_rows_are_counted() {
         apply_writes(&mut g, None, &on_new),
         Err(WriteRefusal::Budget("max_dense_values"))
     );
-    assert!(entity(&g, 3).is_none(), "nothing written");
+    assert_eq!(g.len(), before, "nothing written");
 }
 
 fn node(kind: qlm_wgraph::NodeKind) -> GraphWrite {

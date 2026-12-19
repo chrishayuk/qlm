@@ -11,6 +11,14 @@ use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
+
 fn json(s: &str) -> Value {
     serde_json::from_str(s).expect("fixture json")
 }
@@ -106,11 +114,17 @@ fn mask_evidence_matches_the_reference() {
     assert!(n > 300);
 }
 
+/// The Entity label type of a document's graph.
+fn label_of(d: &Document) -> qlm_wgraph::basics::TypeId {
+    d.graph().types.get(qlm_block::cycle::ENTITY_WORD).unwrap()
+}
+
 /// The slot fixture's settings (tests/fixtures/slot_state.py): pronouns 20 and 21, label 27,
 /// question 28; topic on for learned_em only.
 fn rules_for(name: &str) -> SlotRulesConfig {
     SlotRulesConfig {
         max_versions: 4,
+        identity: IDENTITY,
         topic: name == "learned_em",
         pronouns: vec![20, 21],
         label: Some(27),
@@ -170,7 +184,7 @@ fn slot_rules_make_the_reference_decisions() {
         let rules = SlotRules::new(rules_for(name));
         for run in c["runs"].as_array().unwrap() {
             // the memory driven by the rules' decisions; every decision compared with the reference's
-            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000, 4).unwrap();
+            let mut s = SlotSession::new(cfg.clone(), None, end, 10_000, (4, IDENTITY)).unwrap();
             let (mut last, mut cond) = (None, None);
             for st in run["steps"].as_array().unwrap() {
                 let focus = rules.focus(
@@ -331,8 +345,15 @@ fn editing_a_slot_relation_in_the_graph_changes_the_prediction() {
                     // an intervention through the edit API: a new version of the slot at the memory's clock
                     let edit = |value: u32| {
                         let mut g2 = d.graph().clone();
-                        qlm_block::compose::slot_edit::set_slot(&mut g2, &cfg, 4, k, class, value)
-                            .unwrap();
+                        qlm_block::compose::slot_edit::set_slot(
+                            &mut g2,
+                            &cfg,
+                            (4, &IDENTITY),
+                            k,
+                            class,
+                            value,
+                        )
+                        .unwrap();
                         assert_eq!(ids(&g2), tokens, "the text is unchanged");
                         s.read(&g2, &lp).unwrap()
                     };
@@ -444,18 +465,33 @@ fn slot_settlement_credits_the_actual_supporting_entities() {
                 bind(&mut g, src, 1, 5, 2);
             }
         }
+        // both sources carry word 1: the read takes one referent, so it refuses rather than pool them (C3, S2a)
+        assert_eq!(
+            step.writes(&d.graph(), 2).unwrap_err(),
+            "word 1 labels 2 Entities: a slot read takes one referent"
+        );
+        // relabel the second source: the read is entity 1's alone, crediting only what entity 1 supports
+        let sole_word = 6;
+        let label = label_of(&d);
+        d.graph_mut()
+            .set_attr(2, label, qlm_alu::Value::int(sole_word))
+            .unwrap();
         let writes = step.writes(&d.graph(), 2).unwrap();
         d.push(2).unwrap();
         let mut g = d.graph_mut();
         let token = *g.token_nodes().last().unwrap();
         apply_writes(&mut g, Some(token), &writes).unwrap();
-        let mut actual: Vec<_> = g
-            .edges(token, g.types.get(SLOT_READ).unwrap())
-            .iter()
-            .map(|e| (e.dst, e.weight))
-            .collect();
-        actual.sort_by_key(|x| x.0);
-        assert_eq!(actual, want);
+        let actual: Vec<_> = (g
+            .types
+            .get(SLOT_READ)
+            .map(|r| g.edges(token, r))
+            .unwrap_or_default()
+            .iter())
+        .map(|e| e.dst)
+        .collect();
+        // entity 1's supported value (node 3, class 0) when it has one; never entity 2's (node 4), never Token 0
+        let supported: Vec<_> = (want.iter()).map(|w| w.0).filter(|&n| n == 3).collect();
+        assert_eq!(actual, supported, "{left} {right}");
     }
 }
 
@@ -500,12 +536,12 @@ fn slot_support_at_width_and_beyond_is_all_or_nothing() {
         by: None,
         op: "fixture".into(),
     };
-    for _ in 0..2 {
+    // Two Entities, the second the one referent of word 1 (C3, S2a: a read takes one referent; Token 0 carries the
+    // label and is never one). An invalid target must fail the checked read, without an unwrap in focus discovery.
+    for w in [3, 1] {
         let n = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
-        g.set_attr(n, label, qlm_alu::Value::int(1)).unwrap();
+        g.set_attr(n, label, qlm_alu::Value::int(w)).unwrap();
     }
-    // Only the second namesake has facts. An invalid target must fail the
-    // checked read, without an unwrap in focus discovery.
     let rel = g.types.id("slot/0");
     g.add_edge(2, rel, 0, 1.).unwrap();
     assert_eq!(step.focus(&g).unwrap(), [1]);

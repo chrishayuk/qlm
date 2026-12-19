@@ -348,12 +348,16 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
             }
             GraphEditRequest::SlotSet { key, class, value } => {
-                let (cfg, max) = self.slots_to_edit()?;
-                self.edit_graph(|g| set_slot(g, &cfg, max, key, class, value).map_err(Slot))
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    set_slot(g, &cfg, (limits.0, &limits.1), key, class, value).map_err(Slot)
+                })
             }
             GraphEditRequest::SlotMove { key, class, to_key } => {
-                let (cfg, max) = self.slots_to_edit()?;
-                self.edit_graph(|g| move_slot(g, &cfg, max, key, class, to_key).map_err(Slot))
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    move_slot(g, &cfg, (limits.0, &limits.1), key, class, to_key).map_err(Slot)
+                })
             }
             GraphEditRequest::SlotClear { key, class } => {
                 let (cfg, _) = self.slots_to_edit()?;

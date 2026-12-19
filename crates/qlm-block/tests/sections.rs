@@ -17,6 +17,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
+
 const V: usize = 7; // vocabulary; END = 7; outcomes V1 = 8
 const V1: usize = V + 1;
 const END: u32 = V as u32;
@@ -354,6 +362,7 @@ fn all(reverse: bool) -> Sections {
         exact_prefix: vec![END],
         slot_rules: Some(compose::SlotRulesConfig {
             max_versions: 4,
+            identity: IDENTITY,
             topic: true,
             pronouns: vec![2, 6],
             label: Some(4),
@@ -528,8 +537,10 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         SlotRead::Learned(t) => Some((**t).clone()),
         _ => None,
     };
-    let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, 4).unwrap();
-    let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, 4).unwrap();
+    let mut ra =
+        SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, (4, IDENTITY)).unwrap();
+    let mut rb =
+        SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, (4, IDENTITY)).unwrap();
     for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
         assert_eq!(
             ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),

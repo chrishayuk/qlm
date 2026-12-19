@@ -63,6 +63,7 @@ mod spell_step;
 mod steps;
 mod trace;
 
+pub use config::{identity_from_json, identity_to_json, IdentityPolicy, MISSING_IDENTITY};
 pub use config::{
     ComposeConfig, ExactMixConfig, MaskEvidenceConfig, SlotRulesConfig, SlotStageConfig,
     SpellStageConfig, StageConfig, TopStageConfig, MISSING_MAX_VERSIONS, NONPOSITIVE_MAX_VERSIONS,

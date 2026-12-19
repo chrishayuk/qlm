@@ -20,6 +20,7 @@
 //! [`ScoredGoal`] (a learned P(stop | state) that enters the beam score) is the intended route. A test that compares
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
+pub mod construct;
 mod dense;
 mod distribution;
 mod driver;
@@ -60,7 +61,7 @@ pub use types::{
     Version,
 };
 pub use writes::{
-    apply_writes, entity, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
+    apply_writes, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
 };
 
 use qlm_alu::Value;

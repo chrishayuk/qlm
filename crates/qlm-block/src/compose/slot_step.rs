@@ -168,6 +168,15 @@ impl SlotStep {
             return Err(super::config::NONPOSITIVE_MAX_VERSIONS.into());
         }
         h.n(u64::from(r.max_versions));
+        r.identity.check().map_err(|e| e.to_string())?;
+        for w in [
+            r.identity.lexical,
+            r.identity.introduced,
+            r.identity.introduced_beside,
+        ] {
+            h.f64(w);
+        }
+        h.n(r.identity.max_candidates as u64);
         h.n(u64::from(r.topic));
         h.n(r.pronouns.len() as u64);
         r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
@@ -186,6 +195,11 @@ impl SlotStep {
     /// The live versions each slot keeps (the stage's declared budget).
     pub fn max_versions(&self) -> u32 {
         self.rules.cfg.max_versions
+    }
+
+    /// How the stage constructs a mention's referent (its declared policy).
+    pub fn identity(&self) -> crate::cycle::construct::IdentityPolicy {
+        self.rules.cfg.identity
     }
 
     pub fn config(&self) -> &SlotConfig {
@@ -386,15 +400,19 @@ impl SlotStep {
         let mut newest = at.last.map(|l| l.0);
         if let Some(s) = subject {
             time += 1;
+            let mentions = crate::slots::Mentions {
+                span: &at.span_nodes,
+                subject: token_of(s)?,
+            };
             list.extend(view.plan_transition(
                 s,
                 &at.span,
                 &self.cfg,
                 time,
-                (self.rules.cfg.max_versions, &pins),
-                Some(Place::Token),
+                (self.rules.cfg.max_versions, &pins, &self.rules.cfg.identity),
+                Some((Place::Token, &mentions)),
             )?);
-            newest = Some(token_of(s)?);
+            newest = Some(mentions.subject);
         }
         if let Some(n) = newest {
             list.push(edge(Place::Token, SLOT_LAST, Place::Node(n), 1.0));
