@@ -88,6 +88,28 @@ pub mod names {
     /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) and the lifetime traversal read (and,
     /// as they migrate, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
     pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
+
+    /// What a node's eligibility requires of its edges over one [`DEPENDENCY`] relation (None: not a dependency
+    /// relation). Defined for every entry of [`DEPENDENCY`], and the only place each relation's rule is stated.
+    pub fn requires(relation: &str) -> Option<super::Requires> {
+        match relation {
+            // a derivation is no better than its sources: every one current and eligible
+            DERIVED_FROM => Some(super::Requires::Every),
+            // an explanation needs one eligible witness; a mention with no identity is an observation
+            IDENTITY => Some(super::Requires::Any),
+            _ => None,
+        }
+    }
+}
+
+/// What a node's eligibility requires of its edges over one dependency relation ([`names::requires`]); a node
+/// with no edges of the relation is unconstrained by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Requires {
+    /// Every target is current ([`crate::slots::is_current`]) and eligible.
+    Every,
+    /// At least one target is eligible.
+    Any,
 }
 
 /// When a read's gate opens.
@@ -349,26 +371,41 @@ fn eligible(
         true
     } else if result && (is_true(g, n, names::EXPIRED) || is_true(g, n, super::REJECTED)) {
         false
-    } else if result {
-        let mut ok = true;
-        if let Some(from) = g.types.get(names::DERIVED_FROM) {
-            for d in g.edges(n, from).into_iter().map(|e| e.dst) {
-                if !crate::slots::is_current(g, d) || !eligible(g, d, memo)? {
-                    ok = false;
-                    break;
-                }
-            }
-        }
-        ok
     } else {
-        // a mention: an observation (no identity), or an explanation with at least one current witness
-        let candidates: Vec<NodeId> = (g.types.get(names::IDENTITY))
-            .map(|is| g.edges(n, is).into_iter().map(|e| e.dst).collect())
-            .unwrap_or_default();
-        let mut ok = candidates.is_empty();
-        for c in candidates {
-            if eligible(g, c, memo)? {
-                ok = true;
+        // every dependency relation, by its declared rule (names::requires): the one walk for every node kind
+        let mut ok = true;
+        for name in names::DEPENDENCY {
+            let Some(rel) = g.types.get(name) else {
+                continue;
+            };
+            let to: Vec<NodeId> = g.edges(n, rel).into_iter().map(|e| e.dst).collect();
+            if to.is_empty() {
+                continue;
+            }
+            let pass = match names::requires(name).expect("every DEPENDENCY relation has a rule") {
+                Requires::Every => {
+                    let mut all = true;
+                    for d in to {
+                        if !crate::slots::is_current(g, d) || !eligible(g, d, memo)? {
+                            all = false;
+                            break;
+                        }
+                    }
+                    all
+                }
+                Requires::Any => {
+                    let mut any = false;
+                    for d in to {
+                        if eligible(g, d, memo)? {
+                            any = true;
+                            break;
+                        }
+                    }
+                    any
+                }
+            };
+            if !pass {
+                ok = false;
                 break;
             }
         }
