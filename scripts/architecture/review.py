@@ -63,7 +63,9 @@ def check_approval():
         approve = f"QLM-ARCH APPROVE {head}"
         block = f"QLM-ARCH BLOCK {head}"
         decision = None
-        for comment in entries(url):
+        for comment in sorted(entries(url), key=lambda c: (c["created_at"], c["id"])):
+            if comment["created_at"] != comment["updated_at"]:
+                continue
             if (comment.get("user") or {}).get("id") != owner["id"]:
                 continue
             body = (comment.get("body") or "").strip()

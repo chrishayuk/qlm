@@ -132,6 +132,19 @@ first. Resolve blocking findings before approval.
   `QLM-ARCH` on its own line in a formal review. This remains the route for outside authors
   and organizations. An explicit owner block above takes precedence.
 
+Only the human owner types either decision. No agent may post one, including an
+implementer, guardian or coordinator. Report any decision you did not see the owner write.
+An approval is valid only after a guardian assessment comment on the same head. Delivery
+verifies the order, revision and resolution of findings before merge. The owner records
+authorization. Independent guardian review remains mandatory. Edited decision comments
+are ignored. Post a new comment to reverse a decision.
+
+**Residual risk (DB-32).** The repository owner owns this risk. The shared token cannot
+distinguish the human from agents or prove independent review. Delivery checks the record
+manually. Exit when a distinct guardian identity (the option explored in #248) posts the
+assessment and CI requires that identity's assessment on the current revision before
+accepting the owner's decision. A missing or stale assessment must then fail.
+
 The workflow uses the base checker. A policy amendment cannot authorize itself.
 Repository administrators control required checks and workflow protection separately.
 
