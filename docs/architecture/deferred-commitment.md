@@ -241,9 +241,54 @@ is chosen:
 - every other qlm-block test is unchanged, including the next-distribution and parity tests (the alternatives agree
   in value, so D2 is a mechanical-refactor change for prediction).
 
-**Not yet:**
-- the lifetime traversal (`cycle::selection::lifetime`) does not follow identity edges, so a later held Result does
-  not itself hold the witnesses (today their saying holds them);
-- `graph_edit::derives_from` checks cycles through `derived_from` only.
+**Acceptance (guardian.md, D2 · reuse):** `tests/cases/d2_reuse.rs`, on ordinary input through the composed session.
+"3 and 4 and 4" has two 4s, so the said 7 has two derivations with different parents, plus their reversed orders.
+- **Reuse:** the said 7's mention is identified with all four witnesses. The weights are the saying's, kept
+  unnormalised; the reason is `Said`; the shares sum to one. All four stay held, and none is committed.
+- **One computation:** a later read's derivations that use the 7 are `derived_from` the mention, never from a
+  single witness.
+- **Independent invalidation:** an edit of the second 4 makes its two witnesses, and the later Results that used
+  that 4 directly, history. The other witnesses, the 7 and the later Results that use it with another operand stay
+  current. A further edit of the 3 leaves the 7 with no current witness, so the 7 and everything computed from it
+  become history.
+- **History stays:** historical witnesses stay held, and replay is equal.
+
+**Not met (open, Q-systems):**
+- **No re-execution.** The later read derives 3 + 4 again from the earlier question's mentions: it writes new
+  Results beside the held witnesses instead of reusing them, because each read derives over its whole frame.
+  Constitution rule 4 ("evaluate equivalent computations once") needs the numeric read to address an existing
+  equivalent Result before it derives one.
+  Exit test: in `d2_reuse`, no Result written by the later read has the same operation and the same operand nodes
+  as a held witness.
+- **The reversal in production ("the initially weaker explanation wins and the subsequent prediction changes").**
+  Still open. No production reader yet makes a prediction depend on which witness a mention resolves to, and no
+  production writer constructs the holder relation it needs.
+  It closes when S3 constructs `quantity.holder` from text and L1 (ROLE-ADDRESS-001) reads it, or through D3.
+  Exit test: a relation edit reweights the 7's witnesses, the next distribution moves, and the inverse edit restores it.
+- `graph_edit::derives_from` checks re-point cycles through `derived_from` only. The write plan refuses a cycle
+  over `DEPENDENCY`, so this check is now redundant, and it should be deleted in favour of that refusal.
+
+**Infrastructure acceptance with supplied state** (owner ruling, 19 December). This is not the production reversal
+above.
+- `d2_reuse::supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_nothing_else_moves`.
+- **Fixture:** "3 and 4 and 4 and 4", with a said 7. Its six witnesses (3 + each 4, in both orders) are held with
+  equal weight. Holders are supplied through C1 with provenance `Supplied`, in S3's relation (`quantity.holder`
+  from mention to the holder's Token, whose identity names the Entity): Tom holds the 3, Lily the first two 4s,
+  Sam the third.
+- **The weaker reading** is Tom's 3 with Sam's 4, a third of the prior.
+- **Evidence** "Tom and Sam have 7" (holder edges on the 7) reverses it to ≥ 0.99 under a fixture
+  `ReweightPolicy { floor: 1e-3 }`.
+- **Controls:**
+  - "Tom and Lily" keeps the stronger reading;
+  - evidence consistent with every witness moves nothing;
+  - value-only evidence moves nothing;
+  - a floor of zero keeps inconsistent witnesses in place at share zero;
+  - evidence no witness meets is `Unsupported`, typed.
+- **Nothing commits or retires.** The posterior is derived, deterministic and stored nowhere.
+- **The rule** is `cycle::identity::posterior`: the evidence weight times `max(likelihood, floor)`, normalised by the
+  one normaliser. D3 uses the same rule with the role read's offers as the likelihood. Here the likelihood is
+  `quantity::holders::likelihood`: 1 if the witness's operand holders are among the total's holders, else 0.
+- **Not covered:** replay of the supplied state. It is applied outside the session's log, so a replay does not
+  rebuild it. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.

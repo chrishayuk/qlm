@@ -100,6 +100,8 @@ pub mod names {
     pub const RESPONDS_TO: &str = "responds_to";
     pub const SAID_VALUE: &str = "said_value";
     pub const LENGTH: &str = "length";
+    /// Who holds a quantity: from the quantity mention to the holder's mention Token (S3 §1; [`super::super::holders`]).
+    pub const HOLDER: &str = "quantity.holder";
 }
 
 impl QuantityTypes {
