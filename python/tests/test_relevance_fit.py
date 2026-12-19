@@ -3,8 +3,8 @@ with its reference, q-lm v6/fblock.py lines 69-122 (commit 6873f16, sha256 30488
 own numpy operations (the band function, cur_of, the ridge solves with np.linalg.solve).
 
 - ein and eq1: equal to rounding (relative 1e-12): the same normalisations, START the first-word mean.
-- A: relative 1e-9 (np.linalg.solve is LU; the engine factors by Cholesky).
-- M and bb: relative 1e-8 (the engine forms the same normal equations by running sums; the summation order differs).
+- A: relative 1e-12 (np.linalg.solve is LU; the engine factors by Cholesky; measured about 2e-15).
+- M and bb: relative 1e-12 (the engine forms the same normal equations by running sums; measured about 1e-14).
 - Refusals: malformed settings, words out of range, a corpus with no pair.
 
 Run: python python/tests/test_relevance_fit.py (prints PASS).
@@ -91,8 +91,8 @@ for seed, v, d, n in [(0, 30, 8, 200), (1, 120, 16, 800)]:
     M, bb = relevance_fit(ein, eq1, A, enc, list(BANDS), RIDGE)
     e1, e2, e3, e4, e5 = rel(ein, ein_r), rel(eq1, eq1_r), rel(A, A_r), rel(M, M_r), rel(bb, bb_r)
     check(e1 < 1e-12 and e2 < 1e-12, f"seed {seed}: ein {e1:.1e}, eq1 {e2:.1e}")
-    check(e3 < 1e-9, f"seed {seed}: A {e3:.1e}")
-    check(e4 < 1e-8 and e5 < 1e-8, f"seed {seed}: M {e4:.1e}, bb {e5:.1e}")
+    check(e3 < 1e-12, f"seed {seed}: A {e3:.1e}")
+    check(e4 < 1e-12 and e5 < 1e-12, f"seed {seed}: M {e4:.1e}, bb {e5:.1e}")
     M2, bb2 = relevance_fit(ein, eq1, A, enc, list(BANDS), RIDGE)
     check(np.array_equal(M, M2) and np.array_equal(bb, bb2), f"seed {seed}: deterministic")
 
