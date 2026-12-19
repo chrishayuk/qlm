@@ -484,7 +484,7 @@ fn derives_from(
 /// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
-    if g.kind(n) == Some(NodeKind::Token) {
+    if is_slot_mention(g, n) {
         return repoint_slot_mention(g, n, to);
     }
     editable_mention(g, n)?;
@@ -504,8 +504,7 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
 /// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
 /// intervention replacing its whole set (C3, S2b): the same request as a quantity mention's re-point, with an Entity
 /// as its target. A binding waiting on the mention (`PendingRole::Holder`) stays waiting until the wake (D4, S2b-2).
-/// Refused while a read holds the mention, for a Token that is not a slot mention, and for a target that is not an
-/// Entity; nothing is written then.
+/// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
 fn repoint_slot_mention(
     g: &mut Graph,
     n: NodeId,
@@ -516,11 +515,6 @@ fn repoint_slot_mention(
     }
     let set = crate::cycle::identity::candidates(g, n)
         .map_err(|e| MentionEditError::Refused(e.to_string()))?;
-    if set.is_empty() || set.iter().any(|c| g.kind(c.node) != Some(NodeKind::Entity)) {
-        return Err(MentionEditError::Refused(format!(
-            "Token {n} is not a slot mention (a Token identified with Entities)"
-        )));
-    }
     match g.kind(to) {
         Some(NodeKind::Entity) => {}
         other => {
@@ -548,6 +542,15 @@ fn repoint_slot_mention(
         from,
         to,
     })
+}
+
+/// Whether node `n` is a slot mention: a Token whose identity set is non-empty and all Entities (any other node
+/// takes the quantity mention's checks, whose refusals name it).
+fn is_slot_mention(g: &Graph, n: NodeId) -> bool {
+    g.kind(n) == Some(NodeKind::Token)
+        && crate::cycle::identity::candidates(g, n).is_ok_and(|set| {
+            !set.is_empty() && set.iter().all(|c| g.kind(c.node) == Some(NodeKind::Entity))
+        })
 }
 
 fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {
