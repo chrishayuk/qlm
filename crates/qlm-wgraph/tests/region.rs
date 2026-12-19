@@ -156,7 +156,8 @@ fn a_commit_keeps_the_closure_and_rewrites_references() {
         vec![Edge {
             rel: from,
             dst: a2,
-            weight: 0.5
+            weight: 0.5,
+            qualifier: None
         }]
     );
     assert_eq!(
@@ -164,7 +165,8 @@ fn a_commit_keeps_the_closure_and_rewrites_references() {
         vec![Edge {
             rel: from,
             dst: q,
-            weight: 1.0
+            weight: 1.0,
+            qualifier: None
         }]
     );
     assert_eq!(g.model_ref(b2), Some(cid));

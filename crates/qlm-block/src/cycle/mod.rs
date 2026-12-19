@@ -26,6 +26,7 @@ mod driver;
 mod effect;
 mod executed;
 mod goal;
+pub mod identity;
 mod invoke;
 mod policy;
 mod scoped;
@@ -44,6 +45,7 @@ pub use distribution::{
 pub use driver::run_cycle;
 pub use effect::EffectTransform;
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
+pub use identity::{IdentityReason, IdentityRefusal, DEPENDENCY};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
 pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
 pub use scoped::run_cycle_scoped;

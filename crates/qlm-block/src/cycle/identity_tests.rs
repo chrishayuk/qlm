@@ -1,0 +1,302 @@
+//! [`super`] and [`crate::cycle::GraphWrite::Identity`]: one write sets a mention's whole candidate set, typed
+//! refusals leave the graph as it was, and the evidence kind is the edge's declared qualifier.
+
+use super::*;
+use crate::cycle::selection::names::{DERIVED_FROM, IDENTITY};
+use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place, WriteRefusal};
+use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+
+fn prov() -> Provenance {
+    Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "test".into(),
+    }
+}
+
+/// A graph with a Quantity mention, two Results, an Entity and a Sentence; budgets as given.
+fn graph(max_edges: usize) -> (Graph, [NodeId; 5]) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges,
+        max_dense_values: 0,
+    });
+    g.add(1);
+    let n = |g: &mut Graph, k| g.add_node(k, prov()).unwrap();
+    let ids = [
+        n(&mut g, NodeKind::Quantity),
+        n(&mut g, NodeKind::Result),
+        n(&mut g, NodeKind::Result),
+        n(&mut g, NodeKind::Entity),
+        n(&mut g, NodeKind::Sentence),
+    ];
+    (g, ids)
+}
+
+fn set(mention: NodeId, cands: &[(Place, f64, IdentityReason)]) -> GraphWrite {
+    GraphWrite::Identity {
+        mention: Place::Node(mention),
+        candidates: cands.to_vec(),
+    }
+}
+
+#[test]
+fn one_write_sets_the_whole_set_with_its_reasons_and_resolve_normalises() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    let w = set(
+        m,
+        &[
+            (Place::Node(r1), 3.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Lexical),
+        ],
+    );
+    let out = apply_writes(&mut g, None, &[w]).expect("written");
+    assert_eq!(
+        out.identities,
+        [(
+            m,
+            vec![
+                (r1, 3.0, IdentityReason::Said),
+                (r2, 1.0, IdentityReason::Lexical)
+            ]
+        )]
+    );
+    let c = candidates(&g, m).unwrap();
+    assert_eq!(
+        c.iter().map(|c| (c.node, c.reason)).collect::<Vec<_>>(),
+        [(r1, IdentityReason::Said), (r2, IdentityReason::Lexical)]
+    );
+    assert_eq!(resolve(&g, m).unwrap(), [(r1, 0.75), (r2, 0.25)]);
+}
+
+#[test]
+fn a_second_write_replaces_the_set_a_repoint_is_one_intervention_candidate() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    let first = set(
+        m,
+        &[
+            (Place::Node(r1), 1.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[first]).unwrap();
+    let repoint = set(m, &[(Place::Node(r2), 1.0, IdentityReason::Intervention)]);
+    apply_writes(&mut g, None, &[repoint]).unwrap();
+    let c = candidates(&g, m).unwrap();
+    assert_eq!(c.len(), 1);
+    assert_eq!((c[0].node, c[0].reason), (r2, IdentityReason::Intervention));
+    assert_eq!(resolve(&g, m).unwrap(), [(r2, 1.0)]);
+}
+
+#[test]
+fn malformed_sets_are_refused_by_cause_and_write_nothing() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    let cases: Vec<(GraphWrite, IdentityRefusal)> = vec![
+        (set(m, &[]), IdentityRefusal::Empty),
+        (
+            set(m, &[(Place::Node(r1), 0.0, IdentityReason::Said)]),
+            IdentityRefusal::Weight(0.0),
+        ),
+        (
+            set(m, &[(Place::Node(r1), -1.0, IdentityReason::Said)]),
+            IdentityRefusal::Weight(-1.0),
+        ),
+        (
+            set(
+                m,
+                &[
+                    (Place::Node(r1), 1.0, IdentityReason::Said),
+                    (Place::Node(r1), 2.0, IdentityReason::Lexical),
+                ],
+            ),
+            IdentityRefusal::Duplicate,
+        ),
+        (
+            set(m, &[(Place::Node(sentence), 1.0, IdentityReason::Lexical)]),
+            IdentityRefusal::Kind(NodeKind::Sentence),
+        ),
+        (
+            GraphWrite::Identity {
+                mention: Place::Node(r1),
+                candidates: vec![(Place::Node(r1), 1.0, IdentityReason::Said)],
+            },
+            IdentityRefusal::SelfIdentity,
+        ),
+        (
+            GraphWrite::Edge {
+                from: Place::Node(m),
+                relation: IDENTITY.into(),
+                to: Place::Node(r1),
+                weight: 1.0,
+                replace: false,
+            },
+            IdentityRefusal::NotByEdge,
+        ),
+    ];
+    let len = g.len();
+    for (w, want) in cases {
+        assert_eq!(
+            apply_writes(&mut g, None, &[w]),
+            Err(WriteRefusal::Identity(want))
+        );
+        assert_eq!(g.len(), len);
+        assert!(candidates(&g, m).unwrap().is_empty(), "nothing written");
+    }
+    let nan = set(m, &[(Place::Node(r1), f64::NAN, IdentityReason::Said)]);
+    assert!(matches!(
+        apply_writes(&mut g, None, &[nan]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Weight(_)))
+    ));
+}
+
+#[test]
+fn a_set_that_closes_a_dependency_cycle_is_refused() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    // r1 is derived from the mention: the mention may not be r1
+    let dep = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(m),
+        weight: 1.0,
+        replace: false,
+    };
+    apply_writes(&mut g, None, std::slice::from_ref(&dep)).unwrap();
+    let w = set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]);
+    assert_eq!(apply_writes(&mut g, None, &[w]), Err(WriteRefusal::Cycle));
+    // a cycle the list itself closes: r2 -> m planned in the same list as m -> r2
+    let list = [
+        GraphWrite::Edge {
+            from: Place::Node(r2),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.0,
+            replace: false,
+        },
+        set(m, &[(Place::Node(r2), 1.0, IdentityReason::Said)]),
+    ];
+    assert_eq!(apply_writes(&mut g, None, &list), Err(WriteRefusal::Cycle));
+    assert!(candidates(&g, m).unwrap().is_empty());
+}
+
+#[test]
+fn a_cleared_dependency_no_longer_closes_a_cycle() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    let dep = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(m),
+        weight: 1.0,
+        replace: false,
+    };
+    apply_writes(&mut g, None, &[dep]).unwrap();
+    let list = [
+        GraphWrite::RemoveEdges {
+            from: Place::Node(r1),
+            relation: DERIVED_FROM.into(),
+        },
+        set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
+    ];
+    apply_writes(&mut g, None, &list).expect("the edge that closed the cycle is removed first");
+    assert_eq!(resolve(&g, m).unwrap(), [(r1, 1.0)]);
+}
+
+#[test]
+fn a_new_entity_candidate_is_scoped_to_its_settlement() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    // settlement 0 adds a node; settlement 1 introduces an Entity and names it New(0): its own, not settlement 0's
+    let first = vec![GraphWrite::Node {
+        kind: NodeKind::Event,
+        provenance: prov(),
+    }];
+    let second = vec![
+        GraphWrite::Node {
+            kind: NodeKind::Entity,
+            provenance: prov(),
+        },
+        set(
+            m,
+            &[
+                (Place::Node(r1), 1.0, IdentityReason::Lexical),
+                (Place::New(0), 1.0, IdentityReason::Introduced),
+            ],
+        ),
+    ];
+    let list = join_scoped([first.as_slice(), second.as_slice()]).unwrap();
+    let out = apply_writes(&mut g, None, &list).expect("written");
+    let entity = out.nodes[1].1;
+    assert_eq!(out.nodes[1].0, NodeKind::Entity);
+    assert_eq!(
+        candidates(&g, m)
+            .unwrap()
+            .iter()
+            .map(|c| (c.node, c.reason))
+            .collect::<Vec<_>>(),
+        [
+            (r1, IdentityReason::Lexical),
+            (entity, IdentityReason::Introduced)
+        ]
+    );
+    // the same set naming settlement 0's Event would be a kind refusal, so the scoping is what makes it valid
+    let wrong = [
+        first[0].clone(),
+        set(m, &[(Place::New(0), 1.0, IdentityReason::Introduced)]),
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &wrong),
+        Err(WriteRefusal::Identity(IdentityRefusal::Kind(
+            NodeKind::Event
+        )))
+    );
+}
+
+#[test]
+fn a_set_over_the_edge_budget_is_refused_and_leaves_the_old_set() {
+    let (mut g, [m, r1, r2, e, _]) = graph(2);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let three = set(
+        m,
+        &[
+            (Place::Node(r1), 1.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Said),
+            (Place::Node(e), 1.0, IdentityReason::Lexical),
+        ],
+    );
+    assert_eq!(
+        apply_writes(&mut g, None, &[three]),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    assert_eq!(resolve(&g, m).unwrap(), [(r1, 1.0)], "the old set is kept");
+}
+
+#[test]
+fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
+    for r in IdentityReason::ALL {
+        assert_eq!(IdentityReason::from_qualifier(r.qualifier()), Some(r));
+    }
+    assert_eq!(
+        IdentityReason::from_qualifier("identity.reason/guessed"),
+        None
+    );
+    // an identity edge without a declared qualifier is a read error, not a silent default
+    let (mut g, [m, r1, ..]) = graph(4);
+    let rel = g.types.id(IDENTITY);
+    g.add_edge(m, rel, r1, 1.0).unwrap();
+    assert_eq!(
+        candidates(&g, m),
+        Err(IdentityReadError::Qualifier {
+            mention: m,
+            candidate: r1
+        })
+    );
+}
+
+#[test]
+fn the_dependency_list_names_derivation_and_identity() {
+    assert_eq!(DEPENDENCY, [DERIVED_FROM, IDENTITY]);
+}

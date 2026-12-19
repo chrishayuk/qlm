@@ -29,6 +29,8 @@
 //! on replay as it did when first applied (Tokens are never removed or reordered; a reconstruction preserves their
 //! logical identities).
 
+use super::identity::{self, IdentityReason, IdentityRefusal, CANDIDATE_KINDS, DEPENDENCY};
+use super::selection::names::IDENTITY;
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind, Provenance, StateError};
@@ -87,6 +89,15 @@ pub enum GraphWrite {
         name: String,
         values: Vec<f64>,
     },
+    /// The whole identity set of the mention at `mention` ([`super::identity`]): it replaces every identity edge out
+    /// of it by one edge to each candidate, weighted by the evidence's strength (finite, above zero, unnormalised)
+    /// and qualified by its kind. Refused: an empty set, a candidate named twice, a candidate of a kind outside
+    /// [`CANDIDATE_KINDS`], the mention as its own candidate, and a set that would close a cycle over
+    /// [`DEPENDENCY`].
+    Identity {
+        mention: Place,
+        candidates: Vec<(Place, f64, IdentityReason)>,
+    },
 }
 
 /// Why a list was refused (nothing was written).
@@ -111,6 +122,10 @@ pub enum WriteRefusal {
     Kind(NodeKind),
     /// A write names a node the list has not added yet ([`Place::New`]).
     NoNew(usize),
+    /// An identity write is malformed ([`super::identity`]).
+    Identity(IdentityRefusal),
+    /// The list would make a node depend on itself over [`DEPENDENCY`].
+    Cycle,
     /// A write of joined list `list` names a node that list has not added yet ([`join_scoped`]): a fresh-node
     /// reference never reaches another list's nodes.
     NoLocalNew { list: usize, index: usize },
@@ -149,6 +164,11 @@ impl std::fmt::Display for WriteRefusal {
                     "graph writes refused: new node {i} is named before it is added"
                 )
             }
+            WriteRefusal::Identity(e) => write!(f, "graph writes refused: {e}"),
+            WriteRefusal::Cycle => write!(
+                f,
+                "graph writes refused: a node would depend on itself (derived_from or identity)"
+            ),
             WriteRefusal::NoLocalNew { list, index } => write!(
                 f,
                 "graph writes refused: settlement {list} names its new node {index} before adding it"
@@ -179,6 +199,8 @@ pub struct AppliedWrites {
     pub removed: Vec<(NodeId, String)>,
     pub attrs: Vec<(NodeId, String, Value)>,
     pub rows: Vec<(NodeId, String)>,
+    /// Each identity set written: the mention and its candidates (node, weight, reason).
+    pub identities: Vec<(NodeId, Vec<(NodeId, f64, IdentityReason)>)>,
 }
 
 impl AppliedWrites {
@@ -189,6 +211,7 @@ impl AppliedWrites {
             && self.removed.is_empty()
             && self.attrs.is_empty()
             && self.rows.is_empty()
+            && self.identities.is_empty()
     }
 
     /// The record under new node ids (a region's commit renumbers its nodes): `id` maps each node, None for a node
@@ -213,6 +236,14 @@ impl AppliedWrites {
             rows: (self.rows.into_iter())
                 .filter_map(|(n, k)| Some((id(n)?, k)))
                 .collect(),
+            identities: (self.identities.into_iter())
+                .filter_map(|(m, set)| {
+                    let set = (set.into_iter())
+                        .filter_map(|(c, w, r)| Some((id(c)?, w, r)))
+                        .collect();
+                    Some((id(m)?, set))
+                })
+                .collect(),
         }
     }
 
@@ -224,6 +255,7 @@ impl AppliedWrites {
         self.removed.extend(other.removed);
         self.attrs.extend(other.attrs);
         self.rows.extend(other.rows);
+        self.identities.extend(other.identities);
     }
 }
 
@@ -286,6 +318,15 @@ pub fn join_scoped<'a>(
                     name: name.clone(),
                     values: values.clone(),
                 },
+                GraphWrite::Identity {
+                    mention,
+                    candidates,
+                } => GraphWrite::Identity {
+                    mention: local(mention, added)?,
+                    candidates: (candidates.iter())
+                        .map(|(c, w, r)| Ok((local(c, added)?, *w, *r)))
+                        .collect::<Result<_, WriteRefusal>>()?,
+                },
             };
             if matches!(w, GraphWrite::Node { .. }) {
                 added += 1;
@@ -324,6 +365,11 @@ pub fn apply_writes(
     let mut new: BTreeSet<u32> = BTreeSet::new();
     // the nodes the list adds so far (a later write may name `Place::New(i)` for i below this)
     let mut fresh = 0usize;
+    // the kind of each node the list adds, in order (an identity candidate's kind is checked against it)
+    let mut fresh_kinds: Vec<NodeKind> = Vec::new();
+    // dependency edges the list adds, and the (source, relation) pairs whose existing edges it clears
+    let mut planned: Vec<(Source, &str, Source)> = Vec::new();
+    let mut cleared: BTreeSet<(Source, String)> = BTreeSet::new();
     let mut held: BTreeMap<(Source, String), usize> = BTreeMap::new();
     let mut total: BTreeMap<Source, (usize, usize)> = BTreeMap::new(); // (now, peak)
                                                                        // nodes written on without an edge (attributes, rows): checked writable; new dense values
@@ -373,6 +419,7 @@ pub fn apply_writes(
                     return Err(WriteRefusal::Kind(*kind));
                 }
                 fresh += 1;
+                fresh_kinds.push(*kind);
             }
             GraphWrite::Entity { word, .. } => {
                 if entity(g, *word).is_none() {
@@ -388,13 +435,21 @@ pub fn apply_writes(
                 if !weight.is_finite() {
                     return Err(WriteRefusal::Weight);
                 }
+                if relation == IDENTITY {
+                    return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
+                }
                 let src = place(g, &new, fresh, from)?;
-                place(g, &new, fresh, to)?;
+                let dst = place(g, &new, fresh, to)?;
                 change(src, relation, &|now| now + 1);
+                if let Some(&rel) = DEPENDENCY.iter().find(|r| **r == relation.as_str()) {
+                    planned.push((src, rel, dst));
+                }
             }
             GraphWrite::RemoveEdges { from, relation } => {
                 let src = place(g, &new, fresh, from)?;
                 change(src, relation, &|_| 0);
+                cleared.insert((src, relation.clone()));
+                planned.retain(|e| (e.0, e.1) != (src, relation.as_str()));
             }
             GraphWrite::Attr { at, value, .. } => {
                 if let Source::Old(n) = place(g, &new, fresh, at)? {
@@ -434,7 +489,57 @@ pub fn apply_writes(
                     dense += values.len();
                 }
             }
+            GraphWrite::Identity {
+                mention,
+                candidates,
+            } => {
+                let refuse = |e| Err(WriteRefusal::Identity(e));
+                if candidates.is_empty() {
+                    return refuse(IdentityRefusal::Empty);
+                }
+                let src = place(g, &new, fresh, mention)?;
+                let mut set: BTreeSet<Source> = BTreeSet::new();
+                for (c, w, _) in candidates {
+                    if !(w.is_finite() && *w > 0.0) {
+                        return refuse(IdentityRefusal::Weight(*w));
+                    }
+                    let dst = place(g, &new, fresh, c)?;
+                    let kind = match dst {
+                        Source::Old(n) => g.kind(n).expect("placed on the graph"),
+                        Source::New(_) => NodeKind::Entity,
+                        Source::Fresh(i) => fresh_kinds[i],
+                    };
+                    if !CANDIDATE_KINDS.contains(&kind) {
+                        return refuse(IdentityRefusal::Kind(kind));
+                    }
+                    if dst == src {
+                        return refuse(IdentityRefusal::SelfIdentity);
+                    }
+                    if !set.insert(dst) {
+                        return refuse(IdentityRefusal::Duplicate);
+                    }
+                }
+                change(src, IDENTITY, &|_| candidates.len());
+                // the set replaces the mention's identity, the graph's and any the list planned before
+                planned.retain(|e| (e.0, e.1) != (src, IDENTITY));
+                cleared.insert((src, IDENTITY.to_string()));
+                planned.extend(set.into_iter().map(|d| (src, IDENTITY, d)));
+            }
         }
+    }
+    // a node never depends on itself, through the graph's dependency edges the list keeps and those it adds
+    let kept = |s: Source| -> Vec<Source> {
+        let Source::Old(n) = s else { return Vec::new() };
+        (DEPENDENCY.iter())
+            .filter(|r| !cleared.contains(&(s, r.to_string())))
+            .filter_map(|r| g.types.get(r))
+            .flat_map(|t| g.edges(n, t))
+            .map(|e| Source::Old(e.dst))
+            .collect()
+    };
+    let planned: Vec<(Source, Source)> = planned.into_iter().map(|(a, _, b)| (a, b)).collect();
+    if identity::closes_cycle(&planned, kept) {
+        return Err(WriteRefusal::Cycle);
     }
     let mut room: Vec<(NodeId, usize)> = touched.into_iter().map(|n| (n, 0)).collect();
     for (src, (_, peak)) in total {
@@ -506,6 +611,22 @@ pub fn apply_writes(
                 let t = g.declare_dense(name, values.len()).map_err(state)?;
                 g.set_dense(n, t, values).map_err(state)?;
                 out.rows.push((n, name.clone()));
+            }
+            GraphWrite::Identity {
+                mention,
+                candidates,
+            } => {
+                let m = node(g, &out, mention);
+                let rel = g.types.id(IDENTITY);
+                g.remove_edges(m, rel).map_err(state)?;
+                let mut set = Vec::with_capacity(candidates.len());
+                for (c, w, r) in candidates {
+                    let (c, q) = (node(g, &out, c), g.types.id(r.qualifier()));
+                    g.add_qualified_edge(m, rel, c, *w, Some(q))
+                        .map_err(state)?;
+                    set.push((c, *w, *r));
+                }
+                out.identities.push((m, set));
             }
         }
     }
