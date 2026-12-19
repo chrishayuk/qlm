@@ -20,7 +20,7 @@
 //! The arithmetic and its order follow delivery's frozen contract
 //! (`qlm-archive/experiments/delivery-2026-12-12/del3/copy/ENGINE-CONTRACT.md`, revision 2; reference `copyrev2rt.py`,
 //! numpy in float64). Sums the reference takes with numpy's pairwise reduction use
-//! [`crate::readout::pairwise_sum`]; its matrix products are plain ordered sums here.
+//! [`qlm_wgraph::linalg::pairwise_sum`]; its matrix products are plain ordered sums here.
 
 pub(crate) mod compute;
 mod operator;

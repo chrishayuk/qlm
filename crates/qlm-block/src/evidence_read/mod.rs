@@ -19,7 +19,7 @@
 //!
 //! The arithmetic and its order follow the frozen contract
 //! (`qlm-archive/experiments/gap-002-2026-12-13/handover2/MEMORY-CONTRACT.md`, revision 2), whose reference is
-//! numpy in float64. Sums the reference takes with numpy's pairwise reduction use [`crate::readout::pairwise_sum`]; its
+//! numpy in float64. Sums the reference takes with numpy's pairwise reduction use [`qlm_wgraph::linalg::pairwise_sum`]; its
 //! matrix products are computed here as plain ordered sums (the reference's are BLAS calls, whose internal order
 //! is not specified: the one place a last-bit difference from the reference is possible).
 

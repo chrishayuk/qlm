@@ -2,7 +2,7 @@
 //! supplies its addressed contributions. The policy states their units and
 //! the original arithmetic order. No branch depends on the producing read.
 use crate::mix::{log_add_exp, Floor};
-use crate::readout::{logsumexp, pairwise_sum};
+use qlm_wgraph::linalg::{logsumexp, softmax, Total};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Reduction {
@@ -59,21 +59,17 @@ impl Reduction {
                 }
             }
             Self::PairwiseProbability => {
-                let m = row.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-                for x in &mut row {
-                    *x = (*x - m).exp();
-                }
-                let z = pairwise_sum(&row);
-                for x in &mut row {
-                    *x /= z;
-                }
+                // no mass to share is no distribution (never a row of NaN)
+                row = softmax(&row, 1.0, Total::Pairwise)?;
             }
             _ => {
                 let z = match self {
                     Self::RunningLogScore => row.iter().copied().reduce(log_add_exp)?,
                     _ => logsumexp(&row),
                 };
-                if !z.is_finite() && !matches!(self, Self::Probability) {
+                // alternatives with no mass (or an infinite one) are no distribution, for every reduction; no
+                // alternatives is the empty one
+                if !z.is_finite() && !row.is_empty() {
                     return None;
                 }
                 for x in &mut row {
@@ -129,6 +125,7 @@ mod tests {
 
     #[test]
     fn summation_order_is_explicit() {
+        use qlm_wgraph::linalg::pairwise_sum;
         let s: Vec<f64> = vec![-200., 0.23, 9., -2., 0.01, 0.5, 4., -199., 1.];
         let e: Vec<f64> = s.iter().map(|&v| (v - 9.).exp()).collect();
         let z = pairwise_sum(&e);

@@ -300,7 +300,7 @@ impl StoryMemory {
                 for (l, d) in lp.iter_mut().zip(&o.delta) {
                     *l += o.weight * d;
                 }
-                let s = crate::readout::logsumexp(&lp);
+                let s = qlm_wgraph::linalg::logsumexp(&lp);
                 lp.iter_mut().for_each(|l| *l -= s);
             }
         }

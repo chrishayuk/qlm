@@ -301,7 +301,7 @@ fn decode<'py>(
                 linear::logits_into(&xs[r0 * dd..(r0 + rows) * dd], rows, dd, ws, v, o);
                 if log_probs {
                     for row in o.chunks_mut(v) {
-                        let s = qlm_block::readout::logsumexp(row);
+                        let s = qlm_wgraph::linalg::logsumexp(row);
                         row.iter_mut().for_each(|z| *z -= s);
                     }
                 }

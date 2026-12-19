@@ -110,7 +110,7 @@ fn base(phase: f64, n: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..n)
         .map(|j| 3.0 * (0.37 * j as f64 + phase).sin())
         .collect();
-    let lz = qlm_block::readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
