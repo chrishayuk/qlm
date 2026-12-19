@@ -1,6 +1,7 @@
 # DEL4-native-0 plan (draft, pre-training, 19 Dec)
 
-Status: preparation only. **Do not fit** until the owner clears native-0 to fit.
+Status: **cleared by the owner on 19 Dec** to fit once the engine's embed port and `write_native` are on main.
+Prepare until then. Delivery's overlap check comes first.
 native-0 is a small fresh fit ahead of native-1. It inherits no B2Y parameters,
 sections, predictions or legacy paths. B2Y (08a5777f) stays the frozen comparator.
 
@@ -13,8 +14,11 @@ sections, predictions or legacy paths. B2Y (08a5777f) stays the frozen comparato
   Story boundaries and order are preserved, and ranges are half-open.
 - Before any fit, delivery runs its overlap check, including the 13-word filter,
   against every evaluation population.
-- `population-native-0.json` records the text and story-ID sha256 for each range.
-  It is produced by the existing preflight with a range argument.
+- `population0.py` writes the two slices and `population-native-0.json` to
+  `qlm-archive/experiments/DEL4/DEL4-native-0-population/`. It never overwrites.
+  The manifest sha256 is 27445c907a6b220be97a79fca59c84addc6d5b2ca344275bffb8af82e46e31fb.
+- statistics: 5,000 stories, 74,688 sentences and 949,970 tokens.
+- readout: 10,000 stories, 167,426 sentences and 2,025,494 tokens.
 
 ## Sections, in the order I need them from `write_native`
 
