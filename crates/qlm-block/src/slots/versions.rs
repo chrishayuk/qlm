@@ -3,8 +3,10 @@
 //! that is never traversed by a current read (including an inverse read).
 //! Explicit bindings and opted-in composed spans share this history. Neither a legacy overwrite nor
 //! an absence of evidence licenses a claim about a prior version.
-use super::{relation, SlotView};
-use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+use super::{
+    relation, retention::retired, Pins, RetirementReason, SlotView, SlotWriteError, Visibility,
+};
+use crate::cycle::{apply_writes, GraphWrite, Place};
 use qlm_alu::Value;
 use qlm_wgraph::{basics::NodeId, Edge, Graph, NodeKind};
 
@@ -18,71 +20,18 @@ pub struct Binding {
     pub revision: u64,
 }
 
-fn history(class: u32) -> String {
+pub(super) fn history(class: u32) -> String {
     format!("slot/history/{class}")
 }
 fn count(class: u32) -> String {
     format!("slot/versions/{class}")
 }
-/// How many of the oldest occurrences were retired at the retention bound (the reason: `max_versions`).
-fn retired_attr(class: u32) -> String {
-    format!("slot/retired/{class}")
-}
-/// Why a version read or an identity-bound write was refused (a write refused writes nothing).
-#[derive(Clone, Debug, PartialEq)]
-pub enum VersionError {
-    /// An endpoint that is not a labelled Entity node.
-    NotEntity(NodeId),
-    /// A relation that parses as the same slot class but is not its canonical name.
-    Shadowed,
-    /// A retirement count that is not a positive integer.
-    Retirement,
-    /// The active edge, the history and the version count disagree.
-    Incomplete,
-    /// An entity bound to itself.
-    SelfBinding,
-    /// A revision that is not an exact, increasing clock within range.
-    Clock,
-    /// A retention bound of zero.
-    NoRetention,
-    /// A new revision that does not follow the latest one.
-    Revision,
-    /// An as-of read before the oldest retained occurrence: a version existed there but was retired at the bound.
-    Retired,
-    /// The shared write routine refused the binding's list.
-    Write(WriteRefusal),
-}
-
-impl std::fmt::Display for VersionError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            VersionError::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
-            VersionError::Shadowed => f.write_str("noncanonical relation shadows slot version"),
-            VersionError::Retirement => f.write_str("malformed slot retirement count"),
-            VersionError::Incomplete => f.write_str("slot has no complete version history"),
-            VersionError::SelfBinding => f.write_str("self binding is not a slot value"),
-            VersionError::Clock => f.write_str("malformed slot clock"),
-            VersionError::NoRetention => f.write_str("expected positive max_versions"),
-            VersionError::Revision => f.write_str("expected an increasing exact slot revision"),
-            VersionError::Retired => f.write_str("slot version retired at the retention bound"),
-            VersionError::Write(e) => write!(f, "{e}"),
-        }
-    }
-}
-
-impl std::error::Error for VersionError {}
-
-impl From<VersionError> for String {
-    fn from(e: VersionError) -> String {
-        e.to_string()
-    }
-}
 const MAX_CLOCK: u64 = (1 << 53) - 1;
 
 impl SlotView<'_> {
-    fn endpoint(&self, n: NodeId) -> Result<(), VersionError> {
+    fn endpoint(&self, n: NodeId) -> Result<(), SlotWriteError> {
         if self.g.kind(n) != Some(NodeKind::Entity) || self.word(n).is_none() {
-            return Err(VersionError::NotEntity(n));
+            return Err(SlotWriteError::NotEntity(n));
         }
         Ok(())
     }
@@ -100,20 +49,31 @@ impl SlotView<'_> {
         source: NodeId,
         class: u32,
         at: u64,
-    ) -> Result<Option<Binding>, VersionError> {
-        let Some(h) = self.history(source, class)? else {
-            return Ok(None);
-        };
-        let found = h.retained.iter().rev().find(|b| b.revision <= at).copied();
-        if found.is_none() && h.retired > 0 {
-            return Err(VersionError::Retired);
+    ) -> Result<Option<Binding>, SlotWriteError> {
+        match self.visibility_at(source, class, at)? {
+            Visibility::Absent => Ok(None),
+            Visibility::Live(b) => Ok(Some(b)),
+            Visibility::Retired { revision, .. } => Err(SlotWriteError::Retired { revision }),
         }
-        Ok(found)
     }
 
-    /// The occurrences still held for `(source, class)`, oldest first (the last is the active edge), and how many
-    /// older ones were retired. None: the slot has never been bound with identity.
-    fn history(&self, source: NodeId, class: u32) -> Result<Option<History>, VersionError> {
+    /// The latest event no later than the snapshot, including a retirement
+    /// marker. Never fall back across a retired interval.
+    pub fn visibility_at(
+        &self,
+        source: NodeId,
+        class: u32,
+        at: u64,
+    ) -> Result<Visibility, SlotWriteError> {
+        self.versions(source, class, at).map(|(b, _)| b)
+    }
+
+    fn versions(
+        &self,
+        source: NodeId,
+        class: u32,
+        at: u64,
+    ) -> Result<(Visibility, usize), SlotWriteError> {
         self.endpoint(source)?;
         let edges = |name: String| {
             self.g
@@ -133,62 +93,81 @@ impl SlotView<'_> {
                     .and_then(|s| s.parse::<u32>().ok())
                     == Some(class)
             {
-                return Err(VersionError::Shadowed);
+                return Err(SlotWriteError::Shadowed);
             }
         }
         let active = edges(canonical);
         let old = edges(history(class));
-        if !self.bound(source, class) && active.is_empty() && old.is_empty() {
-            return Ok(None);
+        let gone = self.tombstones(source, class)?;
+        if gone.is_empty() && !self.bound(source, class) && active.is_empty() && old.is_empty() {
+            return Ok((Visibility::Absent, 0));
         }
-        let attr = |name: String| {
-            (self.g.types.get(&name))
+        let n = old.len() + 1;
+        let expected = Value::Int((n + gone.len()).into());
+        if active.len() != 1
+            || self
+                .g
+                .types
+                .get(&count(class))
                 .and_then(|t| self.g.attr(source, t))
-                .cloned()
-        };
-        let retired = match attr(retired_attr(class)) {
-            None => 0,
-            Some(Value::Int(k)) => num_traits::ToPrimitive::to_usize(&k)
-                .filter(|&k| k > 0)
-                .ok_or(VersionError::Retirement)?,
-            Some(_) => return Err(VersionError::Retirement),
-        };
-        let total = old.len() + 1 + retired;
-        if active.len() != 1 || attr(count(class)) != Some(Value::int(total)) {
-            return Err(VersionError::Incomplete);
+                != Some(&expected)
+        {
+            return Err(SlotWriteError::Incomplete);
         }
-        let mut retained = Vec::with_capacity(old.len() + 1);
+        let mut result = None;
         let mut prev = 0;
+        let mut retained = std::collections::BTreeSet::new();
         for Edge { dst, weight, .. } in old.into_iter().chain(active) {
             self.endpoint(dst)?;
             if dst == source {
-                return Err(VersionError::SelfBinding);
+                return Err(SlotWriteError::SelfBinding);
             }
             let revision = weight as u64;
             if revision <= prev || revision > MAX_CLOCK || revision as f64 != weight {
-                return Err(VersionError::Clock);
+                return Err(SlotWriteError::Clock);
             }
-            retained.push(Binding {
-                source,
-                class,
-                target: dst,
-                revision,
-            });
+            if revision <= at {
+                result = Some(Binding {
+                    source,
+                    class,
+                    target: dst,
+                    revision,
+                });
+            }
+            retained.insert(revision);
             prev = revision;
         }
-        Ok(Some(History { retained, retired }))
+        let mut latest = result.map_or(0, |b| b.revision);
+        let mut visible = result.map_or(Visibility::Absent, Visibility::Live);
+        let mut removed = std::collections::BTreeSet::new();
+        for marker in gone {
+            let r = marker.weight as u64;
+            if r == 0
+                || r >= prev
+                || r as f64 != marker.weight
+                || !removed.insert(r)
+                || retained.contains(&r)
+            {
+                return Err(SlotWriteError::Tombstone);
+            }
+            if r <= at && r > latest {
+                latest = r;
+                visible = Visibility::Retired {
+                    source,
+                    class,
+                    revision: r,
+                    at_token: marker.dst,
+                    reason: RetirementReason::VersionBudget,
+                };
+            }
+        }
+        Ok((visible, n))
     }
-}
-
-/// A slot's retained occurrences, oldest first (the last is active), and the number retired before them.
-struct History {
-    retained: Vec<Binding>,
-    retired: usize,
 }
 
 /// Apply a resolved binding immediately. Revisions must increase per
 /// (source,class). The caller declares the maximum retained occurrences.
-/// At the bound the oldest retained occurrences are retired (counted, with `max_versions` as the reason). Use one graph
+/// Refuse over budget before changing the active edge. Use one graph
 /// snapshot throughout. Revisions are also recency clocks, so use a
 /// common time scale across classes. Apply prepared transitions only to
 /// the snapshot they read. Raw graph mutations bypass these guarantees.
@@ -197,7 +176,7 @@ pub fn commit_binding(
     g: &mut Graph,
     next: Binding,
     max_versions: usize,
-) -> Result<(), VersionError> {
+) -> Result<(), SlotWriteError> {
     let Binding {
         source,
         class,
@@ -207,7 +186,7 @@ pub fn commit_binding(
     let view = SlotView::of(g);
     view.endpoint(target)?;
     if source == target {
-        return Err(VersionError::SelfBinding);
+        return Err(SlotWriteError::SelfBinding);
     }
     let writes = view.plan_binding(
         Place::Node(source),
@@ -215,9 +194,9 @@ pub fn commit_binding(
         class,
         Place::Node(target),
         revision,
-        max_versions,
+        (max_versions, None),
     )?;
-    apply_writes(g, None, &writes).map_err(VersionError::Write)?;
+    apply_writes(g, None, &writes)?;
     Ok(())
 }
 
@@ -231,48 +210,77 @@ impl SlotView<'_> {
         class: u32,
         to: Place,
         revision: u64,
-        max_versions: usize,
-    ) -> Result<Vec<GraphWrite>, VersionError> {
-        let h = match existing {
-            Some(source) => self.history(source, class)?,
-            None => None,
+        policy: (usize, Option<&Pins>),
+    ) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        let (max_versions, pending) = policy;
+        let (prior, n) = match existing {
+            Some(source) => self.versions(source, class, u64::MAX)?,
+            None => (Visibility::Absent, 0),
         };
-        let (retained, retired) = h.map_or((vec![], 0), |h| (h.retained, h.retired));
-        if max_versions == 0 {
-            return Err(VersionError::NoRetention);
+        let prior = match prior {
+            Visibility::Live(b) => Some(b),
+            Visibility::Absent => None,
+            Visibility::Retired { .. } => return Err(SlotWriteError::Incomplete),
+        };
+        if n > max_versions || (n == max_versions && (pending.is_none() || n == 0)) {
+            return Err(SlotWriteError::Bound {
+                limit: max_versions,
+            });
         }
-        if revision == 0
-            || revision > MAX_CLOCK
-            || retained.last().is_some_and(|b| revision <= b.revision)
-        {
-            return Err(VersionError::Revision);
+        if revision == 0 || revision > MAX_CLOCK || prior.is_some_and(|b| revision <= b.revision) {
+            return Err(SlotWriteError::Revision);
         }
-        // Retention: after this write the slot holds at most `max_versions` occurrences (the new active edge and
-        // the newest `max_versions - 1` superseded ones). Older ones are retired, and counted, never refused:
-        // ordinary text always settles.
-        let keep = max_versions - 1;
-        let drop = retained.len().saturating_sub(keep);
         let mut writes = Vec::new();
-        if drop > 0 {
-            writes.push(GraphWrite::RemoveEdges {
-                from: from.clone(),
-                relation: history(class),
-            });
-        }
-        // without a retirement only the superseded active edge is added to the history
-        let skip = if drop > 0 {
-            drop
-        } else {
-            retained.len().saturating_sub(1)
-        };
-        for b in &retained[skip..] {
-            writes.push(GraphWrite::Edge {
-                from: from.clone(),
-                relation: history(class),
-                to: Place::Node(b.target),
-                weight: b.revision as f64,
-                replace: false,
-            });
+        let mut count_after = n + 1;
+        if let Some(b) = prior {
+            count_after += self.tombstones(b.source, class)?.len();
+            if n == max_versions {
+                let victim = self.victim(b, max_versions, pending.expect("span retention"))?;
+                let name = history(class);
+                let old = self
+                    .g
+                    .types
+                    .get(&name)
+                    .map(|t| self.g.edges(b.source, t))
+                    .unwrap_or_default();
+                writes.push(GraphWrite::RemoveEdges {
+                    from: from.clone(),
+                    relation: name.clone(),
+                });
+                for e in old.into_iter().filter(|e| e.weight != victim as f64) {
+                    writes.push(GraphWrite::Edge {
+                        from: from.clone(),
+                        relation: name.clone(),
+                        to: Place::Node(e.dst),
+                        weight: e.weight,
+                        replace: false,
+                    });
+                }
+                writes.push(GraphWrite::Edge {
+                    from: from.clone(),
+                    relation: retired(class),
+                    to: Place::Token,
+                    weight: victim as f64,
+                    replace: false,
+                });
+                if victim != b.revision {
+                    writes.push(GraphWrite::Edge {
+                        from: from.clone(),
+                        relation: name,
+                        to: Place::Node(b.target),
+                        weight: b.revision as f64,
+                        replace: false,
+                    });
+                }
+            } else {
+                writes.push(GraphWrite::Edge {
+                    from: from.clone(),
+                    relation: history(class),
+                    to: Place::Node(b.target),
+                    weight: b.revision as f64,
+                    replace: false,
+                });
+            }
         }
         writes.push(GraphWrite::Edge {
             from: from.clone(),
@@ -282,17 +290,10 @@ impl SlotView<'_> {
             replace: true,
         });
         writes.push(GraphWrite::Attr {
-            at: from.clone(),
+            at: from,
             name: count(class),
-            value: Value::int(retained.len() + retired + 1),
+            value: Value::Int(count_after.into()),
         });
-        if drop > 0 {
-            writes.push(GraphWrite::Attr {
-                at: from,
-                name: retired_attr(class),
-                value: Value::int(retired + drop),
-            });
-        }
         Ok(writes)
     }
 }

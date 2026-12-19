@@ -379,6 +379,23 @@ impl Walk<'_> {
         Ok(())
     }
 
+    /// Stream eligible witnesses in traversal order before aggregation.
+    /// As for scores, the graph limits and hop count bound traversal.
+    /// A consumer must bound any retained state and discard it on error.
+    pub fn visit_paths<'g>(
+        &self,
+        g: &'g Graph,
+        mut emit: impl FnMut(WalkPath<'g>) -> Result<(), StateError>,
+    ) -> Result<(), StateError> {
+        self.visit(g, |path| {
+            if self.exclude.contains(&path.destination()) {
+                Ok(())
+            } else {
+                emit(path)
+            }
+        })
+    }
+
     /// All eligible paths in traversal order before Max or Sum. The budget
     /// counts visited paths including excluded destinations. Refuse an
     /// incomplete answer rather than silently dropping alternative support.
