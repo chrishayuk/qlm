@@ -148,6 +148,22 @@ forbidden. The library has to be acquired fresh, independently of B2Y: either by
 path (qlm-synth), or from a declared primitive set whose provenance is recorded. This needs a ruling before
 0b.
 
+**Provisional coordinator ruling (19 Dec), flagged to the owner, who may overturn it:**
+- **(a) is the target.** The library is acquired fresh through qlm-synth.
+  - It comes from a non-benchmark acquisition population that passes its own overlap check.
+  - Each program's content id and provenance are recorded.
+  - Any operation the numeric read names that acquisition cannot produce is recorded as a missing
+    acquisition capability. It is never quietly supplied.
+  - Mid-training owns acquisition. The engine owns qlm-synth and anything it lacks.
+- **(b) is allowed for N0b only, if (a) is not ready when the wiring lands.**
+  - Each program comes from its program-graph definition, with its content id, and its provenance is
+    labelled "supplied".
+  - Each supplied program is listed in the missing-acquisition register.
+  - All five arms use the same library, so it does not confound the edge comparison.
+  - An N0b on a supplied library is a measurement, never a promotion candidate. Native-1 needs an
+    acquired library.
+- **(c) is refused.** Re-declaring B2Y's library is inheritance.
+
 N0a is unaffected: its sections are all model parts. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
