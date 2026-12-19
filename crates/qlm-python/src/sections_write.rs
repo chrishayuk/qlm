@@ -208,7 +208,9 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
     }
 }
 
-/// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
+/// Write a new checkpoint at `out`: the checkpoint at `base` with sections added, or (with `native` in place of
+/// `base`, None) a format-3 checkpoint from a native model's parts and these sections, with no base (see
+/// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
 /// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
@@ -240,14 +242,15 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
-    base: &str,
+    base: Option<&str>,
     out: &str,
     created: &str,
     provenance: &Bound<'_, PyDict>,
+    native: Option<&Bound<'_, PyDict>>,
     composition: Vec<String>,
     exact: Option<PyRef<'_, PyExactMemory>>,
     mixture: Option<&Bound<'_, PyDict>>,
@@ -273,6 +276,16 @@ pub(crate) fn write_sections(
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
+    // exactly one target: a base to add sections to (format 1 or 2), or a native model's parts (format 3)
+    let target =
+        match (base, native) {
+            (Some(b), None) => Target::Base(qlm_format::Checkpoint::open(b).map_err(err)?),
+            (None, Some(n)) => Target::Native(Box::new(crate::sections_native::parse(py, n)?)),
+            _ => return Err(PyValueError::new_err(
+                "give exactly one of base (a checkpoint path) and native (a native model's parts)",
+            )),
+        };
+    let vocab = target.vocab().to_vec();
     let model = b::ModelSections {
         readout: readout_refit
             .map(|w| -> PyResult<b::Readout> {
@@ -291,10 +304,7 @@ pub(crate) fn write_sections(
         interaction: interaction.map(|x| x.inner.clone()),
         story_params: story_params.map(self::story_params).transpose()?,
         readout_rows: readout_rows
-            .map(|d| {
-                let v1 = qlm_format::Checkpoint::open(base).map_err(err)?.vocab.len() + 1;
-                crate::readout::readout_rows(d, v1)
-            })
+            .map(|d| crate::readout::readout_rows(d, vocab.len() + 1))
             .transpose()?,
     };
     let deps = dependencies
@@ -343,7 +353,6 @@ pub(crate) fn write_sections(
     };
     let read_policy = read_policy.map(self::read_policy).transpose()?;
     let read_templates = read_templates.map(self::read_templates).transpose()?;
-    let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
     let mut s = match compose {
         Some(c) => {
             let separate = exact.is_some()
@@ -357,7 +366,7 @@ pub(crate) fn write_sections(
                 ));
             }
             let text = spell_text.unwrap_or_else(|| "sentences/1".into());
-            let mut s = c.inner.to_sections(&ck.vocab, &text).map_err(err)?;
+            let mut s = c.inner.to_sections(&vocab, &text).map_err(err)?;
             s.model = model;
             s.read_policy = read_policy;
             s.read_templates = read_templates;
@@ -403,13 +412,21 @@ pub(crate) fn write_sections(
         s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
+    if (numeric_read.is_some() || numeric_address.is_some() || replace || label.is_some())
+        && matches!(target, Target::Native(_))
+    {
+        return Err(PyValueError::new_err(
+            "native: a new checkpoint has no parent (no replace, label, numeric_read or numeric_address)",
+        ));
+    }
     if let Some(read) = numeric_read {
+        let ck = target.base()?;
         if !replace || s.numeric.is_some() || numeric_address.is_some() {
             return Err(PyValueError::new_err(
                 "numeric_read requires replace=True without compose or numeric_address",
             ));
         }
-        let parent = b::Sections::from_checkpoint(&ck).map_err(err)?;
+        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
         let mut section = parent
             .numeric
             .ok_or_else(|| PyValueError::new_err("parent has no numeric read"))?;
@@ -421,6 +438,7 @@ pub(crate) fn write_sections(
     }
     // native E3: the parent's numeric read with this address table (only that section is replaced)
     if let Some(t) = numeric_address {
+        let ck = target.base()?;
         if !replace || s.numeric.is_some() {
             return Err(PyValueError::new_err(
                 "numeric_address replaces the parent's numeric read: with replace=True and no other numeric read",
@@ -434,7 +452,7 @@ pub(crate) fn write_sections(
                 t.inner.classes.len()
             )));
         }
-        let parent = b::Sections::from_checkpoint(&ck).map_err(err)?;
+        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
         let mut n = (parent.numeric).ok_or_else(|| {
             PyValueError::new_err("numeric_address: the parent has no numeric read")
         })?;
@@ -453,9 +471,44 @@ pub(crate) fn write_sections(
     if !replace && label.is_some() {
         return Err(PyValueError::new_err("label goes with replace"));
     }
-    py.detach(|| match replace {
-        true => sections::replace(&ck, out, &s, &prov, label, created),
-        false => sections::write(&ck, out, &s, &prov, &deps, created),
+    py.detach(|| match (&target, replace) {
+        (Target::Base(ck), true) => sections::replace(ck, out, &s, &prov, label, created),
+        (Target::Base(ck), false) => sections::write(ck, out, &s, &prov, &deps, created),
+        (Target::Native(n), _) => sections::write_native(
+            &n.model,
+            &s,
+            n.policies.clone(),
+            &prov,
+            &deps,
+            &n.hashes,
+            out,
+            created,
+        ),
     })
     .map_err(err)
+}
+
+/// Where `write_sections` writes.
+enum Target {
+    /// Sections added to this checkpoint (format 1 or 2).
+    Base(qlm_format::Checkpoint),
+    /// A format-3 checkpoint from these parts, with no base.
+    Native(Box<crate::sections_native::NativeArgs>),
+}
+
+impl Target {
+    fn vocab(&self) -> &[String] {
+        match self {
+            Target::Base(ck) => &ck.vocab,
+            Target::Native(n) => &n.model.vocab,
+        }
+    }
+
+    /// The base checkpoint, for the arguments that edit one.
+    fn base(&self) -> PyResult<&qlm_format::Checkpoint> {
+        match self {
+            Target::Base(ck) => Ok(ck),
+            Target::Native(_) => Err(PyValueError::new_err("native: no parent checkpoint")),
+        }
+    }
 }

@@ -74,6 +74,10 @@ pub enum NativeRefusal {
     ConfigHash { recorded: String, computed: String },
     /// The caller gave `provenance.hashes`; the writer records them.
     HashesGiven,
+    /// A config key that format 3 replaced (named by the engine that reads the config).
+    LegacyKey(&'static str),
+    /// A config key that format 3 requires and an older format let default.
+    UndeclaredKey(&'static str),
 }
 
 impl std::fmt::Display for NativeRefusal {
@@ -108,11 +112,22 @@ impl std::fmt::Display for NativeRefusal {
             Self::HashesGiven => {
                 write!(f, "provenance.{HASHES} is written by the writer, not given")
             }
+            Self::LegacyKey(k) => {
+                write!(
+                    f,
+                    "config.{k} is a legacy key, refused in a v{v} checkpoint"
+                )
+            }
+            Self::UndeclaredKey(k) => write!(
+                f,
+                "config.{k} is required in a v{v} checkpoint (an older format let it default)"
+            ),
         }
     }
 }
 
-fn refuse<T>(r: NativeRefusal) -> Result<T> {
+/// The refusal `r` as this crate's error.
+pub fn refuse<T>(r: NativeRefusal) -> Result<T> {
     Err(Error::Native(r))
 }
 

@@ -1,0 +1,210 @@
+//! `sections::write_native` on a synthetic model, with no base checkpoint:
+//! - a language-only checkpoint (no section) is written as format 3 and loads as the same model: bit-identical
+//!   arrays, and bit-identical next-word predictions on a fixed sequence;
+//! - its provenance records the model's stages, the sections (none), and the three identity hashes, and names no base;
+//! - refusals before anything is written: a legacy config key (`use_ffn`, `role`), an undeclared one (`attention`,
+//!   `memory_semantics`, `use_memory`), a key the writer sets, model provenance without sources, a part that does
+//!   not make a model, and an incomplete policy block;
+//! - the loader refuses a format-3 checkpoint holding a legacy key, typed, even when its manifest is otherwise valid.
+
+use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
+use qlm_block::sections::{write_native, NativeModel, Sections};
+use qlm_block::*;
+use qlm_format::native::{
+    HASHES, HASH_CONFIG, HASH_ENGINE, HASH_POPULATION, POLICIES, POLICY_KEYS,
+};
+use qlm_format::{Array, Checkpoint, Error, NativeHashes, NativeRefusal, VERSION_NATIVE};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+mod common;
+use common::roles::with_roles;
+
+const CREATED: &str = "2026-12-19T00:00:00Z";
+const ENGINE: &str = "c9c09c733f57f02dce696c392d7676f105fc29096f1d6823d17314a47733fcd1";
+const POPULATION: &str = "a753a386eb4407a40fd7b1fb9f15e87443ffe78660e04d74a40f6ab5e585587f";
+const SOURCE: &str = "3b1918968e63f92cdd8b7e0b8625d73867900bec9cc324ac34d384035f801c45";
+const SEQ: &[usize] = &[0, 3, 1, 4, 1, 5, 2, 6];
+
+fn hashes() -> NativeHashes {
+    NativeHashes {
+        engine: ENGINE.into(),
+        population: POPULATION.into(),
+    }
+}
+
+fn policies() -> Value {
+    let mut p = Map::new();
+    for k in POLICY_KEYS {
+        p.insert((*k).into(), Value::Null);
+    }
+    Value::Object(p)
+}
+
+fn tmp(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("qlm-native-write-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// The synthetic model's parts, as a native fit would give them (no memory, attention declared).
+fn parts(m: &Model) -> NativeModel {
+    let Embeddings::Dense { data, .. } = &m.embed else {
+        unreachable!()
+    };
+    let d = m.d();
+    let mut ar = BTreeMap::new();
+    ar.insert("ein".into(), Array::new(vec![m.v + 2, d], data.clone()));
+    ar.insert(
+        "eq1".into(),
+        Array::new(vec![m.v + 2, m.address.q1], m.address.eq1.clone()),
+    );
+    ar.insert(
+        "m".into(),
+        Array::new(vec![m.address.q1, m.address.q1], m.relevance.m.clone()),
+    );
+    ar.insert("bb".into(), Array::new(vec![4], m.relevance.bb.to_vec()));
+    ar.insert(
+        "w".into(),
+        Array::new(vec![m.width() + 1, m.v1()], m.readout.w.clone()),
+    );
+    let top = 4;
+    let Value::Object(config) = json!({"arm": "F1", "d": d, "dq": m.address.q1 - 1, "top": top,
+        "bands": [1, 3, 7], "soft": 4, "use_att": true, "use_memory": false, "memory_semantics": 2,
+        "attention": AttentionConfig::legacy(top).to_json()})
+    else {
+        unreachable!()
+    };
+    NativeModel {
+        vocab: (0..m.v).map(|i| format!("w{i}")).collect(),
+        arrays: ar,
+        ints: BTreeMap::new(),
+        config,
+        provenance: json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}),
+    }
+}
+
+fn write(model: &NativeModel, policies: Value, out: &Path) -> qlm_format::Result<String> {
+    write_native(
+        model,
+        &Sections::default(),
+        policies,
+        &BTreeMap::new(),
+        &[],
+        &hashes(),
+        out,
+        CREATED,
+    )
+}
+
+/// The full run's log-probabilities of each next word, as bits.
+fn predictions(m: &Model) -> Vec<u64> {
+    let tr = m.run(SEQ, &Policy::Threshold);
+    tr.logp.iter().map(|x| x.to_bits()).collect()
+}
+
+#[test]
+fn a_language_only_checkpoint_round_trips_with_no_base() {
+    let m = with_roles(false, &[], 11);
+    let dir = tmp("ok");
+    let out = dir.join("n0a");
+    let model = parts(&m);
+    let id = write(&model, policies(), &out).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    assert_eq!(ck.id, id);
+    assert_eq!(ck.format_version(), VERSION_NATIVE);
+    for (k, a) in &model.arrays {
+        assert_eq!(&ck.array(k).unwrap().data, &a.data, "{k}");
+    }
+    let back = Model::from_checkpoint(&ck).unwrap();
+    assert_eq!(
+        predictions(&back),
+        predictions(&m),
+        "bit-identical predictions"
+    );
+    let p = ck.provenance();
+    assert_eq!(p["model"], model.provenance);
+    assert_eq!(p["sections"], json!({}));
+    assert_eq!(p[HASHES][HASH_ENGINE], ENGINE);
+    assert_eq!(p[HASHES][HASH_POPULATION], POPULATION);
+    assert!(p[HASHES][HASH_CONFIG].is_string());
+    assert!(p.get("sections_base").is_none() && p.get("derived_from").is_none());
+    assert_eq!(ck.config(POLICIES), Some(&policies()));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+fn refused_native(r: qlm_format::Result<String>, want: NativeRefusal) {
+    match r {
+        Err(Error::Native(got)) => assert_eq!(got, want),
+        other => panic!("{other:?}: wanted {want:?}"),
+    }
+}
+
+fn refused_format(r: qlm_format::Result<String>, says: &str) {
+    match r {
+        Err(Error::Format(m)) => assert!(m.contains(says), "{m} does not say {says:?}"),
+        other => panic!("{other:?}: wanted a refusal saying {says:?}"),
+    }
+}
+
+#[test]
+fn refusals_come_before_anything_is_written() {
+    let m = with_roles(false, &[], 12);
+    let dir = tmp("refuse");
+    let out = dir.join("n0a");
+    for k in LEGACY_KEYS {
+        let mut p = parts(&m);
+        p.config.insert((*k).into(), json!(false));
+        refused_native(write(&p, policies(), &out), NativeRefusal::LegacyKey(k));
+    }
+    for k in DECLARED_KEYS {
+        let mut p = parts(&m);
+        p.config.remove(*k);
+        refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
+    }
+    for k in ["requires", POLICIES] {
+        let mut p = parts(&m);
+        p.config.insert(k.into(), json!([]));
+        refused_format(write(&p, policies(), &out), "which the writer sets");
+    }
+    let mut p = parts(&m);
+    p.provenance = json!({"writer": "test"});
+    refused_format(write(&p, policies(), &out), "provenance of the model");
+    // a part that does not make a model: the readout's width does not match
+    let mut p = parts(&m);
+    let w = p.arrays.get_mut("w").unwrap();
+    w.shape[0] += 1;
+    w.data.extend(vec![0.0; w.shape[1]]);
+    assert!(write(&p, policies(), &out).is_err());
+    let mut pol = policies();
+    pol.as_object_mut().unwrap().remove("retention");
+    refused_native(
+        write(&parts(&m), pol, &out),
+        NativeRefusal::MissingPolicy("retention"),
+    );
+    assert!(!out.exists(), "no refusal wrote anything");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn the_loader_refuses_a_legacy_key_in_format_3() {
+    let m = with_roles(false, &[], 13);
+    let dir = tmp("load");
+    let out = dir.join("n0a");
+    write(&parts(&m), policies(), &out).unwrap();
+    // the same parts, relabelled with a legacy key and re-identified: only the format-3 model rule can refuse it
+    let ck = Checkpoint::open(&out).unwrap();
+    let mut legacy = ck.clone();
+    legacy.manifest["config"]["use_ffn"] = json!(false);
+    match Model::from_checkpoint(&legacy) {
+        Err(Error::Native(NativeRefusal::LegacyKey("use_ffn"))) => {}
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    match Model::from_checkpoint_base_only(&legacy) {
+        Err(Error::Native(NativeRefusal::LegacyKey("use_ffn"))) => {}
+        other => panic!("{:?}", other.map(|_| ())),
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
