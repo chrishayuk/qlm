@@ -16,7 +16,7 @@ fn fixture() -> (Model, Arc<ExactMemory>, ExactMixConfig) {
     let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
     let end = m.end() as u32;
     let mem = ExactMemory::build_documents(
-        &[&[1, end, 2, 3, end], &[2, end, 3, 1, end]],
+        &[&[end, 1, end, 2, 3, end], &[end, 2, end, 3, 1, end]],
         m.v1(),
         ExactConfig {
             order: 3,

@@ -143,7 +143,7 @@ try:
     from qlm.learn import linear_nll_grad_l2
     objective, _ = linear_nll_grad_l2(states, np.asarray(targets, dtype=np.int64), weights, .1, .1)
     check(abs(info["nll"] - objective) < 1e-10 and info["positions"] == 10, "live graph readout and targets")
-    sample = ExactMemory.from_documents([[0, 1, V, 2, 3, V], [2, 1, 4, V]], V + 1,
+    sample = ExactMemory.from_documents([[V, 0, 1, V, 2, 3, V], [V, 2, 1, 4, V]], V + 1,
                                         order=3, discount=.75, floor=.01)
     estimate, validation = native_mixture(m1, sample, train, holdout, [1., 0.], 1e-30, [V], limits)
     check(estimate["positions"] == 10 and validation["positions"] == 4, "fit and validation stay separate")
