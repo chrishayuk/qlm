@@ -175,6 +175,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         observer: Option<&crate::compose::steps::Observer<'_>>,
     ) -> Result<Vec<f64>, String> {
         self.usable()?;
+        if let Some(tg) = self.base.token_graph_ref() {
+            tg.validate_sequence()
+                .map_err(|e| format!("document sequence: {e:?}"))?;
+        }
         let start = self.transition_start();
         let out = self.transition(|s| s.read_recorded(observer))?;
         self.commit(Transition::Read(ReadKind::Next), start);
@@ -195,7 +199,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     return Err("multiple exact steps".into());
                 }
                 let p = x.params();
-                let memory = x.memory().dist(&x.context(g)?)?;
+                let memory = x
+                    .memory()
+                    .dist(&x.context(g).map_err(|e| format!("exact context: {e:?}"))?)?;
                 if crate::mix::log_linear(input, &memory, p.k_base, p.w, p.floor)? != output {
                     return Err("exact evidence differs from execution".into());
                 }
@@ -308,6 +314,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     /// [`ComposedSession::next_log_probs`] would and writes nothing.
     pub fn position_row(&mut self, name: &str) -> Result<Option<Vec<f64>>, String> {
         self.usable()?;
+        if let Some(tg) = self.base.token_graph_ref() {
+            tg.validate_sequence()
+                .map_err(|e| format!("document sequence: {e:?}"))?;
+        }
         let start = self.transition_start();
         self.transition(|s| s.stack_log_probs())?;
         self.commit(Transition::Read(ReadKind::Row(name.to_string())), start);

@@ -309,7 +309,30 @@ impl TokenGraph {
     /// The query node of the next position: the current sentence's last token node, or the
     /// sentence node (START) before its first token.
     pub fn query(&self) -> NodeId {
-        self.query_in(&self.graph.borrow()).expect("valid sentence")
+        self.try_query().expect("valid sentence")
+    }
+
+    /// Resolve the query without assuming that the shared graph is intact.
+    pub fn try_query(&self) -> Result<NodeId, StateError> {
+        self.query_in(&self.graph.borrow())
+    }
+
+    /// Before a session transition, validate the whole chain and the active
+    /// sentence suffix. A broken cursor must never splice a new branch.
+    pub fn validate_sequence(&self) -> Result<(), StateError> {
+        let g = self.graph.borrow();
+        let order = g.token_sequence()?;
+        let active = g.sentence_order(self.sentence)?;
+        if order.last().copied() != g.current()
+            || active.len() != self.len
+            || !order.ends_with(&active)
+        {
+            return Err(StateError::Malformed("inconsistent document cursor"));
+        }
+        for n in order {
+            g.sentence_of(n)?;
+        }
+        Ok(())
     }
 
     fn query_in(&self, g: &Graph) -> Result<NodeId, StateError> {
@@ -489,6 +512,7 @@ impl TokenGraph {
         if self.tokens >= self.max_tokens {
             return Err(StateError::Budget("max_tokens"));
         }
+        self.validate_sequence()?;
         let g = self.graph.borrow();
         self.check_row(&g, 0)?;
         if g.scope_budgets()?.max_edges < 1 {

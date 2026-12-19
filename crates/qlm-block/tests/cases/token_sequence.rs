@@ -134,7 +134,14 @@ fn malformed_sequence_and_edge_exhaustion_are_refused() {
         g.sentence_order(tg.sentence()),
         Err(StateError::Malformed(_))
     ));
+    let before = (g.len(), g.dense_values());
     drop(g);
+    assert!(matches!(tg.try_query(), Err(StateError::Malformed(_))));
+    assert!(matches!(tg.push(&m, 7), Err(StateError::Malformed(_))));
+    assert_eq!(
+        before,
+        (graph.borrow().len(), graph.borrow().dense_values())
+    );
     assert!(matches!(
         m.route_on_graph(&tg, &Policy::Threshold),
         Err(StateError::Malformed(_))

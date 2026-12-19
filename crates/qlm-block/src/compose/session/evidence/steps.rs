@@ -106,7 +106,7 @@ pub(super) fn observe(
             )?;
         }
         StepOperator::ExactMix(x) => {
-            let history = x.context(g)?;
+            let history = x.context(g).map_err(|e| format!("exact context: {e:?}"))?;
             let mut hits = vec![];
             let dist = x
                 .memory()
