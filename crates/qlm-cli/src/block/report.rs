@@ -110,7 +110,7 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usi
     }
 
     // 3. how it is used, and the prediction with the read removed (recomputed)
-    let (p, p0) = (e.probs(), e.probs_without_read());
+    let (p, p0) = (probs(e.probs()), probs(e.probs_without_read()));
     if m.roles.is_empty() {
         println!("\nnext word       logit = current word + read + bias");
         println!(
@@ -158,7 +158,7 @@ pub(super) fn explain(l: &Loaded, prefix: &[usize], k: usize, attend: Option<usi
             .join(", ")
     );
     if attend.is_some() {
-        let p1 = m.explain(prefix).unwrap_or_else(|err| fail(&err)).probs();
+        let p1 = probs(m.explain(prefix).unwrap_or_else(|err| fail(&err)).probs());
         println!(
             "  without the intervention (the engine's own route): {}",
             qlm_block::explain::top(&p1, k)
@@ -250,7 +250,7 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
         l.ck.id
     );
     println!("word\tp\tcurrent\tread\tbias");
-    let p = e.probs();
+    let p = probs(e.probs());
     for (c, pc) in p.iter().enumerate() {
         let [zc, zr, zb] = e.contributions(m, c);
         println!(
@@ -262,4 +262,9 @@ pub(super) fn probe(l: &Loaded, prefix: &[usize], arm: &str, node: Option<usize>
             zb
         );
     }
+}
+
+/// A reported distribution, or the refusal when the logits have none.
+fn probs(p: Option<Vec<f64>>) -> Vec<f64> {
+    p.unwrap_or_else(|| fail(qlm_block::NO_DISTRIBUTION))
 }

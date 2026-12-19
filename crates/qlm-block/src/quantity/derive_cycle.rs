@@ -163,7 +163,7 @@ pub fn derive_on_graph(
     }
     let policy = hook.policy_identity();
     let s = hook.into_items();
-    let probs = softmax(&s.scores);
+    let probs = softmax(&s.scores).ok_or_else(|| crate::NO_DISTRIBUTION.to_string())?;
     let d = Derivations {
         items: s.items,
         scores: s.scores,

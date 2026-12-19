@@ -153,9 +153,24 @@ pub fn derive(
     Ok(derive_on_graph(state, policy, cfg, alu, &mut g, &t, &records, goal)?.0)
 }
 
-/// exp(s − max) / Σ, the sum in numpy's pairwise order.
-pub(crate) fn softmax(s: &[f64]) -> Vec<f64> {
-    Reduction::PairwiseProbability
-        .apply(s.to_vec(), [], None)
-        .expect("pairwise reduction accepts the empty set")
+/// exp(s − max) / Σ, the sum in numpy's pairwise order. `None` when the scores make no distribution (as
+/// [`crate::softmax`]); each caller says what that means.
+pub(crate) fn softmax(s: &[f64]) -> Option<Vec<f64>> {
+    Reduction::PairwiseProbability.apply(s.to_vec(), [], None)
+}
+
+#[cfg(test)]
+mod softmax_tests {
+    use super::softmax;
+    const NEG: f64 = f64::NEG_INFINITY;
+
+    /// The pairwise wrapper refuses as the public one does (no panic on a refused reduction).
+    #[test]
+    fn scores_without_a_distribution_are_none() {
+        assert_eq!(softmax(&[NEG; 2]), None);
+        assert_eq!(softmax(&[0.0, f64::NAN]), None);
+        assert_eq!(softmax(&[0.0, f64::INFINITY]), None);
+        assert_eq!(softmax(&[]), Some(vec![]));
+        assert_eq!(softmax(&[NEG, 2.0]), Some(vec![0.0, 1.0]));
+    }
 }
