@@ -168,7 +168,7 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
     let repeated = Composition::new(
         ComposeConfig {
             end,
-            unk: 3,
+            unk: None,
             stages: vec![],
             spell: None,
             top: vec![],
@@ -195,7 +195,7 @@ fn rare_witness_survives_live_pushes_edit_and_replay() {
     let c = Composition::new(
         ComposeConfig {
             end,
-            unk: 3,
+            unk: None,
             stages: vec![],
             spell: None,
             top: vec![],

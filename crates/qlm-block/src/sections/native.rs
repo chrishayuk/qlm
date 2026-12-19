@@ -40,8 +40,9 @@ fn sourced(p: &Value) -> bool {
         })
 }
 
-/// Write a format-3 checkpoint at `out`: `model`, with its model `sections` (a read section is refused:
-/// [`native_config::check_admitted`]: format 3 admits the base model's language-only stages and null policies), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
+/// Write a format-3 checkpoint at `out`: `model`, with its `sections` (format 3 admits the base model's language-only
+/// stages, the reads of [`super::NATIVE_READS`] and null policies; anything else is refused:
+/// [`native_config::check_admitted`]), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
 /// recorded as there, and `hashes` (engine binary and acquisition population) recorded with the config's hash.
 ///
 /// Before anything is written, the model is loaded from these parts ([`Model::from_checkpoint_base_only`]): a
@@ -68,14 +69,12 @@ pub fn write_native(
     }
     native_config::check(&model.config)?;
     native_config::check_admitted(&model.config)?;
-    // the sections given, by name, before anything else reads them: format 3 admits none yet
+    // the sections given, by name, before anything else reads them: format 3 admits the reads of NATIVE_READS
+    // (their content is checked on the assembled config below)
     let (given, _) = sections.to_parts(&model.vocab)?;
-    native_config::check_admitted(
-        &given
-            .into_iter()
-            .map(|(n, _)| (n.to_string(), Value::Null))
-            .collect(),
-    )?;
+    for (n, _) in given {
+        native_config::check_admitted_name(n)?;
+    }
     if !sourced(&model.provenance) {
         return bad(format!(
             "provenance of the model ({MODEL_PROVENANCE}): an object with \"writer\" and \"sources\" [{{\"path\", \"sha256\"}}]"

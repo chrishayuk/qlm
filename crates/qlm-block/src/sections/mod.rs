@@ -114,6 +114,11 @@ pub const FEATURES: &[(&str, &str)] = &[
 
 const COMPOSITION: &str = "composition";
 
+/// The read sections format 3 admits (native-0b, step 1): the counted exact-context memory, composed log-linearly with
+/// the base model as the composition's only stage. Their content is checked by
+/// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
+pub const NATIVE_READS: [&str; 3] = [exact::NAME, mixture::NAME, COMPOSITION];
+
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompositionStage {

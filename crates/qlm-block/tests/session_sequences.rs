@@ -314,7 +314,7 @@ fn composition(m: &Model) -> Composition {
         .collect();
     let cfg = ComposeConfig {
         end: m.end() as u32,
-        unk: 3,
+        unk: Some(3),
         stages: vec![],
         spell: Some(SpellStageConfig {
             symbols: vec!['a', 'b', 'c', '?'],
