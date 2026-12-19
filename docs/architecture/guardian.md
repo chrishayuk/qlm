@@ -31,6 +31,12 @@ The [constitution workflow](../../.github/workflows/constitution.yml) checks for
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.
 
+For production changes require independent review of the exact head across the engine,
+pretraining and mid-training. Trace every checkpoint input to a Rust producer or declared
+external data. References are verification only. Require the Rust CLI reproduction without
+Python, graph evidence before observation, a replay control and the [debt delta](python-debt.md).
+A passing component test alone cannot qualify an end-to-end workflow.
+
 1. **What did we unify?** Identify the shared state, addressing, execution or settlement
    contract and the production callers that now use it.
 2. **What did we remove?** Name the old mechanism and any remaining callers, flags and
@@ -90,6 +96,7 @@ It reports elapsed fixture time separately from compilation.
 | ARCH-06 | Capacity, missing support and pending identity have distinct outcomes. Refused write lists preserve state. | Missing nested holder provenance ([#223](https://github.com/chrishayuk/qlm/pull/223#issuecomment-7865956030)) |
 | ARCH-07 | A beam cut leaves a sole eligible survivor uncommitted. Work and graph exhaustion are visible. | Recording every cut, including refused step writes, and testing the eventual commitment policy ([#231](https://github.com/chrishayuk/qlm/pull/231#issuecomment-7865953670)) |
 | ARCH-08 | A supplied program absent from the counted table resolves by content, receives a score and executes in the cycle. A separate checkpoint fixture exercises composed acquisition. | Autonomous selection among competing new capabilities |
+| ARCH-09 | Synthetic Rust fit kernels, graph readout loss versus live base predictions, exact evidence and format-3 round trip | Production fit driver parity, learned relationships and a complete CLI workflow |
 
 Keep the failing cases linked above as merge blockers on the PRs introducing those contracts.
 Add each regression and its control to the suite when its API lands. Never mark a missing API
@@ -115,11 +122,20 @@ The visitor cannot infer receiver types, expand arbitrary macros, or recognise e
 named algorithm. Review helpers, policy data, aliases, module boundaries, new crates and
 deletion claims independently. Green checks alone cannot close a DEL4 condition.
 
+### Python and Rust boundaries
+
+The [Python check](../../scripts/architecture/python_boundary.py) compares calls in bindings,
+fitting modules and checkpoint writers against the PR base. Check the [open responsibilities](python-debt.md)
+when reviewing a deletion. Explicitly inspect imported helpers, callbacks and renamed entry
+points. The check detects known syntax and cannot determine whether arbitrary code participates
+in training. Check the standalone Rust build with `sh scripts/architecture/rust-only.sh`.
+The container sets `QLM_REQUIRE_NO_PYTHON=1` to reject an interpreter on PATH.
+
 ### Protecting the checks
 
 The [workflow](../../.github/workflows/architecture.yml) compares the proposed merge against
-the PR base. After initial adoption, a change to the checker, workflow, manifest or named
-test needs an independent guardian's GitHub approval at the current head. Include `QLM-ARCH`
+the PR base. After adoption, changes to core crate sources, Python bindings, research and CLI scripts,
+the Python register, constitution, checker, architecture workflow, manifest or named tests need an independent guardian's GitHub approval at the current head. Include `QLM-ARCH`
 on its own line in the approving review and rerun the guardian check. Inspect the diff and
 explain any changed coverage first. The check accepts a non-author owner, member or collaborator. Delivery must verify that the reviewer was independent of implementation. The first
 inventory requires independent manual review. Repository administrators control required

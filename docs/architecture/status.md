@@ -12,6 +12,10 @@ The full inventory is [`../stocktake/`](../stocktake/README.md). The gap registe
 [graph-native-audit.md](graph-native-audit.md). Sections below "Current state" are the history of earlier windows;
 where they disagree with "Current state", "Current state" is right.
 
+See the [19 December source assessment](native-acquisition.md) and
+[Python dependency register](python-debt.md). Component tests cannot close a production
+identity, history or acquisition gap.
+
 ## Current state (18 December 2026, main 9215e5c9)
 
 Delivery froze DEL4-base-3 on ef9570a (#193) with the unchanged B2Y checkpoint.

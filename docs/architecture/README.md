@@ -27,6 +27,9 @@ Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
 and change one directed edge. Trace which prediction or later computation changes, which witnesses
 survive and which unrelated bindings stay intact.
 
+Read the [native acquisition assessment](native-acquisition.md) and
+[Python dependency register](python-debt.md) before changing training or execution.
+
 ## The elements
 
 | element | document | responsibility |

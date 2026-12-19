@@ -22,7 +22,10 @@ a prediction made elsewhere cannot meet that goal.
    Never invent a binding or silently switch to a different semantic path.
 6. **One graph, five decisions.** Address, Extend, Select, Commit and Retain have different
    purposes. A poor immediate answer may be a valuable intermediate or a future explanation.
-7. **Acquire capabilities.** Keep executable knowledge in model data. Use shared machinery
+7. **Acquire and execute entirely in Rust.** Python is optional for creating and using models.
+   Rust owns every model computation, from vocabulary and fit to generation, edits and evidence.
+   Acquisition and inference use the same authoritative graph and decisions.
+   Keep executable knowledge in model data. Use shared machinery
    without specialist predictors, benchmark routing or hard-coded answers.
 8. **Statistics support graph computation.** Pool scores for prediction only when later reads
    can still distinguish the necessary identities, paths and alternatives.
@@ -75,8 +78,12 @@ In brief:
 
 Otherwise it is a labelled spike and is not merged into a model, a candidate or the engine.
 
-Python wraps the engine (`docs/architecture/code.md`). Experiments call `import qlm` and do not reimplement engine
-mechanisms. Names in `qlm.transitional` must not be built on.
+The [Rust-only rule](docs/architecture/principles.md#rust-only-model-lifecycle) covers
+pretraining, mid-training, checkpoints and execution, including experimental candidates.
+Python may curate datasets, orchestrate experiments, benchmark, report, bind Rust and verify
+independently. A prototype cannot supply model parameters, semantic state or decisions, even
+when Rust lacks the mechanism. Never build on `qlm.transitional`. Record removals in the
+[Python debt register](docs/architecture/python-debt.md).
 
 ## Architectural principles
 
@@ -167,8 +174,9 @@ The element-by-element specification is `docs/architecture/`; the current/transi
    exact path.
 5. **Small files** (aim under ~500 lines), split by concern. **Names say what**, and no name means
    two things across the workspace (open naming issues: q-lm `docs/architecture/review-2026-12-02.md`).
-6. **Python is the reference and the harness.** Port only established mechanisms, qualify them
-   against the Python reference (parity tests), then call the engine from experiments.
+6. **Implement model mechanisms in Rust from the first fit.** Verify equivalent changes
+   against isolated references. Delete superseded production code and migrate callers in
+   the same PR. Demonstrate the workflow through the Rust CLI without Python.
 
 ## Engineering rules
 
@@ -185,8 +193,8 @@ The element-by-element specification is `docs/architecture/`; the current/transi
 ## Coordination between agents
 
 - **One architecture.** Every track (pre-training, mid-training, acquisition, benchmarks) builds on the
-  specification in `docs/architecture/` and on the current engine `main`. Research code calls the engine through
-  the `qlm` Python API. It does not keep a second implementation of a mechanism the engine has, and it does not add
+  specification in `docs/architecture/` and on the current engine `main`. Research code calls Rust directly, through the CLI or through
+  optional thin bindings. It does not keep a second implementation of a mechanism the engine has, and it does not add
   private state stores, execution engines, library formats or prediction wrappers.
 - **Ownership.** One agent owns architectural convergence: engine changes and shared interfaces. Research agents own
   their experiments. Before starting an engine change, check who owns it. Two agents never implement the same

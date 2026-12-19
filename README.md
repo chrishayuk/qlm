@@ -113,7 +113,7 @@ What it runs today:
   prediction can be **explained** stage by stage: each earlier word's score by term, the
   weights, the read, each word's logit by part, and the prediction with the read removed.
 - **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
-  arrays) written by the research layer and read by the engine, so experimental arms share
+  arrays). The engine reads and writes native format 3. Experimental arms can share
   one exact fitted base.
 - **Observability:** mergeable metrics, a standard capability breakdown, run directories
   that can be watched from outside while a run is going, and verified per-pass computation
@@ -150,7 +150,7 @@ The specification, element by element, is [`docs/architecture/`](docs/architectu
 What follows describes the crates as they are today. Several mechanisms in `qlm-block` are transitional; see
 [`docs/architecture/status.md`](docs/architecture/status.md).
 
-The engine is layered: stable, qualified mechanisms in Rust; experiments in Python. Two tracks
+Rust owns model mechanisms. Python provides optional bindings and experiment tooling. Two tracks
 share the formats, observability and interfaces: the **language model** and **computation**
 (executable knowledge acquired from examples).
 
@@ -186,8 +186,8 @@ share the formats, observability and interfaces: the **language model** and **co
    A parity test alone cannot justify maintaining a superseded implementation.
 5. **Small files** (aim under ~500 lines), split by concern, and **names that say what**, with
    no name meaning two things across the workspace.
-6. **Python is the reference and the harness.** A mechanism ported here is qualified against it
-   (parity tests); afterwards experiments call the engine rather than the Python copy.
+6. **Rust owns the complete model lifecycle.** Python may orchestrate, prepare data, report
+   and verify results independently. See the [remaining dependencies](docs/architecture/python-debt.md).
 
 **The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
 module with its own type, and the model is their composition:
@@ -210,12 +210,10 @@ module with its own type, and the model is their composition:
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
-**Division of labour.** The engine provides operations, traces and counterfactual
-execution. Established learning procedures live in `qlm-block::fit`, and new learning policies are
-prototyped in Python. Every learning procedure obeys the constraint in
-[`docs/architecture/principles.md`](docs/architecture/principles.md) §3. The research layer can drive an
-optimiser (SciPy's L-BFGS) with the engine's objective and gradient
-(`qlm.linear_nll_grad`).
+**Acquisition.** Implement model learning and optimisation in Rust from the first fit.
+Apply the [learning constraints and Rust-only rule](docs/architecture/principles.md).
+The [native acquisition audit](docs/architecture/native-acquisition.md) distinguishes
+working Rust components from the remaining CLI integration.
 
 ## Run it: `qlm`
 

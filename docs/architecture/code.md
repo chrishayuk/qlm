@@ -43,22 +43,19 @@ Do not add a crate to solve fragmentation; connect the existing ones.
    `qlm-program`; acquisition in `qlm-synth`; language-side kernels, transforms, readout and learning in `qlm-block`.
 3. Small files (aim under ~500 lines). Names say what they are.
 
-## Python wraps the engine
+## Optional Python interface
 
-`import qlm` is the only way experiments reach the engine:
-- **The package is thin.** It re-exports engine types by architectural element and adds conveniences (loading,
-  sessions, text encoding).
-- **It implements no mechanism the engine has.** Where Python still holds a mechanism (named read policies), it is
-  listed as transitional and scheduled for Rust. The `sentences/1` text layer is the engine's (`TextLayer`, beside
-  `SpellVocab` in qlm-block `spell`); its former Python copy is a test reference (`python/tests/text_reference.py`).
-- **Stable and transitional names are separate.** The stable API is the top-level `qlm`. Per-mechanism sessions that
-  the convergence replaces live in `qlm.transitional`, and new experiments must not build on them.
-- **The research layer** (`chrishayuk/q-lm`) prototypes new mechanisms. It may prototype in Python, but:
-  - a prototype must follow [principles.md](principles.md) §5;
-  - once a mechanism is in the engine, experiments call the engine and not a Python copy.
-- **Debt: `python/research/` in this repository.** Research-layer adapters (`arch_candidate`, `arch_gates`,
-  `arch_backend`, `numop_policy`) still live in the engine repository and read a q-lm-arch checkout. They take it
-  from `QLM_ARCH`, which is required (no default path to another agent's worktree). Moving them out of the engine
-  repository is open.
+Apply the [Rust-only model lifecycle](principles.md#rust-only-model-lifecycle). The Rust CLI
+and thin Python bindings call the same Rust APIs. No model operation may require a Python
+interpreter or package. Build the engine with
+`cargo build --locked --workspace --exclude qlm-python --lib --bins`.
+Run `sh scripts/architecture/rust-only.sh` for component checks.
 
-The package layout is documented in the package itself (`crates/qlm-python/python/qlm/__init__.py`).
+Use Python for external orchestration, preparation, reporting, benchmarking and isolated
+verification. A reference may consume predictions for comparison. Never use its output to
+construct a candidate. Pass prepared documents and declared configuration to Rust. Let the
+engine derive identities, token ids, training rows, policies, learned parameters and sections.
+
+The [dependency register](python-debt.md) records remaining callers. Keep the historical
+`QLM_ARCH` adapters and `qlm.transitional` out of native acquisition and inference.
+The package layout is documented in `crates/qlm-python/python/qlm/__init__.py`.
