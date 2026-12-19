@@ -25,6 +25,15 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
+
 const UNK: u32 = 3;
 const DIGITS: &str = "0123456789";
 
@@ -108,6 +117,7 @@ fn config(m: &Model) -> ComposeConfig {
                 consume: false,
                 rules: SlotRulesConfig {
                     max_versions: 4,
+                    identity: IDENTITY,
                     topic: true,
                     pronouns: vec![20, 21],
                     label: Some(11),
@@ -480,7 +490,10 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         "no clock either"
     );
     let w = s.last_writes();
-    assert!(w.entities.is_empty(), "no Entity node: {w:?}");
+    assert!(
+        !w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
+        "no Entity node: {w:?}"
+    );
     assert!(
         (w.edges.iter()).all(|e| !e.1.starts_with(qlm_block::slots::SLOT_PREFIX)
             && !slot_relations.contains(&e.1.as_str())),
@@ -520,7 +533,7 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     }
     let w = t.last_writes();
     assert!(
-        !w.entities.is_empty(),
+        w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
         "the span's transition added Entity nodes"
     );
     // a slot's head moves to its new version explicitly: the old head edge is removed, the new one added
@@ -790,3 +803,6 @@ mod copy_cases;
 
 #[path = "cases/slot_edit.rs"]
 mod slot_edit;
+
+#[path = "cases/slot_identity_sets.rs"]
+mod slot_identity_sets;

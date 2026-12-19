@@ -35,6 +35,9 @@ args = ap.parse_args()
 fails, report = [], {}
 
 
+# One Entity per word, created at its first mention: the identity policy the slot memory declares (C3, S2a).
+IDENTITY = {"lexical": 1.0, "introduced": 1.0, "introduced_beside": 0.0, "max_candidates": 1, "max_assignments": 1}
+
 def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)
     if not ok:
@@ -87,7 +90,7 @@ class RustState:
         cls = np.zeros(V, np.int64); n = min(V, len(be.cls)); cls[:n] = be.cls[:n]
         self.m = qlm.SlotSession(cls, np.asarray(be.content[:V], bool), np.asarray(be.ent[:V], bool), be.END, max_tokens,
                                  recency=be.recency, rho=be.rho, carry=be.carry, consume=be.consume,
-                                 max_versions=4, tables=tab)
+                                 max_versions=4, identity=IDENTITY, tables=tab)
         self.shadow = S._StS(be, None)
         self.focus = []  # the current sentence's focus (the caller's decision), kept between tokens
 

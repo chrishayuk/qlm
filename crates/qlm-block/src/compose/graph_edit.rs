@@ -491,6 +491,9 @@ fn derives_from(
 /// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
+    if is_slot_mention(g, n) {
+        return repoint_slot_mention(g, n, to);
+    }
     editable_mention(g, n)?;
     // a held Result that is history (computed from a version an edit has since superseded) is never a mention's identity;
     // the write's own checks refuse any other target first
@@ -503,6 +506,58 @@ pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Mentio
         )));
     }
     Ok(write_repoint(g, n, to)?)
+}
+
+/// Identifies the slot mention `n` (a Token whose identity set holds Entities) with the Entity `to` alone, an
+/// intervention replacing its whole set (C3, S2b): the same request as a quantity mention's re-point, with an Entity
+/// as its target. A binding waiting on the mention (`PendingRole::Binding`) stays waiting until the wake (D4, S2b-2).
+/// Refused while a read holds the mention, and for a target that is not an Entity; nothing is written then.
+fn repoint_slot_mention(
+    g: &mut Graph,
+    n: NodeId,
+    to: NodeId,
+) -> Result<GraphEdit, MentionEditError> {
+    if let Some(h) = held_by_open_read(g, n) {
+        return Err(MentionEditError::Held(h));
+    }
+    let set = crate::cycle::identity::candidates(g, n)
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
+    match g.kind(to) {
+        Some(NodeKind::Entity) => {}
+        other => {
+            return Err(MentionEditError::Refused(format!(
+            "node {to} is not an Entity (a {other:?}): a slot mention is identified with an Entity"
+        )))
+        }
+    }
+    let from = match set.as_slice() {
+        [one] => Some(one.node),
+        _ => None,
+    };
+    let write = crate::cycle::GraphWrite::Identity {
+        mention: crate::cycle::Place::Node(n),
+        candidates: vec![(
+            crate::cycle::Place::Node(to),
+            1.0,
+            crate::cycle::IdentityReason::Intervention,
+        )],
+    };
+    crate::cycle::apply_writes(g, None, &[write])
+        .map_err(|e| MentionEditError::Refused(e.to_string()))?;
+    Ok(GraphEdit::Repoint {
+        mention: n,
+        from,
+        to,
+    })
+}
+
+/// Whether node `n` is a slot mention: a Token whose identity set is non-empty and all Entities (any other node
+/// takes the quantity mention's checks, whose refusals name it).
+fn is_slot_mention(g: &Graph, n: NodeId) -> bool {
+    g.kind(n) == Some(NodeKind::Token)
+        && crate::cycle::identity::candidates(g, n).is_ok_and(|set| {
+            !set.is_empty() && set.iter().all(|c| g.kind(c.node) == Some(NodeKind::Entity))
+        })
 }
 
 fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, String> {

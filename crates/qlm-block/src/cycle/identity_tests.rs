@@ -483,3 +483,75 @@ fn an_absent_or_non_token_accepted_word_is_a_typed_refusal_with_the_graph_unchan
         Resolution::Identified(vec![(t, 1.0)])
     );
 }
+
+#[test]
+fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() {
+    use crate::slots::support::{focus_set, read_scope, FocusSet};
+    for older in [false, true] {
+        let (mut g, [_, _, _, e, scope]) = graph(12);
+        let key = g.types.id(crate::cycle::ENTITY_WORD);
+        g.set_attr(e, key, qlm_alu::Value::int(1)).unwrap();
+        let old = g.token_nodes()[0];
+        let bind = |t| set(t, &[(Place::Node(e), 1., IdentityReason::Lexical)]);
+        if older {
+            apply_writes(&mut g, None, &[bind(old)]).unwrap();
+        }
+        let referents = |mention| FocusSet::Referents {
+            mention,
+            members: vec![(e, 1.)],
+        };
+        assert_eq!(focus_set(&g, 1).unwrap(), referents(older.then_some(old)));
+        g.add(1);
+        let current = g.token_nodes()[1];
+        apply_writes(&mut g, None, &[wait(current, scope)]).unwrap();
+        assert_eq!(resolve(&g, current).unwrap(), Resolution::Pending { scope });
+        assert_eq!(focus_set(&g, 1).unwrap(), FocusSet::Waiting);
+        let blocked = read_scope(&g, &[1], &[], 1).unwrap();
+        assert!(blocked.assignments.iter().all(|a| a.starts.is_empty()));
+        apply_writes(&mut g, None, &[bind(current)]).unwrap();
+        assert_eq!(focus_set(&g, 1).unwrap(), referents(Some(current)));
+        assert_eq!(
+            read_scope(&g, &[1], &[], 1).unwrap().assignments[0].starts,
+            [e]
+        );
+    }
+}
+
+#[test]
+fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
+    use crate::slots::support::{focus_set, read_scope, FocusSet};
+    for older in [false, true] {
+        let (mut g, [_, r, _, e, _]) = graph(40);
+        let key = g.types.id(crate::cycle::ENTITY_WORD);
+        g.set_attr(e, key, qlm_alu::Value::int(1)).unwrap();
+        let bind = |t| set(t, &[(Place::Node(e), 1., IdentityReason::Lexical)]);
+        if older {
+            let old = g.token_nodes()[0];
+            apply_writes(&mut g, None, &[bind(old)]).unwrap();
+        }
+        g.add(1);
+        let latest = g.token_nodes()[1];
+        let mixed = set(
+            latest,
+            &[
+                (Place::Node(e), 1., IdentityReason::Lexical),
+                (Place::Node(r), 1., IdentityReason::Said),
+            ],
+        );
+        apply_writes(&mut g, None, &[mixed]).unwrap();
+        assert_eq!(focus_set(&g, 1).unwrap(), FocusSet::Waiting);
+        assert!(read_scope(&g, &[1], &[], 1)
+            .unwrap()
+            .assignments
+            .iter()
+            .all(|a| a.starts.is_empty()));
+        apply_writes(&mut g, None, &[bind(latest)]).unwrap();
+        assert_eq!(
+            focus_set(&g, 1).unwrap(),
+            FocusSet::Referents {
+                mention: Some(latest),
+                members: vec![(e, 1.)]
+            }
+        );
+    }
+}

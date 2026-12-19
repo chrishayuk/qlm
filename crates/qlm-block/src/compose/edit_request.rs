@@ -44,7 +44,8 @@ pub enum GraphEditRequest {
     TokenSet { node: NodeId, token: u32 },
     /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
     MentionValue { mention: NodeId, value: Value },
-    /// Mention `mention` is identified with the earlier committed Result `to` ([`repoint`]).
+    /// Mention `mention` is identified with `to` alone ([`repoint`]): a quantity mention with an earlier held Result,
+    /// a slot mention (a Token identified with Entities) with an Entity.
     MentionRepoint { mention: NodeId, to: NodeId },
     /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
     SlotSet { key: u32, class: u32, value: u32 },
@@ -361,12 +362,16 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
             }
             GraphEditRequest::SlotSet { key, class, value } => {
-                let (cfg, max) = self.slots_to_edit()?;
-                self.edit_graph(|g| set_slot(g, &cfg, max, key, class, value).map_err(Slot))
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    set_slot(g, &cfg, (limits.0, &limits.1), key, class, value).map_err(Slot)
+                })
             }
             GraphEditRequest::SlotMove { key, class, to_key } => {
-                let (cfg, max) = self.slots_to_edit()?;
-                self.edit_graph(|g| move_slot(g, &cfg, max, key, class, to_key).map_err(Slot))
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    move_slot(g, &cfg, (limits.0, &limits.1), key, class, to_key).map_err(Slot)
+                })
             }
             GraphEditRequest::SlotClear { key, class } => {
                 let (cfg, _) = self.slots_to_edit()?;

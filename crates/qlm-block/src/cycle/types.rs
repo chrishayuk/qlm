@@ -186,8 +186,7 @@ impl RefusalReason {
             use crate::cycle::WriteRefusal as W;
             match w {
                 W::Budget(_) => C::Budget,
-                W::NoEntity(_)
-                | W::NoNode(_)
+                W::NoNode(_)
                 | W::NoToken
                 | W::Weight
                 | W::RowWidth(_)

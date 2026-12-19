@@ -160,6 +160,17 @@ impl Composition {
             budgets.max_edges = budgets.max_edges.max(crate::slots::VERSION_EDGES);
             let room = crate::cycle::Operator::token_room(&**s);
             budgets.max_edges = budgets.max_edges.saturating_add(room.1);
+            // a mention's Entity introduced beside its namesakes when its Token is written, and the support nodes of a
+            // read that marginalises (at most one per assignment and value namesake): none under one candidate
+            let p = s.identity();
+            let per_token =
+                usize::from(p.introduced_beside > 0.0).saturating_add(match p.max_assignments {
+                    1 => 0,
+                    n => n.saturating_mul(p.max_candidates),
+                });
+            budgets.max_nodes = budgets
+                .max_nodes
+                .saturating_add(max_tokens.saturating_mul(per_token));
         }
         // the spelled words' rows on their Token nodes
         if let Some(s) = &self.spell_step {

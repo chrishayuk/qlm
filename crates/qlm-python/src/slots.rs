@@ -133,7 +133,7 @@ pub struct PySlotSession {
 #[pymethods]
 impl PySlotSession {
     #[new]
-    #[pyo3(signature = (slot_of, value, addressable, end, max_tokens, *, recency, rho, carry, consume, max_versions, tables=None))]
+    #[pyo3(signature = (slot_of, value, addressable, end, max_tokens, *, recency, rho, carry, consume, max_versions, identity, tables=None))]
     #[allow(clippy::too_many_arguments)]
     fn new(
         slot_of: PyReadonlyArray1<'_, i64>,
@@ -146,8 +146,10 @@ impl PySlotSession {
         carry: bool,
         consume: bool,
         max_versions: u32,
+        identity: &Bound<'_, PyAny>,
         tables: Option<PyRef<'_, PySlotTables>>,
     ) -> PyResult<Self> {
+        let identity = identity_policy(identity)?;
         let cfg = b::SlotConfig {
             slot_of: toks(slot_of.as_slice().map_err(err)?, "slot_of")?,
             value: value.as_slice().map_err(err)?.to_vec(),
@@ -159,8 +161,14 @@ impl PySlotSession {
         };
         let t = tables.map(|t| t.inner.clone());
         Ok(PySlotSession {
-            inner: b::SlotSession::new(cfg, t, tok(end, "end")?, max_tokens, max_versions)
-                .map_err(err)?,
+            inner: b::SlotSession::new(
+                cfg,
+                t,
+                tok(end, "end")?,
+                max_tokens,
+                (max_versions, identity),
+            )
+            .map_err(err)?,
         })
     }
 
@@ -245,4 +253,12 @@ pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PySlotTables>()?;
     m.add_class::<PySlotSession>()?;
     Ok(())
+}
+
+/// An identity policy (C3) from its Python form: a dict with the checkpoint form's keys
+/// (`lexical`, `introduced`, `introduced_beside`, `max_candidates`, `max_assignments`), read through the one JSON parser.
+pub(crate) fn identity_policy(v: &Bound<'_, PyAny>) -> PyResult<b::compose::IdentityPolicy> {
+    let json = v.py().import("json")?.call_method1("dumps", (v,))?;
+    let value: serde_json::Value = serde_json::from_str(json.extract::<&str>()?).map_err(err)?;
+    b::compose::identity_from_json(&value).map_err(err)
 }

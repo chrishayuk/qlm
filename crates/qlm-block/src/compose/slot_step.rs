@@ -34,7 +34,7 @@ use crate::slots::{Pins, ReadTables, SlotConfig, SlotView, SlotWriteError};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::Graph;
+use qlm_wgraph::{Graph, Mode, Provenance};
 use std::sync::Arc;
 
 /// The version of what a slot step's content means. Part of its id. 5: every slot write is a version node
@@ -168,6 +168,16 @@ impl SlotStep {
             return Err(super::config::NONPOSITIVE_MAX_VERSIONS.into());
         }
         h.n(u64::from(r.max_versions));
+        r.identity.check().map_err(|e| e.to_string())?;
+        for w in [
+            r.identity.lexical,
+            r.identity.introduced,
+            r.identity.introduced_beside,
+        ] {
+            h.f64(w);
+        }
+        h.n(r.identity.max_candidates as u64);
+        h.n(r.identity.max_assignments as u64);
         h.n(u64::from(r.topic));
         h.n(r.pronouns.len() as u64);
         r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
@@ -186,6 +196,11 @@ impl SlotStep {
     /// The live versions each slot keeps (the stage's declared budget).
     pub fn max_versions(&self) -> u32 {
         self.rules.cfg.max_versions
+    }
+
+    /// How the stage constructs a mention's referent (its declared policy).
+    pub fn identity(&self) -> crate::cycle::construct::IdentityPolicy {
+        self.rules.cfg.identity
     }
 
     /// The slot relations this step declares on its document graph.
@@ -302,7 +317,12 @@ impl SlotStep {
         let at = self.position(g)?;
         let view = SlotView::of(g);
         let (focus, exclude) = self.read_scope(&view, &at);
-        let wt = crate::slots::project(view.offers(&focus, &self.cfg, exclude)?);
+        let wt = crate::slots::project(view.offers(
+            &focus,
+            &self.cfg,
+            exclude,
+            self.rules.cfg.identity.max_assignments,
+        )?);
         let t = &self.tables;
         let apply = |lp: &[f64], p: &crate::cycle::selection::ReadProposal| {
             crate::slots::ReadTables::SELECTION
@@ -347,28 +367,64 @@ impl SlotStep {
             to,
             weight,
         };
-        let mut list = Vec::new();
+        let identity = &self.rules.cfg.identity;
+        // The read's own list: the Token's identity set, its read edges and their support. Its new nodes (an
+        // Entity a mention introduces, support nodes) are scoped to it, the transition's to its own (joined below).
+        let mut read = Vec::new();
+        if !crate::cycle::construct::labelled(g, word).is_empty() {
+            // a mention of a word with Entities gets its identity set when its Token is written (C3, S2b)
+            let prov = Provenance {
+                mode: Mode::Observed,
+                by: None,
+                op: crate::slots::TRANSITION.into(),
+            };
+            crate::slots::referents::Referents::new(g, identity).of(
+                &mut read,
+                word,
+                Some(Place::Token),
+                &prov,
+            )?;
+        }
         let (focus, exclude) = self.read_scope(&view, &at);
-        for offer in view
-            .offers(&focus, &self.cfg, exclude)?
+        let scope = view.read_scope(&focus, exclude, identity.max_assignments)?;
+        let per = view
+            .assignment_offers(&scope, &self.cfg)
+            .map_err(SlotWriteError::from)?;
+        let mut read_any = false;
+        for offer in crate::slots::marginal(&scope, per.clone())
             .into_iter()
             .filter(|o| o.word == word)
         {
-            list.push(edge(
+            read_any = true;
+            read.push(edge(
                 Place::Token,
                 SLOT_READ,
                 Place::Node(offer.node),
                 offer.weight,
             ));
         }
-        let pins = if !list.is_empty() {
-            view.pins(&focus, &self.cfg, exclude, word)?
+        let mut pins = Pins::default();
+        if !scope.marginalises() {
+            if let (true, Some(a)) = (read_any, scope.assignments.first()) {
+                pins = view.pins(&a.starts, &scope.excluded(a), &self.cfg, word)?;
+            }
+            read.extend(pins.writes(Place::Token));
         } else {
-            Pins::default()
-        };
-        list.extend(pins.writes(Place::Token));
+            for (a, offers) in scope.assignments.iter().zip(&per) {
+                let supported: Vec<_> = offers.iter().filter(|o| o.word == word).collect();
+                if supported.is_empty() {
+                    continue;
+                }
+                let own = view.pins(&a.starts, &scope.excluded(a), &self.cfg, word)?;
+                for o in supported {
+                    support_writes(&mut read, word, o.node, o.weight, a, &own);
+                }
+                pins.0.extend(own.0);
+            }
+        }
+        let mut list = Vec::new();
         if word != self.end {
-            return Ok(list);
+            return Ok(read);
         }
         // the span ends: its transition, then what the next span reads of it
         let last = at.last.map(|l| l.1);
@@ -390,15 +446,19 @@ impl SlotStep {
         let mut newest = at.last.map(|l| l.0);
         if let Some(s) = subject {
             time += 1;
+            let mentions = crate::slots::Mentions {
+                span: &at.span_nodes,
+                subject: token_of(s)?,
+            };
             list.extend(view.plan_transition(
                 s,
                 &at.span,
                 &self.cfg,
                 time,
-                (self.rules.cfg.max_versions, &pins),
-                Some(Place::Token),
+                (self.rules.cfg.max_versions, &pins, &self.rules.cfg.identity),
+                Some((Place::Token, &mentions)),
             )?);
-            newest = Some(token_of(s)?);
+            newest = Some(mentions.subject);
         }
         if let Some(n) = newest {
             list.push(edge(Place::Token, SLOT_LAST, Place::Node(n), 1.0));
@@ -430,8 +490,55 @@ impl SlotStep {
                 list.push(edge(from, SLOT_FOCUS, Place::Token, 1.0));
             }
         }
-        Ok(list)
+        Ok(crate::cycle::join_scoped([
+            read.as_slice(),
+            list.as_slice(),
+        ])?)
     }
+}
+
+/// One support node of a read that marginalises ([`crate::slots::support`]): for value node `value` (word `word`),
+/// supported by assignment `a` at its own offer `offer` through the versions `pins`, planned into `list`.
+fn support_writes(
+    list: &mut Vec<GraphWrite>,
+    word: u32,
+    value: NodeId,
+    offer: f64,
+    a: &crate::slots::support::Assignment,
+    pins: &Pins,
+) {
+    use crate::cycle::selection::names::DERIVED_FROM;
+    use crate::slots::{SLOT_SUPPORT, SUPPORT_VALUE, SUPPORT_VIA};
+    let s = Place::New(crate::slots::versions::nodes_added(list));
+    let edge = |from: &Place, relation: &str, to: Place, weight| GraphWrite::Edge {
+        from: from.clone(),
+        relation: relation.into(),
+        to,
+        weight,
+    };
+    list.push(GraphWrite::Node {
+        kind: qlm_wgraph::NodeKind::Support,
+        provenance: Provenance {
+            mode: Mode::Statistical,
+            by: None,
+            op: SLOT_READ.into(),
+        },
+    });
+    list.push(GraphWrite::Attr {
+        at: s.clone(),
+        name: SLOT_SUPPORT.into(),
+        value: qlm_alu::Value::int(word),
+    });
+    list.push(edge(&s, SUPPORT_VALUE, Place::Node(value), offer));
+    // the i-th via edge and the i-th mention dependency name one identity edge (read_support pairs them)
+    for &(_, e, share) in &a.via {
+        list.push(edge(&s, SUPPORT_VIA, Place::Node(e), share));
+    }
+    for &(m, _, _) in &a.via {
+        list.push(edge(&s, DERIVED_FROM, Place::Node(m), 1.0));
+    }
+    list.extend(pins.writes(s.clone()));
+    list.push(edge(&Place::Token, DERIVED_FROM, s, 1.0));
 }
 
 impl Operator for SlotStep {
@@ -494,15 +601,23 @@ impl Operator for SlotStep {
     /// Up to one full offer row of supporting edges, and on an end word its last-subject and condition edges; a Token carried as focus holds
     /// one focus edge.
     fn token_room(&self) -> (usize, usize) {
-        // Each supporting path can pin both the first and second occurrence.
+        // Each supporting path can pin both the first and second occurrence; the Token's own identity set; a read
+        // that marginalises depends on one support node per assignment.
         let factor = 3;
+        let identity = &self.rules.cfg.identity;
+        let support = match identity.max_assignments {
+            1 => 0,
+            n => n.saturating_mul(identity.max_candidates),
+        };
         (
             0,
             self.cfg
                 .slot_of
                 .len()
                 .saturating_mul(factor)
-                .saturating_add(3),
+                .saturating_add(3)
+                .saturating_add(identity.max_candidates)
+                .saturating_add(support),
         )
     }
 }

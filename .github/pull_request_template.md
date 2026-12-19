@@ -1,9 +1,12 @@
 <!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
 
 ## What did we unify?
+<!-- Give the Rust CLI reproduction without Python, including acquisition and inference
+where applicable. Trace the same graph evidence through both. Name any untested stages. -->
 
 ## What did we remove?
-<!-- The superseded mechanism, and if it is not removed here, its removal condition. -->
+<!-- Link the deletion diff, migrated callers and Python debt IDs before and after.
+Identify any independent references and show that their outputs cannot enter the model. -->
 
 ## Which principle does this advance?
 
@@ -17,4 +20,8 @@
 consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
 
 ## Behaviour against B2Y
-<!-- Mechanical refactor: parity gates. Intentional change: causal and quality gates, and what moved. -->
+<!-- Declare the affected scope. Give exact parity evidence against the PR base for equivalent
+and unaffected behaviour, including deterministic replay. For semantic changes name the new
+information, controlling edge, deletion and expected direction. Report relevant and irrelevant
+interventions at fixed words and weights. Separate supplied fixtures from learned behaviour.
+Give held-out quality, generalisation, cost and regressions against frozen B2Y or list gaps. -->

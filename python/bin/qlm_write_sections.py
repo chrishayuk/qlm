@@ -214,7 +214,7 @@ def check(ok, what):
 sec = qlm.block.CheckpointSections(out)
 check(sec.id == cid and sec.composition == STAGES, f"reopened: id and composition {STAGES}")
 cc, nc = sec.config("composition"), native.composition.config
-want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question", "max_versions")}
+want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question", "max_versions", "identity")}
 check(cc["exact_prefix"] == nc["stages"][0]["prefix"] == [END] and cc["slot_rules"] == want_rules,
       f"composition: exact prefix [END], slot rules {want_rules}")
 if num:

@@ -31,6 +31,12 @@ The [constitution workflow](../../.github/workflows/constitution.yml) checks for
 Documentation and test changes may use “n/a”. For production changes, explain any
 inapplicable item. Link the relevant code and executable checks.
 
+For production changes require independent review of the exact head across the engine,
+pretraining and mid-training. Trace every checkpoint input to a Rust producer or declared
+external data. References are verification only. Require the Rust CLI reproduction without
+Python, graph evidence before observation, a replay control and the [debt delta](python-debt.md).
+A passing component test alone cannot qualify an end-to-end workflow.
+
 1. **What did we unify?** Identify the shared state, addressing, execution or settlement
    contract and the production callers that now use it.
 2. **What did we remove?** Name the old mechanism and any remaining callers, flags and
@@ -90,6 +96,7 @@ It reports elapsed fixture time separately from compilation.
 | ARCH-06 | Capacity, missing support and pending identity have distinct outcomes. Refused write lists preserve state. | Missing nested holder provenance ([#223](https://github.com/chrishayuk/qlm/pull/223#issuecomment-7865956030)) |
 | ARCH-07 | A beam cut leaves a sole eligible survivor uncommitted. Work and graph exhaustion are visible. | Recording every cut, including refused step writes, and testing the eventual commitment policy ([#231](https://github.com/chrishayuk/qlm/pull/231#issuecomment-7865953670)) |
 | ARCH-08 | A supplied program absent from the counted table resolves by content, receives a score and executes in the cycle. A separate checkpoint fixture exercises composed acquisition. | Autonomous selection among competing new capabilities |
+| ARCH-09 | Synthetic Rust fit kernels, graph readout loss versus live base predictions, exact evidence and format-3 round trip | Production fit driver parity, learned relationships and a complete CLI workflow |
 
 Keep the failing cases linked above as merge blockers on the PRs introducing those contracts.
 Add each regression and its control to the suite when its API lands. Never mark a missing API
@@ -115,10 +122,24 @@ The visitor cannot infer receiver types, expand arbitrary macros, or recognise e
 named algorithm. Review helpers, policy data, aliases, module boundaries, new crates and
 deletion claims independently. Green checks alone cannot close a DEL4 condition.
 
+### Python and Rust boundaries
+
+The [Python check](../../scripts/architecture/python_boundary.py) compares changes in every Python file
+against the PR base, including renamed drivers and imported helpers. Explicit verification
+paths cover fixture generators, Python tests and named native references. Checkpoint writers
+remain subject to the scan. Check each retired ID against its own recorded source deletions.
+Branches based on ad60c254 lack this workflow. Run the scan and guardian review manually on
+pretraining and mid-training until the workflow is present there. Check the [open responsibilities](python-debt.md)
+when reviewing a deletion. Explicitly inspect imported helpers, callbacks and renamed entry
+points. The check detects known syntax and cannot determine whether arbitrary code participates
+in training. Check the standalone Rust build with `sh scripts/architecture/rust-only.sh`.
+The container sets `QLM_REQUIRE_NO_PYTHON=1` to reject an interpreter on PATH.
+
 ### Protecting the checks
 
 The [workflow](../../.github/workflows/architecture.yml) compares the proposed merge against
-the PR base. Changes to the checker, workflow, manifest or named tests require one
+the PR base. Changes to core crate sources, Python bindings, research and CLI scripts,
+the Python register, constitution, checker, architecture workflow, manifest or named tests require one
 decision at the current head. Keep the guardian's architectural assessment separate from
 the GitHub account recording the decision. Inspect the diff and explain coverage changes
 first. Resolve blocking findings before approval.
@@ -193,8 +214,9 @@ separately on the production path.
 
 ## B2Y and DEL4
 
-Keep B2Y runnable with its compatible engine, checkpoint, evaluation settings and recorded
-results. Classify the change before evaluating it.
+Pin the historical B2Y package, revision, checkpoint, evaluation settings and results.
+Run the comparator separately. Classify each claim before evaluating it. Exact parity with
+B2Y applies only to explicit claims of mathematical equivalence.
 
 | Change | Evidence required |
 |---|---|
@@ -202,8 +224,25 @@ results. Classify the change before evaluating it.
 | Semantic replacement | Declared differences, causal tests, held-out gains and regressions, and measured cost against B2Y |
 | Mixed change | Separate the refactor, semantic change and any refit with controlled comparisons |
 
+For every change, including a semantic replacement, declare the affected scope before testing.
+Compare all unaffected behaviour bit for bit with the PR base revision. Cover other reads,
+unaffected positions and sessions without the trigger. An irrelevant-edge intervention alone
+does not cover these controls. Investigate collateral changes before acceptance.
+
 DEL4 may refit affected parameters, change checkpoint formats and delete obsolete paths.
-Provide a migration or explicitly refuse incompatible inputs and preserve the runnable reference.
+Refuse incompatible inputs explicitly. Keep historical execution in the historical package.
+
+For each semantic replacement identify the new information, the directed relationship that
+controls the read, the deleted mechanism and the predicted effect. Hold words and parameters
+fixed within DEL4. Reverse or repoint the relevant edge and check the predicted direction.
+Add an irrelevant edge as a negative control. Check the evidence as well as the distribution.
+State the resource envelope and distinguish refusal from invariance.
+
+Report supplied fixtures, production execution and learned behaviour separately. Model acceptance
+requires ordinary input on independently held-out examples. Report quality, generalisation,
+latency and peak memory against frozen B2Y, including regressions. Mark missing measurements
+as outstanding. A passing synthetic intervention alone cannot qualify a fitted model.
+
 Require deterministic replay within each pinned revision. Investigate unexplained differences.
 Record the commit and hashes of the checkpoint, engine binary, configuration and population.
 Report coverage, refusals and resource use alongside scores.

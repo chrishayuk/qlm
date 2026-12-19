@@ -33,17 +33,23 @@ fn graph(quantities: usize) -> (Graph, Vec<NodeId>, NodeId, Vec<NodeId>) {
     (g, tokens, sentence, qs)
 }
 
-fn name(token: NodeId, word: u32) -> [GraphWrite; 2] {
-    [
-        GraphWrite::Entity {
-            word,
+fn name(g: &mut Graph, token: NodeId, word: u32) -> NodeId {
+    let writes = [
+        GraphWrite::Node {
+            kind: NodeKind::Entity,
             provenance: prov(),
+        },
+        GraphWrite::Attr {
+            at: Place::New(0),
+            name: crate::cycle::ENTITY_WORD.into(),
+            value: qlm_alu::Value::int(word as i64),
         },
         GraphWrite::Identity {
             mention: Place::Node(token),
-            candidates: vec![(Place::Entity(word), 1.0, IdentityReason::Asserted)],
+            candidates: vec![(Place::New(0), 1.0, IdentityReason::Asserted)],
         },
-    ]
+    ];
+    apply_writes(g, None, &writes).unwrap().nodes[0].1
 }
 
 fn held_by(m: NodeId, t: NodeId) -> GraphWrite {
@@ -55,17 +61,12 @@ fn held_by(m: NodeId, t: NodeId) -> GraphWrite {
     }
 }
 
-fn entity(g: &Graph, word: u32) -> NodeId {
-    let t = g.types.get(crate::cycle::ENTITY_WORD).unwrap();
-    *(g.nodes_of(NodeKind::Entity).iter())
-        .find(|&&n| g.attr(n, t) == Some(&qlm_alu::Value::int(word as i64)))
-        .unwrap()
-}
-
 #[test]
 fn joint_holders_are_all_returned_in_edge_order_with_resolves_shares() {
     let (mut g, tk, _, q) = graph(1);
-    let mut w: Vec<GraphWrite> = name(tk[0], 1).into_iter().chain(name(tk[1], 2)).collect();
+    let first = name(&mut g, tk[0], 1);
+    let second = name(&mut g, tk[1], 2);
+    let mut w = Vec::new();
     w.extend([held_by(q[0], tk[0]), held_by(q[0], tk[1])]);
     apply_writes(&mut g, None, &w).unwrap();
     let hs = holders(&g, q[0]).unwrap();
@@ -73,8 +74,8 @@ fn joint_holders_are_all_returned_in_edge_order_with_resolves_shares() {
         hs.iter().map(|h| h.token).collect::<Vec<_>>(),
         [tk[0], tk[1]]
     );
-    assert_eq!(hs[0].referents, [(entity(&g, 1), 1.0)]);
-    assert_eq!(hs[1].referents, [(entity(&g, 2), 1.0)]);
+    assert_eq!(hs[0].referents, [(first, 1.0)]);
+    assert_eq!(hs[1].referents, [(second, 1.0)]);
     // no holder said: none, not an error
     let (g2, _, _, q2) = graph(1);
     assert_eq!(holders(&g2, q2[0]), Ok(vec![]));
@@ -83,18 +84,13 @@ fn joint_holders_are_all_returned_in_edge_order_with_resolves_shares() {
 #[test]
 fn repointing_the_holders_token_moves_the_holder() {
     let (mut g, tk, _, q) = graph(1);
-    let mut w: Vec<GraphWrite> = name(tk[0], 1).into();
-    w.push(held_by(q[0], tk[0]));
+    let first = name(&mut g, tk[0], 1);
+    let w = [held_by(q[0], tk[0])];
     apply_writes(&mut g, None, &w).unwrap();
-    assert_eq!(
-        holders(&g, q[0]).unwrap()[0].referents,
-        [(entity(&g, 1), 1.0)]
-    );
-    apply_writes(&mut g, None, &name(tk[0], 2)).unwrap();
-    assert_eq!(
-        holders(&g, q[0]).unwrap()[0].referents,
-        [(entity(&g, 2), 1.0)]
-    );
+    assert_eq!(holders(&g, q[0]).unwrap()[0].referents, [(first, 1.0)]);
+    let second = name(&mut g, tk[0], 2);
+    assert_ne!(first, second);
+    assert_eq!(holders(&g, q[0]).unwrap()[0].referents, [(second, 1.0)]);
 }
 
 #[test]
@@ -155,10 +151,10 @@ fn a_holder_whose_referent_is_not_an_entity_is_refused() {
 /// Two operand mentions held by Tokens 0 and 1, a Result derived from them, and a total mention identified with it.
 fn witness() -> (Graph, Vec<NodeId>, NodeId, NodeId) {
     let (mut g, tk, _, q) = graph(3);
-    let mut w: Vec<GraphWrite> = (name(tk[0], 1).into_iter())
-        .chain(name(tk[1], 2))
-        .chain(name(tk[2], 3))
-        .collect();
+    for (i, &t) in tk.iter().enumerate() {
+        name(&mut g, t, i as u32 + 1);
+    }
+    let mut w = Vec::new();
     w.extend([held_by(q[0], tk[0]), held_by(q[1], tk[1])]);
     w.push(GraphWrite::Node {
         kind: NodeKind::Result,
@@ -206,7 +202,8 @@ fn a_witness_is_consistent_when_its_operands_holders_are_among_the_totals() {
 #[test]
 fn an_unheld_operand_is_refused_never_assumed() {
     let (mut g, tk, _, q) = graph(3);
-    let mut w: Vec<GraphWrite> = name(tk[0], 1).into();
+    name(&mut g, tk[0], 1);
+    let mut w = Vec::new();
     w.extend([
         held_by(q[0], tk[0]),
         held_by(q[2], tk[0]),
@@ -273,7 +270,8 @@ fn the_posterior_reweights_through_the_one_normaliser_and_refuses_what_it_cannot
 #[test]
 fn missing_provenance_is_refused_under_evidence_never_read_as_support() {
     let (mut g, tk, _, q) = graph(2);
-    let mut w: Vec<GraphWrite> = name(tk[0], 1).into();
+    name(&mut g, tk[0], 1);
+    let mut w = Vec::new();
     w.extend([held_by(q[0], tk[0]), held_by(q[1], tk[0])]);
     apply_writes(&mut g, None, &w).unwrap();
     let hs = holders(&g, q[0]).unwrap();

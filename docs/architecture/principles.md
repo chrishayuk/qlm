@@ -36,6 +36,27 @@ debt found during review from debt introduced by the change. Count a retirement 
 the deletion merges. Block duplicate paths, unjustified flags and abstractions without an
 architectural purpose, even when scores improve.
 
+## Rust-only model lifecycle
+
+**Owner decision, 19 December 2026.** Python must be optional both to create QLM models and
+to use them. From a prepared corpus, Rust owns vocabulary, tokenisation, estimation,
+factorisation, optimisation, loss and gradients, readout and mixture fitting, memory,
+graph mutation, all five decisions, program acquisition and composition, checkpoint
+construction and validation, inference, generation, editing and evidence. Require a Rust CLI
+demonstration on a machine without Python, including saving and reloading acquired programs.
+Core crates must build and run without Python packages, embedding or subprocesses.
+
+Python is limited to external orchestration, dataset curation and preparation, benchmarking,
+reporting, thin bindings and isolated verification. References can compare outputs. They
+cannot feed model construction, decisions, fitted parameters or semantic history. This
+applies from the first experiment producing a model, including an unpromoted checkpoint.
+A missing Rust mechanism is an engine requirement. Preserve historical experiments outside
+the production path. Remove superseded implementations and migrate their callers together.
+
+Language and graph authority are independent requirements. A Rust port still has to satisfy
+the shared graph, execution, addressing, decisions and learning rules below. See the
+[dependency register](python-debt.md) for outstanding work.
+
 ## Evidence integrity
 
 **Owner decision, 19 December 2026.** Each of the five decisions must preserve what the
@@ -202,17 +223,28 @@ matrix, a capability, an effect) can be examined, attributed and, where it appli
 2. **Nothing task-specific in a crate.** Tasks, examples and expected answers belong to tests, fixtures and the
    research layer.
 3. **One implementation per mechanism.** Optimisations preserve the same semantics and require parity tests. A migration that is
-   meant to be equivalent is proven by parity. Keep B2Y runnable as a frozen reference. A justified
-   semantic replacement may change predictions, refit affected parameters and evolve the checkpoint.
-   Declare the intended difference, verify unaffected behaviour and deterministic replay exactly,
-   and report quality and resource regressions. Migrate callers and remove the old
+   meant to be equivalent is proven by parity within its declared scope. Preserve B2Y in its
+   historical package and revision. Its implementation and predictions impose no constraints on DEL4.
+   Never introduce a compatibility path, duplicate state or fallback to match the benchmark.
+   A semantic replacement may change predictions, refit parameters and evolve the checkpoint.
+   Declare the intended difference before evaluation. Verify unaffected behaviour exactly
+   against the PR base revision, including other reads, unaffected positions and sessions
+   without the triggering structure. Require exact deterministic replay at each revision.
+   Report regressions in quality and resource use. Migrate callers and delete the superseded
    implementation in the replacement PR.
+
+   Fit DEL4 from observations of its own working graph. Graph addressing determines which
+   occurrences and relationships enter semantic computation. Dense arrays may store attributes,
+   score addressed candidates or buffer optimisation. Preserve the paths, versions and witnesses
+   required by later decisions through aggregation. Rebuild caches from the graph and model.
+   Native-0a is a statistical baseline. Native-0b requires evidence of relationship use under
+   the [guardian criteria](guardian.md#b2y-and-del4).
 4. **Determinism and bounds.** Every search, execution and write takes budgets supplied by the caller. Nothing has a
    default that hides a limit. A refusal is named; nothing is guessed.
 5. **A crate is an architectural responsibility, not a technique.** Add modules before crates. The layering is in
    [code.md](code.md).
-6. **Python wraps the engine.** Experiments call the engine through `import qlm`. They do not reimplement a mechanism
-   the engine has. A mechanism prototyped in Python is ported only once established, and is qualified by parity.
+6. **Rust owns acquisition and execution.** Apply the [lifecycle rule](#rust-only-model-lifecycle)
+   to every path that contributes to a model. The guardian reviews acquisition and inference together.
 7. **Reproducibility.**
    - Evaluated candidates are frozen, by hashing their code, spec and artifacts, before they are scored.
    - Every score names its candidate's identity.
@@ -241,7 +273,7 @@ experiment must answer these questions before it is built:
 5. **Is it general?** No benchmark-specific rules, no routing by benchmark, no gold answers used at inference.
 
 A mechanism that cannot answer these questions may still be explored as a **labelled spike**, but it is not merged
-into a model, a candidate or the engine until it does.
+into a model, a candidate or the engine until it does. A spike cannot fit a model in Python or supply candidate parameters.
 
 ## 6. Public language
 

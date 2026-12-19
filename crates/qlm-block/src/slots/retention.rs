@@ -43,6 +43,17 @@ pub enum SlotWriteError {
     Write(crate::cycle::WriteRefusal),
     /// A refusal from the slot transition that plans this write (its own message).
     Transition(String),
+    /// A mention's identity set could not be constructed ([`crate::cycle::construct`]).
+    Identity(crate::cycle::construct::ConstructError),
+    /// A binding of `word` whose referent is unresolved and has no mention (or no Sentence) to wait in: a binding
+    /// never takes a share, and without a scope it cannot wait ([`crate::cycle::identity::PendingRole::Binding`]).
+    Unscoped { word: u32 },
+    /// A word-keyed caller that names one Entity (a comparison, a display, an edit by word, a read without an
+    /// identified mention) of a word several Entities carry: refused, never a choice among them.
+    Ambiguous { word: u32, candidates: usize },
+    /// A read over more identity assignments than the policy's `max_assignments`: refused, never truncated
+    /// ([`super::support`]).
+    Assignments { count: usize, max: usize },
     /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
     /// never minted by a write.
     Undeclared { class: u32 },
@@ -59,6 +70,19 @@ impl std::fmt::Display for SlotWriteError {
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
+            Self::Identity(e) => write!(f, "{e}"),
+            Self::Unscoped { word } => write!(
+                f,
+                "a binding of word {word} is unresolved and has no mention and Sentence to wait in"
+            ),
+            Self::Ambiguous { word, candidates } => write!(
+                f,
+                "word {word} labels {candidates} Entities: a slot read takes one referent"
+            ),
+            Self::Assignments { count, max } => write!(
+                f,
+                "a slot read over {count} identity assignments, more than the policy's {max}"
+            ),
             Self::Undeclared { class } => write!(f, "slot class {class} is not a declared relation"),
             Self::Shadowed => f.write_str("noncanonical relation shadows slot version"),
             Self::Incomplete => f.write_str("slot has no complete version history"),
@@ -152,14 +176,14 @@ impl Pins {
 impl SlotView<'_> {
     /// An observation that supports the emitted word depends on the version of every hop of each walk that
     /// reaches it. Preserve tied and non-maximal explanations too.
+    /// The pins of a walk from `starts` (excluding `excluded`) to `word`: one read assignment's.
     pub(crate) fn pins(
         &self,
-        focus: &[u32],
+        starts: &[NodeId],
+        excluded: &[NodeId],
         cfg: &super::SlotConfig,
-        exclude: &[u32],
         word: u32,
     ) -> Result<Pins, String> {
-        let (starts, excluded) = self.scope(focus, exclude);
         let mut pins = Pins::default();
         let mut pin = |v: Option<NodeId>| -> Result<(), StateError> {
             let v = v.ok_or(StateError::Malformed("a slot hop without its version"))?;
@@ -174,11 +198,11 @@ impl SlotView<'_> {
             }
             Ok(())
         };
-        self.check_heads(&starts, cfg)?;
+        self.check_heads(starts, cfg)?;
         let Some(types) = self.version_types()? else {
             return Ok(pins);
         };
-        self.walk(&starts, &excluded, cfg, &types)
+        self.walk(starts, excluded, cfg, &types)
             .visit_paths(self.g, |p| {
                 if self.word(p.destination()) == Some(word) {
                     pin(p.first.relation_node())?;
