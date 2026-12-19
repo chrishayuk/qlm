@@ -403,6 +403,10 @@ fn same_outcome(
             },
         ) => x == p && y == q,
         (E::SlotClear { old: x, .. }, E::SlotClear { old: p, .. }) => x == p,
+        // the same two Tokens, by key: the edge itself carries nothing else
+        (E::ControlEdge { from: x, to: y }, E::ControlEdge { from: p, to: q }) => {
+            same_key(Some(*p), Some(*x)) && same_key(Some(*q), Some(*y))
+        }
         _ => false,
     }
 }

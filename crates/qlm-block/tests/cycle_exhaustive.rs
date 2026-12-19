@@ -840,6 +840,14 @@ fn a_cut_is_reported_once_in_declaration_order() {
         ("keep", 3)
     );
     assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
+    // the name Python's cycle outcome reports (qlm-python cycle.rs maps every cut through name and count)
+    assert_eq!(
+        (
+            CutBy::Undecided { refused: 2 }.name(),
+            CutBy::Undecided { refused: 2 }.count()
+        ),
+        ("undecided", 2)
+    );
 }
 
 /// A transform that proposes one step on each input and refuses input `i`'s with `reasons[i]`: the driver's
@@ -957,6 +965,13 @@ fn every_refusal_is_an_evaluation_or_a_counted_cut() {
             RefusalReason::Effect(E::Range { role: None }),
             CutBy::Range { refused: 1 },
         ),
+        (
+            RefusalReason::Undecided(Undecided::Ambiguous {
+                first: 0,
+                second: 1,
+            }),
+            CutBy::Undecided { refused: 1 },
+        ),
     ];
     for (reason, cut) in cases {
         let out = refused_with(vec![reason.clone(), domain()]);
@@ -1059,5 +1074,134 @@ fn a_transform_s_top_k_is_a_counted_cut() {
     assert_eq!(
         has_top_k(&top(1, vec![0.0, f64::NEG_INFINITY, f64::NEG_INFINITY])),
         None
+    );
+}
+
+/// Commits Result `r`: retained work, which a later equivalent application is (rule 4).
+fn commit(g: &mut Graph, r: NodeId) {
+    let c = g.types.id(qlm_block::cycle::selection::names::COMMITTED);
+    g.set_attr(r, c, qlm_alu::Value::Bool(true)).unwrap();
+}
+
+/// Guardian, 15:11 on #225: a reused Result skipped this read's result bound, so the same search reported a
+/// different completeness depending on what the graph held. A held Result is held to the read's bounds on the value
+/// (the result bound, the ALU's result bits), exactly as a fresh one; nothing executes, so the execution's own
+/// limits (steps, work bits) do not apply.
+#[test]
+fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
+    let mul = ops(&[AluOp::Mul]);
+    let held = |g: &mut Graph, t: &CycleTypes, a: NodeId, b: NodeId| {
+        let types = (t.quantity.value, t.quantity.derived_from);
+        let prov = supplied::provenance(&mul[0]).unwrap();
+        let r = qlm_block::quantity::graph::write_result(
+            g,
+            types,
+            qlm_alu::Value::int(6),
+            &[a, b],
+            prov,
+        )
+        .unwrap();
+        g.set_attr(r, t.quantity.level, qlm_alu::Value::int(1))
+            .unwrap();
+        commit(g, r);
+        r
+    };
+    let search = |max: i64| {
+        let (mut g, t) = graph();
+        let (a, b) = (quantity(&mut g, &t, 2), quantity(&mut g, &t, 3));
+        let r = held(&mut g, &t, a, b);
+        let results = g.nodes_of(qlm_wgraph::NodeKind::Result).len();
+        let scorer = ByValue::default();
+        let bound = ResultBound {
+            max_abs: qlm_alu::Value::int(max),
+            from_depth: 1,
+        };
+        let tr = InvokeTransform {
+            caps: &mul,
+            binding: Binding::Exhaustive {
+                bound: Some(bound),
+                scorer: &scorer,
+            },
+            alu: &alu(),
+        };
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &[a, b],
+            &[],
+            &[&tr],
+            &until(1),
+            &exhaustive(1, 100),
+            None,
+        )
+        .unwrap();
+        let added = g.nodes_of(qlm_wgraph::NodeKind::Result).len() - results;
+        (out, r, added)
+    };
+    // the bound refuses both products: the fresh [b, a] and the held [a, b], one cut of two, as with nothing held
+    let (out, _, added) = search(5);
+    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])
+    );
+    assert_eq!(added, 0);
+    // control: under a bound neither reaches, the held one is reused (nothing written for it) and [b, a] is fresh
+    let (out, r, added) = search(100);
+    // only the accept at depth 1 stops it (E7: `Stopped`), as without the held Result
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
+    );
+    assert_eq!(added, 1);
+    let ends: Vec<NodeId> = out.chains.iter().map(last).collect();
+    assert_eq!(ends.iter().filter(|&&n| n == r).count(), 1, "{ends:?}");
+}
+
+/// Guardian, 11:10 and 15:11 on #225, through the cycle: a held x + x is the application add(x, x), reused once,
+/// with no second execution, no second Result and no second candidate.
+#[test]
+fn a_held_result_with_a_repeated_operand_is_reused_through_the_cycle() {
+    let c = caps_named(&["arithmetic.add"]);
+    let (a, b) = (alu(), qlm_block::invoke::BindTable::new(0.5).unwrap());
+    let address = uniform(1);
+    let inv = InvokeTransform {
+        caps: &c,
+        binding: Binding::Counted {
+            address: &address,
+            bind: &b,
+            extra: None,
+        },
+        alu: &a,
+    };
+    let accept = |_: &Graph, _: &CycleTypes, _: &[NodeId], _: &Partial| Verdict::Accept;
+    let cfg = config(1, 100, qlm_block::invoke::Bindings::WithRepetition);
+    let (mut g, t) = graph();
+    let x = quantity(&mut g, &t, 3);
+    let first = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &accept, &cfg, None).unwrap();
+    let [chain] = &first.chains[..] else {
+        panic!("one application of add to x: {:?}", first.chains)
+    };
+    let r = last(chain);
+    assert_eq!(
+        (value(&g, &t, r), derived_from(&g, &t, r)),
+        (Some(6), vec![x, x])
+    );
+    commit(&mut g, r);
+    let results = g.nodes_of(qlm_wgraph::NodeKind::Result).len();
+    let again = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &accept, &cfg, None).unwrap();
+    // before: refused as two retained Results (the reverse index met r once per edge), failing the read
+    let [chain] = &again.chains[..] else {
+        panic!("one candidate: {:?}", again.chains)
+    };
+    assert_eq!(last(chain), r);
+    assert_eq!(g.nodes_of(qlm_wgraph::NodeKind::Result).len(), results);
+    assert!(again.work_by_kind[Kind::Invoke.index()] < first.work_by_kind[Kind::Invoke.index()]);
+    // reuse cuts nothing: the same report as the fresh run (only the accept at depth 1 stops it, E7)
+    assert_eq!(again.completeness, first.completeness);
+    assert_eq!(
+        again.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
     );
 }

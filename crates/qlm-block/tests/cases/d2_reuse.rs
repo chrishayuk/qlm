@@ -156,6 +156,29 @@ fn a_said_value_with_distinct_parents_is_reused_once_and_invalidated_per_parent(
         );
         assert!(is_held(&g, *r) && is_eligible(&g, *r) == Ok(true));
     }
+    // evaluated once (constitution rule 4): the later read's 3 + 4 (and 4 + 3) over the earlier question's mentions
+    // is each held witness itself: no Result written after a witness has its operation and its operands (reads before
+    // the saying derived it too, as offers that expired unheld: those are history, and are not reused)
+    let reads = s.reads();
+    let first_goal = (reads.iter())
+        .find(|r| r.results.iter().any(|x| x.0 == first[0].0))
+        .unwrap()
+        .goal;
+    let offered: Vec<NodeId> = (reads.iter().filter(|r| r.goal > first_goal))
+        .flat_map(|r| r.results.iter().map(|x| x.0))
+        .collect();
+    for (w, ops) in &first {
+        let op = &g.provenance(*w).unwrap().op;
+        let copies = (g.nodes_of(qlm_wgraph::NodeKind::Result).into_iter())
+            .filter(|&r| r > *w && &g.provenance(r).unwrap().op == op)
+            .filter(|&r| (g.edges(r, t.derived_from).iter().map(|e| e.dst)).eq(ops.iter().copied()))
+            .count();
+        assert_eq!(copies, 0, "no re-execution of witness {w}");
+        assert!(
+            offered.contains(w),
+            "witness {w} is the later read's own derivation: {offered:?}"
+        );
+    }
     let using = |n: NodeId| {
         (from_seven.iter())
             .filter(|(_, ops)| ops.contains(&n))
@@ -242,6 +265,46 @@ fn a_said_value_with_distinct_parents_is_reused_once_and_invalidated_per_parent(
     }
     drop(g);
     assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// A read's account (`reads()`) is bounded by its Goal's record count (`QuantityTypes::records`). On reads that
+/// reuse nothing, that is exactly the id-order rule it replaces: a candidate Result written after the Goal is the
+/// read's own, every other candidate is an operand.
+#[test]
+fn the_record_boundary_classifies_fresh_reads_as_id_order_did() {
+    let mut s = bound_session(false).0;
+    push(
+        &mut s,
+        &["question", ":", "3", "and", "4", "?", "END", "answer", ":"],
+        &[],
+    );
+    s.next_log_probs().unwrap();
+    let reads = s.reads();
+    assert!(!reads.is_empty());
+    let mut compared = 0;
+    for r in &reads {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        // the candidates as the read wrote them (the live Goal keeps them; an expired one keeps its asked only)
+        let all: Vec<NodeId> = (r.operands.iter().copied())
+            .chain(r.results.iter().map(|x| x.0))
+            .collect();
+        let by_id: Vec<NodeId> = (all.iter().copied())
+            .filter(|&n| n > r.goal && g.kind(n) == Some(qlm_wgraph::NodeKind::Result))
+            .collect();
+        assert_eq!(
+            r.results.iter().map(|x| x.0).collect::<Vec<_>>(),
+            by_id,
+            "read at Goal {}",
+            r.goal
+        );
+        assert!(
+            g.attr(r.goal, t.records).is_some(),
+            "every read's Goal records its boundary"
+        );
+        compared += all.len();
+    }
+    assert!(compared > 0, "the reads had candidates to classify");
 }
 
 // ---- D2 acceptance with supplied state (owner ruling, 19 Dec; infrastructure acceptance, not D2's production reversal,

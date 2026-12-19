@@ -62,7 +62,7 @@ pub use types::{
     Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
     DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
     RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
-    Template, TemplateStep, Transform, Verdict, Version,
+    Template, TemplateStep, Transform, Undecided, Verdict, Version,
 };
 pub use writes::{
     apply_writes, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,

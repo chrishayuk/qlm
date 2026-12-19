@@ -298,7 +298,7 @@ impl PyComposedSession {
     }
 
     /// Intervention: applies a typed graph edit (a qlm.observe request: TokenSet, MentionValue, MentionRepoint, SlotSet,
-    /// SlotMove, SlotClear), named in `record()["interventions"]`; refused with nothing changed, raising what the edit's
+    /// SlotMove, SlotClear, ControlEdge), named in `record()["interventions"]`; refused with nothing changed, raising what the edit's
     /// family raises (crate::compose_edit). The one graph-edit entry point.
     fn apply_graph_edit(&mut self, py: Python<'_>, edit: Bound<'_, PyAny>) -> PyResult<()> {
         crate::compose_edit::apply_graph_edit(&mut self.inner, &edit, py)
