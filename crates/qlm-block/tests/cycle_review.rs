@@ -7,7 +7,7 @@ mod cycle_support;
 use cycle_support::*;
 use qlm_alu::AluOp;
 use qlm_block::cycle::*;
-use qlm_block::effects::{current_state, observe, versions, EffectCapability, State};
+use qlm_block::effects::{current_node, current_state, observe, versions, EffectCapability, State};
 use qlm_block::invoke::{operands, state_features, BindTable, Bindings};
 use qlm_program::effect::{Effect, Term, Update};
 use qlm_program::graph::StepBound;
@@ -184,6 +184,30 @@ fn a_rejected_effect_step_is_not_current_state() {
         assert_eq!(current_state(&g, &t.effect, a).unwrap(), State::Value(10));
         assert_eq!(current_state(&g, &t.effect, b).unwrap(), State::Value(2));
         assert_eq!(versions(&g, &t.effect, a).unwrap().len(), 1);
+        // one currency definition: the state effects read as current is current for eligibility too, so a Result
+        // derived from it stays eligible after the rejected step (a rejected successor supersedes nothing)
+        let held = current_node(&g, &t.effect, a).unwrap().unwrap();
+        assert!(
+            qlm_block::slots::is_current(&g, held),
+            "{verdict:?}: the read state is current"
+        );
+        let read = g
+            .add_node(
+                NodeKind::Result,
+                qlm_wgraph::Provenance {
+                    mode: qlm_wgraph::Mode::Observed,
+                    by: None,
+                    op: "test.read".into(),
+                },
+            )
+            .unwrap();
+        let from = g.types.id(qlm_block::quantity::graph::names::DERIVED_FROM);
+        g.add_edge(read, from, held, 1.0).unwrap();
+        assert_eq!(
+            selection::is_eligible(&g, read),
+            Ok(true),
+            "{verdict:?}: a Result read from it is eligible"
+        );
     }
 }
 
