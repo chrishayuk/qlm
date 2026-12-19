@@ -43,8 +43,8 @@ fn sourced(p: &Value) -> bool {
         })
 }
 
-/// Write a format-3 checkpoint at `out`: `model`, with `sections` added (none is allowed: a language-only
-/// checkpoint), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
+/// Write a format-3 checkpoint at `out`: `model`, with its model `sections` (a read section is refused:
+/// [`native_config::check_reads`], so a format-3 checkpoint is a language-only model), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
 /// recorded as there, and `hashes` (engine binary and acquisition population) recorded with the config's hash.
 ///
 /// Before anything is written, the model is loaded from these parts ([`Model::from_checkpoint_base_only`]): a
@@ -67,6 +67,7 @@ pub fn write_native(
         return bad(format!("the model config holds {k}, which the writer sets"));
     }
     native_config::check(&model.config)?;
+    native_config::check_reads(&model.config)?;
     if !sourced(&model.provenance) {
         return bad(format!(
             "provenance of the model ({MODEL_PROVENANCE}): an object with \"writer\" and \"sources\" [{{\"path\", \"sha256\"}}]"
@@ -100,6 +101,11 @@ pub fn write_native(
     let Value::Object(prov) = a.provenance else {
         return bad("the assembled provenance is not an object");
     };
+    // the assembled config carries every section given: a read among them is refused before anything is written
+    match &a.config {
+        Value::Object(c) => native_config::check_reads(c)?,
+        _ => return bad("the assembled config is not an object"),
+    }
     qlm_format::write_native(
         out,
         &a.floats,

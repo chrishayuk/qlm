@@ -78,6 +78,10 @@ pub enum NativeRefusal {
     LegacyKey(&'static str),
     /// A config key that format 3 requires and an older format let default.
     UndeclaredKey(&'static str),
+    /// A read section (named by the engine that reads the config). No read consumes the declared policy groups yet,
+    /// so format 3 holds language-only models: a read is admitted with its wiring and a test that its declared
+    /// budget controls it, never on a policy block that nothing reads.
+    UnwiredRead(&'static str),
 }
 
 impl std::fmt::Display for NativeRefusal {
@@ -118,6 +122,11 @@ impl std::fmt::Display for NativeRefusal {
                     "config.{k} is a legacy key, refused in a v{v} checkpoint"
                 )
             }
+            Self::UnwiredRead(k) => write!(
+                f,
+                "section {k} is a read, and no read consumes the declared policy groups yet: format 3 holds \
+                 language-only models until the read is wired"
+            ),
             Self::UndeclaredKey(k) => write!(
                 f,
                 "config.{k} is required in a v{v} checkpoint (an older format let it default)"

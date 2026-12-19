@@ -5,10 +5,12 @@
 //! - refusals before anything is written: a legacy config key (`use_ffn`, `role`), an undeclared one (`attention`,
 //!   `memory_semantics`, `use_memory`), a key the writer sets, model provenance without sources, a part that does
 //!   not make a model, and an incomplete policy block;
-//! - the loader refuses a format-3 checkpoint holding a legacy key, typed, even when its manifest is otherwise valid.
+//! - the loader refuses a format-3 checkpoint holding a legacy key, typed, even when its manifest is otherwise valid;
+//! - a read section is refused by the writer and by both loaders (`UnwiredRead`): no read consumes the declared policy
+//!   groups yet, so format 3 holds language-only models.
 
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
-use qlm_block::sections::{write_native, NativeModel, Sections};
+use qlm_block::sections::{write_native, NativeModel, Sections, READ_SECTIONS};
 use qlm_block::*;
 use qlm_format::native::{
     HASHES, HASH_CONFIG, HASH_ENGINE, HASH_POPULATION, POLICIES, POLICY_KEYS,
@@ -164,6 +166,12 @@ fn refusals_come_before_anything_is_written() {
         p.config.remove(*k);
         refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
     }
+    // a read section: no read consumes the declared policies yet, so format 3 is language-only
+    for k in READ_SECTIONS {
+        let mut p = parts(&m);
+        p.config.insert((*k).into(), json!({}));
+        refused_native(write(&p, policies(), &out), NativeRefusal::UnwiredRead(k));
+    }
     for k in ["requires", POLICIES] {
         let mut p = parts(&m);
         p.config.insert(k.into(), json!([]));
@@ -206,5 +214,32 @@ fn the_loader_refuses_a_legacy_key_in_format_3() {
         Err(Error::Native(NativeRefusal::LegacyKey("use_ffn"))) => {}
         other => panic!("{:?}", other.map(|_| ())),
     }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A format-3 manifest relabelled to carry a read section is refused by both loaders, typed, before the section is
+/// parsed: neither the base model nor the composition sections can read a policy block that no read consumes.
+#[test]
+fn the_loaders_refuse_a_read_section_in_format_3() {
+    let m = with_roles(false, &[], 14);
+    let dir = tmp("read");
+    let out = dir.join("n0a");
+    write(&parts(&m), policies(), &out).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    for k in READ_SECTIONS {
+        let mut read = ck.clone();
+        read.manifest["config"][*k] = json!({});
+        match Model::from_checkpoint(&read) {
+            Err(Error::Native(NativeRefusal::UnwiredRead(r))) => assert_eq!(r, *k),
+            other => panic!("{k}: {:?}", other.map(|_| ())),
+        }
+        match Sections::from_checkpoint(&read) {
+            Err(Error::Native(NativeRefusal::UnwiredRead(r))) => assert_eq!(r, *k),
+            other => panic!("{k}: {:?}", other.map(|_| ())),
+        }
+    }
+    // the unedited checkpoint: no read section, both load
+    assert!(Model::from_checkpoint(&ck).is_ok());
+    assert!(Sections::from_checkpoint(&ck).is_ok());
     std::fs::remove_dir_all(&dir).ok();
 }

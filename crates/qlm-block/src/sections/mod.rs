@@ -114,6 +114,24 @@ pub const FEATURES: &[(&str, &str)] = &[
 
 const COMPOSITION: &str = "composition";
 
+/// The config keys of the sections that read under policy groups (every section outside [`ModelSections`], the base
+/// model's own parts). Format 3 refuses each until its read consumes the declared policies
+/// ([`crate::model::native_config::check_reads`]).
+pub const READ_SECTIONS: &[&str] = &[
+    exact::NAME,
+    mixture::NAME,
+    slots::NAME,
+    spell::NAME,
+    numeric::NAME,
+    policy::NAME,
+    read_templates::NAME,
+    capabilities::NAME,
+    capability_address::NAME,
+    execution_contracts::NAME,
+    steps::NAME,
+    COMPOSITION,
+];
+
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompositionStage {
@@ -355,6 +373,7 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
+        crate::model::native_config::check_checkpoint(ck)?;
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);

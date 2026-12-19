@@ -24,14 +24,47 @@ pub fn check(config: &Map<String, Value>) -> Result<()> {
     Ok(())
 }
 
-/// [`check`] when `ck` is a version 3 checkpoint; nothing for an older one (its loader rules are unchanged until
-/// format-2 loading is deleted).
+/// Refuses a read section ([`crate::sections::READ_SECTIONS`]) in a format-3 config: no read consumes the
+/// declared policy groups yet, so a format-3 checkpoint is a language-only model.
+pub fn check_reads(config: &Map<String, Value>) -> Result<()> {
+    match crate::sections::READ_SECTIONS
+        .iter()
+        .find(|k| config.contains_key(**k))
+    {
+        Some(k) => refuse(NativeRefusal::UnwiredRead(k)),
+        None => Ok(()),
+    }
+}
+
+/// [`check`] and [`check_reads`] when `ck` is a version 3 checkpoint; nothing for an older one (its loader rules are
+/// unchanged until format-2 loading is deleted).
 pub fn check_checkpoint(ck: &qlm_format::Checkpoint) -> Result<()> {
     if ck.format_version() != qlm_format::VERSION_NATIVE {
         return Ok(());
     }
     match ck.manifest.get("config").and_then(Value::as_object) {
-        Some(c) => check(c),
+        Some(c) => check(c).and_then(|()| check_reads(c)),
         None => Err(qlm_format::Error::Format("config is not an object".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every read section is refused by name; a config without one passes.
+    #[test]
+    fn every_read_section_is_refused_in_format_3() {
+        for k in crate::sections::READ_SECTIONS {
+            let mut c = Map::new();
+            c.insert((*k).into(), Value::Object(Map::new()));
+            match check_reads(&c) {
+                Err(qlm_format::Error::Native(NativeRefusal::UnwiredRead(r))) => assert_eq!(r, *k),
+                other => panic!("{k}: {other:?}"),
+            }
+        }
+        let mut c = Map::new();
+        c.insert("attention".into(), Value::Null);
+        assert!(check_reads(&c).is_ok());
     }
 }
