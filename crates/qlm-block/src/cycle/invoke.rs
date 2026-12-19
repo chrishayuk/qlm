@@ -214,7 +214,7 @@ impl Transform for InvokeTransform<'_> {
         let value = match cap.classify(applied, allowance) {
             Classified::Value(v) => v,
             Classified::Spent => return Err(refuse(RefusalReason::Spent)),
-            Classified::StepBound | Classified::BitBound => {
+            Classified::StepBound | Classified::ExecBound => {
                 return Err(refuse(RefusalReason::Bound))
             }
             Classified::Refused => {
@@ -233,10 +233,7 @@ impl Transform for InvokeTransform<'_> {
         // the Result, its value, its sources and (exhaustive binding) its level: one checked write
         let mut w = crate::quantity::graph::result_writes(g, types, value, &nodes, prov);
         if let Binding::Exhaustive { .. } = &self.binding {
-            let level = Value::int(
-                i64::try_from(depth)
-                    .map_err(|_| refuse(RefusalReason::Invalid("a depth past i64".into())))?,
-            );
+            let level = Value::int(i64::try_from(depth).map_err(|_| refuse(RefusalReason::Range))?);
             w.push(crate::cycle::GraphWrite::Attr {
                 at: crate::cycle::Place::New(0),
                 name: g.types.name(t.quantity.level).to_string(),

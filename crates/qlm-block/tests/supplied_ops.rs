@@ -13,7 +13,7 @@ fn apply(op: &Invocable, a: &Value, b: &Value, alu: &Alu) -> (Option<Value>, boo
     let applied = op.apply_outcome(&[a.clone(), b.clone()], alu, u64::MAX);
     match op.classify(applied, u64::MAX) {
         Classified::Value(v) => (Some(v), false),
-        Classified::BitBound => (None, true),
+        Classified::ExecBound => (None, true),
         _ => (None, false),
     }
 }

@@ -107,7 +107,8 @@ impl Outcome {
             }
             ExecError::Step(StepError::Alu(AluError::WorkExceeded { .. })) => Some(Limit::WorkBits),
             ExecError::Step(StepError::Store(StoreError::SizeExceeded { .. }))
-            | ExecError::Read(StoreError::SizeExceeded { .. }) => Some(Limit::StoreBits),
+            | ExecError::Read(StoreError::SizeExceeded { .. })
+            | ExecError::Memory(StoreError::SizeExceeded { .. }) => Some(Limit::StoreBits),
             _ => None,
         };
         match (limit, error) {

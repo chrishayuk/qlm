@@ -459,6 +459,10 @@ fn execution_errors_are_told_apart() {
         }),
     };
     let alu = |e| ExecError::Step(StepError::Alu(e));
+    let size = || qlm_store::StoreError::SizeExceeded {
+        bits: 9,
+        capacity: 8,
+    };
     let cases = [
         (ExecError::Work, Limit::TotalSteps),
         (
@@ -481,6 +485,10 @@ fn execution_errors_are_told_apart() {
             }),
             Limit::WorkBits,
         ),
+        // the store's size bound, wherever it is met: a step's write, a register read, a caller memory built
+        (ExecError::Step(StepError::Store(size())), Limit::StoreBits),
+        (ExecError::Read(size()), Limit::StoreBits),
+        (ExecError::Memory(size()), Limit::StoreBits),
     ];
     for (e, limit) in cases {
         assert_eq!(Outcome::of_error(&e), Outcome::Exhausted(limit));
