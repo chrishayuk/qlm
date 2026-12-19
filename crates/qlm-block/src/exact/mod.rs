@@ -7,21 +7,21 @@
 //! - order N counts every occurrence of the N-gram in the stream;
 //! - lower orders hold **continuation counts**: the number of distinct tokens seen immediately
 //!   before the k-gram (its distinct left extensions among the (k + 1)-grams). A k-gram that only
-//!   occurs at the start of the stream keeps a row with count 0.
+//!   occurs at a document start has no left extension. Only the unigram keeps such zero rows.
 //!
 //! The distribution for a history h (only its last N - 1 tokens matter) starts from the
 //! smoothed unigram p_1(w) ∝ n_1(w) + floor and, for each context length L = 1..=N - 1 whose
 //! context (the last L tokens of h) has rows in order L + 1, interpolates
 //! p_{L+1}(w) = max(n(w) - D, 0) / T + (D · types / T) · p_L(w),
 //! with T the sum of the context's counts and `types` its number of rows (rows with count 0
-//! included). A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
+//! included for historical tables). A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
 //! discount D is used at every order.
 //!
 //! Context keys pack the context's tokens at [`ExactMemory::bits`] bits each, oldest token most
 //! significant, so (N - 1) · bits must fit in 64 bits.
 //!
 //! Reference: `q-lm-arch/v6/ngram5.py` (`build` and `NGram5.dist`; there N = 5, D = 0.75,
-//! floor = 0.01 and 14-bit keys). Parity: the tables are equal and `dist` agrees to 1e-12.
+//! floor = 0.01 and 14-bit keys). The frozen reference can include zero-count prefix rows above order one.
 
 mod build;
 mod operator;
@@ -118,7 +118,7 @@ impl ExactMemory {
     /// Count tables from a token stream (every id below `vocab`). The stream is taken as one
     /// sequence: separators (e.g. END between sentences) are ordinary tokens the caller inserts.
     pub fn build(tokens: &[u32], vocab: usize, config: ExactConfig) -> Result<Self, String> {
-        Self::count(&[tokens], vocab, config, false).map_err(|e| e.to_string())
+        Self::build_documents(&[tokens], vocab, config).map_err(|e| e.to_string())
     }
 
     /// Each slice is an independent document including any caller-supplied
@@ -130,20 +130,12 @@ impl ExactMemory {
         vocab: usize,
         config: ExactConfig,
     ) -> Result<Self, DocumentError> {
-        Self::count(docs, vocab, config, true)
-    }
-
-    fn count(
-        docs: &[&[u32]],
-        vocab: usize,
-        config: ExactConfig,
-        omit_zero: bool,
-    ) -> Result<Self, DocumentError> {
         check_config(&config, vocab).map_err(DocumentError::Config)?;
-        let mut total = 0u32;
-        for (document, doc) in docs.iter().enumerate() {
+        docs.iter().try_fold(0u32, |total, doc| {
             let size = u32::try_from(doc.len()).map_err(|_| DocumentError::Capacity)?;
-            total = total.checked_add(size).ok_or(DocumentError::Capacity)?;
+            total.checked_add(size).ok_or(DocumentError::Capacity)
+        })?;
+        for (document, doc) in docs.iter().enumerate() {
             if let Some((offset, &id)) = doc.iter().enumerate().find(|(_, t)| **t as usize >= vocab)
             {
                 return Err(DocumentError::Token {
@@ -154,12 +146,7 @@ impl ExactMemory {
                 });
             }
         }
-        let mut orders = build::document_rows(docs, config.order, key_bits(vocab));
-        if omit_zero {
-            for rows in orders.iter_mut().skip(1) {
-                build::retain_positive(rows);
-            }
-        }
+        let orders = build::document_rows(docs, config.order, key_bits(vocab));
         Self::from_tables(vocab, config, orders).map_err(DocumentError::Config)
     }
 

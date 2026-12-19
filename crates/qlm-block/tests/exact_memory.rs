@@ -1,6 +1,6 @@
 //! The exact-context memory (qlm_block::exact) and the distribution mixtures (qlm_block::mix):
 //! - parity with the numpy reference (fixtures/exact_memory.json, from q-lm-arch v6/ngram5.py
-//!   and v6/ngram.py): equal tables from the same token stream, distributions and mixtures to
+//!   and v6/ngram.py): equal supported rows from the same token stream, distributions and mixtures to
 //!   1e-12;
 //! - contracts: normalisation, backoff to the unigram, the role of each order, evidence;
 //! - errors and limits: configuration, tokens outside the vocabulary, malformed tables.
@@ -71,9 +71,17 @@ fn tables_equal_the_reference_build() {
             .iter()
             .map(|x| x.as_u64().unwrap())
             .collect();
-        assert_eq!(o.ctx, ctx, "order {} keys", k + 1);
-        assert_eq!(o.next, ids(&t["next"]), "order {} next", k + 1);
-        assert_eq!(o.count, ids(&t["count"]), "order {} counts", k + 1);
+        let next = ids(&t["next"]);
+        let count = ids(&t["count"]);
+        let mut supported = OrderRows::default();
+        for (i, &c) in count.iter().enumerate() {
+            if k == 0 || c > 0 {
+                supported.ctx.push(ctx[i]);
+                supported.next.push(next[i]);
+                supported.count.push(c);
+            }
+        }
+        assert_eq!(o, &supported, "order {}", k + 1);
     }
 }
 
@@ -408,5 +416,33 @@ fn document_errors_identify_the_input_and_order_one_counts_occurrences() {
             .tables()[0]
             .count,
         [1, 2]
+    );
+}
+
+#[test]
+fn a_single_document_always_uses_the_same_normalized_counter() {
+    let ids = [1, 2, 0, 1, 3];
+    let m = ExactMemory::build(&ids, 4, cfg(3)).unwrap();
+    assert_eq!(m, ExactMemory::build_documents(&[&ids], 4, cfg(3)).unwrap());
+    assert_eq!(m.tables(), count_rows(&ids, 3, key_bits(4)));
+    assert!((m.dist(&[1]).unwrap().iter().sum::<f64>() - 1.).abs() < 1e-12);
+    // Loading a persisted table must not silently rewrite its evidence.
+    let mut archived = m.tables().to_vec();
+    let row = archived[1].range(1).start;
+    archived[1].ctx.insert(row, 1);
+    archived[1].next.insert(row, 2);
+    archived[1].count.insert(row, 0);
+    let loaded = ExactMemory::from_tables(4, cfg(3), archived.clone()).unwrap();
+    assert_eq!(loaded.tables(), archived);
+    assert!((loaded.dist(&[1]).unwrap().iter().sum::<f64>() - 1.75).abs() < 1e-12);
+}
+
+#[test]
+fn count_overflow_is_refused_before_reading_the_corpus() {
+    let chunk = vec![0; 65536];
+    let docs = vec![chunk.as_slice(); 65536];
+    assert_eq!(
+        ExactMemory::build_documents(&docs, 2, cfg(1)).unwrap_err(),
+        qlm_block::exact::DocumentError::Capacity
     );
 }

@@ -18,6 +18,9 @@ pub(super) fn document_rows(docs: &[&[u32]], order: usize, bits: u32) -> Vec<Ord
         let (lower, upper) = raw.split_at_mut(k);
         continuation(&mut lower[k - 1], &upper[0], k, bits);
     }
+    for rows in raw.iter_mut().skip(1) {
+        retain_positive(rows);
+    }
     raw
 }
 
@@ -75,7 +78,7 @@ fn continuation(rows: &mut OrderRows, upper: &OrderRows, k: usize, bits: u32) {
 
 // Compact only after all suffixes have been counted. A prefix with no
 // left extension can itself still be a left extension of a shorter gram.
-pub(super) fn retain_positive(rows: &mut OrderRows) {
+fn retain_positive(rows: &mut OrderRows) {
     let mut keep = 0;
     for i in 0..rows.len() {
         if rows.count[i] != 0 {
