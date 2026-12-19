@@ -6,11 +6,16 @@
 //!   `memory_semantics`, `use_memory`), a key the writer sets, model provenance without sources, a part that does
 //!   not make a model, and an incomplete policy block;
 //! - the loader refuses a format-3 checkpoint holding a legacy key, typed, even when its manifest is otherwise valid;
-//! - a read section is refused by the writer and by both loaders (`UnwiredRead`): no read consumes the declared policy
-//!   groups yet, so format 3 holds language-only models.
+//! - format 3 admits the base model's language-only stages only: every section of `FEATURES` and `MODEL_FEATURES`
+//!   (the interaction block as `Excluded`, the others as `UnwiredRead`), a feature in `requires`, an unknown key and a
+//!   non-null policy group are refused by the writer and by both loaders (guardian review e6ff2578).
 
+use qlm_block::bench_data::lcg;
+use qlm_block::model::native_config::EXCLUDED;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
-use qlm_block::sections::{write_native, NativeModel, Sections, READ_SECTIONS};
+use qlm_block::sections::{
+    write_native, ModelSections, NativeModel, Sections, FEATURES, MODEL_FEATURES,
+};
 use qlm_block::*;
 use qlm_format::native::{
     HASHES, HASH_CONFIG, HASH_ENGINE, HASH_POPULATION, POLICIES, POLICY_KEYS,
@@ -42,6 +47,35 @@ fn policies() -> Value {
         p.insert((*k).into(), Value::Null);
     }
     Value::Object(p)
+}
+
+/// How format 3 refuses a section: the excluded mechanism as excluded, every other one as not yet wired.
+fn not_admitted(k: &'static str) -> NativeRefusal {
+    match EXCLUDED.contains(&k) {
+        true => NativeRefusal::Excluded(k),
+        false => NativeRefusal::UnwiredRead(k),
+    }
+}
+
+/// An interaction block shaped for `m` (the guardian's reproduction).
+fn block(m: &Model) -> Interaction {
+    let (din, rank, dout) = (m.width(), 3, 2 * m.d());
+    let rand = |n: usize, seed: u64| -> Vec<f64> {
+        let mut s = seed;
+        (0..n).map(|_| 0.4 * lcg(&mut s)).collect()
+    };
+    Interaction::new(InteractionParts {
+        din,
+        rank,
+        dout,
+        at: 0,
+        mu: rand(din, 9),
+        sd: vec![0.8; din],
+        p: rand(din * rank, 11),
+        r: rand(din * rank, 12),
+        o: rand(rank * dout, 13),
+    })
+    .unwrap()
 }
 
 fn tmp(tag: &str) -> PathBuf {
@@ -166,12 +200,48 @@ fn refusals_come_before_anything_is_written() {
         p.config.remove(*k);
         refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
     }
-    // a read section: no read consumes the declared policies yet, so format 3 is language-only
-    for k in READ_SECTIONS {
+    // every section of both feature lists: none is admitted (format 3 is language-only)
+    for (k, _) in FEATURES.iter().chain(MODEL_FEATURES) {
         let mut p = parts(&m);
         p.config.insert((*k).into(), json!({}));
-        refused_native(write(&p, policies(), &out), NativeRefusal::UnwiredRead(k));
+        refused_native(write(&p, policies(), &out), not_admitted(k));
     }
+    // an unknown key: the admitted keys are an allow-list
+    let mut p = parts(&m);
+    p.config.insert("a_future_read".into(), json!({}));
+    refused_native(
+        write(&p, policies(), &out),
+        NativeRefusal::UnknownKey("a_future_read".into()),
+    );
+    // guardian, e6ff2578: declared budgets that no read consumes
+    let mut pol = policies();
+    pol["search"] = json!({"beam": 4, "depth": 3});
+    pol["retention"] = json!({"max_nodes": 7});
+    refused_native(
+        write(&parts(&m), pol, &out),
+        NativeRefusal::UnreadPolicy("search"),
+    );
+    // guardian, e6ff2578: the interaction block given as a model section is refused, not written
+    let sections = Sections {
+        model: ModelSections {
+            interaction: Some(block(&m)),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    refused_native(
+        write_native(
+            &parts(&m),
+            &sections,
+            policies(),
+            &BTreeMap::new(),
+            &[],
+            &hashes(),
+            &out,
+            CREATED,
+        ),
+        NativeRefusal::Excluded("interaction"),
+    );
     for k in ["requires", POLICIES] {
         let mut p = parts(&m);
         p.config.insert(k.into(), json!([]));
@@ -226,18 +296,33 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
     let out = dir.join("n0a");
     write(&parts(&m), policies(), &out).unwrap();
     let ck = Checkpoint::open(&out).unwrap();
-    for k in READ_SECTIONS {
+    let loads = |edit: &dyn Fn(&mut Value), want: NativeRefusal| {
         let mut read = ck.clone();
-        read.manifest["config"][*k] = json!({});
+        edit(&mut read.manifest["config"]);
         match Model::from_checkpoint(&read) {
-            Err(Error::Native(NativeRefusal::UnwiredRead(r))) => assert_eq!(r, *k),
-            other => panic!("{k}: {:?}", other.map(|_| ())),
+            Err(Error::Native(r)) => assert_eq!(r, want),
+            other => panic!("{want:?}: {:?}", other.map(|_| ())),
         }
         match Sections::from_checkpoint(&read) {
-            Err(Error::Native(NativeRefusal::UnwiredRead(r))) => assert_eq!(r, *k),
-            other => panic!("{k}: {:?}", other.map(|_| ())),
+            Err(Error::Native(r)) => assert_eq!(r, want),
+            other => panic!("{want:?}: {:?}", other.map(|_| ())),
         }
+    };
+    for (k, feature) in FEATURES.iter().chain(MODEL_FEATURES) {
+        loads(&|c| c[*k] = json!({}), not_admitted(k));
+        loads(
+            &|c| c["requires"] = json!([feature]),
+            NativeRefusal::UnadmittedFeature((*feature).into()),
+        );
     }
+    loads(
+        &|c| c["a_future_read"] = json!({}),
+        NativeRefusal::UnknownKey("a_future_read".into()),
+    );
+    loads(
+        &|c| c[POLICIES]["retention"] = json!({"max_nodes": 7}),
+        NativeRefusal::UnreadPolicy("retention"),
+    );
     // the unedited checkpoint: no read section, both load
     assert!(Model::from_checkpoint(&ck).is_ok());
     assert!(Sections::from_checkpoint(&ck).is_ok());

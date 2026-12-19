@@ -78,10 +78,20 @@ pub enum NativeRefusal {
     LegacyKey(&'static str),
     /// A config key that format 3 requires and an older format let default.
     UndeclaredKey(&'static str),
-    /// A read section (named by the engine that reads the config). No read consumes the declared policy groups yet,
-    /// so format 3 holds language-only models: a read is admitted with its wiring and a test that its declared
-    /// budget controls it, never on a policy block that nothing reads.
+    /// A section (named by the engine that reads the config) that format 3 has not admitted: no read consumes the
+    /// declared policy groups yet, so format 3 holds language-only models. A section is admitted with its wiring and
+    /// a test that its declared budget controls it, never on a policy block that nothing reads.
     UnwiredRead(&'static str),
+    /// A mechanism excluded from the architecture (named by the engine), refused in format 3 with no exception.
+    Excluded(&'static str),
+    /// A feature in `config.requires`: every feature names a stage format 3 has not admitted.
+    UnadmittedFeature(String),
+    /// A config key format 3 does not admit (the base model's admitted keys are an allow-list).
+    UnknownKey(String),
+    /// A policy group declared non-null while no read consumes it: a budget that nothing reads.
+    UnreadPolicy(&'static str),
+    /// A value format 3 does not admit for an admitted key (named by the engine).
+    Unadmitted(&'static str),
 }
 
 impl std::fmt::Display for NativeRefusal {
@@ -127,6 +137,20 @@ impl std::fmt::Display for NativeRefusal {
                 "section {k} is a read, and no read consumes the declared policy groups yet: format 3 holds \
                  language-only models until the read is wired"
             ),
+            Self::Excluded(k) => write!(
+                f,
+                "config.{k} is an excluded mechanism, refused in a v{v} checkpoint"
+            ),
+            Self::UnadmittedFeature(k) => write!(
+                f,
+                "config.requires names {k:?}: no stage behind a feature is admitted to a v{v} checkpoint yet"
+            ),
+            Self::UnknownKey(k) => write!(f, "config.{k} is not admitted to a v{v} checkpoint"),
+            Self::UnreadPolicy(k) => write!(
+                f,
+                "config.{POLICIES}.{k} is declared, and no read consumes it: null until its read is wired"
+            ),
+            Self::Unadmitted(what) => write!(f, "{what} is not admitted to a v{v} checkpoint"),
             Self::UndeclaredKey(k) => write!(
                 f,
                 "config.{k} is required in a v{v} checkpoint (an older format let it default)"
