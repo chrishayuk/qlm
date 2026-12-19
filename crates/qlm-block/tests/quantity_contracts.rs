@@ -373,6 +373,7 @@ fn comparison_primitives() {
         },
         4,
         IDENTITY,
+        cfg.declared(),
     );
     mem.commit(0, &[2], &cfg).unwrap();
     let graph = mem.graph();

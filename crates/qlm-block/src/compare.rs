@@ -104,9 +104,10 @@ impl Comparison {
         let mut rows = emb;
         if normalize {
             for r in rows.chunks_mut(dim) {
-                let n = crate::readout::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
-                    .sqrt()
-                    .max(1e-9);
+                let n =
+                    qlm_wgraph::linalg::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
+                        .sqrt()
+                        .max(1e-9);
                 r.iter_mut().for_each(|x| *x /= n);
             }
         }
@@ -258,7 +259,7 @@ impl AnswerTable {
     pub fn distribution(&self, status: QuestionStatus) -> Option<Vec<(String, f64)>> {
         let c = self.counts.get(&status)?;
         let x: Vec<f64> = c.iter().map(|n| n + self.smoothing).collect();
-        let z = crate::readout::pairwise_sum(&x);
+        let z = qlm_wgraph::linalg::pairwise_sum(&x);
         if z.is_nan() || z <= 0.0 {
             return None;
         }

@@ -1,5 +1,5 @@
 //! **A slot read over several identities (C3, S2b).** A read takes each focus word's referents from its latest
-//! identified mention ([`crate::cycle::identity::resolve`], the one normaliser of identity weights) and never picks
+//! identified or pending mention ([`crate::cycle::identity::resolve`], the one normaliser of identity weights) and never picks
 //! one: it reads once per identity *assignment* (one candidate per focus mention) and offers each value at
 //! `Σ_a P(a) · offer_a(v)`, `P(a)` the product of the assignment's shares. With one candidate per mention there is one
 //! assignment at `P = 1` and the read is the single-referent read, bit for bit.
@@ -19,7 +19,7 @@
 //! but [`read_support`] reads them. A resolved read writes none: its support is its pins.
 
 use super::SlotWriteError;
-use crate::cycle::identity::{candidates, resolve, Resolution};
+use crate::cycle::identity::{resolve, Resolution};
 use crate::cycle::selection::names::DERIVED_FROM;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
@@ -77,47 +77,38 @@ impl ReadScope {
     }
 }
 
-/// The latest Token carrying `word` whose identity set is written and holds only Entities.
-pub(crate) fn mention_of(g: &Graph, word: u32) -> Result<Option<NodeId>, SlotWriteError> {
+/// Resolve before considering older mentions or a label-only read. A pending
+/// identity has no candidates yet and must still stop the search.
+pub(crate) fn focus_set(g: &Graph, word: u32) -> Result<FocusSet, SlotWriteError> {
     for &t in g.token_nodes().iter().rev() {
-        if g.token(t).and_then(|w| u32::try_from(w).ok()) != Some(word) {
+        if g.token(t) != Some(i64::from(word)) {
             continue;
         }
-        let set = candidates(g, t).map_err(|e| SlotWriteError::from(e.to_string()))?;
-        if !set.is_empty() && set.iter().all(|c| g.kind(c.node) == Some(NodeKind::Entity)) {
-            return Ok(Some(t));
+        match resolve(g, t).map_err(|e| SlotWriteError::from(e.to_string()))? {
+            Resolution::Pending { .. } => return Ok(FocusSet::Waiting),
+            Resolution::Identified(members)
+                if members
+                    .iter()
+                    .all(|&(n, _)| g.kind(n) == Some(NodeKind::Entity)) =>
+            {
+                return Ok(FocusSet::Referents {
+                    mention: Some(t),
+                    members,
+                });
+            }
+            Resolution::Unexamined | Resolution::Identified(_) => continue,
         }
     }
-    Ok(None)
-}
-
-/// `word`'s referents for a read (see the module docs).
-pub(crate) fn focus_set(g: &Graph, word: u32) -> Result<FocusSet, SlotWriteError> {
-    let labelled = crate::cycle::construct::labelled(g, word);
-    if labelled.is_empty() {
-        return Ok(FocusSet::Absent);
-    }
-    match mention_of(g, word)? {
-        Some(m) => match resolve(g, m).map_err(|e| SlotWriteError::from(e.to_string()))? {
-            Resolution::Identified(members) => Ok(FocusSet::Referents {
-                mention: Some(m),
-                members,
-            }),
-            Resolution::Pending { .. } => Ok(FocusSet::Waiting),
-            Resolution::Unexamined => Err("slot read: an identified mention resolved unexamined"
-                .to_string()
-                .into()),
-        },
-        None => match labelled.as_slice() {
-            [e] => Ok(FocusSet::Referents {
-                mention: None,
-                members: vec![(*e, 1.0)],
-            }),
-            many => Err(SlotWriteError::Ambiguous {
-                word,
-                candidates: many.len(),
-            }),
-        },
+    match crate::cycle::construct::labelled(g, word).as_slice() {
+        [] => Ok(FocusSet::Absent),
+        [e] => Ok(FocusSet::Referents {
+            mention: None,
+            members: vec![(*e, 1.0)],
+        }),
+        many => Err(SlotWriteError::Ambiguous {
+            word,
+            candidates: many.len(),
+        }),
     }
 }
 
@@ -199,7 +190,7 @@ pub struct ReadSupport {
 ///   assignment went through;
 /// - a resolved read: one entry per `slots.read` edge, with the versions it pinned that reach the value and the
 ///   identity edge of the holder it started from: the latest identified mention before `t` whose set holds that
-///   holder (the mention the read resolved, [`mention_of`]).
+///   holder (the mention the read resolved, [`focus_set`]).
 pub fn read_support(g: &Graph, t: NodeId) -> Vec<ReadSupport> {
     let marginal = marginal_support(g, t);
     if !marginal.is_empty() {

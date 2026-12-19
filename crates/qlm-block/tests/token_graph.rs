@@ -534,7 +534,7 @@ fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
     let (k_base, w, floor) = (0.7, 0.3, 1e-30);
     let config = ComposeConfig {
         end,
-        unk: 0,
+        unk: None,
         stages: vec![StageConfig::Exact(ExactMixConfig {
             k_base,
             w,

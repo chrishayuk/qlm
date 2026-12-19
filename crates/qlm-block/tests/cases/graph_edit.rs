@@ -803,7 +803,7 @@ fn a_repoint_between_results_makes_what_was_derived_under_the_old_one_ineligible
             !is_eligible(&g, observed).unwrap(),
             "it read the mention before it was identified"
         );
-        revision(&g, m).unwrap()
+        revision(&g, m).unwrap().unwrap()
     };
     // a Result computed under the first identity pins its revision, and is eligible until the next re-point
     let pinned = result(&s, "9", false, &[m]);
@@ -827,7 +827,7 @@ fn a_repoint_between_results_makes_what_was_derived_under_the_old_one_ineligible
             !is_eligible(&g, pinned).unwrap(),
             "computed under the old referent: no stale ownership"
         );
-        let chain = history(&g, m);
+        let chain = history(&g, m).unwrap();
         assert_eq!(chain.len(), 2);
         assert_eq!(chain[1], first);
         let old: Vec<NodeId> = (revision_candidates(&g, m, first).unwrap().iter())

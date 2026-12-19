@@ -1,14 +1,15 @@
 //! The driver: beam, budgets, regions, templates, goal tests, deduplication and determinism.
 
+use super::error::{ConfigError, CycleError, GoalError, ProposalError};
 use super::executed::{score_executed, stop_term};
 use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
 use super::template::{step_content, template_id};
 use super::types::*;
 use crate::effects::current_node;
-use crate::invoke::enumerate::logsumexp;
 use qlm_alu::Value;
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::{Graph, NodeKind};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,10 +24,6 @@ struct Candidate {
     total: f64,
     content: Id,
     template: Id,
-}
-
-fn err(e: qlm_wgraph::StateError) -> String {
-    format!("{e:?}")
 }
 
 /// Runs the cycle from `inputs` (any nodes: quantities, entities, nodes carrying dense rows) and caller-declared
@@ -67,7 +64,7 @@ pub fn run_cycle(
     test: &dyn GoalTest,
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
-) -> Result<CycleOutcome, String> {
+) -> Result<CycleOutcome, CycleError> {
     if cfg.beam == 0 && cfg.search.cut == Cut::Applied {
         return Err(SearchError::BeamZero.into());
     }
@@ -83,35 +80,34 @@ pub fn run_cycle(
         .into());
     }
     if cfg.max_branches == 0 {
-        return Err("max_branches of 0 (the first step is a branch)".into());
+        return Err(ConfigError::MaxBranchesZero.into());
     }
     if goal.is_some_and(|n| g.kind(n).is_none()) {
-        return Err("the goal is not a node".into());
+        return Err(ConfigError::GoalNotANode.into());
     }
     if (cfg.kind_log_prior.iter()).any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return Err("a kind log-prior is NaN or +inf".into());
+        return Err(ConfigError::KindLogPrior.into());
     }
-    g.state_budgets()
-        .ok_or("a graph without state budgets (regions need them)")?;
+    g.state_budgets().ok_or(ConfigError::NoStateBudgets)?;
     let mut order: Vec<usize> = (0..transforms.len()).collect();
     order.sort_by_key(|&i| transforms[i].kind());
     if order
         .windows(2)
         .any(|w| transforms[w[0]].kind() == transforms[w[1]].kind())
     {
-        return Err("two transforms of one kind".into());
+        return Err(ConfigError::DuplicateKind.into());
     }
     let all: Vec<NodeId> = inputs.iter().chain(constants).copied().collect();
     if let Some(&n) = all.iter().find(|&&n| g.kind(n).is_none()) {
-        return Err(format!("input or constant {n} is not a node"));
+        return Err(ConfigError::NotANode(n).into());
     }
     if (1..all.len()).any(|i| all[..i].contains(&all[i])) {
-        return Err("a node given twice as an input or constant".into());
+        return Err(ConfigError::DuplicateInput.into());
     }
     let mut initial = Vec::with_capacity(inputs.len());
     for &n in inputs {
         initial.push(if g.kind(n) == Some(NodeKind::Entity) {
-            current_node(g, &t.effect, n).map_err(err)?
+            current_node(g, &t.effect, n)?
         } else {
             None
         });
@@ -130,6 +126,7 @@ pub fn run_cycle(
     let mut rejected_nodes = 0usize;
     let (mut expansions, mut work, mut refused) = ([0u64; 3], [0u64; 3], [0u64; 3]);
     let mut bound_refused = [0u64; 3];
+    let mut cut = Cuts::default();
     let mut status = None;
     'depths: for depth in 0..cfg.max_steps {
         if frontier.is_empty() {
@@ -141,7 +138,9 @@ pub fn run_cycle(
         }
         let mut cands = Vec::new();
         for (pi, at) in frontier.iter().enumerate() {
-            if propose_for(g, t, transforms, &order, cfg, pi, at, &mut work, &mut cands)? {
+            if propose_for(
+                g, t, transforms, &order, cfg, pi, at, &mut work, &mut cands, &mut cut,
+            )? {
                 status = Some(Status::Spent);
                 break 'depths;
             }
@@ -159,14 +158,18 @@ pub fn run_cycle(
         }
         if cfg.search.dedup == Dedup::Template {
             let mut seen = HashSet::new();
+            let before = cands.len();
             cands.retain(|c| seen.insert(c.template));
+            cut.dedup += before - cands.len();
         }
         let last_depth = depth + 1 == cfg.max_steps;
         let depth_start = chains.len();
 
         let (mut next, mut applied, mut reached) = (Vec::new(), 0, false);
-        for c in cands {
+        let offered = cands.len();
+        for (ci, c) in cands.into_iter().enumerate() {
             if cfg.search.cut == Cut::Applied && applied >= cfg.beam {
+                cut.beam += offered - ci;
                 break;
             }
             if cancelled() {
@@ -181,7 +184,7 @@ pub fn run_cycle(
             expansions[k] += 1;
             let at = &frontier[c.parent];
             let allowance = cfg.max_work[k].saturating_sub(work[k]);
-            let region = g.open_region(cfg.step.region).map_err(err)?;
+            let region = g.open_region(cfg.step.region)?;
             let start = region.start();
             let applied_step = transforms[c.transform].apply(g, t, at, &c.p, &cfg.step, allowance);
             let used = match &applied_step {
@@ -193,7 +196,7 @@ pub fn run_cycle(
                 || matches!(&applied_step, Err(r) if r.reason == RefusalReason::Spent);
             let a = match applied_step {
                 _ if spent => {
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     status = Some(Status::Spent);
                     break 'depths;
                 }
@@ -205,7 +208,7 @@ pub fn run_cycle(
                     a
                 }
                 other => {
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     // a graph write the graph or the write contract refused: one failure, however it was written
                     let written = match &other {
                         Err(StepRefusal {
@@ -222,14 +225,17 @@ pub fn run_cycle(
                         return Err(SearchError::StateWrite(e).into());
                     }
                     refused[k] += 1;
-                    if matches!(
-                        other,
-                        Err(StepRefusal {
-                            reason: RefusalReason::Bound,
-                            ..
-                        })
-                    ) {
-                        bound_refused[k] += 1;
+                    // an evaluated refusal is part of a complete search; a bound's is a cut, counted by kind
+                    if let Err(r) = &other {
+                        match r.reason.class() {
+                            RefusalClass::Evaluated => {}
+                            RefusalClass::Bound => bound_refused[k] += 1,
+                            RefusalClass::ResultBound => cut.result_bound += 1,
+                            RefusalClass::Budget => cut.budget += 1,
+                            RefusalClass::Range => cut.range += 1,
+                            // a spent application stopped the cycle above (Status::Spent, its own cut)
+                            RefusalClass::Spent => {}
+                        }
                     }
                     continue;
                 }
@@ -251,15 +257,15 @@ pub fn run_cycle(
             child.log_score = c.total;
             let d = match test.test(g, t, goal, &a.results, &child) {
                 Ok(d) if d.stop_log_prob.is_some_and(|x| x.is_nan() || x > 0.0) => {
-                    Err("a stopping log-probability that is NaN or above 0".to_string())
+                    Err(GoalError::StopLogProb)
                 }
-                d => d,
+                d => d.map_err(GoalError::Test),
             };
             let d = match d {
                 Ok(d) => d,
                 Err(e) => {
-                    g.discard_region(&region).map_err(err)?;
-                    return Err(format!("the goal test: {e}"));
+                    g.discard_region(&region)?;
+                    return Err(e.into());
                 }
             };
             // dead branches are never accepted
@@ -271,6 +277,9 @@ pub fn run_cycle(
             child.steps.last_mut().expect("pushed").stop_log_prob = d.stop_log_prob;
             applied += 1;
             // a Reject, or a Continue that can never be extended: stored as marked evidence within the bound
+            if verdict == Verdict::Continue && last_depth {
+                cut.max_steps += 1; // a derivation that wanted another step and had none left
+            }
             if verdict == Verdict::Reject || (verdict == Verdict::Continue && last_depth) {
                 let mut record = Rejection {
                     template: Template {
@@ -301,7 +310,7 @@ pub fn run_cycle(
                         );
                     }
                     _ => {
-                        g.discard_region(&region).map_err(err)?;
+                        g.discard_region(&region)?;
                     }
                 }
                 rejected.push(record);
@@ -312,7 +321,7 @@ pub fn run_cycle(
                 Ok(remap) => remap,
                 Err(_) => {
                     // never dropped silently: the cycle stops, Full
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     status = Some(Status::Full);
                     break 'depths;
                 }
@@ -335,6 +344,7 @@ pub fn run_cycle(
         }
         if reached {
             status = Some(Status::Reached);
+            cut.stopped = Some(depth + 1);
             break;
         }
         if cfg.search.cut == Cut::Parents {
@@ -342,6 +352,7 @@ pub fn run_cycle(
             next.sort_by(|a, b| {
                 (b.log_score.partial_cmp(&a.log_score)).unwrap_or(std::cmp::Ordering::Equal)
             });
+            cut.parents += next.len().saturating_sub(cfg.beam);
             next.truncate(cfg.beam);
         }
         frontier = next;
@@ -360,7 +371,97 @@ pub fn run_cycle(
         work_by_kind: work,
         refused_by_kind: refused,
         bound_refused_by_kind: bound_refused,
+        completeness: cut.report(status, bound_refused.iter().sum::<u64>() as usize),
     })
+}
+
+/// What the bounds removed during one cycle ([`Completeness`]).
+#[derive(Default)]
+struct Cuts {
+    beam: usize,
+    parents: usize,
+    dedup: usize,
+    branches: usize,
+    result_bound: usize,
+    budget: usize,
+    range: usize,
+    unexamined: usize,
+    max_steps: usize,
+    stopped: Option<usize>,
+}
+
+impl Cuts {
+    fn report(&self, status: Option<Status>, bound: usize) -> Completeness {
+        let counted = [
+            (
+                self.beam,
+                CutBy::Beam {
+                    not_applied: self.beam,
+                },
+            ),
+            (
+                self.parents,
+                CutBy::Parents {
+                    dropped: self.parents,
+                },
+            ),
+            (
+                self.dedup,
+                CutBy::Dedup {
+                    dropped: self.dedup,
+                },
+            ),
+            (
+                self.branches,
+                CutBy::Branches {
+                    refused: self.branches,
+                },
+            ),
+            (bound, CutBy::Bound { refused: bound }),
+            (
+                self.result_bound,
+                CutBy::ResultBound {
+                    refused: self.result_bound,
+                },
+            ),
+            (
+                self.budget,
+                CutBy::Budget {
+                    refused: self.budget,
+                },
+            ),
+            (
+                self.range,
+                CutBy::Range {
+                    refused: self.range,
+                },
+            ),
+            (
+                self.unexamined,
+                CutBy::TopK {
+                    unexamined: self.unexamined,
+                },
+            ),
+            (
+                self.max_steps,
+                CutBy::MaxSteps {
+                    unextended: self.max_steps,
+                },
+            ),
+        ];
+        let mut cuts: Vec<CutBy> = (counted.into_iter())
+            .filter(|(n, _)| *n > 0)
+            .map(|(_, c)| c)
+            .collect();
+        cuts.extend(self.stopped.map(|depth| CutBy::Stopped { depth }));
+        cuts.extend(match status {
+            Some(Status::Spent) => Some(CutBy::Spent),
+            Some(Status::Cancelled) => Some(CutBy::Cancelled),
+            Some(Status::Full) => Some(CutBy::Full),
+            Some(Status::Reached | Status::Exhausted) | None => None,
+        });
+        Completeness::from_cuts(cuts)
+    }
 }
 
 /// Every transform's proposals for derivation `at` (frontier position `pi`), checked, filtered and scored; their
@@ -376,46 +477,51 @@ fn propose_for(
     at: &Partial,
     work: &mut [u64; 3],
     out: &mut Vec<Candidate>,
-) -> Result<bool, String> {
+    cut: &mut Cuts,
+) -> Result<bool, CycleError> {
     let mut mine: Vec<(usize, Proposal, Id)> = Vec::new();
     for &ti in order {
         let tr = transforms[ti];
         let k = tr.kind().index();
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
-        let proposed = tr.propose(g, t, at, &cfg.step, allowance)?;
+        let proposed =
+            (tr.propose(g, t, at, &cfg.step, allowance)).map_err(ProposalError::Transform)?;
         work[k] = work[k].saturating_add(proposed.work);
+        cut.unexamined += proposed.unexamined;
         if proposed.spent || proposed.work > allowance {
             return Ok(true); // the kind's work account ran out while proposing
         }
         for p in proposed.proposals {
             if p.kind != tr.kind() {
-                return Err(format!(
-                    "a {} transform proposed a {} step",
-                    tr.kind().name(),
-                    p.kind.name()
-                ));
+                return Err(ProposalError::WrongKind {
+                    transform: tr.kind().name(),
+                    step: p.kind.name(),
+                }
+                .into());
             }
             if p.log_prob.is_nan() || p.log_prob == f64::INFINITY {
-                return Err("a proposal's log-probability is NaN or +inf".into());
+                return Err(ProposalError::LogProb.into());
             }
             let resolves = |r: &Ref| match *r {
                 Ref::State { entity, version } => at.version_node(entity, version).is_some(),
                 _ => at.node(r).is_some(),
             };
             if !p.operands.iter().all(resolves) {
-                return Err(format!(
-                    "a {} proposal reads an operand the derivation does not have",
-                    p.kind.name()
-                ));
+                return Err(ProposalError::MissingOperand {
+                    kind: p.kind.name(),
+                }
+                .into());
             }
             // a new independent branch only within max_branches
-            if p.log_prob == f64::NEG_INFINITY
-                || (p.operands.iter().all(|r| r.step().is_none())
-                    && at.branches() >= cfg.max_branches)
-            {
+            if p.log_prob == f64::NEG_INFINITY {
                 continue;
             }
-            let content = step_content(at, p.kind, p.op, &p.operands)?;
+            if p.operands.iter().all(|r| r.step().is_none()) && at.branches() >= cfg.max_branches {
+                cut.branches += 1;
+                continue;
+            }
+            let content =
+                step_content(at, p.kind, p.op, &p.operands).map_err(ProposalError::Content)?;
             if at.steps.iter().any(|s| s.content == content) {
                 continue; // the derivation already has this step
             }

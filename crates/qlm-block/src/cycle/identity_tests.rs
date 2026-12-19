@@ -309,7 +309,7 @@ fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
         &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
     )
     .unwrap();
-    let rev = crate::cycle::identity::revision(&g, m).unwrap();
+    let rev = crate::cycle::identity::revision(&g, m).unwrap().unwrap();
     g.add_edge(rev, rel, r2, 1.0).unwrap();
     assert_eq!(
         candidates(&g, m),
@@ -512,7 +512,7 @@ fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
         &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
     )
     .unwrap();
-    let first = revision(&g, m).expect("a revision");
+    let first = revision(&g, m).unwrap().expect("a revision");
     // a consumer derived from the mention pins its current revision, reported beside the edge
     let out = apply_writes(
         &mut g,
@@ -544,7 +544,7 @@ fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
         )],
     )
     .unwrap();
-    let second = revision(&g, m).unwrap();
+    let second = revision(&g, m).unwrap().unwrap();
     assert_eq!(out.revisions, [(m, second)]);
     assert_ne!(second, first);
     assert_eq!(targets(&g, m), [r2]);
@@ -559,7 +559,7 @@ fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
         .map(|e| e.dst)
         .collect();
     assert!(read.contains(&first) && !read.contains(&second));
-    assert_eq!(history(&g, m), [second, first]);
+    assert_eq!(history(&g, m).unwrap(), [second, first]);
     let old: Vec<NodeId> = revision_candidates(&g, m, first)
         .unwrap()
         .iter()
@@ -604,4 +604,83 @@ fn an_unidentified_source_is_not_pinned() {
     )
     .unwrap();
     assert!(out.pins.is_empty());
+}
+#[test]
+fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() {
+    use crate::slots::support::{focus_set, read_scope, FocusSet};
+    for older in [false, true] {
+        let (mut g, [_, _, _, e, scope]) = graph(12);
+        let key = g.types.id(crate::cycle::ENTITY_WORD);
+        g.set_attr(e, key, qlm_alu::Value::int(1)).unwrap();
+        let old = g.token_nodes()[0];
+        let bind = |t| set(t, &[(Place::Node(e), 1., IdentityReason::Lexical)]);
+        if older {
+            apply_writes(&mut g, None, &[bind(old)]).unwrap();
+        }
+        let referents = |mention| FocusSet::Referents {
+            mention,
+            members: vec![(e, 1.)],
+        };
+        assert_eq!(focus_set(&g, 1).unwrap(), referents(older.then_some(old)));
+        g.add(1);
+        let current = g.token_nodes()[1];
+        apply_writes(&mut g, None, &[wait(current, scope)]).unwrap();
+        assert_eq!(resolve(&g, current).unwrap(), Resolution::Pending { scope });
+        assert_eq!(focus_set(&g, 1).unwrap(), FocusSet::Waiting);
+        let blocked = read_scope(&g, &[1], &[], 1).unwrap();
+        assert!(blocked.assignments.iter().all(|a| a.starts.is_empty()));
+        apply_writes(&mut g, None, &[bind(current)]).unwrap();
+        assert_eq!(focus_set(&g, 1).unwrap(), referents(Some(current)));
+        assert_eq!(
+            read_scope(&g, &[1], &[], 1).unwrap().assignments[0].starts,
+            [e]
+        );
+    }
+}
+
+#[test]
+fn revisions_are_readable_only_under_their_own_mentions() {
+    use crate::cycle::selection::{is_eligible, EligibilityError};
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [a, x, y, _, _]) = graph(12);
+    let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let bind = |m, t| set(m, &[(Place::Node(t), 1., IdentityReason::Said)]);
+    apply_writes(&mut g, None, &[bind(a, x), bind(b, y)]).unwrap();
+    let ra = revision(&g, a).unwrap().unwrap();
+    let rb = revision(&g, b).unwrap().unwrap();
+    for (mention, own, foreign, target) in [(a, ra, rb, x), (b, rb, ra, y)] {
+        assert_eq!(
+            revision_candidates(&g, mention, own).unwrap()[0].node,
+            target
+        );
+        assert_eq!(
+            revision_candidates(&g, mention, foreign),
+            Err(IdentityReadError::ForeignRevision {
+                mention,
+                revision: foreign
+            })
+        );
+    }
+    for (src, relation, dst) in [(a, IDENTITY, rb), (ra, STATE_OF, b), (ra, VERSION_OF, rb)] {
+        let mut broken = g.clone();
+        let rel = broken.types.id(relation);
+        broken.add_edge(src, rel, dst, 1.).unwrap();
+        let err = history(&broken, a).unwrap_err();
+        assert_eq!(revision(&broken, a), Err(err));
+        assert_eq!(revision_candidates(&broken, a, ra), Err(err));
+        assert_eq!(
+            is_eligible(&broken, a),
+            Err(EligibilityError::Identity(err))
+        );
+        let count = broken.len();
+        assert_eq!(
+            apply_writes(&mut broken, None, &[bind(a, y)]).unwrap_err(),
+            WriteRefusal::Identity(IdentityRefusal::Malformed(err))
+        );
+        assert_eq!(broken.len(), count);
+        assert_eq!(history(&broken, a), Err(err));
+    }
+    apply_writes(&mut g, None, &[bind(a, y)]).unwrap();
+    assert_eq!(revision_candidates(&g, a, ra).unwrap()[0].node, x);
+    assert_eq!(candidates(&g, a).unwrap()[0].node, y);
 }

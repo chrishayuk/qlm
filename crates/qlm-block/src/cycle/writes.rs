@@ -382,6 +382,7 @@ pub fn apply_writes(
     if writes.is_empty() {
         return Ok(AppliedWrites::default());
     }
+    let malformed = |e| WriteRefusal::Identity(IdentityRefusal::Malformed(e));
     let max_edges = g.scope_budgets().map_err(state)?.max_edges;
     let earlier = |k: usize| -> Result<NodeId, WriteRefusal> {
         let t = token.ok_or(WriteRefusal::NoToken)?;
@@ -473,10 +474,13 @@ pub fn apply_writes(
                 change(src, relation, &|now| now + 1);
                 // depending on an identified mention depends on what it is now: the edge pins its current revision
                 if relation == DERIVED_FROM {
-                    let identified_now = *(identified.entry(dst)).or_insert_with(|| match dst {
-                        Source::Old(n) => identity::revision(g, n).is_some(),
-                        Source::Fresh(_) => false,
-                    });
+                    let identified_now = match dst {
+                        Source::Old(n) if !identity::is_revision(g, n) => {
+                            identity::revision(g, n).map_err(malformed)?.is_some()
+                        }
+                        _ => false,
+                    };
+                    let identified_now = *identified.entry(dst).or_insert(identified_now);
                     if identified_now {
                         change(src, relation, &|now| now + 1);
                     }
@@ -538,6 +542,9 @@ pub fn apply_writes(
                     return refuse(IdentityRefusal::Empty);
                 }
                 let src = place(g, fresh, mention)?;
+                if let Source::Old(n) = src {
+                    identity::revision(g, n).map_err(malformed)?;
+                }
                 let mut set: BTreeSet<Source> = BTreeSet::new();
                 for (c, w, _) in candidates {
                     if !(w.is_finite() && *w > 0.0) {
@@ -642,6 +649,10 @@ pub fn apply_writes(
     }
     g.room_for(fresh + revisions, &room).map_err(state)?;
     g.room_for_dense(dense).map_err(state)?;
+    // The cycle owns one fixed identity relation, independent of the candidate data.
+    if revisions > 0 {
+        crate::slots::declare_relations(g, &[crate::slots::Declared::Identity]);
+    }
     // write
     let mut out = AppliedWrites::default();
     let node = |g: &Graph, out: &AppliedWrites, p: &Place| match *p {
@@ -673,7 +684,10 @@ pub fn apply_writes(
                 g.add_edge(src, r, dst, *weight).map_err(state)?;
                 out.edges.push((src, relation.clone(), dst, *weight));
                 if relation == DERIVED_FROM {
-                    if let Some(rev) = identity::revision(g, dst) {
+                    if identity::is_revision(g, dst) {
+                        continue;
+                    }
+                    if let Some(rev) = identity::revision(g, dst).map_err(malformed)? {
                         g.add_edge(src, r, rev, 1.0).map_err(state)?;
                         out.pins.push((src, rev));
                     }
@@ -706,10 +720,10 @@ pub fn apply_writes(
                 if identity::retire_pending(g, m, PendingRole::Identity).map_err(state)? > 0 {
                     out.bound.push((m, PendingRole::Identity));
                 }
-                let rel = g.types.id(IDENTITY);
+                let rel = g.types.get(IDENTITY).expect("cycle declares identity");
                 // the set is a new revision of the mention's identity (C2): the previous revision keeps its set
                 // and is superseded; the mention's head edge moves to the new one
-                let previous = identity::revision(g, m);
+                let previous = identity::revision(g, m).map_err(malformed)?;
                 let mode = match candidates
                     .iter()
                     .any(|c| c.2 == IdentityReason::Intervention)
@@ -724,6 +738,9 @@ pub fn apply_writes(
                 };
                 let rev = g
                     .add_node(identity::REVISION_KIND, provenance)
+                    .map_err(state)?;
+                let key = g.types.id(crate::slots::versions::names::RELATION);
+                g.set_attr(rev, key, Value::Int(rel.into()))
                     .map_err(state)?;
                 g.remove_edges(m, rel).map_err(state)?;
                 g.add_edge(m, rel, rev, 1.0).map_err(state)?;

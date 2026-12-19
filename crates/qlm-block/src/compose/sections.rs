@@ -16,13 +16,16 @@ use crate::sections::{
 use crate::slots::SlotConfig;
 use std::sync::Arc;
 
+/// The spell stage listed with no spell section.
+pub const SPELL_STAGE_WITHOUT_SECTION: &str = "the spell stage needs the spell section";
+
 impl Composition {
     /// The composition the sections describe, over a checkpoint vocabulary of `vocab.len()`
     /// words (the end token is the id after them). The model sections are not used (they are
     /// part of the base model). Refuses sections that do not make a complete composition: a
     /// stage the composed session does not run (span copy, a linear exact mixture, the slot
-    /// boost, more than one mask term), the slot stage without its decision rules, or no
-    /// open vocabulary (its unknown token is the composition's).
+    /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
+    /// without its section. A composition without the open vocabulary has no unknown token.
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
@@ -45,7 +48,6 @@ impl Composition {
         if composition.is_empty() {
             return Err("the checkpoint has no composition section".into());
         }
-        let spell = spell.ok_or("a composition from sections needs the spell section")?;
         let mut stages = Vec::new();
         // per listed stage: how many composed stages there are once it is in place
         let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
@@ -113,6 +115,7 @@ impl Composition {
                     });
                 }
                 CompositionStage::Spell => {
+                    let spell = spell.as_ref().ok_or(SPELL_STAGE_WITHOUT_SECTION)?;
                     cfg_spell = Some(SpellStageConfig {
                         symbols: spell.vocab.symbols.clone(),
                         fallback: spell.vocab.fallback,
@@ -201,7 +204,11 @@ impl Composition {
         }
         let config = ComposeConfig {
             end,
-            unk: spell.vocab.unk,
+            // the open vocabulary's unknown token, exactly when the composition has the open vocabulary
+            unk: spell
+                .as_ref()
+                .filter(|_| cfg_spell.is_some())
+                .map(|s| s.vocab.unk),
             stages,
             spell: cfg_spell,
             top,

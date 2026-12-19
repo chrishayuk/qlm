@@ -156,6 +156,7 @@ impl PyReadGraph {
         d.set_item("evals", st.evals)?;
         d.set_item("converged", st.converged)?;
         d.set_item("stalled", st.stalled)?;
+        d.set_item("indefinite", st.indefinite)?;
         d.set_item("max_steps", st.max_steps)?;
         d.set_item("max_grad_norm", st.max_grad_norm)?;
         d.set_item("max_cached_per_row", max_cached)?;

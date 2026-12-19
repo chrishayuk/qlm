@@ -462,7 +462,13 @@ fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
             .expect("a read that marginalised");
         assert!(is_eligible(&g, support).unwrap());
         let to = candidates(&g, mention).unwrap()[0].node;
-        (t, support, mention, to, revision(&g, mention).unwrap())
+        (
+            t,
+            support,
+            mention,
+            to,
+            revision(&g, mention).unwrap().unwrap(),
+        )
     };
     s.apply_graph_edit(R::MentionRepoint { mention, to })
         .unwrap();
@@ -471,7 +477,7 @@ fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
         !is_eligible(&g, support).unwrap(),
         "the read went through the old identity"
     );
-    assert_eq!(history(&g, mention)[1], before);
+    assert_eq!(history(&g, mention).unwrap()[1], before);
     // its trace is unchanged: the support node still names the mention it went through
     let traced = read_support(&g, t);
     let r = traced

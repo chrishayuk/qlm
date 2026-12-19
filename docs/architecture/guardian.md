@@ -51,6 +51,80 @@ For each temporary exception, record the affected rule, reason, scope, owner, tr
 and a testable removal condition in the register. A recorded gap remains open. A permanent
 change to a principle requires an explicit dated owner decision.
 
+## Evidence integrity
+
+Apply [the invariant](principles.md#evidence-integrity) at the decision and at the next
+consumer. For each reproduced defect, require a permanent regression and a control that
+preserves legitimate behaviour. Check typed outcomes and graph effects alongside predictions.
+
+| Case | Required distinction | Control |
+|---|---|---|
+| Required provenance missing at the root or in a dependency | Report unsupported evidence. A valid sibling cannot supply the missing proof. | An absent optional observation leaves existing weights unchanged. |
+| Repeated operand or reference | Count one computation once. Preserve ordered operand positions. | Distinct witnesses for equal values remain independently editable. |
+| Search cut by a budget, pruning, cancellation or a refused resource write | Record incomplete search and its cause, or return a typed refusal. | A fully evaluated and rejected alternative need not make search incomplete. |
+| Unresolved mention | Keep its candidates or pending binding and scope. | Binding the missing input enables the affected read without borrowing another mention's identity. |
+| Retired relationship | Distinguish retirement from absence. Preserve the reason and revision within declared bounds. | A live transitive dependency protects its source version. |
+| Zero total support | Report unsupported evidence. Never invent uniform mass. | Normalise positive support without reviving zero-weight alternatives. |
+| One survivor | Keep it unresolved if the search lost alternatives. | One logically eligible witness in a complete scope may justify commitment under the declared policy. |
+
+For commitment, inspect the recorded reason, scope, dependency versions, eligibility,
+remaining uncertainty and any search cuts. Replay the decision and verify that an edit
+invalidates only the affected witnesses. A score of one after pruning cannot clear this check.
+Report supplied fixtures and ordinary production input separately.
+
+## QLM-ARCH · executable constitution
+
+Run `python3 scripts/architecture/invariants.py` and
+`cargo test --locked -p qlm-block --test architecture_structure` from the repository root.
+After fetching the locked build dependencies, set `CARGO_NET_OFFLINE=true` for offline builds.
+The fixtures use local data. The runner requires each named Rust test to run and pass.
+It reports elapsed fixture time separately from compilation.
+
+| ID | What a pass establishes | What it leaves open |
+|---|---|---|
+| ARCH-01 | A supplied transfer changes its debit on a source-edge swap, preserves the recipient and total, and reverses exactly. Composed slot and numeric edits also change actual reads. | The fixture supplies transfer roles and binds cycle inputs. Learning those roles from text is separate. |
+| ARCH-02 | Namesakes have separate paths. An edited destination can change while projected slot weights stay fixed. | Production construction of namesakes |
+| ARCH-03 | A rare explanation wins later in a live session with a supplied operator. A composed numeric read reuses multiple witnesses. | Learned reversal through ordinary reads |
+| ARCH-04 | One cycle execution with repeated operands supports two supplied Goals. Either can close first. | Discovering equivalence automatically across applications ([#225](https://github.com/chrishayuk/qlm/pull/225#issuecomment-7865932785)) |
+| ARCH-05 | Composed edits retain the original operands and exclude stale Results from current use. | All nonnumeric readers |
+| ARCH-06 | Capacity, missing support and pending identity have distinct outcomes. Refused write lists preserve state. | Missing nested holder provenance ([#223](https://github.com/chrishayuk/qlm/pull/223#issuecomment-7865956030)) |
+| ARCH-07 | A beam cut leaves a sole eligible survivor uncommitted. Work and graph exhaustion are visible. | Recording every cut, including refused step writes, and testing the eventual commitment policy ([#231](https://github.com/chrishayuk/qlm/pull/231#issuecomment-7865953670)) |
+| ARCH-08 | A supplied program absent from the counted table resolves by content, receives a score and executes in the cycle. A separate checkpoint fixture exercises composed acquisition. | Autonomous selection among competing new capabilities |
+
+Keep the failing cases linked above as merge blockers on the PRs introducing those contracts.
+Add each regression and its control to the suite when its API lands. Never mark a missing API
+as a passing production test. Keep quality, generalisation and efficiency in delivery qualification.
+
+### Structural ratchet
+
+The [Rust visitor](../../crates/qlm-block/tests/architecture_structure.rs) parses production
+source under qlm-block, qlm-format, qlm-cli and qlm-python. It checks selected direct mutations,
+execution and selection entry points, loader defaults, compatibility names and the visibility
+of writable graph handles. The [inventory](../../scripts/architecture/sites.txt) records each
+matched site at the initial baseline `1c9bbe76` by rule, path, function, primitive, syntax hash
+and occurrence number. These are review sites, including legitimate boundaries. A match alone
+does not establish a defect. The [debt register](status.md) records the semantic assessment.
+
+Remove the exact corresponding lines when deleting sites. The Rust check reports both new
+and stale entries. The base revision's [review check](../../scripts/architecture/review.py)
+rejects added allowances, including restored ones. Do not regenerate the inventory to make
+a change pass. A necessary change to a shared contract needs an independently reviewed
+change to the rule. Keep replacements and deletions together.
+
+The visitor cannot infer receiver types, expand arbitrary macros, or recognise every newly
+named algorithm. Review helpers, policy data, aliases, module boundaries, new crates and
+deletion claims independently. Green checks alone cannot close a DEL4 condition.
+
+### Protecting the checks
+
+The [workflow](../../.github/workflows/architecture.yml) compares the proposed merge against
+the PR base. After initial adoption, a change to the checker, workflow, manifest or named
+test needs an independent guardian's GitHub approval at the current head. Include `QLM-ARCH`
+on its own line in the approving review and rerun the guardian check. Inspect the diff and
+explain any changed coverage first. The check accepts a non-author owner, member or collaborator. Delivery must verify that the reviewer was independent of implementation. The first
+inventory requires independent manual review. Repository administrators control required
+checks and workflow protection separately.
+
 ## Acceptance evidence
 
 The [Rust CI workflow](../../.github/workflows/rust.yml) runs the workspace tests. The examples

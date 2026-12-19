@@ -2,9 +2,10 @@
 //! (damped Newton, L-BFGS), with an Armijo line search that rejects steps without sufficient
 //! decrease.
 
-use super::optim::{norm, solve_spd, sub, Lbfgs};
+use super::optim::{norm, sub, Lbfgs};
 use super::{ReadGraph, Work};
-use crate::readout::logsumexp;
+use qlm_wgraph::factorise::Cholesky;
+use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
 impl ReadGraph {
@@ -236,7 +237,14 @@ impl ReadGraph {
                 break;
             }
             let dir: Vec<f64> = match &h {
-                Some(h) => solve_spd(h, &gr, d).iter().map(|x| -x).collect(),
+                // a Hessian that is not positive definite gives no Newton step: the row stops where it is
+                Some(h) => match Cholesky::factor(h, d).and_then(|c| c.solve(&gr)) {
+                    Ok(x) => x.iter().map(|x| -x).collect(),
+                    Err(_) => {
+                        status = Status::Indefinite;
+                        break;
+                    }
+                },
                 None => hist.direction(&gr),
             };
             match self.backtrack(
@@ -378,6 +386,9 @@ pub enum Status {
     Stalled,
     /// The row has no consumers and sits at its anchor: nothing to do.
     Untouched,
+    /// Newton's Hessian was not positive definite, so there was no Newton step; the row stops at its last accepted
+    /// point (before, the pivot was clamped and the step solved a different system).
+    Indefinite,
 }
 
 /// The outcome of one optimisation.

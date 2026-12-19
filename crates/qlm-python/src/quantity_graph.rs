@@ -54,7 +54,9 @@ impl PyCapability {
             store_bits,
             contract: None,
         };
-        inner.check().map_err(PyValueError::new_err)?;
+        inner
+            .check()
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok(PyCapability { inner })
     }
     #[getter]

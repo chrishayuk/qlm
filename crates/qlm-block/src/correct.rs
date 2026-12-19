@@ -17,7 +17,7 @@
 //! Computed in the log domain: log q_w = log p_w + b g_w + log P(C_w) - log Q(C_w), with
 //! log P and log Q per-class log-sum-exps, so no class underflows to 0 / 0.
 
-use crate::readout::logsumexp;
+use qlm_wgraph::linalg::logsumexp;
 
 /// A partition of the outcomes into classes: `of[w]` in 0..count.
 #[derive(Clone, Debug, PartialEq)]

@@ -480,7 +480,13 @@ fn a_step_in_a_region_is_checked_against_the_regions_budgets() {
 fn an_invocable_whose_id_is_not_its_programs_is_refused() {
     let mut c = caps(&["arithmetic.quotient", "arithmetic.add"]);
     c[0].id = c[1].id;
-    assert!(c[0].check().unwrap_err().contains("content id"));
+    assert!(matches!(
+        c[0].check().unwrap_err(),
+        qlm_block::cycle::DefinitionError::ContentId {
+            of: qlm_block::cycle::Defined::Program,
+            ..
+        }
+    ));
     let (mut g, t, goal) = setup(&[8, 0]);
     let ops = operands(&g, &t, &|_| vec![]);
     let len = g.len();
@@ -594,7 +600,10 @@ fn a_declared_constant_expresses_successor() {
         max_edges: 1000,
         max_dense_values: 0,
     });
-    assert!(write_constant(&mut g, &t, Value::int(2)).is_err());
+    assert!(matches!(
+        write_constant(&mut g, &t, Value::int(2)),
+        Err(qlm_block::cycle::WriteRefusal::Budget(_))
+    ));
     assert_eq!(g.len(), len);
 }
 

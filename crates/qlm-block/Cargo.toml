@@ -26,6 +26,8 @@ reconstruct-fault = []
 workspace = true
 
 [dev-dependencies]
+syn = { version = "2", features = ["full", "visit"] }
+quote = "1"
 qlm-synth.workspace = true
 qlm-block = { path = ".", features = ["reconstruct-fault"] }
 criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }

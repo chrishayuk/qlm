@@ -318,6 +318,7 @@ fn editable_mention(
     n: NodeId,
 ) -> Result<(MentionTypes, QuantityTypes), MentionEditError> {
     let types = mention(g, n)?;
+    crate::cycle::identity::candidates(g, n).map_err(|e| e.to_string())?;
     match held_by_open_read(g, n) {
         Some(h) => Err(MentionEditError::Held(h)),
         None => Ok(types),

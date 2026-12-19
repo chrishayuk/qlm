@@ -97,7 +97,7 @@ pub fn supplied(op: AluOp) -> Result<Invocable, String> {
         store_bits: u64::MAX,
         contract: None,
     };
-    c.check()?;
+    c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
     Ok(c)
 }
 

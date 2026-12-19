@@ -83,7 +83,7 @@ pub fn lp_at(pos: usize, n: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..n)
         .map(|j| 2.0 * (0.53 * j as f64 + 0.21 * pos as f64).sin() + 0.3 * (1.7 * j as f64).cos())
         .collect();
-    let lz = qlm_block::readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 

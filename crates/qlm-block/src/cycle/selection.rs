@@ -332,13 +332,17 @@ pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
 /// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EligibilityError {
+    Identity(super::identity::IdentityReadError),
     /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
-    Cycle { node: NodeId },
+    Cycle {
+        node: NodeId,
+    },
 }
 
 impl std::fmt::Display for EligibilityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Identity(e) => e.fmt(f),
             EligibilityError::Cycle { node } => {
                 write!(f, "eligibility: a dependency cycle through node {node}")
             }
@@ -389,6 +393,7 @@ fn eligible(
                     for d in to {
                         if !crate::slots::is_current(g, d)
                             || !crate::cycle::identity::read_under_identity(g, n, d)
+                                .map_err(EligibilityError::Identity)?
                             || !eligible(g, d, memo)?
                         {
                             all = false;
@@ -398,6 +403,8 @@ fn eligible(
                     all
                 }
                 Requires::Any => {
+                    super::identity::validate_dependency(g, n)
+                        .map_err(EligibilityError::Identity)?;
                     let mut any = false;
                     for d in to {
                         if eligible(g, d, memo)? {

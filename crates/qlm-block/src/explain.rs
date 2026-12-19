@@ -196,19 +196,24 @@ impl Model {
     }
 }
 
-/// exp(z - logsumexp(z)): the probabilities `explain` reports.
-pub fn softmax(z: &[f64]) -> Vec<f64> {
-    Reduction::Probability
-        .apply(z.to_vec(), [], None)
-        .expect("reporting preserves non-finite scores")
+/// What a boundary reports when scores make no distribution.
+pub const NO_DISTRIBUTION: &str =
+    "the scores have no mass to share (every one is -inf, or one is +inf or NaN)";
+
+/// exp(z - logsumexp(z)): the probabilities `explain` reports. No scores is the empty distribution. `None` when there
+/// are scores but no mass to share (every one −∞) or a score is +∞ or NaN: never a uniform, never a row of NaN.
+pub fn softmax(z: &[f64]) -> Option<Vec<f64>> {
+    Reduction::Probability.apply(z.to_vec(), [], None)
 }
 
 impl Explanation {
-    pub fn probs(&self) -> Vec<f64> {
+    /// The reported distribution ([`softmax`] of the logits: `None` when they have no mass to share).
+    pub fn probs(&self) -> Option<Vec<f64>> {
         softmax(&self.logits)
     }
 
-    pub fn probs_without_read(&self) -> Vec<f64> {
+    /// As [`Explanation::probs`], with the read removed.
+    pub fn probs_without_read(&self) -> Option<Vec<f64>> {
         softmax(&self.logits_without_read)
     }
 

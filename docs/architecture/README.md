@@ -23,7 +23,7 @@ The execution cycle above describes how work is performed. The five decisions de
 what controls that work and what survives it.
 
 Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
-[guardian review](guardian.md). For a concrete test, leave the words, values and parameters fixed
+[guardian review](guardian.md) and [architectural reset](principles.md#del4-architectural-reset). For a concrete test, leave the words, values and parameters fixed
 and change one directed edge. Trace which prediction or later computation changes, which witnesses
 survive and which unrelated bindings stay intact.
 

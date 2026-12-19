@@ -1,14 +1,11 @@
 //! The cycle inside one outer region: only the kept chains are committed.
 
 use super::driver::run_cycle;
+use super::error::CycleError;
 use super::types::*;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::sync::atomic::AtomicBool;
-
-fn err(e: qlm_wgraph::StateError) -> String {
-    format!("{e:?}")
-}
 
 /// [`run_cycle`] inside one outer region (`scope.region`): when the cycle ends, only the best `scope.keep`
 /// ACCEPTED chains are committed (every step's Results, Event nodes and state versions, and what they were derived
@@ -31,19 +28,23 @@ pub fn run_cycle_scoped(
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
     scope: Scope,
-) -> Result<CycleOutcome, String> {
-    let outer = g.open_region(scope.region).map_err(err)?;
+) -> Result<CycleOutcome, CycleError> {
+    let outer = g.open_region(scope.region)?;
     let mut out = match run_cycle(g, t, goal, inputs, constants, transforms, test, cfg, cancel) {
         Ok(out) => out,
         Err(e) => {
-            g.discard_region(&outer).map_err(err)?;
+            g.discard_region(&outer)?;
             return Err(e);
         }
     };
-    let kept: Vec<Chain> = (out.chains.drain(..))
+    let accepted: Vec<Chain> = (out.chains.drain(..))
         .filter(|c| c.verdict == Verdict::Accept)
-        .take(scope.keep)
         .collect();
+    let released = accepted.len().saturating_sub(scope.keep);
+    if released > 0 {
+        out.completeness.add(CutBy::Keep { released });
+    }
+    let kept: Vec<Chain> = accepted.into_iter().take(scope.keep).collect();
     let roots: Vec<NodeId> = (kept.iter())
         .flat_map(|c| c.results.iter().flatten().chain(c.events.iter().flatten()))
         .copied()
@@ -67,8 +68,9 @@ pub fn run_cycle_scoped(
                 .collect();
         }
         Err(_) => {
-            g.discard_region(&outer).map_err(err)?;
+            g.discard_region(&outer)?;
             out.status = Status::Full;
+            out.completeness.add(CutBy::Full);
         }
     }
     Ok(out)
