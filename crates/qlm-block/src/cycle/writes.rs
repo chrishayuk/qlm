@@ -414,7 +414,10 @@ pub fn apply_writes(
     let place = |g: &Graph, new: &BTreeSet<u32>, fresh: usize, p: &Place| match *p {
         Place::New(i) if i < fresh => Ok(Source::Fresh(i)),
         Place::New(i) => Err(WriteRefusal::NoNew(i)),
-        Place::Token => token.map(Source::Old).ok_or(WriteRefusal::NoToken),
+        // the accepted word's Token must be a Token node on the graph, checked before anything is written
+        Place::Token => (token.filter(|&t| g.kind(t) == Some(NodeKind::Token)))
+            .map(Source::Old)
+            .ok_or(WriteRefusal::NoToken),
         Place::Earlier(k) => earlier(k).map(Source::Old),
         Place::Node(n) if g.kind(n).is_some() => Ok(Source::Old(n)),
         Place::Node(n) => Err(WriteRefusal::NoNode(n)),
@@ -552,6 +555,10 @@ pub fn apply_writes(
                     if !set.insert(dst) {
                         return refuse(IdentityRefusal::Duplicate);
                     }
+                }
+                let weights: Vec<f64> = candidates.iter().map(|c| c.1).collect();
+                if identity::shares(&weights).is_none() {
+                    return refuse(IdentityRefusal::Unrepresentable);
                 }
                 change(src, IDENTITY, &|_| candidates.len());
                 // the set binds the mention's pending identity: that edge goes in the same list

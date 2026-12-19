@@ -113,6 +113,8 @@ pub enum IdentityRefusal {
     AlreadyPending,
     /// A node with an identity set cannot wait for its identity: it is identified.
     Identified,
+    /// The weights' ratio cannot be represented in shares (one is too small beside the largest).
+    Unrepresentable,
 }
 
 impl std::fmt::Display for IdentityRefusal {
@@ -138,6 +140,9 @@ impl std::fmt::Display for IdentityRefusal {
             IdentityRefusal::Identified => {
                 write!(f, "an identified node cannot wait for its identity")
             }
+            IdentityRefusal::Unrepresentable => {
+                write!(f, "the identity weights' ratio has no representable shares")
+            }
         }
     }
 }
@@ -151,6 +156,8 @@ pub enum IdentityReadError {
     Role { node: NodeId, scope: NodeId },
     /// The node both waits for its identity and has an identity set (the writes never leave this).
     PendingAndIdentified(NodeId),
+    /// The set's evidence ratio cannot be represented in shares (the write refuses such a set).
+    Unrepresentable(NodeId),
 }
 
 impl std::fmt::Display for IdentityReadError {
@@ -165,6 +172,12 @@ impl std::fmt::Display for IdentityReadError {
             }
             IdentityReadError::PendingAndIdentified(n) => {
                 write!(f, "node {n} both waits for its identity and has one")
+            }
+            IdentityReadError::Unrepresentable(n) => {
+                write!(
+                    f,
+                    "node {n}'s identity weights have no representable shares"
+                )
             }
         }
     }
@@ -238,12 +251,27 @@ pub fn resolve(g: &Graph, mention: NodeId) -> Result<Resolution, IdentityReadErr
         (Some((_, scope)), true) => Ok(Resolution::Pending { scope }),
         (None, true) => Ok(Resolution::Unexamined),
         (None, false) => {
-            // the write refuses weights that are not finite and above zero, so the total is positive
-            let total: f64 = set.iter().map(|c| c.weight).sum();
-            let shares = set.iter().map(|c| (c.node, c.weight / total)).collect();
-            Ok(Resolution::Identified(shares))
+            let weights: Vec<f64> = set.iter().map(|c| c.weight).collect();
+            let shares = shares(&weights).ok_or(IdentityReadError::Unrepresentable(mention))?;
+            Ok(Resolution::Identified(
+                set.iter().zip(shares).map(|(c, p)| (c.node, p)).collect(),
+            ))
         }
     }
+}
+
+/// Each weight's share of the total, summing to one, or None when a share cannot be represented. The weights are
+/// first rescaled by the largest, so the sum never overflows however large they are; a weight whose share would
+/// underflow to zero is unrepresentable, never silently dropped.
+pub(crate) fn shares(weights: &[f64]) -> Option<Vec<f64>> {
+    let max = weights.iter().copied().fold(0.0_f64, f64::max);
+    if !(max.is_finite() && max > 0.0) {
+        return None;
+    }
+    let scaled: Vec<f64> = weights.iter().map(|w| w / max).collect();
+    let total: f64 = scaled.iter().sum();
+    let out: Vec<f64> = scaled.iter().map(|w| w / total).collect();
+    (out.iter().all(|p| p.is_finite() && *p > 0.0)).then_some(out)
 }
 
 /// Removes `node`'s pending edges of `role`, keeping its other roles in order; returns how many were removed. The

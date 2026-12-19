@@ -421,3 +421,70 @@ fn a_pending_edge_without_a_declared_role_is_a_read_error() {
         assert_eq!(PendingRole::from_qualifier(r.qualifier()), Some(r));
     }
 }
+
+#[test]
+fn large_weights_keep_their_ratio_and_an_unrepresentable_ratio_is_refused() {
+    let (mut g, [m, r1, r2, e, _]) = graph(4);
+    let equal = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(r2), f64::MAX, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[equal]).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.5), (r2, 0.5)])
+    );
+    let unequal = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(r2), f64::MAX / 4.0, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[unequal]).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.8), (r2, 0.2)])
+    );
+    // a share that would underflow to zero is refused, never silently dropped
+    let lost = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(e), f64::MIN_POSITIVE, IdentityReason::Lexical),
+        ],
+    );
+    assert_eq!(
+        apply_writes(&mut g, None, &[lost]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Unrepresentable))
+    );
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.8), (r2, 0.2)]),
+        "the old set is kept"
+    );
+}
+
+#[test]
+fn an_absent_or_non_token_accepted_word_is_a_typed_refusal_with_the_graph_unchanged() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    let w = set(m, &[(Place::Token, 1.0, IdentityReason::Said)]);
+    let len = g.len();
+    for token in [Some(999), Some(r1), None] {
+        assert_eq!(
+            apply_writes(&mut g, token, std::slice::from_ref(&w)),
+            Err(WriteRefusal::NoToken)
+        );
+        assert_eq!(g.len(), len);
+        assert_eq!(resolve(&g, m).unwrap(), Resolution::Unexamined);
+    }
+    let t = *g.token_nodes().last().unwrap();
+    apply_writes(&mut g, Some(t), &[w]).expect("a real Token is accepted");
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(t, 1.0)])
+    );
+}
