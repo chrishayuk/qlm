@@ -84,6 +84,10 @@ pub struct QuantityTypes {
     pub said_value: TypeId,
     /// Attribute of a said Token: how many Token nodes the said value spans, from this one.
     pub length: TypeId,
+    /// Attribute of a read's Goal: how many of its first `candidate` edges are the read's records (its inputs). The
+    /// candidates after them are what the read derived, whichever read first wrote their nodes (a derivation equal to
+    /// held work is that work: constitution rule 4).
+    pub records: TypeId,
 }
 
 /// The names of the quantity graph's types: one constant per name, shared by the writers, the readers and the
@@ -102,6 +106,7 @@ pub mod names {
     pub const LENGTH: &str = "length";
     /// Who holds a quantity: from the quantity mention to the holder's mention Token (S3 §1; [`super::super::holders`]).
     pub const HOLDER: &str = "quantity.holder";
+    pub const RECORDS: &str = "records";
 }
 
 impl QuantityTypes {
@@ -121,6 +126,7 @@ impl QuantityTypes {
             expresses: g.types.id(names::EXPRESSES),
             said_value: g.types.id(names::SAID_VALUE),
             length: g.types.id(names::LENGTH),
+            records: g.types.id(names::RECORDS),
         }
     }
 }
@@ -144,6 +150,7 @@ impl QuantityTypes {
             expresses: t(names::EXPRESSES)?,
             said_value: t(names::SAID_VALUE)?,
             length: t(names::LENGTH)?,
+            records: t(names::RECORDS)?,
         })
     }
 }
@@ -345,7 +352,7 @@ pub(crate) fn link_candidates(
     t: &QuantityTypes,
 ) -> Result<(), WriteRefusal> {
     let rel = g.types.name(t.candidate).to_string();
-    let w: Vec<GraphWrite> = (nodes.iter().zip(&d.probs))
+    let mut w: Vec<GraphWrite> = (nodes.iter().zip(&d.probs))
         .map(|(&n, &p)| GraphWrite::Edge {
             from: Place::Node(goal),
             relation: rel.clone(),
@@ -353,6 +360,13 @@ pub(crate) fn link_candidates(
             weight: p,
         })
         .collect();
+    // the boundary between the read's inputs and what it derived (level-0 items are the records)
+    let records = d.items.iter().take_while(|i| i.op.is_none()).count();
+    w.push(GraphWrite::Attr {
+        at: Place::Node(goal),
+        name: g.types.name(t.records).to_string(),
+        value: int(records),
+    });
     apply_writes(g, None, &w)?;
     Ok(())
 }
