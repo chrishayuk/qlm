@@ -43,6 +43,14 @@ pub enum HoldersError {
     /// A holder's identity is unresolved where one referent is required ([`consistent`]: consistency over several
     /// referents is a marginal, the D3 read's business, not a set test).
     Unresolved { token: NodeId },
+    /// A witness that is not a Result: only a computation has operands whose holders the evidence can speak to.
+    NotWitness { node: NodeId },
+    /// A Result in a witness's derivation with no operand: missing provenance, never read as full support. (No
+    /// operation in the engine takes zero arguments: a constant is an operand node, `crate::invoke::write_constant`.
+    /// One that does would need a declared leaf provenance of its own.)
+    NoSources { node: NodeId },
+    /// An operand that is neither a Result nor a quantity mention.
+    NotQuantity { node: NodeId },
     /// The walk through a witness's sources reached a node twice on one path.
     Cycle { node: NodeId },
     /// The identity set could not be read.
@@ -67,6 +75,11 @@ impl std::fmt::Display for HoldersError {
             HoldersError::Unheld { node } => write!(f, "operand {node} has no holder"),
             HoldersError::Unresolved { token } => {
                 write!(f, "holder Token {token} has several referents")
+            }
+            HoldersError::NotWitness { node } => write!(f, "witness {node} is not a Result"),
+            HoldersError::NoSources { node } => write!(f, "Result {node} has no operand"),
+            HoldersError::NotQuantity { node } => {
+                write!(f, "operand {node} is neither a Result nor a quantity")
             }
             HoldersError::Cycle { node } => write!(f, "a source cycle through node {node}"),
             HoldersError::Identity(e) => write!(f, "{e}"),
@@ -121,8 +134,13 @@ fn entities(hs: &[Holder]) -> Result<BTreeSet<NodeId>, HoldersError> {
 /// of `of`'s Entities. "Tom and Sam have 7" is consistent with Tom's 3 + Sam's 4 and not with Tom's 3 + Lily's 4.
 /// A mention operand is a leaf: its own holders speak for it (one with an identity set and no holder edge is not
 /// followed into its witnesses: the evidence is about what was said to be held, not about an explanation's
-/// explanations). Refused, typed: an operand without a holder, and any holder whose referent is unresolved.
+/// explanations). Refused, typed: a witness that is not a Result, a Result at any level of the walk with no operand
+/// (missing provenance is not support), an operand that is neither a Result nor a quantity, an operand without a
+/// holder, and any holder whose referent is unresolved.
 pub fn consistent(g: &Graph, witness: NodeId, of: &[Holder]) -> Result<bool, HoldersError> {
+    if g.kind(witness) != Some(NodeKind::Result) {
+        return Err(HoldersError::NotWitness { node: witness });
+    }
     let allowed = entities(of)?;
     let derived = g.types.get(names::DERIVED_FROM);
     let mut held = BTreeSet::new();
@@ -132,7 +150,8 @@ pub fn consistent(g: &Graph, witness: NodeId, of: &[Holder]) -> Result<bool, Hol
 }
 
 /// The likelihood of `witness` under the holders `of` the quantity it explains, for [`crate::cycle::identity::posterior`]:
-/// 1 when consistent, 0 when not, and 1 when no holder was said (no evidence moves nothing).
+/// 1 when consistent, 0 when not, and 1 when no holder was said (no evidence moves nothing, whatever the witness).
+/// With evidence, every refusal of [`consistent`] is the caller's: nothing defaults to support.
 pub fn likelihood(g: &Graph, witness: NodeId, of: &[Holder]) -> Result<f64, HoldersError> {
     if of.is_empty() {
         return Ok(1.0);
@@ -161,9 +180,14 @@ fn sources(
     let from: Vec<NodeId> = derived
         .map(|r| g.edges(n, r).iter().map(|e| e.dst).collect())
         .unwrap_or_default();
+    if from.is_empty() {
+        return Err(HoldersError::NoSources { node: n });
+    }
     for s in from {
         if g.kind(s) == Some(NodeKind::Result) {
             sources(g, s, derived, held, path)?;
+        } else if g.kind(s) != Some(NodeKind::Quantity) {
+            return Err(HoldersError::NotQuantity { node: s });
         } else {
             let hs = holders(g, s)?;
             if hs.is_empty() {

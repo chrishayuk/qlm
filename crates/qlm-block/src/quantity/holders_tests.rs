@@ -268,3 +268,78 @@ fn the_posterior_reweights_through_the_one_normaliser_and_refuses_what_it_cannot
         ));
     }
 }
+
+/// The guardian's rows (11:12, 15:09): with holder evidence, a witness with no provenance is refused, never full support.
+#[test]
+fn missing_provenance_is_refused_under_evidence_never_read_as_support() {
+    let (mut g, tk, _, q) = graph(2);
+    let mut w: Vec<GraphWrite> = name(tk[0], 1).into();
+    w.extend([held_by(q[0], tk[0]), held_by(q[1], tk[0])]);
+    apply_writes(&mut g, None, &w).unwrap();
+    let hs = holders(&g, q[0]).unwrap();
+    // a Result with no derived_from edge
+    let bare = g.add_node(NodeKind::Result, prov()).unwrap();
+    assert_eq!(
+        likelihood(&g, bare, &hs),
+        Err(HoldersError::NoSources { node: bare })
+    );
+    // a Token, and the quantity itself, are not witnesses
+    assert_eq!(
+        likelihood(&g, tk[1], &hs),
+        Err(HoldersError::NotWitness { node: tk[1] })
+    );
+    assert_eq!(
+        likelihood(&g, q[0], &hs),
+        Err(HoldersError::NotWitness { node: q[0] })
+    );
+    // a nested Result without sources beside a valid sibling: the missing one is refused, not hidden by the sibling
+    let edge = |from: usize, to: NodeId| GraphWrite::Edge {
+        from: Place::New(from),
+        relation: names::DERIVED_FROM.into(),
+        to: Place::Node(to),
+        weight: 1.0,
+    };
+    let node = || GraphWrite::Node {
+        kind: NodeKind::Result,
+        provenance: prov(),
+    };
+    let nested = apply_writes(
+        &mut g,
+        None,
+        &[
+            node(), // 0: the inner Result, with no operand
+            node(), // 1: the witness: q[1] and the inner Result
+            edge(1, q[1]),
+            GraphWrite::Edge {
+                from: Place::New(1),
+                relation: names::DERIVED_FROM.into(),
+                to: Place::New(0),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    let (inner, outer) = (nested.nodes[0].1, nested.nodes[1].1);
+    assert_eq!(
+        likelihood(&g, outer, &hs),
+        Err(HoldersError::NoSources { node: inner })
+    );
+    // an operand that is neither a Result nor a quantity
+    let odd = apply_writes(&mut g, None, &[node(), edge(0, tk[1])])
+        .unwrap()
+        .nodes[0]
+        .1;
+    assert_eq!(
+        likelihood(&g, odd, &hs),
+        Err(HoldersError::NotQuantity { node: tk[1] })
+    );
+}
+
+/// The neutral control, kept apart from the refusals above: when no holder was said, there is no evidence, and every
+/// witness keeps likelihood one, a sourceless one included (the posterior then equals the prior).
+#[test]
+fn no_holder_said_is_no_evidence_whatever_the_witness() {
+    let (mut g, _, _, _) = graph(0);
+    let bare = g.add_node(NodeKind::Result, prov()).unwrap();
+    assert_eq!(likelihood(&g, bare, &[]), Ok(1.0));
+}
