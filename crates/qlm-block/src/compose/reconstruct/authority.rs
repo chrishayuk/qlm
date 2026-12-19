@@ -63,6 +63,7 @@ pub const DERIVED_TYPES: [&str; 36] = [
     crate::cycle::selection::names::AWAITS,
     quantity::SAID_VALUE,
     quantity::LENGTH,
+    quantity::RECORDS,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
     effect::NUMBER,
     effect::UNKNOWN,
