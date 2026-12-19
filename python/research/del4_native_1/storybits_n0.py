@@ -60,12 +60,14 @@ def mapping(source, target_vocab):
     return out, known
 
 
-def score(qlm, ckpt, R, source):
+def score(qlm, ckpt, R, source, base_only=False):
     model = qlm.load(str(ckpt))
     # A checkpoint with a composition is scored through it, as delivery's protocol does. A base-only checkpoint
     # (native-0a) has no composition, so it uses the base model's story session: one token at a time across
     # sentences. Without story memory, each sentence gets the block's own distribution.
-    composed = model.composition is not None
+    # base_only scores a composed checkpoint's base model alone (its story session): the control that the
+    # added sections leave the base untouched.
+    composed = model.composition is not None and not base_only
     open_session = model.session if composed else model.engine.story_session
     vocab = Path(ckpt, "vocab.txt").read_text().split("\n")
     vocab = vocab[:-1] if vocab[-1] == "" else vocab
@@ -86,14 +88,14 @@ def score(qlm, ckpt, R, source):
     return logp, known, time.time() - t0, "composed session" if composed else "base story_session"
 
 
-def run(package, checkpoints, out):
+def run(package, checkpoints, out, base_only=()):
     sys.path.insert(0, str(package))
     import qlm
     R = np.load(POPULATION)
     source = source_words()
     rows, logps, info = {}, {}, {}
     for name, ckpt in checkpoints:
-        logp, known, wall, session_kind = score(qlm, ckpt, R, source)
+        logp, known, wall, session_kind = score(qlm, ckpt, R, source, name in base_only)
         finite = known & np.isfinite(logp)
         logps[name], rows[name] = logp, finite
         info[name] = dict(checkpoint=str(ckpt), checkpoint_id=json.loads(Path(ckpt, "manifest.json").read_text())["checkpoint_id"],
@@ -121,8 +123,13 @@ if __name__ == "__main__":
     parser.add_argument("package", type=Path)
     parser.add_argument("checkpoint", nargs="+", help="NAME=CHECKPOINT_DIR")
     parser.add_argument("out", type=Path)
+    parser.add_argument("--base-only", action="append", default=[], metavar="NAME",
+                        help="score this checkpoint's base model alone, without its composition")
     args = parser.parse_args()
     if args.out.exists():
         raise SystemExit(f"{args.out} exists")
     pairs = [(c.split("=", 1)[0], Path(c.split("=", 1)[1])) for c in args.checkpoint]
-    run(args.package, pairs, args.out)
+    unknown = set(args.base_only) - {n for n, _ in pairs}
+    if unknown:
+        raise SystemExit(f"--base-only names no checkpoint: {sorted(unknown)}")
+    run(args.package, pairs, args.out, set(args.base_only))
