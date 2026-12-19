@@ -51,6 +51,8 @@ ABSENT_BY_DESIGN = {"qb": "no query-band stage (format rule 6, DB-19)",
                     "roles": "deferred to N0-roles"}
 # The format-3 model-config allow-list (#238 3bb28fc1). Anything else is refused as UnknownKey, so the
 # settings go in the model provenance.
+# The arm names the stages (attention, no memory), checked by the writer against the arrays.
+ARM = "F1"
 CONFIG_KEYS = frozenset({"arm", "d", "dq", "top", "bands", "soft", "use_att", "use_memory",
                          "memory_semantics", "attention"})
 POLICIES = {k: None for k in ("search", "versions", "identity", "commit", "reweight", "wake", "retention")}
@@ -103,7 +105,7 @@ def engine(package_python_dir):
 
 def config(d, dq):
     r = SETTINGS["read"]
-    cfg = {"arm": "native-0a", "d": d, "dq": dq, "top": r["top"], "soft": r["soft"],
+    cfg = {"arm": ARM, "d": d, "dq": dq, "top": r["top"], "soft": r["soft"],
            "bands": SETTINGS["relevance"]["bands"], "use_att": True, "use_memory": False,
            "memory_semantics": None, "attention": r["attention"]}
     if set(cfg) != CONFIG_KEYS:
@@ -111,20 +113,38 @@ def config(d, dq):
     return cfg
 
 
+def decimal_strings(value):
+    """Reals as exact decimal strings (repr round-trips), since a hashed manifest holds no floats."""
+    if isinstance(value, bool) or value is None or isinstance(value, (int, str)):
+        return value
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, dict):
+        return {k: decimal_strings(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [decimal_strings(v) for v in value]
+    raise TypeError(f"cannot record {type(value).__name__} in a manifest")
+
+
 def write(qlm, out, vocab, arrays, cfg, sources, hashes, readout_sentences):
     native = {"vocab": vocab, "arrays": arrays, "ints": {}, "config": cfg,
               "model_provenance": {"writer": "del4_native_1/fit_n0a.py", "sources": sources,
                                    "absent_by_design": ABSENT_BY_DESIGN,
-                                   "settings": SETTINGS, "readout_sentences": readout_sentences},
+                                   "settings": decimal_strings(SETTINGS),
+                                   "readout_sentences": readout_sentences},
               "policies": POLICIES, "hashes": hashes}
     qlm.block.write_sections(None, str(out), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                             provenance={"writer": "del4_native_1/fit_n0a.py"}, native=native)
+                             provenance={}, native=native)  # keyed by section; native-0a writes none
 
 
-def fit_readout(learn, x, y, lam_w, lam_b, maxiter):
+def fit_readout(learn, x, y, v1, lam_w, lam_b, maxiter):
     from scipy.optimize import minimize
-    shape = (x.shape[1] + 1, int(y.max()) + 1)
+    # The width is the vocabulary plus END, never the largest target seen: a word absent from
+    # the fitted rows still needs its column.
+    shape = (x.shape[1] + 1, v1)
     y = np.asarray(y, dtype=np.int64)
+    if y.min() < 0 or y.max() >= v1:
+        raise ValueError(f"targets outside 0..{v1 - 1}")
 
     def f(theta):
         value, grad = learn.linear_nll_grad_l2(x, y, theta.reshape(shape), lam_w, lam_b)
@@ -193,15 +213,17 @@ def run(package, population_dir, out_dir, do_fit, slice_=None):
         scratch = tmp / "stage-zero-readout"
         write(qlm, scratch, vocab, {**arrays, "w": np.zeros((2 * d + 1, v1))}, cfg, sources, hashes, n_used)
         stage_id = json.loads((scratch / "manifest.json").read_text())["checkpoint_id"]
-        model = qlm.block.open_model(str(scratch))
+        model, sections = qlm.block.open_checkpoint(str(scratch))
+        if sections is not None:
+            raise RuntimeError("the stage checkpoint opened with sections; native-0a writes none")
         x, y = model.states(readout[:plan["readout_sentences"]])
-        del model
+        del model, sections
     finally:
         shutil.rmtree(tmp)
     stage("states")
     log[-1]["stage_checkpoint_id"] = stage_id
     ro = SETTINGS["readout"]
-    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), ro["lam_w"], ro["lam_b"], maxiter)
+    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), v1, ro["lam_w"], ro["lam_b"], maxiter)
     if w.shape != (2 * d + 1, v1):
         raise RuntimeError(f"readout is {w.shape}, expected {(2 * d + 1, v1)}")
     stage("readout")

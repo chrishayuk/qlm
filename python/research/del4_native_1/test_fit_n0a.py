@@ -26,6 +26,14 @@ class FitN0a(unittest.TestCase):
             ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]))
         self.assertTrue(all(v is None for v in f.POLICIES.values()))
 
+    def test_settings_hold_no_floats(self):
+        out = f.decimal_strings({"a": 0.75, "b": [1e-6, 3], "c": True, "d": None})
+        self.assertEqual(out, {"a": "0.75", "b": ["1e-06", 3], "c": True, "d": None})
+        self.assertEqual(float(out["b"][0]), 1e-6)
+        with self.assertRaises(TypeError):
+            f.decimal_strings({"x": object()})
+        self.assertNotIn("float", repr(type(f.decimal_strings(f.SETTINGS))))
+
     def test_population_other_than_the_cleared_one_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / f.MANIFEST).write_text("{}")

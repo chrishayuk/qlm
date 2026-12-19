@@ -47,6 +47,13 @@ class Integrity(unittest.TestCase):
         z = checkpoint(self.root / "z", {"e": np.zeros((3, 2)) + np.array([[0, 0], [1, 1], [0, 0]])})
         self.assertEqual(g.check(n, [z])["inherited_arrays"], [])
 
+    def test_construction_constant_rows_do_not_count(self):
+        ref = checkpoint(self.root / "r2", {"eq1": np.array([[0.3, 0.4, 1.0], [0.0, 0.0, 1.0]])})
+        n = checkpoint(self.root / "n2", {"eq1": np.array([[0.6, 0.1, 1.0], [0.0, 0.0, 1.0]])})
+        self.assertEqual(g.check(n, [ref])["inherited_arrays"], [])
+        copied = checkpoint(self.root / "n3", {"eq1": np.array([[0.3, 0.4, 1.0], [0.0, 0.0, 1.0]])})
+        self.assertIn(("eq1", str(ref), "eq1", "row 0->0"), g.check(copied, [ref])["inherited_arrays"])
+
     def test_inherited_provenance_fails(self):
         ref_w = json.loads((self.ref / "manifest.json").read_text())["arrays"]["w"]["sha256"]
         n = checkpoint(self.root / "n", {"a": np.full(2, 7.0)},

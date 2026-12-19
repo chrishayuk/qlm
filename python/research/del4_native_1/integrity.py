@@ -1,7 +1,7 @@
 """DEL4-native-0 integrity checks, run on a written checkpoint before any measurement is read.
 
 1. No inherited parameters. No native array equals a reference array, compared by dtype,
-   shape and data bytes. No non-zero row of a 2-D native array equals a row of a reference
+   shape and data bytes. No informative row (two or more non-zero entries) of a 2-D native array equals a row of a reference
    array, which catches rows copied into a matrix of a different shape.
 2. No inherited provenance. No dependency or source the native checkpoint records has a
    reference file's sha256 or a path the caller forbids.
@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 
 REFUSE_TIMEOUT_S = 120
+MIN_INFORMATIVE_NONZEROS = 2
 PROBE = ("import sys; sys.path.insert(0, sys.argv[1]); import qlm\n"
          "try:\n    qlm.load(sys.argv[2])\nexcept Exception as e:\n"
          "    print(type(e).__name__ + ': ' + str(e)); sys.exit(3)\nsys.exit(0)\n")
@@ -53,7 +54,10 @@ def _row_keys(a):
     if a.ndim != 2:
         return {}
     a = np.ascontiguousarray(a, dtype=np.float64)
-    return {hashlib.sha256(r.tobytes()).hexdigest(): i for i, r in enumerate(a) if np.any(r)}
+    # A row with fewer than two non-zero entries (a zero row, or a basis or constant row such as END's
+    # [0, ..., 0, 1] in eq1) is fixed by construction and carries no learned information.
+    return {hashlib.sha256(r.tobytes()).hexdigest(): i for i, r in enumerate(a)
+            if np.count_nonzero(r) >= MIN_INFORMATIVE_NONZEROS}
 
 
 def inherited_arrays(native, references):
