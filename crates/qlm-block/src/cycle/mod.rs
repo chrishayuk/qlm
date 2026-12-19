@@ -58,7 +58,7 @@ pub use types::{
     Version,
 };
 pub use writes::{
-    apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
+    apply_writes, entity, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
 };
 
 use qlm_alu::Value;

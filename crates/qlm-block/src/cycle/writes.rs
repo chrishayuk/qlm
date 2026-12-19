@@ -4,7 +4,8 @@
 //! listed at [`crate::compose::ComposedSession::last_writes`].
 //!
 //! A write list is **not** an effect ([`crate::effects`]): it has no content id, no roles and no state versions.
-//! It ensures Entity nodes, adds, replaces or removes edges, sets attributes and sets dense rows, nothing else. A
+//! It adds nodes, ensures Entity nodes, adds, replaces or removes edges, sets attributes and sets dense rows, nothing
+//! else. A node the list adds is named by the writes after it as [`Place::New`]. A
 //! replaced edge, attribute or row is an overwrite: the old value is gone, not superseded by a new version.
 //!
 //! **All or nothing.** Every write is checked before the first one is made: against the graph's budgets in force
@@ -46,11 +47,19 @@ pub enum Place {
     Node(NodeId),
     /// The Entity node of a word: on the graph already, or ensured by an earlier write of the same list.
     Entity(u32),
+    /// The `i`-th node this list adds ([`GraphWrite::Node`], counted from 0), added by an earlier write of it.
+    New(usize),
 }
 
 /// One write of a list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphWrite {
+    /// Add a node of `kind` with `provenance`; the writes after it name it [`Place::New`]. Token nodes are refused:
+    /// the document adds them, in order.
+    Node {
+        kind: NodeKind,
+        provenance: Provenance,
+    },
     /// Ensure the Entity node of `word` (attribute [`ENTITY_WORD`]); a new one carries `provenance`.
     Entity { word: u32, provenance: Provenance },
     /// An edge `from --relation--> to` with `weight`. `replace`: it takes the place of every `relation` edge
@@ -98,6 +107,13 @@ pub enum WriteRefusal {
     RowWidth(String),
     /// An attribute names a node that is not on the graph.
     NoReference,
+    /// A node of a kind a list cannot add (Token nodes are the document's).
+    Kind(NodeKind),
+    /// A write names a node the list has not added yet ([`Place::New`]).
+    NoNew(usize),
+    /// A write of joined list `list` names a node that list has not added yet ([`join_scoped`]): a fresh-node
+    /// reference never reaches another list's nodes.
+    NoLocalNew { list: usize, index: usize },
     /// The graph refused otherwise.
     State(StateError),
 }
@@ -124,6 +140,19 @@ impl std::fmt::Display for WriteRefusal {
                     "graph writes refused: an attribute names a node that is not on the graph"
                 )
             }
+            WriteRefusal::Kind(k) => {
+                write!(f, "graph writes refused: a list cannot add a {k:?} node")
+            }
+            WriteRefusal::NoNew(i) => {
+                write!(
+                    f,
+                    "graph writes refused: new node {i} is named before it is added"
+                )
+            }
+            WriteRefusal::NoLocalNew { list, index } => write!(
+                f,
+                "graph writes refused: settlement {list} names its new node {index} before adding it"
+            ),
             WriteRefusal::State(e) => write!(f, "graph writes refused: {e:?}"),
         }
     }
@@ -138,11 +167,13 @@ fn state(e: StateError) -> WriteRefusal {
     }
 }
 
-/// What a list wrote, in order, every node by its id: the Entity nodes it added (word, node), its edges (from,
+/// What a list wrote, in order, every node by its id: the nodes it added (kind, node), the Entity nodes it added
+/// (word, node), its edges (from,
 /// relation, to, weight, whether it replaced), the relations it cleared (node, relation), the attributes it set
 /// (node, name, value) and the rows it set (node, name). Kept by the caller for traces and replay.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AppliedWrites {
+    pub nodes: Vec<(NodeKind, NodeId)>,
     pub entities: Vec<(u32, NodeId)>,
     pub edges: Vec<(NodeId, String, NodeId, f64, bool)>,
     pub removed: Vec<(NodeId, String)>,
@@ -152,7 +183,8 @@ pub struct AppliedWrites {
 
 impl AppliedWrites {
     pub fn is_empty(&self) -> bool {
-        self.entities.is_empty()
+        self.nodes.is_empty()
+            && self.entities.is_empty()
             && self.edges.is_empty()
             && self.removed.is_empty()
             && self.attrs.is_empty()
@@ -163,6 +195,9 @@ impl AppliedWrites {
     /// the commit released, whose entries are dropped.
     pub fn remapped(self, id: impl Fn(NodeId) -> Option<NodeId>) -> AppliedWrites {
         AppliedWrites {
+            nodes: (self.nodes.into_iter())
+                .filter_map(|(k, n)| Some((k, id(n)?)))
+                .collect(),
             entities: (self.entities.into_iter())
                 .filter_map(|(w, n)| Some((w, id(n)?)))
                 .collect(),
@@ -183,6 +218,7 @@ impl AppliedWrites {
 
     /// Adds what another list wrote after this one's.
     pub fn extend(&mut self, other: AppliedWrites) {
+        self.nodes.extend(other.nodes);
         self.entities.extend(other.entities);
         self.edges.extend(other.edges);
         self.removed.extend(other.removed);
@@ -197,11 +233,70 @@ pub fn entity(g: &Graph, word: u32) -> Option<NodeId> {
     (g.with_attr(t, &Value::Int(BigInt::from(word))).first()).copied()
 }
 
-/// A source of edges while a list is checked: a node on the graph, or an Entity the list will add.
+/// A source of edges while a list is checked: a node on the graph, an Entity the list will add, or a node it adds.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Source {
     Old(NodeId),
     New(u32),
+    Fresh(usize),
+}
+
+/// Joins independently produced lists (one per settlement) into ONE list for one [`apply_writes`], keeping each
+/// list's [`Place::New`] references scoped to the list that produced them: list `k`'s `New(i)` names the `i`-th node
+/// list `k` adds, never a node of another list. A reference to a node its own list has not added (yet) is refused
+/// here, by list and index, before anything is applied, so an invalid local reference can never become valid
+/// through an earlier list's nodes.
+pub fn join_scoped<'a>(
+    lists: impl IntoIterator<Item = &'a [GraphWrite]>,
+) -> Result<Vec<GraphWrite>, WriteRefusal> {
+    let mut out = Vec::new();
+    let mut offset = 0;
+    for (k, list) in lists.into_iter().enumerate() {
+        let mut added = 0;
+        let local = |p: &Place, added: usize| match p {
+            Place::New(i) if *i < added => Ok(Place::New(offset + i)),
+            Place::New(i) => Err(WriteRefusal::NoLocalNew { list: k, index: *i }),
+            other => Ok(other.clone()),
+        };
+        for w in list {
+            let w = match w {
+                GraphWrite::Node { .. } | GraphWrite::Entity { .. } => w.clone(),
+                GraphWrite::Edge {
+                    from,
+                    relation,
+                    to,
+                    weight,
+                    replace,
+                } => GraphWrite::Edge {
+                    from: local(from, added)?,
+                    relation: relation.clone(),
+                    to: local(to, added)?,
+                    weight: *weight,
+                    replace: *replace,
+                },
+                GraphWrite::RemoveEdges { from, relation } => GraphWrite::RemoveEdges {
+                    from: local(from, added)?,
+                    relation: relation.clone(),
+                },
+                GraphWrite::Attr { at, name, value } => GraphWrite::Attr {
+                    at: local(at, added)?,
+                    name: name.clone(),
+                    value: value.clone(),
+                },
+                GraphWrite::Row { at, name, values } => GraphWrite::Row {
+                    at: local(at, added)?,
+                    name: name.clone(),
+                    values: values.clone(),
+                },
+            };
+            if matches!(w, GraphWrite::Node { .. }) {
+                added += 1;
+            }
+            out.push(w);
+        }
+        offset += added;
+    }
+    Ok(out)
 }
 
 /// Applies `writes` to `g` in order, with `token` the accepted word's Token node, if a word is being accepted
@@ -229,6 +324,8 @@ pub fn apply_writes(
     };
     // check: the nodes to add, and per source the edges it holds at each point of the list
     let mut new: BTreeSet<u32> = BTreeSet::new();
+    // the nodes the list adds so far (a later write may name `Place::New(i)` for i below this)
+    let mut fresh = 0usize;
     let mut held: BTreeMap<(Source, String), usize> = BTreeMap::new();
     let mut total: BTreeMap<Source, (usize, usize)> = BTreeMap::new(); // (now, peak)
                                                                        // nodes written on without an edge (attributes, rows): checked writable; new dense values
@@ -236,7 +333,9 @@ pub fn apply_writes(
     let mut new_rows: BTreeSet<(Source, String)> = BTreeSet::new();
     let mut widths: BTreeMap<String, usize> = BTreeMap::new();
     let mut dense = 0usize;
-    let place = |g: &Graph, new: &BTreeSet<u32>, p: &Place| match *p {
+    let place = |g: &Graph, new: &BTreeSet<u32>, fresh: usize, p: &Place| match *p {
+        Place::New(i) if i < fresh => Ok(Source::Fresh(i)),
+        Place::New(i) => Err(WriteRefusal::NoNew(i)),
         Place::Token => token.map(Source::Old).ok_or(WriteRefusal::NoToken),
         Place::Earlier(k) => earlier(k).map(Source::Old),
         Place::Node(n) if g.kind(n).is_some() => Ok(Source::Old(n)),
@@ -248,7 +347,7 @@ pub fn apply_writes(
         },
     };
     let existing = |g: &Graph, src: Source, relation: Option<&str>| match src {
-        Source::New(_) => 0,
+        Source::New(_) | Source::Fresh(_) => 0,
         Source::Old(n) => match relation {
             None => g.out_edges(n).len(),
             Some(r) => (g.types.get(r)).map_or(0, |t| g.edges(n, t).len()),
@@ -271,6 +370,12 @@ pub fn apply_writes(
             t.1 = t.1.max(t.0);
         };
         match w {
+            GraphWrite::Node { kind, .. } => {
+                if *kind == NodeKind::Token {
+                    return Err(WriteRefusal::Kind(*kind));
+                }
+                fresh += 1;
+            }
             GraphWrite::Entity { word, .. } => {
                 if entity(g, *word).is_none() {
                     new.insert(*word);
@@ -286,16 +391,16 @@ pub fn apply_writes(
                 if !weight.is_finite() {
                     return Err(WriteRefusal::Weight);
                 }
-                let src = place(g, &new, from)?;
-                place(g, &new, to)?;
+                let src = place(g, &new, fresh, from)?;
+                place(g, &new, fresh, to)?;
                 change(src, relation, &|now| if *replace { 1 } else { now + 1 });
             }
             GraphWrite::RemoveEdges { from, relation } => {
-                let src = place(g, &new, from)?;
+                let src = place(g, &new, fresh, from)?;
                 change(src, relation, &|_| 0);
             }
             GraphWrite::Attr { at, value, .. } => {
-                if let Source::Old(n) = place(g, &new, at)? {
+                if let Source::Old(n) = place(g, &new, fresh, at)? {
                     touched.insert(n);
                 }
                 if let Value::Ref(r) = value {
@@ -319,14 +424,14 @@ pub fn apply_writes(
                 if *widths.entry(name.clone()).or_insert(values.len()) != values.len() {
                     return Err(WriteRefusal::RowWidth(name.clone()));
                 }
-                let src = place(g, &new, at)?;
+                let src = place(g, &new, fresh, at)?;
                 let has = match src {
                     Source::Old(n) => {
                         touched.insert(n);
                         (g.types.get(name)).is_some_and(|t| g.dense(n, t).is_some())
                     }
                     // a node the list adds holds no row yet
-                    Source::New(_) => false,
+                    Source::New(_) | Source::Fresh(_) => false,
                 };
                 if !has && new_rows.insert((src, name.clone())) {
                     dense += values.len();
@@ -338,15 +443,18 @@ pub fn apply_writes(
     for (src, (_, peak)) in total {
         match src {
             Source::Old(n) => room.push((n, peak.saturating_sub(g.out_edges(n).len()))),
-            Source::New(_) if peak > max_edges => return Err(WriteRefusal::Budget("max_edges")),
-            Source::New(_) => {}
+            Source::New(_) | Source::Fresh(_) if peak > max_edges => {
+                return Err(WriteRefusal::Budget("max_edges"))
+            }
+            Source::New(_) | Source::Fresh(_) => {}
         }
     }
-    g.room_for(new.len(), &room).map_err(state)?;
+    g.room_for(new.len() + fresh, &room).map_err(state)?;
     g.room_for_dense(dense).map_err(state)?;
     // write
     let mut out = AppliedWrites::default();
-    let node = |g: &Graph, p: &Place| match *p {
+    let node = |g: &Graph, out: &AppliedWrites, p: &Place| match *p {
+        Place::New(i) => out.nodes[i].1,
         Place::Token => token.expect("checked"),
         Place::Earlier(k) => {
             let nodes = g.token_nodes();
@@ -360,6 +468,10 @@ pub fn apply_writes(
     };
     for w in writes {
         match w {
+            GraphWrite::Node { kind, provenance } => {
+                let n = g.add_node(*kind, provenance.clone()).map_err(state)?;
+                out.nodes.push((*kind, n));
+            }
             GraphWrite::Entity { word, provenance } => {
                 if entity(g, *word).is_none() {
                     let t = g.types.id(ENTITY_WORD);
@@ -375,7 +487,7 @@ pub fn apply_writes(
                 weight,
                 replace,
             } => {
-                let (src, dst) = (node(g, from), node(g, to));
+                let (src, dst) = (node(g, &out, from), node(g, &out, to));
                 let r = g.types.id(relation);
                 match replace {
                     true => g.set_edge(src, r, dst, *weight),
@@ -386,20 +498,20 @@ pub fn apply_writes(
                     .push((src, relation.clone(), dst, *weight, *replace));
             }
             GraphWrite::RemoveEdges { from, relation } => {
-                let src = node(g, from);
+                let src = node(g, &out, from);
                 if let Some(r) = g.types.get(relation) {
                     g.remove_edges(src, r).map_err(state)?;
                 }
                 out.removed.push((src, relation.clone()));
             }
             GraphWrite::Attr { at, name, value } => {
-                let n = node(g, at);
+                let n = node(g, &out, at);
                 let t = g.types.id(name);
                 g.set_attr(n, t, value.clone()).map_err(state)?;
                 out.attrs.push((n, name.clone(), value.clone()));
             }
             GraphWrite::Row { at, name, values } => {
-                let n = node(g, at);
+                let n = node(g, &out, at);
                 let t = g.declare_dense(name, values.len()).map_err(state)?;
                 g.set_dense(n, t, values).map_err(state)?;
                 out.rows.push((n, name.clone()));
