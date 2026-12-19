@@ -79,9 +79,11 @@ pub mod keys {
 /// One edit of the working graph by a caller.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEdit {
-    /// A mention's value changed from `old` to `new`.
+    /// Mention `mention`'s value changed from `old` to `new`: `version` is the new version of the mention that holds
+    /// it (`version --version_of--> mention`); `mention` keeps `old` as history.
     MentionValue {
         mention: NodeId,
+        version: NodeId,
         old: Value,
         new: Value,
     },
@@ -125,7 +127,9 @@ impl GraphEdit {
     pub fn to_json(&self) -> Json {
         use keys as k;
         match self {
-            GraphEdit::MentionValue { mention, old, new } => json!({
+            GraphEdit::MentionValue {
+                mention, old, new, ..
+            } => json!({
                 k::KIND: k::MENTION_VALUE, k::PROVENANCE: PROVENANCE,
                 k::MENTION: mention, k::OLD: old.to_string(), k::NEW: new.to_string()}),
             GraphEdit::Repoint { mention, from, to } => json!({
@@ -161,9 +165,10 @@ impl GraphEdit {
     /// The nodes it edited (each is marked with [`NODE_MARK`]).
     pub fn nodes(&self) -> Vec<NodeId> {
         match *self {
-            GraphEdit::MentionValue { mention, .. } | GraphEdit::Repoint { mention, .. } => {
-                vec![mention]
-            }
+            GraphEdit::MentionValue {
+                mention, version, ..
+            } => vec![mention, version],
+            GraphEdit::Repoint { mention, .. } => vec![mention],
             GraphEdit::SlotSet { node, .. }
             | GraphEdit::SlotClear { node, .. }
             | GraphEdit::TokenSet { node, .. } => vec![node],
@@ -365,6 +370,8 @@ fn committed_dependant(g: &Graph, n: NodeId) -> Option<NodeId> {
 }
 
 fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
+    use crate::cycle::{apply_writes, GraphWrite, Place};
+    use crate::effects::state::names::VERSION_OF;
     let (m, q) = mention(g, n)?;
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));
@@ -376,16 +383,74 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     }
     let old =
         (g.attr(n, q.value).cloned()).ok_or_else(|| format!("mention {n} without a value"))?;
-    // the value and its revision change together: what was computed from the old value (every node up to the newest
-    // id now) is history, not eligible for current computation (cycle::selection::is_eligible, plan #218 C6)
-    let changed = g.types.id(crate::cycle::selection::names::CHANGED_AFTER);
-    let newest = g.len().checked_sub(1).ok_or("an edit of an empty graph")?;
-    g.set_attr(n, q.value, v.clone())
-        .map_err(|e| format!("{e:?}"))?;
-    g.set_attr(n, changed, Value::int(newest as i64))
-        .map_err(|e| format!("{e:?}"))?;
+    // the edit is a new version of the mention (C2, S1-1): the old one keeps its value and every edge, so what was
+    // computed from it still reaches the exact value it read, and is no longer current (plan #218, C6). The new
+    // version has the old one's attributes and role edges, the new value, and no identity: the Results that explained
+    // the old value do not explain the new one. The Token's mention is the new version. All or nothing.
+    let mut prov = g
+        .provenance(n)
+        .cloned()
+        .ok_or_else(|| format!("mention {n} without provenance"))?;
+    prov.mode = Mode::Intervention;
+    let new = || Place::New(0);
+    let mut w = vec![GraphWrite::Node {
+        kind: NodeKind::Quantity,
+        provenance: prov,
+    }];
+    w.push(GraphWrite::Attr {
+        at: new(),
+        name: g.types.name(q.value).to_string(),
+        value: v.clone(),
+    });
+    for t in [m.word, m.skip, m.offset] {
+        if let Some(a) = g.attr(n, t) {
+            w.push(GraphWrite::Attr {
+                at: new(),
+                name: g.types.name(t).to_string(),
+                value: a.clone(),
+            });
+        }
+    }
+    let version_of = g.types.get(VERSION_OF);
+    for e in g.out_edges(n) {
+        if e.rel == m.is || Some(e.rel) == version_of {
+            continue;
+        }
+        w.push(GraphWrite::Edge {
+            from: new(),
+            relation: g.types.name(e.rel).to_string(),
+            to: Place::Node(e.dst),
+            weight: e.weight,
+        });
+    }
+    let mentions = g.types.name(m.mentions).to_string();
+    for token in g.incoming(n, m.mentions) {
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(token),
+            relation: mentions.clone(),
+        });
+        for e in g.edges(token, m.mentions) {
+            let to = if e.dst == n {
+                new()
+            } else {
+                Place::Node(e.dst)
+            };
+            w.push(GraphWrite::Edge {
+                from: Place::Node(token),
+                relation: mentions.clone(),
+                to,
+                weight: e.weight,
+            });
+        }
+    }
+    w.push(crate::slots::supersede(Place::Node(n), new()));
+    let applied = apply_writes(g, None, &w).map_err(|e| e.to_string())?;
+    let version = (applied.nodes.first())
+        .map(|x| x.1)
+        .ok_or("the mention's new version was not written")?;
     Ok(GraphEdit::MentionValue {
         mention: n,
+        version,
         old,
         new: v,
     })
@@ -417,14 +482,14 @@ fn derives_from(
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     editable_mention(g, n)?;
-    // a held Result that is history (computed from a value an edit has since changed) is never a mention's identity;
+    // a held Result that is history (computed from a version an edit has since superseded) is never a mention's identity;
     // the write's own checks refuse any other target first
     if g.kind(to) == Some(NodeKind::Result)
         && crate::cycle::selection::is_held(g, to)
         && !crate::cycle::selection::is_eligible(g, to).map_err(MentionEditError::Eligibility)?
     {
         return Err(MentionEditError::Refused(format!(
-            "Result {to} is history: it was computed from a value an edit has since changed"
+            "Result {to} is history: it was computed from a version an edit has since superseded"
         )));
     }
     Ok(write_repoint(g, n, to)?)

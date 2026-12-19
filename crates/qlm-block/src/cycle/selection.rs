@@ -86,11 +86,6 @@ pub mod names {
     /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) reads (and, as they migrate,
     /// the lifetime traversal, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
     pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
-    /// Integer attribute of a source node whose value an edit changed: the highest node id the graph held when it
-    /// changed. A node computed from it no later than that id was computed from the old value: it is history, not
-    /// eligible for current computation ([`super::is_eligible`]). Written by the edit, in the same change as the
-    /// value; never cleared.
-    pub const CHANGED_AFTER: &str = "revision/changed_after";
 }
 
 /// When a read's gate opens.
@@ -291,19 +286,19 @@ pub fn is_held(g: &Graph, n: NodeId) -> bool {
             }))
 }
 
-/// Whether node `n` is eligible for current computation (plan #218, C6): it is not expired or rejected, and nothing it
-/// depends on over [`names::DEPENDENCY`] changed after it was computed. Historical truth and current eligibility are
-/// separate: a held Result computed from a value an edit later changed stays held (it explains what was observed) and
-/// inspectable, but it is not eligible, so no read consumes it as an operand. Computed from the graph each time, never
-/// stored. Recursively:
-/// - a direct source whose [`names::CHANGED_AFTER`] is at least `n`'s id makes `n` ineligible (it read the old value);
+/// Whether node `n` is eligible for current computation (plan #218, C6): it is not expired or rejected, and everything
+/// it depends on over [`names::DEPENDENCY`] is current. Historical truth and current eligibility are separate: an edit
+/// writes a new version of what it changes (C2, [`crate::slots::supersede`]), the old version keeps what it held, and a
+/// Result computed from it stays held (it explains what was observed) and reaches the exact value it read, but it is
+/// not eligible, so no read consumes it as an operand. Computed from the graph each time, never stored. Recursively:
+/// - a direct source that is not current ([`crate::slots::is_current`]: superseded or retired) makes `n` ineligible;
 /// - a source Result must itself be eligible;
-/// - a source that is not a Result (a mention) with identity candidates must have at least one eligible candidate (an
-///   explanation whose every witness is stale is stale). A mention with no identity is an observation: eligible.
+/// - a mention source with identity candidates must have at least one eligible candidate (an explanation whose every
+///   witness is stale is stale). A mention with no identity is an observation: eligible.
 ///
 /// Committed Results are eligible: an edit that would change one is refused before any mutation. Each node is visited
-/// once. Refused, never defaulted: a revision that is not a node id ([`EligibilityError::Revision`]) and a dependency
-/// cycle ([`EligibilityError::Cycle`]; the write plan refuses one, so meeting it means the graph was written around it).
+/// once. A dependency cycle is refused ([`EligibilityError::Cycle`]; the write plan refuses one, so meeting it means the
+/// graph was written around it), never defaulted.
 pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
     let mut memo = std::collections::HashMap::new();
     eligible(g, n, &mut memo)
@@ -312,8 +307,6 @@ pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
 /// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EligibilityError {
-    /// Node `node`'s [`names::CHANGED_AFTER`] is not a non-negative integer that fits a node id.
-    Revision { node: NodeId },
     /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
     Cycle { node: NodeId },
 }
@@ -321,11 +314,6 @@ pub enum EligibilityError {
 impl std::fmt::Display for EligibilityError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            EligibilityError::Revision { node } => write!(
-                f,
-                "eligibility: node {node}'s {} is not a node id",
-                names::CHANGED_AFTER
-            ),
             EligibilityError::Cycle { node } => {
                 write!(f, "eligibility: a dependency cycle through node {node}")
             }
@@ -341,20 +329,6 @@ enum Walk {
     /// Being decided: meeting it again is a cycle.
     InProgress,
     Decided(bool),
-}
-
-/// Whether source `d` was unchanged when `n` was computed: no revision, or one before `n`.
-fn unchanged_for(g: &Graph, d: NodeId, n: NodeId) -> Result<bool, EligibilityError> {
-    let Some(t) = g.types.get(names::CHANGED_AFTER) else {
-        return Ok(true);
-    };
-    match g.attr(d, t) {
-        None => Ok(true),
-        Some(Value::Int(at)) => num_traits::ToPrimitive::to_usize(at)
-            .map(|at| at < n)
-            .ok_or(EligibilityError::Revision { node: d }),
-        Some(_) => Err(EligibilityError::Revision { node: d }),
-    }
 }
 
 fn eligible(
@@ -377,7 +351,7 @@ fn eligible(
         let mut ok = true;
         if let Some(from) = g.types.get(names::DERIVED_FROM) {
             for d in g.edges(n, from).into_iter().map(|e| e.dst) {
-                if !unchanged_for(g, d, n)? || !eligible(g, d, memo)? {
+                if !crate::slots::is_current(g, d) || !eligible(g, d, memo)? {
                     ok = false;
                     break;
                 }

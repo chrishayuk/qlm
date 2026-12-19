@@ -136,6 +136,7 @@ fn a_value_edit_changes_the_read_and_is_recorded() {
         b.graph_edits(),
         [GraphEdit::MentionValue {
             mention: three,
+            version: b.mentions()[0].node,
             old: "3".parse().unwrap(),
             new: "40".parse().unwrap()
         }]
@@ -676,4 +677,104 @@ fn a_mention_edit_under_a_committed_result_is_refused_with_nothing_changed() {
         value: "4".parse().unwrap(),
     })
     .unwrap();
+}
+
+/// The guardian's as-of regression (#216, finding 3): an edit writes a new version of the mention, so successive edits
+/// 3 → 4 → 5 leave a chain of versions, each keeping the value it held. Each read computes from the version current
+/// at its time, and every Result reaches exactly the value it read: the first read's from 3, the second's from 4, the
+/// third's from 5. Only the newest are current; the earlier ones are held history, and none is an operand.
+#[test]
+fn successive_mention_edits_keep_each_version_and_each_result_reads_its_own() {
+    use qlm_block::cycle::selection::is_eligible;
+    let version_of = |s: &Session| s.document().graph().types.get("version_of").unwrap();
+    // the Results of the newest Goal derived from a version of the first mention, with that version's value
+    let read_from = |s: &Session, chain: &[NodeId]| -> Vec<(NodeId, Value)> {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+        (g.edges(goal, t.candidate).iter().map(|e| e.dst))
+            .filter(|&r| g.kind(r) == Some(NodeKind::Result))
+            .flat_map(|r| {
+                (g.edges(r, t.derived_from).into_iter())
+                    .filter(|e| chain.contains(&e.dst))
+                    .map(move |e| (r, e.dst))
+                    .collect::<Vec<_>>()
+            })
+            .map(|(r, v)| (r, g.attr(v, t.value).unwrap().clone()))
+            .collect()
+    };
+    let edit = |s: &mut Session, v: &str| {
+        let m = s.mentions()[0].node;
+        s.apply_graph_edit(R::MentionValue {
+            mention: m,
+            value: v.parse().unwrap(),
+        })
+        .unwrap();
+    };
+    let again = ["and", "4", "?", "END", "answer", ":"];
+    let mut s = say_seven("and");
+    let v0 = s.mentions()[0].node;
+    // the first read's offer has expired: its Results are the ones the said 7 holds
+    let first: Vec<(NodeId, Value)> = {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        (said_seven(&s).1.into_iter())
+            .filter(|(r, _)| g.edges(*r, t.derived_from).iter().any(|e| e.dst == v0))
+            .map(|(r, _)| (r, g.attr(v0, t.value).unwrap().clone()))
+            .collect()
+    };
+    edit(&mut s, "4");
+    let v1 = s.mentions()[0].node;
+    push_words(&mut s, &["END"]);
+    push_words(&mut s, &again);
+    s.next_log_probs().unwrap();
+    let second = read_from(&s, &[v1]);
+    push_words(&mut s, &["7", "END"]);
+    edit(&mut s, "5");
+    let v2 = s.mentions()[0].node;
+    push_words(&mut s, &again);
+    s.next_log_probs().unwrap();
+    let third = read_from(&s, &[v2]);
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    // the chain: each version supersedes the one before and keeps its own value
+    let vo = version_of(&s);
+    assert_eq!(
+        g.edges(v1, vo).iter().map(|e| e.dst).collect::<Vec<_>>(),
+        [v0]
+    );
+    assert_eq!(
+        g.edges(v2, vo).iter().map(|e| e.dst).collect::<Vec<_>>(),
+        [v1]
+    );
+    for (v, want) in [(v0, 3), (v1, 4), (v2, 5)] {
+        assert_eq!(
+            g.attr(v, t.value),
+            Some(&Value::int(want)),
+            "version {v} keeps its value"
+        );
+    }
+    // each read's Results reach exactly the value they read
+    for (stage, results, want) in [(0, &first, 3), (1, &second, 4), (2, &third, 5)] {
+        assert!(
+            !results.is_empty(),
+            "read {stage} computed from the mention"
+        );
+        for (r, v) in results.iter() {
+            assert_eq!(v, &Value::int(want), "read {stage}'s Result {r}");
+        }
+    }
+    // only the newest read's Results are current
+    for (r, _) in first.iter().chain(second.iter()) {
+        assert_eq!(is_eligible(&g, *r), Ok(false), "Result {r} is history");
+    }
+    for (r, _) in third.iter() {
+        assert_eq!(is_eligible(&g, *r), Ok(true), "Result {r} is current");
+    }
+    drop(g);
+    assert_eq!(
+        s.replay_difference().unwrap(),
+        None,
+        "replay reproduces the chain"
+    );
 }

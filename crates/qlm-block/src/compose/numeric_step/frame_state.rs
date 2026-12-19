@@ -418,7 +418,7 @@ impl NumericStep {
                 let Some(k) = s.clone().find(|&k| tokens_at[k] == at) else {
                     continue; // a mention of another segment of this word
                 };
-                // only an eligible Result is an operand: one computed from a value an edit has since changed is
+                // only an eligible Result is an operand: one computed from a version an edit has since superseded is
                 // history, and the mention stands for its own observed value (plan #218, C6)
                 let mut current: Vec<NodeId> = Vec::new();
                 for r in g.edges(m, t.is).into_iter().map(|e| e.dst) {
@@ -495,7 +495,7 @@ impl NumericStep {
                 && g.attr(e.dst, t.expired) != yes
                 && g.attr(e.dst, t.value) == Some(value)
                 && !used.contains(&e.dst);
-            // history (computed from a value an edit has since changed) is never an operand (C6)
+            // history (computed from a version an edit has since superseded) is never an operand (C6)
             if !candidate || !crate::cycle::selection::is_eligible(g, e.dst)? {
                 continue;
             }
