@@ -70,26 +70,27 @@ impl IdentityReason {
 /// The closed set of the pending relation's qualifiers. A name that might be new is not pending: it gets an identity
 /// set with an [`IdentityReason::Introduced`] candidate. Waking is not on the edge: a waiting computation resumes
 /// through the one revision signal (eligibility, C6). D4 adds the roles its binding writes retire (operand, unit) when
-/// those writes exist; [`PendingRole::Holder`] is the slot binding's (S2b).
+/// those writes exist; [`PendingRole::Binding`] is the slot binding's (S2b).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum PendingRole {
     /// The node's identity (a pronoun with no antecedent yet, "the other one"); an identity write retires it.
     Identity,
-    /// The binding this mention holds: its holder or target is not resolved to one referent yet, so no binding was
-    /// written (a binding never takes a share). It sits on a mention that has an identity set; the binding written
-    /// once the mention resolves retires it (D4's wake, S2b-2).
-    Holder,
+    /// A slot binding waits on this mention: the mention (its holder or its target) is not resolved to one referent
+    /// yet, so no binding was written (a binding never takes a share). It sits on each unresolved mention of the
+    /// binding, which has an identity set; the binding, written once all of them resolve, retires every one in the
+    /// same list (D4's wake, S2b-2).
+    Binding,
 }
 
 impl PendingRole {
     /// Every role, in declaration order.
-    pub const ALL: [PendingRole; 2] = [PendingRole::Identity, PendingRole::Holder];
+    pub const ALL: [PendingRole; 2] = [PendingRole::Identity, PendingRole::Binding];
 
     /// The interned name of this role as a pending edge's qualifier.
     pub const fn qualifier(self) -> &'static str {
         match self {
             PendingRole::Identity => "pending.role/identity",
-            PendingRole::Holder => "pending.role/holder",
+            PendingRole::Binding => "pending.role/binding",
         }
     }
 

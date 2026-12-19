@@ -163,7 +163,7 @@ fn more_candidates_than_the_policy_allows_refuses_the_write() {
     ));
 }
 
-// ---- S2b-1: reads marginalise over identity assignments; bindings wait on Holder ----
+// ---- S2b-1: reads marginalise over identity assignments; bindings wait on their mentions ----
 
 /// A fixture policy (test data, not a delivered checkpoint): a mention of a word with Entities also proposes a new one
 /// beside them (so the n-th mention of a word has n candidates), three at most, and a read may marginalise over up to
@@ -207,16 +207,16 @@ fn last_span(g: &qlm_wgraph::Graph, end: u32) -> Vec<usize> {
 }
 
 #[test]
-fn holder_is_a_declared_pending_role() {
+fn binding_is_a_declared_pending_role() {
     use qlm_block::cycle::identity::PendingRole;
-    assert!(PendingRole::ALL.contains(&PendingRole::Holder));
-    let q = PendingRole::Holder.qualifier();
-    assert_eq!(PendingRole::from_qualifier(q), Some(PendingRole::Holder));
+    assert!(PendingRole::ALL.contains(&PendingRole::Binding));
+    let q = PendingRole::Binding.qualifier();
+    assert_eq!(PendingRole::from_qualifier(q), Some(PendingRole::Binding));
     assert_ne!(q, PendingRole::Identity.qualifier());
 }
 
 #[test]
-fn an_unresolved_binding_waits_on_its_holder_and_writes_no_version() {
+fn an_unresolved_binding_waits_on_each_unresolved_mention_and_writes_no_version() {
     use qlm_block::cycle::identity::{pending, PendingRole};
     let m = model();
     let c = composition(&m, BESIDE);
@@ -238,11 +238,15 @@ fn an_unresolved_binding_waits_on_its_holder_and_writes_no_version() {
             assert_eq!(label(&g, set[0].node), label(&g, set[1].node));
         }
         for (role, scope) in pending(&g, t).unwrap() {
-            assert_eq!(role, PendingRole::Holder);
+            assert_eq!(role, PendingRole::Binding);
             assert_eq!(g.kind(scope), Some(NodeKind::Sentence));
             assert!(scope < t, "it waits in its own sentence");
-            assert_eq!(set.len(), 2, "only an unresolved mention waits");
+            assert!(set.len() >= 2, "only an unresolved mention waits");
             waiting.push(t);
+        }
+        // every unresolved mention of the span waits (a holder's or a target's): resolving any of them wakes it
+        if set.len() >= 2 {
+            assert!(waiting.contains(&t), "unresolved mention {t} is not marked");
         }
     }
     assert!(!waiting.is_empty(), "the second span's binding waits");
@@ -324,13 +328,17 @@ fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
     let (at, mention, first, beside) = {
         let g = probe.document().graph();
         let tokens = last_span(&g, m.end() as u32);
+        // a waiting mention whose first candidate holds slots: the reads after it start from that holder
+        let holds =
+            |e: usize| (g.out_edges(e).iter()).any(|x| g.types.name(x.rel).starts_with("slot/"));
         let (i, t) = (tokens.iter().copied().enumerate())
             .find(|&(_, t)| {
                 !qlm_block::cycle::identity::pending(&g, t)
                     .unwrap()
                     .is_empty()
+                    && holds(candidates(&g, t).unwrap()[0].node)
             })
-            .expect("a waiting mention");
+            .expect("a waiting holder mention");
         let set = candidates(&g, t).unwrap();
         assert_eq!(set.len(), 3);
         (i, t, set[0].node, set[2].node)

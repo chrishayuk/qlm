@@ -5,7 +5,7 @@
 //!
 //! A mention whose identity set was written earlier (at its Token's push, S2b) keeps it: the set is reused, never
 //! constructed again. A binding needs one referent: a set of several candidates is [`Referred::Several`], and the
-//! caller waits ([`crate::cycle::identity::PendingRole::Holder`]), never picks.
+//! caller waits ([`crate::cycle::identity::PendingRole::Binding`]), never picks.
 
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};

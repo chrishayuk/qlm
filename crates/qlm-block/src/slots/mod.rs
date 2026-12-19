@@ -392,21 +392,27 @@ impl<'a> SlotView<'a> {
             let target = referents.of(&mut list, value, mention(value_at), &observed_prov)?;
             let (holder, target) = match (holder, target) {
                 (Referred::One(h), Referred::One(t)) => (h, t),
-                // a binding never takes a share: it waits on its holder's mention, in that mention's Sentence
-                _ => {
-                    let Some(Place::Node(m)) = mention(key_at) else {
-                        return Err(SlotWriteError::Unscoped { word: key });
-                    };
-                    if !waiting.contains(&m) && !self.waits(m, PendingRole::Holder)? {
-                        let scope = self
-                            .sentence_of(m)
-                            .ok_or(SlotWriteError::Unscoped { word: key })?;
-                        list.push(GraphWrite::Pending {
-                            at: Place::Node(m),
-                            scope: Place::Node(scope),
-                            role: PendingRole::Holder,
-                        });
-                        waiting.push(m);
+                // a binding never takes a share: it waits on each of its unresolved mentions (holder's, target's or
+                // both), each in its own Sentence, so resolving any of them wakes it
+                (holder, target) => {
+                    let unresolved = [(holder, key, key_at), (target, value, value_at)];
+                    for (r, word, at) in unresolved {
+                        if r != Referred::Several {
+                            continue;
+                        }
+                        let Some(Place::Node(m)) = mention(at) else {
+                            return Err(SlotWriteError::Unscoped { word });
+                        };
+                        if !waiting.contains(&m) && !self.waits(m, PendingRole::Binding)? {
+                            let scope =
+                                (self.sentence_of(m)).ok_or(SlotWriteError::Unscoped { word })?;
+                            list.push(GraphWrite::Pending {
+                                at: Place::Node(m),
+                                scope: Place::Node(scope),
+                                role: PendingRole::Binding,
+                            });
+                            waiting.push(m);
+                        }
                     }
                     continue;
                 }

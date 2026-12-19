@@ -46,7 +46,7 @@ pub enum SlotWriteError {
     /// A mention's identity set could not be constructed ([`crate::cycle::construct`]).
     Identity(crate::cycle::construct::ConstructError),
     /// A binding of `word` whose referent is unresolved and has no mention (or no Sentence) to wait in: a binding
-    /// never takes a share, and without a scope it cannot wait ([`crate::cycle::identity::PendingRole::Holder`]).
+    /// never takes a share, and without a scope it cannot wait ([`crate::cycle::identity::PendingRole::Binding`]).
     Unscoped { word: u32 },
     /// A word-keyed caller that names one Entity (a comparison, a display, an edit by word, a read without an
     /// identified mention) of a word several Entities carry: refused, never a choice among them.
