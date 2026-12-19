@@ -3,14 +3,14 @@
 
 /// The L-BFGS two-loop recursion over the last `memory` curvature pairs (pairs with s.y <= 0
 /// are skipped, so the implied inverse Hessian stays positive definite).
-pub(super) struct Lbfgs {
+pub(in crate::fit) struct Lbfgs {
     memory: usize,
     s: std::collections::VecDeque<Vec<f64>>,
     y: std::collections::VecDeque<Vec<f64>>,
 }
 
 impl Lbfgs {
-    pub(super) fn new(memory: usize) -> Self {
+    pub(in crate::fit) fn new(memory: usize) -> Self {
         Lbfgs {
             memory: memory.max(1),
             s: Default::default(),
@@ -18,7 +18,7 @@ impl Lbfgs {
         }
     }
 
-    pub(super) fn push(&mut self, s: Vec<f64>, y: Vec<f64>) {
+    pub(in crate::fit) fn push(&mut self, s: Vec<f64>, y: Vec<f64>) {
         if dot(&s, &y) > 1e-12 * norm(&s) * norm(&y) {
             if self.s.len() == self.memory {
                 self.s.pop_front();
@@ -29,7 +29,7 @@ impl Lbfgs {
         }
     }
 
-    pub(super) fn direction(&self, g: &[f64]) -> Vec<f64> {
+    pub(in crate::fit) fn direction(&self, g: &[f64]) -> Vec<f64> {
         let mut q = g.to_vec();
         let k = self.s.len();
         let mut alpha = vec![0.0; k];
@@ -60,14 +60,14 @@ impl Lbfgs {
     }
 }
 
-pub(super) fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(in crate::fit) fn dot(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
 
-pub(super) fn norm(a: &[f64]) -> f64 {
+pub(in crate::fit) fn norm(a: &[f64]) -> f64 {
     dot(a, a).sqrt()
 }
 
-pub(super) fn sub(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(in crate::fit) fn sub(a: &[f64], b: &[f64]) -> Vec<f64> {
     a.iter().zip(b).map(|(x, y)| x - y).collect()
 }

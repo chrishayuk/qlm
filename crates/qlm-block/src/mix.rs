@@ -88,7 +88,7 @@ pub(crate) fn log_linear_recorded(
     let additions = other_p
         .iter()
         .enumerate()
-        .map(|(i, p)| (i, w * p.max(floor).ln()));
+        .map(|(i, p)| (i, w * log_term(*p, floor)));
     Reduction::LogScore
         .recorded(base, additions, None, record)
         .ok_or_else(|| "the log-linear mixture has no mass".into())
@@ -349,4 +349,8 @@ pub fn linear_in_probability(
     Reduction::Mass(floor)
         .apply(base, additions, None)
         .expect("probability additions do not renormalise")
+}
+
+pub(crate) fn log_term(probability: f64, floor: f64) -> f64 {
+    probability.max(floor).ln()
 }

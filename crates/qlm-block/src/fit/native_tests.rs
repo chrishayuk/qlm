@@ -1,0 +1,198 @@
+use super::*;
+use crate::compose::edit_request::GraphEditRequest;
+use crate::{bench_data, ExactConfig};
+
+const LIMITS: Limits = Limits {
+    positions: 20,
+    values: 2000,
+    iterations: 100,
+    trials: 20,
+    memory: 5,
+    gtol: 1e-7,
+    ftol: 1e-10,
+};
+
+fn fixture() -> (Model, Arc<ExactMemory>, ExactMixConfig) {
+    let m = bench_data::model(bench_data::Sizes::SMALL, false, 21);
+    let end = m.end() as u32;
+    let mem = ExactMemory::build_documents(
+        &[&[1, end, 2, 3, end], &[2, end, 3, 1, end]],
+        m.v1(),
+        ExactConfig {
+            order: 3,
+            discount: 0.75,
+            floor: 0.01,
+        },
+    )
+    .unwrap();
+    (
+        m,
+        Arc::new(mem),
+        ExactMixConfig {
+            k_base: 0.7,
+            w: 0.3,
+            floor: 1e-30,
+            prefix: vec![end],
+        },
+    )
+}
+
+#[test]
+fn every_observation_matches_execution_including_end_reset_edit_and_replay() {
+    let (m, mem, p) = fixture();
+    let docs = [vec![vec![1], vec![2, 3]], vec![vec![2]]];
+    let end = m.end() as u32;
+    let acquired = rows(&m, mem.clone(), &p, &docs, LIMITS, &|| false).unwrap();
+    assert_eq!(acquired.len(), 7);
+    let c = Composition::new(
+        ComposeConfig {
+            end,
+            unk: None,
+            stages: vec![StageConfig::Exact(p.clone())],
+            spell: None,
+            top: vec![],
+        },
+        ComposeData {
+            exact: Some(mem.clone()),
+            ..Default::default()
+        },
+        m.v1(),
+    )
+    .unwrap();
+    let mut i = 0;
+    for seq in [vec![1, end, 2, 3, end], vec![2, end]] {
+        let mut s = c.session(&m, Policy::Threshold, seq.len() + 2).unwrap();
+        for t in seq {
+            let r = &acquired[i];
+            assert_eq!(r.target, t as usize);
+            assert_eq!(r.base, s.base().next_log_probs());
+            assert_eq!(
+                crate::mix::log_linear(&r.base, &r.memory, p.k_base, p.w, p.floor).unwrap(),
+                s.next_log_probs().unwrap()
+            );
+            s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+            i += 1;
+        }
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
+    assert_eq!(acquired[0].memory, mem.dist(&[end]).unwrap());
+    assert_eq!(acquired[0].memory, acquired[5].memory);
+    let mut s = c.session(&m, Policy::Threshold, 8).unwrap();
+    for t in [1, end] {
+        s.push_unscored_from(t, qlm_wgraph::Mode::Observed).unwrap();
+    }
+    let node = s.document().graph().token_nodes()[0];
+    s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 2 })
+        .unwrap();
+    let (_, after) = s.exact_inputs().unwrap();
+    assert_ne!(after, acquired[2].memory);
+    assert_eq!(after, mem.dist(&[2, end]).unwrap());
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn mixture_gradients_are_local_and_match_central_differences() {
+    let (m, mem, p) = fixture();
+    let train = rows(&m, mem, &p, &[vec![vec![2, 1, 3]]], LIMITS, &|| false).unwrap();
+    let f = |x: &[f64]| objective(&train, p.floor, x, &|| false).unwrap();
+    let x = [0.8, 0.3];
+    for i in 0..2 {
+        let mut lo = x;
+        let mut hi = x;
+        lo[i] -= 1e-6;
+        hi[i] += 1e-6;
+        assert!((f(&x).1[i] - (f(&hi).0 - f(&lo).0) / 2e-6).abs() < 1e-7);
+    }
+    let expected = train.iter().map(|r| -r.base[r.target]).sum::<f64>() / train.len() as f64;
+    assert!((f(&[1., 0.]).0 - expected).abs() < 1e-12);
+}
+
+#[test]
+fn bounded_local_estimates_and_explicit_refusals() {
+    let (m, mem, p) = fixture();
+    let docs = [vec![vec![2, 1, 3], vec![1, 2]]];
+    let fit = |limits| readout(&m, &docs, [0.1, 0.1], limits, &|| false);
+    let a = fit(LIMITS).unwrap();
+    assert_eq!(a.positions, 7);
+    assert_eq!(a.parameters, fit(LIMITS).unwrap().parameters);
+    assert_eq!(
+        fit(Limits {
+            iterations: 1,
+            ..LIMITS
+        })
+        .unwrap_err(),
+        Refusal::Iterations
+    );
+    assert_eq!(
+        fit(Limits {
+            values: 1,
+            ..LIMITS
+        })
+        .unwrap_err(),
+        Refusal::Limit
+    );
+    assert_eq!(
+        fit(Limits {
+            positions: 6,
+            ..LIMITS
+        })
+        .unwrap_err(),
+        Refusal::Limit
+    );
+    assert_eq!(
+        readout(&m, &docs, [0., 0.], LIMITS, &|| true).unwrap_err(),
+        Refusal::Cancelled
+    );
+    assert!(matches!(
+        readout(&m, &[vec![vec![m.end() as u32]]], [0., 0.], LIMITS, &|| {
+            false
+        }),
+        Err(Refusal::Token { .. })
+    ));
+    let (fit, base, check, control) =
+        mixture(&m, mem, p, &docs, &[vec![vec![3, 2]]], LIMITS, &|| false).unwrap();
+    assert!(fit.loss < base && check.is_finite() && control.is_finite());
+}
+
+#[test]
+fn readout_features_match_every_frozen_reference_row_before_push() {
+    let (model, _, _) = fixture();
+    let docs = [vec![vec![2, 2, 1], vec![3]], vec![vec![1, 2]]];
+    let mut expected = Vec::new();
+    for doc in &docs {
+        for sentence in doc {
+            let mut ids: Vec<usize> = sentence.iter().map(|&t| t as usize).collect();
+            ids.push(model.end());
+            let x = model
+                .execute(&ids, &Policy::Threshold, crate::Mode::Inspect)
+                .provenance
+                .unwrap()
+                .x;
+            expected.extend(
+                ids.into_iter()
+                    .zip(x.chunks_exact(model.width()).map(<[f64]>::to_vec)),
+            );
+        }
+    }
+    let mut seen = Vec::new();
+    walk(
+        &model,
+        vec![],
+        ComposeData::default(),
+        &docs,
+        (LIMITS, model.width()),
+        &|| false,
+        |s, t| {
+            assert!(s.base().token_graph_ref().is_some());
+            let g = s.document().graph();
+            assert_eq!(g.token_nodes().len(), s.pushed());
+            if s.pushed() >= 2 {
+                assert_ne!(g.token_nodes()[0], g.token_nodes()[1]);
+            }
+            seen.push((t, s.base().readout_input()));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, expected);
+}

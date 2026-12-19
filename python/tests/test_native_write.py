@@ -21,7 +21,7 @@ import tempfile
 import numpy as np
 import qlm
 from qlm.block import open_checkpoint, write_sections
-from qlm.learn import ExactMemory
+from qlm.learn import ExactMemory, native_readout, native_mixture
 
 V, D, DQ = 6, 4, 3
 Q1 = DQ + 1
@@ -130,10 +130,40 @@ try:
     docs = ExactMemory.from_documents([[1, 2], [0, 1, 3], [0, 1, 3]], 4, order=3, discount=0.75, floor=0.01)
     assert list(docs.rows) == [4, 1, 1]
     assert abs(docs.dist([1]).sum() - 1.) < 1e-12
+    # Synthetic contracts only. Verify the fitted head against the independent
+    # array reference and check the exact objective against an ordinary session.
+    limits = dict(positions=20, values=1000, iterations=100, trials=30, memory=5, ftol=1e-10, gtol=1e-7)
+    parts = native()
+    train = [[[0, 1], [2, 3]], [[2, 1, 4]]]
+    holdout = [[[1, 4, 0]]]
+    refused("pre-existing readout", lambda: native_readout(parts, train, [.1, .1], limits))
+    del parts["arrays"]["w"]
+    weights, info = native_readout(parts, train, [.1, .1], limits)
+    states, targets = m1.states([s + [V] for doc in train for s in doc])
+    from qlm.learn import linear_nll_grad_l2
+    objective, _ = linear_nll_grad_l2(states, np.asarray(targets, dtype=np.int64), weights, .1, .1)
+    check(abs(info["nll"] - objective) < 1e-10 and info["positions"] == 10, "live graph readout and targets")
+    sample = ExactMemory.from_documents([[0, 1, V, 2, 3, V], [2, 1, 4, V]], V + 1,
+                                        order=3, discount=.75, floor=.01)
+    estimate, validation = native_mixture(m1, sample, train, holdout, [1., 0.], 1e-30, [V], limits)
+    check(estimate["positions"] == 10 and validation["positions"] == 4, "fit and validation stay separate")
+    refused("graph row budget", lambda: native_readout(parts, train, [.1, .1], dict(limits, positions=9)))
     mem = ExactMemory(stream, V + 1, order=3, discount=0.75, floor=0.01)
     mix = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
     prov = {k: {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}
             for k in ("exact_memory", "mixture", "composition")}
+
+    fitted = os.path.join(tmp, "fitted")
+    fitted_mix = {"exact": dict(mix["exact"], k_base=estimate["k_base"], w=estimate["w"]), "mask_terms": []}
+    write_sections(None, fitted, CREATED, provenance=prov, native=native(), exact=sample, exact_prefix=[V],
+                   mixture=fitted_mix, composition=["exact_memory"])
+    for corpus, report in ((train, estimate), (holdout, validation)):
+        observed = []
+        for doc in corpus:
+            live = qlm.Model(fitted).session()
+            for sentence in doc:
+                observed.extend(live.push(t) for t in sentence + [V])
+        check(abs(report["nll"] + np.mean(observed)) < 1e-12, "every position contributes to reloaded session NLL")
 
     def with_exact(path, mixture=mix, composition=("exact_memory",)):
         return write_sections(None, path, CREATED, provenance=prov, native=native(), exact=mem, exact_prefix=[V],

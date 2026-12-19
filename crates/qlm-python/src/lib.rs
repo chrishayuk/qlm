@@ -82,6 +82,7 @@ mod interact;
 mod invoke;
 mod metrics;
 mod modes;
+mod native_fit;
 mod promote;
 mod quantity;
 mod quantity_graph;
@@ -138,6 +139,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     decoder::register(m)?;
     block::register(m)?;
     readout::register(m)?;
+    native_fit::register(m)?;
     values::register(m)?;
     attention::register(m)?;
     state::register(m)?;

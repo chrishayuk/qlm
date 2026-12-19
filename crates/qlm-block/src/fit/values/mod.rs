@@ -31,7 +31,7 @@
 //! classes and parallel sweeps), `optim` (L-BFGS directions, vector helpers, Cholesky).
 
 mod objective;
-mod optim;
+pub(super) mod optim;
 mod row;
 mod sweep;
 
