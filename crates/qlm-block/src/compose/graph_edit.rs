@@ -236,6 +236,9 @@ impl std::fmt::Display for HeldByOpenRead {
 pub enum MentionEditError {
     /// A read depends on the mention.
     Held(HeldByOpenRead),
+    /// A committed Result depends on the mention (over [`crate::cycle::selection::names::DEPENDENCY`]): it is
+    /// authoritative, so a value edit that would make it stale is refused before any mutation.
+    Committed { mention: NodeId, result: NodeId },
     /// Any other refusal of the mention edit itself (not a mention, not a number, a bad target, the budget): nothing
     /// was written. Text: typed variants for these refusals are a follow-up of their own.
     Refused(String),
@@ -245,6 +248,10 @@ impl std::fmt::Display for MentionEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MentionEditError::Held(h) => h.fmt(f),
+            MentionEditError::Committed { mention, result } => write!(
+                f,
+                "mention {mention} is a source of committed Result {result}: a committed Result is authoritative"
+            ),
             MentionEditError::Refused(m) => f.write_str(m),
         }
     }
@@ -315,8 +322,43 @@ pub fn set_mention_value(
     n: NodeId,
     v: Value,
 ) -> Result<GraphEdit, MentionEditError> {
-    editable_mention(g, n)?;
+    let (m, _) = editable_mention(g, n)?;
+    // a mention that is a Result is refused by the write itself (re-point it instead); for any other, a committed
+    // Result computed from it refuses the edit before anything is written
+    if g.edges(n, m.is).is_empty() {
+        if let Some(result) = committed_dependant(g, n) {
+            return Err(MentionEditError::Committed { mention: n, result });
+        }
+    }
     Ok(write_mention_value(g, n, v)?)
+}
+
+/// The first committed Result (in discovery order) that depends on node `n` over
+/// [`crate::cycle::selection::names::DEPENDENCY`]: derived from it, or from a mention that may be a Result derived
+/// from it. Each node is visited once.
+fn committed_dependant(g: &Graph, n: NodeId) -> Option<NodeId> {
+    use crate::cycle::selection::names;
+    let from = g.types.get(names::DERIVED_FROM)?;
+    let identity = g.types.get(names::IDENTITY);
+    let committed = g.types.get(names::COMMITTED);
+    let yes = Some(&Value::Bool(true));
+    let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![n]);
+    while let Some(x) = todo.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        if x != n
+            && g.kind(x) == Some(NodeKind::Result)
+            && committed.is_some_and(|c| g.attr(x, c) == yes)
+        {
+            return Some(x);
+        }
+        todo.extend(g.incoming(x, from));
+        if let Some(is) = identity {
+            todo.extend(g.incoming(x, is));
+        }
+    }
+    None
 }
 
 fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
@@ -331,7 +373,13 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     }
     let old =
         (g.attr(n, q.value).cloned()).ok_or_else(|| format!("mention {n} without a value"))?;
+    // the value and its revision change together: what was computed from the old value (every node up to the newest
+    // id now) is history, not eligible for current computation (cycle::selection::is_eligible, plan #218 C6)
+    let changed = g.types.id(crate::cycle::selection::names::CHANGED_AFTER);
+    let newest = g.len().checked_sub(1).ok_or("an edit of an empty graph")?;
     g.set_attr(n, q.value, v.clone())
+        .map_err(|e| format!("{e:?}"))?;
+    g.set_attr(n, changed, Value::int(newest as i64))
         .map_err(|e| format!("{e:?}"))?;
     Ok(GraphEdit::MentionValue {
         mention: n,
@@ -378,6 +426,11 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
     if !crate::cycle::selection::is_held(g, to) {
         return Err(format!(
             "Result {to} is not held: a mention is identified only with a committed Result or one a saying holds"
+        ));
+    }
+    if !crate::cycle::selection::is_eligible(g, to) {
+        return Err(format!(
+            "Result {to} is history: it was computed from a value an edit has since changed"
         ));
     }
     // node ids only grow: a Result written after the mention cannot be what its words said

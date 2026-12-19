@@ -241,6 +241,8 @@ fn mention_edit_err(
     let h = match e {
         E::Held(h) => h,
         E::Refused(m) => return PyValueError::new_err(m),
+        // typed in Rust; a Python exception class of its own follows with the mention family's (E2)
+        c @ E::Committed { .. } => return PyValueError::new_err(c.to_string()),
     };
     let err = HeldByOpenRead::new_err(h.to_string());
     let (goal, token) = match h.by {

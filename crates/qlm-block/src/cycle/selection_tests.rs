@@ -479,3 +479,55 @@ fn asked_result_of_a_closed_goal_is_committed() {
     let items = g.edges(next, cand);
     assert!(lifetime::retiring(&g, next, cand, &items, &[]).is_empty());
 }
+
+/// C6 eligibility over DEPENDENCY: a source an edit changed after a Result was computed makes it history, and that
+/// propagates to what was derived from it; an unrelated branch stays current; a mention whose every identity candidate
+/// is history is stale, one with a current candidate (a shared branch) is not; a Result computed after the change is
+/// current; a committed Result is current (an edit under it is refused before mutation).
+#[test]
+fn eligibility_follows_dependencies_and_separates_history_from_current() {
+    let (mut g, [_, r1, r2, r3, r4]) = result_graph();
+    let prov = || qlm_wgraph::Provenance {
+        mode: qlm_wgraph::Mode::Verified,
+        by: None,
+        op: "test".into(),
+    };
+    let from = g.types.id(names::DERIVED_FROM);
+    let is = g.types.id(names::IDENTITY);
+    let changed = g.types.id(names::CHANGED_AFTER);
+    let q = |g: &mut Graph| g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let (m1, m2) = (q(&mut g), q(&mut g));
+    // r1 from m1, r2 from m2 (unrelated), r3 from r1 (a chain)
+    g.add_edge(r1, from, m1, 1.0).unwrap();
+    g.add_edge(r2, from, m2, 1.0).unwrap();
+    g.add_edge(r3, from, r1, 1.0).unwrap();
+    // mentions identified with Results: one only with r1, one with r1 and r2 (shared)
+    let (only, shared) = (q(&mut g), q(&mut g));
+    g.add_edge(only, is, r1, 1.0).unwrap();
+    g.add_edge(shared, is, r1, 1.0).unwrap();
+    g.add_edge(shared, is, r2, 1.0).unwrap();
+    g.add_edge(r4, from, only, 1.0).unwrap();
+    for n in [r1, r2, r3, r4, only, shared] {
+        assert!(is_eligible(&g, n), "nothing changed yet: {n}");
+    }
+    // an edit of m1, after every node so far
+    let newest = g.len() - 1;
+    g.set_attr(m1, changed, Value::int(newest as i64)).unwrap();
+    assert!(!is_eligible(&g, r1), "computed from the old m1");
+    assert!(!is_eligible(&g, r3), "derived from history");
+    assert!(is_eligible(&g, r2), "an unrelated branch stays current");
+    assert!(!is_eligible(&g, only), "its only witness is history");
+    assert!(!is_eligible(&g, r4), "derived through a stale mention");
+    assert!(
+        is_eligible(&g, shared),
+        "a shared branch keeps its current witness"
+    );
+    // a Result computed from m1 after the edit is current
+    let later = g.add_node(NodeKind::Result, prov()).unwrap();
+    g.add_edge(later, from, m1, 1.0).unwrap();
+    assert!(is_eligible(&g, later));
+    // a committed Result is authoritative: current
+    let t = g.types.id(names::COMMITTED);
+    g.set_attr(r1, t, Value::Bool(true)).unwrap();
+    assert!(is_eligible(&g, r1));
+}

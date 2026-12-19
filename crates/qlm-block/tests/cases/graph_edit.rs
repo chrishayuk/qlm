@@ -503,8 +503,8 @@ fn say_seven(middle: &str) -> Session {
 /// the completed question) a `4`, so that Token now supplies an operand. The reconstruction rederives the said 7's
 /// explanations from 3, 4 and 4: it is held by more Results, some derived from the new mention on the edited Token.
 /// The graph (but the edit's mark) and the next distribution equal a fresh session of the edited text, bit for bit.
-/// (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; see
-/// `a_mention_edit_leaves_held_results_as_history`.)
+/// (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; and what it
+/// was computed from becomes history: see `a_mention_edit_makes_held_results_computed_from_it_ineligible_history`.)
 #[test]
 fn a_token_edit_that_changes_held_results_operands_rederives_them() {
     let mut s = say_seven("and");
@@ -557,28 +557,123 @@ fn a_token_edit_that_changes_held_results_operands_rederives_them() {
     assert_eq!(bits(&mut s), bits(&mut fresh));
 }
 
-/// A mention edit is prospective, held Results included: after 7 is said (held as 3 + 4 and 4 + 3), setting the
-/// mention of 3 to 5 changes what the next read computes from, but the held Results stay as the read derived them
-/// (history: the edit is logged after the read, and replay reproduces the same order).
+/// The guardian's live stale-witness regression (#216, 18 Dec), permanent: a mention edit makes what was computed from
+/// the old value history, never a current operand (plan #218, C6). 7 is said, held as 3 + 4 and 4 + 3. Setting the
+/// mention of 3 to 4 keeps both held (they explain what was observed, and stay inspectable) but makes them ineligible.
+/// The question is asked again: the new read's frame has the said 7 as its third operand, and that operand is the
+/// observed 7 itself, not a stale Result whose operands now both read 4; nothing the read computes depends on either
+/// stale Result. Replay reproduces the edited session.
 #[test]
-fn a_mention_edit_leaves_held_results_as_history() {
+fn a_mention_edit_makes_held_results_computed_from_it_ineligible_history() {
     let mut s = say_seven("and");
     let (_, before) = said_seven(&s);
+    assert_eq!(before.len(), 2, "7 is held twice");
     let three = s.mentions()[0].node;
     s.apply_graph_edit(R::MentionValue {
         mention: three,
-        value: "5".parse().unwrap(),
+        value: "4".parse().unwrap(),
     })
     .unwrap();
-    let (_, after) = said_seven(&s);
-    assert_eq!(
-        after.iter().map(|r| r.0).collect::<Vec<_>>(),
-        before.iter().map(|r| r.0).collect::<Vec<_>>(),
-        "the same held Results"
-    );
+    {
+        let g = s.document().graph();
+        for (r, _) in &before {
+            assert!(
+                qlm_block::cycle::selection::is_held(&g, *r),
+                "kept as history"
+            );
+            assert!(
+                !qlm_block::cycle::selection::is_eligible(&g, *r),
+                "Result {r} was computed from the old 3"
+            );
+        }
+    }
     assert_eq!(
         s.mentions()[0].value,
-        Some(Value::int(5)),
+        Some(Value::int(4)),
         "later reads see the edit"
     );
+    push_words(&mut s, &["END", "and", "4", "?", "END", "answer", ":"]);
+    s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+    let stale: Vec<NodeId> = before.iter().map(|r| r.0).collect();
+    let candidates: Vec<NodeId> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
+    assert!(!candidates.is_empty(), "the new read made an offer");
+    for &c in &candidates {
+        assert!(!stale.contains(&c), "a stale Result is never an operand");
+        // nothing the read computed depends on a stale Result
+        let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![c]);
+        while let Some(x) = todo.pop() {
+            assert!(
+                !stale.contains(&x),
+                "candidate {c} depends on stale Result {x}"
+            );
+            if seen.insert(x) {
+                todo.extend(g.edges(x, t.derived_from).iter().map(|e| e.dst));
+            }
+        }
+        if g.kind(c) == Some(NodeKind::Result) {
+            assert!(
+                qlm_block::cycle::selection::is_eligible(&g, c),
+                "every new Result is current"
+            );
+        }
+    }
+    // the said 7 is still an operand of the new read: as the observed value (a mention), with its own value
+    assert!(
+        candidates
+            .iter()
+            .any(|&c| g.kind(c) == Some(NodeKind::Quantity)
+                && g.attr(c, t.value) == Some(&Value::int(7))),
+        "the observed 7 is an operand"
+    );
+    drop(g);
+    assert_eq!(
+        s.replay_difference().unwrap(),
+        None,
+        "replay reproduces the edited session"
+    );
+}
+
+/// A mention edit that would make a committed Result stale is refused, typed, before any mutation: a committed
+/// Result is authoritative. Without the commitment the same edit is accepted (the held Results become history).
+#[test]
+fn a_mention_edit_under_a_committed_result_is_refused_with_nothing_changed() {
+    let mut s = say_seven("and");
+    let (_, before) = said_seven(&s);
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        g.set_attr(before[0].0, t.committed, Value::Bool(true))
+            .unwrap();
+    }
+    let three = s.mentions()[0].node;
+    let record = s.record().to_string();
+    let e = s
+        .apply_graph_edit(R::MentionValue {
+            mention: three,
+            value: "4".parse().unwrap(),
+        })
+        .unwrap_err();
+    assert_eq!(
+        e,
+        GraphEditError::Mention(MentionEditError::Committed {
+            mention: three,
+            result: before[0].0,
+        })
+    );
+    assert_eq!(s.record().to_string(), record, "nothing was logged");
+    assert_eq!(
+        s.mentions()[0].value,
+        Some(Value::int(3)),
+        "nothing was written"
+    );
+    let mut held = say_seven("and");
+    let three = held.mentions()[0].node;
+    held.apply_graph_edit(R::MentionValue {
+        mention: three,
+        value: "4".parse().unwrap(),
+    })
+    .unwrap();
 }

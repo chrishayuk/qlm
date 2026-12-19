@@ -78,6 +78,19 @@ pub mod names {
     /// A saying's support: Token `--expresses-->` each Result that produced the said value. An observation holds
     /// its explanations: a Result it expresses does not expire with the offer that made it.
     pub const EXPRESSES: &str = "expresses";
+    /// The identity relation (C3): a mention `--identity-->` each node it may be, by its evidence weight. Its stored
+    /// name is the numeric read's historical `numeric.is`; it becomes `identity` when C1's `GraphWrite::Identity`
+    /// writes it (plan #218, E1), as one recorded rename.
+    pub const IDENTITY: &str = "numeric.is";
+    /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
+    /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) reads (and, as they migrate,
+    /// the lifetime traversal, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
+    pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
+    /// Integer attribute of a source node whose value an edit changed: the highest node id the graph held when it
+    /// changed. A node computed from it no later than that id was computed from the old value: it is history, not
+    /// eligible for current computation ([`super::is_eligible`]). Written by the edit, in the same change as the
+    /// value; never cleared.
+    pub const CHANGED_AFTER: &str = "revision/changed_after";
 }
 
 /// When a read's gate opens.
@@ -276,6 +289,61 @@ pub fn is_held(g: &Graph, n: NodeId) -> bool {
             || (g.types.get(names::EXPRESSES)).is_some_and(|r| {
                 (g.incoming(n, r).into_iter()).any(|t| g.kind(t) == Some(NodeKind::Token))
             }))
+}
+
+/// Whether node `n` is eligible for current computation (plan #218, C6): it is not expired or rejected, and nothing it
+/// depends on over [`names::DEPENDENCY`] changed after it was computed. Historical truth and current eligibility are
+/// separate: a held Result computed from a value an edit later changed stays held (it explains what was observed) and
+/// inspectable, but it is not eligible, so no read consumes it as an operand. Computed from the graph each time, never
+/// stored. Recursively:
+/// - a direct source whose [`names::CHANGED_AFTER`] is at least `n`'s id makes `n` ineligible (it read the old value);
+/// - a source Result must itself be eligible;
+/// - a source that is not a Result (a mention) with identity candidates must have at least one eligible candidate (an
+///   explanation whose every witness is stale is stale). A mention with no identity is an observation: eligible.
+///
+/// Committed Results are eligible: an edit that would change one is refused before any mutation. The traversal visits
+/// each node once (bounded by the graph's nodes and edges).
+pub fn is_eligible(g: &Graph, n: NodeId) -> bool {
+    let mut memo = std::collections::HashMap::new();
+    eligible(g, n, &mut memo)
+}
+
+fn eligible(g: &Graph, n: NodeId, memo: &mut std::collections::HashMap<NodeId, bool>) -> bool {
+    if let Some(&known) = memo.get(&n) {
+        return known;
+    }
+    // a cycle cannot arise over DEPENDENCY (sources are earlier nodes); provisional true keeps the walk finite anyway
+    memo.insert(n, true);
+    let result = g.kind(n) == Some(NodeKind::Result);
+    let verdict = if result && is_true(g, n, names::COMMITTED) {
+        true
+    } else if result && (is_true(g, n, names::EXPIRED) || is_true(g, n, super::REJECTED)) {
+        false
+    } else {
+        let changed = g.types.get(names::CHANGED_AFTER);
+        let identity = g.types.get(names::IDENTITY);
+        let fresh = |d: NodeId| match changed.and_then(|t| g.attr(d, t)) {
+            Some(Value::Int(at)) => num_traits::ToPrimitive::to_usize(at).is_some_and(|at| at < n),
+            _ => true,
+        };
+        let mut ok = true;
+        if result {
+            if let Some(from) = g.types.get(names::DERIVED_FROM) {
+                for d in g.edges(n, from).into_iter().map(|e| e.dst) {
+                    if !fresh(d) || !eligible(g, d, memo) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        } else if let Some(is) = identity {
+            let candidates: Vec<NodeId> = g.edges(n, is).into_iter().map(|e| e.dst).collect();
+            ok = candidates.is_empty() || candidates.into_iter().any(|c| eligible(g, c, memo));
+        }
+        ok
+    };
+    memo.insert(n, verdict);
+    verdict
 }
 
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`

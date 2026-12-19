@@ -30,7 +30,7 @@ use std::ops::Range;
 /// Edge: Token → each quantity mention its word says.
 pub const MENTIONS: &str = "numeric.mentions";
 /// Edge: a mention → the committed Result its words say (identity).
-pub const MENTION_IS: &str = "numeric.is";
+pub const MENTION_IS: &str = crate::cycle::selection::names::IDENTITY;
 /// Boolean attribute of a mention: written as a number word.
 /// The family of a quantity mention's attributes: every name of it starts with this.
 pub const MENTION_PREFIX: &str = "mention/";
@@ -409,9 +409,15 @@ impl NumericStep {
                 let Some(k) = s.clone().find(|&k| tokens_at[k] == at) else {
                     continue; // a mention of another segment of this word
                 };
-                let node = match g.edges(m, t.is).as_slice() {
+                // only an eligible Result is an operand: one computed from a value an edit has since changed is
+                // history, and the mention stands for its own observed value (plan #218, C6)
+                let current: Vec<NodeId> = (g.edges(m, t.is).into_iter())
+                    .map(|e| e.dst)
+                    .filter(|&r| crate::cycle::selection::is_eligible(g, r))
+                    .collect();
+                let node = match current.as_slice() {
                     [] => m,
-                    [one] => one.dst,
+                    [one] => *one,
                     _ => return Err("a mention that is several Results".into()),
                 };
                 let value = g
@@ -473,6 +479,8 @@ impl NumericStep {
                     && g.attr(e.dst, t.expired) != yes
                     && g.attr(e.dst, t.value) == Some(value)
                     && !used.contains(&e.dst)
+                    // history (computed from a value an edit has since changed) is never an operand (C6)
+                    && crate::cycle::selection::is_eligible(g, e.dst)
             })
             .fold(None::<(f64, NodeId)>, |b, e| match b {
                 Some((bw, bn)) if bw > e.weight || (bw == e.weight && bn < e.dst) => Some((bw, bn)),
