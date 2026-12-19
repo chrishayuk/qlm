@@ -43,6 +43,9 @@ pub enum SlotWriteError {
     Write(crate::cycle::WriteRefusal),
     /// A refusal from the slot transition that plans this write (its own message).
     Transition(String),
+    /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
+    /// never minted by a write.
+    Undeclared { class: u32 },
 }
 impl std::fmt::Display for SlotWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,6 +59,7 @@ impl std::fmt::Display for SlotWriteError {
                 "slot version budget {limit} exhausted: every occurrence of {source}/{class} is required"
             ),
             Self::NotEntity(n) => write!(f, "node {n} is not a labelled Entity"),
+            Self::Undeclared { class } => write!(f, "slot class {class} is not a declared relation"),
             Self::Shadowed => f.write_str("noncanonical relation shadows slot version"),
             Self::Incomplete => f.write_str("slot has no complete version history"),
             Self::SelfBinding => f.write_str("self binding is not a slot value"),

@@ -188,6 +188,10 @@ impl SlotStep {
         self.rules.cfg.max_versions
     }
 
+    /// The slot relations this step declares on its document graph.
+    pub fn declared(&self) -> crate::slots::Declared {
+        self.cfg.declared()
+    }
     pub fn config(&self) -> &SlotConfig {
         &self.cfg
     }

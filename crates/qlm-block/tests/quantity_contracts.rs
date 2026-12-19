@@ -363,6 +363,7 @@ fn comparison_primitives() {
             max_dense_values: 0,
         },
         4,
+        cfg.declared(),
     );
     mem.commit(0, &[2], &cfg).unwrap();
     let graph = mem.graph();

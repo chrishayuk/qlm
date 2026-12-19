@@ -3,7 +3,9 @@
 //!   exact `revision`; the holder's slot edge points at the current version;
 //! - recency is the revision, the slot edge's weight is confidence: one never stands in for the other (LI-8);
 //! - as-of reads follow the chain, never eligibility; a retired version holds no value and is never claimed.
-use qlm_block::slots::{commit_binding, is_current, is_version, Binding, SlotView};
+use qlm_block::slots::{
+    self, commit_binding, is_current, is_version, Binding, SlotView, SlotWriteError,
+};
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 fn fixture(max_edges: usize) -> Graph {
@@ -13,6 +15,8 @@ fn fixture(max_edges: usize) -> Graph {
         max_edges,
         max_dense_values: 0,
     });
+    // the classes these tests bind (0 and 1); class 2 stays undeclared
+    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(2)]);
     let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
     for w in [1, 1, 2, 2, 3] {
         let n = g
@@ -265,4 +269,86 @@ fn a_binding_over_the_graph_budget_is_a_typed_write_refusal() {
         (0..g.len()).all(|n| g.out_edges(n).is_empty()),
         "nothing written"
     );
+}
+
+/// A relation is model data (C2): a class the stage did not declare is refused when the write is planned, with
+/// nothing written, never interned by the write.
+#[test]
+fn an_undeclared_class_is_refused_at_plan_time() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let (nodes, types) = (g.len(), g.types.len());
+    let b = Binding {
+        class: 2,
+        ..fact(0, 2, 1)
+    };
+    assert_eq!(
+        commit_binding(&mut g, b, 2),
+        Err(SlotWriteError::Undeclared { class: 2 })
+    );
+    assert_eq!((g.len(), g.types.len()), (nodes, types));
+    assert!(g.types.get("slot/2").is_none());
+}
+
+/// A relation is a declared relation's type, not any interned type: a version whose relation attribute is the
+/// valid id of an undeclared name (an edge type, a non-canonical slot name) has no relation.
+#[test]
+fn a_relation_id_of_an_undeclared_name_is_refused() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
+    let slot0 = g.types.get("slot/0").unwrap();
+    let v = g.edges(0, slot0)[0].dst;
+    let key = slots::version_relation(&g, v).unwrap();
+    assert_eq!(g.types.name(key.0), "slot/0");
+    let relation = g.types.get(slots::versions::names::RELATION).unwrap();
+    for name in ["state_of", "slot/00", "slot/x"] {
+        let other = g.types.id(name);
+        g.set_attr(v, relation, qlm_alu::Value::Int(other.into()))
+            .unwrap();
+        assert_eq!(
+            slots::version_relation(&g, v),
+            Err(slots::VersionError::NoRelation),
+            "{name}"
+        );
+        assert!(!is_version(&g, v), "{name}");
+    }
+}
+
+/// The slot edge is an address and currency is derived: after every write (new, superseding, of a second class,
+/// of a second holder) the head each holder's slot edge points at is the one current version of that relation.
+#[test]
+fn the_slot_head_is_always_the_derived_current_version() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    let writes = [
+        fact(0, 2, 1),
+        fact(0, 3, 2),
+        Binding {
+            class: 1,
+            ..fact(0, 4, 3)
+        },
+        fact(1, 2, 4),
+        fact(0, 4, 5),
+    ];
+    for b in writes {
+        commit_binding(&mut g, b, 3).unwrap();
+        for holder in 0..2 {
+            for class in 0..2u32 {
+                let name = format!("slot/{class}");
+                let key = slots::RelationKey(g.types.get(&name).unwrap());
+                let members: Vec<_> = (g
+                    .incoming(holder, g.types.get("state_of").unwrap())
+                    .into_iter())
+                .filter(|&v| slots::version_relation(&g, v) == Ok(key))
+                .collect();
+                let head = (g.edges(holder, g.types.get(&name).unwrap()).first()).map(|e| e.dst);
+                assert_eq!(
+                    slots::current_of(&g, &members).unwrap(),
+                    head,
+                    "{holder}/{class}"
+                );
+                for &v in &members {
+                    assert_eq!(slots::version_relation(&g, v), Ok(key));
+                }
+            }
+        }
+    }
 }
