@@ -2,7 +2,45 @@
 
 This repository is the QLM engine (published): the implementation of QLM. `chrishayuk/q-lm` is
 experimentation only; its Python prototypes are parity references for mechanisms ported here.
-This file is the canonical statement of the architectural principles.
+This file contains the architectural constitution and the working rules for agents.
+
+## Architectural constitution
+
+Read these ten rules at the start of every session and again after context compaction.
+QLM aims to learn how to compute over a graph of possibilities. A graph that merely records
+a prediction made elsewhere cannot meet that goal.
+
+1. **The graph drives computation.** Read, execute, write and re-address editable working state.
+   Rebuild caches from that state and the frozen model.
+2. **Relationships carry meaning.** Preserve occurrence identity, direction, scope, versions and
+   provenance. Equal words or values can have different referents.
+3. **Possibilities coexist.** An observed token can support several interpretations. Keep
+   incompatible branches separate until evidence justifies commitment.
+4. **Share work.** Evaluate equivalent computations once. Preserve each witness and its
+   dependencies without counting duplicate paths as independent evidence.
+5. **Unresolved computation can wait.** Record what is missing and what can resume the work.
+   Never invent a binding or silently switch to a different semantic path.
+6. **One graph, five decisions.** Address, Extend, Select, Commit and Retain have different
+   purposes. A poor immediate answer may be a valuable intermediate or a future explanation.
+7. **Acquire capabilities.** Keep executable knowledge in model data. Use shared machinery
+   without specialist predictors, benchmark routing or hard-coded answers.
+8. **Statistics support graph computation.** Pool scores for prediction only when later reads
+   can still distinguish the necessary identities, paths and alternatives.
+9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
+   Record every temporary exception, its owner and its exit test.
+10. **B2Y is the baseline to beat.** Freeze the reference. Require exact parity for equivalent
+    changes and unaffected controls. Justify semantic changes with causal and quality evidence.
+
+DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
+deferred commitment, incremental reweighting, marginal prediction, independent retention
+and pending computation.
+Use the same five decisions for all of them. Remove superseded code in the same PR where practical.
+
+The engine owner implements. The independent architecture guardian can block a regression
+even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer the seven questions in the
+[PR template](.github/pull_request_template.md). CI checks for answers. Use the
+[production PR checklist](docs/architecture/guardian.md#production-pr-checklist) and
+[record open losses](docs/architecture/status.md#lost-identity-register).
 
 ## Read first: the architecture
 
