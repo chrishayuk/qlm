@@ -124,8 +124,15 @@ impl Transform for EffectTransform<'_> {
         let numbers = self.numbers(g, t, at);
         let mut out: Vec<Proposal> = Vec::new();
         let mut taken = 0;
-        for i in by_score(&scores) {
+        // an effect is eligible when its arity is met and its score is above -inf (a declared exclusion)
+        let eligible = |i: usize| {
+            self.effects[i].effect.arity <= entities.len() && scores[i] != f64::NEG_INFINITY
+        };
+        let ranked = by_score(&scores);
+        let mut unexamined = 0;
+        for (pos, &i) in ranked.iter().enumerate() {
             if taken >= b.effect.top_effects {
+                unexamined = ranked[pos..].iter().filter(|&&i| eligible(i)).count();
                 break;
             }
             let cap = &self.effects[i];
@@ -164,6 +171,7 @@ impl Transform for EffectTransform<'_> {
                     proposals: vec![],
                     work,
                     spent: true,
+                    unexamined: 0,
                 };
                 match defined(None, &mut work) {
                     (_, true) => return Ok(spent(work)),
@@ -211,6 +219,7 @@ impl Transform for EffectTransform<'_> {
             proposals: out,
             work,
             spent: false,
+            unexamined,
         })
     }
 

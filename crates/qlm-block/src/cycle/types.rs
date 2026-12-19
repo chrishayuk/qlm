@@ -34,6 +34,10 @@ pub struct Proposed {
     /// The allowance the driver gave ran out before proposing finished: the proposals are incomplete and the
     /// driver stops the cycle, `Spent`.
     pub spent: bool,
+    /// Alternatives the transform's own top-k bound (`top_caps`, `top_effects`) left unexamined: eligible ones
+    /// (their score above −∞, their arity met) past the bound. A cut ([`CutBy::TopK`]); a −∞ score is a declared
+    /// exclusion, not a cut.
+    pub unexamined: usize,
 }
 
 impl Proposed {
@@ -43,6 +47,7 @@ impl Proposed {
             proposals,
             work: 0,
             spent: false,
+            unexamined: 0,
         }
     }
 }
@@ -97,6 +102,80 @@ pub enum RefusalReason {
     /// The Result is beyond the caller's result bound ([`super::ResultBound`]). Not an execution bound: it is not
     /// counted in [`CycleOutcome::bound_refused_by_kind`] (the numeric read has always counted only the ALU's).
     ResultBound,
+}
+
+/// What a refusal says about the search ([`RefusalReason::class`]): the alternative was evaluated and failed on its
+/// own terms, or a bound removed it before it could be (a cut, [`CutBy`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalClass {
+    /// Evaluated: undefined on its operands, malformed, or refused by the graph for what it is. Not a cut.
+    Evaluated,
+    /// A caller's execution bound ([`RefusalReason::Bound`]; [`CutBy::Bound`]).
+    Bound,
+    /// The caller's result bound ([`RefusalReason::ResultBound`]; [`CutBy::ResultBound`]).
+    ResultBound,
+    /// A budget: the graph's state budget, the write contract's room, an entity's version bound or a program's
+    /// work bound ([`CutBy::Budget`]).
+    Budget,
+    /// A value beyond the effect state's 64 bits ([`effects::Refusal::Range`]; [`CutBy::Range`]).
+    Range,
+    /// The driver's allowance ran out: the cycle stops ([`CutBy::Spent`]).
+    Spent,
+}
+
+impl RefusalReason {
+    /// Whether this refusal is an evaluation or a cut, and which. Exhaustive over every nested reason (no
+    /// wildcard): a new reason must be classified here before it compiles.
+    pub fn class(&self) -> RefusalClass {
+        use effects::Refusal as E;
+        use RefusalClass as C;
+        let state = |e: &StateError| match e {
+            StateError::Budget(_) => C::Budget,
+            StateError::NoBudgets
+            | StateError::NoNode(_)
+            | StateError::Weight
+            | StateError::Malformed(_) => C::Evaluated,
+        };
+        let write = |w: &crate::cycle::WriteRefusal| {
+            use crate::cycle::WriteRefusal as W;
+            match w {
+                W::Budget(_) => C::Budget,
+                W::NoEntity(_)
+                | W::NoNode(_)
+                | W::NoToken
+                | W::Weight
+                | W::RowWidth(_)
+                | W::NoReference
+                | W::Kind(_)
+                | W::NoNew(_)
+                | W::Identity(_)
+                | W::Cycle
+                | W::NoLocalNew { .. } => C::Evaluated,
+                W::State(e) => state(e),
+            }
+        };
+        match self {
+            RefusalReason::Effect(r) => match r {
+                E::Versions { .. } | E::Budget(_) => C::Budget,
+                E::Range { .. } => C::Range,
+                E::State(e) => state(e),
+                E::Write(w) => write(w),
+                E::Bindings(_)
+                | E::Unread { .. }
+                | E::Negative { .. }
+                | E::NotInteger { .. }
+                | E::Effect(_)
+                | E::Mode(_)
+                | E::Identity => C::Evaluated,
+            },
+            RefusalReason::State(e) => state(e),
+            RefusalReason::Write(w) => write(w),
+            RefusalReason::Invalid(_) => C::Evaluated,
+            RefusalReason::Bound => C::Bound,
+            RefusalReason::Spent => C::Spent,
+            RefusalReason::ResultBound => C::ResultBound,
+        }
+    }
 }
 
 /// The goal test's decision on a step's Results.
@@ -396,6 +475,156 @@ pub struct CycleOutcome {
     pub refused_by_kind: [u64; 3],
     /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
     pub bound_refused_by_kind: [u64; 3],
+    /// Whether the search covered everything it was given, or which bounds removed something ([`Completeness`]).
+    pub completeness: Completeness,
+}
+
+/// Whether a cycle's search was complete (E7). A commitment may rest only on a complete search
+/// (`docs/architecture/deferred-commitment.md`): a share among the alternatives a bound left is not certainty.
+///
+/// **What counts.** A cut is anything a bound removed before it was evaluated ([`CutBy`]). An alternative that was
+/// evaluated and failed is not a cut: a goal test's rejection, and a refusal [`RefusalReason::class`] calls
+/// [`RefusalClass::Evaluated`] (undefined on its operands, not an integer, malformed, refused by the graph or the
+/// write contract for what it is). Every other refusal is a cut of its class: the caller's execution bound
+/// ([`CutBy::Bound`]), its result bound ([`CutBy::ResultBound`]), a budget of the graph, the write contract, an
+/// entity's versions or a program's work ([`CutBy::Budget`]), a value beyond 64 bits ([`CutBy::Range`]); a
+/// transform's own top-k is [`CutBy::TopK`]. **Declared exclusions are not cuts:** a proposal at −∞ and a kind whose
+/// prior is −∞ were excluded by the model's data, not by a bound.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Completeness {
+    /// No bound removed anything: every proposal was applied and every continued derivation was extended until
+    /// none was left.
+    Complete,
+    /// Each bound that removed something, once, in [`CutBy`]'s declaration order, with what it removed.
+    Cut(Vec<CutBy>),
+}
+
+/// A bound that removed part of a search, and how much ([`Completeness::Cut`]). Alternatives that were evaluated
+/// and rejected are not cuts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutBy {
+    /// [`super::Cut::Applied`]: candidates left unapplied once `beam` had been applied, summed over depths.
+    Beam { not_applied: usize },
+    /// [`super::Cut::Parents`]: continued derivations dropped when the frontier was cut to `beam`.
+    Parents { dropped: usize },
+    /// [`super::Dedup::Template`]: candidates dropped as repeating a template already proposed at that depth.
+    Dedup { dropped: usize },
+    /// Proposals refused because their derivation already had `max_branches` independent branches.
+    Branches { refused: usize },
+    /// Applications a caller's execution bound refused ([`RefusalReason::Bound`]).
+    Bound { refused: usize },
+    /// Applications whose Result was beyond the caller's result bound ([`RefusalReason::ResultBound`]).
+    ResultBound { refused: usize },
+    /// Applications a budget refused ([`RefusalClass::Budget`]: graph state, write room, versions, program work),
+    /// under [`super::OnStateRefusal::Refuse`].
+    Budget { refused: usize },
+    /// Applications whose value was beyond the effect state's 64 bits ([`RefusalClass::Range`]).
+    Range { refused: usize },
+    /// Eligible alternatives a transform's top-k bound left unexamined ([`Proposed::unexamined`]).
+    TopK { unexamined: usize },
+    /// Derivations that asked to continue at the last depth `max_steps` allows, so were never extended.
+    MaxSteps { unextended: usize },
+    /// The cycle stopped at the first depth with an accepted derivation (`depth` levels searched); deeper
+    /// levels were not explored. Complete only for a consumer whose declared scope is at most `depth`.
+    Stopped { depth: usize },
+    /// A work or expansion account ran out ([`Status::Spent`]).
+    Spent,
+    /// The caller cancelled ([`Status::Cancelled`]).
+    Cancelled,
+    /// The graph's budget refused a step, or the enclosing scope refused the commit ([`Status::Full`]).
+    Full,
+    /// The scoped route ([`super::run_cycle_scoped`]) kept the best `keep` accepted chains and released the rest.
+    Keep { released: usize },
+}
+
+impl Completeness {
+    /// `Complete` when `cuts` is empty, else `Cut` with the cuts sorted into declaration order.
+    pub fn from_cuts(mut cuts: Vec<CutBy>) -> Completeness {
+        if cuts.is_empty() {
+            return Completeness::Complete;
+        }
+        cuts.sort_by_key(CutBy::rank);
+        Completeness::Cut(cuts)
+    }
+
+    /// Adds `cut`, keeping declaration order. A cut of a kind already reported replaces it (each kind is
+    /// reported once).
+    pub fn add(&mut self, cut: CutBy) {
+        let mut cuts = match std::mem::replace(self, Completeness::Complete) {
+            Completeness::Complete => Vec::new(),
+            Completeness::Cut(c) => c,
+        };
+        cuts.retain(|c| c.rank() != cut.rank());
+        cuts.push(cut);
+        *self = Completeness::from_cuts(cuts);
+    }
+
+    pub fn is_complete(&self) -> bool {
+        *self == Completeness::Complete
+    }
+}
+
+impl CutBy {
+    /// Declaration order: the order a report lists cuts in.
+    fn rank(&self) -> u8 {
+        match self {
+            CutBy::Beam { .. } => 0,
+            CutBy::Parents { .. } => 1,
+            CutBy::Dedup { .. } => 2,
+            CutBy::Branches { .. } => 3,
+            CutBy::Bound { .. } => 4,
+            CutBy::ResultBound { .. } => 5,
+            CutBy::Budget { .. } => 6,
+            CutBy::Range { .. } => 7,
+            CutBy::TopK { .. } => 8,
+            CutBy::MaxSteps { .. } => 9,
+            CutBy::Stopped { .. } => 10,
+            CutBy::Spent => 11,
+            CutBy::Cancelled => 12,
+            CutBy::Full => 13,
+            CutBy::Keep { .. } => 14,
+        }
+    }
+
+    /// The cut's name, as reported to Python.
+    pub fn name(&self) -> &'static str {
+        match self {
+            CutBy::Beam { .. } => "beam",
+            CutBy::Parents { .. } => "parents",
+            CutBy::Dedup { .. } => "dedup",
+            CutBy::Branches { .. } => "branches",
+            CutBy::Bound { .. } => "bound",
+            CutBy::ResultBound { .. } => "result_bound",
+            CutBy::Budget { .. } => "budget",
+            CutBy::Range { .. } => "range",
+            CutBy::TopK { .. } => "top_k",
+            CutBy::MaxSteps { .. } => "max_steps",
+            CutBy::Stopped { .. } => "stopped",
+            CutBy::Spent => "spent",
+            CutBy::Cancelled => "cancelled",
+            CutBy::Full => "full",
+            CutBy::Keep { .. } => "keep",
+        }
+    }
+
+    /// What the cut removed (or, for `Stopped`, the depth searched); 0 for the status cuts.
+    pub fn count(&self) -> usize {
+        match *self {
+            CutBy::Beam { not_applied: n }
+            | CutBy::Parents { dropped: n }
+            | CutBy::Dedup { dropped: n }
+            | CutBy::Branches { refused: n }
+            | CutBy::Bound { refused: n }
+            | CutBy::ResultBound { refused: n }
+            | CutBy::Budget { refused: n }
+            | CutBy::Range { refused: n }
+            | CutBy::TopK { unexamined: n }
+            | CutBy::MaxSteps { unextended: n }
+            | CutBy::Stopped { depth: n }
+            | CutBy::Keep { released: n } => n,
+            CutBy::Spent | CutBy::Cancelled | CutBy::Full => 0,
+        }
+    }
 }
 
 /// One step kind. The driver ([`super::run_cycle`]) owns the beam, budgets, regions, templates, goal tests,

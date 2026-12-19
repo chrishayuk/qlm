@@ -364,7 +364,7 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 /// needs a scorer called after execution (a [`cy::Scorer`] whose `when` is `Executed`), which no Python scorer form
 /// is; its one caller is the numeric read (qlm.derive and a composed session's read).
 ///
-/// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
+/// Returns {status, chains, rejected, completeness ({complete, cuts: [{by, count}]}), expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
 /// the refusals, those a caller's execution bound made)}; each chain {template
 /// (steps of kind, op id hex, operand refs), template_id, results, events (per step, the Event node of an effect
 /// update or None), step_log_scores ([raw, combined]), stop_log_probs, log_score, verdict}.
@@ -643,6 +643,19 @@ fn run_cycle<'py>(
         rejected.append(e)?;
     }
     d.set_item("rejected", rejected)?;
+    let completeness = PyDict::new(py);
+    completeness.set_item("complete", out.completeness.is_complete())?;
+    let cuts = PyList::empty(py);
+    if let cy::Completeness::Cut(cs) = &out.completeness {
+        for c in cs {
+            let e = PyDict::new(py);
+            e.set_item("by", c.name())?;
+            e.set_item("count", c.count())?;
+            cuts.append(e)?;
+        }
+    }
+    completeness.set_item("cuts", cuts)?;
+    d.set_item("completeness", completeness)?;
     for (name, v) in [
         ("expansions_by_kind", out.expansions_by_kind),
         ("work_by_kind", out.work_by_kind),

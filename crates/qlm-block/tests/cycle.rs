@@ -281,6 +281,22 @@ fn max_branches_bounds_independent_branches() {
             None,
         )
         .unwrap();
+        // every bound that removed something is reported: the beam over applications, repeated templates, and
+        // proposals past max_branches; the last depth's continues were never extended
+        let (beam, dedup, branches) = if max == 1 {
+            (998, 132, 464)
+        } else {
+            (1180, 224, 176)
+        };
+        assert_eq!(
+            out.completeness,
+            Completeness::Cut(vec![
+                CutBy::Beam { not_applied: beam },
+                CutBy::Dedup { dropped: dedup },
+                CutBy::Branches { refused: branches },
+                CutBy::MaxSteps { unextended: 50 },
+            ])
+        );
         assert_eq!(out.status, Status::Exhausted);
         let most = (out.chains.iter())
             .map(|ch| {
@@ -328,6 +344,16 @@ fn templates_collapse_by_content_not_by_value() {
         None,
     )
     .unwrap();
+    // a template already proposed at a depth is dropped, a cut; so is a branch past max_branches, and the last
+    // depth's continues were never extended
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![
+            CutBy::Dedup { dropped: 30 },
+            CutBy::Branches { refused: 28 },
+            CutBy::MaxSteps { unextended: 150 },
+        ])
+    );
     // the last depth's Continues are rejection records (verdict Continue): templates of both
     let templates: Vec<(&Template, qlm_program::capability::Id)> = (out.chains.iter())
         .map(|ch| (&ch.template, ch.template_id))
@@ -596,6 +622,10 @@ fn expansions_are_bounded_per_kind_exactly() {
         None,
     )
     .unwrap();
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Branches { refused: 4 }, CutBy::Spent])
+    );
     assert_eq!(out.status, Status::Spent);
     assert_eq!(out.expansions_by_kind, [3, 0, 0]);
     assert_eq!(out.chains.len(), 3);
@@ -676,6 +706,7 @@ fn cancellation_stops_before_the_next_application() {
         Some(&flag),
     )
     .unwrap();
+    assert_eq!(out.completeness, Completeness::Cut(vec![CutBy::Cancelled]));
     assert_eq!(out.status, Status::Cancelled);
     assert_eq!((out.expansions_by_kind, out.chains.len()), ([0; 3], 0));
     // cancelled by the first goal test: exactly one step applied
