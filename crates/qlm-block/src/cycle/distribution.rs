@@ -15,7 +15,9 @@
 
 use super::template::Hasher;
 use super::types::*;
-use super::{PolicyIdentity, Scored, Scorer, ScorerError, StepScore};
+use super::{
+    DefinitionError, PolicyIdentity, Scored, Scorer, ScorerError, StepScore, TransformError,
+};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance};
@@ -225,25 +227,24 @@ impl<'a> DistributionSteps<'a> {
 
     /// Checks the sequence is a chain: every step's input type is the output type of the one before it, and no
     /// type is written twice. (The first step's input type is whatever the cycle's input node carries.)
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), DefinitionError> {
         for (i, s) in self.steps.iter().enumerate() {
             if i > 0 && self.steps[i - 1].to != s.from {
-                return Err(format!(
-                    "step '{}' reads {}, but the step before it writes {}",
-                    s.name,
-                    s.from,
-                    self.steps[i - 1].to
-                ));
+                return Err(DefinitionError::ChainBreak {
+                    step: s.name.to_string(),
+                    reads: s.from.to_string(),
+                    previous_writes: self.steps[i - 1].to.to_string(),
+                });
             }
             if s.from == s.to
                 || self.steps[..i]
                     .iter()
                     .any(|p| p.to == s.to || p.from == s.to)
             {
-                return Err(format!(
-                    "step '{}' writes {}, which is already in the sequence",
-                    s.name, s.to
-                ));
+                return Err(DefinitionError::TypeRewritten {
+                    step: s.name.to_string(),
+                    writes: s.to.to_string(),
+                });
             }
         }
         Ok(())
@@ -310,7 +311,7 @@ impl Transform for DistributionSteps<'_> {
         at: &Partial,
         _b: &StepBounds,
         _allowance: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         self.check()?;
         let Some((r, n)) = newest(at) else {
             return Ok(Proposed::free(Vec::new()));
@@ -333,7 +334,7 @@ impl Transform for DistributionSteps<'_> {
             at,
             ops: proposals.len(),
         };
-        let scores = super::score_checked(self, g, t, what).map_err(String::from)?;
+        let scores = super::score_checked(self, g, t, what)?;
         for (p, s) in proposals.iter_mut().zip(scores) {
             p.log_prob = s;
         }

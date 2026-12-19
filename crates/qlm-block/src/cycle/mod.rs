@@ -20,6 +20,7 @@
 //! [`ScoredGoal`] (a learned P(stop | state) that enters the beam score) is the intended route. A test that compares
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
+mod contract_error;
 mod dense;
 mod distribution;
 mod driver;
@@ -38,6 +39,7 @@ mod template;
 mod types;
 mod writes;
 
+pub use contract_error::{Defined, DefinitionError, GoalTestError, LimitError, TransformError};
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
     Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,

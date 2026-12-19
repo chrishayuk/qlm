@@ -861,7 +861,7 @@ impl Transform for Refusing {
         at: &Partial,
         _: &StepBounds,
         _: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         let n = self.reasons.len();
         Ok(Proposed::free(match at.depth() {
             0 => (0..n)

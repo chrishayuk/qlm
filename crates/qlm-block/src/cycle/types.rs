@@ -642,7 +642,7 @@ pub trait Transform {
         at: &Partial,
         b: &StepBounds,
         allowance: u64,
-    ) -> Result<Proposed, String>;
+    ) -> Result<Proposed, super::TransformError>;
     /// Applies `p` to `at`, writing its Results into the graph (inside the region the driver opened), using at
     /// most `allowance` work (refused [`RefusalReason::Spent`] when it runs out).
     fn apply(
@@ -694,7 +694,7 @@ pub trait GoalTest {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Result<Decision, String>;
+    ) -> Result<Decision, super::GoalTestError>;
 }
 
 impl<F> GoalTest for F
@@ -708,7 +708,7 @@ where
         _goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Result<Decision, String> {
+    ) -> Result<Decision, super::GoalTestError> {
         Ok(self(g, t, results, at).into())
     }
 }

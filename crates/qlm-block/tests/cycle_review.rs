@@ -450,7 +450,10 @@ fn a_malformed_scored_goal_is_refused() {
     let cfg = config(1, 1, Bindings::WithRepetition);
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &wrong, &cfg, None).unwrap_err();
     assert!(
-        matches!(&e, CycleError::Goal(GoalError::Test(m)) if m.contains("stopping features")),
+        matches!(
+            &e,
+            CycleError::Goal(GoalError::Test(GoalTestError::StopFeatures { .. }))
+        ),
         "{e}"
     );
     // a threshold made malformed after construction is refused at test time
@@ -458,7 +461,10 @@ fn a_malformed_scored_goal_is_refused() {
     late.accept_at = 0.0;
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &late, &cfg, None).unwrap_err();
     assert!(
-        matches!(&e, CycleError::Goal(GoalError::Test(m)) if m.contains("accept_at")),
+        matches!(
+            &e,
+            CycleError::Goal(GoalError::Test(GoalTestError::AcceptAt(_)))
+        ),
         "{e}"
     );
 }

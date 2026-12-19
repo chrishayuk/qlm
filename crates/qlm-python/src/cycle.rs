@@ -272,7 +272,7 @@ impl PyGoal {
         at: &cy::Partial,
     ) -> PyResult<cy::Decision> {
         if let Some(tg) = &self.typed {
-            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(err);
+            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(|e| err(e.to_string()));
         }
         let f = self.call.as_ref().expect("a callable or a type goal");
         Python::attach(|py| {
@@ -311,12 +311,12 @@ impl cy::GoalTest for PyGoal {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &cy::Partial,
-    ) -> Result<cy::Decision, String> {
+    ) -> Result<cy::Decision, cy::GoalTestError> {
         // an exception stops the cycle (an error), and is re-raised as itself after it returns
         self.decide(g, t, goal, results, at).map_err(|e| {
             let msg = e.to_string();
             *self.error.borrow_mut() = Some(e);
-            msg
+            cy::GoalTestError::Caller(msg)
         })
     }
 }

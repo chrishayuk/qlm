@@ -2,11 +2,12 @@
 //! [`super::run_cycle_scoped`]; its `Display` is the message the cycle has always reported, so callers that print
 //! it see no change, and callers that decide on it match a variant instead of a string.
 //!
-//! Three variants still carry a message: the errors of the [`super::Transform`], [`super::GoalTest`] and step
-//! content contracts, which are `String` today. They are typed next (E2's second slice); until then they are
-//! carried here unchanged, never reworded or dropped.
+//! The [`super::Transform`] and [`super::GoalTest`] contracts' own errors are [`TransformError`] and
+//! [`GoalTestError`] (`contract_error`); a step's content id refuses with [`DanglingStep`].
 
+use super::contract_error::{GoalTestError, TransformError};
 use super::search::SearchError;
+use qlm_program::template::DanglingStep;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::StateError;
 
@@ -45,7 +46,7 @@ pub enum ConfigError {
 }
 
 /// A transform broke the proposal contract.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ProposalError {
     /// A transform proposed a step of another kind.
     WrongKind {
@@ -56,19 +57,19 @@ pub enum ProposalError {
     LogProb,
     /// A proposal reads an operand its derivation does not have.
     MissingOperand { kind: &'static str },
-    /// The transform's own refusal (its contract's message: typed in E2's second slice).
-    Transform(String),
+    /// The transform's own refusal.
+    Transform(TransformError),
     /// A step's content could not be identified (the template contract's message).
-    Content(String),
+    Content(DanglingStep),
 }
 
 /// The goal test failed or broke its contract.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GoalError {
     /// A stopping log-probability that is NaN or above 0.
     StopLogProb,
-    /// The goal test's own refusal (its contract's message: typed in E2's second slice).
-    Test(String),
+    /// The goal test's own refusal.
+    Test(GoalTestError),
 }
 
 impl std::fmt::Display for CycleError {
@@ -114,7 +115,8 @@ impl std::fmt::Display for ProposalError {
                     "a {kind} proposal reads an operand the derivation does not have"
                 )
             }
-            ProposalError::Transform(m) | ProposalError::Content(m) => write!(f, "{m}"),
+            ProposalError::Transform(e) => write!(f, "{e}"),
+            ProposalError::Content(e) => write!(f, "{e}"),
         }
     }
 }
@@ -128,7 +130,7 @@ impl std::fmt::Display for GoalError {
                     "the goal test: a stopping log-probability that is NaN or above 0"
                 )
             }
-            GoalError::Test(m) => write!(f, "the goal test: {m}"),
+            GoalError::Test(e) => write!(f, "the goal test: {e}"),
         }
     }
 }

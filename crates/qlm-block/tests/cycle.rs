@@ -857,13 +857,21 @@ fn malformed_arguments_are_refused() {
     // the invoke transform refuses a scorer that gives the wrong number of scores (its contract's message)
     assert!(matches!(
         go(&mut g, &[x], &ok, 2).unwrap_err(),
-        CycleError::Proposal(ProposalError::Transform(m)) if m.contains("scores")
+        CycleError::Proposal(ProposalError::Transform(TransformError::Scorer(
+            ScorerError::Count {
+                got: 2,
+                want: 1,
+                ..
+            }
+        )))
     ));
     let mut narrow = ok;
     narrow.step.invoke.max_operands = 0;
     // the invoke transform's own refusal (its contract's message, carried unchanged)
     assert!(matches!(
         go(&mut g, &[x], &narrow, 1).unwrap_err(),
-        CycleError::Proposal(ProposalError::Transform(m)) if m.contains("operands")
+        CycleError::Proposal(ProposalError::Transform(TransformError::Limit(
+            LimitError::Operands { limit: 0, .. }
+        )))
     ));
 }

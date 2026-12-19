@@ -5,8 +5,8 @@ use super::constant::is_constant;
 use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
-use crate::cycle::is_rejected;
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place};
+use crate::cycle::{is_rejected, Defined, DefinitionError};
 use crate::effects::is_state_node;
 use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
@@ -66,28 +66,26 @@ pub struct Applied {
 }
 
 impl Invocable {
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), DefinitionError> {
+        let name = || self.name.clone();
         if self.op.outputs.len() != 1 || self.op.inputs.is_empty() || !self.op.is_valid() {
-            return Err(format!(
-                "{}: a capability with inputs and one output",
-                self.name
-            ));
+            return Err(DefinitionError::CapabilityShape { name: name() });
         }
         if self.op.memory != qlm_program::graph::Memory::None {
-            return Err(format!("{}: reads memory", self.name));
+            return Err(DefinitionError::ReadsMemory { name: name() });
         }
         match qlm_program::capability::id(&self.op) {
             Ok(id) if id == self.id => {}
             _ => {
-                return Err(format!(
-                    "{}: an id that is not the program's content id",
-                    self.name
-                ))
+                return Err(DefinitionError::ContentId {
+                    name: name(),
+                    of: Defined::Program,
+                })
             }
         }
         match &self.contract {
             Some(p) if p.contract.program != self.id => {
-                Err(format!("{}: a contract for another program", self.name))
+                Err(DefinitionError::ForeignContract { name: name() })
             }
             _ => Ok(()),
         }
@@ -380,7 +378,7 @@ pub fn invoke_step(
         ));
     }
     for c in caps {
-        c.check()?;
+        c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
     }
     let values: Vec<Value> = (ops.iter())
         .map(|o| {
@@ -397,11 +395,12 @@ pub fn invoke_step(
         require: require.as_ref().map(|r| &r[..]),
         allowance: u64::MAX,
     };
-    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)?)
-        .found
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect();
+    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)
+        .map_err(|e| e.to_string())?)
+    .found
+    .into_iter()
+    .map(|(c, _)| c)
+    .collect();
     if cfg.write {
         let e = |e: qlm_wgraph::StateError| format!("{e:?}");
         // Every write is checked before the first, so a refusal leaves the graph unchanged.

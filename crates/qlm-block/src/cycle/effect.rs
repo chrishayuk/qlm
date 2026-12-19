@@ -6,6 +6,7 @@
 
 use super::types::*;
 use super::{by_score, normalise, score_checked, Scored, Scorer};
+use super::{LimitError, TransformError};
 use crate::effects::{
     apply_versions_counted, state, Applied as Written, Bounds, EffectCapability, Refusal,
 };
@@ -26,7 +27,7 @@ pub struct EffectTransform<'a> {
 }
 
 /// The role bindings: k-permutations of `0..n` in lexicographic order, at most `limit` (refused beyond).
-fn permutations(n: usize, k: usize, limit: usize) -> Result<Vec<Vec<usize>>, String> {
+fn permutations(n: usize, k: usize, limit: usize) -> Result<Vec<Vec<usize>>, LimitError> {
     fn rec(
         n: usize,
         k: usize,
@@ -58,9 +59,11 @@ fn permutations(n: usize, k: usize, limit: usize) -> Result<Vec<Vec<usize>>, Str
     if rec(n, k, &mut Vec::new(), &mut out, limit) {
         Ok(out)
     } else {
-        Err(format!(
-            "more than {limit} role bindings of {k} roles over {n} entities"
-        ))
+        Err(LimitError::RoleBindings {
+            limit,
+            roles: k,
+            entities: n,
+        })
     }
 }
 
@@ -107,7 +110,7 @@ impl Transform for EffectTransform<'_> {
         at: &Partial,
         b: &StepBounds,
         allowance: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         let limit_of = |work: u64| b.effect.work.min(allowance.saturating_sub(work));
         let mut work = 0u64;
         let what = Scored::Proposal {
@@ -116,7 +119,7 @@ impl Transform for EffectTransform<'_> {
         };
         let scores = score_checked(self.score, g, t, what)?;
         for e in self.effects {
-            e.check().map_err(|r| format!("{r:?}"))?;
+            e.check().map_err(TransformError::Effect)?;
         }
         let entities: Vec<usize> = (0..at.inputs.len())
             .filter(|&k| g.kind(at.inputs[k]) == Some(NodeKind::Entity))
@@ -150,7 +153,7 @@ impl Transform for EffectTransform<'_> {
                     let node = at.version_node(entity, version).flatten();
                     values.push(match node.map(|s| state::state_of_node(g, &t.effect, s)) {
                         Some(Ok(state::State::Value(v))) => Some(BigInt::from(v)),
-                        Some(Err(err)) => return Err(format!("{err:?}")),
+                        Some(Err(err)) => return Err(err.into()),
                         _ => None,
                     });
                     refs.push(Ref::State { entity, version });
@@ -193,10 +196,10 @@ impl Transform for EffectTransform<'_> {
                 }
             }
             if mine.len() > b.effect.max_bindings {
-                return Err(format!(
-                    "more than {} proposals of one effect",
-                    b.effect.max_bindings
-                ));
+                return Err(LimitError::EffectProposals {
+                    limit: b.effect.max_bindings,
+                }
+                .into());
             }
             if mine.is_empty() {
                 continue;

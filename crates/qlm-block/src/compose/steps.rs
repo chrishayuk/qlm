@@ -309,7 +309,9 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
                 ));
             }
         }
-        DistributionSteps::new(&chain(&order[i..j])).check()?;
+        DistributionSteps::new(&chain(&order[i..j]))
+            .check()
+            .map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
         made.push(&order[j - 1].to);
         i = j;
     }

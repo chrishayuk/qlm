@@ -480,7 +480,13 @@ fn a_step_in_a_region_is_checked_against_the_regions_budgets() {
 fn an_invocable_whose_id_is_not_its_programs_is_refused() {
     let mut c = caps(&["arithmetic.quotient", "arithmetic.add"]);
     c[0].id = c[1].id;
-    assert!(c[0].check().unwrap_err().contains("content id"));
+    assert!(matches!(
+        c[0].check().unwrap_err(),
+        qlm_block::cycle::DefinitionError::ContentId {
+            of: qlm_block::cycle::Defined::Program,
+            ..
+        }
+    ));
     let (mut g, t, goal) = setup(&[8, 0]);
     let ops = operands(&g, &t, &|_| vec![]);
     let len = g.len();
