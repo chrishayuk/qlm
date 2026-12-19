@@ -137,9 +137,15 @@ impl PyQuantityState {
 /// A Python callable as the selection policy: `policy(level, items)` -> one score per item;
 /// items are (op name or None, operands, value text, value float, used records, last sentence),
 /// an operand ("r", record index) or ("d", derivation index).
-struct PyPolicy<'py> {
+pub(crate) struct PyPolicy<'py> {
     f: Bound<'py, PyAny>,
-    error: Option<PyErr>,
+    pub(crate) error: Option<PyErr>,
+}
+
+impl<'py> PyPolicy<'py> {
+    pub(crate) fn new(f: Bound<'py, PyAny>) -> Self {
+        PyPolicy { f, error: None }
+    }
 }
 
 fn operand(o: &b::Operand) -> (&'static str, usize) {
@@ -224,7 +230,36 @@ fn derive(
     max_work: u64,
     capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
 ) -> PyResult<PyDerivations> {
-    let cfg = b::DeriveConfig {
+    let cfg = derive_config(
+        ops,
+        depth,
+        beam,
+        max_abs,
+        bound_from,
+        max_expansions,
+        max_work,
+        &capabilities,
+    )?;
+    let mut p = PyPolicy::new(policy);
+    match b::derive(&state.inner, &mut p, &cfg, &alu(result_bits, work_bits)) {
+        Ok(d) => Ok(PyDerivations { inner: d }),
+        Err(e) => Err(p.error.take().unwrap_or_else(|| err(e))),
+    }
+}
+
+/// The search configuration of [`derive`] and `derive_on_graph`, every bound the caller's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn derive_config(
+    ops: Vec<String>,
+    depth: usize,
+    beam: usize,
+    max_abs: Option<String>,
+    bound_from: usize,
+    max_expansions: u64,
+    max_work: u64,
+    capabilities: &[PyRef<'_, crate::quantity_graph::PyCapability>],
+) -> PyResult<b::DeriveConfig> {
+    Ok(b::DeriveConfig {
         ops: self::ops(ops)?,
         depth,
         beam,
@@ -233,15 +268,7 @@ fn derive(
         capabilities: capabilities.iter().map(|c| c.inner.clone()).collect(),
         max_expansions,
         max_work,
-    };
-    let mut p = PyPolicy {
-        f: policy,
-        error: None,
-    };
-    match b::derive(&state.inner, &mut p, &cfg, &alu(result_bits, work_bits)) {
-        Ok(d) => Ok(PyDerivations { inner: d }),
-        Err(e) => Err(p.error.take().unwrap_or_else(|| err(e))),
-    }
+    })
 }
 
 /// Derivations, scores and probabilities.

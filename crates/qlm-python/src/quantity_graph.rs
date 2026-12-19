@@ -1,19 +1,21 @@
 //! Bindings for transformations on the working graph (`qlm_block::quantity::{transform, graph}`):
 //! `Capability` (an acquired capability offered to `derive`, every bound stated by the caller),
-//! `write_quantities` (records, the goal and the derivations as typed nodes of a `Graph`) and
+//! `derive_on_graph` (records, the goal and every derivation computed on a `Graph` itself) and
 //! `answer_values` (the goal's answer distribution read from the graph).
 
 use crate::call::{id_of, operation};
 use crate::graph::PyGraph;
-use crate::graph_state::state_err;
-use crate::quantity::{value_f64, PyDerivations, PyQuantityState};
+use crate::graph_state::write_err;
+use crate::quantity::{alu, derive_config, value_f64, PyDerivations, PyPolicy, PyQuantityState};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use qlm_block::cycle::{apply_writes, GraphWrite};
 use qlm_block::invoke::Invocable;
+use qlm_block::quantity::graph::QuantityOp;
 use qlm_block::quantity::graph::{self as qg, QuantityTypes};
 use qlm_block::Domain;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Mode, NodeKind, Provenance};
+use qlm_wgraph::NodeKind;
 
 /// An acquired capability offered to `derive`: a library entry (JSON text; two inputs, one output)
 /// applied only inside its `domain` ("non_negative_integers" or "any"), each application bounded by
@@ -65,32 +67,54 @@ impl PyCapability {
     }
 }
 
-/// Writes a quantity state and its derivations onto `graph` (whose state budgets must be set): one
-/// Quantity node per record, a Goal node for the question, one Result node per derivation beyond
-/// level 0 (provenance "supplied" with the supplied operation's entry id for an ALU operation,
-/// "acquired" with the capability's id for a capability), `derived_from` edges to its operands and the goal's `candidate` edges weighted by
-/// each derivation's probability. Returns (record nodes, goal node, one node per derivation).
+/// Derives on `graph` itself: the state's records are written as Quantity nodes (provenance "observed"), a Goal is
+/// written for the question, and every transformation reads its operands from the graph and writes its Result there
+/// before the next level reads it (`qlm_block::quantity::graph::derive_on_graph`, the one derivation path; Result
+/// nodes carry provenance "supplied" with the supplied operation's entry id, or "acquired" with the capability's id).
+/// The goal's `candidate` edges carry each derivation's probability. Arguments as `derive`. Returns (record nodes,
+/// goal node, the derivations, one node per derivation).
 #[pyfunction]
-fn write_quantities(
+#[pyo3(signature = (graph, state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, max_expansions, max_work, capabilities=Vec::new()))]
+#[allow(clippy::too_many_arguments)]
+fn derive_on_graph(
     graph: &mut PyGraph,
     state: &PyQuantityState,
-    derivations: &PyDerivations,
-) -> PyResult<(Vec<NodeId>, NodeId, Vec<NodeId>)> {
+    policy: Bound<'_, PyAny>,
+    ops: Vec<String>,
+    depth: usize,
+    beam: usize,
+    max_abs: Option<String>,
+    bound_from: usize,
+    result_bits: u64,
+    work_bits: u64,
+    max_expansions: u64,
+    max_work: u64,
+    capabilities: Vec<PyRef<'_, PyCapability>>,
+) -> PyResult<(Vec<NodeId>, NodeId, PyDerivations, Vec<NodeId>)> {
+    let cfg = derive_config(
+        ops,
+        depth,
+        beam,
+        max_abs,
+        bound_from,
+        max_expansions,
+        max_work,
+        &capabilities,
+    )?;
     let g = &mut graph.inner;
     let t = QuantityTypes::intern(g);
-    let recs = qg::write_records(&state.inner, g, &t).map_err(state_err)?;
-    let goal = g
-        .add_node(
-            NodeKind::Goal,
-            Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: "question".into(),
-            },
-        )
-        .map_err(state_err)?;
-    let nodes = qg::write_derivations(&derivations.inner, &recs, goal, g, &t).map_err(state_err)?;
-    Ok((recs, goal, nodes))
+    let recs = qg::write_records(&state.inner, g, &t).map_err(write_err)?;
+    let question = [GraphWrite::Node {
+        kind: NodeKind::Goal,
+        provenance: QuantityOp::Question.observed(),
+    }];
+    let goal = (apply_writes(g, None, &question).map_err(write_err)?).nodes[0].1;
+    let mut p = PyPolicy::new(policy);
+    let alu = alu(result_bits, work_bits);
+    match qg::derive_on_graph(&state.inner, &mut p, &cfg, &alu, g, &t, &recs, goal) {
+        Ok((d, nodes)) => Ok((recs, goal, PyDerivations { inner: d }, nodes)),
+        Err(e) => Err(p.error.take().unwrap_or_else(|| PyValueError::new_err(e))),
+    }
 }
 
 /// The goal's answer distribution read from the graph: [(value text, value float, p)], candidate
@@ -106,7 +130,7 @@ fn answer_values(graph: &mut PyGraph, goal: NodeId) -> Vec<(String, f64, f64)> {
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyCapability>()?;
-    m.add_function(wrap_pyfunction!(write_quantities, m)?)?;
+    m.add_function(wrap_pyfunction!(derive_on_graph, m)?)?;
     m.add_function(wrap_pyfunction!(answer_values, m)?)?;
     Ok(())
 }

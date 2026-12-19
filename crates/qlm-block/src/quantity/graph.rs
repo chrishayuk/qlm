@@ -26,9 +26,8 @@
 //!
 //! Every write is bounded by the graph's [`StateBudgets`]; nothing here sets them.
 
-use super::transform::Transform;
-use super::{Derivation, Derivations, Operand, QuantityState};
-use crate::cycle::{GraphWrite, Place};
+use super::{Derivations, QuantityState};
+use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use qlm_alu::{BigInt, Value};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, Mode, ModelRef, NodeKind, Provenance, StateError};
@@ -164,7 +163,7 @@ pub fn write_records(
     state: &QuantityState,
     g: &mut Graph,
     t: &QuantityTypes,
-) -> Result<Vec<NodeId>, StateError> {
+) -> Result<Vec<NodeId>, WriteRefusal> {
     write_records_bound(state, g, t, &[])
 }
 
@@ -175,70 +174,45 @@ pub fn write_records_bound(
     g: &mut Graph,
     t: &QuantityTypes,
     bound: &[Option<NodeId>],
-) -> Result<Vec<NodeId>, StateError> {
-    let mut out = Vec::with_capacity(state.records.len());
+) -> Result<Vec<NodeId>, WriteRefusal> {
+    // one list for every new record: checked, budget included, before anything is written (all or nothing)
+    let mut w = Vec::new();
+    let mut fresh = Vec::new();
     for (i, r) in state.records.iter().enumerate() {
         if let Some(&Some(n)) = bound.get(i) {
             if g.attr(n, t.value) != Some(&r.value) {
-                return Err(StateError::Malformed(
+                return Err(WriteRefusal::State(StateError::Malformed(
                     "a bound operand without its record's value",
-                ));
+                )));
             }
-            out.push(n);
             continue;
         }
-        let n = g.add_node(NodeKind::Quantity, QuantityOp::Record.observed())?;
-        g.set_attr(n, t.value, r.value.clone())?;
-        g.set_attr(n, t.sentence, int(r.sentence))?;
-        g.set_attr(n, t.position, int(r.position))?;
-        out.push(n);
-    }
-    Ok(out)
-}
-
-/// Writes one derivation: a level-0 item is its record's node; a derived item becomes a Result node
-/// (value, level, `derived_from` edges to the nodes it consumed, provenance).
-fn write_item(
-    item: &Derivation,
-    records: &[NodeId],
-    nodes: &[NodeId],
-    g: &mut Graph,
-    t: &QuantityTypes,
-) -> Result<NodeId, StateError> {
-    let Some(tr) = &item.op else {
-        return match item.operands.as_slice() {
-            [Operand::Record(i)] => (records.get(*i).copied())
-                .ok_or(StateError::Malformed("a record index outside the records")),
-            _ => Err(StateError::Malformed("a level-0 item is one record")),
-        };
-    };
-    let (mode, by) = match tr {
-        Transform::Alu(op) => {
-            let p = (super::supplied::set().ok().and_then(|s| s.get(*op))).ok_or(
-                StateError::Malformed("a supplied operation outside the supplied set"),
-            )?;
-            (Mode::Supplied, Some(ModelRef(p.id.bytes())))
+        let at = Place::New(fresh.len());
+        fresh.push(i);
+        w.push(GraphWrite::Node {
+            kind: NodeKind::Quantity,
+            provenance: QuantityOp::Record.observed(),
+        });
+        for (name, value) in [
+            (names::VALUE, r.value.clone()),
+            (names::SENTENCE, int(r.sentence)),
+            (names::POSITION, int(r.position)),
+        ] {
+            w.push(GraphWrite::Attr {
+                at: at.clone(),
+                name: name.into(),
+                value,
+            });
         }
-        Transform::Capability { id, .. } => (Mode::Acquired, Some(ModelRef(id.bytes()))),
-    };
-    let from = (item.operands.iter())
-        .map(|o| {
-            match *o {
-                Operand::Record(i) => records.get(i).copied(),
-                Operand::Derived(i) => nodes.get(i).copied(),
-            }
-            .ok_or(StateError::Malformed("an operand is not yet written"))
+    }
+    let applied = apply_writes(g, None, &w)?;
+    let mut new = applied.nodes.iter().map(|n| n.1);
+    Ok((0..state.records.len())
+        .map(|i| match bound.get(i) {
+            Some(&Some(n)) => n,
+            _ => new.next().expect("one node per new record"),
         })
-        .collect::<Result<Vec<NodeId>, _>>()?;
-    let n = write_result(
-        g,
-        (t.value, t.derived_from),
-        item.value.clone(),
-        &from,
-        prov(mode, &tr.name(), by),
-    )?;
-    g.set_attr(n, t.level, int(item.level))?;
-    Ok(n)
+        .collect())
 }
 
 /// Writes a computed value as a **Result** node: provenance `prov`, the exact value as attribute `types.0`
@@ -251,13 +225,40 @@ pub fn write_result(
     value: Value,
     from: &[NodeId],
     prov: Provenance,
-) -> Result<NodeId, StateError> {
-    let n = g.add_node(NodeKind::Result, prov)?;
-    g.set_attr(n, types.0, value)?;
-    for &src in from {
-        g.add_edge(n, types.1, src, 1.0)?;
-    }
-    Ok(n)
+) -> Result<NodeId, WriteRefusal> {
+    let applied = apply_writes(g, None, &result_writes(g, types, value, from, prov))?;
+    Ok(applied.nodes[0].1)
+}
+
+/// The writes of [`write_result`]: the Result node (the list's [`Place::New`] 0), its value, and its `derived_from`
+/// edges, for a caller that adds its own writes (a level, a goal's `candidate` edge) to the same list.
+pub fn result_writes(
+    g: &Graph,
+    types: (TypeId, TypeId),
+    value: Value,
+    from: &[NodeId],
+    prov: Provenance,
+) -> Vec<GraphWrite> {
+    let at = Place::New(0);
+    let mut w = vec![
+        GraphWrite::Node {
+            kind: NodeKind::Result,
+            provenance: prov,
+        },
+        GraphWrite::Attr {
+            at: at.clone(),
+            name: g.types.name(types.0).to_string(),
+            value,
+        },
+    ];
+    let rel = g.types.name(types.1).to_string();
+    w.extend(from.iter().map(|&src| GraphWrite::Edge {
+        from: at.clone(),
+        relation: rel.clone(),
+        to: Place::Node(src),
+        weight: 1.0,
+    }));
+    w
 }
 
 /// Marks Result `n` rejected. Refused for a committed Result: a selector's acceptance is not withdrawn here.
@@ -333,36 +334,24 @@ pub fn said_writes(
     Ok(w)
 }
 
-/// Writes a derivation set computed elsewhere as Result nodes (level-0 items are the records' own
-/// nodes), links the goal to every item by its probability, and returns each item's node.
-/// [`derive_on_graph`] is the one derivation path; this records a set it returned on another graph (the
-/// Python binding `write_quantities`), and derives nothing.
-pub fn write_derivations(
-    d: &Derivations,
-    records: &[NodeId],
-    goal: NodeId,
-    g: &mut Graph,
-    t: &QuantityTypes,
-) -> Result<Vec<NodeId>, StateError> {
-    let mut nodes: Vec<NodeId> = Vec::with_capacity(d.items.len());
-    for item in &d.items {
-        let n = write_item(item, records, &nodes, g, t)?;
-        nodes.push(n);
-    }
-    link_candidates(d, &nodes, goal, g, t)?;
-    Ok(nodes)
-}
-
+/// Links `goal` to each derivation node by its probability (`candidate` edges, in item order), in one checked write.
 pub(crate) fn link_candidates(
     d: &Derivations,
     nodes: &[NodeId],
     goal: NodeId,
     g: &mut Graph,
     t: &QuantityTypes,
-) -> Result<(), StateError> {
-    for (&n, &p) in nodes.iter().zip(&d.probs) {
-        g.add_edge(goal, t.candidate, n, p)?;
-    }
+) -> Result<(), WriteRefusal> {
+    let rel = g.types.name(t.candidate).to_string();
+    let w: Vec<GraphWrite> = (nodes.iter().zip(&d.probs))
+        .map(|(&n, &p)| GraphWrite::Edge {
+            from: Place::Node(goal),
+            relation: rel.clone(),
+            to: Place::Node(n),
+            weight: p,
+        })
+        .collect();
+    apply_writes(g, None, &w)?;
     Ok(())
 }
 

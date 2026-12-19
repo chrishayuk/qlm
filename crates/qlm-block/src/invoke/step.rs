@@ -6,8 +6,9 @@ use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
 use crate::cycle::is_rejected;
+use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place};
 use crate::effects::is_state_node;
-use crate::quantity::graph::{write_result, QuantityTypes};
+use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
 use qlm_alu::{Alu, Value};
 use qlm_program::capability::Id;
@@ -413,18 +414,37 @@ pub fn invoke_step(
         if widest > b.max_edges {
             return Err(format!("{widest} operands, at most {} edges", b.max_edges));
         }
-        g.room_for(out.len(), &[(goal, out.len())]).map_err(e)?;
-        for c in &mut out {
-            let cap = &caps[c.cap];
-            let prov = Provenance {
-                mode: Mode::Acquired,
-                by: Some(ModelRef(cap.id.bytes())),
-                op: cap.name.clone(),
-            };
-            let types = (t.value, t.derived_from);
-            let n = write_result(g, types, c.value.clone(), &c.operands, prov).map_err(e)?;
-            g.add_edge(goal, t.candidate, n, c.prob).map_err(e)?;
-            c.node = Some(n);
+        // one list per candidate (its Result and the goal's candidate edge), joined and checked as one: a refusal
+        // writes nothing
+        let candidate = g.types.name(t.candidate).to_string();
+        let lists: Vec<Vec<GraphWrite>> = (out.iter())
+            .map(|c| {
+                let cap = &caps[c.cap];
+                let prov = Provenance {
+                    mode: Mode::Acquired,
+                    by: Some(ModelRef(cap.id.bytes())),
+                    op: cap.name.clone(),
+                };
+                let mut w = result_writes(
+                    g,
+                    (t.value, t.derived_from),
+                    c.value.clone(),
+                    &c.operands,
+                    prov,
+                );
+                w.push(GraphWrite::Edge {
+                    from: Place::Node(goal),
+                    relation: candidate.clone(),
+                    to: Place::New(0),
+                    weight: c.prob,
+                });
+                w
+            })
+            .collect();
+        let w = join_scoped(lists.iter().map(Vec::as_slice)).map_err(|x| x.to_string())?;
+        let applied = apply_writes(g, None, &w).map_err(|x| x.to_string())?;
+        for (c, n) in out.iter_mut().zip(&applied.nodes) {
+            c.node = Some(n.1);
         }
     }
     Ok(out)
