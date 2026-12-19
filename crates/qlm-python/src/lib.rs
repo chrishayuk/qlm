@@ -87,6 +87,7 @@ mod quantity;
 mod quantity_graph;
 mod readout;
 mod sections;
+mod sections_native;
 mod sections_write;
 mod slots;
 mod spell;

@@ -60,6 +60,7 @@ mod fields;
 pub mod interaction;
 pub mod mixture;
 pub mod model;
+pub mod native;
 pub mod numeric;
 pub mod policy;
 pub mod read_templates;
@@ -76,6 +77,7 @@ mod write;
 pub use dependency::Dependency;
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
+pub use native::{write_native, NativeModel};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
@@ -353,6 +355,7 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
+        crate::model::native_config::check_checkpoint(ck)?;
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
@@ -454,7 +457,10 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    fn to_parts(&self, vocab: &[String]) -> Result<(Vec<(&'static str, Value)>, Out)> {
+    pub(in crate::sections) fn to_parts(
+        &self,
+        vocab: &[String],
+    ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
         let ms = &self.model;

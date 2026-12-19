@@ -1,0 +1,128 @@
+//! [`write_native`]: a format-3 checkpoint from fitted parts alone (docs/architecture/del4-native-format.md, "Export
+//! without a base"). The model's own arrays and config are given as [`NativeModel`], never read from a checkpoint;
+//! the sections are assembled by the same code as [`super::write`]'s; the format's rules are checked by
+//! [`qlm_format::write_native`] and the model config's by [`crate::model::native_config`].
+
+use super::fields::bad;
+use super::write::{assemble, Object};
+use super::{Dependency, Sections};
+use crate::model::native_config;
+use crate::Model;
+use qlm_format::native::{NativeHashes, POLICIES};
+use qlm_format::{Array, Checkpoint, IntArray, Result};
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+/// The provenance key of the model's own stages (embedding, attention, readout): one object like a section's,
+/// `{"writer", "sources": [{"path", "sha256"}]}`.
+pub const MODEL_PROVENANCE: &str = "model";
+
+/// The model's own parts, as fitted: its vocabulary, arrays, config and their provenance. No section's arrays or
+/// config keys, no `requires` and no `policies` (the checkpoint's are given to [`write_native`]).
+#[derive(Clone, Debug)]
+pub struct NativeModel {
+    pub vocab: Vec<String>,
+    pub arrays: BTreeMap<String, Array>,
+    pub ints: BTreeMap<String, IntArray>,
+    pub config: Map<String, Value>,
+    /// `{"writer", "sources": [{"path", "sha256"}]}` for the model's own stages.
+    pub provenance: Value,
+}
+
+fn sourced(p: &Value) -> bool {
+    p.get("writer").is_some_and(Value::is_string)
+        && p.get("sources").and_then(Value::as_array).is_some_and(|s| {
+            s.iter().all(|x| {
+                x.get("path").is_some_and(Value::is_string)
+                    && x.get("sha256").is_some_and(Value::is_string)
+            })
+        })
+}
+
+/// Write a format-3 checkpoint at `out`: `model`, with its model `sections` (a read section is refused:
+/// [`native_config::check_admitted`]: format 3 admits the base model's language-only stages and null policies), `policies` as `config.policies`, per-section `provenance` as for [`super::write`], `dependencies`
+/// recorded as there, and `hashes` (engine binary and acquisition population) recorded with the config's hash.
+///
+/// Before anything is written, the model is loaded from these parts ([`Model::from_checkpoint_base_only`]): a
+/// part that does not make a model is refused here, not by a later reader. Refuses the format's own refusals
+/// ([`qlm_format::NativeRefusal`]), the model config's ([`native_config::check`]), keys the writer sets, model
+/// provenance without its writer and sources, and everything [`super::write`] refuses of the sections. Returns the
+/// checkpoint id.
+#[allow(clippy::too_many_arguments)]
+pub fn write_native(
+    model: &NativeModel,
+    sections: &Sections,
+    policies: Value,
+    provenance: &BTreeMap<String, Value>,
+    dependencies: &[Dependency],
+    hashes: &NativeHashes,
+    out: impl AsRef<Path>,
+    created: &str,
+) -> Result<String> {
+    if let Some(k) = native_config::WRITER_KEYS
+        .iter()
+        .find(|k| model.config.contains_key(**k))
+    {
+        return bad(format!("the model config holds {k}, which the writer sets"));
+    }
+    native_config::check(&model.config)?;
+    native_config::check_admitted(&model.config)?;
+    // the sections given, by name, before anything else reads them: format 3 admits none yet
+    let (given, _) = sections.to_parts(&model.vocab)?;
+    native_config::check_admitted(
+        &given
+            .into_iter()
+            .map(|(n, _)| (n.to_string(), Value::Null))
+            .collect(),
+    )?;
+    if !sourced(&model.provenance) {
+        return bad(format!(
+            "provenance of the model ({MODEL_PROVENANCE}): an object with \"writer\" and \"sources\" [{{\"path\", \"sha256\"}}]"
+        ));
+    }
+    let deps = Dependency::manifest(dependencies)?;
+    let mut config = model.config.clone();
+    config.insert(POLICIES.into(), policies);
+    // the model's parts as an unwritten checkpoint, read by the same loader and assembler as a written one
+    let parts = Checkpoint {
+        path: PathBuf::from(out.as_ref()),
+        id: String::new(),
+        manifest: json!({"config": Value::Object(config), "data": {}, "provenance": {}}),
+        vocab: model.vocab.clone(),
+        arrays: model.arrays.clone(),
+        ints: model.ints.clone(),
+    };
+    let m = Model::from_checkpoint_base_only(&parts)?;
+    sections.check()?;
+    if !sections.model.is_empty() {
+        sections.model.clone().apply(m)?;
+    }
+    let a = assemble(&parts, sections, provenance, |po: &mut Object, secs| {
+        po.insert(MODEL_PROVENANCE.into(), model.provenance.clone());
+        po.insert("sections".into(), Value::Object(secs));
+        if let Some(d) = deps {
+            po.insert("dependencies".into(), d);
+        }
+        Ok(())
+    })?;
+    let Value::Object(prov) = a.provenance else {
+        return bad("the assembled provenance is not an object");
+    };
+    // the assembled config carries every section given: a read among them is refused before anything is written
+    match &a.config {
+        Value::Object(c) => native_config::check_admitted(c)?,
+        _ => return bad("the assembled config is not an object"),
+    }
+    qlm_format::write_native(
+        out,
+        &a.floats,
+        &a.ints,
+        &model.vocab,
+        a.config,
+        a.data,
+        prov,
+        hashes,
+        created,
+    )
+}

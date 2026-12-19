@@ -1,0 +1,125 @@
+"""The native (format 3) checkpoint from Python: qlm.block.write_sections(None, out, created, native={...}, ...).
+
+- A small model built from numpy arrays is written with no base, opens as format 3 with its policy block, identity
+  hashes and model provenance, and names no base. Opened twice, it runs the same sentence to bit-identical
+  log-probabilities, and they are finite.
+- Refused, with nothing written: both base and native given, neither given, a legacy or undeclared config key, an
+  incomplete policy block, a malformed hash, an unknown native key, a key the writer sets, and the arguments that
+  edit a parent (replace, label).
+
+Run: python python/tests/test_native_write.py (prints PASS).
+"""
+import json
+import os
+import shutil
+import tempfile
+
+import numpy as np
+from qlm.block import open_checkpoint, write_sections
+
+V, D, DQ = 6, 4, 3
+Q1 = DQ + 1
+POLICY_KEYS = ["search", "versions", "identity", "commit", "reweight", "wake", "retention"]
+ENGINE = "c9c09c733f57f02dce696c392d7676f105fc29096f1d6823d17314a47733fcd1"
+POPULATION = "a753a386eb4407a40fd7b1fb9f15e87443ffe78660e04d74a40f6ab5e585587f"
+SOURCE = "3b1918968e63f92cdd8b7e0b8625d73867900bec9cc324ac34d384035f801c45"
+CREATED = "2026-12-19T00:00:00Z"
+SEQ = [0, 3, 1, 4, 2, V]  # END last (id V)
+
+
+def native(**change):
+    rng = np.random.default_rng(7)
+    ein = rng.standard_normal((V + 2, D))
+    ein[V] = 0.0  # END's row
+    eq1 = np.hstack([ein[:, :DQ] / np.linalg.norm(ein[:, :DQ], axis=1, keepdims=True).clip(1e-12),
+                     np.ones((V + 2, 1))])
+    din = D * 2  # the current word's block and the attended block (no memory)
+    arrays = {
+        "ein": ein,
+        "eq1": eq1,
+        "m": 2.0 * rng.random((Q1, Q1)) + 0.3,
+        "bb": rng.standard_normal(4),
+        "w": rng.standard_normal((din + 1, V + 1)),
+    }
+    config = {"arm": "F1", "d": D, "dq": DQ, "top": 4, "bands": [1, 3, 7], "soft": 4, "use_att": True,
+              "use_memory": False, "memory_semantics": 2,
+              # the engine's AttentionConfig::to_json form of legacy(top=4)
+              "attention": {"selection": "positive_top_k", "k": 4, "weighting": "damped", "temp": None,
+                            "self": False, "start": False, "window": None}}
+    n = {
+        "vocab": [f"w{i}" for i in range(V)],
+        "arrays": arrays,
+        "ints": {},
+        "config": config,
+        "model_provenance": {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]},
+        "policies": {k: None for k in POLICY_KEYS},
+        "hashes": {"engine": ENGINE, "population": POPULATION},
+    }
+    for k, v in change.items():
+        n[k] = v
+    return n
+
+
+fails = []
+
+
+def check(ok, what):
+    print(("  ok   " if ok else "  FAIL ") + what, flush=True)
+    if not ok:
+        fails.append(what)
+
+
+def refused(what, f):
+    try:
+        f()
+    except ValueError as e:
+        check(True, f"refused: {what} ({str(e)[:90]})")
+        return
+    check(False, f"refused: {what}")
+
+
+tmp = tempfile.mkdtemp(prefix="qlm-native-")
+try:
+    out = os.path.join(tmp, "n0a")
+    n = native()
+    cid = write_sections(None, out, CREATED, provenance={}, native=n)
+    man = json.load(open(os.path.join(out, "manifest.json")))
+    check(man["format_version"] == 3, "format version 3")
+    check(man["checkpoint_id"] == cid, "id returned")
+    check(man["config"]["policies"] == n["policies"], "policy block recorded")
+    h = man["provenance"]["hashes"]
+    check(h["engine"] == ENGINE and h["population"] == POPULATION and len(h["config"]) == 64, "identity hashes")
+    check(man["provenance"]["model"] == n["model_provenance"], "model provenance")
+    check("sections_base" not in man["provenance"] and "derived_from" not in man["provenance"], "no base named")
+    m1, s1 = open_checkpoint(out)
+    m2, _ = open_checkpoint(out)
+    a, b = m1.run(SEQ)["logp"], m2.run(SEQ)["logp"]
+    check(np.array_equal(np.asarray(a).view(np.uint64), np.asarray(b).view(np.uint64)), "bit-identical reruns")
+    check(bool(np.all(np.isfinite(a))), "finite log-probabilities")
+    check(s1 is None, "a language-only checkpoint has no sections")
+
+    bad = os.path.join(tmp, "bad")
+    refused("base and native", lambda: write_sections(out, bad, CREATED, provenance={}, native=native()))
+    refused("neither", lambda: write_sections(None, bad, CREATED, provenance={}))
+    for k in ("use_ffn", "role"):
+        c = dict(native()["config"]); c[k] = False
+        refused(f"legacy key {k}", lambda c=c: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
+    for k in ("attention", "memory_semantics", "use_memory"):
+        c = dict(native()["config"]); c.pop(k)
+        refused(f"undeclared key {k}", lambda c=c: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
+    pol = {k: None for k in POLICY_KEYS[:-1]}
+    refused("incomplete policy block", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(policies=pol)))
+    refused("malformed hash", lambda: write_sections(None, bad, CREATED, provenance={},
+                                                     native=native(hashes={"engine": "abc", "population": POPULATION})))
+    nn = native(); nn["shortcut"] = 1
+    refused("unknown native key", lambda: write_sections(None, bad, CREATED, provenance={}, native=nn))
+    c = dict(native()["config"]); c["requires"] = []
+    refused("a key the writer sets", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(config=c)))
+    refused("replace", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), replace=True))
+    refused("label", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), label="x"))
+    check(not os.path.exists(bad), "no refusal wrote anything")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("FAIL" if fails else "PASS")
+raise SystemExit(1 if fails else 0)
