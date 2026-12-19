@@ -87,7 +87,8 @@ pub enum GraphEdit {
         old: Value,
         new: Value,
     },
-    /// A mention's identity: from the Result it was (none: it was a Quantity) to the committed Result `to`.
+    /// A mention's identity: from the Result it was (none: it was a Quantity, or an unresolved set of held Results)
+    /// to the held Result `to`.
     Repoint {
         mention: NodeId,
         from: Option<NodeId>,
@@ -281,9 +282,10 @@ pub(crate) fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> 
 fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
     let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
     let (m, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
-    let is = g.edges(n, m.is).first().map(|e| e.dst);
-    let holds =
-        |goal: NodeId| (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || Some(c.dst) == is);
+    let is: Vec<NodeId> = g.edges(n, m.is).iter().map(|e| e.dst).collect();
+    let holds = |goal: NodeId| {
+        (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || is.contains(&c.dst))
+    };
     let goals = g.token_nodes().iter().flat_map(|&t| g.edges(t, offer));
     let goal = goals.map(|e| e.dst).find(|&goal| holds(goal))?;
     Some(OpenRead::Offer { goal })
@@ -517,9 +519,15 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
             "Result {to} is derived from mention {n}: the re-point would make a cycle"
         ));
     }
-    let from = g.edges(n, m.is).first().map(|e| e.dst);
-    // the room for the new edge with the old one gone (it is replaced in place), checked before anything is written
-    let replaced = usize::from(from.is_none());
+    // the identity replaced: the Result the mention was when resolved; an unresolved set (D2) is replaced whole by
+    // the one Result named, and recorded as none (no single Result was the mention)
+    let old = g.edges(n, m.is);
+    let from = match old.as_slice() {
+        [one] => Some(one.dst),
+        _ => None,
+    };
+    // the room for the new edge with the old ones gone (replaced in place), checked before anything is written
+    let replaced = usize::from(old.is_empty());
     g.room_for(0, &[(n, replaced)])
         .map_err(|e| format!("{e:?}"))?;
     g.remove_edges(n, m.is).map_err(|e| format!("{e:?}"))?;
@@ -538,7 +546,11 @@ pub struct MentionView {
     pub node: NodeId,
     pub token: NodeId,
     pub value: Option<Value>,
+    /// The Result the mention is, when its identity is resolved (exactly one).
     pub is: Option<NodeId>,
+    /// Every Result the mention may be, with its weight: one when resolved, several while its saying holds equal-valued
+    /// alternatives (D2), none for a mention of stated text.
+    pub identities: Vec<(NodeId, f64)>,
 }
 
 /// Every mention on the graph, in Token order.
@@ -553,7 +565,13 @@ pub fn mentions(g: &Graph) -> Vec<MentionView> {
                 node: e.dst,
                 token: t,
                 value: g.attr(e.dst, q.value).cloned(),
-                is: g.edges(e.dst, m.is).first().map(|e| e.dst),
+                is: match g.edges(e.dst, m.is).as_slice() {
+                    [one] => Some(one.dst),
+                    _ => None,
+                },
+                identities: (g.edges(e.dst, m.is).iter())
+                    .map(|x| (x.dst, x.weight))
+                    .collect(),
             });
         }
     }

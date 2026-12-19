@@ -83,8 +83,8 @@ pub mod names {
     /// writes it (plan #218, E1), as one recorded rename.
     pub const IDENTITY: &str = "numeric.is";
     /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
-    /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) reads (and, as they migrate,
-    /// the lifetime traversal, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
+    /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) and the lifetime traversal read (and,
+    /// as they migrate, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
     pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
 }
 

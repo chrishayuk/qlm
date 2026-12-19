@@ -149,7 +149,8 @@ mod offer;
 pub use author::{SAID_AUTHOR, WORD_AUTHOR};
 use frame_state::FrameState;
 pub use frame_state::{
-    MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, MENTION_PREFIX, SEGMENT,
+    MentionTypes, MENTIONS, MENTION_IS, MENTION_OFFSET, MENTION_PREFIX, ROOM_REFUSED, SEGMENT,
+    UNSUPPORTED_REFUSED,
 };
 #[cfg(test)]
 mod frame_split_tests;
