@@ -1,9 +1,9 @@
 //! The joint objective F(V) with its exact gradient, and the joint reference optimiser
 //! (L-BFGS over the whole table).
 
-use super::optim::{armijo, norm, sub, Lbfgs, SearchError};
 use super::row::{RowResult, Status, LS_MAX};
 use super::{ReadGraph, Work};
+use crate::fit::optim::{armijo, norm, sub, Lbfgs, SearchError};
 use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
@@ -95,6 +95,10 @@ impl ReadGraph {
             });
             let (trial, ft, gt, _) = match step {
                 Ok(step) => step,
+                Err(SearchError::Dimension(_)) => {
+                    status = Status::Dimension;
+                    break;
+                }
                 Err(SearchError::Stalled(_)) => {
                     status = Status::Stalled;
                     break;

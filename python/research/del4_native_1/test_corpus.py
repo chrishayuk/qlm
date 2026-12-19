@@ -42,7 +42,16 @@ class Corpus(unittest.TestCase):
                 self.assertEqual((vocab, prefix, train, check), (words, [3], [[[1]]], [[[2]]]))
                 self.assertEqual(memory, [[3, 2, 0, 1, 3, 0, 3], [3, 1, 3], [3, 2, 3, 0, 3]])
                 write(root, "read.story", "1\n1\n2")
-                with self.assertRaisesRegex(ValueError, "Digest"):
+                with self.assertRaises(learn.DigestMismatch):
                     exact.prepared(learn, root, root, 2)
-                with self.assertRaisesRegex(ValueError, "Digest"):
+                with self.assertRaises(learn.DigestMismatch):
                     learn.readout_corpus(*base.corpus_sources(root), None, 2)
+                pop["readout"] = split(root, "read", "z\nb\na", "1\n2")
+                digest = write(root, base.MANIFEST, json.dumps(pop))
+                with patch.object(base, "MANIFEST_SHA256", digest):
+                    with self.assertRaises(learn.StoryAlignmentError):
+                        learn.readout_corpus(*base.corpus_sources(root), None, 2)
+                    with self.assertRaises(learn.StoryAlignmentError):
+                        exact.prepared(learn, root, root, 2)
+                self.assertTrue(issubclass(learn.DigestMismatch, learn.CorpusError))
+                self.assertFalse((root / "never-created").exists())

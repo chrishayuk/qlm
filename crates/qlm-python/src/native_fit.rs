@@ -8,6 +8,38 @@ use qlm_block::{
 };
 use serde_json::json;
 
+pyo3::create_exception!(qlm.learn, CorpusError, pyo3::exceptions::PyValueError);
+pyo3::create_exception!(qlm.learn, CorpusIoError, CorpusError);
+pyo3::create_exception!(qlm.learn, DigestMismatch, CorpusError);
+pyo3::create_exception!(qlm.learn, InvalidManifest, CorpusError);
+pyo3::create_exception!(qlm.learn, InvalidCorpusText, CorpusError);
+pyo3::create_exception!(qlm.learn, StoryAlignmentError, CorpusError);
+pyo3::create_exception!(qlm.learn, InvalidStoryId, CorpusError);
+pyo3::create_exception!(qlm.learn, StoryOrderError, CorpusError);
+pyo3::create_exception!(qlm.learn, StoryOverlap, CorpusError);
+pyo3::create_exception!(qlm.learn, EmptyCorpus, CorpusError);
+pyo3::create_exception!(qlm.learn, MissingUnknown, CorpusError);
+pyo3::create_exception!(qlm.learn, CorpusLimit, CorpusError);
+pyo3::create_exception!(qlm.learn, CorpusCancelled, CorpusError);
+
+fn corpus_error(reason: corpus::Refusal) -> PyErr {
+    use corpus::Refusal::*;
+    match reason {
+        Io(path) => CorpusIoError::new_err(path),
+        Digest(path) => DigestMismatch::new_err(path),
+        Manifest(reason) => InvalidManifest::new_err(reason),
+        InvalidText(path) => InvalidCorpusText::new_err(path),
+        Alignment => StoryAlignmentError::new_err("Alignment"),
+        InvalidId(row) => InvalidStoryId::new_err(row),
+        OutOfOrder(row) => StoryOrderError::new_err(row),
+        Overlap(id) => StoryOverlap::new_err(id),
+        Empty => EmptyCorpus::new_err("Empty"),
+        MissingUnknown => self::MissingUnknown::new_err("MissingUnknown"),
+        Limit => CorpusLimit::new_err("Limit"),
+        Cancelled => CorpusCancelled::new_err("Cancelled"),
+    }
+}
+
 type Documents = Vec<Vec<Vec<u32>>>;
 
 fn limits(py: Python<'_>, settings: &Bound<'_, PyDict>) -> PyResult<native::Limits> {
@@ -110,7 +142,7 @@ fn readout_corpus(
                 &cancelled,
             )
         })
-        .map_err(|e| err(format!("readout corpus: {e:?}")))?;
+        .map_err(corpus_error)?;
     Ok((r.vocab, r.statistics, r.readout)
         .into_pyobject(py)?
         .unbind()
@@ -127,7 +159,7 @@ fn exact_corpus(
 ) -> PyResult<Py<PyAny>> {
     let r = py
         .detach(|| corpus::exact(&statistics, &readout, &heldout, positions, &cancelled))
-        .map_err(|e| err(format!("exact corpus: {e:?}")))?;
+        .map_err(corpus_error)?;
     Ok((r.vocab, r.memory, r.prefix, r.train, r.check)
         .into_pyobject(py)?
         .unbind()
@@ -135,6 +167,22 @@ fn exact_corpus(
 }
 
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("CorpusError", m.py().get_type::<CorpusError>())?;
+    m.add("CorpusIoError", m.py().get_type::<CorpusIoError>())?;
+    m.add("DigestMismatch", m.py().get_type::<DigestMismatch>())?;
+    m.add("InvalidManifest", m.py().get_type::<InvalidManifest>())?;
+    m.add("InvalidCorpusText", m.py().get_type::<InvalidCorpusText>())?;
+    m.add(
+        "StoryAlignmentError",
+        m.py().get_type::<StoryAlignmentError>(),
+    )?;
+    m.add("InvalidStoryId", m.py().get_type::<InvalidStoryId>())?;
+    m.add("StoryOrderError", m.py().get_type::<StoryOrderError>())?;
+    m.add("StoryOverlap", m.py().get_type::<StoryOverlap>())?;
+    m.add("EmptyCorpus", m.py().get_type::<EmptyCorpus>())?;
+    m.add("MissingUnknown", m.py().get_type::<MissingUnknown>())?;
+    m.add("CorpusLimit", m.py().get_type::<CorpusLimit>())?;
+    m.add("CorpusCancelled", m.py().get_type::<CorpusCancelled>())?;
     m.add_function(wrap_pyfunction!(readout_corpus, m)?)?;
     m.add_function(wrap_pyfunction!(exact_corpus, m)?)?;
     m.add_function(wrap_pyfunction!(native_readout, m)?)?;

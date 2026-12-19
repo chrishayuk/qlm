@@ -218,3 +218,21 @@ fn convergence_records_the_final_gradient_and_stopping_test() {
         (Convergence::Ftol, 4., 1)
     );
 }
+
+#[test]
+fn a_malformed_gradient_refuses_at_the_first_bad_evaluation() {
+    for bad in [1, 2] {
+        let calls = std::cell::Cell::new(0);
+        let result = minimize(vec![1.], LIMITS, 1, &|| false, |x| {
+            calls.set(calls.get() + 1);
+            let gradient = if calls.get() == bad {
+                vec![]
+            } else {
+                vec![2. * x[0]]
+            };
+            Ok((x[0] * x[0], gradient))
+        });
+        assert!(matches!(result, Err(Refusal::Dimension)));
+        assert_eq!(calls.get(), bad);
+    }
+}

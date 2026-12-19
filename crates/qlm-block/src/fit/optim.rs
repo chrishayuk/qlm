@@ -1,5 +1,5 @@
 //! Small dense numerical helpers for the optimisers: L-BFGS directions, vector operations and
-//! a Cholesky solve.
+//! bounded Armijo backtracking.
 
 /// The L-BFGS two-loop recursion over the last `memory` curvature pairs (pairs with s.y <= 0
 /// are skipped, so the implied inverse Hessian stays positive definite).
@@ -79,6 +79,7 @@ const SUFFICIENT_DECREASE: f64 = 1e-4;
 #[derive(Debug)]
 pub(in crate::fit) enum SearchError<E> {
     Stalled(usize),
+    Dimension(usize),
     Evaluation(E),
 }
 
@@ -95,6 +96,9 @@ pub(in crate::fit) fn armijo<E>(
     limit: usize,
     mut objective: impl FnMut(&[f64]) -> Result<(f64, Vec<f64>), E>,
 ) -> Result<Step, SearchError<E>> {
+    if gradient.len() != current.len() || direction.len() != current.len() {
+        return Err(SearchError::Dimension(0));
+    }
     let slope = dot(gradient, direction);
     if !slope.is_finite() || slope >= 0. {
         return Err(SearchError::Stalled(0));
@@ -107,10 +111,12 @@ pub(in crate::fit) fn armijo<E>(
             .map(|(x, d)| x + t * d)
             .collect();
         let (value, g) = objective(&trial).map_err(SearchError::Evaluation)?;
+        if g.len() != current.len() {
+            return Err(SearchError::Dimension(count));
+        }
         if value.is_finite()
             && value < loss
             && value <= loss + SUFFICIENT_DECREASE * t * slope
-            && g.len() == current.len()
             && g.iter().all(|x| x.is_finite())
             && trial.iter().all(|x| x.is_finite())
         {
@@ -143,6 +149,12 @@ mod search_tests {
             armijo(&x, 1., &[2.], &[-1.], 3, |_| Err("cancel")),
             Err(SearchError::Evaluation("cancel"))
         ));
+        for (grad, dir) in [(&[][..], &[-1.][..]), (&[2.][..], &[][..])] {
+            assert!(matches!(
+                armijo::<()>(&x, 1., grad, dir, 3, |_| panic!("invalid input evaluated")),
+                Err(SearchError::Dimension(0))
+            ));
+        }
         assert_eq!(x, [1.]);
     }
 }
