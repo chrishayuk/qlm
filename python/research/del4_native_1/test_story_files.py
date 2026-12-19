@@ -32,11 +32,11 @@ class StoryFiles(unittest.TestCase):
         held = self.manifest(fit_n0a_x.HELDOUT_MANIFEST)
         self.manifest(amend_a1.MANIFEST)
         with patch.object(fit_n0a, "MANIFEST_SHA256", pop), patch.object(fit_n0a_x, "HELDOUT_SHA256", held):
-            self.assertEqual(fit_n0a.load_population(self.root)["statistics"], [["first"], ["second"]])
+            self.assertEqual(fit_n0a.load_stories(self.root)["statistics"], [[["first"]], [["second"]]])
             self.assertEqual(fit_n0a_x.heldout_stories(self.root), [[["first"]], [["second"]]])
             self.ids.write_bytes(b"1\n1\n")
             before = set(self.root.iterdir())
-            for read in (fit_n0a.load_population, fit_n0a_x.heldout_stories,
+            for read in (fit_n0a.load_stories, fit_n0a_x.heldout_stories,
                          lambda d: amend_a1.amend(d, str.split, set())):
                 with self.assertRaisesRegex(DigestMismatch, "story IDs"):
                     read(self.root)

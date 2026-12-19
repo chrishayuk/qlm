@@ -37,17 +37,21 @@ class FitN0a(unittest.TestCase):
     def test_end_is_a_readout_target_once_per_sentence(self):
         seqs = f.with_end([[1, 2], [3]], 9)
         self.assertEqual(seqs, [[1, 2, 9], [3, 9]])
-        self.assertEqual(f.check_targets([1, 2, 9, 3, 9], 9, 2), 2)
-        with self.assertRaisesRegex(ValueError, "END is a target 0 times"):
-            f.check_targets([1, 2, 3], 9, 2)
         with self.assertRaisesRegex(ValueError, "inside"):
             f.with_end([[9, 1]], 9)
+
+    def test_sentence_cap_keeps_the_last_partial_document_separate(self):
+        docs = [[["a"], ["b"]], [["a", "b"], ["b"]]]
+        wid = {"a": 1, "b": 2, "<unk>": 0}
+        self.assertEqual(f.encoded_documents(docs, wid, 3), [[[1], [2]], [[1, 2]]])
+        with self.assertRaises(ValueError):
+            f.encoded_documents([[[]]], wid)
 
     def test_population_other_than_the_cleared_one_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / f.MANIFEST).write_text("{}")
             with self.assertRaisesRegex(ValueError, "not the cleared population"):
-                f.load_population(d)
+                f.load_stories(d)
 
     def test_engine_without_the_api_is_refused(self):
         with tempfile.TemporaryDirectory() as d:

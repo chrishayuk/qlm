@@ -35,3 +35,5 @@ jobs:
           key: qlm-home-${{ hashFiles('checkpoints.json') }}
       - name: Build the extension and run the self-contained Python tests
         run: make test-py
+      - name: Native population and acquisition driver contracts
+        run: .venv/bin/python -B -m unittest discover -s python/research/del4_native_1

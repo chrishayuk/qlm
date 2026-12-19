@@ -1,11 +1,11 @@
-"""N0a-r2x-docs: N0a-r2's base model plus the counted exact-context memory, composed log-linearly (one change).
+"""N0a-r2x-graph-fit: N0a-r2's base model plus the counted exact-context memory, composed log-linearly (one change).
 
 The original N0a-r2x registration covers the historical flat stream only.
 This document-reset variant is unqualified. Fitting remains paused. The base arrays are N0a-r2's (checkpoint
 bfae69e1), verified per array and written as they are. The added parts are the engine's:
 - the memory, qlm.learn.ExactMemory, per story of population a753a386, each sentence followed by END,
   with B2Y's declared order, discount and floor;
-- the mixture, log_linear, whose two scalars K and W are fitted here on the cleared held-out split
+- the mixture, log_linear, whose two scalars K and W are fitted by Rust on the cleared held-out split
   heldout-x1-a1 (58d253d6), never on dev;
 - the composition, stages [exact_memory], exact_prefix [END].
 
@@ -37,7 +37,7 @@ MEMORY = {"unit": "story", "sentence_end": "END", "acquisition_prefix": [],
           "source": "b2y-frozen/ck 08a5777f config.exact_memory (declared constants, not tuned)"}
 MIXTURE_FLOOR = 1e-30
 FIT = {"positions": 25000, "start": (1.0, 0.0), "maxiter": 100,
-       "optimiser": "scipy L-BFGS-B over (K, W), analytic gradient, no bounds",
+       "optimiser": "Rust L-BFGS with Armijo backtracking",
        "positions_rule": "first whole held-out stories while the running total stays within the cap"}
 
 
@@ -100,54 +100,10 @@ def take_positions(stories, cap, start=0):
     return taken, i, n
 
 
-def objective(theta, B, L, y):
-    """Mean NLL of q = softmax(K·B + W·L) and its gradient. B is the base log-probabilities and L is
-    log max(memory, floor); both are (positions, V+1). This is the engine's log_linear (mix.rs)."""
-    k, w = theta
-    z = k * B + w * L
-    mx = z.max(axis=1, keepdims=True)
-    e = np.exp(z - mx)
-    s = e.sum(axis=1, keepdims=True)
-    q = e / s
-    rows = np.arange(len(y))
-    nll = float(np.mean(np.log(s[:, 0]) + mx[:, 0] - z[rows, y]))
-    gk = float(np.mean((q * B).sum(axis=1) - B[rows, y]))
-    gw = float(np.mean((q * L).sum(axis=1) - L[rows, y]))
-    return nll, np.array([gk, gw])
-
-
-def fit_mixture(B, L, y):
-    from scipy.optimize import minimize
-    r = minimize(objective, np.array(FIT["start"]), args=(B, L, y), jac=True, method="L-BFGS-B",
-                 options={"maxiter": FIT["maxiter"]})
-    return dict(k_base=float(r.x[0]), w=float(r.x[1]), nll=float(r.fun), iterations=int(r.nit),
-                converged=bool(r.success), message=str(r.message),
-                nll_base_alone=objective(np.array([1.0, 0.0]), B, L, y)[0])
-
-
-def tables(learn, model, mem, stories, wid, end, w):
-    """Base log-probabilities, log max(memory, floor) and targets at every position of the stories. The
-    base reads each sentence as the base session does; the memory reads the document so far from [END]."""
-    unk = wid[base.UNKNOWN]
-    B, L, Y = [], [], []
-    for story in stories:
-        seqs = [[wid.get(t, unk) for t in s] + [end] for s in story]
-        x, y = model.states(seqs)
-        B.append(np.asarray(learn.linear_log_probs(np.asarray(x), w)))
-        history = [end]
-        for s in seqs:
-            for t in s:
-                L.append(np.log(np.maximum(np.asarray(mem.dist(history)), MIXTURE_FLOOR)))
-                history.append(t)
-        Y.append(np.asarray(y, np.int64))
-    B, L, Y = np.vstack(B), np.vstack(L), np.concatenate(Y)
-    if not (len(B) == len(L) == len(Y)):
-        raise RuntimeError("base, memory and target rows differ")
-    return B, L, Y
-
-
 def engine(package):
     qlm, learn = base.engine(package)
+    if not hasattr(learn, "native_mixture"):
+        raise RuntimeError("engine lacks native_mixture")
     if not hasattr(getattr(learn, "ExactMemory", None), "from_documents"):
         raise RuntimeError(f"engine {qlm.ENGINE_REVISION} lacks ExactMemory.from_documents")
     if "exact_prefix" not in (qlm.block.write_sections.__text_signature__ or ""):
@@ -155,7 +111,7 @@ def engine(package):
     return qlm, learn
 
 
-def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N0A_R2_ID, name="N0a-r2x-docs"):
+def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N0A_R2_ID, name="N0a-r2x-graph-fit"):
     qlm, learn = engine(package)
     so = Path(package) / base.ENGINE_SO
     man, arrays, vocab = verify_base(n0a_r2, base_id)
@@ -168,7 +124,8 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N
     wid = {w: i for i, w in enumerate(vocab)}
     end = len(vocab)
     docs = memory_documents(pop, wid, end)
-    plan = dict(engine=qlm.ENGINE_REVISION, engine_so_sha256=base.sha256(so), base=base_id,
+    bounds = base.limits(FIT["positions"], 1_000_000_000, FIT["maxiter"])
+    plan = dict(limits=bounds, engine=qlm.ENGINE_REVISION, engine_so_sha256=base.sha256(so), base=base_id,
                 population=base.MANIFEST_SHA256, heldout=HELDOUT_SHA256, memory_tokens=sum(map(len, docs)),
                 memory_documents=len(docs),
                 memory=MEMORY, fit=FIT, fit_stories=len(fit_set), fit_positions=n_fit,
@@ -192,15 +149,12 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N
     model, sections = qlm.block.open_checkpoint(str(n0a_r2))
     if sections is not None:
         raise RuntimeError("N0a-r2 opened with sections")
-    B, L, Y = tables(learn, model, mem, fit_set, wid, end, arrays["w"])
-    stage("fit tables", positions=len(Y))
-    mix = fit_mixture(B, L, Y)
+    mix, stability = learn.native_mixture(model, mem, base.encoded_documents(fit_set, wid),
+                                          base.encoded_documents(check_set, wid), FIT["start"],
+                                          MIXTURE_FLOOR, [end], bounds)
+    if mix["positions"] != n_fit or stability["positions"] != n_check:
+        raise RuntimeError("mixture target counts differ from the prepared stories including END")
     stage("mixture fit", **mix)
-    del B, L, Y
-    B, L, Y = tables(learn, model, mem, check_set, wid, end, arrays["w"])
-    stability = dict(positions=len(Y), nll=objective(np.array([mix["k_base"], mix["w"]]), B, L, Y)[0],
-                     nll_base_alone=objective(np.array([1.0, 0.0]), B, L, Y)[0])
-    del B, L, Y
     stage("stability check", **stability)
     mixture = {"exact": {"kind": "log_linear", "k_base": mix["k_base"], "w": mix["w"], "floor": MIXTURE_FLOOR},
                "mask_terms": []}
@@ -209,7 +163,7 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit, base_id=N
                              "settings": base.decimal_strings(MEMORY)},
             "mixture": {"writer": "del4_native_1/fit_n0a_x.py",
                         "sources": [{"path": f"{Path(heldout_dir).name}/{HELDOUT_MANIFEST}", "sha256": HELDOUT_SHA256}],
-                        "settings": base.decimal_strings({**FIT, "fit_positions": n_fit})},
+                        "settings": base.decimal_strings({**FIT, "limits": bounds, "fit_positions": n_fit})},
             "composition": {"writer": "del4_native_1/fit_n0a_x.py", "sources": sources}}
     mp = dict(man["provenance"]["model"])
     mp["writer"] = "del4_native_1/fit_n0a_x.py"
@@ -241,6 +195,6 @@ if __name__ == "__main__":
     p.add_argument("out_dir", type=Path)
     p.add_argument("--fit", action="store_true")
     p.add_argument("--base-id", default=N0A_R2_ID, help="the declared base checkpoint id")
-    p.add_argument("--name", default="N0a-r2x-docs")
+    p.add_argument("--name", default="N0a-r2x-graph-fit")
     a = p.parse_args()
     run(a.package, a.n0a_r2, a.population_dir, a.heldout_dir, a.out_dir, a.fit, a.base_id, a.name)
