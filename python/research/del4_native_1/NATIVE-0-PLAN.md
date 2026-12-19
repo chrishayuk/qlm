@@ -20,6 +20,20 @@ sections, predictions or legacy paths. B2Y (08a5777f) stays the frozen comparato
 - statistics: 5,000 stories, 74,688 sentences and 949,970 tokens.
 - readout: 10,000 stories, 167,426 sentences and 2,025,494 tokens.
 
+**Amendment 1 (19 Dec), from the independent overlap check:**
+- The original population (27445c90) was NOT CLEAR. Its readout shared 479 masked 13-word runs with
+  TinyStories validation that the reference text does not share.
+- `amend_a1.py` drops every readout story that contains one of those runs. Whole stories are dropped, so
+  every kept story is intact and in its original order.
+  - The run list is `residual13-readout-tsval.txt`, sha256 632d96ab…f636d.
+  - Tokenisation is the audit's own `toks()`, taken from overlap.py (907fa1fd) after its hash is verified.
+- All 479 runs were found. 308 stories and 4,845 sentences were dropped. 9,692 readout stories remain.
+- Readout-a1 text: `3b1918968e63f92cdd8b7e0b8625d73867900bec9cc324ac34d384035f801c45`.
+- Manifest `population-native-0-a1.json`: **`a753a386eb4407a40fd7b1fb9f15e87443ffe78660e04d74a40f6ab5e585587f`**.
+  This is the fit population once the rerun check is CLEAR.
+- The original files and manifest are kept. Statistics are unchanged.
+- 101 short strings (1-3 tokens) from ARC and CLUTRR are recorded, not excluded.
+
 ## Sections, in the order I need them from `write_native`
 
 | # | Section | Fit | Why |
@@ -129,7 +143,7 @@ The graph-edit ablations below are the other kind: the checkpoint stays fixed an
 
 ## Mandatory comparison (owner 19 Dec)
 
-All five arms use the same population (manifest 27445c90) and are scored on the same harness:
+All five arms use the same population (manifest a753a386, Amendment 1) and are scored on the same harness:
 
 | Arm | What it is |
 |---|---|
