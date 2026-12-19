@@ -52,3 +52,37 @@ jobs:
           else
             echo "Initial QLM-ARCH inventory requires manual guardian review before merge."
           fi
+
+  python-boundary:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check Python acquisition and execution debt
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          python3 -B scripts/architecture/test_python_boundary.py
+          checker=scripts/architecture/python_boundary.py
+          if git cat-file -e "$BASE:$checker"; then
+            git show "$BASE:$checker" > "$RUNNER_TEMP/boundary.py"
+            checker="$RUNNER_TEMP/boundary.py"
+          fi
+          python3 -I "$checker" "$BASE"
+
+  rust-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: rust:slim-bookworm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Core build, acquisition kernels, checkpoint and CLI inference without Python
+        env:
+          QLM_REQUIRE_NO_PYTHON: "1"
+        run: sh scripts/architecture/rust-only.sh
