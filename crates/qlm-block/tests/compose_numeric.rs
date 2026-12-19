@@ -1288,6 +1288,9 @@ mod identity;
 #[path = "cases/graph_edit.rs"]
 mod graph_edit;
 
+#[path = "cases/d2_reuse.rs"]
+mod d2_reuse;
+
 #[path = "cases/token_edit.rs"]
 mod token_edit;
 
