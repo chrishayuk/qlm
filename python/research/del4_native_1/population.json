@@ -1,0 +1,28 @@
+{
+  "esoteric/q-lm/data/ts/train.txt": {
+    "source_range": [
+      0,
+      20000
+    ],
+    "stories": 20000,
+    "repeated_stories": 0,
+    "sentences": 346098,
+    "whitespace_tokens": 4149712,
+    "unknown_tokens": 2282,
+    "text_sha256": "785582fd7c83cddb6a0fc4f294e2dd8280a704e912e4266ceb7e03f4c6fc121c",
+    "story_ids_sha256": "f91605fc319738b6d7b1b3637f014899f16b41516ea4478767c86447dc657908"
+  },
+  "qlm-archive/experiments/mr-009-2026-12-12/text/new.txt": {
+    "source_range": [
+      20000,
+      60000
+    ],
+    "stories": 39888,
+    "repeated_stories": 0,
+    "sentences": 684986,
+    "whitespace_tokens": 8219993,
+    "unknown_tokens": 15266,
+    "text_sha256": "e3b725ecb0be1d908122f783f5f62de7ab9bdf59f0e7e5bca10b4849d5e78375",
+    "story_ids_sha256": "0fea7d36acfe98c357006ea1eab14de84e4eaa2790bc8cee5e36c26fa1622ccb"
+  }
+}

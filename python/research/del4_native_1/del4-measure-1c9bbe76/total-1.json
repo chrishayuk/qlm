@@ -1,0 +1,387 @@
+[
+  {
+    "checkpoint_id": "5fd7b2296c9ff1dc210c79036a7565cde018910624cbb58dd687d140d24760ee",
+    "engine_revision": "1c9bbe76bb2d2a52553b378396c43ca7ee7d37f9",
+    "exposure": {
+      "composition": {
+        "design": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "diagnosed": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "bAbI validation",
+            "LAMBADA validation",
+            "SVAMP train",
+            "GSM8K train"
+          ],
+          "value": "yes"
+        }
+      },
+      "exact_memory": {
+        "design": {
+          "benchmarks": [
+            "bAbI (names, rooms and wording deliberately left out of the question lines)"
+          ],
+          "value": "yes"
+        },
+        "diagnosed": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [],
+          "value": "no"
+        }
+      },
+      "interaction": {
+        "design": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "diagnosed": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [],
+          "value": "no"
+        }
+      },
+      "mixture": {
+        "design": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "LAMBADA validation"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "bAbI validation"
+          ],
+          "value": "yes"
+        }
+      },
+      "numeric_read": {
+        "design": {
+          "benchmarks": [
+            "bAbI (as exact_memory)"
+          ],
+          "value": "yes"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "GSM8K test"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "arithmetic test",
+            "bAbI validation"
+          ],
+          "value": "yes"
+        }
+      },
+      "read_policy": {
+        "design": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "GSM8K test"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "arithmetic test"
+          ],
+          "value": "yes"
+        }
+      },
+      "read_templates": {
+        "design": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "GSM8K test"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "SVAMP train",
+            "GSM8K train",
+            "arithmetic test"
+          ],
+          "value": "yes"
+        }
+      },
+      "readout_refit": null,
+      "readout_rows": null,
+      "slots": {
+        "design": {
+          "benchmarks": [
+            "bAbI (as exact_memory)"
+          ],
+          "value": "yes"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "bAbI validation"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "bAbI validation",
+            "LAMBADA validation"
+          ],
+          "value": "yes"
+        }
+      },
+      "spell": {
+        "design": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "diagnosed": {
+          "benchmarks": [
+            "LAMBADA validation"
+          ],
+          "value": "yes"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [
+            "LAMBADA validation"
+          ],
+          "value": "yes"
+        }
+      },
+      "steps": null,
+      "story_read": {
+        "design": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "diagnosed": {
+          "benchmarks": [],
+          "value": "unknown"
+        },
+        "fitted": {
+          "benchmarks": [],
+          "value": "no"
+        },
+        "selected": {
+          "benchmarks": [],
+          "value": "no"
+        }
+      }
+    },
+    "label": "b2-pre"
+  },
+  [
+    {
+      "prompt": "Question: Lily has 3 apples. Tom has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Tom has 3 apples. Lily has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lily has 2 apples. Tom has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Tom has 2 apples. Lily has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lily has 6 apples. Tom has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Tom has 6 apples. Lily has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lily has 8 apples. Tom has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Tom has 8 apples. Lily has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lucy has 3 apples. Ben has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Ben has 3 apples. Lucy has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lucy has 2 apples. Ben has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Ben has 2 apples. Lucy has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lucy has 6 apples. Ben has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Ben has 6 apples. Lucy has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Lucy has 8 apples. Ben has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Ben has 8 apples. Lucy has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Sam has 3 apples. Jack has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Jack has 3 apples. Sam has 5 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "8",
+      "text": "8\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Sam has 2 apples. Jack has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Jack has 2 apples. Sam has 7 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "9",
+      "text": "9\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Sam has 6 apples. Jack has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Jack has 6 apples. Sam has 4 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "10",
+      "text": "10\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Sam has 8 apples. Jack has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    },
+    {
+      "prompt": "Question: Jack has 8 apples. Sam has 3 apples. How many apples do they have altogether?\nAnswer:",
+      "gold": "11",
+      "text": "11\n",
+      "ok": true
+    }
+  ]
+]
