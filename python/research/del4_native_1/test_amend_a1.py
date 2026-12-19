@@ -20,7 +20,8 @@ def population(folder, stories):
     ids = "".join(f"{sid}\n" for sid, lines in stories for _ in lines)
     (d / "readout.txt").write_text(text)
     (d / "readout.txt.story").write_text(ids)
-    manifest = {"readout": dict(text="readout.txt", text_sha256=hashlib.sha256(text.encode()).hexdigest()),
+    manifest = {"readout": dict(text="readout.txt", story_ids_sha256=hashlib.sha256(ids.encode()).hexdigest(),
+                                text_sha256=hashlib.sha256(text.encode()).hexdigest()),
                 "statistics": {"text": "statistics.txt"}}
     (d / a.MANIFEST).write_text(json.dumps(manifest))
     return d

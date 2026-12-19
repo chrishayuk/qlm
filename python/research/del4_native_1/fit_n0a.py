@@ -10,6 +10,7 @@ Without --fit it checks the inputs and the engine API, prints the plan, and stop
     python3 -B fit_n0a.py PKG_PYTHON_DIR POPULATION_DIR OUT_DIR [--fit]
 """
 import argparse
+from story_files import checked_stories, pinned_manifest
 import hashlib
 import json
 import resource
@@ -63,16 +64,11 @@ def sha256(path):
 
 
 def load_population(population_dir):
-    d = Path(population_dir)
-    if sha256(d / MANIFEST) != MANIFEST_SHA256:
-        raise ValueError(f"{d / MANIFEST} is not the cleared population {MANIFEST_SHA256[:8]}")
-    manifest = json.loads((d / MANIFEST).read_text())
+    manifest = pinned_manifest(population_dir, MANIFEST, MANIFEST_SHA256)
     out = {}
     for role in ("statistics", "readout"):
-        entry = manifest[role]
-        if sha256(d / entry["text"]) != entry["text_sha256"]:
-            raise ValueError(f"{role} text does not match the manifest")
-        out[role] = [line.split() for line in (d / entry["text"]).read_text().splitlines()]
+        stories = checked_stories(population_dir, manifest[role], role)
+        out[role] = [line.split() for _, lines in stories for line in lines]
     return out
 
 

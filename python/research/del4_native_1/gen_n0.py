@@ -19,6 +19,7 @@ mass columns are omitted: they depend on B2Y's vocabulary.
     python3 -B gen_n0.py PKG CKPT OPENINGS.txt FIRST N OUT
 """
 import argparse
+from story_files import grouped
 import hashlib
 import json
 from pathlib import Path
@@ -41,12 +42,7 @@ def rule(lp):
 
 
 def openings(path):
-    lines, ids = Path(path).read_text().split("\n"), Path(str(path) + ".story").read_text().split("\n")
-    stories = {}
-    for line, sid in zip(lines, ids):
-        if sid:
-            stories.setdefault(int(sid), []).append(line)
-    return stories
+    return dict(grouped(Path(path).read_text().splitlines(), Path(str(path) + ".story").read_text().splitlines()))
 
 
 def generate(model, vocab, opening, story, composed):

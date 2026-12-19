@@ -10,6 +10,7 @@ its original order. The original slice and manifest are kept unchanged. Never in
     python3 -B amend_a1.py POPULATION_DIR OVERLAP_PY RUNS_FILE
 """
 import argparse
+from story_files import checked_stories
 import hashlib
 import json
 import re
@@ -50,20 +51,6 @@ def read_runs(path):
     return runs
 
 
-def grouped(text_lines, id_lines):
-    """[(story id, [sentence lines])] in file order; story ids must be non-decreasing."""
-    if len(text_lines) != len(id_lines):
-        raise ValueError("text and story id files differ in length")
-    out = []
-    for line, sid in zip(text_lines, map(int, id_lines)):
-        if out and sid < out[-1][0]:
-            raise ValueError("out-of-order story IDs")
-        if not out or out[-1][0] != sid:
-            out.append((sid, []))
-        out[-1][1].append(line)
-    return out
-
-
 def contains(sentence, runs, toks):
     t = toks(sentence)
     return any(tuple(t[i:i + RUN_LENGTH]) in runs for i in range(len(t) - RUN_LENGTH + 1))
@@ -75,11 +62,7 @@ def amend(population_dir, toks, runs, source=SOURCE, amended_name=AMENDED, manif
     manifest_raw = (d / manifest_name).read_bytes()
     manifest = json.loads(manifest_raw)
     entry = manifest[source]
-    text_raw = (d / entry["text"]).read_bytes()
-    if hashlib.sha256(text_raw).hexdigest() != entry["text_sha256"]:
-        raise ValueError(f"{source} text does not match its manifest")
-    stories = grouped(text_raw.decode().splitlines(),
-                      (d / (entry["text"] + ".story")).read_text().splitlines())
+    stories = checked_stories(d, entry, source)
     kept, dropped, hit_runs = [], [], set()
     for sid, lines in stories:
         hits = [s for s in lines if contains(s, runs, toks)]
