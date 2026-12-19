@@ -167,9 +167,9 @@ impl SlotView<'_> {
         Self::walk(&starts, &excluded, cfg)
             .visit_paths(self.g, |p| {
                 if self.word(p.destination()) == Some(word) {
-                    pin(p.start, p.first)?;
+                    pin(p.start, p.first.edge)?;
                     if let Some(second) = p.second {
-                        pin(p.first.dst, second)?;
+                        pin(p.first.dst(), second.edge)?;
                     }
                 }
                 Ok(())

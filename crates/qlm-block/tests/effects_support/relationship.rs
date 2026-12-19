@@ -15,6 +15,7 @@ fn one(g: &mut Graph, from: NodeId, rel: TypeId) -> NodeId {
         second: None,
         combine: Combine::Max,
         relations: Relations::Only(&[rel]),
+        through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, from)

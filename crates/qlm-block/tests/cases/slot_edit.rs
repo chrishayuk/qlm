@@ -968,6 +968,7 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
             second: None,
             combine: Combine::Max,
             relations: Relations::Only(&[rel]),
+            through: None,
             scoring: EdgeScore::Weight,
         }
         .scores(&g, start)

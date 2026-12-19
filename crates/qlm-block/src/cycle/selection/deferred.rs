@@ -14,6 +14,7 @@ fn follow(g: &Graph, at: NodeId, relations: &[TypeId]) -> Vec<(NodeId, f64)> {
         second: None,
         combine: Combine::Max,
         relations: Relations::Only(relations),
+        through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, at)

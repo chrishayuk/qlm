@@ -120,6 +120,7 @@ fn bounded_walk_combines_after_expanding_excluded_intermediates() {
         second: Some(0.5),
         combine: Combine::Max,
         relations: Relations::Only(&[r]),
+        through: None,
         scoring: EdgeScore::Weight,
     };
     assert_eq!(a.address(&mut g, 0), vec![(2, 0.25)]);
@@ -205,6 +206,7 @@ fn equal_values_do_not_collapse_distinct_mentions_or_versions() {
         second: Some(0.5),
         combine: Combine::Max,
         relations: Relations::Only(&[version, previous, committed]),
+        through: None,
         scoring: EdgeScore::Weight,
     };
     assert_eq!(
@@ -226,19 +228,20 @@ fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
         second: Some(0.5),
         combine: Combine::Max,
         relations: Relations::Only(&[r]),
+        through: None,
         scoring: EdgeScore::Weight,
     };
     let paths = walk.paths(&g, 5).unwrap();
     assert_eq!(
         paths
             .iter()
-            .map(|p| (p.start, p.first.dst, p.destination(), p.weight))
+            .map(|p| (p.start, p.first.dst(), p.destination(), p.weight))
             .collect::<Vec<_>>(),
         [(0, 1, 3, 1.5), (0, 2, 3, 4.), (0, 2, 3, 4.)]
     );
     assert!(!std::ptr::eq(
-        paths[1].second.unwrap(),
-        paths[2].second.unwrap()
+        paths[1].second.unwrap().edge,
+        paths[2].second.unwrap().edge
     ));
     assert_eq!(walk.scores(&g, 0).unwrap(), [(3, 4.)]);
     walk.combine = Combine::Sum;
@@ -249,4 +252,154 @@ fn equal_destinations_retain_each_edge_and_excluded_intermediate() {
     ));
     walk.starts = &[99];
     assert!(walk.paths(&g, 5).is_err());
+}
+
+/// A graph of one holder with versioned relations: holder --slot/<class>--> version --value_of--> value, each
+/// version carrying its revision as the attribute `revision`. Returns (graph, holder, [(version, value)]).
+fn versioned(
+    revisions: &[(u32, i64)],
+) -> (Graph, basics::NodeId, Vec<(basics::NodeId, basics::NodeId)>) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges: 8,
+        max_dense_values: 0,
+    });
+    let prov = Provenance {
+        mode: Mode::Observed,
+        by: None,
+        op: String::new(),
+    };
+    let holder = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
+    let revision = g.types.id("revision");
+    let value_of = g.types.id("value_of");
+    let mut out = vec![];
+    for &(class, r) in revisions {
+        let version = g.add_node(NodeKind::Event, prov.clone()).unwrap();
+        let value = g.add_node(NodeKind::Entity, prov.clone()).unwrap();
+        g.set_attr(version, revision, qlm_alu::Value::int(r))
+            .unwrap();
+        let slot = g.types.id(&format!("slot/{class}"));
+        // the selected edge's weight is a confidence, deliberately unrelated to the revision
+        g.add_edge(holder, slot, version, 0.125).unwrap();
+        g.add_edge(version, value_of, value, 1.).unwrap();
+        out.push((version, value));
+    }
+    (g, holder, out)
+}
+
+#[test]
+fn a_reified_hop_reads_recency_from_the_version_node_not_the_edge_weight() {
+    let (mut g, holder, vs) = versioned(&[(0, 1), (1, 3)]);
+    let (revision, value_of) = (g.types.id("revision"), g.types.id("value_of"));
+    let through = [value_of];
+    let walk = Walk {
+        starts: &[holder],
+        exclude: &[],
+        second: None,
+        combine: Combine::Max,
+        relations: Relations::Numbered("slot/"),
+        through: Some(Relations::Only(&through)),
+        scoring: EdgeScore::Recency {
+            decay: decay::Decay::PerStep(0.5),
+            clock: Clock::Attr(revision),
+        },
+    };
+    // newest revision 3: age 0 for the second version, age 2 for the first
+    assert_eq!(
+        walk.scores(&g, holder).unwrap(),
+        [(vs[1].1, 1.), (vs[0].1, 0.25)]
+    );
+    // the path keeps the version node it read through
+    let paths = walk.paths(&g, 8).unwrap();
+    let read: Vec<_> = paths
+        .iter()
+        .map(|p| (p.first.relation_node(), p.destination()))
+        .collect();
+    assert_eq!(read, [(Some(vs[0].0), vs[0].1), (Some(vs[1].0), vs[1].1)]);
+    // LI-8: a confidence edit leaves the recency order unchanged ...
+    let slot1 = g.types.id("slot/1");
+    g.set_edge(holder, slot1, vs[1].0, 0.75).unwrap();
+    assert_eq!(
+        walk.scores(&g, holder).unwrap(),
+        [(vs[1].1, 1.), (vs[0].1, 0.25)]
+    );
+    // ... and a revision edit reorders it, with every weight unchanged
+    g.set_attr(vs[0].0, revision, qlm_alu::Value::int(5))
+        .unwrap();
+    assert_eq!(
+        walk.scores(&g, holder).unwrap(),
+        [(vs[0].1, 1.), (vs[1].1, 0.25)]
+    );
+}
+
+#[test]
+fn a_reached_node_without_an_exact_clock_is_refused() {
+    let (mut g, holder, vs) = versioned(&[(0, 1), (1, 2)]);
+    let (revision, value_of) = (g.types.id("revision"), g.types.id("value_of"));
+    let through = [value_of];
+    let starts = [holder];
+    let walk = |clock| Walk {
+        starts: &starts,
+        exclude: &[],
+        second: None,
+        combine: Combine::Max,
+        relations: Relations::Numbered("slot/"),
+        through: Some(Relations::Only(&through)),
+        scoring: EdgeScore::Recency {
+            decay: decay::Decay::PerStep(0.5),
+            clock,
+        },
+    };
+    let missing = g.types.id("no-such-clock");
+    let refused = |g: &Graph, clock| {
+        matches!(
+            walk(clock).scores(g, holder),
+            Err(StateError::Malformed("walk clock"))
+        )
+    };
+    assert!(refused(&g, Clock::Attr(missing)));
+    for bad in [qlm_alu::Value::int(-1), qlm_alu::Value::Bool(true)] {
+        g.set_attr(vs[1].0, revision, bad).unwrap();
+        assert!(refused(&g, Clock::Attr(revision)));
+    }
+}
+
+#[test]
+fn a_reified_hop_contributes_once_per_value_edge_with_the_selected_edge_score() {
+    let (mut g, holder, vs) = versioned(&[(0, 1)]);
+    let value_of = g.types.id("value_of");
+    let extra = vs[0].1 + 1;
+    let extra = {
+        let n = g
+            .add_node(
+                NodeKind::Entity,
+                Provenance {
+                    mode: Mode::Observed,
+                    by: None,
+                    op: String::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(n, extra);
+        n
+    };
+    g.add_edge(vs[0].0, value_of, extra, 1.).unwrap();
+    let through = [value_of];
+    let walk = Walk {
+        starts: &[holder],
+        exclude: &[],
+        second: None,
+        combine: Combine::Max,
+        relations: Relations::Numbered("slot/"),
+        through: Some(Relations::Only(&through)),
+        scoring: EdgeScore::Weight,
+    };
+    assert_eq!(
+        walk.scores(&g, holder).unwrap(),
+        [(vs[0].1, 0.125), (extra, 0.125)]
+    );
+    // a version with no value edge contributes nothing (a retired version keeps its node, not its value)
+    g.remove_edges(vs[0].0, value_of).unwrap();
+    assert!(walk.scores(&g, holder).unwrap().is_empty());
 }

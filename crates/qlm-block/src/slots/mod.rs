@@ -219,6 +219,7 @@ impl<'a> SlotView<'a> {
             second: None,
             combine: Combine::Max,
             relations: Relations::Numbered(SLOT_PREFIX),
+            through: None,
             scoring: EdgeScore::Weight,
         };
         walk.scores(self.g, start)
@@ -380,7 +381,11 @@ impl<'a> SlotView<'a> {
             second: (cfg.rho > 0.).then(|| hop_weight(cfg.rho, 1)),
             combine: Combine::Max,
             relations: Relations::Numbered(SLOT_PREFIX),
-            scoring: EdgeScore::Recency(cfg.decay()),
+            through: None,
+            scoring: EdgeScore::Recency {
+                decay: cfg.decay(),
+                clock: qlm_wgraph::policies::Clock::EdgeWeight,
+            },
         }
     }
 

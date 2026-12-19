@@ -35,6 +35,7 @@ fn active(g: &Graph, at: usize) -> Vec<(usize, f64)> {
         second: None,
         combine: Combine::Max,
         relations: Relations::Only(&[rel]),
+        through: None,
         scoring: EdgeScore::Weight,
     }
     .scores(g, at)
