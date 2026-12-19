@@ -190,6 +190,24 @@ impl std::fmt::Display for WriteRefusal {
     }
 }
 
+impl WriteRefusal {
+    /// The graph's own error for a refusal that is one (budget, node, weight, other state), the inverse of how a
+    /// list reports them; any other refusal is a malformed write, named by its kind. For callers whose contract
+    /// returns [`StateError`].
+    pub fn into_state(self) -> StateError {
+        match self {
+            WriteRefusal::Budget(b) => StateError::Budget(b),
+            WriteRefusal::NoNode(n) => StateError::NoNode(n),
+            WriteRefusal::Weight => StateError::Weight,
+            WriteRefusal::State(e) => e,
+            _ => StateError::Malformed(MALFORMED_LIST),
+        }
+    }
+}
+
+/// The [`StateError::Malformed`] reason for a list refusal that has no graph error of its own.
+pub const MALFORMED_LIST: &str = "a write list the graph refused as malformed";
+
 fn state(e: StateError) -> WriteRefusal {
     match e {
         StateError::Budget(b) => WriteRefusal::Budget(b),
@@ -723,4 +741,36 @@ pub fn apply_writes(
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod into_state_tests {
+    use super::*;
+
+    #[test]
+    fn a_graph_refusal_comes_back_as_the_graph_error_and_any_other_as_malformed() {
+        assert_eq!(
+            WriteRefusal::Budget("nodes").into_state(),
+            StateError::Budget("nodes")
+        );
+        assert_eq!(WriteRefusal::NoNode(3).into_state(), StateError::NoNode(3));
+        assert_eq!(WriteRefusal::Weight.into_state(), StateError::Weight);
+        let e = StateError::Malformed("x");
+        assert_eq!(WriteRefusal::State(e.clone()).into_state(), e);
+        for r in [
+            WriteRefusal::NoToken,
+            WriteRefusal::Cycle,
+            WriteRefusal::NoNew(0),
+        ] {
+            assert_eq!(r.into_state(), StateError::Malformed(MALFORMED_LIST));
+        }
+        // the round trip through the list's own reading
+        for e in [
+            StateError::Budget("edges"),
+            StateError::NoNode(1),
+            StateError::Weight,
+        ] {
+            assert_eq!(state(e.clone()).into_state(), e);
+        }
+    }
 }

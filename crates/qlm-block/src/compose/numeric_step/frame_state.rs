@@ -326,7 +326,6 @@ impl NumericStep {
     /// is then marked), and gives their records those nodes. A segment the graph has no room for stays parsed for
     /// this read (nothing of it is written). Outside any region: the caller has checked that none is open.
     pub(crate) fn write_mentions(&self, g: &mut Graph, f: &mut FrameState) -> Result<(), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the quantity mentions: {e:?}");
         if !f.segments.iter().any(|s| s.source == Source::Pending) {
             return Ok(());
         }
@@ -368,33 +367,53 @@ impl NumericStep {
                 }
                 .into());
             }
-            let mut written = Vec::with_capacity(anchors.len());
-            for ((m, a), held) in s.mentions.iter().zip(&anchors).zip(&identities) {
-                let n = g
-                    .add_node(NodeKind::Quantity, QuantityOp::Mention.observed())
-                    .map_err(e)?;
-                g.set_attr(n, qt.value, m.value.clone()).map_err(e)?;
-                g.set_attr(n, mt.word, Value::Bool(m.word)).map_err(e)?;
-                g.set_attr(n, mt.skip, Value::Bool(m.skip_in_question))
-                    .map_err(e)?;
-                g.set_attr(n, mt.offset, Value::int(a.offset as i64))
-                    .map_err(e)?;
-                g.add_edge(nodes[a.word], mt.mentions, n, 1.0).map_err(e)?;
-                // the mention's identity (C3): every Result its saying holds, by the saying's evidence, in one write
+            // the mentions, their attributes, the Token's mentions edges, their identity sets (C3) and the segment mark:
+            // one checked list
+            let name = |t: TypeId| g.types.name(t).to_string();
+            let mut w = Vec::with_capacity(anchors.len() * 7 + 1);
+            for (i, ((m, a), held)) in s.mentions.iter().zip(&anchors).zip(&identities).enumerate()
+            {
+                let at = Place::New(i);
+                let attr = |t: TypeId, value: Value| GraphWrite::Attr {
+                    at: at.clone(),
+                    name: name(t),
+                    value,
+                };
+                w.push(GraphWrite::Node {
+                    kind: NodeKind::Quantity,
+                    provenance: QuantityOp::Mention.observed(),
+                });
+                w.push(attr(qt.value, m.value.clone()));
+                w.push(attr(mt.word, Value::Bool(m.word)));
+                w.push(attr(mt.skip, Value::Bool(m.skip_in_question)));
+                w.push(attr(mt.offset, Value::int(a.offset as i64)));
+                w.push(GraphWrite::Edge {
+                    from: Place::Node(nodes[a.word]),
+                    relation: name(mt.mentions),
+                    to: at.clone(),
+                    weight: 1.0,
+                });
+                // the mention's identity: every Result its saying holds, by the saying's evidence
                 if !held.is_empty() {
                     let candidates = (held.iter())
                         .map(|&(r, w)| (Place::Node(r), w, IdentityReason::Said))
                         .collect();
-                    let set = GraphWrite::Identity {
-                        mention: Place::Node(n),
+                    w.push(GraphWrite::Identity {
+                        mention: at,
                         candidates,
-                    };
-                    apply_writes(g, None, &[set]).map_err(|x| x.to_string())?;
+                    });
                 }
-                written.push(Some(operand(n, held)));
             }
-            let mark = mark.expect("checked above");
-            g.set_attr(nodes[last.word], seg_t, mark).map_err(e)?;
+            w.push(GraphWrite::Attr {
+                at: Place::Node(nodes[last.word]),
+                name: name(seg_t),
+                value: mark.expect("checked above"),
+            });
+            let applied =
+                apply_writes(g, None, &w).map_err(|x| format!("the quantity mentions: {x}"))?;
+            let written: Vec<Option<NodeId>> = (applied.nodes.iter().zip(&identities))
+                .map(|(&(_, n), held)| Some(operand(n, held)))
+                .collect();
             let seg = &mut f.segments[si];
             seg.source = Source::Graph;
             seg.nodes = written;

@@ -147,9 +147,14 @@ pub fn derive(
     });
     let t = QuantityTypes::intern(&mut g);
     let records = write_records(state, &mut g, &t).map_err(|x| x.to_string())?;
-    let goal = g
-        .add_node(NodeKind::Goal, QuantityOp::Question.observed())
-        .map_err(e)?;
+    let question = crate::cycle::GraphWrite::Node {
+        kind: NodeKind::Goal,
+        provenance: QuantityOp::Question.observed(),
+    };
+    let goal = (crate::cycle::apply_writes(&mut g, None, &[question]))
+        .map_err(|x| e(x.into_state()))?
+        .nodes[0]
+        .1;
     Ok(derive_on_graph(state, policy, cfg, alu, &mut g, &t, &records, goal)?.0)
 }
 
