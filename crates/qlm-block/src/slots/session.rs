@@ -13,7 +13,7 @@
 use super::read::{Key, ReadTables};
 use super::{SlotConfig, SlotMemory};
 use crate::cycle::construct::IdentityPolicy;
-use crate::readout::logsumexp;
+use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::StateBudgets;
 use std::sync::Arc;
 

@@ -25,10 +25,10 @@ pub use inspect::{Addressed, InspectedCandidate, Inspection};
 
 use crate::model::Model;
 use crate::read_parts::ReadParts;
-use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::token_graph::{ReadPath, Reads, Table, TokenGraph};
+use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::StateError;
 use std::ops::Deref;
 

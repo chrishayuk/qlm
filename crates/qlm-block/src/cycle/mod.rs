@@ -79,7 +79,7 @@ pub fn is_rejected(g: &Graph, n: NodeId) -> bool {
 
 /// Normalises log-scores in place to log-probabilities (−∞ stays −∞; all −∞ stays all −∞).
 pub(crate) fn normalise(xs: &mut [f64]) {
-    let z = crate::invoke::enumerate::logsumexp(xs);
+    let z = qlm_wgraph::linalg::logsumexp(xs);
     if z.is_finite() {
         xs.iter_mut().for_each(|x| *x -= z);
     }

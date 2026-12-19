@@ -38,7 +38,7 @@ fn explanation_matches_the_engine() {
                 assert_eq!(e.t, t);
                 // the distribution is the engine's, exactly
                 let lp = session_logp(&m, prefix);
-                let p = e.probs();
+                let p = e.probs().unwrap();
                 for (a, b) in lp.iter().zip(&p) {
                     assert!(
                         (a.exp() - b).abs() < 1e-14,
@@ -87,7 +87,7 @@ fn removing_the_read_is_an_intervention() {
         for t in 0..seq.len() {
             let e = m.explain(&seq[..t]).unwrap();
             let lp = session_logp(&ablated, &seq[..t]);
-            for (a, b) in lp.iter().zip(e.probs_without_read()) {
+            for (a, b) in lp.iter().zip(e.probs_without_read().unwrap()) {
                 assert!((a.exp() - b).abs() < 1e-14, "softmax {softmax} t {t}");
             }
             // and the difference is exactly the read's contribution
@@ -157,7 +157,7 @@ fn explanation_with_role_blocks_matches_the_engine() {
                 let e = m.explain(prefix).unwrap();
                 // the distribution is the session's, exactly
                 let lp = session_logp(&m, prefix);
-                for (a, b) in lp.iter().zip(e.probs()) {
+                for (a, b) in lp.iter().zip(e.probs().unwrap()) {
                     assert!((a.exp() - b).abs() < 1e-14, "{kinds:?} seed {seed} t {t}");
                 }
                 // the role columns are the engine's

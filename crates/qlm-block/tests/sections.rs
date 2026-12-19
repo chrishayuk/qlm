@@ -495,7 +495,7 @@ fn lp(pos: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..V1)
         .map(|j| (0.37 * j as f64 + 0.3 * pos as f64).sin())
         .collect();
-    let lz = readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
