@@ -3,7 +3,7 @@
 (a) The base is N0a-r2's: ein, eq1, m, bb, w and the vocabulary are byte-identical (manifest sha256 per array).
 (b) Checked by storybits_n0 --base-only: the checkpoint's base alone scores the dev mask bit-identically to N0a-r2.
 (c) On the first CHECK_POSITIONS held-out positions, the composed session's log-probability of each token equals
-    this harness's own log_linear: fit_n0a_x.objective's formula, pinned by its tests, over the base row
+    this harness's own log_linear: the independent test reference's formula, pinned by its tests, over the base row
     (BlockModel.states @ w) and qlm.learn.ExactMemory.dist. No transitional name is used.
 
     python3 -B control_x.py PKG NEW_CKPT N0A_R2_CKPT POPULATION_DIR HELDOUT_DIR OUT.json

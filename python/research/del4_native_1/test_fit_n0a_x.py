@@ -6,6 +6,23 @@ import numpy as np
 import fit_n0a_x as f
 
 
+# Independent numerical reference, never imported by either fitting driver.
+def objective(theta, B, L, y):
+    """Mean NLL of q = softmax(K·B + W·L) and its gradient. B is the base log-probabilities and L is
+    log max(memory, floor); both are (positions, V+1). This is the engine's log_linear (mix.rs)."""
+    k, w = theta
+    z = k * B + w * L
+    mx = z.max(axis=1, keepdims=True)
+    e = np.exp(z - mx)
+    s = e.sum(axis=1, keepdims=True)
+    q = e / s
+    rows = np.arange(len(y))
+    nll = float(np.mean(np.log(s[:, 0]) + mx[:, 0] - z[rows, y]))
+    gk = float(np.mean((q * B).sum(axis=1) - B[rows, y]))
+    gw = float(np.mean((q * L).sum(axis=1) - L[rows, y]))
+    return nll, np.array([gk, gw])
+
+
 class FitN0aXTest(unittest.TestCase):
     def test_document_boundaries_preserve_the_sentence_encoding(self):
         pop = {"statistics": [[["a"], ["b"]], [["a"]]], "readout": [[["b"]]]}
@@ -35,7 +52,7 @@ class FitN0aXTest(unittest.TestCase):
         L = np.log(np.maximum(rng.dirichlet(np.ones(7), 20), f.MIXTURE_FLOOR))
         y = rng.integers(0, 7, 20)
         theta = np.array([0.7, 0.4])
-        nll, g = f.objective(theta, B, L, y)
+        nll, g = objective(theta, B, L, y)
         z = theta[0] * B + theta[1] * L
         lq = z - np.log(np.exp(z).sum(1, keepdims=True))
         self.assertAlmostEqual(nll, -lq[np.arange(20), y].mean(), places=12)
@@ -43,12 +60,12 @@ class FitN0aXTest(unittest.TestCase):
         for i in range(2):
             d = np.zeros(2)
             d[i] = eps
-            num = (f.objective(theta + d, B, L, y)[0] - f.objective(theta - d, B, L, y)[0]) / (2 * eps)
+            num = (objective(theta + d, B, L, y)[0] - objective(theta - d, B, L, y)[0]) / (2 * eps)
             self.assertAlmostEqual(g[i], num, places=6)
 
     def test_base_alone_is_the_start(self):
         B = np.log(np.full((3, 4), .25))
-        nll, _ = f.objective(np.array(f.FIT["start"]), B, np.zeros((3, 4)), np.array([0, 1, 2]))
+        nll, _ = objective(np.array(f.FIT["start"]), B, np.zeros((3, 4)), np.array([0, 1, 2]))
         self.assertAlmostEqual(nll, np.log(4), places=12)
 
 
