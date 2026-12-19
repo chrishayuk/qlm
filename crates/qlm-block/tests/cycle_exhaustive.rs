@@ -840,6 +840,14 @@ fn a_cut_is_reported_once_in_declaration_order() {
         ("keep", 3)
     );
     assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
+    // the name Python's cycle outcome reports (qlm-python cycle.rs maps every cut through name and count)
+    assert_eq!(
+        (
+            CutBy::Undecided { refused: 2 }.name(),
+            CutBy::Undecided { refused: 2 }.count()
+        ),
+        ("undecided", 2)
+    );
 }
 
 /// A transform that proposes one step on each input and refuses input `i`'s with `reasons[i]`: the driver's
@@ -1085,9 +1093,16 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
     let held = |g: &mut Graph, t: &CycleTypes, a: NodeId, b: NodeId| {
         let types = (t.quantity.value, t.quantity.derived_from);
         let prov = supplied::provenance(&mul[0]).unwrap();
-        let r = qlm_block::quantity::graph::write_result(g, types, qlm_alu::Value::int(6), &[a, b], prov)
+        let r = qlm_block::quantity::graph::write_result(
+            g,
+            types,
+            qlm_alu::Value::int(6),
+            &[a, b],
+            prov,
+        )
+        .unwrap();
+        g.set_attr(r, t.quantity.level, qlm_alu::Value::int(1))
             .unwrap();
-        g.set_attr(r, t.quantity.level, qlm_alu::Value::int(1)).unwrap();
         commit(g, r);
         r
     };
@@ -1109,19 +1124,36 @@ fn a_reused_result_is_held_to_the_reads_result_bound_as_a_fresh_one_is() {
             },
             alu: &alu(),
         };
-        let out = run_cycle(&mut g, &t, None, &[a, b], &[], &[&tr], &until(1), &exhaustive(1, 100), None)
-            .unwrap();
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &[a, b],
+            &[],
+            &[&tr],
+            &until(1),
+            &exhaustive(1, 100),
+            None,
+        )
+        .unwrap();
         let added = g.nodes_of(qlm_wgraph::NodeKind::Result).len() - results;
         (out, r, added)
     };
     // the bound refuses both products: the fresh [b, a] and the held [a, b], one cut of two, as with nothing held
     let (out, _, added) = search(5);
     assert_eq!(out.refused_by_kind, [2, 0, 0]);
-    assert_eq!(out.completeness, Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }]));
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])
+    );
     assert_eq!(added, 0);
     // control: under a bound neither reaches, the held one is reused (nothing written for it) and [b, a] is fresh
     let (out, r, added) = search(100);
-    assert_eq!(out.completeness, Completeness::Complete);
+    // only the accept at depth 1 stops it (E7: `Stopped`), as without the held Result
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
+    );
     assert_eq!(added, 1);
     let ends: Vec<NodeId> = out.chains.iter().map(last).collect();
     assert_eq!(ends.iter().filter(|&&n| n == r).count(), 1, "{ends:?}");
@@ -1152,7 +1184,10 @@ fn a_held_result_with_a_repeated_operand_is_reused_through_the_cycle() {
         panic!("one application of add to x: {:?}", first.chains)
     };
     let r = last(chain);
-    assert_eq!((value(&g, &t, r), derived_from(&g, &t, r)), (Some(6), vec![x, x]));
+    assert_eq!(
+        (value(&g, &t, r), derived_from(&g, &t, r)),
+        (Some(6), vec![x, x])
+    );
     commit(&mut g, r);
     let results = g.nodes_of(qlm_wgraph::NodeKind::Result).len();
     let again = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &accept, &cfg, None).unwrap();
@@ -1163,5 +1198,10 @@ fn a_held_result_with_a_repeated_operand_is_reused_through_the_cycle() {
     assert_eq!(last(chain), r);
     assert_eq!(g.nodes_of(qlm_wgraph::NodeKind::Result).len(), results);
     assert!(again.work_by_kind[Kind::Invoke.index()] < first.work_by_kind[Kind::Invoke.index()]);
-    assert!(again.completeness.is_complete());
+    // reuse cuts nothing: the same report as the fresh run (only the accept at depth 1 stops it, E7)
+    assert_eq!(again.completeness, first.completeness);
+    assert_eq!(
+        again.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
+    );
 }

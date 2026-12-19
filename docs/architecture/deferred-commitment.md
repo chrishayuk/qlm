@@ -263,7 +263,10 @@ is chosen:
   its work budget binds. The gate's budgets never bind, so the gate is unaffected. Ambiguity is decided on distinct
   Result nodes (a repeated operand, `x + x`, is one Result). Two distinct retained equivalents, or eligibility the
   graph cannot decide, are `RefusalReason::Undecided`: not an evaluation, but a cut (`CutBy::Undecided`), so
-  the search is not complete. A read's own
+  the search is not complete. It is a cut under both `OnStateRefusal` policies, since it is not a malformed state
+  write. **Temporary (DB-39, Q-systems, with D4's pending work):** rule 3 wants both equivalents kept as
+  alternatives, not the step refused. Exit: an application with two retained equivalents, or undecidable
+  eligibility, yields a pending record or both candidates, and no `Undecided` refusal remains. A read's own
   fresh candidates are never retained, so within one read nothing merges and the derivation set is unchanged.
   `read_log::view` bounds a read's Results by the Goal's record count (`QuantityTypes::records`), not by id order.
   Still re-derived: offers that expired unheld (each word start's read derives its frame afresh). Reusing them would

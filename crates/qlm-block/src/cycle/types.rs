@@ -138,7 +138,10 @@ impl std::fmt::Display for Undecided {
         match self {
             Undecided::Eligibility(e) => write!(f, "{e}"),
             Undecided::Ambiguous { first, second } => {
-                write!(f, "Results {first} and {second} are one retained computation")
+                write!(
+                    f,
+                    "Results {first} and {second} are one retained computation"
+                )
             }
         }
     }
