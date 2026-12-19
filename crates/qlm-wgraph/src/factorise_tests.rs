@@ -158,6 +158,23 @@ fn extreme_magnitudes_are_solved_not_reported_converged() {
 
 /// The scaled solve is exact: a matrix times 2^k (beyond the scaling bounds either way) has its eigenvalues times 2^k
 /// and the same eigenvectors, bit for bit.
+/// Guardian, 9ea2c1c5: every entry finite, the spectrum not. `[[1e308, 1e308], [1e308, 1e308]]` has eigenvalues
+/// 2e308 (past f64's range) and 0; scaled back that read Ok([inf, 0]). It is refused, as a non-finite input is, and
+/// the largest representable spectrum still solves.
+#[test]
+fn a_spectrum_past_the_range_is_refused_not_inf() {
+    assert_eq!(
+        symmetric_eigen(&[1e308; 4], 2, 50),
+        Err(FactoriseError::NotFinite)
+    );
+    let (vals, _) = symmetric_eigen(&[0.5e308; 4], 2, 50).unwrap();
+    assert!(vals.iter().all(|x| x.is_finite()));
+    assert!(
+        (vals[0] / 1e308 - 1.0).abs() < 1e-15 && vals[1].abs() < 1e293,
+        "{vals:?}"
+    );
+}
+
 #[test]
 fn scaling_by_a_power_of_two_is_exact() {
     let a = [4.0, 1.0, 2.0, 1.0, 3.0, 0.5, 2.0, 0.5, 1.0];
@@ -271,4 +288,124 @@ fn the_truncated_svd_refuses_impossible_ranks() {
         truncated_svd(&one, 2, &budget),
         Err(FactoriseError::RankDeficient { .. })
     ));
+}
+
+#[test]
+fn cholesky_solves_a_positive_definite_system() {
+    // H = A^T A + I for a fixed A: positive definite
+    let a = [1.0, 2.0, 0.5, -1.0, 3.0, 1.5, 0.25, 0.0, 2.0];
+    let mut h = vec![0.0; 9];
+    for i in 0..3 {
+        for j in 0..3 {
+            h[i * 3 + j] = (0..3).map(|k| a[k * 3 + i] * a[k * 3 + j]).sum::<f64>()
+                + if i == j { 1.0 } else { 0.0 };
+        }
+    }
+    let want = [0.5, -2.0, 1.25];
+    let g: Vec<f64> = (0..3)
+        .map(|i| (0..3).map(|j| h[i * 3 + j] * want[j]).sum())
+        .collect();
+    let x = Cholesky::factor(&h, 3).unwrap().solve(&g).unwrap();
+    for (x, w) in x.iter().zip(want) {
+        assert!((x - w).abs() < 1e-12, "{x} vs {w}");
+    }
+}
+
+#[test]
+fn cholesky_refuses_what_is_not_positive_definite() {
+    // indefinite: eigenvalues 3 and -1
+    let pd = |h: &[f64]| Cholesky::factor(h, 2).map(|_| ());
+    assert_eq!(
+        pd(&[1.0, 2.0, 2.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 1 })
+    );
+    // singular
+    assert_eq!(
+        pd(&[1.0, 1.0, 1.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 1 })
+    );
+    assert_eq!(
+        pd(&[f64::NAN, 0.0, 0.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 0 })
+    );
+    assert!(matches!(
+        Cholesky::factor(&[1.0, 0.0, 0.0], 2),
+        Err(FactoriseError::Shape { .. })
+    ));
+    let c = Cholesky::factor(&[2.0, 0.0, 0.0, 2.0], 2).unwrap();
+    assert!(matches!(c.solve(&[1.0]), Err(FactoriseError::Shape { .. })));
+    // n x n overflowing is a shape refusal, never a wrapped length
+    assert!(matches!(
+        Cholesky::factor(&[1.0], usize::MAX),
+        Err(FactoriseError::Shape { .. })
+    ));
+}
+
+/// `fit::values`' former `solve_spd` (deleted with #239), verbatim: the reference for the bitwise control below.
+fn solve_spd_reference(h: &[f64], g: &[f64], d: usize) -> Vec<f64> {
+    let mut l = vec![0.0; d * d];
+    for i in 0..d {
+        for j in 0..=i {
+            let mut s = h[i * d + j];
+            for k in 0..j {
+                s -= l[i * d + k] * l[j * d + k];
+            }
+            if i == j {
+                l[i * d + i] = s.max(1e-300).sqrt();
+            } else {
+                l[i * d + j] = s / l[j * d + j];
+            }
+        }
+    }
+    let mut y = vec![0.0; d];
+    for i in 0..d {
+        let mut s = g[i];
+        for k in 0..i {
+            s -= l[i * d + k] * y[k];
+        }
+        y[i] = s / l[i * d + i];
+    }
+    let mut x = vec![0.0; d];
+    for i in (0..d).rev() {
+        let mut s = y[i];
+        for k in i + 1..d {
+            s -= l[k * d + i] * x[k];
+        }
+        x[i] = s / l[i * d + i];
+    }
+    x
+}
+
+/// Guardian, 931006ea: on a positive-definite system (every pivot above 1e-300), `Cholesky` computes the same
+/// operations in the same order as the deleted `solve_spd`, so a Newton fit's steps are bit-identical; only a pivot
+/// that is not positive (refused, not clamped) and a non-finite solution (refused) differ. Random SPD systems of
+/// several sizes and conditionings.
+#[test]
+fn cholesky_is_bit_identical_to_the_deleted_solve_on_positive_definite_systems() {
+    let mut s = 77u64;
+    let mut rand = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    for n in [1, 2, 3, 5, 8, 13] {
+        for ridge in [1e-8, 1e-3, 1.0, 1e3] {
+            let b: Vec<f64> = (0..n * n).map(|_| rand()).collect();
+            let mut h = vec![0.0; n * n];
+            for i in 0..n {
+                for j in 0..n {
+                    h[i * n + j] = (0..n).map(|k| b[i * n + k] * b[j * n + k]).sum::<f64>();
+                }
+                h[i * n + i] += ridge;
+            }
+            let g: Vec<f64> = (0..n).map(|_| rand()).collect();
+            let x = Cholesky::factor(&h, n).unwrap().solve(&g).unwrap();
+            let r = solve_spd_reference(&h, &g, n);
+            assert!(
+                x.iter().zip(&r).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "n {n} ridge {ridge}: {x:?} vs {r:?}"
+            );
+        }
+    }
 }
