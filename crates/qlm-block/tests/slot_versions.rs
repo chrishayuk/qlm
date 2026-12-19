@@ -8,6 +8,14 @@ use qlm_block::slots::{
 };
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
+
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
 fn fixture(max_edges: usize) -> Graph {
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
@@ -87,7 +95,7 @@ fn identities_versions_and_current_inverse_are_independent_of_labels() {
         3
     );
     // a word-keyed transition onto a supplied entity is a new version of its slot, never an overwrite
-    let writes = view.transition(6, &[3], &cfg(), 6, 3).unwrap();
+    let writes = view.transition(6, &[3], &cfg(), 6, (3, &IDENTITY)).unwrap();
     assert!(writes
         .iter()
         .any(|w| matches!(w, qlm_block::cycle::GraphWrite::Node { .. })));
@@ -151,12 +159,12 @@ fn interventions_are_versions_and_keep_bound_history() {
     commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
     commit_binding(&mut g, fact(0, 3, 2), 2).unwrap();
     // set: a new version restated at the slot's newest revision; the earlier versions stay readable
-    set_slot(&mut g, &cfg, 3, 0, 0, 4).unwrap();
+    set_slot(&mut g, &cfg, (3, &IDENTITY), 0, 0, 4).unwrap();
     let view = SlotView::of(&g);
     assert_eq!(view.binding_at(0, 0, 1).unwrap(), Some(fact(0, 2, 1)));
     assert_eq!(view.slots(0).unwrap().unwrap()[&0].value, 4);
     // move: one write list, the key's version retired by the intervention, the other key's new version holds it
-    move_slot(&mut g, &cfg, 3, 0, 0, 1).unwrap();
+    move_slot(&mut g, &cfg, (3, &IDENTITY), 0, 0, 1).unwrap();
     let view = SlotView::of(&g);
     assert!(view.slots(0).unwrap().is_none_or(|s| !s.contains_key(&0)));
     assert_eq!(view.slots(1).unwrap().unwrap()[&0].value, 4);
@@ -170,8 +178,8 @@ fn interventions_are_versions_and_keep_bound_history() {
         .is_none_or(|s| s.is_empty()));
     // an entity as its own value and a move onto itself are refused, writing nothing
     let before = g.len();
-    assert!(set_slot(&mut g, &cfg, 3, 2, 0, 2).is_err());
-    assert!(move_slot(&mut g, &cfg, 3, 2, 0, 2).is_err());
+    assert!(set_slot(&mut g, &cfg, (3, &IDENTITY), 2, 0, 2).is_err());
+    assert!(move_slot(&mut g, &cfg, (3, &IDENTITY), 2, 0, 2).is_err());
     assert_eq!(g.len(), before);
 }
 

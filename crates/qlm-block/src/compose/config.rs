@@ -42,12 +42,55 @@ pub const MISSING_MAX_VERSIONS: &str =
 /// The refusal of a declared version budget that is not a positive integer.
 pub const NONPOSITIVE_MAX_VERSIONS: &str = "expected positive max_versions";
 
+/// The refusal of a slot stage that does not declare its identity policy (C3): every slot key and value is a
+/// mention whose referent the policy constructs, and the engine supplies no default.
+pub const MISSING_IDENTITY: &str =
+    "a slot stage must declare identity (how a mention's referent is constructed)";
+
+use crate::cycle::construct::keys as identity_keys;
+pub use crate::cycle::construct::IdentityPolicy;
+
+/// The identity policy's JSON form: `{lexical, introduced, introduced_beside, max_candidates}`, weights as numbers or
+/// decimal strings; every field required, the policy checked ([`IdentityPolicy::check`]).
+pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
+    let o = obj(v, identity_keys::IDENTITY)?;
+    if let Some(k) = o.keys().find(|k| {
+        ![
+            identity_keys::LEXICAL,
+            identity_keys::INTRODUCED,
+            identity_keys::INTRODUCED_BESIDE,
+            identity_keys::MAX_CANDIDATES,
+        ]
+        .contains(&k.as_str())
+    }) {
+        return Err(format!("identity: unknown key {k:?}"));
+    }
+    let p = IdentityPolicy {
+        lexical: f(o, identity_keys::LEXICAL)?,
+        introduced: f(o, identity_keys::INTRODUCED)?,
+        introduced_beside: f(o, identity_keys::INTRODUCED_BESIDE)?,
+        max_candidates: usize::try_from(u(o, identity_keys::MAX_CANDIDATES)?)
+            .map_err(|_| "identity: max_candidates too large".to_string())?,
+    };
+    p.check().map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+/// The identity policy's JSON form (weights as decimal strings that read back exactly).
+pub fn identity_to_json(p: &IdentityPolicy) -> Value {
+    json!({identity_keys::LEXICAL: num(p.lexical), identity_keys::INTRODUCED: num(p.introduced),
+        identity_keys::INTRODUCED_BESIDE: num(p.introduced_beside),
+        identity_keys::MAX_CANDIDATES: p.max_candidates})
+}
+
 /// Settings of the slot decision rules: token ids and flags, no word lists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotRulesConfig {
     /// Maximum live versions per directed slot, including the current one (declared, positive: a slot stage that
     /// does not declare it is refused, [`MISSING_MAX_VERSIONS`]).
     pub max_versions: u32,
+    /// How a mention's referent is constructed (declared: a slot stage without it is refused, [`MISSING_IDENTITY`]).
+    pub identity: IdentityPolicy,
     /// A span's subject may be the first token after its last label (a topic).
     pub topic: bool,
     /// Tokens that stand for the most recent subject.
@@ -194,6 +237,7 @@ impl ComposeConfig {
                     "topic": c.rules.topic, "pronouns": c.rules.pronouns,
                     "label": c.rules.label, "question": c.rules.question});
                     stage["max_versions"] = json!(c.rules.max_versions);
+                    stage[identity_keys::IDENTITY] = identity_to_json(&c.rules.identity);
                     stage
                 }
             })
@@ -261,6 +305,9 @@ impl ComposeConfig {
                             .and_then(|n| u32::try_from(n).ok())
                             .filter(|&n| n > 0)
                             .ok_or(NONPOSITIVE_MAX_VERSIONS)?,
+                        identity: identity_from_json(
+                            s.get(identity_keys::IDENTITY).ok_or(MISSING_IDENTITY)?,
+                        )?,
                         topic: b(s, "topic")?,
                         pronouns: ids(s, "pronouns")?,
                         label: opt_id(s, "label")?,

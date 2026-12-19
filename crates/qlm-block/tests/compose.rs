@@ -12,6 +12,14 @@ use qlm_block::spell::SpellParams;
 use qlm_block::*;
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
+
 const UNK: u32 = 3;
 
 fn model() -> Arc<Model> {
@@ -650,6 +658,7 @@ fn the_configuration_reads_back_exactly() {
         consume: false,
         rules: SlotRulesConfig {
             max_versions: 4,
+            identity: IDENTITY,
             topic: true,
             pronouns: vec![1, 2],
             label: Some(5),

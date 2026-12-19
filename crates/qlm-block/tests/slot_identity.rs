@@ -1,12 +1,20 @@
-//! Supplied bindings, addressed through identity: equal words on distinct Entity nodes are distinct sources, and the
-//! observable projection retains the maximum over them, never a sum. Every binding is a version node (C2): recency is
-//! the version's revision, never an edge weight.
-use qlm_block::slots::{commit_binding, Binding, SlotView};
+//! Supplied bindings, addressed through identity: equal words on distinct Entity nodes are distinct sources, read per
+//! Entity (`paths_from`). A word-keyed read of a word several Entities carry is refused (C3, S2a: one referent, never
+//! a pool or the first match). Every binding is a version node (C2): recency is the version's revision, never an edge
+//! weight.
+use qlm_block::slots::{commit_binding, Binding, SlotView, SlotWriteError};
 use qlm_block::SlotConfig;
 use qlm_wgraph::{Graph, Mode, NodeKind, Predict, Provenance, StateBudgets};
 
 /// The live versions each slot keeps here.
 const VERSIONS: usize = 3;
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
 
 fn bind(g: &mut Graph, source: usize, class: u32, target: usize, revision: u64) {
     let b = Binding {
@@ -61,11 +69,18 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     let view = SlotView::of(&g);
     assert_eq!(view.candidates(1), [1, 2]);
     assert!(view.candidates(7).is_empty());
-    // Token 0 shadows the lexical index but cannot supply a binding.
-    assert!(!view.contains(1).unwrap());
-    assert!(view.slots(1).unwrap().is_none());
-    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 1.), (3, 1.)]);
-    assert!(view.transition(1, &[2], &cfg, 3, VERSIONS as u32).is_err());
+    // Word 1 labels two Entities (Token 0 carries the label too, and is never a referent): a word-keyed read takes
+    // one referent, so it refuses rather than pool the namesakes or take the first.
+    let two = SlotWriteError::Ambiguous {
+        word: 1,
+        candidates: 2,
+    };
+    assert_eq!(view.contains(1).unwrap_err(), two);
+    assert_eq!(view.slots(1).unwrap_err(), two);
+    assert!(view.weights(&[1], &cfg, &[]).is_empty());
+    assert!(view
+        .transition(1, &[2], &cfg, 3, (VERSIONS as u32, &IDENTITY))
+        .is_err());
     // recency by revision: entity 1's class-0 version is one tick older than its newest
     assert_eq!(view.paths_from(1, &cfg, &[], 2).unwrap()[0].weight, 0.5);
     assert_eq!(view.paths_from(2, &cfg, &[], 1).unwrap()[0].weight, 1.);
@@ -82,12 +97,12 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
     assert!(view.paths_from(1, &cfg, &[], 1).is_err());
     g.set_attr(0, label, qlm_alu::Value::int(7)).unwrap();
     assert!(SlotView::of(&g)
-        .transition(1, &[2], &cfg, 3, VERSIONS as u32)
+        .transition(1, &[2], &cfg, 3, (VERSIONS as u32, &IDENTITY))
         .is_err());
     // Edit only a relationship: entity 2 now holds 3, a new version. Equal output, different causal witness.
     bind(&mut g, 2, 0, 3, 3);
     let view = SlotView::of(&g);
-    assert_eq!(view.weights(&[1], &cfg, &[]), [(2, 1.), (3, 1.)]);
+    assert!(view.weights(&[1], &cfg, &[]).is_empty());
     assert_eq!(
         view.paths_from(2, &cfg, &[], 1).unwrap()[0].destination(),
         3

@@ -327,14 +327,19 @@ fn supplied() -> qlm_wgraph::Provenance {
 fn hold(s: &Session, names: &[(NodeId, u32)], held: &[(NodeId, &[NodeId])]) {
     use qlm_block::cycle::{apply_writes, GraphWrite, Place};
     let mut w = Vec::new();
-    for &(token, word) in names {
-        w.push(GraphWrite::Entity {
-            word,
+    for (index, &(token, word)) in names.iter().enumerate() {
+        w.push(GraphWrite::Node {
+            kind: qlm_wgraph::NodeKind::Entity,
             provenance: supplied(),
+        });
+        w.push(GraphWrite::Attr {
+            at: Place::New(index),
+            name: qlm_block::cycle::ENTITY_WORD.into(),
+            value: Value::int(word as i64),
         });
         w.push(GraphWrite::Identity {
             mention: Place::Node(token),
-            candidates: vec![(Place::Entity(word), 1.0, IdentityReason::Asserted)],
+            candidates: vec![(Place::New(index), 1.0, IdentityReason::Asserted)],
         });
     }
     for &(m, tokens) in held {
