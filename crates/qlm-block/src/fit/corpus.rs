@@ -7,6 +7,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const UNKNOWN: &str = "<unk>";
+const ID_SUFFIX: &str = ".story";
+const CANCEL_STRIDE: usize = 1024;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
     Io(PathBuf),
@@ -63,7 +67,10 @@ fn load(
         String::from_utf8(checked(&p, hash)?).map_err(|_| Refusal::InvalidText(p))
     };
     let text = read(&entry.text, &entry.text_sha256)?;
-    let ids = read(&format!("{}.story", entry.text), &entry.story_ids_sha256)?;
+    let ids = read(
+        &format!("{}{ID_SUFFIX}", entry.text),
+        &entry.story_ids_sha256,
+    )?;
     group(&text, &ids, seen, cancel)
 }
 
@@ -78,7 +85,7 @@ fn group(
     }
     let mut out: Stories = Vec::new();
     for (row, (line, id)) in text.lines().zip(ids.lines()).enumerate() {
-        if row % 1024 == 0 && cancel() {
+        if row % CANCEL_STRIDE == 0 && cancel() {
             return Err(Refusal::Cancelled);
         }
         if line.trim().is_empty() {
@@ -118,7 +125,7 @@ fn vocabulary(stats: &Stories, cancel: &dyn Fn() -> bool) -> Result<Vec<String>,
             *counts.entry(word).or_default() += 1;
         }
     }
-    if !counts.contains_key("<unk>") {
+    if !counts.contains_key(UNKNOWN) {
         return Err(Refusal::MissingUnknown);
     }
     if counts.len() >= u32::MAX as usize {
@@ -140,7 +147,7 @@ fn encode(
         .enumerate()
         .map(|(i, w)| (w.as_str(), i as u32))
         .collect();
-    let unk = *words.get("<unk>").ok_or(Refusal::MissingUnknown)?;
+    let unk = *words.get(UNKNOWN).ok_or(Refusal::MissingUnknown)?;
     if sentences == 0 {
         return Err(Refusal::Limit);
     }
@@ -244,7 +251,8 @@ pub fn exact(
     let rows = load(readout, &mut seen, cancel)?;
     let held = load(heldout, &mut seen, cancel)?;
     let vocab = vocabulary(&stats, cancel)?;
-    let end = vocab.len() as u32;
+    // The model reserves the first ID after the encoded vocabulary for END.
+    let end = u32::try_from(vocab.len()).map_err(|_| Refusal::Limit)?;
     let prefix = vec![end];
     let mut held = encode(&held, &vocab, usize::MAX, cancel)?
         .into_iter()
