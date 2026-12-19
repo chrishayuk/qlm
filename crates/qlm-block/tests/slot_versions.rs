@@ -289,6 +289,30 @@ fn an_undeclared_class_is_refused_at_plan_time() {
     assert!(g.types.get("slot/2").is_none());
 }
 
+/// A relation is a declared relation's type, not any interned type: a version whose relation attribute is the
+/// valid id of an undeclared name (an edge type, a non-canonical slot name) has no relation.
+#[test]
+fn a_relation_id_of_an_undeclared_name_is_refused() {
+    let mut g = fixture(qlm_block::slots::VERSION_EDGES);
+    commit_binding(&mut g, fact(0, 2, 1), 2).unwrap();
+    let slot0 = g.types.get("slot/0").unwrap();
+    let v = g.edges(0, slot0)[0].dst;
+    let key = slots::version_relation(&g, v).unwrap();
+    assert_eq!(g.types.name(key.0), "slot/0");
+    let relation = g.types.get(slots::versions::names::RELATION).unwrap();
+    for name in ["state_of", "slot/00", "slot/x"] {
+        let other = g.types.id(name);
+        g.set_attr(v, relation, qlm_alu::Value::Int(other.into()))
+            .unwrap();
+        assert_eq!(
+            slots::version_relation(&g, v),
+            Err(slots::VersionError::NoRelation),
+            "{name}"
+        );
+        assert!(!is_version(&g, v), "{name}");
+    }
+}
+
 /// The slot edge is an address and currency is derived: after every write (new, superseding, of a second class,
 /// of a second holder) the head each holder's slot edge points at is the one current version of that relation.
 #[test]

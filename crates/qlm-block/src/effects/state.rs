@@ -119,7 +119,10 @@ fn chain_error(e: versions::VersionError) -> StateError {
         V::Branched => "an entity with two current states",
         V::ForeignPredecessor => "a version_of edge to a node that is not a state of the entity",
         V::SeveralPredecessors | V::Loop => "a state chain that branches or cycles",
-        _ => "not a state node",
+        V::NoRelation => "a state without a declared relation",
+        V::NoValue | V::SeveralValues | V::BadUnknown | V::HeldAfterRetirement => {
+            "not a state node"
+        }
     })
 }
 

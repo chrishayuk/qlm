@@ -200,10 +200,20 @@ pub fn entity_state_key(g: &Graph) -> Option<RelationKey> {
 pub fn relation(g: &Graph, v: NodeId) -> Result<RelationKey, VersionError> {
     let id = int(g, v, RELATION).ok_or(VersionError::NoRelation)?;
     let t = TypeId::try_from(id).map_err(|_| VersionError::NoRelation)?;
-    if usize::from(t) >= g.types.len() {
+    if usize::from(t) >= g.types.len() || !is_declared_name(g.types.name(t)) {
         return Err(VersionError::NoRelation);
     }
     Ok(RelationKey(t))
+}
+
+/// Whether `name` is a relation [`declare_relations`] interns: the canonical name of a slot class (`slot/<c>`,
+/// interned only by declaration: a write of an undeclared class is refused) or [`names::ENTITY_STATE`]. Any other
+/// interned type (a row, an edge type) is not a relation.
+fn is_declared_name(name: &str) -> bool {
+    let slot = (name.strip_prefix(super::SLOT_PREFIX))
+        .and_then(|c| c.parse::<u32>().ok())
+        .is_some_and(|c| slot_relation_name(c) == name);
+    slot || name == names::ENTITY_STATE
 }
 
 /// The attribute write of a version's relation.
