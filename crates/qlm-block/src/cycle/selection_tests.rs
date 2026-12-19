@@ -309,7 +309,7 @@ fn expire_keeps_the_asked_candidates_and_releases_the_holder() {
     let held = g.types.id(HELD);
     g.add_edge(holder, held, goal, 1.0).unwrap();
     assert_eq!(
-        expire(&g, goal, holder, HELD),
+        expire(&g, goal, holder, HELD, &[]),
         vec![GraphWrite::RemoveEdges {
             from: Place::Node(holder),
             relation: HELD.into()
@@ -323,7 +323,7 @@ fn expire_keeps_the_asked_candidates_and_releases_the_holder() {
     g.add_edge(goal, asked, b, 1.0).unwrap();
     let committed = g.types.id(names::COMMITTED);
     g.set_attr(b, committed, Value::Bool(true)).unwrap();
-    let w = expire(&g, goal, holder, HELD);
+    let w = expire(&g, goal, holder, HELD, &[]);
     super::super::apply_writes(&mut g, None, &w).unwrap();
     assert_eq!(attr(&g, a, names::EXPIRED), Some(Value::Bool(true)));
     assert_eq!(attr(&g, c, names::EXPIRED), Some(Value::Bool(true)));
@@ -346,7 +346,7 @@ fn a_refused_expiry_leaves_the_graph() {
     g.add_edge(goal, cand, a, 1.0).unwrap();
     let held = g.types.id("test/held");
     g.add_edge(holder, held, goal, 1.).unwrap();
-    let w = expire(&g, goal, holder, "test/held");
+    let w = expire(&g, goal, holder, "test/held", &[]);
     let region = g
         .open_region(qlm_wgraph::StateBudgets {
             max_nodes: 4,
@@ -394,7 +394,7 @@ fn an_offer_only_retires_its_own_occurrences() {
                 } else {
                     (one, two, other, 0.75)
                 };
-                let w = expire(&g, first, holder, "test/held");
+                let w = expire(&g, first, holder, "test/held", &[]);
                 super::super::apply_writes(&mut g, None, &w).unwrap();
                 assert_eq!(attr(&g, shared, names::EXPIRED), None);
                 assert!(g.edges(first, candidate).is_empty());
@@ -414,7 +414,7 @@ fn an_offer_only_retires_its_own_occurrences() {
                     let w = commit(&g, last, remaining);
                     super::super::apply_writes(&mut g, None, &w).unwrap();
                 }
-                let w = expire(&g, last, holder, "test/held");
+                let w = expire(&g, last, holder, "test/held", &[]);
                 super::super::apply_writes(&mut g, None, &w).unwrap();
                 assert_eq!(attr(&g, shared, names::EXPIRED).is_some(), !commit_last);
                 assert_eq!(attr(&g, shared, names::COMMITTED).is_some(), commit_last);
@@ -434,11 +434,11 @@ fn another_holder_keeps_the_offer_and_stale_expiry_is_idempotent() {
     for n in [first, second] {
         g.add_edge(n, held, goal, 1.).unwrap()
     }
-    assert!(expire(&g, goal, absent, "test/held").is_empty());
+    assert!(expire(&g, goal, absent, "test/held", &[]).is_empty());
     for n in [first, second] {
-        let writes = expire(&g, goal, n, "test/held");
+        let writes = expire(&g, goal, n, "test/held", &[]);
         super::super::apply_writes(&mut g, None, &writes).unwrap();
-        assert!(expire(&g, goal, n, "test/held").is_empty());
+        assert!(expire(&g, goal, n, "test/held", &[]).is_empty());
         assert_eq!(g.edges(goal, cand).is_empty(), n == second);
         assert_eq!(attr(&g, result, names::EXPIRED).is_some(), n == second);
     }
@@ -459,7 +459,7 @@ fn asked_result_of_a_closed_goal_is_committed() {
     }
     let w = commit(&g, goal, b);
     super::super::apply_writes(&mut g, None, &w).unwrap();
-    let w = expire(&g, goal, holder, HELD);
+    let w = expire(&g, goal, holder, HELD, &[]);
     super::super::apply_writes(&mut g, None, &w).unwrap();
     let kept: Vec<NodeId> = g.edges(goal, cand).iter().map(|e| e.dst).collect();
     assert_eq!(kept, vec![b], "the closed Goal keeps only its asked Result");
@@ -476,5 +476,82 @@ fn asked_result_of_a_closed_goal_is_committed() {
     .unwrap();
     g.add_edge(next, cand, b, 1.0).unwrap();
     let items = g.edges(next, cand);
-    assert!(lifetime::retiring(&g, next, cand, &items).is_empty());
+    assert!(lifetime::retiring(&g, next, cand, &items, &[]).is_empty());
+}
+
+/// C6 eligibility over DEPENDENCY: a source that an edit has superseded (a newer version of it exists) makes what was
+/// computed from it history, and that propagates to what was derived from it; an unrelated branch stays current; a
+/// mention whose every identity candidate is history is stale, one with a current candidate (a shared branch) is not; a
+/// Result computed from the new version is current; a committed Result is current (an edit under it is refused before
+/// mutation).
+#[test]
+fn eligibility_follows_dependencies_and_separates_history_from_current() {
+    let (mut g, [_, r1, r2, r3, r4]) = result_graph();
+    let prov = || qlm_wgraph::Provenance {
+        mode: qlm_wgraph::Mode::Verified,
+        by: None,
+        op: "test".into(),
+    };
+    let from = g.types.id(names::DERIVED_FROM);
+    let is = g.types.id(names::IDENTITY);
+    let version_of = g.types.id(crate::effects::state::names::VERSION_OF);
+    let q = |g: &mut Graph| g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let (m1, m2) = (q(&mut g), q(&mut g));
+    // r1 from m1, r2 from m2 (unrelated), r3 from r1 (a chain)
+    g.add_edge(r1, from, m1, 1.0).unwrap();
+    g.add_edge(r2, from, m2, 1.0).unwrap();
+    g.add_edge(r3, from, r1, 1.0).unwrap();
+    // mentions identified with Results: one only with r1, one with r1 and r2 (shared)
+    let (only, shared) = (q(&mut g), q(&mut g));
+    g.add_edge(only, is, r1, 1.0).unwrap();
+    g.add_edge(shared, is, r1, 1.0).unwrap();
+    g.add_edge(shared, is, r2, 1.0).unwrap();
+    g.add_edge(r4, from, only, 1.0).unwrap();
+    for n in [r1, r2, r3, r4, only, shared] {
+        assert_eq!(is_eligible(&g, n), Ok(true), "nothing changed yet: {n}");
+    }
+    // an edit of m1: a new version supersedes it
+    let m1b = q(&mut g);
+    g.add_edge(m1b, version_of, m1, 1.0).unwrap();
+    assert_eq!(is_eligible(&g, r1), Ok(false), "computed from the old m1");
+    assert_eq!(is_eligible(&g, r3), Ok(false), "derived from history");
+    assert_eq!(
+        is_eligible(&g, r2),
+        Ok(true),
+        "an unrelated branch stays current"
+    );
+    assert_eq!(
+        is_eligible(&g, only),
+        Ok(false),
+        "its only witness is history"
+    );
+    assert_eq!(
+        is_eligible(&g, r4),
+        Ok(false),
+        "derived through a stale mention"
+    );
+    assert_eq!(
+        is_eligible(&g, shared),
+        Ok(true),
+        "a shared branch keeps its current witness"
+    );
+    // a Result computed from the new version is current
+    let later = g.add_node(NodeKind::Result, prov()).unwrap();
+    g.add_edge(later, from, m1b, 1.0).unwrap();
+    assert_eq!(is_eligible(&g, later), Ok(true));
+    // a committed Result is authoritative: current
+    let t = g.types.id(names::COMMITTED);
+    g.set_attr(r1, t, Value::Bool(true)).unwrap();
+    assert_eq!(is_eligible(&g, r1), Ok(true));
+}
+
+/// Eligibility is refused, never defaulted: a dependency cycle (the write plan refuses one; written around it, the walk
+/// meets an in-progress node and says so).
+#[test]
+fn eligibility_refuses_a_cycle() {
+    let (mut g, [_, a, b, _, _]) = result_graph();
+    let from = g.types.id(names::DERIVED_FROM);
+    g.add_edge(a, from, b, 1.0).unwrap();
+    g.add_edge(b, from, a, 1.0).unwrap();
+    assert_eq!(is_eligible(&g, a), Err(EligibilityError::Cycle { node: a }));
 }

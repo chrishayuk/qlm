@@ -2,11 +2,16 @@
 //! retired only when no remaining membership depends on it. All sets here
 //! are transient traversals over one graph snapshot.
 //!
-//! A closed Goal keeps its `candidate` edge to the Result it `asked` for. Today
-//! that Result is always committed, so it never reaches [`retiring`]. When
-//! commitment is deferred, an asked but uncommitted Result would count as held
-//! by the closed Goal and never retire: the closed Goal must then stop counting
-//! as a holder (see the test `asked_result_of_a_closed_goal_is_committed`).
+//! Holders: another Goal's `candidate` membership, an observation's `expresses`
+//! edge (a saying holds every Result that explains it, committed or not), and
+//! the Results a settlement is about to express (`kept`, written in the same
+//! list as the expiry).
+//!
+//! A closed Goal keeps its `candidate` edge to a Result it `asked` for. The
+//! numeric read defers commitment and asks for nothing, so a closed Goal holds
+//! nothing there. A policy that asks without committing would make the closed
+//! Goal a holder that never lets go: [`super::commit`] asks and commits together
+//! (see the test `asked_result_of_a_closed_goal_is_committed`).
 use super::{is_true, names};
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Edge, Graph, NodeKind};
@@ -46,8 +51,15 @@ fn dependencies(
 /// reaches an affected Result, even via a child outside the closing offer.
 /// Each pass visits at most the bounded graph's nodes and adjacent edges.
 /// Never iterate a hash set to schedule writes.
-pub(super) fn retiring(g: &Graph, goal: NodeId, candidate: TypeId, items: &[Edge]) -> Vec<NodeId> {
+pub(super) fn retiring(
+    g: &Graph,
+    goal: NodeId,
+    candidate: TypeId,
+    items: &[Edge],
+    kept: &[NodeId],
+) -> Vec<NodeId> {
     let from = g.types.get(names::DERIVED_FROM);
+    let observed = |n: NodeId| kept.contains(&n) || super::is_held(g, n);
     let mut retiring = dependencies(g, items.iter().map(|e| e.dst), from);
     let mut seen = HashSet::new();
     let mut pending = retiring.clone();
@@ -56,9 +68,10 @@ pub(super) fn retiring(g: &Graph, goal: NodeId, candidate: TypeId, items: &[Edge
         if !seen.insert(n) {
             continue;
         }
-        if g.incoming(n, candidate)
-            .into_iter()
-            .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
+        if observed(n)
+            || g.incoming(n, candidate)
+                .into_iter()
+                .any(|q| q != goal && g.kind(q) == Some(NodeKind::Goal))
         {
             retained.push(n);
         } else if let Some(rel) = from {

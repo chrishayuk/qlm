@@ -95,9 +95,10 @@ pub mod names {
     pub const POSITION: &str = "position";
     pub const LEVEL: &str = "level";
     // the selection's names (the one contract that commits and expires: crate::cycle::selection)
-    pub use crate::cycle::selection::names::{ASKED, CANDIDATE, COMMITTED, DERIVED_FROM, EXPIRED};
+    pub use crate::cycle::selection::names::{
+        ASKED, CANDIDATE, COMMITTED, DERIVED_FROM, EXPIRED, EXPRESSES,
+    };
     pub const RESPONDS_TO: &str = "responds_to";
-    pub const EXPRESSES: &str = "expresses";
     pub const SAID_VALUE: &str = "said_value";
     pub const LENGTH: &str = "length";
 }

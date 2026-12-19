@@ -136,6 +136,7 @@ fn a_value_edit_changes_the_read_and_is_recorded() {
         b.graph_edits(),
         [GraphEdit::MentionValue {
             mention: three,
+            version: b.mentions()[0].node,
             old: "3".parse().unwrap(),
             new: "40".parse().unwrap()
         }]
@@ -223,14 +224,14 @@ fn refused_edits_change_nothing() {
         }),
         "not a Result",
     );
-    // targets: not committed, written after the mention, derived from the mention (a cycle)
+    // targets: not held (neither committed nor expressed by a saying), written after the mention, derived from the mention (a cycle)
     let loose = result(&s, "9", false, &[]);
     refused(
         s.apply_graph_edit(R::MentionRepoint {
             mention: m,
             to: loose,
         }),
-        "not committed",
+        "not held",
     );
     let later = result(&s, "9", true, &[]);
     refused(
@@ -270,7 +271,7 @@ fn refused_edits_change_nothing() {
             mention: m,
             to: loose,
         }),
-        "not committed",
+        "not held",
     );
     assert_eq!(s.mentions()[0].is, Some(rs[0]), "unchanged");
     // during a read or a push: the graph is borrowed
@@ -457,5 +458,323 @@ fn the_mention_edits_records_are_those_of_the_methods_they_replaced() {
         Err(GraphEditError::Mention(MentionEditError::Refused(
             "node 0 is not a mention (a Sentence)".into()
         )))
+    );
+}
+
+/// The said 7 after the question: its Token, the Results it holds (each held and uncommitted), and for each the
+/// operand nodes it was derived from, by value.
+fn said_seven(s: &Session) -> (NodeId, Vec<(NodeId, Vec<Value>)>) {
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    let token = *g.token_nodes().last().unwrap();
+    assert_eq!(g.attr(token, t.said_value), Some(&Value::int(7)));
+    let held = (g.edges(token, t.expresses).iter())
+        .map(|e| {
+            let r = e.dst;
+            assert!(qlm_block::cycle::selection::is_held(&g, r));
+            assert_ne!(
+                g.attr(r, t.committed),
+                Some(&Value::Bool(true)),
+                "held, not committed"
+            );
+            assert_eq!(g.attr(r, t.value), Some(&Value::int(7)));
+            let ops = (g.edges(r, t.derived_from).iter())
+                .map(|o| g.attr(o.dst, t.value).unwrap().clone())
+                .collect();
+            (r, ops)
+        })
+        .collect();
+    (token, held)
+}
+
+/// Pushes the question (with `and` replaced by `middle`), the answer label, then says 7.
+fn say_seven(middle: &str) -> Session {
+    let mut s = session();
+    let mut q = QUESTION;
+    q[3] = middle;
+    push_words(&mut s, &q);
+    push_words(&mut s, &ANSWER);
+    s.next_log_probs().unwrap();
+    s.push(id("7")).unwrap();
+    s
+}
+
+/// A Token edit that changes the operands of held Results rederives them (D1, deferred commitment), traced end to
+/// end. A real offered value is said: 7, held as 3 + 4 and 4 + 3, neither committed. The edit makes `and` (word 3 of
+/// the completed question) a `4`, so that Token now supplies an operand. The reconstruction rederives the said 7's
+/// explanations from 3, 4 and 4: it is held by more Results, some derived from the new mention on the edited Token.
+/// The graph (but the edit's mark) and the next distribution equal a fresh session of the edited text, bit for bit.
+/// (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; and what it
+/// was computed from becomes history: see `a_mention_edit_makes_held_results_computed_from_it_ineligible_history`.)
+#[test]
+fn a_token_edit_that_changes_held_results_operands_rederives_them() {
+    let mut s = say_seven("and");
+    let edited = s.document().graph().token_nodes()[3];
+    let (_, before) = said_seven(&s);
+    assert_eq!(before.len(), 2, "7 is held twice");
+    for (_, ops) in &before {
+        let mut ops = ops.clone();
+        ops.sort_by_key(|v| v.to_string());
+        assert_eq!(ops, [Value::int(3), Value::int(4)]);
+    }
+    assert!(
+        s.mentions().iter().all(|m| m.token != edited),
+        "the edited Token supplies no operand yet"
+    );
+    s.apply_graph_edit(R::TokenSet {
+        node: edited,
+        token: id("4"),
+    })
+    .unwrap();
+    let (_, after) = said_seven(&s);
+    assert!(
+        after.len() > before.len(),
+        "the second 4 explains 7 too: {after:?}"
+    );
+    {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let new_mention = (s.mentions().into_iter())
+            .find(|m| m.token == g.token_nodes()[3])
+            .expect("the edited Token supplies an operand")
+            .node;
+        assert!(
+            after.iter().any(|(r, _)| g
+                .edges(*r, t.derived_from)
+                .iter()
+                .any(|e| e.dst == new_mention)),
+            "a held explanation is derived from the edited Token's mention"
+        );
+    }
+    let mut fresh = say_seven("4");
+    let (eg, fg) = (s.document().graph(), fresh.document().graph());
+    assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
+    drop((eg, fg));
+    let bits = |s: &mut Session| -> Vec<u64> {
+        (s.next_log_probs().unwrap().iter())
+            .map(|x| x.to_bits())
+            .collect()
+    };
+    assert_eq!(bits(&mut s), bits(&mut fresh));
+}
+
+/// The guardian's live stale-witness regression (#216, 18 Dec), permanent: a mention edit makes what was computed from
+/// the old value history, never a current operand (plan #218, C6). 7 is said, held as 3 + 4 and 4 + 3. Setting the
+/// mention of 3 to 4 keeps both held (they explain what was observed, and stay inspectable) but makes them ineligible.
+/// The question is asked again: the new read's frame has the said 7 as its third operand, and that operand is the
+/// observed 7 itself, not a stale Result whose operands now both read 4; nothing the read computes depends on either
+/// stale Result. Replay reproduces the edited session.
+#[test]
+fn a_mention_edit_makes_held_results_computed_from_it_ineligible_history() {
+    let mut s = say_seven("and");
+    let (_, before) = said_seven(&s);
+    assert_eq!(before.len(), 2, "7 is held twice");
+    let three = s.mentions()[0].node;
+    s.apply_graph_edit(R::MentionValue {
+        mention: three,
+        value: "4".parse().unwrap(),
+    })
+    .unwrap();
+    {
+        let g = s.document().graph();
+        for (r, _) in &before {
+            assert!(
+                qlm_block::cycle::selection::is_held(&g, *r),
+                "kept as history"
+            );
+            assert!(
+                !qlm_block::cycle::selection::is_eligible(&g, *r).unwrap(),
+                "Result {r} was computed from the old 3"
+            );
+        }
+    }
+    assert_eq!(
+        s.mentions()[0].value,
+        Some(Value::int(4)),
+        "later reads see the edit"
+    );
+    push_words(&mut s, &["END", "and", "4", "?", "END", "answer", ":"]);
+    s.next_log_probs().unwrap();
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+    let stale: Vec<NodeId> = before.iter().map(|r| r.0).collect();
+    let candidates: Vec<NodeId> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
+    assert!(!candidates.is_empty(), "the new read made an offer");
+    for &c in &candidates {
+        assert!(!stale.contains(&c), "a stale Result is never an operand");
+        // nothing the read computed depends on a stale Result
+        let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![c]);
+        while let Some(x) = todo.pop() {
+            assert!(
+                !stale.contains(&x),
+                "candidate {c} depends on stale Result {x}"
+            );
+            if seen.insert(x) {
+                todo.extend(g.edges(x, t.derived_from).iter().map(|e| e.dst));
+            }
+        }
+        if g.kind(c) == Some(NodeKind::Result) {
+            assert!(
+                qlm_block::cycle::selection::is_eligible(&g, c).unwrap(),
+                "every new Result is current"
+            );
+        }
+    }
+    // the said 7 is still an operand of the new read: as the observed value (a mention), with its own value
+    assert!(
+        candidates
+            .iter()
+            .any(|&c| g.kind(c) == Some(NodeKind::Quantity)
+                && g.attr(c, t.value) == Some(&Value::int(7))),
+        "the observed 7 is an operand"
+    );
+    drop(g);
+    assert_eq!(
+        s.replay_difference().unwrap(),
+        None,
+        "replay reproduces the edited session"
+    );
+}
+
+/// A mention edit that would make a committed Result stale is refused, typed, before any mutation: a committed
+/// Result is authoritative. Without the commitment the same edit is accepted (the held Results become history).
+#[test]
+fn a_mention_edit_under_a_committed_result_is_refused_with_nothing_changed() {
+    let mut s = say_seven("and");
+    let (_, before) = said_seven(&s);
+    {
+        let mut g = s.document().graph_mut();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        g.set_attr(before[0].0, t.committed, Value::Bool(true))
+            .unwrap();
+    }
+    let three = s.mentions()[0].node;
+    let record = s.record().to_string();
+    let e = s
+        .apply_graph_edit(R::MentionValue {
+            mention: three,
+            value: "4".parse().unwrap(),
+        })
+        .unwrap_err();
+    assert_eq!(
+        e,
+        GraphEditError::Mention(MentionEditError::Committed {
+            mention: three,
+            result: before[0].0,
+        })
+    );
+    assert_eq!(s.record().to_string(), record, "nothing was logged");
+    assert_eq!(
+        s.mentions()[0].value,
+        Some(Value::int(3)),
+        "nothing was written"
+    );
+    let mut held = say_seven("and");
+    let three = held.mentions()[0].node;
+    held.apply_graph_edit(R::MentionValue {
+        mention: three,
+        value: "4".parse().unwrap(),
+    })
+    .unwrap();
+}
+
+/// The guardian's as-of regression (#216, finding 3): an edit writes a new version of the mention, so successive edits
+/// 3 → 4 → 5 leave a chain of versions, each keeping the value it held. Each read computes from the version current
+/// at its time, and every Result reaches exactly the value it read: the first read's from 3, the second's from 4, the
+/// third's from 5. Only the newest are current; the earlier ones are held history, and none is an operand.
+#[test]
+fn successive_mention_edits_keep_each_version_and_each_result_reads_its_own() {
+    use qlm_block::cycle::selection::is_eligible;
+    let version_of = |s: &Session| s.document().graph().types.get("version_of").unwrap();
+    // the Results of the newest Goal derived from a version of the first mention, with that version's value
+    let read_from = |s: &Session, chain: &[NodeId]| -> Vec<(NodeId, Value)> {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+        (g.edges(goal, t.candidate).iter().map(|e| e.dst))
+            .filter(|&r| g.kind(r) == Some(NodeKind::Result))
+            .flat_map(|r| {
+                (g.edges(r, t.derived_from).into_iter())
+                    .filter(|e| chain.contains(&e.dst))
+                    .map(move |e| (r, e.dst))
+                    .collect::<Vec<_>>()
+            })
+            .map(|(r, v)| (r, g.attr(v, t.value).unwrap().clone()))
+            .collect()
+    };
+    let edit = |s: &mut Session, v: &str| {
+        let m = s.mentions()[0].node;
+        s.apply_graph_edit(R::MentionValue {
+            mention: m,
+            value: v.parse().unwrap(),
+        })
+        .unwrap();
+    };
+    let again = ["and", "4", "?", "END", "answer", ":"];
+    let mut s = say_seven("and");
+    let v0 = s.mentions()[0].node;
+    // the first read's offer has expired: its Results are the ones the said 7 holds
+    let first: Vec<(NodeId, Value)> = {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        (said_seven(&s).1.into_iter())
+            .filter(|(r, _)| g.edges(*r, t.derived_from).iter().any(|e| e.dst == v0))
+            .map(|(r, _)| (r, g.attr(v0, t.value).unwrap().clone()))
+            .collect()
+    };
+    edit(&mut s, "4");
+    let v1 = s.mentions()[0].node;
+    push_words(&mut s, &["END"]);
+    push_words(&mut s, &again);
+    s.next_log_probs().unwrap();
+    let second = read_from(&s, &[v1]);
+    push_words(&mut s, &["7", "END"]);
+    edit(&mut s, "5");
+    let v2 = s.mentions()[0].node;
+    push_words(&mut s, &again);
+    s.next_log_probs().unwrap();
+    let third = read_from(&s, &[v2]);
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    // the chain: each version supersedes the one before and keeps its own value
+    let vo = version_of(&s);
+    assert_eq!(
+        g.edges(v1, vo).iter().map(|e| e.dst).collect::<Vec<_>>(),
+        [v0]
+    );
+    assert_eq!(
+        g.edges(v2, vo).iter().map(|e| e.dst).collect::<Vec<_>>(),
+        [v1]
+    );
+    for (v, want) in [(v0, 3), (v1, 4), (v2, 5)] {
+        assert_eq!(
+            g.attr(v, t.value),
+            Some(&Value::int(want)),
+            "version {v} keeps its value"
+        );
+    }
+    // each read's Results reach exactly the value they read
+    for (stage, results, want) in [(0, &first, 3), (1, &second, 4), (2, &third, 5)] {
+        assert!(
+            !results.is_empty(),
+            "read {stage} computed from the mention"
+        );
+        for (r, v) in results.iter() {
+            assert_eq!(v, &Value::int(want), "read {stage}'s Result {r}");
+        }
+    }
+    // only the newest read's Results are current
+    for (r, _) in first.iter().chain(second.iter()) {
+        assert_eq!(is_eligible(&g, *r), Ok(false), "Result {r} is history");
+    }
+    for (r, _) in third.iter() {
+        assert_eq!(is_eligible(&g, *r), Ok(true), "Result {r} is current");
+    }
+    drop(g);
+    assert_eq!(
+        s.replay_difference().unwrap(),
+        None,
+        "replay reproduces the chain"
     );
 }

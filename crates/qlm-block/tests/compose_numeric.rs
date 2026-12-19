@@ -578,11 +578,11 @@ fn prompt_pushes_equal_scored_pushes() {
 }
 
 /// The value read runs in a region of the document's working graph. While its offer is active the Goal reaches
-/// every derivation; once the word it could be said as is pushed, the Goal is linked to the selected derivation
-/// alone (the most probable derivation of the most probable said value) and what it was derived from, the other
-/// Results stay as expired nodes (not rejected), and no region is left open.
+/// every derivation. Commitment is deferred: once the word it could be said as is pushed, nothing is selected or
+/// committed; the said Token holds every Result that produced its value (and what they were derived from), the
+/// other Results stay as expired nodes (not rejected), and no region is left open.
 #[test]
-fn after_its_word_a_read_links_only_its_selected_result() {
+fn after_its_word_a_read_links_only_the_results_its_saying_holds() {
     let (mut a, _, m) = pair(0.0);
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
         a.push_unscored(t).unwrap();
@@ -599,34 +599,44 @@ fn after_its_word_a_read_links_only_its_selected_result() {
     let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
     assert!(!goals.is_empty());
     assert_eq!(t.read.goal, goals.last().copied());
-    let (value, candidate, from) = (
-        g.types.get("value").unwrap(),
-        g.types.get("candidate").unwrap(),
-        g.types.get("derived_from").unwrap(),
-    );
-    if let Some(&goal) = goals.last() {
-        let e = g.edges(goal, candidate);
-        assert_eq!(e.len(), 1, "one selected derivation per read");
-        let r = e[0].dst;
+    let ty = |n: &str| g.types.get(n).unwrap();
+    let is = |n, a: &str| {
+        (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
+    };
+    // deferred commitment: the read asked for nothing and committed nothing
+    for &goal in &goals {
+        assert!(g.edges(goal, ty("asked")).is_empty());
+    }
+    // the said 7 holds every Result that produced it (3 + 4 and 4 + 3), each derived from two Quantities
+    let token = *g.token_nodes().last().unwrap();
+    let held: Vec<_> = g
+        .edges(token, ty("expresses"))
+        .iter()
+        .map(|e| e.dst)
+        .collect();
+    assert_eq!(held.len(), 2);
+    for &r in &held {
         assert_eq!(g.kind(r), Some(qlm_wgraph::NodeKind::Result));
         assert_eq!(g.provenance(r).unwrap().mode, qlm_wgraph::Mode::Supplied);
-        // 3 + 4 is the first derivation of 7 (tied with 12 under the flat policy; the first maximum is kept)
-        assert_eq!(g.attr(r, value), Some(&qlm_alu::Value::Int(7.into())));
-        let ops: Vec<_> = g.edges(r, from).iter().map(|e| e.dst).collect();
+        assert_eq!(g.attr(r, ty("value")), Some(&qlm_alu::Value::Int(7.into())));
+        let ops: Vec<_> = g
+            .edges(r, ty("derived_from"))
+            .iter()
+            .map(|e| e.dst)
+            .collect();
         assert_eq!(ops.len(), 2);
         for o in ops {
             assert_eq!(g.kind(o), Some(qlm_wgraph::NodeKind::Quantity));
         }
     }
-    // every Result on the graph is committed (a read's selection) or an expired offer: never both, none
-    // rejected, and no offer is active once its word is pushed
-    let is = |n, a: &str| {
-        (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
-    };
+    // every Result is held by a saying or expired with its offer: never both, none committed, none rejected,
+    // and no offer is active once its word is pushed
     let results = g.nodes_of(qlm_wgraph::NodeKind::Result);
     assert!(results.len() > goals.len());
+    let expressed = |r| !g.incoming(r, ty("expresses")).is_empty();
     for &r in &results {
-        assert!(is(r, "status/committed") != is(r, "status/expired"));
+        assert!(expressed(r) != is(r, "status/expired"), "{r:?}");
+        assert!(!is(r, "status/committed"));
         assert!(!is(r, "rejected"));
     }
     let offer = g.types.get(NUMERIC_OFFER).unwrap();
@@ -641,14 +651,18 @@ fn after_its_word_a_read_links_only_its_selected_result() {
             .iter()
             .all(|e| !is(e.dst, "status/expired")));
     }
+    // the retained items: the two records and both derivations of 7
+    let mut want = vec![0, 1];
+    want.extend(t.support.iter().copied());
+    want.sort();
     assert_eq!(
         t.read.retained.iter().map(|r| r.0).collect::<Vec<_>>(),
-        vec![0, 1, t.support[0]]
+        want
     );
 }
 
 /// A read's graph account reports what the read left in the working graph, read from it alone: the Goal, the
-/// committed Result with its `derived_from` edges to the Quantity records it consumed (with their values), and the
+/// Results its saying holds (uncommitted: commitment is deferred) with their `derived_from` edges to the Quantity records it consumed (with their values), and the
 /// Token node that said the value in response to the Goal, expressing that Result.
 #[test]
 fn a_reads_graph_account_is_what_it_left_in_the_working_graph() {
@@ -666,25 +680,41 @@ fn a_reads_graph_account_is_what_it_left_in_the_working_graph() {
     let g = a.document().graph();
     let acc = t.graph_account(&g);
     assert_eq!(acc["goal"], serde_json::json!(t.read.goal.unwrap()));
+    // deferred commitment: the account lists both Results the saying holds (3 + 4 and 4 + 3), none committed
     let results = acc["results"].as_array().unwrap();
-    assert_eq!(results.len(), 1, "{acc}");
-    let r = &results[0];
-    assert_eq!(r["committed"], true);
-    assert_eq!(r["expired"], false);
-    assert_eq!(r["rejected"], false);
-    assert_eq!(r["derivation"], t.support[0]);
-    let from = r["derived_from"].as_array().unwrap();
-    let values: Vec<_> = from
-        .iter()
-        .map(|x| (x["kind"].clone(), x["value"].clone()))
-        .collect();
+    assert_eq!(results.len(), 2, "{acc}");
     assert_eq!(
-        values,
-        vec![
-            (serde_json::json!("quantity"), serde_json::json!(3)),
-            (serde_json::json!("quantity"), serde_json::json!(4))
-        ]
+        results
+            .iter()
+            .map(|r| r["derivation"].clone())
+            .collect::<Vec<_>>(),
+        t.support
+            .iter()
+            .map(|&i| serde_json::json!(i))
+            .collect::<Vec<_>>()
     );
+    for r in results {
+        assert_eq!(
+            (
+                r["committed"].clone(),
+                r["expired"].clone(),
+                r["rejected"].clone()
+            ),
+            (false.into(), false.into(), false.into())
+        );
+        let mut values: Vec<_> = (r["derived_from"].as_array().unwrap().iter())
+            .map(|x| (x["kind"].clone(), x["value"].clone()))
+            .collect();
+        values.sort_by_key(|v| v.1.to_string());
+        assert_eq!(
+            values,
+            vec![
+                (serde_json::json!("quantity"), serde_json::json!(3)),
+                (serde_json::json!("quantity"), serde_json::json!(4))
+            ]
+        );
+    }
+    let r = &results[0];
     let said = acc["said"].as_array().unwrap();
     assert_eq!(said.len(), 1, "{acc}");
     let s = &said[0];
@@ -824,11 +854,12 @@ fn a_composition_with_its_own_scorer_needs_no_policy() {
 #[path = "cases/row_evidence.rs"]
 mod row_evidence;
 
-/// What the document graph holds after a read, against what was emitted. The read keeps its selection when the
-/// distribution is computed, before any word is emitted: the Result it keeps is the read's SELECTED candidate, not
-/// the EXPRESSED value. They differ whenever another offered value is emitted (here 3, a record read as it stands), and a read after which no value is emitted keeps its selection all the same.
+/// What the document graph holds after a read, against what was emitted. Commitment is deferred: before any word
+/// is emitted the offer is active (the Goal reaches every derivation) and has asked for nothing; what survives the
+/// offer is what a saying holds. Saying 7 holds both 7s; saying 3 (a record read as it stands, not a Result)
+/// holds no Result; a word that says no value ends the offer and holds nothing, so every Result expires.
 #[test]
-fn the_kept_result_is_the_reads_selection_not_the_value_emitted() {
+fn what_a_read_keeps_is_what_its_saying_holds() {
     let ask = || {
         let (mut a, _, m) = pair(0.0);
         for t in ["question", ":", "3", "and", "4", "?"].map(id) {
@@ -855,46 +886,66 @@ fn the_kept_result_is_the_reads_selection_not_the_value_emitted() {
             })
             .collect()
     };
-    // the committed Results the last read's Goal asked for
-    let g_results = |a: &ComposedSession<Arc<Model>>| {
+    // the Results the last read's Goal asked for: none, ever (deferred commitment)
+    let asked = |a: &ComposedSession<Arc<Model>>| {
         let g = a.document().graph();
         let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
         g.edges(goal, g.types.get("asked").unwrap()).len()
     };
+    // the values of the Results the newest Token holds
+    let held = |a: &ComposedSession<Arc<Model>>| -> Vec<String> {
+        let g = a.document().graph();
+        let (value, expresses) = (
+            g.types.get("value").unwrap(),
+            g.types.get("expresses").unwrap(),
+        );
+        (g.edges(*g.token_nodes().last().unwrap(), expresses).iter())
+            .map(|e| g.attr(e.dst, value).unwrap().to_string())
+            .collect()
+    };
     // before anything is emitted the offer is active: the Goal reaches every derivation (two records, eight
-    // results), and has asked for one
+    // results), and has asked for none
     let a = ask();
     assert_eq!(kept(&a).len(), 10);
-    assert_eq!(g_results(&a), 1);
+    assert_eq!(asked(&a), 0);
     assert!(a.traces().is_empty());
 
-    // another offered value is emitted: the trace says 3, the graph still holds 7
+    // 7 is said: its two derivations are held; the offer has ended, so the Goal keeps no edge
+    let mut a = ask();
+    a.push(id("7")).unwrap();
+    assert_eq!(held(&a), ["7", "7"]);
+    assert!(kept(&a).is_empty());
+    assert_eq!(asked(&a), 0);
+
+    // another offered value is emitted: the trace says 3, and the graph holds no Result for it (3 is a record)
     let mut a = ask();
     a.push(id("3")).unwrap();
     let t = a.traces()[0].clone();
     assert_eq!(t.value, "3");
     let emitted = &t.read.derivations.items[t.emitted().unwrap()];
     assert_eq!(emitted.value.to_string(), "3");
-    assert_eq!(kept(&a), ["7"]);
-    // the 3 that was said is in the graph only as a record the kept 7 was derived from: no node says it was expressed
-    assert_eq!(g_results(&a), 1);
+    assert!(held(&a).is_empty());
+    assert!(kept(&a).is_empty());
+    assert_eq!(asked(&a), 0);
 
-    // no value is emitted: no trace, and the selection is kept
+    // no value is emitted: no trace; the word ends the offer, and with no saying to hold them every Result expires
     let mut a = ask();
     a.push(id("and")).unwrap();
     assert!(a.traces().is_empty());
-    assert_eq!(kept(&a), ["7"]);
+    assert!(held(&a).is_empty());
+    assert!(kept(&a).is_empty());
+    assert_eq!(asked(&a), 0);
 }
 
-/// What the graph holds after a value is said (the question's read keeps 3 + 4 = 7; 12 is the other value it
-/// offers): the Goal, the Token node of the said value, and the edges out of each, by relation name.
+/// What the graph holds after a value is said (the question's read offers 7 and 12, each derived twice): the
+/// Goal, the Token node of the said value, and the edges out of each, by relation name.
 fn said_on_graph(
     word: &str,
 ) -> (
     qlm_alu::Value,
     Vec<(String, f64, Option<qlm_alu::Value>)>,
     Vec<(String, usize)>,
-    (bool, bool),
+    (usize, usize),
     Vec<(bool, bool, bool)>,
 ) {
     let (mut a, _, m) = pair(0.0);
@@ -926,23 +977,17 @@ fn said_on_graph(
         g.attr(token, ty("length")),
         Some(&qlm_alu::Value::Int(1.into()))
     );
-    // the Goal asked for exactly the Result its `candidate` edge selects, and that Result is committed
-    let asked = g.edges(goal, ty("asked"));
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0].dst, g.edges(goal, ty("candidate"))[0].dst);
     let is = |n, a: &str| {
         (g.types.get(a)).is_some_and(|t| g.attr(n, t) == Some(&qlm_alu::Value::Bool(true)))
     };
+    // deferred commitment: no read committed or rejected a Result (committed, rejected counts on the graph)
+    let results = g.nodes_of(qlm_wgraph::NodeKind::Result);
     let status = (
-        is(asked[0].dst, "status/committed"),
-        is(asked[0].dst, "rejected"),
-    );
-    // with_attr addresses the committed Results: this read's is the one its Goal asked for (the earlier word
-    // starts' reads committed theirs)
-    assert_eq!(
-        g.with_attr(ty("status/committed"), &qlm_alu::Value::Bool(true))
-            .last(),
-        Some(&asked[0].dst)
+        results
+            .iter()
+            .filter(|&&r| is(r, "status/committed"))
+            .count(),
+        results.iter().filter(|&&r| is(r, "rejected")).count(),
     );
     let out = (g.out_edges(token).iter())
         .map(|e| {
@@ -986,19 +1031,19 @@ fn said_on_graph(
     )
 }
 
-/// Saying the committed value. The read derived 7 twice (3 + 4 and 4 + 3); the selector committed one. The said
-/// Token responds to the Goal and expresses both Results that produced 7, each weighted by its own derivation's
-/// probability in the read: expression is not commitment, so the uncommitted one is linked too, and saying changes
-/// no status (it expires with the offer at the word's end; it is not rejected). The weights are the derivations'
-/// own: nothing is added up or raised.
+/// Saying the most probable value. The read derived 7 twice (3 + 4 and 4 + 3) and, commitment being deferred,
+/// selected and committed neither. The said Token responds to the Goal and expresses both Results that produced 7,
+/// each weighted by its own derivation's probability in the read; the saying holds them, so neither expires when
+/// the offer ends (and neither is committed or rejected). Once the offer has ended the Goal keeps no edge: what
+/// survives is reached from the saying. The weights are the derivations' own: nothing is added up or raised.
 #[test]
 fn a_said_value_expresses_every_result_that_produced_it() {
     let (said, out, goal_out, status, expressed) = said_on_graph("7");
     assert_eq!(said, qlm_alu::Value::Int(7.into()));
-    assert_eq!(status, (true, false));
+    assert_eq!(status, (0, 0));
     assert_eq!(
         goal_out,
-        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+        [("candidate".to_string(), 0), ("asked".to_string(), 0)]
     );
     assert_eq!(out.len(), 3);
     assert_eq!(out[0].0, "responds_to");
@@ -1012,44 +1057,43 @@ fn a_said_value_expresses_every_result_that_produced_it() {
             "the derivation's probability, not a certainty"
         );
     }
-    let mut e = expressed.clone();
-    e.sort();
-    assert_eq!(e, [(false, true, false), (true, false, false)]);
+    // both are held by the saying: neither committed nor expired, nor rejected
+    assert_eq!(expressed, [(false, false, false); 2]);
 }
 
-/// Saying another value the read offered (12, spelled out). The read derived 12 twice (3 × 4 and 4 × 3) and
-/// committed neither: the said Token responds to the Goal and expresses both, uncommitted. Saying does not commit
-/// them; the offer ends at the word's end and they expire (not rejected). The committed 7 stays committed and the
-/// Goal still asks for it alone; nothing is created to stand for the said value.
+/// Saying another value the read offered (12, spelled out). The read derived 12 twice (3 × 4 and 4 × 3): the said
+/// Token responds to the Goal and expresses both, and holds them exactly as a saying of 7 would hold 7's (no value
+/// is privileged by an earlier selection). Saying commits nothing; the 7s, which nothing says, expire with the
+/// offer; nothing is created to stand for the said value.
 #[test]
-fn a_said_value_that_was_not_selected_expresses_its_uncommitted_results() {
+fn a_said_value_other_than_the_most_probable_holds_its_results() {
     let (said, out, goal_out, status, expressed) = said_on_graph("12");
     assert_eq!(said, qlm_alu::Value::Int(12.into()));
-    assert_eq!(status, (true, false));
+    assert_eq!(status, (0, 0));
     assert_eq!(
         goal_out,
-        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+        [("candidate".to_string(), 0), ("asked".to_string(), 0)]
     );
     assert_eq!(out.len(), 3);
     assert_eq!(out[0].0, "responds_to");
     assert!(out[1..]
         .iter()
         .all(|o| o.0 == "expresses" && o.2 == Some(qlm_alu::Value::Int(12.into()))));
-    assert_eq!(expressed, [(false, true, false); 2]);
+    assert_eq!(expressed, [(false, false, false); 2]);
 }
 
-/// Saying a value that is one of the question's own records. The record (a Quantity, level 0, no operation) is
-/// retained as an operand of the chosen Result and carries the said value, but it is not a Result: the saying is
-/// recorded and responds to the Goal, expresses nothing, and the push is not refused.
+/// Saying a value that is one of the question's own records. The record (a Quantity, level 0, no operation)
+/// carries the said value, but it is not a Result: the saying is recorded and responds to the Goal, expresses
+/// nothing, holds nothing (every Result expires with the offer), and the push is not refused.
 #[test]
 fn a_said_value_that_is_a_record_of_the_question_expresses_no_result() {
     let (said, out, goal_out, status, expressed) = said_on_graph("3");
     assert!(expressed.is_empty());
     assert_eq!(said, qlm_alu::Value::Int(3.into()));
-    assert_eq!(status, (true, false));
+    assert_eq!(status, (0, 0));
     assert_eq!(
         goal_out,
-        [("candidate".to_string(), 1), ("asked".to_string(), 1)]
+        [("candidate".to_string(), 0), ("asked".to_string(), 0)]
     );
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].0, "responds_to");
@@ -1527,12 +1571,12 @@ fn pushed_records(
     newest_records(&s, n)
 }
 
-/// T3 (identity, replacing E7's match by value): a mention whose words the session produced, saying a committed
-/// Result, is that Result, so a later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
+/// T3 (identity, replacing E7's match by value): a mention whose words the session produced, saying a value its
+/// saying holds Results for (uncommitted: commitment is deferred), is one of those Results, so a later read's operand is the earlier read's Result node, in digit form (a base word) and in spelled form; a mention
 /// that said nothing committed is a Quantity node, and so is one whose equal value was stated in the input text. The retired `bind_said_results` key of a frozen checkpoint is
 /// accepted (a boolean) and ignored; it is never written; a non-boolean value and an unknown field are refused.
 #[test]
-fn a_mention_that_says_a_committed_result_is_that_result() {
+fn a_mention_that_says_a_held_result_is_that_result() {
     use qlm_wgraph::NodeKind::{Quantity, Result};
     let (_, _, m) = pair(0.0);
     let end = m.end() as u32;
@@ -1555,8 +1599,8 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     );
     assert_eq!(
         (on[2].0, on[2].2),
-        (Result, true),
-        "the said 7 is read 1's Result"
+        (Result, false),
+        "the said 7 is a Result read 1's saying holds (uncommitted: commitment is deferred)"
     );
     for i in [0, 1, 3] {
         assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");
@@ -1588,8 +1632,8 @@ fn a_mention_that_says_a_committed_result_is_that_result() {
     );
     assert_eq!(
         (on[2].0, on[2].2),
-        (Result, true),
-        "the spelled 12 is read 1's Result"
+        (Result, false),
+        "the spelled 12 is a Result read 1's saying holds"
     );
     for i in [0, 1, 3] {
         assert_eq!(on[i].0, Quantity, "record {i} said nothing committed");

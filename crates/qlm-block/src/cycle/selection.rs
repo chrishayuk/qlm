@@ -75,6 +75,17 @@ pub mod names {
     pub const EXPIRED: &str = "status/expired";
     /// Result → each node it was derived from.
     pub const DERIVED_FROM: &str = "derived_from";
+    /// A saying's support: Token `--expresses-->` each Result that produced the said value. An observation holds
+    /// its explanations: a Result it expresses does not expire with the offer that made it.
+    pub const EXPRESSES: &str = "expresses";
+    /// The identity relation (C3): a mention `--identity-->` each node it may be, by its evidence weight. Its stored
+    /// name is the numeric read's historical `numeric.is`; it becomes `identity` when C1's `GraphWrite::Identity`
+    /// writes it (plan #218, E1), as one recorded rename.
+    pub const IDENTITY: &str = "numeric.is";
+    /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
+    /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) reads (and, as they migrate,
+    /// the lifetime traversal, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).
+    pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
 }
 
 /// When a read's gate opens.
@@ -263,6 +274,108 @@ fn is_true(g: &Graph, n: NodeId, name: &str) -> bool {
     (g.types.get(name)).is_some_and(|t| g.attr(n, t) == Some(&Value::Bool(true)))
 }
 
+/// Whether Result `n` is held: committed, or expressed by an observation (a Token's `expresses` edge: a saying
+/// holds every Result that explains it, committed or not). Under deferred commitment a held Result is a live
+/// hypothesis: it does not expire with its offer, and a mention may be identified with it. The one rule for
+/// "this Result is still part of the computation", used by the lifetime traversal and the graph edits.
+pub fn is_held(g: &Graph, n: NodeId) -> bool {
+    g.kind(n) == Some(NodeKind::Result)
+        && (is_true(g, n, names::COMMITTED)
+            || (g.types.get(names::EXPRESSES)).is_some_and(|r| {
+                (g.incoming(n, r).into_iter()).any(|t| g.kind(t) == Some(NodeKind::Token))
+            }))
+}
+
+/// Whether node `n` is eligible for current computation (plan #218, C6): it is not expired or rejected, and everything
+/// it depends on over [`names::DEPENDENCY`] is current. Historical truth and current eligibility are separate: an edit
+/// writes a new version of what it changes (C2, [`crate::slots::supersede`]), the old version keeps what it held, and a
+/// Result computed from it stays held (it explains what was observed) and reaches the exact value it read, but it is
+/// not eligible, so no read consumes it as an operand. Computed from the graph each time, never stored. Recursively:
+/// - a direct source that is not current ([`crate::slots::is_current`]: superseded or retired) makes `n` ineligible;
+/// - a source Result must itself be eligible;
+/// - a mention source with identity candidates must have at least one eligible candidate (an explanation whose every
+///   witness is stale is stale). A mention with no identity is an observation: eligible.
+///
+/// Committed Results are eligible: an edit that would change one is refused before any mutation. Each node is visited
+/// once. A dependency cycle is refused ([`EligibilityError::Cycle`]; the write plan refuses one, so meeting it means the
+/// graph was written around it), never defaulted.
+pub fn is_eligible(g: &Graph, n: NodeId) -> Result<bool, EligibilityError> {
+    let mut memo = std::collections::HashMap::new();
+    eligible(g, n, &mut memo)
+}
+
+/// Why eligibility could not be decided (typed: a reader refuses its read with it, never assumes either answer).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EligibilityError {
+    /// The dependency walk from a node reached `node` again while deciding it: a cycle over [`names::DEPENDENCY`].
+    Cycle { node: NodeId },
+}
+
+impl std::fmt::Display for EligibilityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EligibilityError::Cycle { node } => {
+                write!(f, "eligibility: a dependency cycle through node {node}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for EligibilityError {}
+
+/// A node's state in one eligibility walk.
+#[derive(Clone, Copy)]
+enum Walk {
+    /// Being decided: meeting it again is a cycle.
+    InProgress,
+    Decided(bool),
+}
+
+fn eligible(
+    g: &Graph,
+    n: NodeId,
+    memo: &mut std::collections::HashMap<NodeId, Walk>,
+) -> Result<bool, EligibilityError> {
+    match memo.get(&n) {
+        Some(Walk::Decided(known)) => return Ok(*known),
+        Some(Walk::InProgress) => return Err(EligibilityError::Cycle { node: n }),
+        None => {}
+    }
+    memo.insert(n, Walk::InProgress);
+    let result = g.kind(n) == Some(NodeKind::Result);
+    let verdict = if result && is_true(g, n, names::COMMITTED) {
+        true
+    } else if result && (is_true(g, n, names::EXPIRED) || is_true(g, n, super::REJECTED)) {
+        false
+    } else if result {
+        let mut ok = true;
+        if let Some(from) = g.types.get(names::DERIVED_FROM) {
+            for d in g.edges(n, from).into_iter().map(|e| e.dst) {
+                if !crate::slots::is_current(g, d) || !eligible(g, d, memo)? {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+        ok
+    } else {
+        // a mention: an observation (no identity), or an explanation with at least one current witness
+        let candidates: Vec<NodeId> = (g.types.get(names::IDENTITY))
+            .map(|is| g.edges(n, is).into_iter().map(|e| e.dst).collect())
+            .unwrap_or_default();
+        let mut ok = candidates.is_empty();
+        for c in candidates {
+            if eligible(g, c, memo)? {
+                ok = true;
+                break;
+            }
+        }
+        ok
+    };
+    memo.insert(n, Walk::Decided(verdict));
+    Ok(verdict)
+}
+
 /// The selector's choice, as one list: `goal` asked for Result `chosen` (an [`names::ASKED`] edge), and `chosen`
 /// and every Result it was derived from are committed: each is marked committed (one marked rejected is first
 /// unmarked), in the order of a depth-first walk that takes a node's sources last first. A node already committed is
@@ -308,7 +421,13 @@ pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
 /// One occurrence is (relation, holder, goal). Apply one closure at a time
 /// on the snapshot used to plan it. Never concatenate independently planned
 /// expiries. The next closure must observe the preceding writes.
-pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<GraphWrite> {
+pub fn expire(
+    g: &Graph,
+    goal: NodeId,
+    holder: NodeId,
+    relation: &str,
+    kept: &[NodeId],
+) -> Vec<GraphWrite> {
     let Some(rel) = g.types.get(relation) else {
         return vec![];
     };
@@ -341,7 +460,7 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
             .map(|e| e.dst)
             .collect();
         let candidates = g.edges(goal, candidate);
-        for n in lifetime::retiring(g, goal, candidate, &candidates) {
+        for n in lifetime::retiring(g, goal, candidate, &candidates, kept) {
             w.push(GraphWrite::Attr {
                 at: Place::Node(n),
                 name: names::EXPIRED.into(),

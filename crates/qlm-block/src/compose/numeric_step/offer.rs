@@ -166,8 +166,7 @@ impl NumericStep {
                 g.set_dense(newest, t, &[b]).map_err(e)?;
             }
         }
-        if let Some((goal, chosen)) = goal {
-            written.extend(chosen);
+        if let Some(goal) = goal {
             let held = [crate::cycle::GraphWrite::Edge {
                 from: crate::cycle::Place::Node(newest),
                 relation: NUMERIC_OFFER.into(),

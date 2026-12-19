@@ -79,9 +79,11 @@ pub mod keys {
 /// One edit of the working graph by a caller.
 #[derive(Clone, Debug, PartialEq)]
 pub enum GraphEdit {
-    /// A mention's value changed from `old` to `new`.
+    /// Mention `mention`'s value changed from `old` to `new`: `version` is the new version of the mention that holds
+    /// it (`version --version_of--> mention`); `mention` keeps `old` as history.
     MentionValue {
         mention: NodeId,
+        version: NodeId,
         old: Value,
         new: Value,
     },
@@ -125,7 +127,9 @@ impl GraphEdit {
     pub fn to_json(&self) -> Json {
         use keys as k;
         match self {
-            GraphEdit::MentionValue { mention, old, new } => json!({
+            GraphEdit::MentionValue {
+                mention, old, new, ..
+            } => json!({
                 k::KIND: k::MENTION_VALUE, k::PROVENANCE: PROVENANCE,
                 k::MENTION: mention, k::OLD: old.to_string(), k::NEW: new.to_string()}),
             GraphEdit::Repoint { mention, from, to } => json!({
@@ -161,9 +165,10 @@ impl GraphEdit {
     /// The nodes it edited (each is marked with [`NODE_MARK`]).
     pub fn nodes(&self) -> Vec<NodeId> {
         match *self {
-            GraphEdit::MentionValue { mention, .. } | GraphEdit::Repoint { mention, .. } => {
-                vec![mention]
-            }
+            GraphEdit::MentionValue {
+                mention, version, ..
+            } => vec![mention, version],
+            GraphEdit::Repoint { mention, .. } => vec![mention],
             GraphEdit::SlotSet { node, .. }
             | GraphEdit::SlotClear { node, .. }
             | GraphEdit::TokenSet { node, .. } => vec![node],
@@ -236,6 +241,11 @@ impl std::fmt::Display for HeldByOpenRead {
 pub enum MentionEditError {
     /// A read depends on the mention.
     Held(HeldByOpenRead),
+    /// A committed Result depends on the mention (over [`crate::cycle::selection::names::DEPENDENCY`]): it is
+    /// authoritative, so a value edit that would make it stale is refused before any mutation.
+    Committed { mention: NodeId, result: NodeId },
+    /// Whether the target is current could not be decided ([`crate::cycle::selection::EligibilityError`]).
+    Eligibility(crate::cycle::selection::EligibilityError),
     /// Any other refusal of the mention edit itself (not a mention, not a number, a bad target, the budget): nothing
     /// was written. Text: typed variants for these refusals are a follow-up of their own.
     Refused(String),
@@ -245,6 +255,11 @@ impl std::fmt::Display for MentionEditError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             MentionEditError::Held(h) => h.fmt(f),
+            MentionEditError::Eligibility(e) => e.fmt(f),
+            MentionEditError::Committed { mention, result } => write!(
+                f,
+                "mention {mention} is a source of committed Result {result}: a committed Result is authoritative"
+            ),
             MentionEditError::Refused(m) => f.write_str(m),
         }
     }
@@ -315,11 +330,48 @@ pub fn set_mention_value(
     n: NodeId,
     v: Value,
 ) -> Result<GraphEdit, MentionEditError> {
-    editable_mention(g, n)?;
+    let (m, _) = editable_mention(g, n)?;
+    // a mention that is a Result is refused by the write itself (re-point it instead); for any other, a committed
+    // Result computed from it refuses the edit before anything is written
+    if g.edges(n, m.is).is_empty() {
+        if let Some(result) = committed_dependant(g, n) {
+            return Err(MentionEditError::Committed { mention: n, result });
+        }
+    }
     Ok(write_mention_value(g, n, v)?)
 }
 
+/// The first committed Result (in discovery order) that depends on node `n` over
+/// [`crate::cycle::selection::names::DEPENDENCY`]: derived from it, or from a mention that may be a Result derived
+/// from it. Each node is visited once.
+fn committed_dependant(g: &Graph, n: NodeId) -> Option<NodeId> {
+    use crate::cycle::selection::names;
+    let from = g.types.get(names::DERIVED_FROM)?;
+    let identity = g.types.get(names::IDENTITY);
+    let committed = g.types.get(names::COMMITTED);
+    let yes = Some(&Value::Bool(true));
+    let (mut seen, mut todo) = (std::collections::HashSet::new(), vec![n]);
+    while let Some(x) = todo.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        if x != n
+            && g.kind(x) == Some(NodeKind::Result)
+            && committed.is_some_and(|c| g.attr(x, c) == yes)
+        {
+            return Some(x);
+        }
+        todo.extend(g.incoming(x, from));
+        if let Some(is) = identity {
+            todo.extend(g.incoming(x, is));
+        }
+    }
+    None
+}
+
 fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, String> {
+    use crate::cycle::{apply_writes, GraphWrite, Place};
+    use crate::effects::state::names::VERSION_OF;
     let (m, q) = mention(g, n)?;
     if !matches!(v, Value::Int(_) | Value::Rat(_)) {
         return Err(format!("a mention's value must be a number, not {v}"));
@@ -331,10 +383,74 @@ fn write_mention_value(g: &mut Graph, n: NodeId, v: Value) -> Result<GraphEdit, 
     }
     let old =
         (g.attr(n, q.value).cloned()).ok_or_else(|| format!("mention {n} without a value"))?;
-    g.set_attr(n, q.value, v.clone())
-        .map_err(|e| format!("{e:?}"))?;
+    // the edit is a new version of the mention (C2, S1-1): the old one keeps its value and every edge, so what was
+    // computed from it still reaches the exact value it read, and is no longer current (plan #218, C6). The new
+    // version has the old one's attributes and role edges, the new value, and no identity: the Results that explained
+    // the old value do not explain the new one. The Token's mention is the new version. All or nothing.
+    let mut prov = g
+        .provenance(n)
+        .cloned()
+        .ok_or_else(|| format!("mention {n} without provenance"))?;
+    prov.mode = Mode::Intervention;
+    let new = || Place::New(0);
+    let mut w = vec![GraphWrite::Node {
+        kind: NodeKind::Quantity,
+        provenance: prov,
+    }];
+    w.push(GraphWrite::Attr {
+        at: new(),
+        name: g.types.name(q.value).to_string(),
+        value: v.clone(),
+    });
+    for t in [m.word, m.skip, m.offset] {
+        if let Some(a) = g.attr(n, t) {
+            w.push(GraphWrite::Attr {
+                at: new(),
+                name: g.types.name(t).to_string(),
+                value: a.clone(),
+            });
+        }
+    }
+    let version_of = g.types.get(VERSION_OF);
+    for e in g.out_edges(n) {
+        if e.rel == m.is || Some(e.rel) == version_of {
+            continue;
+        }
+        w.push(GraphWrite::Edge {
+            from: new(),
+            relation: g.types.name(e.rel).to_string(),
+            to: Place::Node(e.dst),
+            weight: e.weight,
+        });
+    }
+    let mentions = g.types.name(m.mentions).to_string();
+    for token in g.incoming(n, m.mentions) {
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(token),
+            relation: mentions.clone(),
+        });
+        for e in g.edges(token, m.mentions) {
+            let to = if e.dst == n {
+                new()
+            } else {
+                Place::Node(e.dst)
+            };
+            w.push(GraphWrite::Edge {
+                from: Place::Node(token),
+                relation: mentions.clone(),
+                to,
+                weight: e.weight,
+            });
+        }
+    }
+    w.push(crate::slots::supersede(Place::Node(n), new()));
+    let applied = apply_writes(g, None, &w).map_err(|e| e.to_string())?;
+    let version = (applied.nodes.first())
+        .map(|x| x.1)
+        .ok_or("the mention's new version was not written")?;
     Ok(GraphEdit::MentionValue {
         mention: n,
+        version,
         old,
         new: v,
     })
@@ -359,12 +475,23 @@ fn derives_from(
     false
 }
 
-/// Identifies mention `n` with the committed Result `to` (replacing the Result it was, if any). Everything is checked
-/// before the old identity is removed, so a refused re-point changes nothing. Refused for a node that is not a
-/// mention; a target that does not exist, is not a Result or is not committed; a Result written after the mention (a
+/// Identifies mention `n` with the held Result `to` (committed, or held by a saying: [`crate::cycle::selection::is_held`];
+/// replacing the Result it was, if any). Everything is checked before the old identity is removed, so a refused
+/// re-point changes nothing. Refused for a node that is not a mention; a target that does not exist, is not a Result
+/// or is not held; a Result written after the mention (a
 /// mention can only be an earlier Result); a Result derived from the mention itself (a cycle); and past the budget.
 pub fn repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, MentionEditError> {
     editable_mention(g, n)?;
+    // a held Result that is history (computed from a version an edit has since superseded) is never a mention's identity;
+    // the write's own checks refuse any other target first
+    if g.kind(to) == Some(NodeKind::Result)
+        && crate::cycle::selection::is_held(g, to)
+        && !crate::cycle::selection::is_eligible(g, to).map_err(MentionEditError::Eligibility)?
+    {
+        return Err(MentionEditError::Refused(format!(
+            "Result {to} is history: it was computed from a version an edit has since superseded"
+        )));
+    }
     Ok(write_repoint(g, n, to)?)
 }
 
@@ -374,9 +501,9 @@ fn write_repoint(g: &mut Graph, n: NodeId, to: NodeId) -> Result<GraphEdit, Stri
     if kind != NodeKind::Result {
         return Err(format!("node {to} is not a Result (a {kind:?})"));
     }
-    if g.attr(to, q.committed) != Some(&Value::Bool(true)) {
+    if !crate::cycle::selection::is_held(g, to) {
         return Err(format!(
-            "Result {to} is not committed: a mention is identified only with a committed Result"
+            "Result {to} is not held: a mention is identified only with a committed Result or one a saying holds"
         ));
     }
     // node ids only grow: a Result written after the mention cannot be what its words said

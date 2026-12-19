@@ -233,7 +233,9 @@ fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), Graph
 fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, GraphEditError> {
     let key = |n: NodeId| (keys.key(n).cloned()).ok_or(GraphEditError::Unkeyed { node: n });
     Ok(match record {
-        GraphEdit::MentionValue { mention, old, new } => LoggedEdit::MentionValue {
+        GraphEdit::MentionValue {
+            mention, old, new, ..
+        } => LoggedEdit::MentionValue {
             mention: key(*mention)?,
             value: new.clone(),
             old: old.clone(),

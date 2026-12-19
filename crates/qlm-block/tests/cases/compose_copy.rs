@@ -448,7 +448,7 @@ fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
     };
     let words = pushes(&m);
     let mut edited = run(&words);
-    // word 6 is no committed Result's operand (words 0 and 1 are: see the refusal test below)
+    // word 6 is no read's operand
     let (at, new) = (6, 22);
     let node = edited.document().graph().token_nodes()[at];
     assert_ne!(words[at].0, new);
@@ -467,43 +467,6 @@ fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
     assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
     drop((eg, fg));
     assert_eq!(bits(&mut edited), bits(&mut fresh));
-}
-
-/// A Token edit that would change a committed Result (here the first word, an operand of the Result committed at
-/// Token 2) is refused, typed, naming the Result and what would change, and leaves the session as it was: committed
-/// state is authoritative, so a reconstruction never rewrites it.
-#[test]
-fn a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_changed() {
-    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
-    use qlm_block::compose::reconstruct::ReconstructError;
-    let m = model();
-    let c = composition(&m, params(&m, 0.0));
-    let run = || {
-        let mut s = session(&c, &m);
-        for (t, mode) in pushes(&m) {
-            s.next_log_probs().unwrap();
-            s.push_unscored_from(t, mode).unwrap();
-        }
-        s
-    };
-    let (mut s, mut twin) = (run(), run());
-    // no read after the last push: an open read would hold every Token
-    let state = |s: &ComposedSession<Arc<Model>>| {
-        (s.record().to_string(), held(s), s.transitions().count())
-    };
-    let before = state(&s);
-    let node = s.document().graph().token_nodes()[0];
-    assert_eq!(
-        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 }),
-        Err(GraphEditError::Reconstruct(
-            ReconstructError::AuthoritativeStateDiffers {
-                key: "Result 0 at Token 2".into(),
-                what: "value"
-            }
-        ))
-    );
-    assert_eq!(state(&s), before);
-    assert_eq!(s.next_log_probs().unwrap(), twin.next_log_probs().unwrap());
 }
 
 mod reconstruction {

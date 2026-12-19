@@ -177,7 +177,8 @@ fn flag(s: &ComposedSession<Arc<Model>>, n: qlm_wgraph::basics::NodeId, a: &str)
 
 /// The offer's lifetime is the expression: it is active across the sign word and through the spelled magnitude,
 /// and expires at the word's end. V1: no edge is left to an expired Result. V3: expiry is its own mark; nothing
-/// is rejected, and the committed selection is untouched. The signed value has its trace and its saying.
+/// is rejected or committed (commitment is deferred): the Results the signed saying expresses are held by it, the
+/// rest expire. The signed value has its trace and its saying.
 #[test]
 fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     let (mut s, _, m) = session(None);
@@ -211,11 +212,8 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     assert_eq!(holder, at - 1);
     let all = candidates(&s, goal);
     assert_eq!(all.len(), 10);
-    // candidates: one committed selection, the rest neither committed, rejected nor expired
-    let committed: Vec<_> = (all.iter().copied())
-        .filter(|&n| flag(&s, n, "status/committed"))
-        .collect();
-    assert_eq!(committed.len(), 1);
+    // candidates: none committed (commitment is deferred), none rejected nor expired
+    assert!(all.iter().all(|&n| !flag(&s, n, "status/committed")));
     assert!(all
         .iter()
         .all(|&n| !flag(&s, n, "status/expired") && !flag(&s, n, "rejected")));
@@ -246,19 +244,26 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     let t = s.traces();
     assert_eq!((t.len(), t[0].position, t[0].value.as_str()), (1, at, "-1"));
     assert!(active(&s).is_empty());
-    assert_eq!(candidates(&s, goal), committed);
+    assert!(
+        candidates(&s, goal).is_empty(),
+        "the ended offer keeps no edge"
+    );
     let g = s.document().graph();
+    let expresses = g.types.get("expresses").unwrap();
     for &n in &all {
         if g.kind(n) != Some(qlm_wgraph::NodeKind::Result) {
             continue;
         }
-        let (c, x) = (
-            flag(&s, n, "status/committed"),
+        let (h, x) = (
+            !g.incoming(n, expresses).is_empty(),
             flag(&s, n, "status/expired"),
         );
-        assert!(c != x, "a Result is committed or expired, not both");
+        assert!(
+            h != x,
+            "a Result is held by the saying or expired, not both"
+        );
+        assert!(!flag(&s, n, "status/committed"));
         assert!(!flag(&s, n, "rejected"), "expiry is not rejection");
-        assert_eq!(c, committed.contains(&n));
     }
     for goal in g.nodes_of(qlm_wgraph::NodeKind::Goal) {
         assert!(g
@@ -542,7 +547,8 @@ fn a_push_is_refused_whole_or_accepted_whole() {
 /// No reader of committed quantity state returns an offered or an expired Result. The readers are the status
 /// index (`with_attr` on `status/committed`) and a Goal's answer distribution after its offer ended
 /// ([`qlm_block::quantity::graph::answer_values`]). While the offer is active the Goal's distribution is the
-/// offer's (every candidate); the status index holds the selection and what it consumed, never a candidate.
+/// offer's (every candidate). Commitment is deferred, so the status index is empty and an ended offer answers
+/// nothing: what survives is reached from a saying, never from committed state.
 #[test]
 fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     use qlm_block::quantity::graph::{answer_values, QuantityTypes};
@@ -559,14 +565,10 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
         let g = s.document().graph();
         let t = QuantityTypes::lookup(&g).unwrap();
         let committed = g.with_attr(t.committed, &qlm_alu::Value::Bool(true));
-        assert!(!committed.is_empty());
-        for &n in &committed {
-            assert!(
-                !flag(s, n, "status/expired"),
-                "a committed Result is not expired"
-            );
-            assert!(!flag(s, n, "rejected"));
-        }
+        assert!(
+            committed.is_empty(),
+            "commitment is deferred: nothing is committed"
+        );
         let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
         let offered: Vec<_> = (goals.iter())
             .flat_map(|&goal| g.edges(goal, t.candidate))
@@ -579,7 +581,7 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
             "uncommitted candidates only while an offer is active"
         );
         if !active {
-            // every Goal answers with its committed selection alone
+            // every Goal answers with what it asked for alone: nothing, as it asks for nothing
             for &goal in &goals {
                 let asked: Vec<_> = (g.edges(goal, t.asked).iter())
                     .filter_map(|e| g.attr(e.dst, t.value).cloned())
@@ -609,9 +611,9 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     s.push_unscored(id("how")).unwrap();
     check(&s, false);
 
-    // VINDEX's case: a saying expresses a Result that then expires. The value said is not the committed
-    // selection (-1, signed and spelled), so the Results it expresses are uncommitted candidates; the word's end
-    // expires them. Afterwards no reader of committed state returns them, and no reader of offers does.
+    // VINDEX's case, under deferred commitment: a saying expresses Results and holds them (-1, signed and
+    // spelled). The word's end ends the offer but does not expire them; they are not committed state, and no
+    // reader of committed state or of offers returns them.
     let (mut s, _, m) = session(None);
     let spell = m.v1() as u32;
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
@@ -642,7 +644,10 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
     let offer = g.types.get(NUMERIC_OFFER).unwrap();
     for &r in &expressed {
-        assert!(flag(&s, r, "status/expired"), "expired at the word's end");
+        assert!(
+            !flag(&s, r, "status/expired"),
+            "held by the saying, not expired"
+        );
         assert!(!flag(&s, r, "rejected"), "expiry is not rejection");
         assert!(!committed.contains(&r), "not committed state");
         for &goal in &goals {
