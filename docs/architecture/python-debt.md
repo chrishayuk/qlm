@@ -9,6 +9,28 @@ verifies the deletion diff and independent test. Remove a row only after the Rus
 and caller deletion land together. Preserve the history in Git. New findings reopen the
 assessment explicitly. Do not trade one debt item for a different one.
 
+## Proposed removals awaiting acceptance
+
+[Engine #246](https://github.com/chrishayuk/qlm/pull/246) at `b331ed7c` and
+[pretraining #247](https://github.com/chrishayuk/qlm/pull/247) at `b9ce459f` address
+**four of eight** responsibilities together. Rust observes live pre-push readout and
+exact-memory evidence (PY-03, PY-05) and owns both local optimisations (PY-04, PY-06).
+The drivers delete array state calls, scratch checkpoints, reconstructed history and
+NumPy/SciPy fitting. Synthetic tests check every observation, edits, replay, gradients,
+refusals and format-3 reload. The paired corpus dry run counted 398,216 readout targets
+and 24,895 fit and 24,999 validation targets. Optimiser changes require empirical
+requalification. The dry run establishes no perplexity, capability score or cost result.
+
+PY-02 remains partial. [#243](https://github.com/chrishayuk/qlm/pull/243) verifies
+identity and alignment. [#244](https://github.com/chrishayuk/qlm/pull/244) at `dbc0e627`
+and [#245](https://github.com/chrishayuk/qlm/pull/245) isolate 14,692 documents and
+remove flattened counting. Both builders now exclude zero continuations above unigram
+order without a compatibility switch. Stored tables remain frozen. Python still groups
+the inputs. PY-01, PY-07 and PY-08 remain open. The continuous Rust CLI workflow and
+causal qualification of native-0b remain outstanding.
+
+## Baseline responsibilities
+
 | ID | Python authority and use | Required deletion and proof |
 |---|---|---|
 | PY-01 | fit_n0a.vocabulary, encode. Counts, frequency and lexical tie order, unknown mapping | Rust corpus vocabulary and encoding. Verify byte order, unknowns and deterministic tie breaks. |
