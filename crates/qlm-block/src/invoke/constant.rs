@@ -16,16 +16,16 @@ use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 pub const CONSTANT: &str = "constant";
 
 /// Writes a constant operand node holding `value` (an integer, ratio or truth value) and returns it, as one write
-/// list ([`apply_writes`]), so a refusal writes nothing.
+/// list ([`apply_writes`]), so a refusal writes nothing and is the list's typed refusal.
 pub fn write_constant(
     g: &mut Graph,
     t: &QuantityTypes,
     value: Value,
-) -> Result<NodeId, StateError> {
+) -> Result<NodeId, WriteRefusal> {
     if !matches!(value, Value::Int(_) | Value::Rat(_) | Value::Bool(_)) {
-        return Err(StateError::Malformed(
+        return Err(WriteRefusal::State(StateError::Malformed(
             "a constant is an integer, a ratio or a truth value",
-        ));
+        )));
     }
     // the node, its value and its mark: one checked list
     let w = [
@@ -48,7 +48,7 @@ pub fn write_constant(
             value: Value::Bool(true),
         },
     ];
-    let applied = apply_writes(g, None, &w).map_err(WriteRefusal::into_state)?;
+    let applied = apply_writes(g, None, &w)?;
     Ok(applied.nodes[0].1)
 }
 

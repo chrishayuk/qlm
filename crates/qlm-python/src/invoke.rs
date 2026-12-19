@@ -4,7 +4,7 @@
 
 use crate::call::{id_of, operation};
 use crate::graph::PyGraph;
-use crate::graph_state::{exact, state_err, to_py};
+use crate::graph_state::{exact, to_py, write_err};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -152,7 +152,7 @@ fn operands(
 fn write_constant(graph: &mut PyGraph, value: &Bound<'_, PyAny>) -> PyResult<NodeId> {
     let t = QuantityTypes::intern(&mut graph.inner);
     let v = exact(value)?;
-    iv::write_constant(&mut graph.inner, &t, v).map_err(state_err)
+    iv::write_constant(&mut graph.inner, &t, v).map_err(write_err)
 }
 
 /// Whether `node` is a caller-declared constant.
