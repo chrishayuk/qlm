@@ -120,6 +120,36 @@ L4: capability selection by address. A composed session reads the fitted `capabi
 
 Each condition counts as met only when every milestone that closes it has merged and its acceptance has passed. The counts below are kept beside the conditions, never in place of them.
 
+## Evaluation: three arms (owner, 19 December 2026)
+
+DEL4 is tested on its own merits, not on how closely it reproduces B2Y.
+
+| Arm | Purpose | How it runs |
+|---|---|---|
+| B2Y frozen | The historical baseline | its frozen package and engine, unchanged |
+| DEL4 native | The unified graph architecture | the current engine and the DEL4 checkpoint |
+| DEL4 ablated | Which mechanisms contribute | the same engine and checkpoint, with one mechanism removed per run |
+
+**Ablation without flags.** An ablation is never an engine switch (the guardian blocks unjustified flags). It is
+either checkpoint data (a policy or budget the checkpoint declares: no retained alternatives, commit at once, no
+identity candidates beyond one), or a graph intervention through the public edit API (identity edges removed,
+relations reversed). Each ablation names the mechanism, the data or edit that removes it, and the prediction that
+should move.
+
+**Measures**, each on every arm with the four hashes (checkpoint, engine binary, configuration, population):
+- language modelling (held-out loss) and generation quality;
+- semantic identity and relationship binding (LARQL I1 to I7, ROLE-ADDRESS-001, the S2 namesake tests);
+- multi-step reasoning and computational reuse (execution counts, shared computations);
+- deferred resolution and recovery from ambiguity (the D3 reversal on production input);
+- generalisation to unfamiliar compositions;
+- memory and execution cost (nodes, edges and time per token);
+- capability acquisition without engine change (L4).
+
+**A worse number is evidence, not a reason to revert.** Where DEL4 is worse, find out why, improve the
+architecture and measure again. An old mechanism is never reinstated to recover a score.
+
+Delivery owns the runs. Each stream supplies the ablation for its own mechanism.
+
 ## Scorecard (recorded on `status.md` at each merge)
 
 The register's counts are the measures:
