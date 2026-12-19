@@ -38,6 +38,7 @@ pub mod node;
 pub mod ops;
 pub mod policies;
 pub mod region;
+pub mod sequence;
 pub mod state;
 pub mod typed_features;
 

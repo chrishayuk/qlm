@@ -91,7 +91,6 @@ pub struct Bilinear<'a> {
 }
 impl Candidates<'_> {
     fn nodes(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, usize)>, StateError> {
-        let tokens = g.token_nodes();
         match *self {
             Self::Dense { kind, causal } => Ok(g
                 .dense_nodes(kind)
@@ -101,7 +100,12 @@ impl Candidates<'_> {
                 .collect()),
             Self::Successors { except, modes } => {
                 let mut out = vec![];
-                for pair in tokens.windows(2).skip(1).take_while(|p| p[0] < from) {
+                let tokens = g.token_sequence()?;
+                let at = tokens
+                    .iter()
+                    .position(|&t| t == from)
+                    .ok_or(StateError::Malformed("expected Token query"))?;
+                for pair in tokens[..=at].windows(2).skip(1) {
                     let origin = g
                         .provenance(pair[1])
                         .ok_or(StateError::Malformed("missing successor provenance"))?;
@@ -114,7 +118,12 @@ impl Candidates<'_> {
             Self::Sentences { end, window } => {
                 let mut distance = 0;
                 let mut out = vec![];
-                for &n in tokens[..tokens.partition_point(|&n| n < from)].iter().rev() {
+                let tokens = g.token_sequence()?;
+                let at = tokens
+                    .iter()
+                    .position(|&t| t == from)
+                    .ok_or(StateError::Malformed("expected Token query"))?;
+                for &n in tokens[..at].iter().rev() {
                     if g.token(n) == Some(end) {
                         distance += 1;
                         if distance > window {

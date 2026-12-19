@@ -637,3 +637,6 @@ fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
         }
     }
 }
+
+#[path = "cases/token_sequence.rs"]
+mod token_sequence;

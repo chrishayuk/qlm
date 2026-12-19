@@ -989,7 +989,17 @@ fn said_on_graph(
             .count(),
         results.iter().filter(|&&r| is(r, "rejected")).count(),
     );
+    // The final occurrence also has exactly one structural membership.
+    let sentence = g.sentence_of(token).unwrap();
+    let membership = ty(qlm_wgraph::sequence::IN_SENTENCE);
     let out = (g.out_edges(token).iter())
+        .filter(|e| {
+            if e.rel == membership {
+                assert_eq!((e.dst, e.weight), (sentence, 1.0));
+                return false;
+            }
+            true
+        })
         .map(|e| {
             let rel = ["responds_to", "expresses"]
                 .into_iter()

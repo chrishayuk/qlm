@@ -89,11 +89,10 @@ enum Completed {
 }
 
 /// The Token nodes of the words of the sentence at node `s` (END excluded).
-fn word_nodes(g: &Graph, s: NodeId, end: usize) -> &[NodeId] {
-    let toks = g.token_nodes();
-    let toks = &toks[toks.partition_point(|&n| n < s)..];
-    let word = |&n: &NodeId| g.token(n) != Some(end as _);
-    &toks[..toks.iter().take_while(|n| word(n)).count()]
+fn word_nodes(g: &Graph, s: NodeId, end: usize) -> Vec<NodeId> {
+    let mut tokens = g.sentence_order(s).expect("completed sentence");
+    tokens.retain(|&n| g.token(n) != Some(end as _));
+    tokens
 }
 
 impl Completed {
@@ -183,7 +182,7 @@ impl AdmittedStory {
         let mut out = Vec::new();
         for s in self.read(Some(g)) {
             if let Completed::Node(s) = s {
-                out.extend_from_slice(word_nodes(g, *s, self.memory.end()));
+                out.extend(word_nodes(g, *s, self.memory.end()));
             }
         }
         out

@@ -5,6 +5,8 @@ import time
 
 CASES = {
     "ARCH-01": [
+        ("token_graph", "token_sequence::allocation_permutation_and_relationship_controls"),
+        ("token_graph", "token_sequence::malformed_sequence_and_edge_exhaustion_are_refused"),
         ("qlm_block", "fit::native::tests::readout_features_match_every_frozen_reference_row_before_push"),
         ("qlm_block", "fit::native::tests::every_observation_matches_execution_including_end_reset_edit_and_replay"),
         ("cycle_review", "changing_only_the_source_moves_the_debit_and_restores_exactly"),

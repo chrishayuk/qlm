@@ -81,7 +81,9 @@ pub(super) fn observe(
                 if let Err(col) = check_additions(&selection, &actual) {
                     return Err(fail(Family::Copy, col));
                 }
-                let nodes = g.token_nodes();
+                let nodes = g
+                    .token_sequence()
+                    .map_err(|e| format!("copy sequence: {e:?}"))?;
                 let places: Vec<_> = r
                     .places
                     .iter()
@@ -133,6 +135,9 @@ pub(super) fn observe(
         StepOperator::EvidenceRead(r) => {
             use crate::evidence_read::{compute::evidence_recorded, history, mix, state};
             let p = r.params();
+            let nodes = g
+                .token_sequence()
+                .map_err(|e| format!("evidence sequence: {e:?}"))?;
             let h = history(g, p.end)?;
             let st = state(p, g, position)?;
             let mut terms = vec![];
@@ -144,7 +149,9 @@ pub(super) fn observe(
                 &st,
                 |i, kind, value| {
                     sum[h.uses[i].word as usize] += value;
-                    terms.push(json!({"node":g.token_nodes()[i],"word":h.uses[i].word,"kind":kind,"value":value}));
+                    terms.push(
+                        json!({"node":nodes[i],"word":h.uses[i].word,"kind":kind,"value":value}),
+                    );
                 },
                 |x| topic.push(x),
             )?;
