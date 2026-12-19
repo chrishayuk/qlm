@@ -104,7 +104,7 @@ fn until(depth: usize) -> impl Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> V
 }
 
 struct Run {
-    out: Result<CycleOutcome, String>,
+    out: Result<CycleOutcome, CycleError>,
     calls: Vec<Vec<i64>>,
 }
 
@@ -296,7 +296,7 @@ fn the_scorer_s_error_is_the_cycle_s() {
         &exhaustive(1, 1),
         None,
     );
-    assert!(e.unwrap_err().contains("the policy refused"));
+    assert!(e.unwrap_err().to_string().contains("the policy refused"));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn the_driver_refuses_configurations_it_cannot_honour() {
     c.search = Search::PROPOSAL;
     assert_eq!(
         run(&[2, 3], &caps, None, &alu(), &c).out.unwrap_err(),
-        String::from(SearchError::BeamZero)
+        CycleError::from(SearchError::BeamZero)
     );
     // after-execution scoring needs exactly one transform
     let (mut g, t) = graph();
@@ -378,7 +378,7 @@ impl Scorer for Fixed {
     }
 }
 
-fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, String> {
+fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, CycleError> {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     let caps = ops(&[AluOp::Add]);
@@ -410,7 +410,7 @@ fn a_scorer_that_scores_at_another_time_than_the_search_is_refused_before_anythi
     .unwrap_err();
     assert_eq!(
         e,
-        String::from(SearchError::ScorerWhen {
+        CycleError::from(SearchError::ScorerWhen {
             kind: Kind::Invoke.name(),
             scores: StepScore::Executed,
             search: StepScore::Proposal,
@@ -448,7 +448,7 @@ fn a_proposal_scorer_under_the_exhaustive_search_is_refused_before_anything_runs
     .unwrap_err();
     assert_eq!(
         e,
-        String::from(SearchError::ScorerWhen {
+        CycleError::from(SearchError::ScorerWhen {
             kind: Kind::Invoke.name(),
             scores: StepScore::Proposal,
             search: StepScore::Executed,
@@ -557,7 +557,10 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     )
     .unwrap_err();
     assert!(
-        nan.starts_with("the scorer gave child 0 the score NaN"),
+        matches!(
+            nan,
+            CycleError::Search(SearchError::Scorer(ScorerError::NotFinite { at: 0, .. }))
+        ),
         "{nan}"
     );
     let inf = with_scorer(
@@ -568,7 +571,13 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
         &cfg,
     )
     .unwrap_err();
-    assert!(inf.contains("not finite"), "{inf}");
+    assert!(
+        matches!(
+            inf,
+            CycleError::Search(SearchError::Scorer(ScorerError::NotFinite { .. }))
+        ),
+        "{inf}"
+    );
     let short = with_scorer(
         Fixed {
             score: 0.0,
@@ -579,7 +588,7 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     .unwrap_err();
     assert_eq!(
         short,
-        String::from(SearchError::Scorer(ScorerError::Count {
+        CycleError::from(SearchError::Scorer(ScorerError::Count {
             got: 1,
             want: 2,
             when: StepScore::Executed
@@ -625,7 +634,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
         &exhaustive(1, 1),
         None,
     );
-    assert!(e.unwrap_err().ends_with("has no value"));
+    assert!(e.unwrap_err().to_string().ends_with("has no value"));
     // a unary capability (x + x) under exhaustive binding
     let unary = vec![doubling()];
     assert_eq!(unary[0].arity(), 1);
@@ -652,6 +661,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
     );
     assert!(e
         .unwrap_err()
+        .to_string()
         .ends_with("exhaustive binding takes binary operations"));
 }
 
@@ -748,7 +758,10 @@ fn a_failed_graph_write_fails_the_exhaustive_search_and_is_refused_under_proposa
         None,
     )
     .unwrap_err();
-    assert!(e.starts_with("a step's graph write failed"), "{e}");
+    assert!(
+        matches!(e, CycleError::Search(SearchError::StateWrite(_))),
+        "{e}"
+    );
 }
 
 #[test]
@@ -848,7 +861,7 @@ impl Transform for Refusing {
         at: &Partial,
         _: &StepBounds,
         _: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         let n = self.reasons.len();
         Ok(Proposed::free(match at.depth() {
             0 => (0..n)

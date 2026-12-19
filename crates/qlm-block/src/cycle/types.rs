@@ -91,10 +91,18 @@ pub enum RefusalReason {
     State(StateError),
     /// The write contract refused the Result's write list (nothing of it was written).
     Write(crate::cycle::WriteRefusal),
-    /// Anything else the transform refuses (an unknown op id, an operand without a value, an execution refusal).
+    /// Classed `Evaluated`, never a bound: a proposal that does not match the graph or the transform's own data (an
+    /// unknown id, an operand the derivation lacks, an undeclared type), a capability's own answer on its
+    /// arguments ([`crate::invoke::Classified::Refused`]: outside its domain or contract, undefined, a malformed
+    /// call, a failure that is not a limit), the provenance of a supplied operation, or a step that broke its
+    /// declared cost. **Known exceptions (DB-34):** an operand the ALU finds unknown (`AluError::Undetermined`) is
+    /// missing information, not an evaluation, but is counted as one (against rule 5) until D4 gives it a pending
+    /// record; a broken cost contract is a defect in the step, not an evaluation. Every bound a transform meets has its own variant ([`Self::Bound`], [`Self::ResultBound`],
+    /// [`Self::Range`], [`Self::Spent`], and budgets inside [`Self::State`], [`Self::Write`], [`Self::Effect`]).
     Invalid(String),
-    /// A caller's execution bound refused this application: the ALU's result or work bits for a supplied operation,
-    /// the program's step bound for an acquired one. Counted apart ([`CycleOutcome::bound_refused_by_kind`]); the
+    /// A declared execution bound refused this application: the program's step bound
+    /// ([`crate::invoke::Classified::StepBound`]) or another declared limit ([`crate::invoke::Classified::ExecBound`]:
+    /// the ALU's result or work bits, the store's size, a contract's per-call step allowance). Counted apart ([`CycleOutcome::bound_refused_by_kind`]); the
     /// cycle goes on.
     Bound,
     /// The allowance the driver gave (the rest of the kind's work account) ran out: the driver stops, `Spent`.
@@ -102,6 +110,9 @@ pub enum RefusalReason {
     /// The Result is beyond the caller's result bound ([`super::ResultBound`]). Not an execution bound: it is not
     /// counted in [`CycleOutcome::bound_refused_by_kind`] (the numeric read has always counted only the ALU's).
     ResultBound,
+    /// A derivation's depth past the graph's 64-bit integers (the level an exhaustive binding writes). A bound of
+    /// the representation, so a cut ([`CutBy::Range`]), as [`effects::Refusal::Range`] is for a value.
+    Range,
 }
 
 /// What a refusal says about the search ([`RefusalReason::class`]): the alternative was evaluated and failed on its
@@ -117,7 +128,8 @@ pub enum RefusalClass {
     /// A budget: the graph's state budget, the write contract's room, an entity's version bound or a program's
     /// work bound ([`CutBy::Budget`]).
     Budget,
-    /// A value beyond the effect state's 64 bits ([`effects::Refusal::Range`]; [`CutBy::Range`]).
+    /// A value beyond the graph's 64 bits: an effect's ([`effects::Refusal::Range`]) or a derivation's depth
+    /// ([`RefusalReason::Range`]); [`CutBy::Range`].
     Range,
     /// The driver's allowance ran out: the cycle stops ([`CutBy::Spent`]).
     Spent,
@@ -174,6 +186,7 @@ impl RefusalReason {
             RefusalReason::Bound => C::Bound,
             RefusalReason::Spent => C::Spent,
             RefusalReason::ResultBound => C::ResultBound,
+            RefusalReason::Range => C::Range,
         }
     }
 }
@@ -642,7 +655,7 @@ pub trait Transform {
         at: &Partial,
         b: &StepBounds,
         allowance: u64,
-    ) -> Result<Proposed, String>;
+    ) -> Result<Proposed, super::TransformError>;
     /// Applies `p` to `at`, writing its Results into the graph (inside the region the driver opened), using at
     /// most `allowance` work (refused [`RefusalReason::Spent`] when it runs out).
     fn apply(
@@ -694,7 +707,7 @@ pub trait GoalTest {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Result<Decision, String>;
+    ) -> Result<Decision, super::GoalTestError>;
 }
 
 impl<F> GoalTest for F
@@ -708,7 +721,7 @@ where
         _goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Result<Decision, String> {
+    ) -> Result<Decision, super::GoalTestError> {
         Ok(self(g, t, results, at).into())
     }
 }

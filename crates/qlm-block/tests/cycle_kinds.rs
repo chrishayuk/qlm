@@ -455,7 +455,7 @@ fn one_transform_per_kind() {
         None,
     )
     .unwrap_err();
-    assert!(e.contains("one kind"));
+    assert_eq!(e, CycleError::Config(ConfigError::DuplicateKind));
 }
 
 #[test]

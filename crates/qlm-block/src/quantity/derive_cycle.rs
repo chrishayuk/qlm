@@ -155,7 +155,8 @@ pub fn derive_on_graph(
                 true => Verdict::Continue,
                 false => Verdict::Accept,
             };
-        let out = run_cycle(g, &ct, None, records, &[], &[&tr], &test, &ran, None)?;
+        let out = run_cycle(g, &ct, None, records, &[], &[&tr], &test, &ran, None)
+            .map_err(|e| e.to_string())?; // E2 residue: derive_cycle's own error is a String (DB-2)
         if !matches!(out.status, Status::Reached | Status::Exhausted) {
             return Err(format!("the derivation cycle stopped: {:?}", out.status));
         }

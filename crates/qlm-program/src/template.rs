@@ -156,6 +156,25 @@ impl ContentHasher {
     }
 }
 
+/// A step reference to a step the derivation does not have: step `step` of a derivation of `depth` steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DanglingStep {
+    pub step: usize,
+    pub depth: usize,
+}
+
+impl std::fmt::Display for DanglingStep {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "a reference to step {} of a derivation of {}",
+            self.step, self.depth
+        )
+    }
+}
+
+impl std::error::Error for DanglingStep {}
+
 /// The content id of a step of `kind` applying `op` to `operands`, `earlier(j)` giving the content id of step `j`
 /// of the same derivation (`None`: it has no step `j`, refused, `depth` naming the derivation's length).
 pub fn step_id(
@@ -164,17 +183,13 @@ pub fn step_id(
     operands: &[Ref],
     earlier: impl Fn(usize) -> Option<Id>,
     depth: usize,
-) -> Result<Id, String> {
+) -> Result<Id, DanglingStep> {
     let mut h = ContentHasher::new(TEMPLATE_SEMANTICS);
     h.text("step");
     h.n(kind.index() as u64);
     h.id(op);
     h.n(operands.len() as u64);
-    let step = |j: usize| {
-        earlier(j).ok_or(format!(
-            "a reference to step {j} of a derivation of {depth}"
-        ))
-    };
+    let step = |j: usize| earlier(j).ok_or(DanglingStep { step: j, depth });
     for r in operands {
         match *r {
             Ref::Input(k) => {
@@ -226,7 +241,7 @@ pub fn template_id(contents: &[Id]) -> Id {
 
 impl Template {
     /// Every step's content id, in step order (a step reading a later or missing step is refused).
-    pub fn step_ids(&self) -> Result<Vec<Id>, String> {
+    pub fn step_ids(&self) -> Result<Vec<Id>, DanglingStep> {
         let mut ids: Vec<Id> = Vec::with_capacity(self.steps.len());
         for s in &self.steps {
             let id = step_id(
@@ -242,7 +257,7 @@ impl Template {
     }
 
     /// The template's id ([`template_id`] of its steps' content ids): the id the cycle driver reports for it.
-    pub fn id(&self) -> Result<Id, String> {
+    pub fn id(&self) -> Result<Id, DanglingStep> {
         Ok(template_id(&self.step_ids()?))
     }
 
@@ -414,9 +429,8 @@ mod tests {
         assert_eq!(t.id().unwrap(), template_id(&[ids[2], ids[0], ids[1]]));
         let mut fwd = t.clone();
         fwd.steps[0].operands[0] = Ref::Step { step: 2, output: 0 };
-        assert!(fwd
-            .id()
-            .unwrap_err()
-            .contains("step 2 of a derivation of 0"));
+        let e = fwd.id().unwrap_err();
+        assert_eq!(e, DanglingStep { step: 2, depth: 0 });
+        assert_eq!(e.to_string(), "a reference to step 2 of a derivation of 0");
     }
 }

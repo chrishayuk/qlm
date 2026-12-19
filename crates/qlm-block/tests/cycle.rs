@@ -43,7 +43,7 @@ fn run(
     test: &Test<'_>,
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
-) -> Result<CycleOutcome, String> {
+) -> Result<CycleOutcome, CycleError> {
     let alu = alu();
     let inv = InvokeTransform {
         caps,
@@ -324,7 +324,10 @@ fn max_branches_bounds_independent_branches() {
         &cfg,
         None,
     );
-    assert!(e.unwrap_err().contains("max_branches"));
+    assert_eq!(
+        e.unwrap_err(),
+        CycleError::Config(ConfigError::MaxBranchesZero)
+    );
 }
 #[test]
 fn templates_collapse_by_content_not_by_value() {
@@ -836,18 +839,39 @@ fn malformed_arguments_are_refused() {
     let ok = config(1, 1, Bindings::Distinct);
     let mut zero = ok;
     zero.beam = 0;
-    assert!(go(&mut g, &[x], &zero, 1).unwrap_err().contains("beam"));
+    assert_eq!(
+        go(&mut g, &[x], &zero, 1).unwrap_err(),
+        CycleError::Search(SearchError::BeamZero)
+    );
     let mut nan = ok;
     nan.kind_log_prior[0] = f64::NAN;
     assert!(go(&mut g, &[x], &nan, 1).is_err());
-    assert!(go(&mut g, &[999], &ok, 1)
-        .unwrap_err()
-        .contains("not a node"));
-    assert!(go(&mut g, &[x, x], &ok, 1).unwrap_err().contains("twice"));
-    assert!(go(&mut g, &[x], &ok, 2).unwrap_err().contains("scores"));
+    assert_eq!(
+        go(&mut g, &[999], &ok, 1).unwrap_err(),
+        CycleError::Config(ConfigError::NotANode(999))
+    );
+    assert_eq!(
+        go(&mut g, &[x, x], &ok, 1).unwrap_err(),
+        CycleError::Config(ConfigError::DuplicateInput)
+    );
+    // the invoke transform refuses a scorer that gives the wrong number of scores (its contract's message)
+    assert!(matches!(
+        go(&mut g, &[x], &ok, 2).unwrap_err(),
+        CycleError::Proposal(ProposalError::Transform(TransformError::Scorer(
+            ScorerError::Count {
+                got: 2,
+                want: 1,
+                ..
+            }
+        )))
+    ));
     let mut narrow = ok;
     narrow.step.invoke.max_operands = 0;
-    assert!(go(&mut g, &[x], &narrow, 1)
-        .unwrap_err()
-        .contains("operands"));
+    // the invoke transform's own refusal (its contract's message, carried unchanged)
+    assert!(matches!(
+        go(&mut g, &[x], &narrow, 1).unwrap_err(),
+        CycleError::Proposal(ProposalError::Transform(TransformError::Limit(
+            LimitError::Operands { limit: 0, .. }
+        )))
+    ));
 }

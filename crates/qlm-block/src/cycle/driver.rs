@@ -1,5 +1,6 @@
 //! The driver: beam, budgets, regions, templates, goal tests, deduplication and determinism.
 
+use super::error::{ConfigError, CycleError, GoalError, ProposalError};
 use super::executed::{score_executed, stop_term};
 use super::search::{Cut, Dedup, OnStateRefusal, SearchError, StepScore};
 use super::template::{step_content, template_id};
@@ -23,10 +24,6 @@ struct Candidate {
     total: f64,
     content: Id,
     template: Id,
-}
-
-fn err(e: qlm_wgraph::StateError) -> String {
-    format!("{e:?}")
 }
 
 /// Runs the cycle from `inputs` (any nodes: quantities, entities, nodes carrying dense rows) and caller-declared
@@ -67,7 +64,7 @@ pub fn run_cycle(
     test: &dyn GoalTest,
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
-) -> Result<CycleOutcome, String> {
+) -> Result<CycleOutcome, CycleError> {
     if cfg.beam == 0 && cfg.search.cut == Cut::Applied {
         return Err(SearchError::BeamZero.into());
     }
@@ -83,35 +80,34 @@ pub fn run_cycle(
         .into());
     }
     if cfg.max_branches == 0 {
-        return Err("max_branches of 0 (the first step is a branch)".into());
+        return Err(ConfigError::MaxBranchesZero.into());
     }
     if goal.is_some_and(|n| g.kind(n).is_none()) {
-        return Err("the goal is not a node".into());
+        return Err(ConfigError::GoalNotANode.into());
     }
     if (cfg.kind_log_prior.iter()).any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return Err("a kind log-prior is NaN or +inf".into());
+        return Err(ConfigError::KindLogPrior.into());
     }
-    g.state_budgets()
-        .ok_or("a graph without state budgets (regions need them)")?;
+    g.state_budgets().ok_or(ConfigError::NoStateBudgets)?;
     let mut order: Vec<usize> = (0..transforms.len()).collect();
     order.sort_by_key(|&i| transforms[i].kind());
     if order
         .windows(2)
         .any(|w| transforms[w[0]].kind() == transforms[w[1]].kind())
     {
-        return Err("two transforms of one kind".into());
+        return Err(ConfigError::DuplicateKind.into());
     }
     let all: Vec<NodeId> = inputs.iter().chain(constants).copied().collect();
     if let Some(&n) = all.iter().find(|&&n| g.kind(n).is_none()) {
-        return Err(format!("input or constant {n} is not a node"));
+        return Err(ConfigError::NotANode(n).into());
     }
     if (1..all.len()).any(|i| all[..i].contains(&all[i])) {
-        return Err("a node given twice as an input or constant".into());
+        return Err(ConfigError::DuplicateInput.into());
     }
     let mut initial = Vec::with_capacity(inputs.len());
     for &n in inputs {
         initial.push(if g.kind(n) == Some(NodeKind::Entity) {
-            current_node(g, &t.effect, n).map_err(err)?
+            current_node(g, &t.effect, n)?
         } else {
             None
         });
@@ -188,7 +184,7 @@ pub fn run_cycle(
             expansions[k] += 1;
             let at = &frontier[c.parent];
             let allowance = cfg.max_work[k].saturating_sub(work[k]);
-            let region = g.open_region(cfg.step.region).map_err(err)?;
+            let region = g.open_region(cfg.step.region)?;
             let start = region.start();
             let applied_step = transforms[c.transform].apply(g, t, at, &c.p, &cfg.step, allowance);
             let used = match &applied_step {
@@ -200,7 +196,7 @@ pub fn run_cycle(
                 || matches!(&applied_step, Err(r) if r.reason == RefusalReason::Spent);
             let a = match applied_step {
                 _ if spent => {
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     status = Some(Status::Spent);
                     break 'depths;
                 }
@@ -212,7 +208,7 @@ pub fn run_cycle(
                     a
                 }
                 other => {
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     // a graph write the graph or the write contract refused: one failure, however it was written
                     let written = match &other {
                         Err(StepRefusal {
@@ -261,15 +257,15 @@ pub fn run_cycle(
             child.log_score = c.total;
             let d = match test.test(g, t, goal, &a.results, &child) {
                 Ok(d) if d.stop_log_prob.is_some_and(|x| x.is_nan() || x > 0.0) => {
-                    Err("a stopping log-probability that is NaN or above 0".to_string())
+                    Err(GoalError::StopLogProb)
                 }
-                d => d,
+                d => d.map_err(GoalError::Test),
             };
             let d = match d {
                 Ok(d) => d,
                 Err(e) => {
-                    g.discard_region(&region).map_err(err)?;
-                    return Err(format!("the goal test: {e}"));
+                    g.discard_region(&region)?;
+                    return Err(e.into());
                 }
             };
             // dead branches are never accepted
@@ -314,7 +310,7 @@ pub fn run_cycle(
                         );
                     }
                     _ => {
-                        g.discard_region(&region).map_err(err)?;
+                        g.discard_region(&region)?;
                     }
                 }
                 rejected.push(record);
@@ -325,7 +321,7 @@ pub fn run_cycle(
                 Ok(remap) => remap,
                 Err(_) => {
                     // never dropped silently: the cycle stops, Full
-                    g.discard_region(&region).map_err(err)?;
+                    g.discard_region(&region)?;
                     status = Some(Status::Full);
                     break 'depths;
                 }
@@ -482,13 +478,14 @@ fn propose_for(
     work: &mut [u64; 3],
     out: &mut Vec<Candidate>,
     cut: &mut Cuts,
-) -> Result<bool, String> {
+) -> Result<bool, CycleError> {
     let mut mine: Vec<(usize, Proposal, Id)> = Vec::new();
     for &ti in order {
         let tr = transforms[ti];
         let k = tr.kind().index();
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
-        let proposed = tr.propose(g, t, at, &cfg.step, allowance)?;
+        let proposed =
+            (tr.propose(g, t, at, &cfg.step, allowance)).map_err(ProposalError::Transform)?;
         work[k] = work[k].saturating_add(proposed.work);
         cut.unexamined += proposed.unexamined;
         if proposed.spent || proposed.work > allowance {
@@ -496,24 +493,24 @@ fn propose_for(
         }
         for p in proposed.proposals {
             if p.kind != tr.kind() {
-                return Err(format!(
-                    "a {} transform proposed a {} step",
-                    tr.kind().name(),
-                    p.kind.name()
-                ));
+                return Err(ProposalError::WrongKind {
+                    transform: tr.kind().name(),
+                    step: p.kind.name(),
+                }
+                .into());
             }
             if p.log_prob.is_nan() || p.log_prob == f64::INFINITY {
-                return Err("a proposal's log-probability is NaN or +inf".into());
+                return Err(ProposalError::LogProb.into());
             }
             let resolves = |r: &Ref| match *r {
                 Ref::State { entity, version } => at.version_node(entity, version).is_some(),
                 _ => at.node(r).is_some(),
             };
             if !p.operands.iter().all(resolves) {
-                return Err(format!(
-                    "a {} proposal reads an operand the derivation does not have",
-                    p.kind.name()
-                ));
+                return Err(ProposalError::MissingOperand {
+                    kind: p.kind.name(),
+                }
+                .into());
             }
             // a new independent branch only within max_branches
             if p.log_prob == f64::NEG_INFINITY {
@@ -523,7 +520,8 @@ fn propose_for(
                 cut.branches += 1;
                 continue;
             }
-            let content = step_content(at, p.kind, p.op, &p.operands)?;
+            let content =
+                step_content(at, p.kind, p.op, &p.operands).map_err(ProposalError::Content)?;
             if at.steps.iter().any(|s| s.content == content) {
                 continue; // the derivation already has this step
             }

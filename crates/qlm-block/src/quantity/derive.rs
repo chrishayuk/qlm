@@ -64,7 +64,7 @@ impl DeriveConfig {
                     c.name
                 ));
             }
-            c.check()?;
+            c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
         }
         if self
             .max_abs

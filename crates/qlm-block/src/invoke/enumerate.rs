@@ -3,6 +3,7 @@
 
 use super::bind::BindTable;
 use super::step::{Bindings, Invocable, Operand, StepCandidate};
+use crate::cycle::LimitError;
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::linalg::logsumexp;
@@ -25,7 +26,7 @@ fn bindings(
     mode: Bindings,
     limit: usize,
     out: &mut Vec<Vec<usize>>,
-) -> Result<(), String> {
+) -> Result<(), LimitError> {
     fn rec(
         n: usize,
         k: usize,
@@ -70,9 +71,11 @@ fn bindings(
     ) {
         Ok(())
     } else {
-        Err(format!(
-            "more than {limit} bindings of {k} slots over {n} operands"
-        ))
+        Err(LimitError::Bindings {
+            limit,
+            slots: k,
+            operands: n,
+        })
     }
 }
 
@@ -99,7 +102,7 @@ pub(crate) fn candidates(
     values: &[Value],
     e: &Enumerate<'_>,
     alu: &Alu,
-) -> Result<Found, String> {
+) -> Result<Found, LimitError> {
     let (mut work, mut spent) = (0u64, false);
     let lp = address;
     let mut order: Vec<usize> = (0..caps.len()).collect();
