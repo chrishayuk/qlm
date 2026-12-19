@@ -21,5 +21,6 @@ pub mod hmm;
 pub mod interact;
 pub mod plan;
 pub mod reads;
+pub mod relevance;
 pub mod story_read;
 pub mod values;

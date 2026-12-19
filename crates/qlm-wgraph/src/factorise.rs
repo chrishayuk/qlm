@@ -1,5 +1,6 @@
 //! Matrix factorisation for statistical estimation (principles: "matrix and tensor factorisation, e.g. SVD"): a
-//! compressed sparse row matrix, a deterministic truncated SVD of it, and the symmetric eigensolver that SVD uses.
+//! compressed sparse row matrix, a deterministic truncated SVD of it, the symmetric eigensolver that SVD uses, and
+//! the Cholesky solve of a symmetric positive-definite system (least squares by its normal equations).
 //!
 //! **Determinism.** Every routine is a fixed sequence of floating-point operations: the same inputs give the same
 //! bits on every run and thread count. The randomized SVD draws its test matrix from [`Gaussian`], a declared
@@ -42,11 +43,24 @@ pub enum FactoriseError {
     NotConverged { sweeps: usize },
     /// A size computed from the caller's shape or budget does not fit in a `usize` (named).
     Overflow(&'static str),
+    /// A matrix given as symmetric positive definite has a pivot that is not positive (at this row).
+    NotPositiveDefinite { row: usize },
+    /// A square system whose sides do not match (the matrix is `n x n`, the right-hand side has `got` entries).
+    Shape { n: usize, got: usize },
 }
 
 impl fmt::Display for FactoriseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotPositiveDefinite { row } => {
+                write!(
+                    f,
+                    "the matrix is not positive definite (pivot {row} is not positive)"
+                )
+            }
+            Self::Shape { n, got } => {
+                write!(f, "a {n} x {n} system with a right-hand side of {got}")
+            }
             FactoriseError::Malformed(m) => write!(f, "a malformed sparse matrix: {m}"),
             FactoriseError::Overflow(what) => write!(f, "{what} overflows"),
             FactoriseError::NotFinite => write!(f, "a value that is not finite"),
@@ -443,3 +457,67 @@ pub fn truncated_svd(a: &Csr, rank: usize, budget: &SvdBudget) -> Result<Svd, Fa
 #[cfg(test)]
 #[path = "factorise_tests.rs"]
 mod tests;
+
+/// The Cholesky factor `L` of a symmetric positive-definite `H = L Lᵀ` (`n x n`, row-major; only the lower
+/// triangle of `H` is read), factored once and solved against any number of right-hand sides.
+#[derive(Clone, Debug)]
+pub struct Cholesky {
+    n: usize,
+    l: Vec<f64>,
+}
+
+impl Cholesky {
+    /// Factors `h` (`n x n`). A pivot that is not positive (`h` not positive definite, or not finite) is refused,
+    /// never clamped: a clamped pivot gives the solution of a different system.
+    pub fn factor(h: &[f64], n: usize) -> Result<Self, FactoriseError> {
+        if n.checked_mul(n) != Some(h.len()) {
+            return Err(FactoriseError::Shape { n, got: h.len() });
+        }
+        let mut l = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                let mut s = h[i * n + j];
+                for k in 0..j {
+                    s -= l[i * n + k] * l[j * n + k];
+                }
+                if i == j {
+                    if !(s > 0.0 && s.is_finite()) {
+                        return Err(FactoriseError::NotPositiveDefinite { row: i });
+                    }
+                    l[i * n + i] = s.sqrt();
+                } else {
+                    l[i * n + j] = s / l[j * n + j];
+                }
+            }
+        }
+        Ok(Cholesky { n, l })
+    }
+
+    /// The solution `x` of `H x = g`.
+    pub fn solve(&self, g: &[f64]) -> Result<Vec<f64>, FactoriseError> {
+        let (n, l) = (self.n, &self.l);
+        if g.len() != n {
+            return Err(FactoriseError::Shape { n, got: g.len() });
+        }
+        let mut y = vec![0.0; n];
+        for i in 0..n {
+            let mut s = g[i];
+            for k in 0..i {
+                s -= l[i * n + k] * y[k];
+            }
+            y[i] = s / l[i * n + i];
+        }
+        let mut x = vec![0.0; n];
+        for i in (0..n).rev() {
+            let mut s = y[i];
+            for k in i + 1..n {
+                s -= l[k * n + i] * x[k];
+            }
+            x[i] = s / l[i * n + i];
+        }
+        if x.iter().any(|v| !v.is_finite()) {
+            return Err(FactoriseError::NotFinite);
+        }
+        Ok(x)
+    }
+}

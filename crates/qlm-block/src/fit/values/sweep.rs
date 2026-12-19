@@ -89,6 +89,8 @@ pub struct SweepStats {
     pub converged: usize,
     pub stalled: usize,
     pub max_steps: usize,
+    /// Rows stopped because Newton's Hessian was not positive definite.
+    pub indefinite: usize,
     /// The largest returned row gradient norm.
     pub max_grad_norm: f64,
     pub work: Work,
@@ -104,6 +106,7 @@ impl SweepStats {
             Status::Converged => self.converged += 1,
             Status::Stalled => self.stalled += 1,
             Status::MaxSteps => self.max_steps += 1,
+            Status::Indefinite => self.indefinite += 1,
             Status::Untouched => {}
         }
         self.max_grad_norm = self.max_grad_norm.max(r.grad_norm);

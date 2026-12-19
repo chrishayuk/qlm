@@ -272,3 +272,54 @@ fn the_truncated_svd_refuses_impossible_ranks() {
         Err(FactoriseError::RankDeficient { .. })
     ));
 }
+
+#[test]
+fn cholesky_solves_a_positive_definite_system() {
+    // H = A^T A + I for a fixed A: positive definite
+    let a = [1.0, 2.0, 0.5, -1.0, 3.0, 1.5, 0.25, 0.0, 2.0];
+    let mut h = vec![0.0; 9];
+    for i in 0..3 {
+        for j in 0..3 {
+            h[i * 3 + j] = (0..3).map(|k| a[k * 3 + i] * a[k * 3 + j]).sum::<f64>()
+                + if i == j { 1.0 } else { 0.0 };
+        }
+    }
+    let want = [0.5, -2.0, 1.25];
+    let g: Vec<f64> = (0..3)
+        .map(|i| (0..3).map(|j| h[i * 3 + j] * want[j]).sum())
+        .collect();
+    let x = Cholesky::factor(&h, 3).unwrap().solve(&g).unwrap();
+    for (x, w) in x.iter().zip(want) {
+        assert!((x - w).abs() < 1e-12, "{x} vs {w}");
+    }
+}
+
+#[test]
+fn cholesky_refuses_what_is_not_positive_definite() {
+    // indefinite: eigenvalues 3 and -1
+    let pd = |h: &[f64]| Cholesky::factor(h, 2).map(|_| ());
+    assert_eq!(
+        pd(&[1.0, 2.0, 2.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 1 })
+    );
+    // singular
+    assert_eq!(
+        pd(&[1.0, 1.0, 1.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 1 })
+    );
+    assert_eq!(
+        pd(&[f64::NAN, 0.0, 0.0, 1.0]),
+        Err(FactoriseError::NotPositiveDefinite { row: 0 })
+    );
+    assert!(matches!(
+        Cholesky::factor(&[1.0, 0.0, 0.0], 2),
+        Err(FactoriseError::Shape { .. })
+    ));
+    let c = Cholesky::factor(&[2.0, 0.0, 0.0, 2.0], 2).unwrap();
+    assert!(matches!(c.solve(&[1.0]), Err(FactoriseError::Shape { .. })));
+    // n x n overflowing is a shape refusal, never a wrapped length
+    assert!(matches!(
+        Cholesky::factor(&[1.0], usize::MAX),
+        Err(FactoriseError::Shape { .. })
+    ));
+}

@@ -86,6 +86,7 @@ mod promote;
 mod quantity;
 mod quantity_graph;
 mod readout;
+mod relevance_fit;
 mod sections;
 mod sections_write;
 mod slots;
@@ -130,6 +131,7 @@ fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph_address::register(m)?;
     graph_dense::register(m)?;
     embed_fit::register(m)?;
+    relevance_fit::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
