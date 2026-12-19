@@ -220,7 +220,7 @@ separately so that honest auditing is rewarded.
 readout consume Token rows and ids. This observation cannot rule out indirect effects through those rows. Composed budgets do allow edges (`document_budgets` and the
 composition's additions); only the standalone token graph has none. Spelling follows its own `spell.next` symbol
 chain, which is bookkeeping. The numeric read follows its mention and Result bookkeeping edges (`numeric.mentions`,
-`numeric.is`, `candidate`, `derived_from`). Only the slot and Boolean reads consume a relationship between entities
+`identity`, `candidate`, `derived_from`). Only the slot and Boolean reads consume a relationship between entities
 (`slot/<class>`).
 
 **Every DEL4 candidate** reports, for each entry above, its level (built, active or causal), with code references

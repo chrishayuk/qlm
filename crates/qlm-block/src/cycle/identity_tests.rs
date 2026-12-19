@@ -135,7 +135,6 @@ fn malformed_sets_are_refused_by_cause_and_write_nothing() {
                 relation: IDENTITY.into(),
                 to: Place::Node(r1),
                 weight: 1.0,
-                replace: false,
             },
             IdentityRefusal::NotByEdge,
         ),
@@ -165,7 +164,6 @@ fn a_set_that_closes_a_dependency_cycle_is_refused() {
         relation: DERIVED_FROM.into(),
         to: Place::Node(m),
         weight: 1.0,
-        replace: false,
     };
     apply_writes(&mut g, None, std::slice::from_ref(&dep)).unwrap();
     let w = set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]);
@@ -177,7 +175,6 @@ fn a_set_that_closes_a_dependency_cycle_is_refused() {
             relation: DERIVED_FROM.into(),
             to: Place::Node(m),
             weight: 1.0,
-            replace: false,
         },
         set(m, &[(Place::Node(r2), 1.0, IdentityReason::Said)]),
     ];
@@ -193,7 +190,6 @@ fn a_cleared_dependency_no_longer_closes_a_cycle() {
         relation: DERIVED_FROM.into(),
         to: Place::Node(m),
         weight: 1.0,
-        replace: false,
     };
     apply_writes(&mut g, None, &[dep]).unwrap();
     let list = [
@@ -395,7 +391,6 @@ fn malformed_pending_writes_are_refused_by_cause_and_write_nothing() {
         relation: AWAITS.into(),
         to: Place::Node(sentence),
         weight: 1.0,
-        replace: false,
     };
     assert_eq!(
         apply_writes(&mut g, None, &[plain]),

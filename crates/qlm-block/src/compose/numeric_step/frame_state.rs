@@ -21,6 +21,8 @@
 //! read once.
 
 use super::*;
+use crate::cycle::identity::{self, IdentityReason};
+use crate::cycle::{apply_writes, GraphWrite, Place};
 use crate::quantity::graph::QuantityOp;
 use crate::quantity::mention::{frame_records, parse_segment, question, FrameSegment, Mention};
 use crate::quantity::{QuantityLexicon, Record};
@@ -29,8 +31,6 @@ use std::ops::Range;
 
 /// Edge: Token → each quantity mention its word says.
 pub const MENTIONS: &str = "numeric.mentions";
-/// Edge: a mention → each held Result its words may be (the identity relation, C3; D2: several while unresolved).
-pub const MENTION_IS: &str = crate::cycle::selection::names::IDENTITY;
 /// Boolean attribute of a mention: written as a number word.
 /// The family of a quantity mention's attributes: every name of it starts with this.
 pub const MENTION_PREFIX: &str = "mention/";
@@ -49,7 +49,6 @@ pub const SEGMENT: &str = "numeric.segment";
 #[derive(Clone, Copy, Debug)]
 pub struct MentionTypes {
     pub mentions: TypeId,
-    pub is: TypeId,
     pub word: TypeId,
     pub skip: TypeId,
     pub offset: TypeId,
@@ -59,7 +58,6 @@ impl MentionTypes {
     pub fn intern(g: &mut Graph) -> MentionTypes {
         MentionTypes {
             mentions: g.types.id(MENTIONS),
-            is: g.types.id(MENTION_IS),
             word: g.types.id(MENTION_WORD),
             skip: g.types.id(MENTION_SKIP),
             offset: g.types.id(MENTION_OFFSET),
@@ -69,7 +67,6 @@ impl MentionTypes {
         let t = |n: &str| g.types.get(n);
         Some(MentionTypes {
             mentions: t(MENTIONS)?,
-            is: t(MENTION_IS)?,
             word: t(MENTION_WORD)?,
             skip: t(MENTION_SKIP)?,
             offset: t(MENTION_OFFSET)?,
@@ -383,8 +380,16 @@ impl NumericStep {
                 g.set_attr(n, mt.offset, Value::int(a.offset as i64))
                     .map_err(e)?;
                 g.add_edge(nodes[a.word], mt.mentions, n, 1.0).map_err(e)?;
-                for &(r, w) in held {
-                    g.add_edge(n, mt.is, r, w).map_err(e)?;
+                // the mention's identity (C3): every Result its saying holds, by the saying's evidence, in one write
+                if !held.is_empty() {
+                    let candidates = (held.iter())
+                        .map(|&(r, w)| (Place::Node(r), w, IdentityReason::Said))
+                        .collect();
+                    let set = GraphWrite::Identity {
+                        mention: Place::Node(n),
+                        candidates,
+                    };
+                    apply_writes(g, None, &[set]).map_err(|x| x.to_string())?;
                 }
                 written.push(Some(operand(n, held)));
             }
@@ -457,9 +462,11 @@ impl NumericStep {
                 // only an eligible Result is an operand: one computed from a version an edit has since superseded is
                 // history (plan #218, C6). With none current the mention stands for its own observed value.
                 let mut held: Vec<(NodeId, f64)> = Vec::new();
-                for e in g.edges(m, t.is) {
-                    if crate::cycle::selection::is_eligible(g, e.dst).map_err(FrameRefusal::from)? {
-                        held.push((e.dst, e.weight));
+                for c in identity::candidates(g, m).map_err(|x| x.to_string())? {
+                    if crate::cycle::selection::is_eligible(g, c.node)
+                        .map_err(FrameRefusal::from)?
+                    {
+                        held.push((c.node, c.weight));
                     }
                 }
                 // an unresolved identity is a set of equal-valued witnesses of the mention's own value
@@ -492,7 +499,7 @@ impl NumericStep {
         Ok(out.into_iter().map(|(_, m, n)| (m, n)).collect())
     }
 
-    /// The Results the words at `word` say with `value`, with their weights normalised to sum to one: `word` lies in
+    /// The Results the words at `word` say with `value`, each with the saying's (unnormalised) evidence weight: `word` lies in
     /// a said span (the earliest covering it) that the session produced, whose saying has that value; the Results
     /// are those it expresses with that value that are neither rejected nor expired nor already `used` by an earlier
     /// mention of the segment, in the saying's edge order. Several is the normal case under deferred commitment
@@ -543,13 +550,16 @@ impl NumericStep {
         if held.is_empty() {
             return Ok(held);
         }
-        // the saying's weights are the evidence; with none (all zero, or not finite) nothing supports any of them,
-        // and the read is refused rather than given invented equal weights
-        let total: f64 = held.iter().map(|r| r.1).sum();
-        if !(total.is_finite() && total > 0.0) {
+        // the saying's weights are the evidence, kept unnormalised (identity::resolve is the one normaliser). A
+        // Result with no evidence (a weight not finite and above zero) is no candidate; with none left nothing
+        // supports any of them, and the read is refused rather than given invented weights
+        let held: Vec<(NodeId, f64)> = (held.into_iter())
+            .filter(|r| r.1.is_finite() && r.1 > 0.0)
+            .collect();
+        if held.is_empty() {
             return Err(FrameRefusal::Unsupported { word });
         }
-        Ok(held.into_iter().map(|(r, w)| (r, w / total)).collect())
+        Ok(held)
     }
 }
 

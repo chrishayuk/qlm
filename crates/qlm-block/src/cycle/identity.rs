@@ -16,6 +16,11 @@ use super::selection::names::{AWAITS, IDENTITY};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
 
+/// The prefix of every identity edge qualifier ([`IdentityReason::qualifier`]).
+pub const IDENTITY_REASON_PREFIX: &str = "identity.reason/";
+/// The prefix of every pending edge qualifier ([`PendingRole::qualifier`]).
+pub const PENDING_ROLE_PREFIX: &str = "pending.role/";
+
 /// The kinds of node a mention may be identified with.
 pub const CANDIDATE_KINDS: [NodeKind; 3] = [NodeKind::Token, NodeKind::Entity, NodeKind::Result];
 
@@ -212,6 +217,15 @@ pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, Identity
             })
         })
         .collect()
+}
+
+/// The nodes `mention` may be (the identity relation's targets, in written order), for traversals that follow the
+/// relation's structure: lifetime, eligibility and edits. Weights and reasons are read with [`candidates`].
+pub fn targets(g: &Graph, mention: NodeId) -> Vec<NodeId> {
+    match g.types.get(IDENTITY) {
+        Some(rel) => g.edges(mention, rel).iter().map(|e| e.dst).collect(),
+        None => Vec::new(),
+    }
 }
 
 /// The roles `node` waits for, each with the scope it waits in, in written order.

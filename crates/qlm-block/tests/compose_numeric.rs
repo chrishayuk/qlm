@@ -1537,17 +1537,18 @@ fn newest_records(
 ) -> Vec<(qlm_wgraph::NodeKind, Value, bool, Vec<(Value, f64)>)> {
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
-    let is = g.types.get(qlm_block::compose::MENTION_IS);
     let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
     let c = g.types.get("candidate").unwrap();
     (g.edges(goal, c).iter().take(n))
         .map(|e| {
             let committed = g.attr(e.dst, t.committed) == Some(&Value::Bool(true));
-            let ids = is.map_or(vec![], |is| {
-                (g.edges(e.dst, is).iter())
-                    .map(|x| (g.attr(x.dst, t.value).unwrap().clone(), x.weight))
-                    .collect()
-            });
+            // each identity's share of the evidence, through the one normaliser
+            let ids = match qlm_block::cycle::identity::resolve(&g, e.dst).unwrap() {
+                qlm_block::cycle::Resolution::Identified(shares) => (shares.into_iter())
+                    .map(|(r, p)| (g.attr(r, t.value).unwrap().clone(), p))
+                    .collect(),
+                _ => vec![],
+            };
             (
                 g.kind(e.dst).unwrap(),
                 g.attr(e.dst, t.value).unwrap().clone(),
@@ -1607,7 +1608,10 @@ fn a_later_read_computes_once_from_every_result_its_operand_may_be() {
     s.next_log_probs().unwrap();
     let g = s.document().graph();
     let t = qlm_block::quantity::graph::QuantityTypes::lookup(&g).unwrap();
-    let is = g.types.get(qlm_block::compose::MENTION_IS).unwrap();
+    let is = g
+        .types
+        .get(qlm_block::cycle::selection::names::IDENTITY)
+        .unwrap();
     let goal = *g.nodes_of(qlm_wgraph::NodeKind::Goal).last().unwrap();
     let candidates: Vec<_> = g.edges(goal, t.candidate).iter().map(|e| e.dst).collect();
     // the operand standing for the said 7: a mention with two identity edges, both to held Results of 7
