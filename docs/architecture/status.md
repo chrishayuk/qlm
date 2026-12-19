@@ -266,7 +266,7 @@ that verification is done.
 
 | ID | Deleted by | Evidence |
 |---|---|---|
-| DB-7 | #221 (S1-1) | `replace` field and `Graph::set_edge` path deleted; slot clock moved off edge weights (`slots.clock` attribute); `RetirementReason::Overwritten` deleted; mv16 gate PASS |
+| DB-7 | #221 (S1-1) | `GraphWrite::Edge.replace` deleted (`Graph::set_edge` remains, used by the deferred fixture, tests and the Python graph: a direct overwrite outside C1, still DB-1); slot clock moved off edge weights (`slots.clock` attribute); `RetirementReason::Overwritten` deleted; mv16 gate PASS |
 | DB-11 | #217 (D2) | `said_result` argmax deleted; `said_results` keeps every held witness; typed `Unsupported` and `Room` refusals; the weaker-wins downstream reversal is still open (#223) |
 | DB-12 | #219 (C3) | `numeric.is`, `MENTION_IS` and every direct edge on it deleted; one `GraphWrite::Identity`; every reader goes through `cycle::identity`; gate-mv16 0 differences |
 | DB-1 (part) | #213, #222 | Spelling's nodes (#213); quantity records, Results and candidates, and the invoke steps' Results (#222, if merged): 75 → 64 direct mutation sites in `qlm-block/src` |
