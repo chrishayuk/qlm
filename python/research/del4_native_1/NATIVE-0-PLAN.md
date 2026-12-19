@@ -39,7 +39,8 @@ sections, predictions or legacy paths. B2Y (08a5777f) stays the frozen comparato
 | # | Section | Fit | Why |
 |---|---|---|---|
 | 1 | vocabulary + `embed` | PPMI + SVD over the statistics range | the model core |
-| 2 | `attention` (explicit), `bands`, `heads`, `values/1` | fresh statistical fit of the existing address form | addressing |
+| 2 | `attention` (explicit), `bands`; relevance `m`, `bb` by least squares; `qb` declared zero | statistical fit of the existing address form, **no credit rounds** | addressing |
+| 2b | `roles`: H1 occurrence HMM (Baum-Welch, `qlm.Hmm`) and K4 attended table | P from the SVD of log A·E, mu and scl from the readout split, table = mean forward posterior | context classes (the FR gain) |
 | 3 | `readout` | penalised log-linear fit | prediction |
 | 4 | `readout_rows` (single schema, `exclude_recent` and `target_filter` present) | log-linear terms read as graph rows | graph-derived prediction features |
 | 5 | `exact_memory` + `mixture` | fresh counts | counted memory (permitted) |
@@ -62,7 +63,40 @@ These are the same statistics as v6/embed.py, computed by the engine on `statist
 reports PPMI as bit-identical to the reference and SVD error below 1e-3 at 20 iterations. The values
 are recorded in the section's provenance.
 
-Stages 1-4 are native-0a: language only. Stages 5-7 are native-0b.
+**Fit recipe and the credit boundary (19 Dec).** B2Y's base was built through these stages:
+1. embedding;
+2. HMM;
+3. F1 least-squares representation;
+4. BC attention;
+5. penalised readout;
+6. H1+K4 roles;
+7. coopFR;
+8. assembly;
+9. story memory;
+10. dV, V2 and Ux heads.
+
+The ordered recipe is `qlm-archive/experiments/mr-009-2026-12-12/DV3C-RECIPE.md`. Four of those stages fit
+by local attention credit through a frozen readout (transitional, principles.md §3):
+- BC attention: attnscale/lcurve rounds;
+- day100k's B/BC arms;
+- coopFR's attention step;
+- gen003's dV, V2 and Ux.
+
+native-0 uses **none** of them. The constitution forbids any new use of that credit, and native-0 is meant to
+show what the permitted mechanisms learn. So:
+- addressing is the least-squares relevance (fblock `fit_att`) with fixed band biases;
+- `values`, `context` and `head2` are omitted and recorded as missing capabilities;
+- the gap this opens against B2Y is measured, not hidden. The N0-uniform arm gives the floor.
+
+B2Y has `kmem: 0`, so there is no k-means memory to fit.
+Engine mechanisms the fit needs that main does not have:
+- PPMI+SVD embedding: #237;
+- least-squares relevance;
+- HMM class initialisation;
+- role-block construction (P, mu, scl, attended table).
+These are requested from the engine owner. They are not to be reimplemented in research code.
+
+Stages 1-4 (including 2b) are native-0a: language only. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
 - `interaction`: DB-19, no section.
@@ -133,7 +167,7 @@ It has its own hashes. Arms are fitted once and only subtracted.
 |---|---|---|
 | N0 | full native-0a: sections 1-4 | reference |
 | N0-rows | no `readout_rows` | how much prediction comes from features read off the graph rows |
-| N0-heads | primary address only, no further `heads` | what the extra addressing adds |
+| N0-roles | no `roles` (H1/K4) | what the HMM context classes add |
 | N0-uniform | `attention` declared as uniform over the window (a declared policy, not a fit) | addressing compared with no addressing |
 | N0b | full native-0b: sections 1-7 | reference for capability |
 | N0b-exact | no `exact_memory` / `mixture` | contribution of the counted memory |
