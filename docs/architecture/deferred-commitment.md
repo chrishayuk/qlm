@@ -241,9 +241,35 @@ is chosen:
 - every other qlm-block test is unchanged, including the next-distribution and parity tests (the alternatives agree
   in value, so D2 is a mechanical-refactor change for prediction).
 
-**Not yet:**
-- the lifetime traversal (`cycle::selection::lifetime`) does not follow identity edges, so a later held Result does
-  not itself hold the witnesses (today their saying holds them);
-- `graph_edit::derives_from` checks cycles through `derived_from` only.
+**Acceptance (guardian.md, D2 · reuse):** `tests/cases/d2_reuse.rs`, on ordinary input through the composed session.
+"3 and 4 and 4" has two 4s, so the said 7 has two derivations with different parents, plus their reversed orders.
+- **Reuse:** the said 7's mention is identified with all four witnesses. The weights are the saying's, kept
+  unnormalised; the reason is `Said`; the shares sum to one. All four stay held, and none is committed.
+- **One computation:** a later read's derivations that use the 7 are `derived_from` the mention, never from a
+  single witness.
+- **Independent invalidation:** an edit of the second 4 makes its two witnesses, and the later Results that used
+  that 4 directly, history. The other witnesses, the 7 and the later Results that use it with another operand stay
+  current. A further edit of the 3 leaves the 7 with no current witness, so the 7 and everything computed from it
+  become history.
+- **History stays:** historical witnesses stay held, and replay is equal.
+
+**Not met (open, Q-systems):**
+- **No re-execution.** The later read derives 3 + 4 again from the earlier question's mentions: it writes new
+  Results beside the held witnesses instead of reusing them, because each read derives over its whole frame.
+  Constitution rule 4 ("evaluate equivalent computations once") needs the numeric read to address an existing
+  equivalent Result before it derives one.
+  Exit test: in `d2_reuse`, no Result written by the later read has the same operation and the same operand nodes
+  as a held witness.
+- **The reversal ("the initially weaker explanation wins and the subsequent prediction changes").** It can't be
+  tested yet. No production reader makes a prediction depend on which witness a mention resolves to:
+  `identity::resolve` is read only by the mention view. In the numeric fixture, the alternatives also carry equal
+  weight and equal value.
+  It needs an identity-sensitive reader, for example a later read that addresses through the identity shares, or
+  an origin question (the "History" discriminator above). That is learned navigation (ROLE-ADDRESS-001) or D3, not
+  a fixture-supplied likelihood.
+  Exit test: a relation edit reweights the 7's witnesses, the next distribution moves, and the inverse edit restores
+  it bit for bit.
+- `graph_edit::derives_from` checks re-point cycles through `derived_from` only. The write plan refuses a cycle
+  over `DEPENDENCY`, so this check is now redundant, and it should be deleted in favour of that refusal.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
