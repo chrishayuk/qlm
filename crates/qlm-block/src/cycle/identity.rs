@@ -350,18 +350,15 @@ pub fn posterior<E>(
     let mut shares = shares(&live)
         .ok_or(PosteriorError::Unrepresentable(mention))?
         .into_iter();
-    Ok((set.iter().zip(&weights))
-        .map(|(c, &w)| {
-            (
-                c.node,
-                if w > 0.0 {
-                    shares.next().unwrap_or(0.0)
-                } else {
-                    0.0
-                },
-            )
+    // one share per live weight, in order: a live weight without one is a mismatch, refused, never a zero
+    (set.iter().zip(&weights))
+        .map(|(c, &w)| match w > 0.0 {
+            true => (shares.next())
+                .map(|p| (c.node, p))
+                .ok_or(PosteriorError::Unrepresentable(mention)),
+            false => Ok((c.node, 0.0)),
         })
-        .collect())
+        .collect()
 }
 
 /// Each weight's share of the total, summing to one, or None when a share cannot be represented. The weights are

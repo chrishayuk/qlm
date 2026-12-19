@@ -288,7 +288,8 @@ above.
 - **The rule** is `cycle::identity::posterior`: the evidence weight times `max(likelihood, floor)`, normalised by the
   one normaliser. D3 uses the same rule with the role read's offers as the likelihood. Here the likelihood is
   `quantity::holders::likelihood`: 1 if the witness's operand holders are among the total's holders, else 0.
-- **Not covered:** replay of the supplied state. It is applied outside the session's log, so a replay does not
-  rebuild it. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
+- **Not covered:** replay of the supplied state (temporary exception DB-38, register on #218; owner S3). It is
+  applied outside the session's log, so a replay does not rebuild it. Exit: holder writes go through the session
+  log, and replay of a session with holders is equal, tested with at least two holders and a namesake. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.
