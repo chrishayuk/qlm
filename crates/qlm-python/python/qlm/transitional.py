@@ -1,7 +1,7 @@
 """TRANSITIONAL: the per-mechanism sessions and components that the graph-native convergence will replace.
 
 These are per-mechanism interfaces that predate the shared graph. Most keep private state beside the working graph
-(spelling, exact-context counts, gates, quantity records, comparison tables). The slot memory is now
+(spelling, gates, quantity records, comparison tables). The slot memory is now
 Entity nodes and slot edges in a working graph (the document's, inside a composed session), but ``SlotSession`` is
 still a per-mechanism interface. They are kept,
 unchanged and parity-tested, because the frozen candidates and their checkpoints (``ov-st-mix4em``, ``nr7-em``)
@@ -11,7 +11,8 @@ contract (``qlm.graph.Same``, ``Follow``, ...), and is transformed by ``qlm.capa
 
 - slots: ``SlotTables``, ``SlotSession``;
 - the open vocabulary: ``SpellVocab``, ``SpellSession``, ``CharNgram``;
-- the exact-context memory and mixtures: ``ExactMemory``, ``Gate``, ``mix_log_linear``, ``mix_linear``;
+- the exact-context memory's mixtures: ``Gate``, ``mix_log_linear``, ``mix_linear`` (the memory itself, ``ExactMemory``,
+  is learning: ``qlm.learn.ExactMemory``, since 19 Dec 2026, when format 3 admitted it);
 - the native composition: ``Composition``, ``ComposedSession``;
 - quantities and derivations: ``QuantityLexicon``, ``quantity_frame``, ``derive``,
   ``Derivations``, ``ValueReadSession``; the named read-policy registry ``register_read_policy`` /
@@ -34,7 +35,7 @@ import warnings as _warnings
 
 from . import _engine
 from ._engine import (AnswerTable, CharNgram, Comparison, ComposedSession, Composition, CountedGate,  # noqa: F401
-                      ExactMemory, Gate, QuantityLexicon, SlotSession, SlotTables,
+                      Gate, QuantityLexicon, SlotSession, SlotTables,
                       SpellSession, SpellVocab, compare_equal, compare_member,
                       mix_linear, mix_log_linear, quantity_frame)
 from .session import read_policies, register_read_policy  # noqa: F401
@@ -77,7 +78,7 @@ def __getattr__(name):
 
 __all__ = ["SlotTables", "SlotSession",
            "SpellVocab", "SpellSession", "CharNgram",
-           "ExactMemory", "Gate", "mix_log_linear", "mix_linear",
+           "Gate", "mix_log_linear", "mix_linear",
            "Composition", "ComposedSession",
            "QuantityLexicon", "quantity_frame", "derive", "Derivations", "ValueReadSession",
            "register_read_policy", "read_policies",

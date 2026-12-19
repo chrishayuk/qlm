@@ -89,7 +89,7 @@ fn evidence_cfg() -> MaskEvidenceConfig {
 fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
     ComposeConfig {
         end: m.end() as u32,
-        unk: UNK,
+        unk: spell.then_some(UNK),
         stages,
         spell: spell.then(spell_cfg),
         top: vec![],
@@ -730,8 +730,20 @@ fn the_composition_refuses_inconsistent_data() {
     assert!(Composition::new(cfg.clone(), d, v1).is_err());
     assert!(Composition::new(cfg.clone(), data.clone(), v1 + 1).is_err());
     let mut c = cfg.clone();
-    c.unk = v1 as u32;
+    c.unk = Some(v1 as u32);
     assert!(Composition::new(c, data.clone(), v1).is_err());
+    // the unknown token is named exactly when the open vocabulary is
+    let mut c = cfg.clone();
+    c.unk = None;
+    assert_eq!(
+        Composition::new(c.clone(), data.clone(), v1)
+            .err()
+            .as_deref(),
+        Some(UNK_WITHOUT_SPELL_MISSING)
+    );
+    c.unk = Some(UNK);
+    c.spell = None;
+    assert_eq!(c.check().err().as_deref(), Some(UNK_WITHOUT_SPELL));
     let mut c = cfg.clone();
     c.spell.as_mut().unwrap().params.lam = 1.5;
     assert!(Composition::new(c, data.clone(), v1).is_err());

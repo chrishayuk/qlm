@@ -64,7 +64,7 @@ impl DeriveConfig {
                     c.name
                 ));
             }
-            c.check()?;
+            c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
         }
         if self
             .max_abs
@@ -138,7 +138,6 @@ pub fn derive(
     use super::graph::{derive_on_graph, write_records, QuantityOp, QuantityTypes};
     use qlm_wgraph::{Graph, NodeKind, Predict, StateBudgets};
     cfg.check()?;
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
     g.set_state_budgets(StateBudgets {
         max_nodes: usize::MAX,
@@ -147,9 +146,14 @@ pub fn derive(
     });
     let t = QuantityTypes::intern(&mut g);
     let records = write_records(state, &mut g, &t).map_err(|x| x.to_string())?;
-    let goal = g
-        .add_node(NodeKind::Goal, QuantityOp::Question.observed())
-        .map_err(e)?;
+    let question = crate::cycle::GraphWrite::Node {
+        kind: NodeKind::Goal,
+        provenance: QuantityOp::Question.observed(),
+    };
+    let goal = (crate::cycle::apply_writes(&mut g, None, &[question]))
+        .map_err(|x| x.to_string())?
+        .nodes[0]
+        .1;
     Ok(derive_on_graph(state, policy, cfg, alu, &mut g, &t, &records, goal)?.0)
 }
 

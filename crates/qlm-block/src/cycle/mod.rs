@@ -21,10 +21,12 @@
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
 pub mod construct;
+mod contract_error;
 mod dense;
 mod distribution;
 mod driver;
 mod effect;
+mod error;
 mod executed;
 mod goal;
 pub mod identity;
@@ -38,6 +40,7 @@ mod template;
 mod types;
 mod writes;
 
+pub use contract_error::{Defined, DefinitionError, GoalTestError, LimitError, TransformError};
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
     Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
@@ -45,6 +48,7 @@ pub use distribution::{
 };
 pub use driver::run_cycle;
 pub use effect::EffectTransform;
+pub use error::{ConfigError, CycleError, GoalError, ProposalError};
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
 pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEPENDENCY};
 pub use invoke::{Binding, InvokeTransform, ResultBound};
@@ -55,10 +59,10 @@ pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEA
 pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
-    Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
-    GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
-    Scope, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform, Verdict,
-    Version,
+    Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
+    DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
+    RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
+    Template, TemplateStep, Transform, Verdict, Version,
 };
 pub use writes::{
     apply_writes, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,

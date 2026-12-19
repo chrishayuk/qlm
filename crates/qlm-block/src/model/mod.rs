@@ -13,6 +13,7 @@ mod identity;
 mod intervene;
 mod load;
 mod load_heads;
+pub mod native_config;
 mod routing;
 
 pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};

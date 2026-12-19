@@ -125,7 +125,7 @@ impl ModelLibrary {
     pub(crate) fn under_contracts(&self, mut cap: Invocable) -> Result<Invocable, String> {
         match &self.contracts {
             Some(c) => c.hold(&mut cap)?,
-            None => cap.check()?,
+            None => cap.check().map_err(|e| e.to_string())?, // DB-2: a String boundary
         }
         Ok(cap)
     }

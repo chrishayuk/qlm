@@ -212,7 +212,7 @@ impl ExecutionContracts {
             )
         })?;
         cap.contract = Some(Arc::new(plan.clone()));
-        cap.check()
+        cap.check().map_err(|e| e.to_string()) // DB-2: this caller's own error is a String
     }
 
     /// The programs with a contract, and the contract of each.

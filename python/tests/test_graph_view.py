@@ -108,7 +108,7 @@ def slots_session(bc):
     value = np.array([w % 2 == 1 and w + 1 < v1 for w in range(v1)])
     addressable = np.array([w % 5 == 2 for w in range(v1)])
     tables = T.SlotTables(1, {}, {}, {}, {}, a=0.1, b=4.0, n_classes=3, post_k=1.0, beta=1.0)
-    cfg = {"version": 1, "end": v, "unk": bc.index["<unk>"], "spell": None, "top": [],
+    cfg = {"version": 1, "end": v, "spell": None, "top": [],  # no open vocabulary, so no unknown token
            "stages": [{"kind": "slots", "recency": "0.5", "rho": "0.5", "carry": True, "consume": False, "topic": True,
                        "pronouns": [], "label": None, "question": None, "max_versions": 4,
                        "identity": {"lexical": "1", "introduced": "1", "introduced_beside": "0", "max_candidates": 1}}]}

@@ -140,7 +140,7 @@ fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
     symbols.push('?');
     ComposeConfig {
         end: m.end() as u32,
-        unk: UNK,
+        unk: Some(UNK),
         stages: vec![StageConfig::Evidence(MaskEvidenceConfig {
             g_new: -1.5,
             g_old: 0.4,
@@ -1287,6 +1287,9 @@ mod identity;
 
 #[path = "cases/graph_edit.rs"]
 mod graph_edit;
+
+#[path = "cases/d2_reuse.rs"]
+mod d2_reuse;
 
 #[path = "cases/token_edit.rs"]
 mod token_edit;

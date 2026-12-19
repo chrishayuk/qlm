@@ -104,7 +104,7 @@ fn until(depth: usize) -> impl Fn(&Graph, &CycleTypes, &[NodeId], &Partial) -> V
 }
 
 struct Run {
-    out: Result<CycleOutcome, String>,
+    out: Result<CycleOutcome, CycleError>,
     calls: Vec<Vec<i64>>,
 }
 
@@ -296,7 +296,7 @@ fn the_scorer_s_error_is_the_cycle_s() {
         &exhaustive(1, 1),
         None,
     );
-    assert!(e.unwrap_err().contains("the policy refused"));
+    assert!(e.unwrap_err().to_string().contains("the policy refused"));
 }
 
 #[test]
@@ -307,7 +307,7 @@ fn the_driver_refuses_configurations_it_cannot_honour() {
     c.search = Search::PROPOSAL;
     assert_eq!(
         run(&[2, 3], &caps, None, &alu(), &c).out.unwrap_err(),
-        String::from(SearchError::BeamZero)
+        CycleError::from(SearchError::BeamZero)
     );
     // after-execution scoring needs exactly one transform
     let (mut g, t) = graph();
@@ -378,7 +378,7 @@ impl Scorer for Fixed {
     }
 }
 
-fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, String> {
+fn with_scorer(s: Fixed, cfg: &CycleConfig) -> Result<CycleOutcome, CycleError> {
     let (mut g, t) = graph();
     let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
     let caps = ops(&[AluOp::Add]);
@@ -410,7 +410,7 @@ fn a_scorer_that_scores_at_another_time_than_the_search_is_refused_before_anythi
     .unwrap_err();
     assert_eq!(
         e,
-        String::from(SearchError::ScorerWhen {
+        CycleError::from(SearchError::ScorerWhen {
             kind: Kind::Invoke.name(),
             scores: StepScore::Executed,
             search: StepScore::Proposal,
@@ -448,7 +448,7 @@ fn a_proposal_scorer_under_the_exhaustive_search_is_refused_before_anything_runs
     .unwrap_err();
     assert_eq!(
         e,
-        String::from(SearchError::ScorerWhen {
+        CycleError::from(SearchError::ScorerWhen {
             kind: Kind::Invoke.name(),
             scores: StepScore::Proposal,
             search: StepScore::Executed,
@@ -557,7 +557,10 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     )
     .unwrap_err();
     assert!(
-        nan.starts_with("the scorer gave child 0 the score NaN"),
+        matches!(
+            nan,
+            CycleError::Search(SearchError::Scorer(ScorerError::NotFinite { at: 0, .. }))
+        ),
         "{nan}"
     );
     let inf = with_scorer(
@@ -568,7 +571,13 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
         &cfg,
     )
     .unwrap_err();
-    assert!(inf.contains("not finite"), "{inf}");
+    assert!(
+        matches!(
+            inf,
+            CycleError::Search(SearchError::Scorer(ScorerError::NotFinite { .. }))
+        ),
+        "{inf}"
+    );
     let short = with_scorer(
         Fixed {
             score: 0.0,
@@ -579,7 +588,7 @@ fn a_score_that_is_not_finite_or_a_wrong_count_is_refused_typed() {
     .unwrap_err();
     assert_eq!(
         short,
-        String::from(SearchError::Scorer(ScorerError::Count {
+        CycleError::from(SearchError::Scorer(ScorerError::Count {
             got: 1,
             want: 2,
             when: StepScore::Executed
@@ -625,7 +634,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
         &exhaustive(1, 1),
         None,
     );
-    assert!(e.unwrap_err().ends_with("has no value"));
+    assert!(e.unwrap_err().to_string().ends_with("has no value"));
     // a unary capability (x + x) under exhaustive binding
     let unary = vec![doubling()];
     assert_eq!(unary[0].arity(), 1);
@@ -652,6 +661,7 @@ fn an_input_without_a_value_or_an_operation_that_is_not_binary_is_refused() {
     );
     assert!(e
         .unwrap_err()
+        .to_string()
         .ends_with("exhaustive binding takes binary operations"));
 }
 
@@ -748,7 +758,10 @@ fn a_failed_graph_write_fails_the_exhaustive_search_and_is_refused_under_proposa
         None,
     )
     .unwrap_err();
-    assert!(e.starts_with("a step's graph write failed"), "{e}");
+    assert!(
+        matches!(e, CycleError::Search(SearchError::StateWrite(_))),
+        "{e}"
+    );
 }
 
 #[test]
@@ -762,4 +775,289 @@ fn each_named_search_has_its_own_stable_content_id() {
     assert_eq!(Search::EXHAUSTIVE.cut(), Cut::Parents);
     assert_eq!(Search::EXHAUSTIVE.on_state_refusal(), OnStateRefusal::Fail);
     assert_eq!(Search::PROPOSAL.on_state_refusal(), OnStateRefusal::Refuse);
+}
+
+/// The cycle reports whether its search was complete, and every bound that removed something with how much (E7):
+/// a commitment may rest only on a complete search.
+#[test]
+fn completeness_names_every_bound_that_removed_something() {
+    let ok = |values: &[i64], caps: &[Invocable], alu: &qlm_alu::Alu, cfg: &CycleConfig| {
+        run(values, caps, None, alu, cfg).out.unwrap()
+    };
+    // two inputs, one operation, a wide beam, never accepted: every derivation is extended until none is left
+    let out = ok(&[2, 3], &ops(&[AluOp::Sub]), &alu(), &exhaustive(3, 100));
+    assert_eq!(
+        (out.status, out.completeness),
+        (Status::Exhausted, Completeness::Complete)
+    );
+    // a beam of one over parents: five of depth 1's six children and one of depth 2's two are dropped
+    let out = ok(&[1, 2, 4], &ops(&[AluOp::Sub]), &alu(), &exhaustive(3, 1));
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Parents { dropped: 6 }])
+    );
+    // accepted at depth 1: the deeper levels are unexplored, reported as stopped
+    let both = ops(&[AluOp::Add, AluOp::Mul]);
+    let out = ok(&[2, 3, 5], &both, &alu(), &exhaustive(1, 1));
+    assert_eq!(out.status, Status::Reached);
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
+    );
+    // the ALU's bound refuses six applications: they were cut, not evaluated
+    let tight = qlm_alu::Alu::new(Limits::bounded(3, 1 << 16));
+    let out = ok(&[2, 3, 5], &both, &tight, &exhaustive(1, 1));
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![
+            CutBy::Bound { refused: 6 },
+            CutBy::Stopped { depth: 1 }
+        ])
+    );
+    // a run is reproduced exactly, its completeness included
+    let again = ok(&[2, 3, 5], &both, &tight, &exhaustive(1, 1));
+    assert_eq!(again.completeness, out.completeness);
+}
+
+#[test]
+fn a_cut_is_reported_once_in_declaration_order() {
+    let mut c = Completeness::Complete;
+    assert!(c.is_complete());
+    c.add(CutBy::Full);
+    c.add(CutBy::Beam { not_applied: 2 });
+    c.add(CutBy::Full);
+    assert_eq!(
+        c,
+        Completeness::Cut(vec![CutBy::Beam { not_applied: 2 }, CutBy::Full])
+    );
+    assert!(!c.is_complete());
+    assert_eq!(Completeness::from_cuts(vec![]), Completeness::Complete);
+    assert_eq!(
+        (
+            CutBy::Keep { released: 3 }.name(),
+            CutBy::Keep { released: 3 }.count()
+        ),
+        ("keep", 3)
+    );
+    assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
+}
+
+/// A transform that proposes one step on each input and refuses input `i`'s with `reasons[i]`: the driver's
+/// accounting of each refusal reason, cut or evaluation, with nothing else in the run.
+struct Refusing {
+    reasons: Vec<RefusalReason>,
+    op: qlm_program::capability::Id,
+    scorer: fn(&Graph, &Partial) -> Result<Vec<f64>, String>,
+}
+
+impl Transform for Refusing {
+    fn kind(&self) -> Kind {
+        Kind::Invoke
+    }
+    fn propose(
+        &self,
+        _: &Graph,
+        _: &CycleTypes,
+        at: &Partial,
+        _: &StepBounds,
+        _: u64,
+    ) -> Result<Proposed, TransformError> {
+        let n = self.reasons.len();
+        Ok(Proposed::free(match at.depth() {
+            0 => (0..n)
+                .map(|i| Proposal {
+                    kind: Kind::Invoke,
+                    op: self.op,
+                    operands: vec![Ref::Input(i)],
+                    log_prob: -(n as f64).ln(),
+                })
+                .collect(),
+            _ => vec![],
+        }))
+    }
+    fn apply(
+        &self,
+        _: &mut Graph,
+        _: &CycleTypes,
+        _: &Partial,
+        p: &Proposal,
+        _: &StepBounds,
+        _: u64,
+    ) -> Result<Applied, StepRefusal> {
+        let Ref::Input(i) = p.operands[0] else {
+            unreachable!("Refusing proposes inputs only")
+        };
+        Err(StepRefusal::new(self.reasons[i].clone()))
+    }
+    fn scorer(&self) -> &dyn Scorer {
+        &self.scorer
+    }
+}
+
+fn refused_with(reasons: Vec<RefusalReason>) -> CycleOutcome {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = (0..reasons.len())
+        .map(|i| quantity(&mut g, &t, i as i64 + 2))
+        .collect();
+    let tr = Refusing {
+        reasons,
+        op: ops(&[AluOp::Add])[0].id,
+        scorer: |_, _| Ok(vec![]),
+    };
+    let cfg = config(1, 16, qlm_block::invoke::Bindings::Distinct);
+    assert_eq!(cfg.search.on_state_refusal(), OnStateRefusal::Refuse);
+    run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &cfg,
+        None,
+    )
+    .unwrap()
+}
+
+/// Guardian, 14937c04: only `RefusalReason::Bound` fed a cut, so a search a result bound, a budget or a range had
+/// cut read `Complete`. Every refusal is classified (`RefusalReason::class`, exhaustive): an evaluation (undefined,
+/// malformed, refused for what it is) is part of a complete search; a bound's is a cut, counted by kind. Each case
+/// beside its control.
+#[test]
+fn every_refusal_is_an_evaluation_or_a_counted_cut() {
+    use qlm_block::effects::Refusal as E;
+    use qlm_wgraph::StateError;
+    let domain = || RefusalReason::Invalid("undefined on its operands".into());
+    // control: evaluated refusals, a domain refusal and a non-integer, leave the search complete
+    let out = refused_with(vec![
+        domain(),
+        RefusalReason::Effect(E::NotInteger { role: None }),
+    ]);
+    assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2);
+    assert_eq!(out.completeness, Completeness::Complete);
+    let cases = [
+        (
+            RefusalReason::ResultBound,
+            CutBy::ResultBound { refused: 1 },
+        ),
+        (
+            RefusalReason::State(StateError::Budget("max_versions")),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Write(WriteRefusal::Budget("max_nodes")),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Effect(E::Versions { role: 0 }),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Effect(E::Range { role: None }),
+            CutBy::Range { refused: 1 },
+        ),
+    ];
+    for (reason, cut) in cases {
+        let out = refused_with(vec![reason.clone(), domain()]);
+        assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2, "{reason:?}");
+        assert_eq!(out.completeness, Completeness::Cut(vec![cut]), "{reason:?}");
+        // the execution bound's own count is unchanged by the new cuts
+        assert_eq!(out.bound_refused_by_kind, [0; 3], "{reason:?}");
+    }
+    // an evaluated state error is not a budget
+    let out = refused_with(vec![RefusalReason::State(StateError::Malformed("a chain"))]);
+    assert_eq!(out.completeness, Completeness::Complete);
+}
+
+/// Guardian, 14937c04, reproduced: the result bound refused both products and the report read `Complete`.
+#[test]
+fn a_result_bound_is_a_cut() {
+    let bound = ResultBound {
+        max_abs: qlm_alu::Value::int(5),
+        from_depth: 1,
+    };
+    let r = run(
+        &[2, 3],
+        &ops(&[AluOp::Mul]),
+        Some(bound),
+        &alu(),
+        &exhaustive(3, 100),
+    );
+    let out = r.out.unwrap();
+    assert_eq!(out.status, Status::Exhausted);
+    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])
+    );
+    // control: a bound no product reaches cuts nothing
+    let wide = ResultBound {
+        max_abs: qlm_alu::Value::int(100),
+        from_depth: 1,
+    };
+    let r = run(
+        &[2, 3],
+        &ops(&[AluOp::Mul]),
+        Some(wide),
+        &alu(),
+        &exhaustive(3, 100),
+    );
+    assert_eq!(r.out.unwrap().completeness, Completeness::Complete);
+}
+
+/// Guardian, 14937c04: `top_caps` pruned by score inside the transform and nothing reported it. The eligible
+/// capabilities past it are counted (`Proposed::unexamined`, `CutBy::TopK`); a top-k covering every capability, and
+/// a capability masked at -inf (a declared exclusion), are not cuts.
+#[test]
+fn a_transform_s_top_k_is_a_counted_cut() {
+    let top = |top_caps: usize, address: Vec<f64>| -> Completeness {
+        let (mut g, t) = graph();
+        let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+        let caps = ops(&[AluOp::Add, AluOp::Mul, AluOp::Sub]);
+        let a = alu();
+        let bind = qlm_block::invoke::BindTable::new(0.5).unwrap();
+        let score = move |_: &Graph, _: &Partial| Ok(address.clone());
+        let tr = InvokeTransform {
+            caps: &caps,
+            binding: Binding::Counted {
+                address: &score,
+                bind: &bind,
+                extra: None,
+            },
+            alu: &a,
+        };
+        let mut cfg = config(1, 64, qlm_block::invoke::Bindings::Distinct);
+        cfg.step.invoke.top_caps = top_caps;
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &inputs,
+            &[],
+            &[&tr],
+            &until(1),
+            &cfg,
+            None,
+        )
+        .unwrap();
+        out.completeness
+    };
+    let has_top_k = |c: &Completeness| match c {
+        Completeness::Cut(cuts) => cuts
+            .iter()
+            .find(|c| matches!(c, CutBy::TopK { .. }))
+            .cloned(),
+        Completeness::Complete => None,
+    };
+    assert_eq!(
+        has_top_k(&top(1, vec![0.0, -1.0, -2.0])),
+        Some(CutBy::TopK { unexamined: 2 })
+    );
+    // controls: every capability examined; the two past the bound masked
+    assert_eq!(has_top_k(&top(3, vec![0.0, -1.0, -2.0])), None);
+    assert_eq!(
+        has_top_k(&top(1, vec![0.0, f64::NEG_INFINITY, f64::NEG_INFINITY])),
+        None
+    );
 }

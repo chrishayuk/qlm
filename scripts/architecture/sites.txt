@@ -58,7 +58,6 @@ loader qlm-block/src/sections/slots.rs to_section map_or f87208fc7a6c2c32 #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default a2aee2718badb30c #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default ae006ade74950a7e #1
 loader qlm-block/src/sections/steps.rs from_parts unwrap_or_default ee101d5994ca4a90 #1
-loader qlm-block/src/sections/write.rs add unwrap_or b39d48b55a9b8809 #1
 loader qlm-format/src/checkpoint.rs format_version unwrap_or 911980f0a200c263 #1
 loader qlm-format/src/checkpoint.rs open unwrap_or_default adecc88dbd4aaee0 #1
 loader qlm-format/src/checkpoint.rs provenance unwrap_or 61fc07c46aa2a6f7 #1
@@ -67,13 +66,6 @@ mutation qlm-block/src/compose/document.rs push add 91649c8408d15af9 #1
 mutation qlm-block/src/compose/edit_route.rs mark set_attr 1c652819ebf77973 #1
 mutation qlm-block/src/compose/numeric.rs offer_in_region add_node b18823f6240a06a2 #1
 mutation qlm-block/src/compose/numeric.rs offer_in_region set_dense b989b462e96b056b #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions add_edge 3ef3c2388dcc434f #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions add_node 849606854651c2b3 #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions set_attr 3309884cc1d98378 #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions set_attr 4a49c00365a75b78 #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions set_attr 4e32bc9e630dd002 #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions set_attr 6a0ab14bab74ac89 #1
-mutation qlm-block/src/compose/numeric_step/frame_state.rs write_mentions set_attr 740688ec58a01766 #1
 mutation qlm-block/src/compose/numeric_step/offer.rs read_with set_dense 5121b43a536e4bfd #1
 mutation qlm-block/src/compose/numeric_step/offer.rs read_with set_dense 73f67e540c1fa512 #1
 mutation qlm-block/src/compose/numeric_step/offer.rs read_with set_dense d2c720a53392c8ac #1
@@ -104,12 +96,8 @@ mutation qlm-block/src/effects/state.rs write_state set_attr 2360ce319536bd5d #1
 mutation qlm-block/src/effects/state.rs write_state set_attr 58a90f5d71905a41 #1
 mutation qlm-block/src/effects/state.rs write_state set_attr bf457532a3f8140b #1
 mutation qlm-block/src/effects/state.rs write_state set_attr fb6f5cbdc2817e05 #1
-mutation qlm-block/src/invoke/constant.rs write_constant add_node 9c210f01fb4915a4 #1
-mutation qlm-block/src/invoke/constant.rs write_constant set_attr 308aabec6d56d257 #1
-mutation qlm-block/src/invoke/constant.rs write_constant set_attr 4eca909da88f00aa #1
 mutation qlm-block/src/model_library.rs write_nodes add_node 14597d0c8ce57e9b #1
 mutation qlm-block/src/model_library.rs write_nodes set_model_ref 22b2c180b4be9140 #1
-mutation qlm-block/src/quantity/derive.rs derive add_node 60da6b2b3c476490 #1
 mutation qlm-block/src/quantity/graph.rs reject_result set_attr 38046ce626f2b3f3 #1
 mutation qlm-block/src/story/session.rs record_origin set_provenance 74744bd3af422afc #1
 mutation qlm-block/src/story/session.rs record_origin set_provenance 84e3c010baa8959c #1

@@ -143,14 +143,20 @@ impl TopStageConfig {
     }
 }
 
+/// Refusals of the unknown token's declaration: it is named exactly when the open vocabulary is.
+pub const UNK_WITHOUT_SPELL: &str =
+    "an unknown token without an open vocabulary (spell): nothing spells it";
+pub const UNK_WITHOUT_SPELL_MISSING: &str = "an open vocabulary (spell) without its unknown token";
+
 /// The whole composition: base model → stages (in order) → open vocabulary (optional) → stages
 /// above it (in order).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposeConfig {
     /// The segment end token of the base vocabulary (END).
     pub end: u32,
-    /// The base vocabulary's unknown token (the open vocabulary spells what it stands for).
-    pub unk: u32,
+    /// The base vocabulary's unknown token, which the open vocabulary spells: given exactly when `spell` is (a
+    /// composition without an open vocabulary has no unknown token to name).
+    pub unk: Option<u32>,
     pub stages: Vec<StageConfig>,
     pub spell: Option<SpellStageConfig>,
     /// Stages above the open vocabulary (they need it).
@@ -351,7 +357,10 @@ impl ComposeConfig {
         }
         let cfg = ComposeConfig {
             end: id(get(o, "end")?, "end")?,
-            unk: id(get(o, "unk")?, "unk")?,
+            unk: match o.get("unk") {
+                None | Some(Value::Null) => None,
+                Some(u) => Some(id(u, "unk")?),
+            },
             stages,
             spell,
             top,
@@ -363,8 +372,13 @@ impl ComposeConfig {
     /// Validity of the settings on their own (the data are checked against them by
     /// [`super::Composition::new`]).
     pub fn check(&self) -> Result<(), String> {
-        if self.end == self.unk {
-            return Err("the end and unknown tokens must differ".into());
+        match (self.unk, &self.spell) {
+            (Some(u), Some(_)) if u == self.end => {
+                return Err("the end and unknown tokens must differ".into())
+            }
+            (None, Some(_)) => return Err(UNK_WITHOUT_SPELL_MISSING.into()),
+            (Some(_), None) => return Err(UNK_WITHOUT_SPELL.into()),
+            _ => {}
         }
         if !self.top.is_empty() && self.spell.is_none() {
             return Err("stages above the open vocabulary need it".into());

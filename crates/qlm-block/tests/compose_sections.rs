@@ -96,7 +96,7 @@ fn config(m: &Model) -> ComposeConfig {
     .unwrap();
     ComposeConfig {
         end,
-        unk: UNK,
+        unk: Some(UNK),
         stages: vec![
             StageConfig::Exact(ExactMixConfig {
                 k_base: 0.7,

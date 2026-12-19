@@ -60,6 +60,7 @@ mod fields;
 pub mod interaction;
 pub mod mixture;
 pub mod model;
+pub mod native;
 pub mod numeric;
 pub mod policy;
 pub mod read_templates;
@@ -76,6 +77,7 @@ mod write;
 pub use dependency::Dependency;
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
+pub use native::{write_native, NativeModel};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
@@ -111,6 +113,11 @@ pub const FEATURES: &[(&str, &str)] = &[
 ];
 
 const COMPOSITION: &str = "composition";
+
+/// The read sections format 3 admits (native-0b, step 1): the counted exact-context memory, composed log-linearly with
+/// the base model as the composition's only stage. Their content is checked by
+/// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
+pub const NATIVE_READS: [&str; 3] = [exact::NAME, mixture::NAME, COMPOSITION];
 
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -353,6 +360,7 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
+        crate::model::native_config::check_checkpoint(ck)?;
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
@@ -454,7 +462,10 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    fn to_parts(&self, vocab: &[String]) -> Result<(Vec<(&'static str, Value)>, Out)> {
+    pub(in crate::sections) fn to_parts(
+        &self,
+        vocab: &[String],
+    ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
         let ms = &self.model;

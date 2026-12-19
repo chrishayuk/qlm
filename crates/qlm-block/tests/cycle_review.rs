@@ -283,6 +283,11 @@ fn the_scoped_route_keeps_only_the_chosen_derivation() {
     .unwrap();
     assert_eq!(out.status, Status::Reached);
     assert_eq!(out.chains.len(), 1);
+    // the second accepted chain was released, not refuted: the search is reported cut by the scope's keep
+    let Completeness::Cut(cuts) = &out.completeness else {
+        panic!("a released accepted chain is a cut: {:?}", out.completeness)
+    };
+    assert!(cuts.contains(&CutBy::Keep { released: 1 }), "{cuts:?}");
     let ch = &out.chains[0];
     let event = ch.events[0].expect("an effect update reports its Event");
     assert_eq!(g.kind(event), Some(NodeKind::Event));
@@ -444,12 +449,24 @@ fn a_malformed_scored_goal_is_refused() {
     };
     let cfg = config(1, 1, Bindings::WithRepetition);
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &wrong, &cfg, None).unwrap_err();
-    assert!(e.contains("stopping features"), "{e}");
+    assert!(
+        matches!(
+            &e,
+            CycleError::Goal(GoalError::Test(GoalTestError::StopFeatures { .. }))
+        ),
+        "{e}"
+    );
     // a threshold made malformed after construction is refused at test time
     let mut late = ScoredGoal::new(&features, vec![1.0, 1.0], 0.0, 0.5).unwrap();
     late.accept_at = 0.0;
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &late, &cfg, None).unwrap_err();
-    assert!(e.contains("accept_at"), "{e}");
+    assert!(
+        matches!(
+            &e,
+            CycleError::Goal(GoalError::Test(GoalTestError::AcceptAt(_)))
+        ),
+        "{e}"
+    );
 }
 
 /// ARCH-01. Supplied role edges and effect. The fixture binds the cycle inputs from
@@ -528,4 +545,23 @@ fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
     g.set_edge(request, from, people[0], 1.).unwrap();
     assert_eq!(before, fingerprint(&g));
     assert_eq!(first, execute(&g, 0));
+}
+
+/// E7 on invariant 8's run (kept apart: the invariant test above is QLM-ARCH's): a refused commit is a cut.
+#[test]
+fn a_full_graph_reports_its_search_cut() {
+    let (mut g, t) = graph();
+    let x = quantity(&mut g, &t, 3);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: g.len(),
+        max_edges: 64,
+        max_dense_values: 1 << 16,
+    });
+    let cfg = config(1, 4, Bindings::WithRepetition);
+    let out = invoke_run(&mut g, &t, &[x], &cfg, &always(Verdict::Accept));
+    assert_eq!(out.status, Status::Full);
+    let Completeness::Cut(cuts) = &out.completeness else {
+        panic!("a refused commit is a cut: {:?}", out.completeness)
+    };
+    assert_eq!(cuts.last(), Some(&CutBy::Full), "{cuts:?}");
 }

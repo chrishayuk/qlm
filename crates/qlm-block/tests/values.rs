@@ -533,3 +533,45 @@ fn the_identity_map_without_a_fixed_part_is_the_plain_graph() {
         ReadGraph::build_mapped(&m, &seqs, &Policy::Threshold, Some((&id[..3], 3)), false).is_err()
     );
 }
+
+/// Guardian, 931006ea: Newton's step solves with `factorise::Cholesky`, which refuses a Hessian that is not positive
+/// definite (`solve_spd` clamped the pivot to 1e-300 and stepped by the solution of another system). A row no
+/// sentence reads, moved off its anchor, with no anchor weight (`lambda = 0`) and no tolerance, has a zero Hessian:
+/// the row reports `Indefinite`, takes no step and is left exactly where it was. The control: the same row with an
+/// anchor weight is positive definite and walks back to its anchor.
+#[test]
+fn an_indefinite_newton_hessian_stops_the_row_where_it_is() {
+    let (m, seqs) = f1();
+    // f1 with its last word replaced throughout, so that word's row has no reader
+    let unread = m.v - 1;
+    let seqs: Vec<Vec<usize>> = (seqs.iter())
+        .map(|s| {
+            s.iter()
+                .map(|&w| if w == unread { unread - 1 } else { w })
+                .collect()
+        })
+        .collect();
+    let g = ReadGraph::build(&m, &seqs, &Policy::Threshold).unwrap();
+    let j = (0..g.rows)
+        .find(|&j| g.consumers(j).0.is_empty())
+        .unwrap_or_else(|| panic!("a row without consumers (word {unread} is unread)"));
+    let v0 = table(&m);
+    let mut v = v0.clone();
+    v[j * g.d] += 0.5;
+    let moved = v.clone();
+    let mut w = Work::default();
+    let r = g.row_newton(j, &mut v, &v0, 0.0, usize::MAX, 0.0, 30, &mut w);
+    assert_eq!(r.status, Status::Indefinite, "{r:?}");
+    assert_eq!((r.steps, r.decrease), (0, 0.0));
+    assert!(
+        v.iter()
+            .zip(&moved)
+            .all(|(a, b)| a.to_bits() == b.to_bits()),
+        "the row is unchanged"
+    );
+    // control: an anchor weight makes the Hessian positive definite, and Newton returns the row to its anchor
+    let mut c = moved.clone();
+    let rc = g.row_newton(j, &mut c, &v0, 0.05, usize::MAX, 1e-12, 30, &mut w);
+    assert_eq!(rc.status, Status::Converged, "{rc:?}");
+    assert!((c[j * g.d] - v0[j * g.d]).abs() < 1e-12);
+}

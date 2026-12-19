@@ -10,6 +10,8 @@
 - Errors are refused, never answered partly.
 
 Run: python python/tests/test_embed_fit.py (prints PASS)."""
+import math
+
 import numpy as np
 import scipy.sparse as sp
 
@@ -49,10 +51,13 @@ def reference_ppmi(enc, V):
     M.sum_duplicates()
     tot = M.sum()
     pw = np.asarray(M.sum(1)).ravel() / tot
-    pc = np.asarray(M.sum(0)).ravel() ** 0.75
+    # The transcendental steps are the C library's scalar log and pow, as the engine's f64::ln and
+    # f64::powf are: numpy's vectorised log and power (x86_64 SIMD) can differ from them by an ulp,
+    # and on macOS arm64, where B2Y's embedding was computed, numpy uses the C library itself.
+    pc = np.array([math.pow(x, 0.75) for x in np.asarray(M.sum(0)).ravel()])
     pc /= pc.sum()
     M = M.tocoo()
-    pmi = np.log(M.data / tot / (pw[M.row] * pc[M.col]))
+    pmi = np.array([math.log(x) for x in M.data / tot / (pw[M.row] * pc[M.col])])
     keep = pmi > 0
     P = sp.csr_matrix((pmi[keep], (M.row[keep], M.col[keep])), shape=M.shape)
     P.sort_indices()
