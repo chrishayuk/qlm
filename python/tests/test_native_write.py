@@ -20,6 +20,7 @@ import tempfile
 
 import numpy as np
 import qlm
+from native_fit_reference import check_readout, check_reload
 from qlm.block import open_checkpoint, write_sections
 from qlm.learn import ExactMemory, native_readout, native_mixture
 
@@ -139,10 +140,7 @@ try:
     refused("pre-existing readout", lambda: native_readout(parts, train, [.1, .1], limits))
     del parts["arrays"]["w"]
     weights, info = native_readout(parts, train, [.1, .1], limits)
-    states, targets = m1.states([s + [V] for doc in train for s in doc])
-    from qlm.learn import linear_nll_grad_l2
-    objective, _ = linear_nll_grad_l2(states, np.asarray(targets, dtype=np.int64), weights, .1, .1)
-    check(abs(info["nll"] - objective) < 1e-10 and info["positions"] == 10, "live graph readout and targets")
+    check_readout(m1, train, V, weights, info, check)
     sample = ExactMemory.from_documents([[V, 0, 1, V, 2, 3, V], [V, 2, 1, 4, V]], V + 1,
                                         order=3, discount=.75, floor=.01)
     estimate, validation = native_mixture(m1, sample, train, holdout, [1., 0.], 1e-30, [V], limits)
@@ -163,12 +161,7 @@ try:
     write_sections(None, fitted, CREATED, provenance=prov, native=native(), exact=sample, exact_prefix=[V],
                    mixture=fitted_mix, composition=["exact_memory"])
     for corpus, report in ((train, estimate), (holdout, validation)):
-        observed = []
-        for doc in corpus:
-            live = qlm.Model(fitted).session()
-            for sentence in doc:
-                observed.extend(live.push(t) for t in sentence + [V])
-        check(abs(report["nll"] + np.mean(observed)) < 1e-12, "every position contributes to reloaded session NLL")
+        check_reload(fitted, corpus, V, report, check)
 
     def with_exact(path, mixture=mix, composition=("exact_memory",)):
         return write_sections(None, path, CREATED, provenance=prov, native=native(), exact=mem, exact_prefix=[V],
