@@ -177,6 +177,7 @@ impl Transform for InvokeTransform<'_> {
             proposals,
             work: found.work,
             spent: found.spent,
+            unexamined: found.unexamined,
         })
     }
 

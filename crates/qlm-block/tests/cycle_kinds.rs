@@ -174,6 +174,50 @@ fn a_refused_effect_leaves_the_graph_unchanged() {
     assert_eq!(out.status, Status::Exhausted);
     assert_eq!((out.refused_by_kind, out.chains.len()), ([0, 1, 0], 0));
     assert_eq!(fingerprint(&g), before);
+    // the version bound removed it before it was evaluated: a cut, not a complete search (guardian, 14937c04)
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Budget { refused: 1 }])
+    );
+}
+
+/// Guardian, 14937c04: `top_effects` pruned by score inside the transform and nothing reported it. The eligible
+/// effects past it are counted as a cut (`CutBy::TopK`); a top-k covering every effect is not one.
+#[test]
+fn the_effect_transform_s_top_k_is_a_counted_cut() {
+    let alu = alu();
+    let top = |top_effects: usize| {
+        let (mut g, t) = graph();
+        let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
+        let n = quantity(&mut g, &t, 3);
+        let fx = [give(), have()];
+        let score = uniform(2);
+        let tr = EffectTransform {
+            effects: &fx,
+            score: &score,
+            alu: &alu,
+        };
+        let mut cfg = config(1, 8, Bindings::Distinct);
+        cfg.step.effect.top_effects = top_effects;
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &[a, b, n],
+            &[],
+            &[&tr],
+            &result_at(1),
+            &cfg,
+            None,
+        )
+        .unwrap();
+        match out.completeness {
+            Completeness::Cut(cuts) => cuts.into_iter().find(|c| matches!(c, CutBy::TopK { .. })),
+            Completeness::Complete => None,
+        }
+    };
+    assert_eq!(top(1), Some(CutBy::TopK { unexamined: 1 }));
+    assert_eq!(top(2), None);
 }
 
 fn maps() -> [DenseMap; 2] {

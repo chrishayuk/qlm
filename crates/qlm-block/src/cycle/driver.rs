@@ -143,16 +143,7 @@ pub fn run_cycle(
         let mut cands = Vec::new();
         for (pi, at) in frontier.iter().enumerate() {
             if propose_for(
-                g,
-                t,
-                transforms,
-                &order,
-                cfg,
-                pi,
-                at,
-                &mut work,
-                &mut cands,
-                &mut cut.branches,
+                g, t, transforms, &order, cfg, pi, at, &mut work, &mut cands, &mut cut,
             )? {
                 status = Some(Status::Spent);
                 break 'depths;
@@ -238,14 +229,17 @@ pub fn run_cycle(
                         return Err(SearchError::StateWrite(e).into());
                     }
                     refused[k] += 1;
-                    if matches!(
-                        other,
-                        Err(StepRefusal {
-                            reason: RefusalReason::Bound,
-                            ..
-                        })
-                    ) {
-                        bound_refused[k] += 1;
+                    // an evaluated refusal is part of a complete search; a bound's is a cut, counted by kind
+                    if let Err(r) = &other {
+                        match r.reason.class() {
+                            RefusalClass::Evaluated => {}
+                            RefusalClass::Bound => bound_refused[k] += 1,
+                            RefusalClass::ResultBound => cut.result_bound += 1,
+                            RefusalClass::Budget => cut.budget += 1,
+                            RefusalClass::Range => cut.range += 1,
+                            // a spent application stopped the cycle above (Status::Spent, its own cut)
+                            RefusalClass::Spent => {}
+                        }
                     }
                     continue;
                 }
@@ -392,6 +386,10 @@ struct Cuts {
     parents: usize,
     dedup: usize,
     branches: usize,
+    result_bound: usize,
+    budget: usize,
+    range: usize,
+    unexamined: usize,
     max_steps: usize,
     stopped: Option<usize>,
 }
@@ -424,6 +422,30 @@ impl Cuts {
                 },
             ),
             (bound, CutBy::Bound { refused: bound }),
+            (
+                self.result_bound,
+                CutBy::ResultBound {
+                    refused: self.result_bound,
+                },
+            ),
+            (
+                self.budget,
+                CutBy::Budget {
+                    refused: self.budget,
+                },
+            ),
+            (
+                self.range,
+                CutBy::Range {
+                    refused: self.range,
+                },
+            ),
+            (
+                self.unexamined,
+                CutBy::TopK {
+                    unexamined: self.unexamined,
+                },
+            ),
             (
                 self.max_steps,
                 CutBy::MaxSteps {
@@ -459,7 +481,7 @@ fn propose_for(
     at: &Partial,
     work: &mut [u64; 3],
     out: &mut Vec<Candidate>,
-    branches_refused: &mut usize,
+    cut: &mut Cuts,
 ) -> Result<bool, String> {
     let mut mine: Vec<(usize, Proposal, Id)> = Vec::new();
     for &ti in order {
@@ -468,6 +490,7 @@ fn propose_for(
         let allowance = cfg.max_work[k].saturating_sub(work[k]);
         let proposed = tr.propose(g, t, at, &cfg.step, allowance)?;
         work[k] = work[k].saturating_add(proposed.work);
+        cut.unexamined += proposed.unexamined;
         if proposed.spent || proposed.work > allowance {
             return Ok(true); // the kind's work account ran out while proposing
         }
@@ -497,7 +520,7 @@ fn propose_for(
                 continue;
             }
             if p.operands.iter().all(|r| r.step().is_none()) && at.branches() >= cfg.max_branches {
-                *branches_refused += 1;
+                cut.branches += 1;
                 continue;
             }
             let content = step_content(at, p.kind, p.op, &p.operands)?;

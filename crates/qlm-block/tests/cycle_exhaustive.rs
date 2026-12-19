@@ -828,3 +828,223 @@ fn a_cut_is_reported_once_in_declaration_order() {
     );
     assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
 }
+
+/// A transform that proposes one step on each input and refuses input `i`'s with `reasons[i]`: the driver's
+/// accounting of each refusal reason, cut or evaluation, with nothing else in the run.
+struct Refusing {
+    reasons: Vec<RefusalReason>,
+    op: qlm_program::capability::Id,
+    scorer: fn(&Graph, &Partial) -> Result<Vec<f64>, String>,
+}
+
+impl Transform for Refusing {
+    fn kind(&self) -> Kind {
+        Kind::Invoke
+    }
+    fn propose(
+        &self,
+        _: &Graph,
+        _: &CycleTypes,
+        at: &Partial,
+        _: &StepBounds,
+        _: u64,
+    ) -> Result<Proposed, String> {
+        let n = self.reasons.len();
+        Ok(Proposed::free(match at.depth() {
+            0 => (0..n)
+                .map(|i| Proposal {
+                    kind: Kind::Invoke,
+                    op: self.op,
+                    operands: vec![Ref::Input(i)],
+                    log_prob: -(n as f64).ln(),
+                })
+                .collect(),
+            _ => vec![],
+        }))
+    }
+    fn apply(
+        &self,
+        _: &mut Graph,
+        _: &CycleTypes,
+        _: &Partial,
+        p: &Proposal,
+        _: &StepBounds,
+        _: u64,
+    ) -> Result<Applied, StepRefusal> {
+        let Ref::Input(i) = p.operands[0] else {
+            unreachable!("Refusing proposes inputs only")
+        };
+        Err(StepRefusal::new(self.reasons[i].clone()))
+    }
+    fn scorer(&self) -> &dyn Scorer {
+        &self.scorer
+    }
+}
+
+fn refused_with(reasons: Vec<RefusalReason>) -> CycleOutcome {
+    let (mut g, t) = graph();
+    let inputs: Vec<NodeId> = (0..reasons.len())
+        .map(|i| quantity(&mut g, &t, i as i64 + 2))
+        .collect();
+    let tr = Refusing {
+        reasons,
+        op: ops(&[AluOp::Add])[0].id,
+        scorer: |_, _| Ok(vec![]),
+    };
+    let cfg = config(1, 16, qlm_block::invoke::Bindings::Distinct);
+    assert_eq!(cfg.search.on_state_refusal(), OnStateRefusal::Refuse);
+    run_cycle(
+        &mut g,
+        &t,
+        None,
+        &inputs,
+        &[],
+        &[&tr],
+        &until(1),
+        &cfg,
+        None,
+    )
+    .unwrap()
+}
+
+/// Guardian, 14937c04: only `RefusalReason::Bound` fed a cut, so a search a result bound, a budget or a range had
+/// cut read `Complete`. Every refusal is classified (`RefusalReason::class`, exhaustive): an evaluation (undefined,
+/// malformed, refused for what it is) is part of a complete search; a bound's is a cut, counted by kind. Each case
+/// beside its control.
+#[test]
+fn every_refusal_is_an_evaluation_or_a_counted_cut() {
+    use qlm_block::effects::Refusal as E;
+    use qlm_wgraph::StateError;
+    let domain = || RefusalReason::Invalid("undefined on its operands".into());
+    // control: evaluated refusals, a domain refusal and a non-integer, leave the search complete
+    let out = refused_with(vec![
+        domain(),
+        RefusalReason::Effect(E::NotInteger { role: None }),
+    ]);
+    assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2);
+    assert_eq!(out.completeness, Completeness::Complete);
+    let cases = [
+        (
+            RefusalReason::ResultBound,
+            CutBy::ResultBound { refused: 1 },
+        ),
+        (
+            RefusalReason::State(StateError::Budget("max_versions")),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Write(WriteRefusal::Budget("max_nodes")),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Effect(E::Versions { role: 0 }),
+            CutBy::Budget { refused: 1 },
+        ),
+        (
+            RefusalReason::Effect(E::Range { role: None }),
+            CutBy::Range { refused: 1 },
+        ),
+    ];
+    for (reason, cut) in cases {
+        let out = refused_with(vec![reason.clone(), domain()]);
+        assert_eq!(out.refused_by_kind[Kind::Invoke.index()], 2, "{reason:?}");
+        assert_eq!(out.completeness, Completeness::Cut(vec![cut]), "{reason:?}");
+        // the execution bound's own count is unchanged by the new cuts
+        assert_eq!(out.bound_refused_by_kind, [0; 3], "{reason:?}");
+    }
+    // an evaluated state error is not a budget
+    let out = refused_with(vec![RefusalReason::State(StateError::Malformed("a chain"))]);
+    assert_eq!(out.completeness, Completeness::Complete);
+}
+
+/// Guardian, 14937c04, reproduced: the result bound refused both products and the report read `Complete`.
+#[test]
+fn a_result_bound_is_a_cut() {
+    let bound = ResultBound {
+        max_abs: qlm_alu::Value::int(5),
+        from_depth: 1,
+    };
+    let r = run(
+        &[2, 3],
+        &ops(&[AluOp::Mul]),
+        Some(bound),
+        &alu(),
+        &exhaustive(3, 100),
+    );
+    let out = r.out.unwrap();
+    assert_eq!(out.status, Status::Exhausted);
+    assert_eq!(out.refused_by_kind, [2, 0, 0]);
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::ResultBound { refused: 2 }])
+    );
+    // control: a bound no product reaches cuts nothing
+    let wide = ResultBound {
+        max_abs: qlm_alu::Value::int(100),
+        from_depth: 1,
+    };
+    let r = run(
+        &[2, 3],
+        &ops(&[AluOp::Mul]),
+        Some(wide),
+        &alu(),
+        &exhaustive(3, 100),
+    );
+    assert_eq!(r.out.unwrap().completeness, Completeness::Complete);
+}
+
+/// Guardian, 14937c04: `top_caps` pruned by score inside the transform and nothing reported it. The eligible
+/// capabilities past it are counted (`Proposed::unexamined`, `CutBy::TopK`); a top-k covering every capability, and
+/// a capability masked at -inf (a declared exclusion), are not cuts.
+#[test]
+fn a_transform_s_top_k_is_a_counted_cut() {
+    let top = |top_caps: usize, address: Vec<f64>| -> Completeness {
+        let (mut g, t) = graph();
+        let inputs: Vec<NodeId> = [2, 3].iter().map(|&v| quantity(&mut g, &t, v)).collect();
+        let caps = ops(&[AluOp::Add, AluOp::Mul, AluOp::Sub]);
+        let a = alu();
+        let bind = qlm_block::invoke::BindTable::new(0.5).unwrap();
+        let score = move |_: &Graph, _: &Partial| Ok(address.clone());
+        let tr = InvokeTransform {
+            caps: &caps,
+            binding: Binding::Counted {
+                address: &score,
+                bind: &bind,
+                extra: None,
+            },
+            alu: &a,
+        };
+        let mut cfg = config(1, 64, qlm_block::invoke::Bindings::Distinct);
+        cfg.step.invoke.top_caps = top_caps;
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &inputs,
+            &[],
+            &[&tr],
+            &until(1),
+            &cfg,
+            None,
+        )
+        .unwrap();
+        out.completeness
+    };
+    let has_top_k = |c: &Completeness| match c {
+        Completeness::Cut(cuts) => cuts
+            .iter()
+            .find(|c| matches!(c, CutBy::TopK { .. }))
+            .cloned(),
+        Completeness::Complete => None,
+    };
+    assert_eq!(
+        has_top_k(&top(1, vec![0.0, -1.0, -2.0])),
+        Some(CutBy::TopK { unexamined: 2 })
+    );
+    // controls: every capability examined; the two past the bound masked
+    assert_eq!(has_top_k(&top(3, vec![0.0, -1.0, -2.0])), None);
+    assert_eq!(
+        has_top_k(&top(1, vec![0.0, f64::NEG_INFINITY, f64::NEG_INFINITY])),
+        None
+    );
+}

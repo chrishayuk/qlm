@@ -56,8 +56,8 @@ pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
     Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
     DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
-    RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal, Template,
-    TemplateStep, Transform, Verdict, Version,
+    RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
+    Template, TemplateStep, Transform, Verdict, Version,
 };
 pub use writes::{
     apply_writes, entity, join_scoped, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,

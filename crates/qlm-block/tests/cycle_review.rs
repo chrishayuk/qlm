@@ -418,10 +418,6 @@ fn a_full_graph_stops_the_cycle_explicitly() {
     let out = invoke_run(&mut g, &t, &[x], &cfg, &always(Verdict::Accept));
     // before: Exhausted, no chain, the accept dropped without a trace
     assert_eq!(out.status, Status::Full);
-    let Completeness::Cut(cuts) = &out.completeness else {
-        panic!("a refused commit is a cut: {:?}", out.completeness)
-    };
-    assert_eq!(cuts.last(), Some(&CutBy::Full), "{cuts:?}");
     assert!(out.chains.is_empty());
     assert_eq!(fingerprint(&g), before);
 }
@@ -537,4 +533,23 @@ fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
     g.set_edge(request, from, people[0], 1.).unwrap();
     assert_eq!(before, fingerprint(&g));
     assert_eq!(first, execute(&g, 0));
+}
+
+/// E7 on invariant 8's run (kept apart: the invariant test above is QLM-ARCH's): a refused commit is a cut.
+#[test]
+fn a_full_graph_reports_its_search_cut() {
+    let (mut g, t) = graph();
+    let x = quantity(&mut g, &t, 3);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: g.len(),
+        max_edges: 64,
+        max_dense_values: 1 << 16,
+    });
+    let cfg = config(1, 4, Bindings::WithRepetition);
+    let out = invoke_run(&mut g, &t, &[x], &cfg, &always(Verdict::Accept));
+    assert_eq!(out.status, Status::Full);
+    let Completeness::Cut(cuts) = &out.completeness else {
+        panic!("a refused commit is a cut: {:?}", out.completeness)
+    };
+    assert_eq!(cuts.last(), Some(&CutBy::Full), "{cuts:?}");
 }

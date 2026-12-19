@@ -83,6 +83,8 @@ pub(crate) struct Found {
     pub work: u64,
     /// `allowance` ran out: enumeration stopped early, `found` is incomplete.
     pub spent: bool,
+    /// Eligible capabilities (arity met, score above −∞) past `top_caps`, never examined.
+    pub unexamined: usize,
 }
 
 /// The executed candidates with their log-probabilities, most probable first (ties: capability index, then binding order), with `prob`
@@ -105,17 +107,23 @@ pub(crate) fn candidates(
     // (cap, binding, value, log P(cap) + log P(binding | cap))
     let mut cands: Vec<(usize, Vec<usize>, Value, f64)> = Vec::new();
     let mut taken = 0;
-    for c in order {
-        if taken >= e.top_caps {
-            break;
-        }
+    // a capability is eligible when its arity is met and the caller did not mask it (-inf, a declared exclusion)
+    let eligible = |c: usize| {
         let k = caps[c].arity();
         let enough = match e.bindings {
             Bindings::Distinct => k <= ops.len(),
             Bindings::WithRepetition => !ops.is_empty(),
         };
-        // -inf: the caller masks the capability (not proposed).
-        if !enough || lp[c] == f64::NEG_INFINITY {
+        enough && lp[c] != f64::NEG_INFINITY
+    };
+    let mut unexamined = 0;
+    for (pos, &c) in order.iter().enumerate() {
+        if taken >= e.top_caps {
+            unexamined = order[pos..].iter().filter(|&&c| eligible(c)).count();
+            break;
+        }
+        let k = caps[c].arity();
+        if !eligible(c) {
             continue;
         }
         let mut perms = Vec::new();
@@ -175,5 +183,6 @@ pub(crate) fn candidates(
         found: out,
         work,
         spent,
+        unexamined,
     })
 }
