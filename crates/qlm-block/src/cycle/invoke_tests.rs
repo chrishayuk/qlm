@@ -151,12 +151,24 @@ fn a_result_with_a_repeated_operand_is_one_result_in_every_position() {
         let [a, b] = operands(&mut g);
         let from = [vec![a, a], vec![a, a, b], vec![a, b, a], vec![b, a, a]][at].clone();
         let r = retained(&mut g, &t, prov(1), &from);
-        assert_eq!(equivalent(&g, &t, &prov(1), &from, one.as_ref()), Ok(Some(r)), "{from:?}");
+        assert_eq!(
+            equivalent(&g, &t, &prov(1), &from, one.as_ref()),
+            Ok(Some(r)),
+            "{from:?}"
+        );
         // multiplicity is part of the computation: [a] or [a, a, a] is another one
         let fewer: Vec<NodeId> = from[1..].to_vec();
-        assert_eq!(equivalent(&g, &t, &prov(1), &fewer, one.as_ref()), Ok(None), "{from:?}");
+        assert_eq!(
+            equivalent(&g, &t, &prov(1), &fewer, one.as_ref()),
+            Ok(None),
+            "{from:?}"
+        );
         let more: Vec<NodeId> = [from.clone(), vec![a]].concat();
-        assert_eq!(equivalent(&g, &t, &prov(1), &more, one.as_ref()), Ok(None), "{from:?}");
+        assert_eq!(
+            equivalent(&g, &t, &prov(1), &more, one.as_ref()),
+            Ok(None),
+            "{from:?}"
+        );
     }
     // two distinct Results that are both x + x are still refused, never one picked
     let (mut g, t) = graph();
@@ -176,12 +188,28 @@ fn a_result_with_a_repeated_operand_is_one_result_in_every_position() {
 fn undecidable_eligibility_is_typed_and_a_cut() {
     let (mut g, t) = graph();
     let [a, b] = operands(&mut g);
-    let r = retained(&mut g, &t, prov(1), &[a, b]);
-    // a's own source is r: the walk from r over its dependencies meets r again
-    g.add_edge(a, t.quantity.derived_from, r, 1.0).unwrap();
+    // a Result a saying holds (a committed one is eligible without a walk)
+    let r = write_result(
+        &mut g,
+        (t.quantity.value, t.quantity.derived_from),
+        Value::int(7),
+        &[a, b],
+        prov(1),
+    )
+    .unwrap();
+    g.set_attr(r, t.quantity.level, Value::int(1)).unwrap();
+    let said = g.token_nodes()[0];
+    let e = g.types.id(names::EXPRESSES);
+    g.add_edge(said, e, r, 1.0).unwrap();
+    // a's identity is r: the walk from r over its dependencies meets r again
+    let is = g.types.id(names::IDENTITY);
+    g.add_edge(a, is, r, 1.0).unwrap();
     let got = equivalent(&g, &t, &prov(1), &[a, b], Some(&Value::int(1))).unwrap_err();
     assert!(
-        matches!(got.reason, RefusalReason::Undecided(Undecided::Eligibility(_))),
+        matches!(
+            got.reason,
+            RefusalReason::Undecided(Undecided::Eligibility(_))
+        ),
         "{got:?}"
     );
     assert_eq!(got.reason.class(), RefusalClass::Undecided);

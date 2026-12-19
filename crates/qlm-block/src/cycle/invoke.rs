@@ -74,7 +74,10 @@ fn equivalent(
             && (g.edges(r, from).iter().map(|e| e.dst)).eq(operands.iter().copied())
             && super::selection::is_held(g, r);
         let undecided = |u| StepRefusal::new(RefusalReason::Undecided(u));
-        if same && super::selection::is_eligible(g, r).map_err(|e| undecided(Undecided::Eligibility(e)))? {
+        if same
+            && super::selection::is_eligible(g, r)
+                .map_err(|e| undecided(Undecided::Eligibility(e)))?
+        {
             // two retained Results that are one computation: which one this application is cannot be chosen here
             if let Some(first) = found {
                 return Err(undecided(Undecided::Ambiguous { first, second: r }));
