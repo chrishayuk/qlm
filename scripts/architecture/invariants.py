@@ -10,6 +10,8 @@ CASES = {
         ("compose_numeric", "identity::re_pointing_a_mentions_identity_changes_its_operand"),
     ],
     "ARCH-02": [
+        ("compose_sections", "slot_identity_sets::identity_controls_word_prediction_without_a_numeric_stage"),
+        ("compose_sections", "slot_identity_sets::a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge"),
         ("qlm_block", "cycle::identity::tests::pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding"),
         ("slot_identity", "bound_slot_paths_follow_identity_before_word_projection"),
         ("slot_versions", "identities_versions_and_current_inverse_are_independent_of_labels"),
