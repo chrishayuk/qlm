@@ -7,21 +7,21 @@
 //! - order N counts every occurrence of the N-gram in the stream;
 //! - lower orders hold **continuation counts**: the number of distinct tokens seen immediately
 //!   before the k-gram (its distinct left extensions among the (k + 1)-grams). A k-gram that only
-//!   occurs at the start of the stream keeps a row with count 0.
+//!   occurs at a document start has no left extension. Only the unigram keeps such zero rows.
 //!
 //! The distribution for a history h (only its last N - 1 tokens matter) starts from the
 //! smoothed unigram p_1(w) ∝ n_1(w) + floor and, for each context length L = 1..=N - 1 whose
 //! context (the last L tokens of h) has rows in order L + 1, interpolates
 //! p_{L+1}(w) = max(n(w) - D, 0) / T + (D · types / T) · p_L(w),
-//! with T the sum of the context's counts and `types` its number of rows (rows with count 0
-//! included). A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
+//! with T the sum of the context's counts and `types` its number of positive counts.
+//! Stored zero rows carry no evidence and receive no discount. A context with no rows, or whose counts sum to 0, leaves p_L unchanged. One
 //! discount D is used at every order.
 //!
 //! Context keys pack the context's tokens at [`ExactMemory::bits`] bits each, oldest token most
 //! significant, so (N - 1) · bits must fit in 64 bits.
 //!
 //! Reference: `q-lm-arch/v6/ngram5.py` (`build` and `NGram5.dist`; there N = 5, D = 0.75,
-//! floor = 0.01 and 14-bit keys). Parity: the tables are equal and `dist` agrees to 1e-12.
+//! floor = 0.01 and 14-bit keys). The frozen reference can include zero-count prefix rows above order one.
 
 mod build;
 mod operator;
@@ -56,6 +56,10 @@ impl OrderRows {
     pub fn is_empty(&self) -> bool {
         self.ctx.is_empty()
     }
+    fn positive_types(&self, rows: std::ops::Range<usize>) -> usize {
+        self.count[rows].iter().filter(|&&count| count > 0).count()
+    }
+
     /// The row range of context `key` (empty when the context was never seen).
     pub fn range(&self, key: u64) -> std::ops::Range<usize> {
         let a = self.ctx.partition_point(|&c| c < key);
@@ -69,7 +73,7 @@ impl OrderRows {
 pub struct ContextEvidence {
     /// Context length L (tokens); the rows are order L + 1's.
     pub length: usize,
-    /// Rows of the context (distinct next tokens).
+    /// Distinct next tokens with positive counts.
     pub types: usize,
     /// Sum of the rows' counts.
     pub total: u64,
@@ -90,16 +94,70 @@ pub fn key_bits(vocab: usize) -> u32 {
     (usize::BITS - (vocab.max(2) - 1).leading_zeros()).max(1)
 }
 
+/// A corpus is validated before allocating any count tables.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DocumentError {
+    Config(String),
+    Tables(String),
+    Capacity,
+    Token {
+        document: usize,
+        offset: usize,
+        id: u32,
+        vocab: usize,
+    },
+}
+
+impl std::fmt::Display for DocumentError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Config(msg) | Self::Tables(msg) => f.write_str(msg),
+            Self::Capacity=>f.write_str("exact memory corpus exceeds u32 count capacity"),
+            Self::Token {document, offset, id, vocab} => write!(
+                f,
+                "token {id} outside the vocabulary 0..{vocab} at document {document}, offset {offset}"
+            ),
+        }
+    }
+}
+impl std::error::Error for DocumentError {}
+
 impl ExactMemory {
     /// Count tables from a token stream (every id below `vocab`). The stream is taken as one
     /// sequence: separators (e.g. END between sentences) are ordinary tokens the caller inserts.
+    /// Identical to one document, including on the frozen B2Y and N0a-r2x
+    /// tables, which contain no zero continuation rows.
     pub fn build(tokens: &[u32], vocab: usize, config: ExactConfig) -> Result<Self, String> {
-        check_config(&config, vocab)?;
-        if let Some(&t) = tokens.iter().find(|&&t| t as usize >= vocab) {
-            return Err(format!("token {t} outside the vocabulary 0..{vocab}"));
+        Self::build_documents(&[tokens], vocab, config).map_err(|e| e.to_string())
+    }
+
+    /// Each slice is an independent document including any caller-supplied
+    /// prefix and sentence delimiters. No window can cross a slice boundary.
+    /// Omit zero-continuation rows above the unigram. They cannot contribute
+    /// a discount, even alongside positive counts for the same context.
+    pub fn build_documents(
+        docs: &[&[u32]],
+        vocab: usize,
+        config: ExactConfig,
+    ) -> Result<Self, DocumentError> {
+        check_config(&config, vocab).map_err(DocumentError::Config)?;
+        docs.iter().try_fold(0u32, |total, doc| {
+            let size = u32::try_from(doc.len()).map_err(|_| DocumentError::Capacity)?;
+            total.checked_add(size).ok_or(DocumentError::Capacity)
+        })?;
+        for (document, doc) in docs.iter().enumerate() {
+            if let Some((offset, &id)) = doc.iter().enumerate().find(|(_, t)| **t as usize >= vocab)
+            {
+                return Err(DocumentError::Token {
+                    document,
+                    offset,
+                    id,
+                    vocab,
+                });
+            }
         }
-        let orders = count_rows(tokens, config.order, key_bits(vocab));
-        Self::from_tables(vocab, config, orders)
+        let orders = build::document_rows(docs, config.order, key_bits(vocab));
+        Self::from_tables(vocab, config, orders).map_err(DocumentError::Tables)
     }
 
     /// A memory from its tables (as [`ExactMemory::tables`] gives them, or from the reference's
@@ -228,7 +286,7 @@ impl ExactMemory {
                 let r = o.range(key);
                 Some(ContextEvidence {
                     length: l,
-                    types: r.len(),
+                    types: o.positive_types(r.clone()),
                     total: o.count[r].iter().map(|&c| c as u64).sum(),
                 })
             })
@@ -265,11 +323,14 @@ impl ExactMemory {
             if tot <= 0.0 {
                 continue;
             }
-            let back = d * r.len() as f64 / tot;
+            let back = d * o.positive_types(r.clone()) as f64 / tot;
             for x in p.iter_mut() {
                 *x *= back;
             }
             for i in r {
+                if o.count[i] == 0 {
+                    continue;
+                }
                 record(l, o.next[i], o.count[i] as u64, back);
                 p[o.next[i] as usize] += (o.count[i] as f64 - d).max(0.0) / tot;
             }
