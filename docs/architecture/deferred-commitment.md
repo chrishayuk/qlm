@@ -260,16 +260,35 @@ is chosen:
   equivalent Result before it derives one.
   Exit test: in `d2_reuse`, no Result written by the later read has the same operation and the same operand nodes
   as a held witness.
-- **The reversal ("the initially weaker explanation wins and the subsequent prediction changes").** It can't be
-  tested yet. No production reader makes a prediction depend on which witness a mention resolves to:
-  `identity::resolve` is read only by the mention view. In the numeric fixture, the alternatives also carry equal
-  weight and equal value.
-  It needs an identity-sensitive reader, for example a later read that addresses through the identity shares, or
-  an origin question (the "History" discriminator above). That is learned navigation (ROLE-ADDRESS-001) or D3, not
-  a fixture-supplied likelihood.
-  Exit test: a relation edit reweights the 7's witnesses, the next distribution moves, and the inverse edit restores
-  it bit for bit.
+- **The reversal in production ("the initially weaker explanation wins and the subsequent prediction changes").**
+  Still open. No production reader yet makes a prediction depend on which witness a mention resolves to, and no
+  production writer constructs the holder relation it needs.
+  It closes when S3 constructs `quantity.holder` from text and L1 (ROLE-ADDRESS-001) reads it, or through D3.
+  Exit test: a relation edit reweights the 7's witnesses, the next distribution moves, and the inverse edit restores it.
 - `graph_edit::derives_from` checks re-point cycles through `derived_from` only. The write plan refuses a cycle
   over `DEPENDENCY`, so this check is now redundant, and it should be deleted in favour of that refusal.
+
+**Infrastructure acceptance with supplied state** (owner ruling, 19 December). This is not the production reversal
+above.
+- `d2_reuse::supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_nothing_else_moves`.
+- **Fixture:** "3 and 4 and 4 and 4", with a said 7. Its six witnesses (3 + each 4, in both orders) are held with
+  equal weight. Holders are supplied through C1 with provenance `Supplied`, in S3's relation (`quantity.holder`
+  from mention to the holder's Token, whose identity names the Entity): Tom holds the 3, Lily the first two 4s,
+  Sam the third.
+- **The weaker reading** is Tom's 3 with Sam's 4, a third of the prior.
+- **Evidence** "Tom and Sam have 7" (holder edges on the 7) reverses it to ≥ 0.99 under a fixture
+  `ReweightPolicy { floor: 1e-3 }`.
+- **Controls:**
+  - "Tom and Lily" keeps the stronger reading;
+  - evidence consistent with every witness moves nothing;
+  - value-only evidence moves nothing;
+  - a floor of zero keeps inconsistent witnesses in place at share zero;
+  - evidence no witness meets is `Unsupported`, typed.
+- **Nothing commits or retires.** The posterior is derived, deterministic and stored nowhere.
+- **The rule** is `cycle::identity::posterior`: the evidence weight times `max(likelihood, floor)`, normalised by the
+  one normaliser. D3 uses the same rule with the role read's offers as the likelihood. Here the likelihood is
+  `quantity::holders::likelihood`: 1 if the witness's operand holders are among the total's holders, else 0.
+- **Not covered:** replay of the supplied state. It is applied outside the session's log, so a replay does not
+  rebuild it. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
 
 D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.

@@ -243,3 +243,181 @@ fn a_said_value_with_distinct_parents_is_reused_once_and_invalidated_per_parent(
     drop(g);
     assert_eq!(s.replay_difference().unwrap(), None);
 }
+
+// ---- D2 acceptance with supplied state (owner ruling, 19 Dec; infrastructure acceptance, not D2's production reversal,
+// which stays open until S3 constructs holders from text and L1 reads them) ----
+
+/// Fixture words for the holders: ids outside the synthetic model's named vocabulary, pushed as stated text.
+const TOM: u32 = 22;
+const LILY: u32 = 23;
+const SAM: u32 = 24;
+
+fn supplied() -> qlm_wgraph::Provenance {
+    qlm_wgraph::Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "d2-fixture".into(),
+    }
+}
+
+/// Writes, through C1 with supplied provenance, each name Token's identity (its Entity) and each mention's holder edges.
+fn hold(s: &Session, names: &[(NodeId, u32)], held: &[(NodeId, &[NodeId])]) {
+    use qlm_block::cycle::{apply_writes, GraphWrite, Place};
+    let mut w = Vec::new();
+    for &(token, word) in names {
+        w.push(GraphWrite::Entity {
+            word,
+            provenance: supplied(),
+        });
+        w.push(GraphWrite::Identity {
+            mention: Place::Node(token),
+            candidates: vec![(Place::Entity(word), 1.0, IdentityReason::Asserted)],
+        });
+    }
+    for &(m, tokens) in held {
+        w.push(GraphWrite::RemoveEdges {
+            from: Place::Node(m),
+            relation: qlm_block::quantity::graph::names::HOLDER.into(),
+        });
+        w.extend(tokens.iter().map(|&t| GraphWrite::Edge {
+            from: Place::Node(m),
+            relation: qlm_block::quantity::graph::names::HOLDER.into(),
+            to: Place::Node(t),
+            weight: 1.0,
+        }));
+    }
+    apply_writes(&mut s.document().graph_mut(), None, &w).unwrap();
+}
+
+/// The posterior identity of `mention` under its holders' evidence: the one rule (cycle::identity::posterior) with
+/// the holder likelihood.
+fn by_holders(
+    s: &Session,
+    mention: NodeId,
+    floor: f64,
+) -> Result<
+    Vec<(NodeId, f64)>,
+    qlm_block::cycle::identity::PosteriorError<qlm_block::quantity::holders::HoldersError>,
+> {
+    use qlm_block::cycle::identity::{posterior, ReweightPolicy};
+    use qlm_block::quantity::holders::{holders, likelihood};
+    let g = s.document().graph();
+    let of = holders(&g, mention).unwrap();
+    let policy = ReweightPolicy::new(floor).unwrap();
+    posterior(&g, mention, &policy, |w| likelihood(&g, w, &of))
+}
+
+#[test]
+fn supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_nothing_else_moves() {
+    let mut s = bound_session(false).0;
+    let end = model().end() as u32;
+    for t in [TOM, LILY, SAM, end] {
+        s.next_log_probs().unwrap();
+        s.push_unscored_from(t, Mode::Observed).unwrap();
+    }
+    let names: Vec<(NodeId, u32)> = {
+        let g = s.document().graph();
+        let n = g.token_nodes();
+        vec![(n[0], TOM), (n[1], LILY), (n[2], SAM)]
+    };
+    let (tom, lily, sam) = (names[0].0, names[1].0, names[2].0);
+    push(
+        &mut s,
+        &[
+            "question", ":", "3", "and", "4", "and", "4", "and", "4", "?", "END",
+        ],
+        &[],
+    );
+    push(&mut s, &["answer", ":", "7", "END"], &[2]);
+    push(&mut s, &["and", "3", "?", "END"], &[]);
+    let three = mentions_of(&s, 3)[0];
+    let [four_a, four_b, four_c] = mentions_of(&s, 4)[..] else {
+        panic!("three 4s")
+    };
+    let [seven] = mentions_of(&s, 7)[..] else {
+        panic!("one 7")
+    };
+    // Tom holds the 3, Lily the first two 4s, Sam the third
+    hold(
+        &s,
+        &names,
+        &[
+            (three, &[tom][..]),
+            (four_a, &[lily][..]),
+            (four_b, &[lily][..]),
+            (four_c, &[sam][..]),
+        ],
+    );
+    let (prior, by_sam, len) = {
+        let g = s.document().graph();
+        let Resolution::Identified(prior) = resolve(&g, seven).unwrap() else {
+            panic!("the 7 is identified with its witnesses")
+        };
+        let derived = |r: NodeId| -> Vec<NodeId> {
+            let t = QuantityTypes::lookup(&g).unwrap();
+            g.edges(r, t.derived_from).iter().map(|e| e.dst).collect()
+        };
+        let by_sam: Vec<bool> = prior
+            .iter()
+            .map(|&(w, _)| derived(w).contains(&four_c))
+            .collect();
+        (prior, by_sam, g.len())
+    };
+    assert_eq!(prior.len(), 6, "3 + each 4, in both orders");
+    let mass = |shares: &[(NodeId, f64)], sam_side: bool| -> f64 {
+        (shares.iter().zip(&by_sam))
+            .filter(|(_, &b)| b == sam_side)
+            .map(|(x, _)| x.1)
+            .sum()
+    };
+    // the weaker reading: Tom's 3 with Sam's 4 (a third of the prior)
+    assert!(mass(&prior, true) < 0.5, "{prior:?}");
+    // "Tom and Sam have 7": the weaker reading reverses
+    hold(&s, &[], &[(seven, &[tom, sam][..])]);
+    let post = by_holders(&s, seven, 1e-3).unwrap();
+    assert!(mass(&post, true) >= 0.99, "{post:?}");
+    assert_eq!(
+        post.iter().map(|x| x.0).collect::<Vec<_>>(),
+        prior.iter().map(|x| x.0).collect::<Vec<_>>()
+    );
+    // deterministic, derived, stored nowhere
+    assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), post);
+    assert_eq!(s.document().graph().len(), len);
+    // the edit pair: "Tom and Lily have 7" leaves the stronger reading where it was, and stronger
+    hold(&s, &[], &[(seven, &[tom, lily][..])]);
+    let other = by_holders(&s, seven, 1e-3).unwrap();
+    assert!(
+        mass(&other, false) >= 0.99 && mass(&other, true) <= 0.01,
+        "{other:?}"
+    );
+    // a sham: evidence consistent with every witness moves nothing
+    hold(&s, &[], &[(seven, &[tom, lily, sam][..])]);
+    assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), prior);
+    // value-only evidence ("they have 7", no holder): nothing moves
+    hold(&s, &[], &[(seven, &[][..])]);
+    assert_eq!(by_holders(&s, seven, 1e-3).unwrap(), prior);
+    // a floor of zero: inconsistent witnesses keep share zero in place; evidence no witness meets is Unsupported
+    hold(&s, &[], &[(seven, &[tom, sam][..])]);
+    let hard = by_holders(&s, seven, 0.0).unwrap();
+    assert!(
+        (hard.iter().zip(&by_sam)).all(|(x, &b)| (x.1 > 0.0) == b),
+        "{hard:?}"
+    );
+    hold(&s, &[], &[(seven, &[lily][..])]);
+    assert_eq!(
+        by_holders(&s, seven, 0.0),
+        Err(qlm_block::cycle::identity::PosteriorError::Unsupported(
+            seven
+        ))
+    );
+    // reweighting commits and retires nothing: every witness is still held, eligible and uncommitted
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    for &(w, _) in &prior {
+        assert!(
+            is_held(&g, w) && is_eligible(&g, w) == Ok(true),
+            "witness {w}"
+        );
+        assert_eq!(g.attr(w, t.committed), None);
+    }
+}

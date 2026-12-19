@@ -29,7 +29,7 @@ pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark, and a committed Result's value, level and operands.
-pub const AUTHORITATIVE_TYPES: [&str; 8] = [
+pub const AUTHORITATIVE_TYPES: [&str; 9] = [
     // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
     qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
@@ -39,6 +39,8 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
     quantity::VALUE,
     quantity::LEVEL,
     quantity::DERIVED_FROM,
+    // who holds a quantity (S3 §1): the relation the text states
+    quantity::HOLDER,
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
