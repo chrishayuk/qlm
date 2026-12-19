@@ -113,3 +113,26 @@ impl SweepStats {
         self.work.add(w);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::row::{RowResult, Status};
+    use super::{SweepStats, Work};
+
+    /// A row stopped by an indefinite Hessian is counted as such, once, and by no other status.
+    #[test]
+    fn an_indefinite_row_is_counted_as_indefinite() {
+        let mut st = SweepStats::default();
+        let row = |status| RowResult {
+            decrease: 0.0,
+            steps: 0,
+            evals: 1,
+            grad_norm: 0.25,
+            status,
+        };
+        st.add(&row(Status::Indefinite), &Work::default());
+        st.add(&row(Status::Converged), &Work::default());
+        assert_eq!((st.rows, st.indefinite, st.converged), (2, 1, 1));
+        assert_eq!((st.stalled, st.max_steps), (0, 0));
+    }
+}

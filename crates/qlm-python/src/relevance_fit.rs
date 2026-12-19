@@ -20,10 +20,7 @@ fn array<'py>(py: Python<'py>, m: &Matrix) -> PyResult<Bound<'py, PyArray2<f64>>
 }
 
 fn tables(ein: &PyReadonlyArray2<'_, f64>, eq1: &PyReadonlyArray2<'_, f64>) -> PyResult<Inputs> {
-    Ok(Inputs {
-        ein: matrix(ein)?,
-        eq1: matrix(eq1)?,
-    })
+    Inputs::new(matrix(ein)?, matrix(eq1)?).map_err(err)
 }
 
 /// `(ein, eq1)` from the embedding `e` (V x d) and the sentences' first words: ein (V + 2) x d (rows normalised
@@ -41,7 +38,7 @@ pub fn relevance_inputs<'py>(
     let inp = py
         .detach(|| inputs(&e, &sentences, InputSpec { dq, norm_floor }))
         .map_err(err)?;
-    Ok((array(py, &inp.ein)?, array(py, &inp.eq1)?))
+    Ok((array(py, inp.ein())?, array(py, inp.eq1())?))
 }
 
 /// The baseline map A ((d + 1) x d): the ridge regression of ein(next) on [ein(cur); 1], ridge

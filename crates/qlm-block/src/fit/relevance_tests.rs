@@ -33,7 +33,7 @@ const RIDGE: f64 = 1e-3;
 
 /// The reference's direct form: every pair's feature row, accumulated into XᵀX and Xᵀy.
 fn direct(inp: &Inputs, a: &Matrix, sentences: &[Vec<usize>]) -> Relevance {
-    let (d, q) = (inp.ein.cols(), inp.eq1.cols());
+    let (d, q) = (inp.ein().cols(), inp.eq1().cols());
     let p = q * q + BANDS;
     let (mut xtx, mut xty) = (vec![0.0; p * p], vec![0.0; p]);
     for s in sentences {
@@ -45,9 +45,9 @@ fn direct(inp: &Inputs, a: &Matrix, sentences: &[Vec<usize>]) -> Relevance {
         for t in 0..l {
             for j in 0..t.saturating_sub(1) {
                 let (ec, ey, ej) = (
-                    inp.ein.row(cur[t]),
-                    inp.ein.row(seq[t]),
-                    inp.ein.row(seq[j]),
+                    inp.ein().row(cur[t]),
+                    inp.ein().row(seq[t]),
+                    inp.ein().row(seq[j]),
                 );
                 let tgt: f64 = (0..d)
                     .map(|o| {
@@ -55,7 +55,7 @@ fn direct(inp: &Inputs, a: &Matrix, sentences: &[Vec<usize>]) -> Relevance {
                         (ey[o] - z) * ej[o]
                     })
                     .sum();
-                let (qt, kj) = (inp.eq1.row(cur[t]), inp.eq1.row(seq[j]));
+                let (qt, kj) = (inp.eq1().row(cur[t]), inp.eq1().row(seq[j]));
                 let mut x = vec![0.0; p];
                 for a1 in 0..q {
                     for b1 in 0..q {
@@ -119,29 +119,29 @@ fn inputs_follow_the_reference_layout() {
         },
     )
     .unwrap();
-    assert_eq!((inp.ein.rows(), inp.ein.cols()), (v + 2, d));
-    assert_eq!((inp.eq1.rows(), inp.eq1.cols()), (v + 2, 3));
+    assert_eq!((inp.ein().rows(), inp.ein().cols()), (v + 2, d));
+    assert_eq!((inp.eq1().rows(), inp.eq1().cols()), (v + 2, 3));
     for w in 0..v {
-        let n: f64 = inp.ein.row(w).iter().map(|x| x * x).sum();
+        let n: f64 = inp.ein().row(w).iter().map(|x| x * x).sum();
         assert!((n - 1.0).abs() < 1e-12, "row {w} normalised");
     }
-    assert!(inp.ein.row(v).iter().all(|&x| x == 0.0), "END is zero");
+    assert!(inp.ein().row(v).iter().all(|&x| x == 0.0), "END is zero");
     // START: the normalised mean of the first words 1, 3, 1 (the empty sentence has none)
     let mut st = vec![0.0; d];
     for &w in &[1, 3, 1] {
-        for (s, x) in st.iter_mut().zip(inp.ein.row(w)) {
+        for (s, x) in st.iter_mut().zip(inp.ein().row(w)) {
             *s += x / 3.0;
         }
     }
     let n = st.iter().map(|x| x * x).sum::<f64>().sqrt();
-    for (x, y) in inp.ein.row(v + 1).iter().zip(&st) {
+    for (x, y) in inp.ein().row(v + 1).iter().zip(&st) {
         assert!((x - y / n).abs() < 1e-15);
     }
     for r in 0..v + 2 {
-        assert_eq!(inp.eq1.row(r)[2], 1.0, "the ones column");
+        assert_eq!(inp.eq1().row(r)[2], 1.0, "the ones column");
     }
     // END's addressing row: zeros under the floor, then 1
-    assert_eq!(inp.eq1.row(v), &[0.0, 0.0, 1.0]);
+    assert_eq!(inp.eq1().row(v), &[0.0, 0.0, 1.0]);
 }
 
 #[test]
@@ -158,14 +158,14 @@ fn the_baseline_map_solves_its_normal_equations() {
     for s in &sents {
         let (seq, cur) = seq_cur(s, inp.end(), inp.start());
         for (&y, &u) in seq.iter().zip(&cur) {
-            let mut c = inp.ein.row(u).to_vec();
+            let mut c = inp.ein().row(u).to_vec();
             c.push(1.0);
             for i in 0..n {
                 for j in 0..n {
                     x1[i * n + j] += c[i] * c[j];
                 }
                 for j in 0..d {
-                    xy[i * d + j] += c[i] * inp.ein.row(y)[j];
+                    xy[i * d + j] += c[i] * inp.ein().row(y)[j];
                 }
             }
         }
@@ -196,6 +196,60 @@ fn deterministic() {
         y.m.data().iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
     assert_eq!(x.bb.map(f64::to_bits), y.bb.map(f64::to_bits));
+}
+
+/// Guardian, 931006ea: an `ein` of one row underflowed `rows() - 2` in `baseline_map`, and an `eq1` of fewer rows
+/// than `ein` read out of range in `relevance`. One check, in [`Inputs::new`], refuses both before any read, with
+/// the other shapes; a well-formed pair is the control.
+#[test]
+fn inputs_are_checked_once_before_any_read() {
+    let m = |r: usize, c: usize, x: f64| Matrix::new(r, c, vec![x; r * c]).unwrap();
+    let shape = |what, r, c| Err(RelevanceError::Shape(what, r, c));
+    assert_eq!(
+        Inputs::new(m(1, 3, 0.5), m(1, 3, 0.5)),
+        shape(tables::EIN, 1, 3)
+    );
+    assert_eq!(
+        Inputs::new(m(2, 3, 0.5), m(2, 3, 0.5)),
+        shape(tables::EIN, 2, 3)
+    );
+    assert_eq!(
+        Inputs::new(m(7, 3, 0.5), m(6, 3, 0.5)),
+        shape(tables::EQ1_ROWS, 6, 3)
+    );
+    assert_eq!(
+        Inputs::new(m(7, 3, 0.5), m(7, 1, 0.5)),
+        shape(tables::EQ1_COLS, 7, 1)
+    );
+    assert_eq!(
+        Inputs::new(m(7, 3, 0.5), m(7, 5, 0.5)),
+        shape(tables::EQ1_COLS, 7, 5)
+    );
+    // a non-finite table cannot reach the check: a Matrix holds finite values only
+    assert!(Matrix::new(1, 2, vec![0.5, f64::NAN]).is_err());
+    assert!(Matrix::new(1, 2, vec![f64::INFINITY, 0.5]).is_err());
+    // the control: the tables `inputs` builds pass the same check (it builds them through it)
+    let e = embedding(5, 3, 8);
+    let sents = corpus(5, 10, 9);
+    let inp = inputs(&e, &sents, SPEC).unwrap();
+    let again = Inputs::new(inp.ein().clone(), inp.eq1().clone()).unwrap();
+    assert_eq!(again, inp);
+    assert!(baseline_map(&again, &sents, RIDGE).is_ok());
+}
+
+/// Guardian, 931006ea (recommended): with bands `[1, 3, 50]` and every sentence shorter than 50, no pair is beyond
+/// the last threshold; the beyond band's bias was the solve of rounding (5.69e-15). It is exactly 0, as the
+/// reference's all-zero feature column gives; the other bands are unchanged in kind (fitted, not zero).
+#[test]
+fn an_empty_beyond_band_is_exactly_zero() {
+    let e = embedding(5, 3, 8);
+    let sents = corpus(5, 10, 9);
+    assert!(sents.iter().all(|s| s.len() + 1 < 50));
+    let inp = inputs(&e, &sents, SPEC).unwrap();
+    let a = baseline_map(&inp, &sents, RIDGE).unwrap();
+    let r = relevance(&inp, &a, &sents, [1, 3, 50], RIDGE).unwrap();
+    assert_eq!(r.bb[3], 0.0, "{:?}", r.bb);
+    assert!(r.bb[..3].iter().all(|&b| b != 0.0), "{:?}", r.bb);
 }
 
 #[test]

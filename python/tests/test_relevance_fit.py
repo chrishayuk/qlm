@@ -119,6 +119,13 @@ refused("bands not increasing", lambda: relevance_fit(ein, eq1, A, enc, [1, 7, 3
 refused("a negative ridge", lambda: relevance_fit(ein, eq1, A, enc, list(BANDS), -1.0))
 refused("no pair", lambda: relevance_fit(ein, eq1, A, [[1], [2]], list(BANDS), RIDGE))
 refused("a baseline map of the wrong shape", lambda: relevance_fit(ein, eq1, A[:-1], enc, list(BANDS), RIDGE))
+# guardian, 931006ea: tables the binding is handed, checked once before any read (these panicked)
+refused("an ein of one row", lambda: relevance_baseline_map(ein[:1], eq1[:1], [[0]], RIDGE))
+refused("an eq1 of fewer rows than ein", lambda: relevance_fit(ein, eq1[:-1], A, enc, list(BANDS), RIDGE))
+refused("an eq1 wider than ein + 1", lambda: relevance_fit(ein, np.ones((ein.shape[0], ein.shape[1] + 2)), A, enc, list(BANDS), RIDGE))
+# guardian, 931006ea (recommended): no sentence reaches the beyond band, so its bias is exactly 0
+_, bb_far = relevance_fit(ein, eq1, A, enc, [1, 3, 50], RIDGE)
+check(bb_far[3] == 0.0 and all(b != 0.0 for b in bb_far[:3]), f"empty beyond band: {bb_far}")
 
 print("FAIL" if fails else "PASS")
 raise SystemExit(1 if fails else 0)

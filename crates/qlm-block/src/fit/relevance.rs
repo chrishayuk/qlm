@@ -95,14 +95,47 @@ pub struct InputSpec {
     pub norm_floor: f64,
 }
 
-/// The input tables: `ein` (`(V + 2) x d`: words, `END`, `START`) and `eq1` (`(V + 2) x (dq + 1)`).
+/// The input tables: `ein` (`(V + 2) x d`: words, `END`, `START`) and `eq1` (`(V + 2) x (dq + 1)`). Built only
+/// by [`Inputs::new`], which checks them, so [`baseline_map`] and [`relevance`] never see a table they cannot read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inputs {
-    pub ein: Matrix,
-    pub eq1: Matrix,
+    ein: Matrix,
+    eq1: Matrix,
+}
+
+/// What [`Inputs::new`] checks a table's shape against, for [`RelevanceError::Shape`].
+pub mod tables {
+    pub const EIN: &str = "ein (at least one word, END and START)";
+    pub const EQ1_ROWS: &str = "eq1 (one row for each of ein's)";
+    pub const EQ1_COLS: &str = "eq1 (dq + 1 columns, 1 <= dq <= ein's width)";
 }
 
 impl Inputs {
+    /// The tables `ein` and `eq1`, checked: `ein` has at least 3 rows (one word, `END`, `START`); `eq1` has as many
+    /// rows and between 2 and `d + 1` columns. Refused otherwise, before any read. (Every value is finite: a [`Matrix`]
+    /// holds no other.)
+    pub fn new(ein: Matrix, eq1: Matrix) -> Result<Self, RelevanceError> {
+        let shape = |what, m: &Matrix| RelevanceError::Shape(what, m.rows(), m.cols());
+        if ein.rows() < 3 {
+            return Err(shape(tables::EIN, &ein));
+        }
+        if eq1.rows() != ein.rows() {
+            return Err(shape(tables::EQ1_ROWS, &eq1));
+        }
+        if eq1.cols() < 2 || eq1.cols() > ein.cols() + 1 {
+            return Err(shape(tables::EQ1_COLS, &eq1));
+        }
+        Ok(Inputs { ein, eq1 })
+    }
+
+    pub fn ein(&self) -> &Matrix {
+        &self.ein
+    }
+
+    pub fn eq1(&self) -> &Matrix {
+        &self.eq1
+    }
+
     /// The vocabulary size `V`.
     pub fn v(&self) -> usize {
         self.ein.rows() - 2
@@ -191,10 +224,7 @@ pub fn inputs(
         eq1.extend(normalised(&ein[r * d..r * d + spec.dq], floor));
         eq1.push(1.0);
     }
-    Ok(Inputs {
-        ein: matrix(v + 2, d, ein),
-        eq1: matrix(v + 2, spec.dq + 1, eq1),
-    })
+    Inputs::new(matrix(v + 2, d, ein), matrix(v + 2, spec.dq + 1, eq1))
 }
 
 /// `seq` (the sentence with `END`) and `cur` (`START`, then `seq` but its last) of a sentence.
@@ -377,6 +407,11 @@ pub fn relevance(
                 eb[3][x] = es[x] - eb[0][x] - eb[1][x] - eb[2][x];
             }
             nb[3] = count - nb[0] - nb[1] - nb[2];
+            // an empty beyond band is exactly zero (totals less the window are rounding, not features)
+            if nb[3] == 0 {
+                kb[3].fill(0.0);
+                eb[3].fill(0.0);
+            }
             for g in 0..BANDS {
                 let col = qq + g;
                 for a1 in 0..q {

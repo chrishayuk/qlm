@@ -340,3 +340,72 @@ fn cholesky_refuses_what_is_not_positive_definite() {
         Err(FactoriseError::Shape { .. })
     ));
 }
+
+/// `fit::values`' former `solve_spd` (deleted with #239), verbatim: the reference for the bitwise control below.
+fn solve_spd_reference(h: &[f64], g: &[f64], d: usize) -> Vec<f64> {
+    let mut l = vec![0.0; d * d];
+    for i in 0..d {
+        for j in 0..=i {
+            let mut s = h[i * d + j];
+            for k in 0..j {
+                s -= l[i * d + k] * l[j * d + k];
+            }
+            if i == j {
+                l[i * d + i] = s.max(1e-300).sqrt();
+            } else {
+                l[i * d + j] = s / l[j * d + j];
+            }
+        }
+    }
+    let mut y = vec![0.0; d];
+    for i in 0..d {
+        let mut s = g[i];
+        for k in 0..i {
+            s -= l[i * d + k] * y[k];
+        }
+        y[i] = s / l[i * d + i];
+    }
+    let mut x = vec![0.0; d];
+    for i in (0..d).rev() {
+        let mut s = y[i];
+        for k in i + 1..d {
+            s -= l[k * d + i] * x[k];
+        }
+        x[i] = s / l[i * d + i];
+    }
+    x
+}
+
+/// Guardian, 931006ea: on a positive-definite system (every pivot above 1e-300), `Cholesky` computes the same
+/// operations in the same order as the deleted `solve_spd`, so a Newton fit's steps are bit-identical; only a pivot
+/// that is not positive (refused, not clamped) and a non-finite solution (refused) differ. Random SPD systems of
+/// several sizes and conditionings.
+#[test]
+fn cholesky_is_bit_identical_to_the_deleted_solve_on_positive_definite_systems() {
+    let mut s = 77u64;
+    let mut rand = || {
+        s = s
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((s >> 11) as f64 / (1u64 << 53) as f64) * 2.0 - 1.0
+    };
+    for n in [1, 2, 3, 5, 8, 13] {
+        for ridge in [1e-8, 1e-3, 1.0, 1e3] {
+            let b: Vec<f64> = (0..n * n).map(|_| rand()).collect();
+            let mut h = vec![0.0; n * n];
+            for i in 0..n {
+                for j in 0..n {
+                    h[i * n + j] = (0..n).map(|k| b[i * n + k] * b[j * n + k]).sum::<f64>();
+                }
+                h[i * n + i] += ridge;
+            }
+            let g: Vec<f64> = (0..n).map(|_| rand()).collect();
+            let x = Cholesky::factor(&h, n).unwrap().solve(&g).unwrap();
+            let r = solve_spd_reference(&h, &g, n);
+            assert!(
+                x.iter().zip(&r).all(|(a, b)| a.to_bits() == b.to_bits()),
+                "n {n} ridge {ridge}: {x:?} vs {r:?}"
+            );
+        }
+    }
+}
