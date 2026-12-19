@@ -32,6 +32,37 @@ removal, inverse and irrelevant-edge control with fixed text and parameters, equ
 unchanged unrelated bindings and no stale dependents. Count a cut as incomplete. Test the
 same five decisions on ordinary continuations. No sealed examples enter acquisition.
 
+### How to test ordinary language prediction
+
+At acquisition stack `b7ced9d9`, `fit/native.rs` observes the live session before a push,
+but its linear readout consumes `session.base().readout_input()`. The native-0a driver
+sets all seven computational policies to absent. Graph observation establishes the source
+of a row. It does not establish that a relationship affected that row or the prediction.
+
+After acquisition and identity integration, use one sequence of replacements for numeric
+and ordinary predictions. Keep the same production session, graph edits and evidence.
+
+1. Construct holder, unit and event roles from text. Remove string-derived role guesses
+   (LI-2, LI-3). Show the unedited graph first. Pin each role to an occurrence and revision.
+2. Replace the sentence mean in `quantity/scorer` (LI-4). Fit from ordered paths returned
+   by Address. Reverse a role and show which candidate and score term changed.
+3. Remove lexical `gate_key` in `compose/numeric.rs` (LI-5). Distinguish action eligibility,
+   Extend and Select. Withhold a required role, verify the unresolved dependency, then bind it.
+4. Replace early reduction with Retain and evidence-driven reweighting before Commit.
+   Trace a weak witness through later evidence and a correction that affects only its branch.
+5. Remove word-keyed post-read continuation in `slots/read.rs` (LI-7). Use the same addressed
+   witnesses for a nonnumeric next word. No special prompt, answer mode or separate predictor.
+
+Predeclare two plausible nonnumeric continuations and the expected direction of their
+log-odds change. Use held-out narratives without arithmetic or an explicit question.
+Score the unchanged prefix before observing the target. At fixed text, checkpoint and
+budgets, swap just the relevant binding, undo it, and separately add an irrelevant edge.
+Record both target probabilities, the full distribution, addressed paths and revision pins.
+Require the predicted shift, restoration on undo and invariance under the irrelevant edit.
+Repeat after reload and replay. Count missing constructions and exhausted runs in coverage.
+Report ordinary held-out perplexity and cost alongside these pairs. A numeric success or
+a hand-built relationship alone leaves this test open.
+
 ## What actually exists
 
 * The Rust CLI in `qlm-cli/src/main.rs` runs block, story and composed requests.
