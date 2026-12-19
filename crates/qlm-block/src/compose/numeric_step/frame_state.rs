@@ -22,7 +22,7 @@
 
 use super::*;
 use crate::cycle::identity::{self, IdentityReason};
-use crate::cycle::{apply_writes, GraphWrite, Place};
+use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use crate::quantity::graph::QuantityOp;
 use crate::quantity::mention::{frame_records, parse_segment, question, FrameSegment, Mention};
 use crate::quantity::{QuantityLexicon, Record};
@@ -353,67 +353,36 @@ impl NumericStep {
                 used.extend(held.iter().map(|r| r.0));
                 identities.push(held);
             }
-            // room: one node per mention, a mentions edge on each anchor's Token and its identity edges (counted on
-            // the anchor: an upper bound)
-            let per_token: Vec<(NodeId, usize)> = (anchors.iter().zip(&identities))
-                .map(|(a, held)| (nodes[a.word], 1 + held.len()))
-                .collect();
             let mark = with_bit(g.attr(nodes[last.word], seg_t), last.offset)?;
-            if mark.is_none() || g.room_for(s.mentions.len(), &per_token).is_err() {
-                return Err(FrameRefusal::Room {
-                    word: last.word,
-                    mentions: s.mentions.len(),
-                    offset: last.offset,
-                }
-                .into());
-            }
-            // the mentions, their attributes, the Token's mentions edges, their identity sets (C3) and the segment mark:
-            // one checked list
-            let name = |t: TypeId| g.types.name(t).to_string();
-            let mut w = Vec::with_capacity(anchors.len() * 7 + 1);
-            for (i, ((m, a), held)) in s.mentions.iter().zip(&anchors).zip(&identities).enumerate()
-            {
-                let at = Place::New(i);
-                let attr = |t: TypeId, value: Value| GraphWrite::Attr {
-                    at: at.clone(),
-                    name: name(t),
-                    value,
-                };
-                w.push(GraphWrite::Node {
-                    kind: NodeKind::Quantity,
-                    provenance: QuantityOp::Mention.observed(),
-                });
-                w.push(attr(qt.value, m.value.clone()));
-                w.push(attr(mt.word, Value::Bool(m.word)));
-                w.push(attr(mt.skip, Value::Bool(m.skip_in_question)));
-                w.push(attr(mt.offset, Value::int(a.offset as i64)));
-                w.push(GraphWrite::Edge {
-                    from: Place::Node(nodes[a.word]),
-                    relation: name(mt.mentions),
-                    to: at.clone(),
-                    weight: 1.0,
-                });
-                // the mention's identity: every Result its saying holds, by the saying's evidence
-                if !held.is_empty() {
-                    let candidates = (held.iter())
-                        .map(|&(r, w)| (Place::Node(r), w, IdentityReason::Said))
-                        .collect();
-                    w.push(GraphWrite::Identity {
-                        mention: at,
-                        candidates,
-                    });
-                }
-            }
-            w.push(GraphWrite::Attr {
-                at: Place::Node(nodes[last.word]),
-                name: name(seg_t),
-                value: mark.expect("checked above"),
-            });
-            let applied =
-                apply_writes(g, None, &w).map_err(|x| format!("the quantity mentions: {x}"))?;
-            let written: Vec<Option<NodeId>> = (applied.nodes.iter().zip(&identities))
-                .map(|(&(_, n), held)| Some(operand(n, held)))
+            let room = FrameRefusal::Room {
+                word: last.word,
+                mentions: s.mentions.len(),
+                offset: last.offset,
+            };
+            let Some(mark) = mark else {
+                return Err(room.into());
+            };
+            let segment: Vec<MentionWrite> = (s.mentions.iter().zip(&anchors).zip(&identities))
+                .map(|((m, a), held)| MentionWrite {
+                    value: m.value.clone(),
+                    word: m.word,
+                    skip: m.skip_in_question,
+                    offset: a.offset,
+                    anchor: nodes[a.word],
+                    held,
+                })
                 .collect();
+            let types = (&qt, &mt, seg_t);
+            let written: Vec<Option<NodeId>> =
+                write_segment(g, types, &segment, nodes[last.word], mark)
+                    .map_err(|e| match e {
+                        WriteRefusal::Budget(_) => String::from(room),
+                        e => format!("the quantity mentions: {e}"),
+                    })?
+                    .into_iter()
+                    .zip(&identities)
+                    .map(|(n, held)| Some(operand(n, held)))
+                    .collect();
             let seg = &mut f.segments[si];
             seg.source = Source::Graph;
             seg.nodes = written;
@@ -585,9 +554,78 @@ impl NumericStep {
 /// The node a mention stands for as an operand, given its identities: the one Result it is when its identity is
 /// resolved (T3: identity is the node), else the mention itself, whose weighted `is` edges keep every Result its
 /// saying holds (D2: an unresolved identity waits; nothing is chosen among equal-valued witnesses), or that has none.
+/// One mention of a closed segment, as written ([`write_segment`]).
+struct MentionWrite<'a> {
+    value: Value,
+    word: bool,
+    skip: bool,
+    offset: usize,
+    /// The Token whose `mentions` edge names it.
+    anchor: NodeId,
+    /// Its identity: every Result its saying holds (D2: none, one, or an unresolved set).
+    held: &'a [(NodeId, f64)],
+}
+
+/// Writes a closed segment's mentions as one checked list (C1): each mention node with its value, word, skip and
+/// offset attributes, its anchor Token's `mentions` edge and its identity set, then `mark` on the segment's last
+/// Token `last`. Budgets are the list's own exact check: each mentions edge counts on its anchor and each identity
+/// edge on its new mention, at every point of the list. A refusal writes nothing. Returns the mention nodes in order.
+fn write_segment(
+    g: &mut Graph,
+    (qt, mt, seg_t): (&QuantityTypes, &MentionTypes, TypeId),
+    segment: &[MentionWrite],
+    last: NodeId,
+    mark: Value,
+) -> Result<Vec<NodeId>, WriteRefusal> {
+    let name = |t: TypeId| g.types.name(t).to_string();
+    let mut w = Vec::with_capacity(segment.len() * 7 + 1);
+    for (i, m) in segment.iter().enumerate() {
+        let at = Place::New(i);
+        let attr = |t: TypeId, value: Value| GraphWrite::Attr {
+            at: at.clone(),
+            name: name(t),
+            value,
+        };
+        w.push(GraphWrite::Node {
+            kind: NodeKind::Quantity,
+            provenance: QuantityOp::Mention.observed(),
+        });
+        w.push(attr(qt.value, m.value.clone()));
+        w.push(attr(mt.word, Value::Bool(m.word)));
+        w.push(attr(mt.skip, Value::Bool(m.skip)));
+        w.push(attr(mt.offset, Value::int(m.offset as i64)));
+        w.push(GraphWrite::Edge {
+            from: Place::Node(m.anchor),
+            relation: name(mt.mentions),
+            to: at.clone(),
+            weight: 1.0,
+        });
+        if !m.held.is_empty() {
+            let candidates = (m.held.iter())
+                .map(|&(r, w)| (Place::Node(r), w, IdentityReason::Said))
+                .collect();
+            w.push(GraphWrite::Identity {
+                mention: at,
+                candidates,
+            });
+        }
+    }
+    w.push(GraphWrite::Attr {
+        at: Place::Node(last),
+        name: name(seg_t),
+        value: mark,
+    });
+    let applied = apply_writes(g, None, &w)?;
+    Ok(applied.nodes.iter().map(|&(_, n)| n).collect())
+}
+
 fn operand(mention: NodeId, held: &[(NodeId, f64)]) -> NodeId {
     match held {
         [(one, _)] => *one,
         _ => mention,
     }
 }
+
+#[cfg(test)]
+#[path = "frame_state_tests.rs"]
+mod tests;
