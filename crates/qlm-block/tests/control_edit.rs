@@ -12,6 +12,22 @@ const ALLOWED: [&str; 2] = [
 ];
 /// The constant's name.
 const CONSTANT: &str = "CONTROL_RELATION";
+/// The engine source files that read edges without naming a relation (`Graph::out_edges`), each reviewed (#241,
+/// guardian): every one filters by relation except the out-degree counts in `numeric_step/offer.rs` (offer room) and
+/// `cycle/writes.rs` (budgets), which a control edge does change, so a control comparison holds only while no budget
+/// binds. A new caller fails here until it is reviewed and added.
+const UNTYPED_EDGE_READERS: [&str; 8] = [
+    "compose/edit_request.rs",
+    "compose/graph_edit.rs",
+    "compose/numeric_step/offer.rs",
+    "compose/reconstruct/replay.rs",
+    "compose/slot_step.rs",
+    "compose/spell_step.rs",
+    "cycle/writes.rs",
+    "slots/versions.rs",
+];
+/// The untyped edge reader's call.
+const UNTYPED_READ: &str = ".out_edges(";
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap() {
@@ -47,5 +63,23 @@ fn only_the_control_edit_names_its_relation() {
     assert!(
         found.is_empty(),
         "the control relation is named in {found:?}"
+    );
+}
+
+#[test]
+fn every_untyped_edge_reader_is_reviewed() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    sources(&root, &mut files);
+    let mut readers: Vec<String> = (files.iter())
+        .filter(|f| std::fs::read_to_string(f).unwrap().contains(UNTYPED_READ))
+        .map(|f| (f.strip_prefix(&root).unwrap().to_string_lossy()).replace('\\', "/"))
+        .collect();
+    readers.sort();
+    let mut reviewed: Vec<String> = UNTYPED_EDGE_READERS.iter().map(|s| s.to_string()).collect();
+    reviewed.sort();
+    assert_eq!(
+        readers, reviewed,
+        "an untyped edge reader was added or removed: review it against the control edit"
     );
 }

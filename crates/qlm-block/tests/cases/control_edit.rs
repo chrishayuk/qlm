@@ -125,13 +125,25 @@ fn a_control_edit_is_refused_typed_with_nothing_changed() {
         s.document().graph().len(),
         s.record().to_string(),
     );
-    for (edit, node) in [
-        (control(mention, question), mention),
-        (control(question, mention), mention),
-    ] {
+    let colon = token_node(&s, 1);
+    let mut refusals = vec![
+        (
+            control(mention, question),
+            ControlEditError::NotAToken(mention),
+        ),
+        (
+            control(question, mention),
+            ControlEditError::NotAToken(mention),
+        ),
+        (
+            control(question, question),
+            ControlEditError::SelfLoop(question),
+        ),
+    ];
+    for (edit, expected) in refusals.drain(..) {
         assert_eq!(
             s.apply_graph_edit(edit.clone()),
-            Err(GraphEditError::Control(ControlEditError::NotAToken(node))),
+            Err(GraphEditError::Control(expected)),
             "{edit:?}"
         );
         let after = (
@@ -142,4 +154,15 @@ fn a_control_edit_is_refused_typed_with_nothing_changed() {
         assert_eq!(after, before, "{edit:?} changed nothing");
     }
     assert!(control_edges(&s).is_empty() && s.graph_edits().is_empty());
+    // the same edge twice: the second is refused, typed, and the first stays the only one
+    s.push_unscored(id("3")).unwrap();
+    s.apply_graph_edit(control(question, colon)).unwrap();
+    assert_eq!(
+        s.apply_graph_edit(control(question, colon)),
+        Err(GraphEditError::Control(ControlEditError::Duplicate {
+            from: question,
+            to: colon
+        }))
+    );
+    assert_eq!(control_edges(&s), vec![(question, colon)]);
 }

@@ -186,7 +186,8 @@ class Session:
           moved or cleared like any other.
         - ``ControlEdge(from_, to)``: an edge of ``control.unused``, a relation no read addresses, between two Token
           nodes: the control arm of a graph-dependence comparison (predictions afterwards are expected bit-identical).
-          Refused with ``NotATokenNode``, ``RegionOpenEdit`` or ``GraphEditRefused`` (past a budget).
+          Refused with ``NotATokenNode``, ``RegionOpenEdit`` or ``GraphEditRefused`` (a self-loop, a duplicate, past a budget).
+          A control comparison holds only while no budget binds: it asserts equal refusals as well as probabilities.
 
         Every edit is checked whole before anything changes (a refused edit changes nothing), and refused after a
         failed push or during a push or a read. An accepted edit is recorded in ``record()[qlm.observe.GRAPH_EDITS_KEY]``

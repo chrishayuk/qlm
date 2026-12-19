@@ -193,6 +193,8 @@ fn token_edit_err(
             use b::compose::control_edit::ControlEditError as C;
             match c {
                 C::NotAToken(n) => (NotATokenNode::new_err(text), now(n), None),
+                C::SelfLoop(n) => (GraphEditRefused::new_err(text), now(n), None),
+                C::Duplicate { from, .. } => (GraphEditRefused::new_err(text), now(from), None),
                 C::RegionOpen => (RegionOpenEdit::new_err(text), None, None),
                 C::Write(_) => (GraphEditRefused::new_err(text), None, None),
             }

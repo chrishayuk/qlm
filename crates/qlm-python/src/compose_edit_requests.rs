@@ -117,8 +117,8 @@ impl MentionRepoint {
 
 /// A control edit request: the edge `from --control.unused--> to` between two Token nodes (StampedNodes; bare ints only
 /// at epoch 0), a relation no read addresses. The control arm of a graph-dependence comparison: predictions afterwards
-/// are expected bit-identical. Refused (NotATokenNode, RegionOpenEdit, or GraphEditRefused past a budget) with nothing
-/// changed.
+/// are expected bit-identical, valid while no budget binds. Refused (NotATokenNode, RegionOpenEdit, or GraphEditRefused for
+/// a self-loop, a duplicate or past a budget) with nothing changed.
 #[pyclass(module = "qlm", frozen, eq, skip_from_py_object)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct ControlEdge {

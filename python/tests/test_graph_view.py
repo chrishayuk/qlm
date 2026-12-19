@@ -426,7 +426,12 @@ def part6():
             check(False, "a control edge to a non-Token (not refused)")
         except E.NotATokenNode as e:
             check(e.node == E.StampedNode(10 ** 9, 0), f"a control edge to a non-Token is refused ({e})")
-        check(s.ids == ids and s.record() == rec, "the refused control edit changed nothing")
+        try:
+            s.apply_graph_edit(E.ControlEdge(toks[0], toks[0]))
+            check(False, "a control self-loop (not refused)")
+        except E.GraphEditRefused as e:
+            check(e.node == toks[0], f"a control self-loop is refused ({e})")
+        check(s.ids == ids and s.record() == rec, "the refused control edits changed nothing")
         s.apply_graph_edit(E.ControlEdge(toks[0], toks[3]))
         edits = s.record()[E.GRAPH_EDITS_KEY]
         check(len(edits) == 1 and edits[0][E.GRAPH_EDIT_KEYS["kind"]] == E.GRAPH_EDIT_KEYS["control_edge"],
