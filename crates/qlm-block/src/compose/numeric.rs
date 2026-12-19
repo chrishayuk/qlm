@@ -231,7 +231,7 @@ pub(super) fn offer_in_region(
         .open_region(question_budgets(state, &cfg.derive))
         .map_err(e)?;
     let made = (|| {
-        let records = write_records_bound(state, g, &t, bound).map_err(e)?;
+        let records = write_records_bound(state, g, &t, bound).map_err(|x| x.to_string())?;
         let prov = QuantityOp::Question.observed();
         let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
         let (d, nodes) = derive_on_graph(

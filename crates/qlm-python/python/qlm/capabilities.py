@@ -15,8 +15,9 @@
   ``invoke_step(..., bindings="with_repetition")`` lets one operand fill several slots (``multiply(x, x)``);
   ``write_constant(graph, value)`` writes a constant operand node (``add(x, 1)``), ``is_constant(graph, node)``;
   ``add_constant`` is its deprecated former name.
-- ``write_quantities(graph, state, derivations)``: records, the goal and the derivations as typed nodes of a
-  ``qlm.graph.Graph`` (Result nodes carry provenance "supplied" or "acquired" with the capability's id), and
+- ``derive_on_graph(graph, state, policy, **search)``: derives on a ``qlm.graph.Graph`` itself (records, the goal and
+  every Result written there, each level reading the last; Result nodes carry provenance "supplied" or "acquired"
+  with the capability's id; arguments as ``derive``), and
   ``answer_values(graph, goal)``: the answer distribution read back from the graph.
 
 Also ``trace_call`` (per-step execution records), effects (``Effect``, ``observe``, ``current_state``, ``versions``,
@@ -26,12 +27,12 @@ Also ``trace_call`` (per-step execution records), effects (``Effect``, ``observe
 Every bound is the caller's; a failed or over-budget call raises ``ValueError``, never a guess.
 """
 from ._engine import acquire, merge  # noqa: F401
-from ._engine import Capability, Library, answer_values, call_operation, capability_id, write_quantities  # noqa: F401
+from ._engine import Capability, Library, answer_values, call_operation, capability_id, derive_on_graph  # noqa: F401
 from ._engine import BindTable, CountedKeys, Invocable, invoke_step, operands, state_features  # noqa: F401
 from ._engine import is_constant, write_constant  # noqa: F401
 
 __all__ = [
-    "acquire", "merge", "call_operation", "capability_id", "Library", "Capability", "write_quantities", "answer_values",
+    "acquire", "merge", "call_operation", "capability_id", "Library", "Capability", "derive_on_graph", "answer_values",
     "Invocable", "CountedKeys", "BindTable", "operands", "state_features", "invoke_step", "write_constant", "is_constant",
 ]
 

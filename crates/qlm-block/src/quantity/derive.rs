@@ -146,7 +146,7 @@ pub fn derive(
         max_dense_values: 0,
     });
     let t = QuantityTypes::intern(&mut g);
-    let records = write_records(state, &mut g, &t).map_err(e)?;
+    let records = write_records(state, &mut g, &t).map_err(|x| x.to_string())?;
     let goal = g
         .add_node(NodeKind::Goal, QuantityOp::Question.observed())
         .map_err(e)?;

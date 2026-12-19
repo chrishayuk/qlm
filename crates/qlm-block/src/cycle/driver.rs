@@ -206,15 +206,20 @@ pub fn run_cycle(
                 }
                 other => {
                     g.discard_region(&region).map_err(err)?;
-                    if let (
-                        OnStateRefusal::Fail,
+                    // a graph write the graph or the write contract refused: one failure, however it was written
+                    let written = match &other {
                         Err(StepRefusal {
                             reason: RefusalReason::State(e),
                             ..
-                        }),
-                    ) = (cfg.search.state, &other)
-                    {
-                        return Err(SearchError::StateWrite(format!("{e:?}")).into());
+                        }) => Some(format!("{e:?}")),
+                        Err(StepRefusal {
+                            reason: RefusalReason::Write(e),
+                            ..
+                        }) => Some(format!("{e:?}")),
+                        _ => None,
+                    };
+                    if let (OnStateRefusal::Fail, Some(e)) = (cfg.search.state, written) {
+                        return Err(SearchError::StateWrite(e).into());
                     }
                     refused[k] += 1;
                     if matches!(

@@ -41,6 +41,14 @@ pub(crate) fn state_err(e: g::StateError) -> PyErr {
     })
 }
 
+/// A write list the write contract refused (nothing of it was written), as the typed-state exception.
+pub(crate) fn write_err(e: qlm_block::cycle::WriteRefusal) -> PyErr {
+    match e {
+        qlm_block::cycle::WriteRefusal::State(e) => state_err(e),
+        e => StateError::new_err(e.to_string()),
+    }
+}
+
 const KINDS: [(&str, g::NodeKind); 9] = [
     ("token", g::NodeKind::Token),
     ("sentence", g::NodeKind::Sentence),

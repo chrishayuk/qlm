@@ -86,6 +86,7 @@ fn apply_refusal(r: fx::Refusal) -> PyErr {
         fx::Refusal::Budget(e) => refusal("budget", None, None, format!("{e:?}")),
         fx::Refusal::Effect(e) => evaluate_refusal(e),
         fx::Refusal::State(e) => refusal("state", None, None, state_err(e).to_string()),
+        fx::Refusal::Write(e) => refusal("write", None, None, e.to_string()),
         fx::Refusal::Mode(m) => refusal(
             "mode",
             None,

@@ -123,7 +123,7 @@ pub enum Applied {
 }
 
 /// Why an application wrote nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     /// The bindings do not fit: not one distinct entity node per role.
     Bindings(&'static str),
@@ -141,6 +141,8 @@ pub enum Refusal {
     Effect(effect::Refusal),
     /// The graph refused a read or a write (a state budget, a malformed chain).
     State(StateError),
+    /// The write contract refused a write list (nothing of it was written).
+    Write(crate::cycle::WriteRefusal),
     /// An execution mode an effect cannot be labelled with (`Verified`, `UnverifiedNative`).
     Mode(Execution),
     /// A capability whose id is not its effect's content id.
@@ -281,7 +283,8 @@ pub fn apply_versions_counted(
             let read: Vec<NodeId> = nodes.iter().flatten().copied().chain(source).collect();
             in_region(g, bounds.region, |g| {
                 let v = Value::Int(BigInt::from(value));
-                let r = write_result(g, (t.value, t.derived_from), v, &read, prov)?;
+                let r = write_result(g, (t.value, t.derived_from), v, &read, prov)
+                    .map_err(Refusal::Write)?;
                 Ok((r, vec![]))
             })
             .map(|(result, _)| Applied::Answer { result, value })
@@ -363,7 +366,7 @@ fn check_bindings(
 fn in_region(
     g: &mut Graph,
     budgets: StateBudgets,
-    write: impl FnOnce(&mut Graph) -> Result<(NodeId, Vec<Option<NodeId>>), StateError>,
+    write: impl FnOnce(&mut Graph) -> Result<(NodeId, Vec<Option<NodeId>>), Refusal>,
 ) -> Result<(NodeId, Vec<Option<NodeId>>), Refusal> {
     let region = g.open_region(budgets).map_err(Refusal::State)?;
     match write(g) {
@@ -379,8 +382,14 @@ fn in_region(
         },
         Err(err) => {
             g.discard_region(&region).map_err(Refusal::State)?;
-            Err(Refusal::State(err))
+            Err(err)
         }
+    }
+}
+
+impl From<StateError> for Refusal {
+    fn from(e: StateError) -> Self {
+        Refusal::State(e)
     }
 }
 

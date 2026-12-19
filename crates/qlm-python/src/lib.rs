@@ -39,7 +39,7 @@
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
 //! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
-//!   the working graph (`write_quantities`, `answer_values`);
+//!   the working graph (`derive_on_graph`, `answer_values`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
