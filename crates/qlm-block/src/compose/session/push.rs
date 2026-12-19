@@ -320,7 +320,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                 return Ok(Some(v.unk));
             }
             self.incomplete = true;
-            s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin)?;
+            let applied = s.push_symbol(&mut self.doc.graph_mut(), open.goal, tok, origin)?;
+            self.written.extend(applied);
             return Ok(None);
         }
         if tok != v.spell_id() {
@@ -330,7 +331,8 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let room = (self.base.check_push(v.unk as usize)).map_err(|e| e.to_string());
         self.incomplete = true;
         let left = self.max_tokens - self.pushed;
-        let (region, goal) = s.begin(&mut self.doc.graph_mut(), &lp, origin, left)?;
+        let (region, goal, applied) = s.begin(&mut self.doc.graph_mut(), &lp, origin, left)?;
+        self.written.extend(applied);
         let depth = self.doc.graph().open_regions();
         self.spelling = Some(Spelling {
             region,
