@@ -118,7 +118,26 @@ stage:
 | copy and evidence steps | `steps_*` | fitted with autodiff |
 | H1/K4 roles | `h1_*`, `k4_*` | not omitted: deferred to N0-roles |
 
-Stages 1-4 (including 2b) are native-0a: language only. Stages 5-7 are native-0b.
+Stages 1-4 (including 2b) are native-0a: language only.
+
+**Waiting on read wiring (19 Dec).** Format 3 refuses every read section (`NativeRefusal::UnwiredRead`)
+until an engine PR wires that read to its policy groups. That PR must also test that the declared budget
+controls the read. This was the guardian's finding on #238: a read under a null policy would claim a policy
+nothing reads. Stages 5-7 wait on those PRs:
+
+| Stage | Sections | Waiting on |
+|---|---|---|
+| 5 | `exact_memory`, `mixture` | read-wiring PR for the counted memory |
+| 6 | `spell` | read-wiring PR for spelling |
+| 7 | `slots`, `numeric_read`, `read_policy`, `read_templates`, `composition` | read-wiring PR for the numeric read and the composition, plus S3 holder edges and L1 |
+
+Requested order, pre-training's choice:
+1. The numeric read and the composition, with whatever read they require. The five-arm 0b comparison and
+   all four capability sets depend on it.
+2. Spelling, if the numeric read needs numbers outside the vocabulary.
+3. The counted memory last. It is a language gain, not a capability.
+
+N0a is unaffected: its sections are all model parts. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
 - `interaction`: DB-19, no section.
