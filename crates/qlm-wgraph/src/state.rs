@@ -40,6 +40,10 @@ pub enum NodeKind {
     Goal,
     /// An occurrence of a model-graph capability in the working state.
     Capability,
+    /// One settled read's support for the value it read under one identity assignment (several candidates for a
+    /// mention): the value, the candidates taken, and what it was derived from. Derived, read only as a read's
+    /// account.
+    Support,
 }
 
 /// The content identity of an immutable model-graph object (for a capability, its

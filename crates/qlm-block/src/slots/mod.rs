@@ -26,6 +26,8 @@
 
 pub mod read;
 pub(crate) mod referents;
+pub mod support;
+pub use support::{read_support, ReadSupport, SLOT_SUPPORT, SUPPORT_VALUE, SUPPORT_VIA};
 mod retention;
 pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
@@ -37,11 +39,13 @@ pub use read::ReadTables;
 pub use session::SlotSession;
 
 use crate::cycle::construct::{labelled, IdentityPolicy};
+use crate::cycle::identity::PendingRole;
 use crate::cycle::{apply_writes, GraphWrite, Place, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{shared_graph, Graph, Mode, NodeKind, Provenance, SharedGraph, StateBudgets};
+use referents::Referred;
 use std::collections::BTreeMap;
 
 /// The memory's data and read parameters.
@@ -102,6 +106,7 @@ pub struct Fact {
 
 /// Identity retained until the caller has chosen the observable projection.
 /// Weight is the existing maximum over paths to this specific node.
+#[derive(Clone, Debug)]
 pub(crate) struct Offer {
     pub(crate) node: NodeId,
     pub(crate) word: u32,
@@ -380,10 +385,38 @@ impl<'a> SlotView<'a> {
         let (max, pins, identity) = limit;
         let mut referents = referents::Referents::new(self.g, identity);
         let mut list = Vec::with_capacity(3 * writes.len());
+        let mut waiting: Vec<NodeId> = Vec::new();
         for (i, ((key, key_at), class, (value, value_at))) in writes.into_iter().enumerate() {
             // Entities in allocation order, even for non-final values: each mention's referent from its identity set
             let holder = referents.of(&mut list, key, mention(key_at), &observed_prov)?;
             let target = referents.of(&mut list, value, mention(value_at), &observed_prov)?;
+            let (holder, target) = match (holder, target) {
+                (Referred::One(h), Referred::One(t)) => (h, t),
+                // a binding never takes a share: it waits on each of its unresolved mentions (holder's, target's or
+                // both), each in its own Sentence, so resolving any of them wakes it
+                (holder, target) => {
+                    let unresolved = [(holder, key, key_at), (target, value, value_at)];
+                    for (r, word, at) in unresolved {
+                        if r != Referred::Several {
+                            continue;
+                        }
+                        let Some(Place::Node(m)) = mention(at) else {
+                            return Err(SlotWriteError::Unscoped { word });
+                        };
+                        if !waiting.contains(&m) && !self.waits(m, PendingRole::Binding)? {
+                            let scope =
+                                (self.sentence_of(m)).ok_or(SlotWriteError::Unscoped { word })?;
+                            list.push(GraphWrite::Pending {
+                                at: Place::Node(m),
+                                scope: Place::Node(scope),
+                                role: PendingRole::Binding,
+                            });
+                            waiting.push(m);
+                        }
+                    }
+                    continue;
+                }
+            };
             if final_write[&(key, class)] == i {
                 let new = versions::nodes_added(&list);
                 let existing = match holder {
@@ -416,11 +449,34 @@ impl<'a> SlotView<'a> {
         Ok(list)
     }
 
-    /// Read weights of the values addressed by `focus` (see the module docs), sorted by value;
-    /// Excluded values are removed. Empty for no match or an invalid address (as for Address).
-    pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
-        self.checked_weights(focus, cfg, exclude)
+    /// Read weights of the values addressed by `focus` (see the module docs), sorted by value, over at most
+    /// `max_assignments` identity assignments ([`support`]). Excluded values are removed. Empty for no match or an
+    /// invalid address (as for Address).
+    pub fn weights(
+        &self,
+        focus: &[u32],
+        cfg: &SlotConfig,
+        exclude: &[u32],
+        max_assignments: usize,
+    ) -> Vec<(u32, f64)> {
+        self.checked_weights(focus, cfg, exclude, max_assignments)
             .unwrap_or_default()
+    }
+
+    /// Whether `node` already waits for `role`.
+    fn waits(&self, node: NodeId, role: PendingRole) -> Result<bool, SlotWriteError> {
+        Ok((crate::cycle::identity::pending(self.g, node)
+            .map_err(|e| SlotWriteError::from(e.to_string()))?)
+        .iter()
+        .any(|p| p.0 == role))
+    }
+
+    /// The Sentence a Token belongs to: the newest Sentence node before it (a sentence's node is written before its
+    /// first Token). None on a graph without sentences (the pure memory).
+    fn sentence_of(&self, token: NodeId) -> Option<NodeId> {
+        (0..token)
+            .rev()
+            .find(|&n| self.g.kind(n) == Some(NodeKind::Sentence))
     }
 
     /// Every in-scope Entity matching a display word ([`labelled`]). A label alone never
@@ -498,50 +554,65 @@ impl<'a> SlotView<'a> {
         focus: &[u32],
         cfg: &SlotConfig,
         exclude: &[u32],
+        max_assignments: usize,
     ) -> Result<Vec<(u32, f64)>, String> {
-        self.offers(focus, cfg, exclude).map(project)
+        self.offers(focus, cfg, exclude, max_assignments)
+            .map(project)
     }
 
-    /// The start and excluded nodes of a read of `focus` (excluding `exclude`): each word's one referent
-    /// ([`SlotView::referent`]; a word with none is skipped). A word several Entities carry is refused, never read
-    /// as their pool (S2a: a read over several candidates is S2b's, through identity shares or a pending wait).
-    pub(crate) fn scope(
+    /// The scope of a read of `focus` excluding `exclude` ([`support::read_scope`]): its identity assignments, at most
+    /// `max_assignments`.
+    pub(crate) fn read_scope(
         &self,
         focus: &[u32],
         exclude: &[u32],
-    ) -> Result<(Vec<NodeId>, Vec<NodeId>), SlotWriteError> {
-        let referents = |words: &[u32]| -> Result<Vec<NodeId>, SlotWriteError> {
-            let mut out = Vec::new();
-            for &w in words {
-                out.extend(self.referent(w)?);
-            }
-            Ok(out)
-        };
-        let mut starts = referents(focus)?;
-        starts.sort_unstable();
-        starts.dedup();
-        let mut excluded = starts.clone();
-        excluded.extend(referents(exclude)?);
-        Ok((starts, excluded))
+        max_assignments: usize,
+    ) -> Result<support::ReadScope, SlotWriteError> {
+        support::read_scope(self.g, focus, exclude, max_assignments)
     }
-    /// Common address step for word prediction and settlement. Preserve every
-    /// distinct destination until the read explicitly requests word weights.
+
+    /// Common address step for word prediction and settlement: the marginal over the read's identity assignments,
+    /// `Σ_a P(a) · offer_a` per value node ([`support`]). One assignment (every resolved read) is its own offers,
+    /// unchanged. Preserve every distinct destination until the read explicitly requests word weights.
     pub(crate) fn offers(
         &self,
         focus: &[u32],
         cfg: &SlotConfig,
         exclude: &[u32],
+        max_assignments: usize,
+    ) -> Result<Vec<Offer>, String> {
+        let scope = self.read_scope(focus, exclude, max_assignments)?;
+        let per = self.assignment_offers(&scope, cfg)?;
+        Ok(marginal(&scope, per))
+    }
+
+    /// Each assignment's own offers, in assignment order.
+    pub(crate) fn assignment_offers(
+        &self,
+        scope: &support::ReadScope,
+        cfg: &SlotConfig,
+    ) -> Result<Vec<Vec<Offer>>, String> {
+        (scope.assignments.iter())
+            .map(|a| self.offers_from(&a.starts, &scope.excluded(a), cfg))
+            .collect()
+    }
+
+    /// The offers of a walk from `starts` (each excluded from the destinations with `excluded`).
+    fn offers_from(
+        &self,
+        starts: &[NodeId],
+        excluded: &[NodeId],
+        cfg: &SlotConfig,
     ) -> Result<Vec<Offer>, String> {
         use qlm_wgraph::policies::ReadAddress;
-        let (starts, excluded) = self.scope(focus, exclude)?;
         let Some(&first) = starts.first() else {
             return Ok(vec![]);
         };
-        self.check_heads(&starts, cfg)?;
+        self.check_heads(starts, cfg)?;
         let Some(types) = self.version_types()? else {
             return Ok(vec![]);
         };
-        let walk = self.walk(&starts, &excluded, cfg, &types);
+        let walk = self.walk(starts, excluded, cfg, &types);
         let ranked = walk
             .scores(self.g, first)
             .map_err(|e| format!("slot address: {e:?}"))?;
@@ -564,6 +635,24 @@ impl<'a> SlotView<'a> {
             })
             .collect()
     }
+}
+
+/// The read's offers: one assignment's own (the resolved read, bit for bit), or each value node at
+/// `Σ_a P(a) · offer_a(v)` in node order.
+pub(crate) fn marginal(scope: &support::ReadScope, mut per: Vec<Vec<Offer>>) -> Vec<Offer> {
+    if per.len() == 1 && scope.assignments[0].p == 1.0 {
+        return per.swap_remove(0);
+    }
+    let mut sum: BTreeMap<NodeId, (u32, f64)> = BTreeMap::new();
+    for (a, offers) in scope.assignments.iter().zip(per) {
+        for o in offers {
+            let at = sum.entry(o.node).or_insert((o.word, 0.0));
+            at.1 += a.p * o.weight;
+        }
+    }
+    (sum.into_iter())
+        .map(|(node, (word, weight))| Offer { node, word, weight })
+        .collect()
 }
 
 impl SlotMemory {
@@ -636,8 +725,9 @@ impl SlotMemory {
         Ok(())
     }
 
-    /// Read weights of the values addressed by `focus` ([`SlotView::weights`]).
+    /// Read weights of the values addressed by `focus` ([`SlotView::weights`]), under the memory's declared
+    /// assignment limit.
     pub fn weights(&self, focus: &[u32], cfg: &SlotConfig, exclude: &[u32]) -> Vec<(u32, f64)> {
-        SlotView::of(&self.g.borrow()).weights(focus, cfg, exclude)
+        SlotView::of(&self.g.borrow()).weights(focus, cfg, exclude, self.identity.max_assignments)
     }
 }

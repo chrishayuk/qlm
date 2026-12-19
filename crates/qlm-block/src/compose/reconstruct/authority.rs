@@ -42,7 +42,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 35] = [
+pub const DERIVED_TYPES: [&str; 38] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -75,6 +75,10 @@ pub const DERIVED_TYPES: [&str; 35] = [
     crate::compose::slot_step::SLOT_CLOCK,
     crate::compose::slot_step::SLOT_CONDITION,
     crate::compose::slot_step::SLOT_FOCUS,
+    // a slot read's support over several identities (crate::slots::support)
+    crate::slots::SLOT_SUPPORT,
+    crate::slots::SUPPORT_VALUE,
+    crate::slots::SUPPORT_VIA,
     // the slot versions (crate::slots::versions::names), written by a committed transition or an edit
     crate::slots::versions::names::VALUE_OF,
     crate::slots::versions::names::REVISION,
@@ -128,6 +132,8 @@ pub fn node_is_authoritative(g: &Graph, n: NodeId) -> bool {
     match g.kind(n) {
         Some(NodeKind::Token | NodeKind::Capability) => true,
         Some(NodeKind::Result) => is_committed(g, n),
+        // a read's account: derived, rebuilt by replay
+        Some(NodeKind::Support) => false,
         _ => false,
     }
 }

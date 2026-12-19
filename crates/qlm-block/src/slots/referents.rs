@@ -3,13 +3,24 @@
 //! Entity on the graph, one this list introduced, or a new one (a `Node` write with its label). A mention node (the
 //! Token of the word) gets its whole identity set in the same list ([`GraphWrite::Identity`]), once.
 //!
-//! A binding needs one referent: a set of several candidates is refused ([`SlotWriteError::Unresolved`]), never
-//! resolved by a pick.
+//! A mention whose identity set was written earlier (at its Token's push, S2b) keeps it: the set is reused, never
+//! constructed again. A binding needs one referent: a set of several candidates is [`Referred::Several`], and the
+//! caller waits ([`crate::cycle::identity::PendingRole::Binding`]), never picks.
 
 use super::{versions, SlotWriteError};
 use crate::cycle::construct::{construct, sole, IdentityPolicy, Referent};
+use crate::cycle::identity::candidates;
 use crate::cycle::{GraphWrite, Place, ENTITY_WORD};
 use qlm_wgraph::{Graph, NodeKind, Provenance};
+
+/// A mention's referent for a binding.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Referred {
+    /// Its one referent.
+    One(Place),
+    /// Several candidates: unresolved.
+    Several,
+}
 
 /// The referents of one write list being planned.
 pub(crate) struct Referents<'a> {
@@ -17,8 +28,9 @@ pub(crate) struct Referents<'a> {
     policy: &'a IdentityPolicy,
     /// The Entities this list introduces: (word, node index in the list).
     local: Vec<(u32, usize)>,
-    /// The mentions already given their set in this list.
-    identified: Vec<Place>,
+    /// The mentions already given their set in this list, with the referent that set gave: a later write naming the
+    /// same mention reuses it, never constructs again (which would propose another candidate beside it).
+    identified: Vec<(Place, Referred)>,
 }
 
 impl<'a> Referents<'a> {
@@ -39,7 +51,27 @@ impl<'a> Referents<'a> {
         word: u32,
         mention: Option<Place>,
         provenance: &Provenance,
-    ) -> Result<Place, SlotWriteError> {
+    ) -> Result<Referred, SlotWriteError> {
+        if let Some((_, r)) =
+            (mention.as_ref()).and_then(|m| self.identified.iter().find(|(p, _)| p == m))
+        {
+            return Ok(r.clone());
+        }
+        if let Some(Place::Node(n)) = &mention {
+            let set = candidates(self.g, *n).map_err(|e| SlotWriteError::from(e.to_string()))?;
+            if !set.is_empty() {
+                if let Some(c) = set
+                    .iter()
+                    .find(|c| self.g.kind(c.node) != Some(NodeKind::Entity))
+                {
+                    return Err(SlotWriteError::NotEntity(c.node));
+                }
+                return Ok(match set.as_slice() {
+                    [c] => Referred::One(Place::Node(c.node)),
+                    _ => Referred::Several,
+                });
+            }
+        }
         let set =
             construct(self.g, word, &self.local, self.policy).map_err(SlotWriteError::Identity)?;
         let one = sole(&set);
@@ -65,18 +97,17 @@ impl<'a> Referents<'a> {
             };
             placed.push((p, weight, reason));
         }
+        let referred = match one {
+            Some(_) => Referred::One(placed[0].0.clone()),
+            None => Referred::Several,
+        };
         if let Some(m) = mention {
-            if !self.identified.contains(&m) {
-                self.identified.push(m.clone());
-                list.push(GraphWrite::Identity {
-                    mention: m,
-                    candidates: placed.clone(),
-                });
-            }
+            self.identified.push((m.clone(), referred.clone()));
+            list.push(GraphWrite::Identity {
+                mention: m,
+                candidates: placed,
+            });
         }
-        match one {
-            Some(_) => Ok(placed.swap_remove(0).0),
-            None => Err(SlotWriteError::Unresolved { word }),
-        }
+        Ok(referred)
     }
 }

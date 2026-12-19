@@ -36,7 +36,7 @@ fails, report = [], {}
 
 
 # One Entity per word, created at its first mention: the identity policy the slot memory declares (C3, S2a).
-IDENTITY = {"lexical": 1.0, "introduced": 1.0, "introduced_beside": 0.0, "max_candidates": 1}
+IDENTITY = {"lexical": 1.0, "introduced": 1.0, "introduced_beside": 0.0, "max_candidates": 1, "max_assignments": 1}
 
 def check(ok, what):
     print(("  ok   " if ok else "  FAIL ") + what, flush=True)

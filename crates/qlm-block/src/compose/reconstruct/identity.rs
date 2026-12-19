@@ -28,8 +28,12 @@ pub const CONSTRUCTION: usize = usize::MAX;
 pub enum LogicalKey {
     Token(usize),
     Capability(ModelRef),
-    /// An Entity of the slot memory, by its word (as written).
-    Entity(String),
+    /// An Entity of the slot memory: its word (as written) and its rank among the Entities carrying that word, in
+    /// creation order from 1, which replay reproduces. Namesakes (C3) are distinct keys, never paired by word alone.
+    Entity {
+        word: String,
+        ordinal: usize,
+    },
     /// A quantity mention: its Token's index and its offset there (as written).
     Mention {
         token: usize,
@@ -47,7 +51,7 @@ impl std::fmt::Display for LogicalKey {
         match self {
             LogicalKey::Token(i) => write!(f, "Token {i}"),
             LogicalKey::Capability(m) => write!(f, "Capability {:02x?}", &m.0[..4]),
-            LogicalKey::Entity(w) => write!(f, "Entity {w}"),
+            LogicalKey::Entity { word, ordinal } => write!(f, "Entity {word} #{ordinal}"),
             LogicalKey::Mention { token, offset } => write!(f, "mention {offset} of Token {token}"),
             LogicalKey::Anchored {
                 anchor,
@@ -68,7 +72,7 @@ pub struct KeyMap {
     nodes: HashMap<LogicalKey, NodeId>,
     /// Anchored nodes made, by (anchor, kind).
     made: HashMap<(usize, NodeKind), usize>,
-    /// Keys more than one node has (two Entities of one word, two mentions at one offset): such a key names no
+    /// Keys more than one node has (two mentions at one offset): such a key names no
     /// node ([`KeyMap::node`]) and is ambiguous ([`KeyMap::is_ambiguous`]), never paired by position.
     duplicates: std::collections::HashSet<LogicalKey>,
 }
@@ -90,6 +94,9 @@ impl KeyMap {
             }
         }
         let mut map = KeyMap::default();
+        // each word's Entities so far, in creation (node) order
+        let mut namesakes: std::collections::HashMap<String, usize> =
+            std::collections::HashMap::new();
         for n in 0..g.len() {
             let kind = g.kind(n).unwrap_or_default();
             let mention = || {
@@ -103,10 +110,18 @@ impl KeyMap {
             let key = match kind {
                 NodeKind::Token => token_index(n).map(LogicalKey::Token),
                 NodeKind::Capability => g.model_ref(n).map(LogicalKey::Capability),
-                NodeKind::Entity => {
-                    (word.and_then(|t| g.attr(n, t))).map(|w| LogicalKey::Entity(w.to_string()))
-                }
+                NodeKind::Entity => (word.and_then(|t| g.attr(n, t))).map(|w| {
+                    let word = w.to_string();
+                    let ordinal = namesakes.entry(word.clone()).or_insert(0);
+                    *ordinal += 1;
+                    LogicalKey::Entity {
+                        word,
+                        ordinal: *ordinal,
+                    }
+                }),
                 NodeKind::Quantity => mention(),
+                // anchored: its read Token's settlement, ordered as written (by assignment, then value)
+                NodeKind::Support => None,
                 _ => None,
             };
             let key = key.unwrap_or_else(|| {
@@ -262,18 +277,34 @@ mod tests {
         g
     }
 
+    fn entity(word: &str, ordinal: usize) -> LogicalKey {
+        LogicalKey::Entity {
+            word: word.into(),
+            ordinal,
+        }
+    }
+
     #[test]
-    fn a_key_two_nodes_have_is_ambiguous_and_names_no_node() {
+    fn namesakes_have_distinct_keys_by_their_rank_among_the_word_s_entities() {
         let g = with_entities(&["5", "5", "7"]);
         let keys = KeyMap::of(&g, &[]);
-        let (five, seven) = (
-            LogicalKey::Entity("5".into()),
-            LogicalKey::Entity("7".into()),
+        let (five, again, seven) = (entity("5", 1), entity("5", 2), entity("7", 1));
+        for k in [&five, &again, &seven] {
+            assert!(!keys.is_ambiguous(k), "{k}");
+        }
+        assert_eq!(keys.node(&five), Some(2));
+        assert_eq!(
+            keys.node(&again),
+            Some(3),
+            "the second Entity of a word is named"
         );
-        assert!(keys.is_ambiguous(&five) && !keys.is_ambiguous(&seven));
-        assert_eq!(keys.node(&five), None, "never paired by position");
         assert_eq!(keys.node(&seven), Some(4));
-        assert!(!keys.same_anchor(&KeyMap::of(&with_entities(&["5", "7"]), &[]), &five));
+        assert_eq!(again.to_string(), "Entity 5 #2");
+        // a graph with one Entity of the word has no second one to name
+        assert_eq!(
+            KeyMap::of(&with_entities(&["5", "7"]), &[]).node(&again),
+            None
+        );
         assert_eq!(keys.node(&LogicalKey::Token(1)), Some(1));
     }
 

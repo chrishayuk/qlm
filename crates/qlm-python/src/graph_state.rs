@@ -49,7 +49,7 @@ pub(crate) fn write_err(e: qlm_block::cycle::WriteRefusal) -> PyErr {
     }
 }
 
-const KINDS: [(&str, g::NodeKind); 9] = [
+const KINDS: [(&str, g::NodeKind); 10] = [
     ("token", g::NodeKind::Token),
     ("sentence", g::NodeKind::Sentence),
     ("entity", g::NodeKind::Entity),
@@ -59,6 +59,7 @@ const KINDS: [(&str, g::NodeKind); 9] = [
     ("result", g::NodeKind::Result),
     ("goal", g::NodeKind::Goal),
     ("capability", g::NodeKind::Capability),
+    ("support", g::NodeKind::Support),
 ];
 
 pub(crate) fn kind(s: &str) -> PyResult<g::NodeKind> {

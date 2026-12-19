@@ -26,6 +26,7 @@ pub mod keys {
     pub const INTRODUCED: &str = "introduced";
     pub const INTRODUCED_BESIDE: &str = "introduced_beside";
     pub const MAX_CANDIDATES: &str = "max_candidates";
+    pub const MAX_ASSIGNMENTS: &str = "max_assignments";
 }
 
 /// How a mention's identity set is constructed (model data).
@@ -39,6 +40,9 @@ pub struct IdentityPolicy {
     pub introduced_beside: f64,
     /// The most candidates a set may hold (at least one).
     pub max_candidates: usize,
+    /// The most identity assignments one read may marginalise over (at least one): the product of its focus
+    /// mentions' set sizes. A read over more is refused, never truncated (C3, S2b).
+    pub max_assignments: usize,
 }
 
 /// Why a policy is not one [`construct`] can run.
@@ -48,6 +52,8 @@ pub enum PolicyError {
     Weight { name: &'static str, value: f64 },
     /// `max_candidates` is 0.
     NoCandidates,
+    /// `max_assignments` is 0.
+    NoAssignments,
 }
 
 impl std::fmt::Display for PolicyError {
@@ -59,13 +65,16 @@ impl std::fmt::Display for PolicyError {
             PolicyError::NoCandidates => {
                 write!(f, "identity policy: max_candidates must be at least 1")
             }
+            PolicyError::NoAssignments => {
+                write!(f, "identity policy: max_assignments must be at least 1")
+            }
         }
     }
 }
 
 impl IdentityPolicy {
     /// Checks every field: `lexical` and `introduced` finite and above zero, `introduced_beside` finite and not
-    /// negative, `max_candidates` at least one.
+    /// negative, `max_candidates` and `max_assignments` at least one.
     pub fn check(&self) -> Result<(), PolicyError> {
         let positive = [
             (keys::LEXICAL, self.lexical),
@@ -83,8 +92,9 @@ impl IdentityPolicy {
                 value: beside,
             });
         }
-        match self.max_candidates {
-            0 => Err(PolicyError::NoCandidates),
+        match (self.max_candidates, self.max_assignments) {
+            (0, _) => Err(PolicyError::NoCandidates),
+            (_, 0) => Err(PolicyError::NoAssignments),
             _ => Ok(()),
         }
     }
