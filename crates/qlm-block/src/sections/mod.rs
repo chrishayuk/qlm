@@ -457,7 +457,10 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    pub(super) fn to_parts(&self, vocab: &[String]) -> Result<(Vec<(&'static str, Value)>, Out)> {
+    pub(in crate::sections) fn to_parts(
+        &self,
+        vocab: &[String],
+    ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
         let ms = &self.model;

@@ -30,8 +30,6 @@ pub struct NativeModel {
     pub provenance: Value,
 }
 
-/// Keys of [`NativeModel::config`] that the writer sets.
-
 fn sourced(p: &Value) -> bool {
     p.get("writer").is_some_and(Value::is_string)
         && p.get("sources").and_then(Value::as_array).is_some_and(|s| {
