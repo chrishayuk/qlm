@@ -46,7 +46,7 @@ pub const AUTHORITATIVE_TYPES: [&str; 10] = [
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 36] = [
+pub const DERIVED_TYPES: [&str; 37] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -65,6 +65,7 @@ pub const DERIVED_TYPES: [&str; 36] = [
     crate::cycle::selection::names::AWAITS,
     quantity::SAID_VALUE,
     quantity::LENGTH,
+    quantity::RECORDS,
     // the effects' and invocations' state (crate::effects, crate::invoke::constant)
     effect::NUMBER,
     effect::UNKNOWN,

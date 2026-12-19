@@ -201,9 +201,21 @@ pub fn run_cycle(
                     break 'depths;
                 }
                 Ok(a)
-                    if !a.results.is_empty()
+                    if !a.reused
+                        && !a.results.is_empty()
                         && a.results.iter().all(|&r| r >= start)
                         && a.event.is_none_or(|e| e >= start) =>
+                {
+                    a
+                }
+                // an equivalent computation the graph already held: nothing written in the region, every result
+                // before it, no event (constitution rule 4)
+                Ok(a)
+                    if a.reused
+                        && !a.results.is_empty()
+                        && a.results.iter().all(|&r| r < start)
+                        && a.event.is_none()
+                        && g.len() == start =>
                 {
                     a
                 }
@@ -233,6 +245,7 @@ pub fn run_cycle(
                             RefusalClass::ResultBound => cut.result_bound += 1,
                             RefusalClass::Budget => cut.budget += 1,
                             RefusalClass::Range => cut.range += 1,
+                            RefusalClass::Undecided => cut.undecided += 1,
                             // a spent application stopped the cycle above (Status::Spent, its own cut)
                             RefusalClass::Spent => {}
                         }
@@ -387,6 +400,7 @@ struct Cuts {
     range: usize,
     unexamined: usize,
     max_steps: usize,
+    undecided: usize,
     stopped: Option<usize>,
 }
 
@@ -446,6 +460,12 @@ impl Cuts {
                 self.max_steps,
                 CutBy::MaxSteps {
                     unextended: self.max_steps,
+                },
+            ),
+            (
+                self.undecided,
+                CutBy::Undecided {
+                    refused: self.undecided,
                 },
             ),
         ];
