@@ -262,8 +262,11 @@ pub fn revision(g: &Graph, mention: NodeId) -> Result<Option<NodeId>, IdentityRe
 /// A pin itself holds qualified candidates, not another mention head.
 pub fn read_under_identity(g: &Graph, c: NodeId, d: NodeId) -> Result<bool, IdentityReadError> {
     if is_revision(g, d) {
-        validate_pin(g, d)?;
-        return Ok(true);
+        let mention = pin_owner(g, d)?;
+        return Ok(g
+            .types
+            .get(DERIVED_FROM)
+            .is_some_and(|rel| g.edges(c, rel).iter().any(|e| e.dst == mention)));
     }
     let read = history(g, d)?;
     Ok(read.is_empty()
@@ -280,14 +283,17 @@ fn owner(g: &Graph, r: NodeId) -> Option<NodeId> {
     }
 }
 
-fn validate_pin(g: &Graph, r: NodeId) -> Result<(), IdentityReadError> {
+/// A pin is metadata for a dependency on its owner. Validate both ends
+/// before any consumer treats it as evidence about that dependency.
+pub(crate) fn pin_owner(g: &Graph, r: NodeId) -> Result<NodeId, IdentityReadError> {
     let mention = owner(g, r).ok_or(IdentityReadError::Head { mention: r })?;
-    validate_revision(g, mention, r)
+    validate_revision(g, mention, r)?;
+    Ok(mention)
 }
 
 pub(super) fn validate_dependency(g: &Graph, n: NodeId) -> Result<(), IdentityReadError> {
     if is_revision(g, n) {
-        validate_pin(g, n)
+        pin_owner(g, n).map(|_| ())
     } else {
         history(g, n).map(|_| ())
     }

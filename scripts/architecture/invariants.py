@@ -23,6 +23,7 @@ CASES = {
         ("qlm_block", "cycle::selection::tests::another_holder_keeps_the_offer_and_stale_expiry_is_idempotent"),
     ],
     "ARCH-05": [
+        ("qlm_block", "quantity::holders::tests::a_revision_pin_is_evidence_for_its_operand_and_cannot_replace_it"),
         ("qlm_block", "cycle::identity::tests::revisions_are_readable_only_under_their_own_mentions"),
         ("compose_numeric", "graph_edit::a_mention_edit_makes_held_results_computed_from_it_ineligible_history"),
         ("compose_numeric", "graph_edit::successive_mention_edits_keep_each_version_and_each_result_reads_its_own"),
