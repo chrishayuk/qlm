@@ -262,6 +262,8 @@ lacks a required declaration.
 | DB-21 | No cascading wakes: a wake's consumer list can't contain `Identity` or `Pending` writes (D4 contract) | temporary bound on rule 5 | Q-systems / D4 | chained bindings resolve without new text under a declared per-call wake budget |
 | DB-22 | D3's prior is the numeric scorer's weights, which carry N4's word heuristics | temporary exception | Q-systems / D3 | the prior comes from the role read (S3 + L1) |
 | DB-23 | Read support nodes kept for the document's lifetime and never retired (S2b-1) | temporary exception, rule 6 | semantic graph / S2b | support nodes join rule-6 retention of read history in `selection/lifetime.rs`, with no fork |
+
+**Gate checkpoints.** Behaviour-preserving PRs gate on offline re-declarations of B2Y, with arrays byte-identical: mv16 (S1, `max_versions`), then mv16-id (S2a, the identity policy), then mv16-s2b (S2b-1, `max_assignments`). Each is immutable. The chain, each one's added fields and its source manifest hash are in `qlm-archive/experiments/delivery-2026-12-12/del3/REDECLARATIONS.md`. A PR gates on the newest one its base can load, against the reference CLI on the checkpoint that CLI loads.
 | DB-20 | `NUMERIC_READ_MAX_EXPANSIONS` (`compose/numeric_config.rs:332`), a compiled bound instead of a caller-supplied budget | hidden default | engine convergence / E2 | the bound is checkpoint or caller data |
 | DB-21 | Transitional frozen-readout credit (`fit/interact.rs`, `fit/attention.rs`) | transitional learning | learned navigation / L1 | replaced by local graph credit, then deleted |
 
