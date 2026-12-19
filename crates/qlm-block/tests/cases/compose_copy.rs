@@ -434,13 +434,6 @@ fn the_step_allowance_moves_only_the_refusal_threshold() {
 /// session's, bit for bit. The shape of POST's story 73103, the one story S1 left different.
 #[test]
 fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
-    // word 6 is no held Result's operand (words 0 and 1 are: see the next test)
-    edit_equals_a_fresh_session(6, 22);
-}
-
-/// Edits the Token of word `at` to `new` in a session of [`pushes`] and checks the result is the session of the
-/// edited words from the start: the whole graph (but the edit's own mark) and the next distribution, bit for bit.
-fn edit_equals_a_fresh_session(at: usize, new: u32) {
     use qlm_block::compose::edit_request::GraphEditRequest;
     use qlm_block::compose::graph_edit::NODE_MARK;
     let m = model();
@@ -454,9 +447,11 @@ fn edit_equals_a_fresh_session(at: usize, new: u32) {
         s
     };
     let words = pushes(&m);
-    assert_ne!(words[at].0, new);
     let mut edited = run(&words);
+    // word 6 is no read's operand
+    let (at, new) = (6, 22);
     let node = edited.document().graph().token_nodes()[at];
+    assert_ne!(words[at].0, new);
     edited
         .apply_graph_edit(GraphEditRequest::TokenSet { node, token: new })
         .unwrap();
@@ -472,15 +467,6 @@ fn edit_equals_a_fresh_session(at: usize, new: u32) {
     assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
     drop((eg, fg));
     assert_eq!(bits(&mut edited), bits(&mut fresh));
-}
-
-/// A Token edit to an operand of a read's Result (here the first word, an operand of the Results held at Token 2).
-/// Commitment is deferred, so those Results are hypotheses held by a saying, not committed state: the edit is
-/// accepted, and the session it leaves is exactly the session of the edited words, graph and next distribution
-/// alike. (Committed state stays authoritative: an edit that would rewrite it is refused, see `token_edit`.)
-#[test]
-fn a_token_edit_to_an_operand_of_a_held_result_rederives_it() {
-    edit_equals_a_fresh_session(0, 22);
 }
 
 mod reconstruction {

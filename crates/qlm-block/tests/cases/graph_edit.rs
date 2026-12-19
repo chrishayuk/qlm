@@ -459,3 +459,126 @@ fn the_mention_edits_records_are_those_of_the_methods_they_replaced() {
         )))
     );
 }
+
+/// The said 7 after the question: its Token, the Results it holds (each held and uncommitted), and for each the
+/// operand nodes it was derived from, by value.
+fn said_seven(s: &Session) -> (NodeId, Vec<(NodeId, Vec<Value>)>) {
+    let g = s.document().graph();
+    let t = QuantityTypes::lookup(&g).unwrap();
+    let token = *g.token_nodes().last().unwrap();
+    assert_eq!(g.attr(token, t.said_value), Some(&Value::int(7)));
+    let held = (g.edges(token, t.expresses).iter())
+        .map(|e| {
+            let r = e.dst;
+            assert!(qlm_block::cycle::selection::is_held(&g, r));
+            assert_ne!(
+                g.attr(r, t.committed),
+                Some(&Value::Bool(true)),
+                "held, not committed"
+            );
+            assert_eq!(g.attr(r, t.value), Some(&Value::int(7)));
+            let ops = (g.edges(r, t.derived_from).iter())
+                .map(|o| g.attr(o.dst, t.value).unwrap().clone())
+                .collect();
+            (r, ops)
+        })
+        .collect();
+    (token, held)
+}
+
+/// Pushes the question (with `and` replaced by `middle`), the answer label, then says 7.
+fn say_seven(middle: &str) -> Session {
+    let mut s = session();
+    let mut q = QUESTION;
+    q[3] = middle;
+    push_words(&mut s, &q);
+    push_words(&mut s, &ANSWER);
+    s.next_log_probs().unwrap();
+    s.push(id("7")).unwrap();
+    s
+}
+
+/// A Token edit that changes the operands of held Results rederives them (D1, deferred commitment), traced end to
+/// end. A real offered value is said: 7, held as 3 + 4 and 4 + 3, neither committed. The edit makes `and` (word 3 of
+/// the completed question) a `4`, so that Token now supplies an operand. The reconstruction rederives the said 7's
+/// explanations from 3, 4 and 4: it is held by more Results, some derived from the new mention on the edited Token.
+/// The graph (but the edit's mark) and the next distribution equal a fresh session of the edited text, bit for bit.
+/// (A numeral's own Token is not Token-edited: its mention is edited, and that edit is prospective; see
+/// `a_mention_edit_leaves_held_results_as_history`.)
+#[test]
+fn a_token_edit_that_changes_held_results_operands_rederives_them() {
+    let mut s = say_seven("and");
+    let edited = s.document().graph().token_nodes()[3];
+    let (_, before) = said_seven(&s);
+    assert_eq!(before.len(), 2, "7 is held twice");
+    for (_, ops) in &before {
+        let mut ops = ops.clone();
+        ops.sort_by_key(|v| v.to_string());
+        assert_eq!(ops, [Value::int(3), Value::int(4)]);
+    }
+    assert!(
+        s.mentions().iter().all(|m| m.token != edited),
+        "the edited Token supplies no operand yet"
+    );
+    s.apply_graph_edit(R::TokenSet {
+        node: edited,
+        token: id("4"),
+    })
+    .unwrap();
+    let (_, after) = said_seven(&s);
+    assert!(
+        after.len() > before.len(),
+        "the second 4 explains 7 too: {after:?}"
+    );
+    {
+        let g = s.document().graph();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        let new_mention = (s.mentions().into_iter())
+            .find(|m| m.token == g.token_nodes()[3])
+            .expect("the edited Token supplies an operand")
+            .node;
+        assert!(
+            after.iter().any(|(r, _)| g
+                .edges(*r, t.derived_from)
+                .iter()
+                .any(|e| e.dst == new_mention)),
+            "a held explanation is derived from the edited Token's mention"
+        );
+    }
+    let mut fresh = say_seven("4");
+    let (eg, fg) = (s.document().graph(), fresh.document().graph());
+    assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
+    drop((eg, fg));
+    let bits = |s: &mut Session| -> Vec<u64> {
+        (s.next_log_probs().unwrap().iter())
+            .map(|x| x.to_bits())
+            .collect()
+    };
+    assert_eq!(bits(&mut s), bits(&mut fresh));
+}
+
+/// A mention edit is prospective, held Results included: after 7 is said (held as 3 + 4 and 4 + 3), setting the
+/// mention of 3 to 5 changes what the next read computes from, but the held Results stay as the read derived them
+/// (history: the edit is logged after the read, and replay reproduces the same order).
+#[test]
+fn a_mention_edit_leaves_held_results_as_history() {
+    let mut s = say_seven("and");
+    let (_, before) = said_seven(&s);
+    let three = s.mentions()[0].node;
+    s.apply_graph_edit(R::MentionValue {
+        mention: three,
+        value: "5".parse().unwrap(),
+    })
+    .unwrap();
+    let (_, after) = said_seven(&s);
+    assert_eq!(
+        after.iter().map(|r| r.0).collect::<Vec<_>>(),
+        before.iter().map(|r| r.0).collect::<Vec<_>>(),
+        "the same held Results"
+    );
+    assert_eq!(
+        s.mentions()[0].value,
+        Some(Value::int(5)),
+        "later reads see the edit"
+    );
+}
