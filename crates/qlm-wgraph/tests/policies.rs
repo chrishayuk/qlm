@@ -302,7 +302,7 @@ fn a_reified_hop_reads_recency_from_the_version_node_not_the_edge_weight() {
         through: Some(Relations::Only(&through)),
         scoring: EdgeScore::Recency {
             decay: decay::Decay::PerStep(0.5),
-            clock: Clock::Attr(revision),
+            clock: revision,
         },
     };
     // newest revision 3: age 0 for the second version, age 2 for the first
@@ -358,10 +358,10 @@ fn a_reached_node_without_an_exact_clock_is_refused() {
             Err(StateError::Malformed("walk clock"))
         )
     };
-    assert!(refused(&g, Clock::Attr(missing)));
+    assert!(refused(&g, missing));
     for bad in [qlm_alu::Value::int(-1), qlm_alu::Value::Bool(true)] {
         g.set_attr(vs[1].0, revision, bad).unwrap();
-        assert!(refused(&g, Clock::Attr(revision)));
+        assert!(refused(&g, revision));
     }
 }
 

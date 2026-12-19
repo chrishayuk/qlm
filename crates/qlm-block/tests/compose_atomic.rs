@@ -267,7 +267,6 @@ impl qlm_block::cycle::Operator for Faulty {
                 relation: "test.fault".into(),
                 to: Place::Node(usize::MAX),
                 weight: 1.0,
-                replace: false,
             }],
         }))
     }

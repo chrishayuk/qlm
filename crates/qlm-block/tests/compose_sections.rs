@@ -107,7 +107,7 @@ fn config(m: &Model) -> ComposeConfig {
                 carry: true,
                 consume: false,
                 rules: SlotRulesConfig {
-                    max_versions: None,
+                    max_versions: 4,
                     topic: true,
                     pronouns: vec![20, 21],
                     label: Some(11),
@@ -430,6 +430,7 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     }
     let mem = s
         .slot_entries()
+        .unwrap()
         .expect("the configuration has a slot stage");
     let keys: Vec<u32> = mem.iter().map(|(k, _)| *k).collect();
     assert!(!keys.is_empty(), "the story wrote slots");
@@ -444,19 +445,24 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         );
     }
     // what the slot step decided when words were accepted is on the graph too: every end word's Token after a
-    // span with a subject points at that subject's Token, carrying the memory's clock; and the transition's
-    // writes were the last word's when it was an end word
+    // span with a subject points at that subject's Token and carries the memory's clock as an exact attribute (never
+    // an edge weight); and the transition's writes were the last word's when it was an end word
     let last = g.types.get(SLOT_LAST).expect("a subject was written");
+    let clock = g.types.get(SLOT_CLOCK).expect("a subject was written");
     let tokens = g.token_nodes();
-    let clocks: Vec<f64> = (tokens.iter())
+    let clocks: Vec<u64> = (tokens.iter())
         .filter(|&&n| g.token(n) == Some(end as i64))
-        .filter_map(|&n| g.out_edges(n).iter().find(|e| e.rel == last))
-        .map(|e| {
+        .filter_map(|&n| Some((n, g.out_edges(n).iter().find(|e| e.rel == last)?)))
+        .map(|(n, e)| {
             assert!(
                 tokens.contains(&e.dst),
                 "the subject is a Token of the document"
             );
-            e.weight
+            assert_eq!(e.weight, 1.0, "the last-subject edge carries no clock");
+            match g.attr(n, clock) {
+                Some(qlm_alu::Value::Int(c)) => u64::try_from(c).unwrap(),
+                other => panic!("an end Token without its exact clock: {other:?}"),
+            }
         })
         .collect();
     assert!(!clocks.is_empty() && clocks.windows(2).all(|w| w[0] <= w[1]));
@@ -464,11 +470,15 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         .iter()
         .flat_map(|(_, s)| s.values().map(|f| f.time))
         .max();
-    assert_eq!(newest, clocks.last().map(|&c| c as u64));
+    assert_eq!(newest, clocks.last().copied());
     drop(g);
     // the last word ended no span and read no value: the slot step wrote nothing for it (the numeric read's
     // settlement of the same word, its author and the offer's expiry, is written through the same routine)
     let slot_relations = [SLOT_READ, SLOT_LAST, SLOT_CONDITION, SLOT_FOCUS];
+    assert!(
+        (s.last_writes().attrs.iter()).all(|a| a.1 != SLOT_CLOCK),
+        "no clock either"
+    );
     let w = s.last_writes();
     assert!(w.entities.is_empty(), "no Entity node: {w:?}");
     assert!(
@@ -513,8 +523,10 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         !w.entities.is_empty(),
         "the span's transition added Entity nodes"
     );
-    assert!(w.edges.iter().any(|e| e.1.starts_with("slot/") && e.4));
-    assert!(w.edges.iter().any(|e| e.1 == SLOT_LAST && !e.4));
+    // a slot's head moves to its new version explicitly: the old head edge is removed, the new one added
+    assert!(w.edges.iter().any(|e| e.1.starts_with("slot/")));
+    assert!(w.removed.iter().any(|r| r.1.starts_with("slot/")));
+    assert!(w.edges.iter().any(|e| e.1 == SLOT_LAST));
     let mut two = config(&m);
     let slot = (two.stages.iter())
         .find(|x| matches!(x, StageConfig::Slots(_)))
@@ -582,7 +594,7 @@ fn a_composed_session_keeps_one_document_graph() {
         "the numeric read ran"
     );
     // the slot entities share the graph with the tokens
-    assert!(g.slot_entries().is_some_and(|s| !s.is_empty()));
+    assert!(g.slot_entries().unwrap().is_some_and(|s| !s.is_empty()));
     drop(dg);
     // a story on a document's graph cannot begin another story
     let mut s = StorySession::on_graph(

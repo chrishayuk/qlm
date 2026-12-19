@@ -273,7 +273,6 @@ pub fn commit(g: &Graph, goal: NodeId, chosen: NodeId) -> Vec<GraphWrite> {
         relation: names::ASKED.into(),
         to: Place::Node(chosen),
         weight: 1.0,
-        replace: false,
     }];
     let mut seen = std::collections::HashSet::new();
     let from = g.types.get(names::DERIVED_FROM);
@@ -327,7 +326,6 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
             relation: relation.into(),
             to: Place::Node(e.dst),
             weight: e.weight,
-            replace: false,
         });
     }
     if g.incoming(goal, rel).into_iter().any(|h| h != holder) {
@@ -360,7 +358,6 @@ pub fn expire(g: &Graph, goal: NodeId, holder: NodeId, relation: &str) -> Vec<Gr
                 relation: names::CANDIDATE.into(),
                 to: Place::Node(c.dst),
                 weight: c.weight,
-                replace: false,
             });
         }
     }

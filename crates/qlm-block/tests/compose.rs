@@ -328,7 +328,6 @@ fn a_refused_settlement_writes_nothing_of_the_push() {
         relation: "test/link".into(),
         to: Place::Node(usize::MAX / 2),
         weight: 1.0,
-        replace: false,
     };
     let data = ComposeData {
         char_ngram: Some(Arc::new(ngram())),
@@ -650,7 +649,7 @@ fn the_configuration_reads_back_exactly() {
         carry: true,
         consume: false,
         rules: SlotRulesConfig {
-            max_versions: None,
+            max_versions: 4,
             topic: true,
             pronouns: vec![1, 2],
             label: Some(5),

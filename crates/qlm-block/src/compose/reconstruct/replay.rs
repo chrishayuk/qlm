@@ -292,8 +292,9 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(());
         };
         if let LoggedEdit::SlotSet { at: tick, .. } = edit {
-            let now = crate::compose::slot_edit::clock(&self.document().graph());
-            if now.to_bits() != tick.to_bits() {
+            let now = crate::compose::slot_edit::clock(&self.document().graph())
+                .map_err(|e| changed(format!("the slot memory's clock: {e}")))?;
+            if now != *tick {
                 return Err(changed(format!(
                     "the slot memory's clock ({now}, was {tick})"
                 )));
@@ -440,7 +441,12 @@ pub(crate) fn check_adoption(
         }
         let edges = |g: &Graph, keys: &KeyMap, x: NodeId| {
             let mut v: Vec<(String, Option<LogicalKey>, u64)> = (g.out_edges(x).iter())
-                .filter(|e| AUTHORITATIVE_TYPES.contains(&g.types.name(e.rel)))
+                // an authoritative relation joins authoritative nodes: one into a derived node (a slot version a
+                // read depended on) is rebuilt with that node
+                .filter(|e| {
+                    AUTHORITATIVE_TYPES.contains(&g.types.name(e.rel))
+                        && node_is_authoritative(g, e.dst)
+                })
                 .map(|e| {
                     (
                         g.types.name(e.rel).to_string(),

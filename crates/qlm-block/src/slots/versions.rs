@@ -1,14 +1,55 @@
-//! Identity-bound updates in an existing graph. The active edge remains the
-//! ordinary slot edge. Each superseded occurrence moves to a history relation
-//! that is never traversed by a current read (including an inverse read).
-//! Explicit bindings and opted-in composed spans share this history. Neither a legacy overwrite nor
-//! an absence of evidence licenses a claim about a prior version.
-use super::{
-    relation, retention::retired, Pins, RetirementReason, SlotView, SlotWriteError, Visibility,
-};
+//! **Versioned slot relations as version nodes** (C2, unification plan S1). Each stated value of a (holder, slot
+//! class) is a **version node**; superseded versions stay on the graph, and as-of reads walk their chain.
+//!
+//! A version node `v` ([`VERSION_KIND`]) of holder `h`'s slot `class`:
+//! - `v --state_of--> h` (the same relation as an entity's state chain, [`crate::effects`]);
+//! - attribute [`names::RELATION`] = `class`, attribute [`names::REVISION`] = its exact revision, the recency clock
+//!   (an attribute, never an edge weight: LI-8);
+//! - `v --value_of--> target` while it holds a value;
+//! - `v --version_of--> u`, the version it supersedes (none for the first).
+//!
+//! The holder points at its newest version with the slot edge `h --slot/<class>--> v` (weight: confidence, 1 for
+//! a stated value). The chain from that head is the whole history, newest first, in **chain order** (the order of
+//! the writes; revisions do not decrease along an observed chain, and an intervention keeps the revision it is given).
+//!
+//! **Retirement** marks a version with [`names::RETIRED`] (its [`RetirementReason`]) and an optional
+//! `retired_at` edge to the observation Token, and removes its `value_of` edge: the node and its place in the chain
+//! stay, so an as-of read of its revision answers [`Visibility::Retired`] and never falls back to an older value.
+//! A retired version is not current ([`is_current`]), so nothing current may depend on it (C6).
+//!
+//! **Dependencies** are `derived_from` edges from a consumer straight to the version it read
+//! ([`super::retention`]); a pinned version is never retired by the span budget.
+//!
+//! Every write is a write list applied by [`crate::cycle::apply_writes`] (all or nothing).
+
+use super::{relation, retention::RetirementReason, SlotView, SlotWriteError, Visibility};
 use crate::cycle::{apply_writes, GraphWrite, Place};
+use crate::effects::state::names::{STATE_OF, VERSION_OF};
 use qlm_alu::Value;
-use qlm_wgraph::{basics::NodeId, Edge, Graph, NodeKind};
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::{Graph, Mode, NodeKind, Provenance};
+use std::collections::BTreeSet;
+
+/// The graph names of version nodes.
+pub mod names {
+    /// Version node → the value it holds (absent once retired).
+    pub const VALUE_OF: &str = "value_of";
+    /// A version node's exact revision (its recency clock).
+    pub const REVISION: &str = "revision";
+    /// A version node's relation: its slot class.
+    pub const RELATION: &str = "relation";
+    /// A retired version node's [`super::RetirementReason`] code.
+    pub const RETIRED: &str = "retired";
+    /// Retired version node → the Token whose observation retired it.
+    pub const RETIRED_AT: &str = "retired_at";
+}
+use names::{RELATION, RETIRED, RETIRED_AT, REVISION, VALUE_OF};
+
+/// The kind of a version node: a stated relation is an event of the text (or of an intervention).
+pub const VERSION_KIND: NodeKind = NodeKind::Event;
+
+/// The edges a version node holds at most: its holder, value, predecessor and retirement.
+pub const VERSION_EDGES: usize = 4;
 
 /// An occurrence is scoped to this graph and identified by source, class
 /// and revision. A new revision can legitimately repeat the same target.
@@ -20,68 +61,108 @@ pub struct Binding {
     pub revision: u64,
 }
 
-pub(super) fn history(class: u32) -> String {
-    format!("slot/history/{class}")
+/// One version of a chain, as read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Version {
+    pub(crate) node: NodeId,
+    pub(crate) revision: u64,
+    /// The value held; None once retired.
+    pub(crate) target: Option<NodeId>,
+    /// Why and where it was retired.
+    pub(crate) retired: Option<(RetirementReason, Option<NodeId>)>,
 }
-fn count(class: u32) -> String {
-    format!("slot/versions/{class}")
+
+/// How a new version makes room ([`SlotView::plan_binding`]).
+#[derive(Clone, Copy)]
+pub(crate) enum Retain<'p> {
+    /// An explicit binding: at most `max` live versions, refused at the bound; revisions must increase.
+    Hard(usize),
+    /// The span policy: at most `max` live versions; at the bound the oldest version no dependency pins is
+    /// retired for the budget. Revisions must increase, or (`restate`: an intervention at the memory's clock) not
+    /// decrease.
+    Span {
+        max: usize,
+        pins: &'p super::Pins,
+        restate: bool,
+    },
 }
-const MAX_CLOCK: u64 = (1 << 53) - 1;
+
+/// The `at`-th node a write list adds, and the count a list has added so far ([`GraphWrite::Node`]).
+pub(crate) fn nodes_added(list: &[GraphWrite]) -> usize {
+    list.iter()
+        .filter(|w| matches!(w, GraphWrite::Node { .. }))
+        .count()
+}
+
+fn int(g: &Graph, n: NodeId, name: &str) -> Option<u64> {
+    match g.attr(n, g.types.get(name)?) {
+        Some(Value::Int(i)) => u64::try_from(i).ok(),
+        _ => None,
+    }
+}
+
+fn targets(g: &Graph, n: NodeId, name: &str) -> Vec<NodeId> {
+    (g.types.get(name))
+        .map(|t| g.edges(n, t).into_iter().map(|e| e.dst).collect())
+        .unwrap_or_default()
+}
+
+/// Whether `v` is a version node: of [`VERSION_KIND`], with a relation attribute and a holder.
+pub fn is_version(g: &Graph, v: NodeId) -> bool {
+    g.kind(v) == Some(VERSION_KIND)
+        && int(g, v, RELATION).is_some()
+        && targets(g, v, STATE_OF).len() == 1
+}
+
+/// Whether node `n` is current (C6), for any kind: nothing supersedes it (no incoming `version_of`) and it was not
+/// retired. A node never superseded (a Token, an unedited mention) is current; a superseded one is not, and keeps
+/// what it held for reads as of its time. A slot's head version is its only version without a successor. The one
+/// definition every eligibility check uses.
+pub fn is_current(g: &Graph, n: NodeId) -> bool {
+    let superseded = (g.types.get(VERSION_OF)).is_some_and(|r| !g.incoming(n, r).is_empty());
+    !superseded && int(g, n, RETIRED).is_none()
+}
+
+/// The write that makes `new` supersede `old` (C2, for any kind): one edge `new --version_of--> old`, nothing else.
+/// `old` keeps every edge and attribute, so what was read from it stays reachable; it is no longer current
+/// ([`is_current`]). Goes in the same write list as the writes that create `new` (all or nothing).
+pub fn supersede(old: Place, new: Place) -> GraphWrite {
+    GraphWrite::Edge {
+        from: new,
+        relation: VERSION_OF.into(),
+        to: old,
+        weight: 1.0,
+    }
+}
 
 impl SlotView<'_> {
-    fn endpoint(&self, n: NodeId) -> Result<(), SlotWriteError> {
+    pub(crate) fn endpoint(&self, n: NodeId) -> Result<(), SlotWriteError> {
         if self.g.kind(n) != Some(NodeKind::Entity) || self.word(n).is_none() {
             return Err(SlotWriteError::NotEntity(n));
         }
         Ok(())
     }
-    pub(crate) fn bound(&self, n: NodeId, class: u32) -> bool {
-        self.g
-            .types
-            .get(&count(class))
-            .is_some_and(|t| self.g.attr(n, t).is_some())
-    }
 
-    /// Latest version no later than an inclusive revision. Reject damaged
-    /// histories and legacy facts whose prior occurrences are unavailable.
-    pub fn binding_at(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<Option<Binding>, SlotWriteError> {
-        match self.visibility_at(source, class, at)? {
-            Visibility::Absent => Ok(None),
-            Visibility::Live(b) => Ok(Some(b)),
-            Visibility::Retired { revision, .. } => Err(SlotWriteError::Retired { revision }),
+    /// The value and revision a slot edge's version holds now: None for a retired version. Refused for a slot
+    /// edge that does not lead to a version node with one value (a malformed memory).
+    pub(crate) fn held(&self, v: NodeId) -> Result<Option<(NodeId, u64)>, SlotWriteError> {
+        if !is_version(self.g, v) {
+            return Err(SlotWriteError::Incomplete);
+        }
+        let revision = int(self.g, v, REVISION).ok_or(SlotWriteError::Clock)?;
+        match (int(self.g, v, RETIRED), &targets(self.g, v, VALUE_OF)[..]) {
+            (Some(_), []) => Ok(None),
+            (None, [t]) => Ok(Some((*t, revision))),
+            (Some(_), _) => Err(SlotWriteError::Tombstone),
+            (None, _) => Err(SlotWriteError::Incomplete),
         }
     }
 
-    /// The latest event no later than the snapshot, including a retirement
-    /// marker. Never fall back across a retired interval.
-    pub fn visibility_at(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<Visibility, SlotWriteError> {
-        self.versions(source, class, at).map(|(b, _)| b)
-    }
-
-    fn versions(
-        &self,
-        source: NodeId,
-        class: u32,
-        at: u64,
-    ) -> Result<(Visibility, usize), SlotWriteError> {
+    /// The version chain of `source`'s slot `class`, newest first (empty: never bound). Refused when the head is
+    /// not unique, a version is malformed or belongs to another holder or class, the chain loops, or a version of
+    /// the slot is not on the chain.
+    pub(crate) fn chain(&self, source: NodeId, class: u32) -> Result<Vec<Version>, SlotWriteError> {
         self.endpoint(source)?;
-        let edges = |name: String| {
-            self.g
-                .types
-                .get(&name)
-                .map(|r| self.g.edges(source, r))
-                .unwrap_or_default()
-        };
         let canonical = relation(class);
         // Walk accepts any parseable numeric suffix. Never let an alias
         // override the active edge while a snapshot sees a different fact.
@@ -96,81 +177,142 @@ impl SlotView<'_> {
                 return Err(SlotWriteError::Shadowed);
             }
         }
-        let active = edges(canonical);
-        let old = edges(history(class));
-        let gone = self.tombstones(source, class)?;
-        if gone.is_empty() && !self.bound(source, class) && active.is_empty() && old.is_empty() {
-            return Ok((Visibility::Absent, 0));
+        let of_slot = |v: NodeId| int(self.g, v, RELATION) == Some(u64::from(class));
+        let members: BTreeSet<NodeId> = (self.g.types.get(STATE_OF))
+            .map(|t| self.g.incoming(source, t))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|&v| self.g.kind(v) == Some(VERSION_KIND) && of_slot(v))
+            .collect();
+        let head = targets(self.g, source, &canonical);
+        let mut at = match head[..] {
+            [] if members.is_empty() => return Ok(vec![]),
+            [v] => Some(v),
+            _ => return Err(SlotWriteError::Incomplete),
+        };
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        while let Some(v) = at {
+            if !members.contains(&v) || !seen.insert(v) {
+                return Err(SlotWriteError::Incomplete);
+            }
+            let revision = int(self.g, v, REVISION)
+                .filter(|&r| r > 0)
+                .ok_or(SlotWriteError::Clock)?;
+            let (target, retired) = match int(self.g, v, RETIRED) {
+                None => {
+                    let t = self
+                        .held(v)?
+                        .map(|h| h.0)
+                        .ok_or(SlotWriteError::Incomplete)?;
+                    self.endpoint(t)?;
+                    if t == source {
+                        return Err(SlotWriteError::SelfBinding);
+                    }
+                    (Some(t), None)
+                }
+                Some(code) => {
+                    let reason =
+                        RetirementReason::from_code(code).ok_or(SlotWriteError::Tombstone)?;
+                    let at_token = match targets(self.g, v, RETIRED_AT)[..] {
+                        [] => None,
+                        [t] if self.g.kind(t) == Some(NodeKind::Token) => Some(t),
+                        _ => return Err(SlotWriteError::Tombstone),
+                    };
+                    if !targets(self.g, v, VALUE_OF).is_empty() {
+                        return Err(SlotWriteError::Tombstone);
+                    }
+                    (None, Some((reason, at_token)))
+                }
+            };
+            out.push(Version {
+                node: v,
+                revision,
+                target,
+                retired,
+            });
+            at = match targets(self.g, v, VERSION_OF)[..] {
+                [] => None,
+                [u] => Some(u),
+                _ => return Err(SlotWriteError::Incomplete),
+            };
         }
-        let n = old.len() + 1;
-        let expected = Value::Int((n + gone.len()).into());
-        if active.len() != 1
-            || self
-                .g
-                .types
-                .get(&count(class))
-                .and_then(|t| self.g.attr(source, t))
-                != Some(&expected)
-        {
+        if seen.len() != members.len() {
             return Err(SlotWriteError::Incomplete);
         }
-        let mut result = None;
-        let mut prev = 0;
-        let mut retained = std::collections::BTreeSet::new();
-        for Edge { dst, weight, .. } in old.into_iter().chain(active) {
-            self.endpoint(dst)?;
-            if dst == source {
-                return Err(SlotWriteError::SelfBinding);
-            }
-            let revision = weight as u64;
-            if revision <= prev || revision > MAX_CLOCK || revision as f64 != weight {
-                return Err(SlotWriteError::Clock);
-            }
-            if revision <= at {
-                result = Some(Binding {
-                    source,
-                    class,
-                    target: dst,
-                    revision,
-                });
-            }
-            retained.insert(revision);
-            prev = revision;
+        Ok(out)
+    }
+
+    /// Latest version no later than an inclusive revision. Reject damaged
+    /// histories and retired occurrences: what they held cannot be claimed.
+    pub fn binding_at(
+        &self,
+        source: NodeId,
+        class: u32,
+        at: u64,
+    ) -> Result<Option<Binding>, SlotWriteError> {
+        match self.visibility_at(source, class, at)? {
+            Visibility::Absent => Ok(None),
+            Visibility::Live(b) => Ok(Some(b)),
+            Visibility::Retired { revision, .. } => Err(SlotWriteError::Retired { revision }),
         }
-        let mut latest = result.map_or(0, |b| b.revision);
-        let mut visible = result.map_or(Visibility::Absent, Visibility::Live);
-        let mut removed = std::collections::BTreeSet::new();
-        for marker in gone {
-            let r = marker.weight as u64;
-            if r == 0
-                || r >= prev
-                || r as f64 != marker.weight
-                || !removed.insert(r)
-                || retained.contains(&r)
-            {
-                return Err(SlotWriteError::Tombstone);
-            }
-            if r <= at && r > latest {
-                latest = r;
-                visible = Visibility::Retired {
-                    source,
-                    class,
-                    revision: r,
-                    at_token: marker.dst,
-                    reason: RetirementReason::VersionBudget,
-                };
-            }
-        }
-        Ok((visible, n))
+    }
+
+    /// The newest version (in chain order) no later than the snapshot, retired ones included. Never falls back
+    /// across a retired version. An as-of read is history: it never asks whether the version is current.
+    pub fn visibility_at(
+        &self,
+        source: NodeId,
+        class: u32,
+        at: u64,
+    ) -> Result<Visibility, SlotWriteError> {
+        let chain = self.chain(source, class)?;
+        Ok(match chain.into_iter().find(|v| v.revision <= at) {
+            None => Visibility::Absent,
+            Some(Version {
+                target: Some(target),
+                revision,
+                ..
+            }) => Visibility::Live(Binding {
+                source,
+                class,
+                target,
+                revision,
+            }),
+            Some(Version {
+                revision,
+                retired: Some((reason, at_token)),
+                ..
+            }) => Visibility::Retired {
+                source,
+                class,
+                revision,
+                at_token,
+                reason,
+            },
+            Some(_) => return Err(SlotWriteError::Incomplete),
+        })
+    }
+
+    /// The version node `source`'s slot `class` held at revision `at` (retired or not): what a dependency on that
+    /// occurrence points at.
+    pub fn version_at(
+        &self,
+        source: NodeId,
+        class: u32,
+        at: u64,
+    ) -> Result<Option<NodeId>, SlotWriteError> {
+        Ok((self.chain(source, class)?.into_iter())
+            .find(|v| v.revision <= at)
+            .map(|v| v.node))
     }
 }
 
 /// Apply a resolved binding immediately. Revisions must increase per
 /// (source,class). The caller declares the maximum retained occurrences.
-/// Refuse over budget before changing the active edge. Use one graph
+/// Refuse over budget before changing anything. Use one graph
 /// snapshot throughout. Revisions are also recency clocks, so use a
-/// common time scale across classes. Apply prepared transitions only to
-/// the snapshot they read. Raw graph mutations bypass these guarantees.
+/// common time scale across classes. Raw graph mutations bypass these guarantees.
 /// Node ids are not portable between reconstructions.
 pub fn commit_binding(
     g: &mut Graph,
@@ -184,6 +326,7 @@ pub fn commit_binding(
         revision,
     } = next;
     let view = SlotView::of(g);
+    view.endpoint(source)?;
     view.endpoint(target)?;
     if source == target {
         return Err(SlotWriteError::SelfBinding);
@@ -193,107 +336,140 @@ pub fn commit_binding(
         Some(source),
         class,
         Place::Node(target),
-        revision,
-        (max_versions, None),
+        Retain::Hard(max_versions),
+        BindingWrite {
+            revision,
+            new: 0,
+            observed_at: None,
+            provenance: Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: BINDING.into(),
+            },
+        },
     )?;
     apply_writes(g, None, &writes)?;
     Ok(())
 }
 
+/// The provenance op of a version node an explicit binding wrote.
+pub const BINDING: &str = "slot.binding";
+
+/// Where a planned binding is written: the index its version node takes in the list (the list's
+/// [`nodes_added`] so far), the observation that retires a version (None outside a push) and the version
+/// node's provenance.
+pub(crate) struct BindingWrite {
+    /// The version's exact revision (its clock).
+    pub(crate) revision: u64,
+    pub(crate) new: usize,
+    pub(crate) observed_at: Option<Place>,
+    pub(crate) provenance: Provenance,
+}
+
 impl SlotView<'_> {
-    // Endpoints were validated by the caller. A newly ensured Entity
-    // has no history until this atomic write list is applied.
-    pub(super) fn plan_binding(
+    /// The writes that retire version `v` for `reason` at `at`.
+    pub(crate) fn retire(
+        v: NodeId,
+        reason: RetirementReason,
+        at: &Option<Place>,
+    ) -> Vec<GraphWrite> {
+        let mut out = vec![
+            GraphWrite::Attr {
+                at: Place::Node(v),
+                name: RETIRED.into(),
+                value: Value::Int(reason.code().into()),
+            },
+            GraphWrite::RemoveEdges {
+                from: Place::Node(v),
+                relation: VALUE_OF.into(),
+            },
+        ];
+        if let Some(t) = at {
+            out.push(GraphWrite::Edge {
+                from: Place::Node(v),
+                relation: RETIRED_AT.into(),
+                to: t.clone(),
+                weight: 1.0,
+            });
+        }
+        out
+    }
+
+    /// The writes of a new version of `from`'s slot `class` holding `to` at `at.revision`: room made under
+    /// `retain` (refused before anything is written), the version node, its holder, value, predecessor and
+    /// attributes, and the slot edge moved to it. `existing`: `from`'s node when it is on the graph already.
+    pub(crate) fn plan_binding(
         &self,
         from: Place,
         existing: Option<NodeId>,
         class: u32,
         to: Place,
-        revision: u64,
-        policy: (usize, Option<&Pins>),
+        retain: Retain<'_>,
+        at: BindingWrite,
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
-        let (max_versions, pending) = policy;
-        let (prior, n) = match existing {
-            Some(source) => self.versions(source, class, u64::MAX)?,
-            None => (Visibility::Absent, 0),
+        let revision = at.revision;
+        let chain = match existing {
+            Some(source) => self.chain(source, class)?,
+            None => vec![],
         };
-        let prior = match prior {
-            Visibility::Live(b) => Some(b),
-            Visibility::Absent => None,
-            Visibility::Retired { .. } => return Err(SlotWriteError::Incomplete),
+        let live = chain.iter().filter(|v| v.target.is_some()).count();
+        let current = chain.first().map(|v| v.node);
+        let newest = chain.first().map(|v| v.revision);
+        let (max, pins, restate) = match retain {
+            Retain::Hard(max) => (max, None, false),
+            Retain::Span { max, pins, restate } => (max, Some(pins), restate),
         };
-        if n > max_versions || (n == max_versions && (pending.is_none() || n == 0)) {
-            return Err(SlotWriteError::Bound {
-                limit: max_versions,
-            });
-        }
-        if revision == 0 || revision > MAX_CLOCK || prior.is_some_and(|b| revision <= b.revision) {
+        let follows = |r: u64| if restate { revision >= r } else { revision > r };
+        if revision == 0 || newest.is_some_and(|r| !follows(r)) {
             return Err(SlotWriteError::Revision);
         }
-        let mut writes = Vec::new();
-        let mut count_after = n + 1;
-        if let Some(b) = prior {
-            count_after += self.tombstones(b.source, class)?.len();
-            if n == max_versions {
-                let victim = self.victim(b, max_versions, pending.expect("span retention"))?;
-                let name = history(class);
-                let old = self
-                    .g
-                    .types
-                    .get(&name)
-                    .map(|t| self.g.edges(b.source, t))
-                    .unwrap_or_default();
-                writes.push(GraphWrite::RemoveEdges {
-                    from: from.clone(),
-                    relation: name.clone(),
-                });
-                for e in old.into_iter().filter(|e| e.weight != victim as f64) {
-                    writes.push(GraphWrite::Edge {
-                        from: from.clone(),
-                        relation: name.clone(),
-                        to: Place::Node(e.dst),
-                        weight: e.weight,
-                        replace: false,
-                    });
-                }
-                writes.push(GraphWrite::Edge {
-                    from: from.clone(),
-                    relation: retired(class),
-                    to: Place::Token,
-                    weight: victim as f64,
-                    replace: false,
-                });
-                if victim != b.revision {
-                    writes.push(GraphWrite::Edge {
-                        from: from.clone(),
-                        relation: name,
-                        to: Place::Node(b.target),
-                        weight: b.revision as f64,
-                        replace: false,
-                    });
-                }
-            } else {
-                writes.push(GraphWrite::Edge {
-                    from: from.clone(),
-                    relation: history(class),
-                    to: Place::Node(b.target),
-                    weight: b.revision as f64,
-                    replace: false,
-                });
-            }
+        if live > max || (live == max && (pins.is_none() || max == 0)) {
+            return Err(SlotWriteError::Bound { limit: max });
         }
-        writes.push(GraphWrite::Edge {
-            from: from.clone(),
-            relation: relation(class),
-            to,
-            weight: revision as f64,
-            replace: true,
+        let mut writes = Vec::new();
+        if live == max {
+            let (Some(source), Some(pins)) = (existing, pins) else {
+                return Err(SlotWriteError::Bound { limit: max });
+            };
+            let victim = self.victim(source, class, &chain, max, pins)?;
+            writes.extend(Self::retire(
+                victim,
+                RetirementReason::VersionBudget,
+                &at.observed_at,
+            ));
+        }
+        let version = Place::New(at.new);
+        writes.push(GraphWrite::Node {
+            kind: VERSION_KIND,
+            provenance: at.provenance,
         });
         writes.push(GraphWrite::Attr {
-            at: from,
-            name: count(class),
-            value: Value::Int(count_after.into()),
+            at: version.clone(),
+            name: RELATION.into(),
+            value: Value::Int(class.into()),
         });
+        writes.push(GraphWrite::Attr {
+            at: version.clone(),
+            name: REVISION.into(),
+            value: Value::Int(revision.into()),
+        });
+        let edge = |from: Place, relation: &str, to: Place| GraphWrite::Edge {
+            from,
+            relation: relation.into(),
+            to,
+            weight: 1.0,
+        };
+        writes.push(edge(version.clone(), STATE_OF, from.clone()));
+        writes.push(edge(version.clone(), VALUE_OF, to));
+        if let Some(c) = current {
+            writes.push(supersede(Place::Node(c), version.clone()));
+        }
+        // the head moves to the new version; the old one stays on the chain (not an overwrite)
+        writes.push(GraphWrite::RemoveEdges {
+            from: from.clone(),
+            relation: relation(class),
+        });
+        writes.push(edge(from, &relation(class), version));
         Ok(writes)
     }
 }

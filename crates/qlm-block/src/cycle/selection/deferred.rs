@@ -110,7 +110,6 @@ fn observing_one_surface_keeps_two_bound_actions_until_later_evidence() {
                 relation: g.types.name(rel).into(),
                 to: Place::Node(dst),
                 weight,
-                replace: false,
             })
             .collect();
         apply_writes(g, Some(at), &writes).unwrap();

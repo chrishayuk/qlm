@@ -37,15 +37,16 @@ use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::Graph;
 use std::sync::Arc;
 
-/// The version of what a slot step's content means. Part of its id.
-pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/2";
-
-/// Versioned writes, read dependencies and budget retirement.
-pub const VERSIONED_SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/4";
+/// The version of what a slot step's content means. Part of its id. 5: every slot write is a version node
+/// (declared version budget, read dependencies on versions, budget retirement); the overwrite is gone.
+pub const SLOT_STEP_SEMANTICS: &str = "qlm-block/slot-step/5";
 
 /// The relations of the step's edges (see the module docs).
 pub const SLOT_READ: &str = "slots.read";
 pub const SLOT_LAST: &str = "slots.last";
+/// The memory's clock on the end Token that closed a span: the transitions committed so far, an exact integer
+/// attribute (a version's revision is the clock of the transition that wrote it). Not an edge weight.
+pub const SLOT_CLOCK: &str = "slots.clock";
 pub const SLOT_CONDITION: &str = "slots.condition";
 pub const SLOT_FOCUS: &str = "slots.focus";
 
@@ -94,6 +95,17 @@ fn hash_counts<K: Ord + std::hash::Hash, V>(
     }
 }
 
+/// The memory's clock on end Token `end` ([`SLOT_CLOCK`]); an end Token with a last subject but no exact clock is
+/// refused.
+pub(crate) fn clock_at(g: &Graph, end: NodeId) -> Result<u64, String> {
+    let malformed = || format!("slot step: end token {end} without its exact clock");
+    let t = g.types.get(SLOT_CLOCK).ok_or_else(malformed)?;
+    match g.attr(end, t) {
+        Some(qlm_alu::Value::Int(v)) => u64::try_from(v).map_err(|_| malformed()),
+        _ => Err(malformed()),
+    }
+}
+
 impl SlotStep {
     /// The step of slot data `slots` under a stage's settings (which replace the data's read parameters, as the
     /// stage always did), with tables already checked.
@@ -114,11 +126,7 @@ impl SlotStep {
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }
-        let mut h = ContentHasher::new(if stage.rules.max_versions.is_some() {
-            VERSIONED_SLOT_STEP_SEMANTICS
-        } else {
-            SLOT_STEP_SEMANTICS
-        });
+        let mut h = ContentHasher::new(SLOT_STEP_SEMANTICS);
         h.n(u64::from(end));
         h.n(cfg.slot_of.len() as u64);
         cfg.slot_of.iter().for_each(|&c| h.n(u64::from(c)));
@@ -156,12 +164,10 @@ impl SlotStep {
         );
         hash_counts(&mut h, &t.post, key, counts);
         let r = &stage.rules;
-        if let Some(limit) = r.max_versions {
-            if limit == 0 {
-                return Err("expected positive max_versions".into());
-            }
-            h.n(u64::from(limit));
+        if r.max_versions == 0 {
+            return Err(super::config::NONPOSITIVE_MAX_VERSIONS.into());
         }
+        h.n(u64::from(r.max_versions));
         h.n(u64::from(r.topic));
         h.n(r.pronouns.len() as u64);
         r.pronouns.iter().for_each(|&p| h.n(u64::from(p)));
@@ -177,8 +183,9 @@ impl SlotStep {
         })
     }
 
-    pub(super) fn keeps_history(&self) -> bool {
-        self.rules.cfg.max_versions.is_some()
+    /// The live versions each slot keeps (the stage's declared budget).
+    pub fn max_versions(&self) -> u32 {
+        self.rules.cfg.max_versions
     }
 
     pub fn config(&self) -> &SlotConfig {
@@ -224,9 +231,9 @@ impl SlotStep {
             .collect();
         let (mut last, mut time, mut cond, mut carry) = (None, 0, None, Vec::new());
         if let Some(&end) = start.checked_sub(1).and_then(|i| nodes.get(i)) {
-            if let Some((n, w, t)) = Self::out(g, end, SLOT_LAST)? {
+            if let Some((n, w, _)) = Self::out(g, end, SLOT_LAST)? {
                 last = Some((n, w));
-                time = t as u64;
+                time = clock_at(g, end)?;
             }
             cond = Self::out(g, end, SLOT_CONDITION)?.map(|(_, w, _)| w);
             if let Some(r) = g.types.get(SLOT_FOCUS) {
@@ -330,12 +337,11 @@ impl SlotStep {
         }
         let view = SlotView::of(g);
         let at = self.position(g)?;
-        let edge = |from, relation: &str, to, weight, replace| GraphWrite::Edge {
+        let edge = |from, relation: &str, to, weight| GraphWrite::Edge {
             from,
             relation: relation.into(),
             to,
             weight,
-            replace,
         };
         let mut list = Vec::new();
         let (focus, exclude) = self.read_scope(&view, &at);
@@ -349,10 +355,9 @@ impl SlotStep {
                 SLOT_READ,
                 Place::Node(offer.node),
                 offer.weight,
-                false,
             ));
         }
-        let pins = if self.keeps_history() && !list.is_empty() {
+        let pins = if !list.is_empty() {
             view.pins(&focus, &self.cfg, exclude, word)?
         } else {
             Pins::default()
@@ -386,18 +391,18 @@ impl SlotStep {
                 &at.span,
                 &self.cfg,
                 time,
-                self.rules.cfg.max_versions.map(|n| (n, &pins)),
+                (self.rules.cfg.max_versions, &pins),
+                Some(Place::Token),
             )?);
             newest = Some(token_of(s)?);
         }
         if let Some(n) = newest {
-            list.push(edge(
-                Place::Token,
-                SLOT_LAST,
-                Place::Node(n),
-                time as f64,
-                false,
-            ));
+            list.push(edge(Place::Token, SLOT_LAST, Place::Node(n), 1.0));
+            list.push(GraphWrite::Attr {
+                at: Place::Token,
+                name: SLOT_CLOCK.into(),
+                value: qlm_alu::Value::int(time),
+            });
         }
         if let Some(c) = self.rules.condition(&at.span) {
             list.push(edge(
@@ -405,7 +410,6 @@ impl SlotStep {
                 SLOT_CONDITION,
                 Place::Node(token_of(c)?),
                 1.0,
-                false,
             ));
         }
         if self.cfg.carry {
@@ -413,13 +417,13 @@ impl SlotStep {
             carried.sort_unstable();
             carried.dedup();
             for w in carried {
-                list.push(edge(
-                    Place::Node(token_of(w)?),
-                    SLOT_FOCUS,
-                    Place::Token,
-                    1.0,
-                    true,
-                ));
+                // a carried word's focus moves to this span's end: its earlier focus edge is removed first
+                let from = Place::Node(token_of(w)?);
+                list.push(GraphWrite::RemoveEdges {
+                    from: from.clone(),
+                    relation: SLOT_FOCUS.into(),
+                });
+                list.push(edge(from, SLOT_FOCUS, Place::Token, 1.0));
             }
         }
         Ok(list)
@@ -487,7 +491,7 @@ impl Operator for SlotStep {
     /// one focus edge.
     fn token_room(&self) -> (usize, usize) {
         // Each supporting path can pin both the first and second occurrence.
-        let factor = if self.keeps_history() { 3 } else { 1 };
+        let factor = 3;
         (
             0,
             self.cfg

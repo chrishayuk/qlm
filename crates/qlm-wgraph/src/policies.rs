@@ -267,23 +267,14 @@ pub enum Relations<'a> {
 #[derive(Clone, Copy, Debug)]
 pub enum EdgeScore {
     Weight,
-    /// Recency by a clock ([`Clock`]: for a reified relation, its version node's revision), relative to the
-    /// newest selected edge of the same source and decayed by age. Recomputed at each hop. A reached node
-    /// without the clock attribute is refused, never read as age 0.
+    /// Recency by a clock: `clock`, the exact non-negative integer attribute of the node each selected edge reaches
+    /// (for a reified relation, its version node's revision), relative to the newest selected edge of the same
+    /// source and decayed by age. Recomputed at each hop. A reached node without the clock attribute is refused,
+    /// never read as age 0. The edge's weight is not a clock: it stays the relation's confidence.
     Recency {
         decay: crate::decay::Decay,
-        clock: Clock,
+        clock: TypeId,
     },
-}
-
-/// Where [`EdgeScore::Recency`] reads a selected edge's clock.
-#[derive(Clone, Copy, Debug)]
-pub enum Clock {
-    /// The exact non-negative integer attribute of the node the edge reaches (a version node's revision).
-    Attr(TypeId),
-    /// **Transitional (LI-8), deleted in S1-1:** the edge's weight read as a clock. Only the edge-form slot
-    /// memory uses it, until slot versions are nodes.
-    EdgeWeight,
 }
 
 /// Indexed view used both to enumerate facts and to follow them.
@@ -379,10 +370,7 @@ impl Walk<'_> {
             EdgeScore::Weight => edges.into_iter().map(|e| (e, e.weight)).collect(),
             EdgeScore::Recency { decay, clock } => {
                 let clocks = (edges.iter())
-                    .map(|e| match clock {
-                        Clock::Attr(t) => clock_of(g, e.dst, t),
-                        Clock::EdgeWeight => Ok(e.weight as u64),
-                    })
+                    .map(|e| clock_of(g, e.dst, clock))
                     .collect::<Result<Vec<_>, _>>()?;
                 let newest = clocks.iter().copied().max().unwrap_or(0);
                 (edges.into_iter().zip(clocks))

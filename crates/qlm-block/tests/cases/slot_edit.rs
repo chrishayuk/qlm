@@ -22,7 +22,7 @@ fn first_span(m: &Model) -> Vec<u32> {
 }
 
 fn entries(s: &Session) -> BTreeMap<u32, BTreeMap<u32, Fact>> {
-    s.slot_entries().unwrap().into_iter().collect()
+    s.slot_entries().unwrap().unwrap().into_iter().collect()
 }
 
 /// Another slot value of `class` than `not` (the fixture's data: class w % 3, values odd).
@@ -783,7 +783,6 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
         let e = s.apply_graph_edit(edit.clone()).unwrap_err();
         assert_eq!(e, GraphEditError::Slot(want), "{edit:?}");
         assert_eq!(e.to_string(), text, "{edit:?}");
-        assert!(!e.graph_changed());
     }
     {
         let held = s.document().shared();
@@ -808,6 +807,8 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
     s.apply_graph_edit(R::SlotClear { key: 0, class }).unwrap();
     let record = serde_json::to_string(&s.record()[RECORD_KEY]).unwrap();
     assert_eq!(record, RECORD);
+    // the Entity the move created for key 0 (after the set's and the move's version nodes)
+    let zero = qlm_block::cycle::entity(&s.document().graph(), 0).unwrap();
     assert_eq!(
         s.graph_edits(),
         [
@@ -824,13 +825,13 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
                 class,
                 value: 15,
                 replaced: None,
-                nodes: [188, 192]
+                nodes: [188, zero]
             },
             GraphEdit::SlotClear {
                 key: 0,
                 class,
                 old: 15,
-                node: 192
+                node: zero
             },
         ]
     );
@@ -962,13 +963,18 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
             .types
             .get(&format!("{}{}", qlm_block::slots::SLOT_PREFIX, class))
             .unwrap();
+        // through the slot's current version to the value it holds
+        let value_of = g
+            .types
+            .get(qlm_block::slots::versions::names::VALUE_OF)
+            .unwrap();
         Walk {
             starts: &[start],
             exclude: &[],
             second: None,
             combine: Combine::Max,
             relations: Relations::Only(&[rel]),
-            through: None,
+            through: Some(Relations::Only(&[value_of])),
             scoring: EdgeScore::Weight,
         }
         .scores(&g, start)
@@ -984,7 +990,8 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
         to_key: other,
     })
     .unwrap();
-    assert_eq!(s.document().graph().len(), count);
+    // the move is one write list: the key's version retired, one new version node on the other key
+    assert_eq!(s.document().graph().len(), count + 1);
     assert!(address(&s, key).is_empty());
     assert_eq!(address(&s, other), old);
     assert_eq!(s.document().tokens(), words);
@@ -1015,7 +1022,7 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
-    stage.rules.max_versions = Some(2);
+    stage.rules.max_versions = 2;
     assert_eq!(ComposeConfig::from_json(&cfg.to_json()).unwrap(), cfg);
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
     let (_dir, path) = write(&c, &m, "span-history");
@@ -1025,23 +1032,26 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
         bad.manifest["config"]["composition"]["slot_rules"]["max_versions"] = limit;
         assert!(Sections::from_checkpoint(&bad).is_err());
     }
+    // a checkpoint whose slot rules do not declare the version budget is refused, naming the declaration
+    let mut undeclared = ck.clone();
+    (undeclared.manifest["config"]["composition"]["slot_rules"].as_object_mut())
+        .unwrap()
+        .remove("max_versions");
+    let e = Sections::from_checkpoint(&undeclared)
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains(qlm_block::compose::MISSING_MAX_VERSIONS), "{e}");
     let mut bad = Sections::from_checkpoint(&ck).unwrap();
-    bad.slot_rules.as_mut().unwrap().max_versions = Some(0);
+    bad.slot_rules.as_mut().unwrap().max_versions = 0;
     assert!(bad.check().is_err());
     let loaded =
         Composition::from_sections(Sections::from_checkpoint(&ck).unwrap(), &ck.vocab).unwrap();
     assert_eq!(c.config(), loaded.config());
-    let legacy = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    // the control keeps more versions: the reads see only each slot's current version, so they are equal
+    let wider = Composition::new(config(&m), data(&m), m.v1()).unwrap();
     let mut s = session(&loaded, &m);
-    let mut control = session(&legacy, &m);
+    let mut control = session(&wider, &m);
     let end = m.end() as u32;
-    assert!(s
-        .apply_graph_edit(R::SlotSet {
-            key: 7,
-            class: 2,
-            value: 5
-        })
-        .is_err());
     // Span 1 writes class 2 twice. Only the second value is committed.
     for t in [7, 5, 17, end, 27, 23, end, 7, 29, end] {
         assert_eq!(
@@ -1063,9 +1073,6 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
         }
     }
     assert!(s.replay_difference().unwrap().is_none());
-    assert!(s
-        .apply_graph_edit(R::SlotClear { key: 7, class: 2 })
-        .is_err());
     // Change only the old occurrence. A fresh lookup must see the changed
     // dependency even though both current answers remain identical.
     let now = entries(&s);
@@ -1112,7 +1119,7 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
             source,
             class: 2,
             revision: 1,
-            at_token: *g.token_nodes().last().unwrap(),
+            at_token: Some(*g.token_nodes().last().unwrap()),
             reason: RetirementReason::VersionBudget
         }
     );
@@ -1131,7 +1138,7 @@ fn span_versions_survive_checkpoint_and_keep_prior_edges() {
 }
 
 #[test]
-fn span_versions_distinguish_legacy_operator_and_reject_zero() {
+fn span_versions_budget_is_part_of_the_operator_and_must_be_declared() {
     use qlm_block::cycle::Operator;
     let m = model();
     let mut cfg = config(&m);
@@ -1141,14 +1148,24 @@ fn span_versions_distinguish_legacy_operator_and_reject_zero() {
     };
     let step =
         |s: &SlotStageConfig| SlotStep::new(d.slots.clone(), d.tables.clone(), s, m.end() as u32);
-    stage.rules.pronouns = vec![0];
-    let old = step(stage).unwrap().content();
-    stage.rules.max_versions = Some(1);
-    stage.rules.pronouns.clear();
-    assert_ne!(old, step(stage).unwrap().content());
-    stage.rules.max_versions = Some(0);
+    stage.rules.max_versions = 1;
+    let one = step(stage).unwrap().content();
+    stage.rules.max_versions = 2;
+    assert_ne!(one, step(stage).unwrap().content());
+    stage.rules.max_versions = 0;
     assert!(step(stage).is_err());
     assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
+    // a slot stage that does not declare its budget is refused, naming the declaration (no default)
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.max_versions = 2;
+    let mut j = cfg.to_json();
+    for st in j["stages"].as_array_mut().unwrap() {
+        st.as_object_mut().unwrap().remove("max_versions");
+    }
+    let e = ComposeConfig::from_json(&j).unwrap_err().to_string();
+    assert!(e.contains(qlm_block::compose::MISSING_MAX_VERSIONS), "{e}");
 }
 
 #[test]
@@ -1160,7 +1177,7 @@ fn span_versions_protect_dependencies_and_refuse_only_when_all_are_held() {
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
-    stage.rules.max_versions = Some(2);
+    stage.rules.max_versions = 2;
     let d = data(&m).slots.unwrap();
     let step = SlotStep::new(d.slots, d.tables, stage, end).unwrap();
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
@@ -1215,7 +1232,7 @@ fn span_versions_two_hop_read_requires_both_directed_occurrences() {
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
-    stage.rules.max_versions = Some(1);
+    stage.rules.max_versions = 1;
     stage.carry = false;
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
     for key in [7, 17] {
@@ -1226,13 +1243,28 @@ fn span_versions_two_hop_read_requires_both_directed_occurrences() {
         {
             let g = s.document().graph();
             let v = SlotView::of(&g);
+            // the read's Token depends on the two versions it went through, by derived_from edges to them
             let token = g.token_nodes()[7];
-            let edges = g.edges(token, g.types.get("slot/requires/2").unwrap());
-            assert_eq!(edges.len(), 2);
-            for (src, rev) in [(7, 1.), (17, 2.)] {
-                assert!(edges
-                    .iter()
-                    .any(|e| e.dst == v.candidates(src)[0] && e.weight == rev));
+            let derived = g
+                .types
+                .get(qlm_block::cycle::selection::names::DERIVED_FROM)
+                .unwrap();
+            let (state_of, revision) = (
+                g.types.get("state_of").unwrap(),
+                g.types.get("revision").unwrap(),
+            );
+            let pinned: Vec<_> = (g.edges(token, derived).iter())
+                .filter(|e| qlm_block::slots::is_version(&g, e.dst))
+                .map(|e| {
+                    (
+                        g.edges(e.dst, state_of)[0].dst,
+                        g.attr(e.dst, revision).cloned(),
+                    )
+                })
+                .collect();
+            assert_eq!(pinned.len(), 2);
+            for (src, rev) in [(7, 1), (17, 2)] {
+                assert!(pinned.contains(&(v.candidates(src)[0], Some(Value::int(rev)))));
             }
         }
         s.push(key).unwrap();
@@ -1251,7 +1283,7 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
     let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
         unreachable!()
     };
-    stage.rules.max_versions = Some(1);
+    stage.rules.max_versions = 1;
     stage.carry = false;
     let c = Composition::new(cfg, data(&m), m.v1()).unwrap();
     let values = [5, 23, 5, 23, 5, 23];
@@ -1267,8 +1299,16 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
     let verify = |s: &Session| {
         let g = s.document().graph();
         let source = SlotView::of(&g).candidates(7)[0];
-        let markers = g.edges(source, g.types.get("slot/retired/budget/2").unwrap());
-        assert_eq!(markers.len(), values.len() - 1);
+        // every version but the current one retired under the budget, each still a node on the graph
+        let (state_of, retired) = (
+            g.types.get("state_of").unwrap(),
+            g.types.get("retired").unwrap(),
+        );
+        let budget = Value::int(RetirementReason::VersionBudget.code());
+        let markers = (g.incoming(source, state_of).into_iter())
+            .filter(|&n| g.attr(n, retired) == Some(&budget))
+            .count();
+        assert_eq!(markers, values.len() - 1);
         for i in 1..values.len() {
             assert_eq!(
                 SlotView::of(&g).visibility_at(source, 2, i as u64).unwrap(),
@@ -1276,7 +1316,7 @@ fn span_versions_charge_retirement_metadata_to_the_document_bound() {
                     source,
                     class: 2,
                     revision: i as u64,
-                    at_token: g.token_nodes()[3 * i + 2],
+                    at_token: Some(g.token_nodes()[3 * i + 2]),
                     reason: RetirementReason::VersionBudget
                 }
             );

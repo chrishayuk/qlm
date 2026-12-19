@@ -110,7 +110,6 @@ impl Operator for Supplied {
             relation: name.into(),
             to,
             weight,
-            replace: false,
         };
         // Seed two occurrence witnesses once. All later steps use only the preceding
         // posterior and its bound graph nodes, never a text scan or reconstruction.

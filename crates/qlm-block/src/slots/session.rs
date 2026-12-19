@@ -34,15 +34,17 @@ pub struct SlotSession {
 }
 
 impl SlotSession {
-    /// A session over at most `max_tokens` tokens; `tables` enable the learned read
-    /// ([`SlotSession::next_log_probs`]); without them only [`SlotSession::boost`] reads.
+    /// A session over at most `max_tokens` tokens, each slot keeping at most `max_versions` live versions (declared;
+    /// 0 is refused); `tables` enable the learned read ([`SlotSession::next_log_probs`]); without them only
+    /// [`SlotSession::boost`] reads.
     pub fn new(
         cfg: SlotConfig,
         tables: Option<ReadTables>,
         end: u32,
         max_tokens: usize,
+        max_versions: u32,
     ) -> Result<Self, String> {
-        Self::shared(cfg, tables.map(Arc::new), end, max_tokens)
+        Self::shared(cfg, tables.map(Arc::new), end, max_tokens, max_versions)
     }
 
     /// As [`SlotSession::new`], reading tables shared with other sessions.
@@ -51,11 +53,12 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
+        max_versions: u32,
     ) -> Result<Self, String> {
         if let Some(t) = &tables {
             t.check()?;
         }
-        Self::with_checked_tables(cfg, tables, end, max_tokens)
+        Self::with_checked_tables(cfg, tables, end, max_tokens, max_versions)
     }
 
     /// As [`SlotSession::shared`], for tables the caller has already checked
@@ -66,11 +69,15 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
+        max_versions: u32,
     ) -> Result<Self, String> {
-        // Entities: at most every pushed token and every committed subject; one slot per class.
+        // Entities: at most every pushed token and every committed subject. Versions: at most two slot writes per
+        // pushed token (its value and its reverse link), each one version node, retired ones included. Edges per
+        // node: one slot per class on a holder, and a version's holder, value, predecessor and retirement.
         let budgets = StateBudgets {
-            max_nodes: max_tokens.saturating_mul(2).saturating_add(1),
-            max_edges: cfg.slot_of.iter().max().map_or(1, |&c| c as usize + 1),
+            max_nodes: max_tokens.saturating_mul(4).saturating_add(1),
+            max_edges: (cfg.slot_of.iter().max().map_or(1, |&c| c as usize + 1))
+                .max(super::VERSION_EDGES),
             max_dense_values: 0,
         };
         Self::on_graph(
@@ -78,6 +85,7 @@ impl SlotSession {
             tables,
             end,
             max_tokens,
+            max_versions,
             qlm_wgraph::shared_graph(budgets),
         )
     }
@@ -89,9 +97,13 @@ impl SlotSession {
         tables: Option<Arc<ReadTables>>,
         end: u32,
         max_tokens: usize,
+        max_versions: u32,
         g: qlm_wgraph::SharedGraph,
     ) -> Result<Self, String> {
         cfg.check()?;
+        if max_versions == 0 {
+            return Err(super::SlotWriteError::Bound { limit: 0 }.to_string());
+        }
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }
@@ -100,7 +112,7 @@ impl SlotSession {
             tables,
             end,
             max_tokens,
-            mem: SlotMemory::on(g),
+            mem: SlotMemory::on(g, max_versions),
             pushed: 0,
             recent: Vec::new(),
             span: Vec::new(),
@@ -269,7 +281,9 @@ impl SlotSession {
         };
         self.awaiting_commit = false;
         match subject {
-            Some(s) if write && !span.is_empty() => self.mem.commit(s, &span, &self.cfg),
+            Some(s) if write && !span.is_empty() => {
+                self.mem.commit(s, &span, &self.cfg).map_err(String::from)
+            }
             _ => Ok(()),
         }
     }

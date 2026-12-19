@@ -223,7 +223,6 @@ impl Operator for CopyRead {
                 relation: p.row(READ),
                 to: Place::Node(g.token_nodes()[place + 1]),
                 weight,
-                replace: false,
             });
         }
         Ok(Some(out))
