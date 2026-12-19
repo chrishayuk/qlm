@@ -55,6 +55,7 @@
 //! and passes the zero-difference gate.
 
 mod lifetime;
+pub mod occurrence;
 mod reduction;
 use super::{GraphWrite, Place};
 use crate::mix::{self, Floor};
