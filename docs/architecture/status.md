@@ -261,6 +261,16 @@ lacks a required declaration.
 | DB-20 | `NUMERIC_READ_MAX_EXPANSIONS` (`compose/numeric_config.rs:332`), a compiled bound instead of a caller-supplied budget | hidden default | engine convergence / E2 | the bound is checkpoint or caller data |
 | DB-21 | Transitional frozen-readout credit (`fit/interact.rs`, `fit/attention.rs`) | transitional learning | learned navigation / L1 | replaced by local graph credit, then deleted |
 
+**Overnight 19 December: deleted on main, pending the guardian's independent verification.** An entry closes only when
+that verification is done.
+
+| ID | Deleted by | Evidence |
+|---|---|---|
+| DB-7 | #221 (S1-1) | `replace` field and `Graph::set_edge` path deleted; slot clock moved off edge weights (`slots.clock` attribute); `RetirementReason::Overwritten` deleted; mv16 gate PASS |
+| DB-11 | #217 (D2) | `said_result` argmax deleted; `said_results` keeps every held witness; typed `Unsupported` and `Room` refusals; the weaker-wins downstream reversal is still open (#223) |
+| DB-12 | #219 (C3) | `numeric.is`, `MENTION_IS` and every direct edge on it deleted; one `GraphWrite::Identity`; every reader goes through `cycle::identity`; gate-mv16 0 differences |
+| DB-1 (part) | #213, #222 | Spelling's nodes (#213); quantity records, Results and candidates, and the invoke steps' Results (#222, if merged): 75 → 64 direct mutation sites in `qlm-block/src` |
+
 ### Two DEL4 scorecards
 
 Both scorecards matter. The first is about the engine; the second is about whether the model uses the graph.
