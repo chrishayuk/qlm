@@ -131,11 +131,22 @@ nothing reads. Stages 5-7 wait on those PRs:
 | 6 | `spell` | read-wiring PR for spelling |
 | 7 | `slots`, `numeric_read`, `read_policy`, `read_templates`, `composition` | read-wiring PR for the numeric read and the composition, plus S3 holder edges and L1 |
 
-Requested order, pre-training's choice:
-1. The numeric read and the composition, with whatever read they require. The five-arm 0b comparison and
-   all four capability sets depend on it.
-2. Spelling, if the numeric read needs numbers outside the vocabulary.
-3. The counted memory last. It is a language gain, not a capability.
+Agreed order (coordinator, 19 Dec):
+1. **One wiring bundle:** `numeric_read`, `spell`, `capabilities` (with `execution_contracts` if the
+   library has contracts), `read_policy`, `read_templates`, `slots` and `composition`.
+   - `spell` is required, because the numeric read sits above the open vocabulary (`Sections::check`).
+   - `capabilities` is required, because the numeric read resolves its operations' ids there.
+   - Policy groups: the numeric read uses search, commit, reweight and retention; slots use versions and
+     identity.
+   - Exit test: a required group cannot be null while its read is present, and the declared budget
+     controls the read.
+2. The counted memory (`exact_memory`, `mixture`) last.
+
+**Open: where native-0b's capability library comes from.** Earlier this plan listed `capabilities: none`.
+That holds for N0a only. Copying B2Y's `capabilities` section would inherit a B2Y section, which is
+forbidden. The library has to be acquired fresh, independently of B2Y: either by the engine's acquisition
+path (qlm-synth), or from a declared primitive set whose provenance is recorded. This needs a ruling before
+0b.
 
 N0a is unaffected: its sections are all model parts. Stages 5-7 are native-0b.
 
@@ -146,7 +157,7 @@ Excluded, each documented as a missing capability or a deliberate omission:
   No new lineage adds it. Its missing story-context gain is recorded.
 - `steps` (copy and evidence steps): the B-lineage fitted them with autodiff.
   They are absent until a permitted fit exists.
-- `capabilities`: none.
+- `capabilities`: none in N0a. N0b needs a freshly acquired library (open question below).
 
 Relationship-sensitive addressing: until holder edges reach production (engine item (c), #223 then #235),
 native-0 uses the existing address form, fitted fresh. Addressing over typed relations is recorded as
