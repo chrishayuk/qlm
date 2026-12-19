@@ -1,6 +1,11 @@
 <!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
 
+<!-- At every major integration milestone, link the independent three-part review
+from docs/architecture/guardian.md#major-integration-review on the combined SHA.
+Record pending verdicts explicitly. Keep the seven headings. -->
+
 ## What did we unify?
+<!-- Architecture review. Which predictions still work without the graph relationships? -->
 <!-- Give the Rust CLI reproduction without Python, including acquisition and inference
 where applicable. Trace the same graph evidence through both. Name any untested stages. -->
 
@@ -11,8 +16,13 @@ Identify any independent references and show that their outputs cannot enter the
 ## Which principle does this advance?
 
 ## Where is semantic identity preserved?
+<!-- Information loss review. Which distinctions survive each reduction for future reads?
+Show how one dependency can change without invalidating another. -->
 
 ## Relationship-only intervention
+<!-- Causal behaviour review. Give the predicted direction, removal, irrelevant-edge,
+renumbering, undo and replay results. At milestones link the fixed-population ablations,
+signed bits lost, changed distributions and coverage per read and overall. -->
 <!-- Can changing only a relationship (words, values and parameters fixed) demonstrate the effect? Name the test. -->
 
 ## Missing, ambiguous or exhausted

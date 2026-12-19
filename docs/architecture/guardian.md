@@ -24,6 +24,74 @@ them from text? A trace of a discarded explanation cannot answer that question.
 These are review responsibilities. GitHub branch protection and reviewer permissions are
 separate repository settings.
 
+## Major integration review
+
+**If the graph disappeared, which parts of this model would still work?**
+
+Repeat all three reviews on the combined tree at each major integration milestone, including
+a stack entering main, a new native checkpoint composition and a model proposed for promotion.
+Review the interactions even when every component has approval. Record the base and integrated
+SHAs, checkpoint digest or fixture, policy sources, reviewer and reproducible commands.
+The independent guardian gives a verdict for each review. Delivery records empirical acceptance
+separately. Revisit affected findings whenever the integrated path changes.
+
+| Review | Evidence required on the integrated path |
+|---|---|
+| Architecture | Trace ordinary input through acquisition, reload, prediction, edit and replay. Identify which graph nodes and directed edges choose candidates, which decisions consume them and which caches can be rebuilt. Identify any result still computable from words, positions or a private store alone. |
+| Information loss | At each reduction, name the distinctions the next operation requires. Follow equal labels, repeated values, competing witnesses and corrections through projection. Invalidate one dependency and verify the other remains usable. Record the first irreversible loss, owner and exit test in the register. |
+| Causal behaviour | Predict the direction of the change before testing. Hold words, parameters and budgets fixed. Redirect a relevant edge, remove its support, add an irrelevant edge, undo and replay. Check unaffected distributions bit for bit. Permute node identifiers consistently and compare witnesses under a one-to-one mapping, including multiplicity, weights, revisions, pins and provenance. |
+
+For every active read, report the number of eligible examples, successful constructions,
+directional changes, invariant controls, refusals and incomplete runs. Separate supplied
+fixtures from acquired policies and ordinary held-out language. Distinguish a prediction
+that survives edge removal from a typed refusal or a read that never ran. Check whether a
+sequence-only control reproduces the intact computation. A crash on deleting graph storage
+does not demonstrate dependence on a relationship.
+
+Attach the three verdicts and evidence to the integration record. Mark missing evidence
+untested and keep the corresponding claim open. Classify differences as consistent
+renumbering, a declared semantic effect or unexplained. Any unexplained difference blocks
+acceptance. Technical CI and component approvals cannot substitute for these verdicts.
+
+### Measuring relationship dependence
+
+Delivery freezes a held-out population before evaluation. Pin its digest, document
+boundaries, prefix and target positions, eligibility rules, edit plans, controls and
+permutation seeds. Reuse this population across milestones. Report any change as a
+new series, with an overlapping baseline where possible. No evaluation example enters
+training. At each prefix take the intact prediction before observing the target. Start
+each intervention from the same state with the same model, words, rows and budgets.
+
+| Paired run | Intervention and required control |
+|---|---|
+| Relationships removed | Retain nodes, words, numerical rows, `sequence.precedes` and `sequence.in_sentence`. Remove all other edges. Invalidate affected caches and recompute reads. Distinguish direct read dependence with rows held fixed from effects already encoded in those rows. Flag information leakage or an unsupported state. |
+| IDs permuted | Consistently relabel **all** node references, including rows, indexes, witnesses, dependency and revision pins. Check the inverse mapping. Every probability, support and outcome must agree bit for bit under relabelling. Report each permutation separately. |
+| Matched edit | Change one predeclared relationship, with an expected target and direction. Run a matched irrelevant edit, undo and replay. Require the directional effect, unchanged unrelated outputs and exact controls. |
+
+For every read and the final distribution report the following on the same successfully
+paired positions, with the target word denoted by `y`.
+
+- **Bits lost** are `log2 p_intact(y) − log2 p_intervened(y)` per position. Report the
+  signed sum and mean, plus uncertainty over paired documents. Positive loss on removal
+  means the intact relationships helped. Report negative effects too. Zero probabilities
+  require explicit infinite or undefined results, without adding a measurement floor.
+- **Share changed** is the number of full probability vectors with any bit difference
+  divided by the number of paired positions. Report numerator and denominator, plus
+  scheduled, eligible, active, unsupported, refused, omitted and exhausted counts.
+  An empty denominator is unmeasured. A read that produces no comparable distribution
+  gets a coverage entry and its observable evidence, never an invented probability.
+- Report both end-to-end and per-read results. Per-read effects overlap and cannot be
+  summed to estimate the final effect. Report directional wins and control failures.
+  An improvement claim requires positive held-out utility, matched effects and clean
+  invariance checks. A larger response to ablation alone earns no credit.
+
+Record architectural and performance verdicts separately. For graph-native model
+acceptance use a freshly acquired checkpoint that constructs relationships from text,
+retains distinct competing occurrences, learns which paths to read, revises predictions
+after edits, and generalises to unfamiliar words and situations. Report quality and cost
+against frozen B2Y separately. Beating B2Y is not a prerequisite for the architectural
+verdict. Until the harness runs, expected ablation outcomes remain hypotheses.
+
 ## Production PR checklist
 
 Keep the seven headings in the [PR template](../../.github/pull_request_template.md).
