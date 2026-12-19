@@ -80,7 +80,7 @@ def build_memory(learn, docs, end, config):
 
 def heldout_stories(directory):
     manifest = pinned_manifest(directory, HELDOUT_MANIFEST, HELDOUT_SHA256)
-    stories = checked_stories(directory, manifest[HELDOUT_ROLE], HELDOUT_ROLE)
+    stories = checked_stories(directory, manifest.get(HELDOUT_ROLE), HELDOUT_ROLE)
     return [[line.split() for line in lines] for _, lines in stories]
 
 

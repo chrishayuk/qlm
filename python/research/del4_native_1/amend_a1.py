@@ -7,10 +7,10 @@ taken from overlap.py after its sha256 is verified: one implementation, not a co
 Whole stories are dropped, never single sentences, so every kept story is intact and in
 its original order. The original slice and manifest are kept unchanged. Never invokes fitting.
 
-    python3 -B amend_a1.py POPULATION_DIR OVERLAP_PY RUNS_FILE
+    python3 -B amend_a1.py POPULATION_DIR OVERLAP_PY RUNS_FILE --manifest-sha256 SHA
 """
 import argparse
-from story_files import checked_stories
+from story_files import checked_stories, pinned_manifest, PopulationError
 import hashlib
 import json
 import re
@@ -57,11 +57,10 @@ def contains(sentence, runs, toks):
 
 
 def amend(population_dir, toks, runs, source=SOURCE, amended_name=AMENDED, manifest_name=MANIFEST,
-          amended_manifest=AMENDED_MANIFEST, label="A1"):
+          amended_manifest=AMENDED_MANIFEST, label="A1", *, manifest_sha256):
     d = Path(population_dir)
-    manifest_raw = (d / manifest_name).read_bytes()
-    manifest = json.loads(manifest_raw)
-    entry = manifest[source]
+    manifest = pinned_manifest(d, manifest_name, manifest_sha256)
+    entry = manifest.get(source)
     stories = checked_stories(d, entry, source)
     kept, dropped, hit_runs = [], [], set()
     for sid, lines in stories:
@@ -71,6 +70,8 @@ def amend(population_dir, toks, runs, source=SOURCE, amended_name=AMENDED, manif
             t = toks(s)
             hit_runs.update(r for r in (tuple(t[i:i + RUN_LENGTH])
                                          for i in range(len(t) - RUN_LENGTH + 1)) if r in runs)
+    if not kept:
+        raise PopulationError("amendment would retain no stories")
     text = "".join(f"{s}\n" for _, lines in kept for s in lines).encode()
     ids = "".join(f"{sid}\n" for sid, lines in kept for _ in lines).encode()
     name = amended_name + ".txt"
@@ -87,7 +88,7 @@ def amend(population_dir, toks, runs, source=SOURCE, amended_name=AMENDED, manif
         unknown_tokens=sum(s.split().count("<unk>") for _, lines in kept for s in lines),
         first_id=kept[0][0], last_id=kept[-1][0],
         amendment=dict(
-            name=label, unit="whole story", base_manifest_sha256=hashlib.sha256(manifest_raw).hexdigest(),
+            name=label, unit="whole story", base_manifest_sha256=manifest_sha256,
             base_text_sha256=entry["text_sha256"], excluded_runs=len(runs),
             excluded_runs_found=len(hit_runs), dropped_stories=len(dropped),
             dropped_sentences=sum(len(lines) for _, lines in dropped),
@@ -108,9 +109,11 @@ if __name__ == "__main__":
     parser.add_argument("--manifest", default=MANIFEST)
     parser.add_argument("--amended-manifest", default=AMENDED_MANIFEST)
     parser.add_argument("--label", default="A1")
+    parser.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args()
     entry, digest = amend(args.population_dir, audit_tokeniser(args.overlap_py), read_runs(args.runs_file),
-                          args.source, args.amended, args.manifest, args.amended_manifest, args.label)
+                          args.source, args.amended, args.manifest, args.amended_manifest, args.label,
+                          manifest_sha256=args.manifest_sha256)
     summary = {k: v for k, v in entry["amendment"].items() if k != "dropped_story_ids"}
     print(json.dumps(dict(manifest_sha256=digest, text_sha256=entry["text_sha256"],
                           stories=entry["stories"], fit_started=False, **summary), indent=2))

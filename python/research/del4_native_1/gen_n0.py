@@ -16,10 +16,10 @@ Two differences from geninst, both needed to run a base-only checkpoint:
 Records keep geninst's identity columns (story, sentence, id, logp, prule, rank, u, forced). The class and
 mass columns are omitted: they depend on B2Y's vocabulary.
 
-    python3 -B gen_n0.py PKG CKPT OPENINGS.txt FIRST N OUT
+    python3 -B gen_n0.py PKG CKPT OPENINGS.txt FIRST N OUT --text-sha256 SHA --story-ids-sha256 SHA
 """
 import argparse
-from story_files import grouped
+from story_files import checked_stories
 import hashlib
 import json
 from pathlib import Path
@@ -41,8 +41,10 @@ def rule(lp):
     return p / p.sum()
 
 
-def openings(path):
-    return dict(grouped(Path(path).read_text().splitlines(), Path(str(path) + ".story").read_text().splitlines()))
+def openings(path, text_sha256, story_ids_sha256):
+    path = Path(path)
+    entry = dict(text=path.name, text_sha256=text_sha256, story_ids_sha256=story_ids_sha256)
+    return dict(checked_stories(path.parent, entry, "openings"))
 
 
 def generate(model, vocab, opening, story, composed):
@@ -92,14 +94,14 @@ def generate(model, vocab, opening, story, composed):
     return gen, rec, unknown
 
 
-def run(package, ckpt, openings_path, first, n, out):
+def run(package, ckpt, openings_path, first, n, out, text_sha256, story_ids_sha256):
     sys.path.insert(0, str(package))
     import qlm
     model = qlm.load(str(ckpt))
     vocab = Path(ckpt, "vocab.txt").read_text().split("\n")
     vocab = vocab[:-1] if vocab[-1] == "" else vocab
     composed = model.composition is not None
-    stories = openings(openings_path)
+    stories = openings(openings_path, text_sha256, story_ids_sha256)
     ids = list(stories)[first:first + n]
     rows, rec, unknown, refused = [], [], 0, {}
     for sid in ids:
@@ -121,7 +123,7 @@ def run(package, ckpt, openings_path, first, n, out):
                 checkpoint_id=json.loads(Path(ckpt, "manifest.json").read_text())["checkpoint_id"],
                 session="composed session" if composed else "base story_session",
                 openings=str(openings_path),
-                openings_sha256=hashlib.sha256(Path(openings_path).read_bytes()).hexdigest(),
+                openings_sha256=text_sha256, story_ids_sha256=story_ids_sha256,
                 first=first, n=len(ids), words=len(R),
                 bits=float(-R[:, 3].mean() / np.log(2)),
                 opening_words_outside_vocabulary=unknown, refused=refused,
@@ -142,5 +144,7 @@ if __name__ == "__main__":
     p.add_argument("first", type=int)
     p.add_argument("n", type=int)
     p.add_argument("out", type=Path)
+    p.add_argument("--text-sha256", required=True)
+    p.add_argument("--story-ids-sha256", required=True)
     a = p.parse_args()
-    run(a.package, a.ckpt, a.openings, a.first, a.n, a.out)
+    run(a.package, a.ckpt, a.openings, a.first, a.n, a.out, a.text_sha256, a.story_ids_sha256)
