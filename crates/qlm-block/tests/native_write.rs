@@ -6,15 +6,22 @@
 //!   `memory_semantics`, `use_memory`), a key the writer sets, model provenance without sources, a part that does
 //!   not make a model, and an incomplete policy block;
 //! - the loader refuses a format-3 checkpoint holding a legacy key, typed, even when its manifest is otherwise valid;
-//! - format 3 admits the base model's language-only stages only: every section of `FEATURES` and `MODEL_FEATURES`
-//!   (the interaction block as `Excluded`, the others as `UnwiredRead`), a feature in `requires`, an unknown key and a
-//!   non-null policy group are refused by the writer and by both loaders (guardian review e6ff2578).
+//! - format 3 admits the base model's language-only stages and the reads of `NATIVE_READS` (the exact memory, composed
+//!   log-linearly as the composition's only stage): a native checkpoint with them round-trips, and its composed
+//!   session is bit-identical to one built from the sections in memory, and differs from the base model alone;
+//! - every other section of `FEATURES` and `MODEL_FEATURES` (the interaction block as `Excluded`, the others as
+//!   `UnwiredRead`), an unadmitted feature in `requires`, an unknown key, an admitted read with content format 3 does
+//!   not admit, and a non-null policy group are refused by the writer and by both loaders (guardian review e6ff2578).
 
 use qlm_block::bench_data::lcg;
+use qlm_block::exact::{ExactConfig, ExactMemory};
+use qlm_block::mix::ExactMix;
 use qlm_block::model::native_config::EXCLUDED;
+use qlm_block::model::native_config::UNADMITTED_GATED_MIXTURE;
 use qlm_block::model::native_config::{DECLARED_KEYS, LEGACY_KEYS};
 use qlm_block::sections::{
-    write_native, ModelSections, NativeModel, Sections, FEATURES, MODEL_FEATURES,
+    write_native, CompositionStage, Mixture, ModelSections, NativeModel, Sections, FEATURES,
+    MODEL_FEATURES, NATIVE_READS,
 };
 use qlm_block::*;
 use qlm_format::native::{
@@ -24,6 +31,7 @@ use qlm_format::{Array, Checkpoint, Error, NativeHashes, NativeRefusal, VERSION_
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 mod common;
 use common::roles::with_roles;
@@ -200,8 +208,12 @@ fn refusals_come_before_anything_is_written() {
         p.config.remove(*k);
         refused_native(write(&p, policies(), &out), NativeRefusal::UndeclaredKey(k));
     }
-    // every section of both feature lists: none is admitted (format 3 is language-only)
-    for (k, _) in FEATURES.iter().chain(MODEL_FEATURES) {
+    // every section of both feature lists but the admitted reads
+    for (k, _) in FEATURES
+        .iter()
+        .chain(MODEL_FEATURES)
+        .filter(|(k, _)| !NATIVE_READS.contains(k))
+    {
         let mut p = parts(&m);
         p.config.insert((*k).into(), json!({}));
         refused_native(write(&p, policies(), &out), not_admitted(k));
@@ -308,7 +320,11 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
             other => panic!("{want:?}: {:?}", other.map(|_| ())),
         }
     };
-    for (k, feature) in FEATURES.iter().chain(MODEL_FEATURES) {
+    for (k, feature) in FEATURES
+        .iter()
+        .chain(MODEL_FEATURES)
+        .filter(|(k, _)| !NATIVE_READS.contains(k))
+    {
         loads(&|c| c[*k] = json!({}), not_admitted(k));
         loads(
             &|c| c["requires"] = json!([feature]),
@@ -326,5 +342,120 @@ fn the_loaders_refuse_a_read_section_in_format_3() {
     // the unedited checkpoint: no read section, both load
     assert!(Model::from_checkpoint(&ck).is_ok());
     assert!(Sections::from_checkpoint(&ck).is_ok());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// The admitted reads: an exact memory over the model's outcomes, composed log-linearly with the base model, the
+/// composition's only stage, its history starting at END.
+fn exact_sections(m: &Model) -> Sections {
+    let v1 = m.v1();
+    let toks: Vec<u32> = (0..600u32).map(|i| (i * 7 + i / 3) % v1 as u32).collect();
+    let config = ExactConfig {
+        order: 3,
+        discount: 0.75,
+        floor: 0.01,
+    };
+    Sections {
+        exact: Some(Arc::new(ExactMemory::build(&toks, v1, config).unwrap())),
+        mixture: Some(Mixture {
+            exact: Some(ExactMix::LogLinear {
+                k_base: 0.65,
+                w: 0.35,
+                floor: 1e-30,
+            }),
+            mask_terms: vec![],
+        }),
+        composition: vec![CompositionStage::ExactMemory],
+        exact_prefix: vec![m.v as u32],
+        ..Default::default()
+    }
+}
+
+/// Each admitted read's provenance, as a fit would record it.
+fn read_provenance() -> BTreeMap<String, Value> {
+    NATIVE_READS
+        .iter()
+        .map(|n| {
+            let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
+            ((*n).to_string(), p)
+        })
+        .collect()
+}
+
+fn write_with(model: &NativeModel, sections: &Sections, out: &Path) -> qlm_format::Result<String> {
+    write_native(
+        model,
+        sections,
+        policies(),
+        &read_provenance(),
+        &[],
+        &hashes(),
+        out,
+        CREATED,
+    )
+}
+
+/// Each word's log-probability, as bits, from a composed session over `sections`.
+fn composed(m: &Model, sections: Sections, vocab: &[String]) -> Vec<u64> {
+    let c = Composition::from_sections(sections, vocab).unwrap();
+    let mut s = c.session(m, Policy::Threshold, 64).unwrap();
+    SEQ.iter()
+        .map(|&t| s.push(t as u32).unwrap().to_bits())
+        .collect()
+}
+
+#[test]
+fn the_exact_memory_composition_round_trips_and_is_read() {
+    let m = with_roles(false, &[], 15);
+    let dir = tmp("exact");
+    let out = dir.join("n0b");
+    let model = parts(&m);
+    let sections = exact_sections(&m);
+    write_with(&model, &sections, &out).unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    assert_eq!(ck.format_version(), VERSION_NATIVE);
+    // a composed checkpoint: the base model alone loads only explicitly
+    assert!(Model::from_checkpoint(&ck).is_err());
+    let back = Model::from_checkpoint_base_only(&ck).unwrap();
+    let read = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(read.composition, [CompositionStage::ExactMemory]);
+    assert_eq!(read.exact_prefix, [m.v as u32]);
+    let mut req = ck.requires().unwrap();
+    req.sort();
+    assert_eq!(req, ["composition/1", "exact-memory/1", "mixture/1"]);
+    let reopened = composed(&back, read, &ck.vocab);
+    assert_eq!(
+        reopened,
+        composed(&m, sections, &model.vocab),
+        "bit-identical to the sections in memory"
+    );
+    // the memory is read: the composed prediction is not the base model's own
+    let base = predictions(&m);
+    assert_ne!(reopened, base[..reopened.len().min(base.len())].to_vec());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn an_admitted_read_with_unadmitted_content_is_refused_before_writing() {
+    let m = with_roles(false, &[], 16);
+    let dir = tmp("exact-refuse");
+    let out = dir.join("n0b");
+    let mut sections = exact_sections(&m);
+    sections.mixture = Some(Mixture {
+        exact: Some(ExactMix::Linear {
+            floor: 1e-30,
+            gate: qlm_block::mix::Gate {
+                bias: -1.0,
+                coef: vec![0.5],
+            },
+            features: vec![qlm_block::mix::GateFeature::parse("log_total:2").unwrap()],
+        }),
+        mask_terms: vec![],
+    });
+    refused_native(
+        write_with(&parts(&m), &sections, &out),
+        NativeRefusal::Unadmitted(UNADMITTED_GATED_MIXTURE),
+    );
+    assert!(!out.exists(), "the refusal wrote nothing");
     std::fs::remove_dir_all(&dir).ok();
 }

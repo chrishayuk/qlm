@@ -211,7 +211,8 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// Write a new checkpoint at `out`: the checkpoint at `base` with sections added, or (with `native` in place of
 /// `base`, None) a format-3 checkpoint from a native model's parts and these sections, with no base (see
 /// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
-/// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
+/// qlm.learn.ExactMemory, and `exact_prefix` the token ids its history starts with at the start of a document (part of
+/// the composition section; empty for none); `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
@@ -242,7 +243,7 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
@@ -253,6 +254,7 @@ pub(crate) fn write_sections(
     native: Option<&Bound<'_, PyDict>>,
     composition: Vec<String>,
     exact: Option<PyRef<'_, PyExactMemory>>,
+    exact_prefix: Vec<u32>,
     mixture: Option<&Bound<'_, PyDict>>,
     slots: Option<PyRef<'_, PySlotSession>>,
     slots_gamma: Option<f64>,
@@ -356,6 +358,7 @@ pub(crate) fn write_sections(
     let mut s = match compose {
         Some(c) => {
             let separate = exact.is_some()
+                || !exact_prefix.is_empty()
                 || mixture.is_some()
                 || slots.is_some()
                 || spell.is_some()
@@ -387,7 +390,7 @@ pub(crate) fn write_sections(
                 .iter()
                 .map(|x| stage(x))
                 .collect::<PyResult<_>>()?,
-            exact_prefix: Vec::new(),
+            exact_prefix,
             slot_rules: None,
             steps: Vec::new(),
             model,

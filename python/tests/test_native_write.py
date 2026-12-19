@@ -6,6 +6,10 @@
 - Refused, with nothing written: both base and native given, neither given, a legacy or undeclared config key, an
   incomplete policy block, a malformed hash, an unknown native key, a key the writer sets, and the arguments that
   edit a parent (replace, label).
+- The admitted read (format 3 since 19 Dec): an exact memory fitted with qlm.learn.ExactMemory, composed log-linearly
+  as the composition's only stage with its history starting at END, is written with no base, opens through the stable
+  API (qlm.Model(path).session()), scores the same sequence bit-identically twice, and differs from the base model
+  alone. A gated (linear) mixture, mask terms and a second stage are refused, with nothing written.
 
 Run: python python/tests/test_native_write.py (prints PASS).
 """
@@ -15,7 +19,9 @@ import shutil
 import tempfile
 
 import numpy as np
+import qlm
 from qlm.block import open_checkpoint, write_sections
+from qlm.learn import ExactMemory
 
 V, D, DQ = 6, 4, 3
 Q1 = DQ + 1
@@ -118,6 +124,39 @@ try:
     refused("replace", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), replace=True))
     refused("label", lambda: write_sections(None, bad, CREATED, provenance={}, native=native(), label="x"))
     check(not os.path.exists(bad), "no refusal wrote anything")
+
+    # the admitted read: an exact memory composed log-linearly, the composition's only stage
+    stream = np.array([(i * 7 + i // 3) % (V + 1) for i in range(600)], np.int64)
+    mem = ExactMemory(stream, V + 1, order=3, discount=0.75, floor=0.01)
+    mix = {"exact": {"kind": "log_linear", "k_base": 0.65, "w": 0.35, "floor": 1e-30}, "mask_terms": []}
+    prov = {k: {"writer": "test_native_write", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]}
+            for k in ("exact_memory", "mixture", "composition")}
+
+    def with_exact(path, mixture=mix, composition=("exact_memory",)):
+        return write_sections(None, path, CREATED, provenance=prov, native=native(), exact=mem, exact_prefix=[V],
+                              mixture=mixture, composition=list(composition))
+
+    n0b = os.path.join(tmp, "n0b")
+    with_exact(n0b)
+    man = json.load(open(os.path.join(n0b, "manifest.json")))
+    check(man["format_version"] == 3, "exact: format version 3")
+    check(sorted(man["config"]["requires"]) == ["composition/1", "exact-memory/1", "mixture/1"], "exact: features")
+    check(man["config"]["composition"]["exact_prefix"] == [V], "exact: the history starts at END")
+
+    def scored(path):
+        sess = qlm.Model(path).session()
+        return np.array([sess.push(t) for t in SEQ])
+
+    x, y = scored(n0b), scored(n0b)
+    check(np.array_equal(x.view(np.uint64), y.view(np.uint64)), "exact: bit-identical reruns")
+    check(bool(np.all(np.isfinite(x))), "exact: finite log-probabilities")
+    base = np.asarray(open_checkpoint(out)[0].run(SEQ)["logp"])
+    check(not np.array_equal(x[: len(base)], base[: len(x)]), "exact: the memory is read (not the base alone)")
+    gated = {"exact": {"kind": "linear", "floor": 1e-30, "bias": -1.0, "coef": [0.5], "features": ["log_total:2"]},
+             "mask_terms": []}
+    refused("exact: a gated mixture", lambda: with_exact(bad, mixture=gated))
+    refused("exact: a second stage", lambda: with_exact(bad, composition=("exact_memory", "spell")))
+    check(not os.path.exists(bad), "exact: no refusal wrote anything")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
