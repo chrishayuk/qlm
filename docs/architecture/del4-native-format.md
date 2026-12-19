@@ -61,6 +61,22 @@ parity gates compare against those engines' outputs. Until that deletion lands, 
 transitional exception (owner: engine; exit test: a format-2 checkpoint is refused with a typed error, and no
 format-2 branch remains in `model/load.rs` or `sections/`).
 
+## Read sections admitted
+
+Format 3 admits a read section only by name, through an allow-list (`sections::NATIVE_READS`), with its content checked.
+Every other section is refused as `UnwiredRead`. Each further name added to the list is reviewed against DEL4
+condition 3 (one addressing and selection framework).
+
+| Section | Feature | Content admitted | Since |
+|---|---|---|---|
+| `exact_memory` | `exact-memory/1` | counts (order, discount, floor) | #240 |
+| `mixture` | `mixture/1` | `exact` of kind `log_linear`, no mask terms | #240 |
+| `composition` | `composition/1` | stages `[exact_memory]` only, `exact_prefix`, no slot rules | #240 |
+
+The exact read is not an `Address` implementation. That is status.md row 3's existing debt, not an exception made for
+format 3. A model that uses it (native-0b) does not count toward condition 3. A composition without the open vocabulary
+names no unknown token (`ComposeConfig.unk` is given exactly when `spell` is).
+
 ## Export without a base
 
 `sections::write(base, out, sections, ...)` adds sections to an existing checkpoint. That base is the inherited
