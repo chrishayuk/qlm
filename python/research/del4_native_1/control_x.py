@@ -29,15 +29,24 @@ def log_linear(base_lp, mem_p, k, w, floor):
     return z - (mx + np.log(np.exp(z - mx).sum()))
 
 
-def arrays_identical(new, old):
+def arrays_identical(new, old, names=fx.BASE_ARRAYS):
     a, b = (json.loads(Path(c, "manifest.json").read_text())["arrays"] for c in (new, old))
-    out = {n: a[n]["sha256"] == b[n]["sha256"] for n in fx.BASE_ARRAYS}
+    out = {n: a[n]["sha256"] == b[n]["sha256"] for n in names}
     out["vocabulary"] = Path(new, "vocab.txt").read_bytes() == Path(old, "vocab.txt").read_bytes()
     return out
 
 
-def composed_check(qlm, learn, new, n0a_r2, population_dir, heldout_dir):
-    man, arrays, vocab = fx.verify_base(n0a_r2)
+def memory_identical(new, ref):
+    """The exact-memory arrays of two composed checkpoints, byte for byte (manifest sha256)."""
+    a, b = (json.loads(Path(c, "manifest.json").read_text())["arrays"] for c in (new, ref))
+    names = sorted(n for n in a if n.startswith("exact_memory"))
+    if not names or names != sorted(n for n in b if n.startswith("exact_memory")):
+        return {"exact_memory arrays": False}
+    return {n: a[n]["sha256"] == b[n]["sha256"] for n in names}
+
+
+def composed_check(qlm, learn, new, n0a_r2, population_dir, heldout_dir, base_id=fx.N0A_R2_ID):
+    man, arrays, vocab = fx.verify_base(n0a_r2, base_id)
     cfg = json.loads(Path(new, "manifest.json").read_text())["config"]
     ex = cfg["mixture"]["exact"]
     k, w, floor = float(ex["k_base"]), float(ex["w"]), float(ex["floor"])
@@ -76,13 +85,22 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     for a in ("package", "new", "n0a_r2", "population_dir", "heldout_dir", "out"):
         p.add_argument(a, type=Path)
+    p.add_argument("--base-id", default=fx.N0A_R2_ID, help="the base checkpoint the new one is built on")
+    p.add_argument("--identical-to", type=Path, help="a reference whose ein, eq1, m, bb and vocabulary must match")
+    p.add_argument("--memory-as", type=Path, help="a composed reference whose exact-memory arrays must match")
     a = p.parse_args()
     sys.path.insert(0, str(a.package))
     import qlm
     from qlm import learn
     result = dict(engine=qlm.ENGINE_REVISION, arrays=arrays_identical(a.new, a.n0a_r2),
-                  composed=composed_check(qlm, learn, a.new, a.n0a_r2, a.population_dir, a.heldout_dir))
-    result["passed"] = all(result["arrays"].values()) and result["composed"]["passed"]
+                  composed=composed_check(qlm, learn, a.new, a.n0a_r2, a.population_dir, a.heldout_dir, a.base_id))
+    if a.identical_to:
+        result["stages_vs_reference"] = arrays_identical(a.new, a.identical_to, ("ein", "eq1", "m", "bb"))
+    if a.memory_as:
+        result["memory_vs_reference"] = memory_identical(a.new, a.memory_as)
+    result["passed"] = (all(result["arrays"].values()) and result["composed"]["passed"]
+                        and all(result.get("stages_vs_reference", {}).values())
+                        and all(result.get("memory_vs_reference", {}).values()))
     with a.out.open("x") as f:
         f.write(json.dumps(result, indent=2) + "\n")
     print(json.dumps(result, indent=2))
