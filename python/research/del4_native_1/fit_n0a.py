@@ -49,6 +49,10 @@ ABSENT_BY_DESIGN = {"qb": "no query-band stage (format rule 6, DB-19)",
                     "values": "B2Y's dV came from transitional frozen-readout credit (principles 3)",
                     "context": "transitional credit (principles 3)", "heads": "transitional credit (principles 3)",
                     "roles": "deferred to N0-roles"}
+# The format-3 model-config allow-list (#238 3bb28fc1). Anything else is refused as UnknownKey, so the
+# settings go in the model provenance.
+CONFIG_KEYS = frozenset({"arm", "d", "dq", "top", "bands", "soft", "use_att", "use_memory",
+                         "memory_semantics", "attention"})
 POLICIES = {k: None for k in ("search", "versions", "identity", "commit", "reweight", "wake", "retention")}
 
 
@@ -97,18 +101,21 @@ def engine(package_python_dir):
     return qlm, learn
 
 
-def config(d, dq, readout_sentences):
+def config(d, dq):
     r = SETTINGS["read"]
-    return {"arm": "native-0a", "d": d, "dq": dq, "top": r["top"], "soft": r["soft"],
-            "bands": SETTINGS["relevance"]["bands"], "use_att": True, "use_memory": False,
-            "memory_semantics": None, "attention": r["attention"],
-            "native0": {"settings": SETTINGS, "readout_sentences": readout_sentences}}
+    cfg = {"arm": "native-0a", "d": d, "dq": dq, "top": r["top"], "soft": r["soft"],
+           "bands": SETTINGS["relevance"]["bands"], "use_att": True, "use_memory": False,
+           "memory_semantics": None, "attention": r["attention"]}
+    if set(cfg) != CONFIG_KEYS:
+        raise ValueError(f"config keys {sorted(set(cfg) ^ CONFIG_KEYS)} differ from the format-3 allow-list")
+    return cfg
 
 
-def write(qlm, out, vocab, arrays, cfg, sources, hashes):
+def write(qlm, out, vocab, arrays, cfg, sources, hashes, readout_sentences):
     native = {"vocab": vocab, "arrays": arrays, "ints": {}, "config": cfg,
               "model_provenance": {"writer": "del4_native_1/fit_n0a.py", "sources": sources,
-                                   "absent_by_design": ABSENT_BY_DESIGN},
+                                   "absent_by_design": ABSENT_BY_DESIGN,
+                                   "settings": SETTINGS, "readout_sentences": readout_sentences},
               "policies": POLICIES, "hashes": hashes}
     qlm.block.write_sections(None, str(out), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                              provenance={"writer": "del4_native_1/fit_n0a.py"}, native=native)
@@ -163,7 +170,8 @@ def run(package, population_dir, out_dir, do_fit):
     m, bb = learn.relevance_fit(ein, eq1, a_map, stats, r["bands"], r["fit_ridge_scale"])
     stage("relevance")
     d, dq = ein.shape[1], r["dq"]
-    cfg = config(d, dq, plan["readout_sentences"])
+    cfg = config(d, dq)
+    n_used = plan["readout_sentences"]
     hashes = {"engine": plan["engine_so_sha256"], "population": MANIFEST_SHA256}
     sources = [{"path": f"{Path(population_dir).name}/{MANIFEST}", "sha256": MANIFEST_SHA256}]
     arrays = {"ein": np.asarray(ein, np.float64), "eq1": np.asarray(eq1, np.float64),
@@ -175,7 +183,7 @@ def run(package, population_dir, out_dir, do_fit):
     tmp = Path(tempfile.mkdtemp(prefix="n0a-stage-"))
     try:
         scratch = tmp / "stage-zero-readout"
-        write(qlm, scratch, vocab, {**arrays, "w": np.zeros((2 * d + 1, v1))}, cfg, sources, hashes)
+        write(qlm, scratch, vocab, {**arrays, "w": np.zeros((2 * d + 1, v1))}, cfg, sources, hashes, n_used)
         stage_id = json.loads((scratch / "manifest.json").read_text())["checkpoint_id"]
         model = qlm.block.open_model(str(scratch))
         x, y = model.states(readout[:plan["readout_sentences"]])
@@ -190,7 +198,7 @@ def run(package, population_dir, out_dir, do_fit):
         raise RuntimeError(f"readout is {w.shape}, expected {(2 * d + 1, v1)}")
     stage("readout")
     final = out_dir / "N0a-minimal"
-    write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes)
+    write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes, n_used)
     stage("written")
     m = json.loads((final / "manifest.json").read_text())
     report = dict(plan, readout_fit=fit, stages=log, checkpoint=str(final),

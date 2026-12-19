@@ -181,7 +181,15 @@ path (qlm-synth), or from a declared primitive set whose provenance is recorded.
 - Graph-reasoning measurement is not delayed for acquisition. 0b-S goes first, once the numeric wiring
   bundle lands. 0b-A follows when the acquired library exists.
 
-N0a is unaffected: its sections are all model parts. Stages 5-7 are native-0b.
+**Format-3 admission today (#238 at 3bb28fc1):**
+- The model config is an allow-list: arm, d, dq, top, bands, soft, use_att, use_memory, memory_semantics
+  and attention. Settings go in the model provenance.
+- `requires` is empty.
+- Every policy group is null.
+- No section is admitted, model sections included.
+
+So N0a-minimal (sections 1-3) is writable now. Readout rows (section 4) and the N0-rows arm wait on that
+section's admission. Roles (2b) and N0-roles wait on the roles feature's admission. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
 - `interaction`: DB-19, no section.

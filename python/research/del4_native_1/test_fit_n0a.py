@@ -16,9 +16,10 @@ class FitN0a(unittest.TestCase):
         self.assertEqual(f.encode([["a", "zz"], []], wid), [[0, 1]])
 
     def test_config_declares_every_format3_key_and_no_legacy_key(self):
-        c = f.config(64, 16, 30000)
-        for k in ("attention", "memory_semantics", "use_memory"):
-            self.assertIn(k, c)
+        c = f.config(64, 16)
+        self.assertEqual(set(c), f.CONFIG_KEYS)
+        self.assertIs(c["use_memory"], False)
+        self.assertIsNone(c["memory_semantics"])
         for k in ("use_ffn", "role", "requires", "policies"):
             self.assertNotIn(k, c)
         self.assertEqual(sorted(f.POLICIES), sorted(
