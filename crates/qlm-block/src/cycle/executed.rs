@@ -1,6 +1,7 @@
 //! The driver's after-execution scoring ([`StepScore::Executed`](super::StepScore::Executed)) and the stopping term
 //! every derivation's score carries.
 
+use super::error::CycleError;
 use super::scorer::{score_checked, Scored};
 use super::search::SearchError;
 use super::types::{CycleTypes, Partial, Transform, Verdict};
@@ -25,7 +26,7 @@ pub(super) fn score_executed(
     t: &CycleTypes,
     transform: &dyn Transform,
     depth: &mut [(Partial, Verdict)],
-) -> Result<Vec<Partial>, String> {
+) -> Result<Vec<Partial>, CycleError> {
     if depth.is_empty() {
         return Ok(Vec::new());
     }

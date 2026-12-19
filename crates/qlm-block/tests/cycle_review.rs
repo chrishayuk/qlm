@@ -449,12 +449,18 @@ fn a_malformed_scored_goal_is_refused() {
     };
     let cfg = config(1, 1, Bindings::WithRepetition);
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &wrong, &cfg, None).unwrap_err();
-    assert!(e.contains("stopping features"), "{e}");
+    assert!(
+        matches!(&e, CycleError::Goal(GoalError::Test(m)) if m.contains("stopping features")),
+        "{e}"
+    );
     // a threshold made malformed after construction is refused at test time
     let mut late = ScoredGoal::new(&features, vec![1.0, 1.0], 0.0, 0.5).unwrap();
     late.accept_at = 0.0;
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &late, &cfg, None).unwrap_err();
-    assert!(e.contains("accept_at"), "{e}");
+    assert!(
+        matches!(&e, CycleError::Goal(GoalError::Test(m)) if m.contains("accept_at")),
+        "{e}"
+    );
 }
 
 /// ARCH-01. Supplied role edges and effect. The fixture binds the cycle inputs from

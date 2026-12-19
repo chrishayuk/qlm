@@ -596,7 +596,7 @@ fn run_cycle<'py>(
     if let Some(e) = test.error.borrow_mut().take() {
         return Err(e);
     }
-    let out = out.map_err(err)?;
+    let out = out.map_err(|e| err(e.to_string()))?;
     let d = PyDict::new(py);
     d.set_item(
         "status",

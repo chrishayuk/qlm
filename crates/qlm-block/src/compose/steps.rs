@@ -563,7 +563,8 @@ fn run_chain(
             None => Verdict::Continue,
         };
         let cfg = bounds(&chain, widest);
-        let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)?;
+        let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)
+            .map_err(|e| e.to_string())?; // E2 residue: this step's own error is a String (DB-2)
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];
         let row = (out.chains.first())
