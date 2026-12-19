@@ -94,6 +94,19 @@ fn ppmi_refuses_malformed_input() {
         ppmi(&[vec![0]], usize::MAX / 2, &spec()),
         Err(EmbedError::Overflow("offsets x (vocabulary + 2)"))
     );
+    // guardian, 2c6314ab: sizes that fit a usize but not an allocation were a capacity panic
+    let one = PpmiSpec {
+        offsets: vec![1],
+        alpha: 0.75,
+    };
+    assert_eq!(
+        ppmi(&[vec![0]], usize::MAX - 2, &one),
+        Err(EmbedError::Overflow("vocabulary + 1 values"))
+    );
+    assert_eq!(
+        ppmi(&[vec![0]], qlm_wgraph::factorise::MAX_VALUES - 1, &one),
+        Err(EmbedError::Overflow("offsets x (vocabulary + 2) values"))
+    );
     let none = PpmiSpec {
         offsets: vec![],
         alpha: 0.75,

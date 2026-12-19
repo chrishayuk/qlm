@@ -142,6 +142,64 @@ fn the_eigensolver_refuses_rather_than_answering_partly() {
     );
 }
 
+/// Guardian, 2c6314ab: at 1e200 the sums of squares overflowed, `inf > inf` was false, and an unrotated matrix was
+/// reported converged. Extreme magnitudes are solved scaled by a power of two.
+#[test]
+fn extreme_magnitudes_are_solved_not_reported_converged() {
+    let (vals, vecs) = symmetric_eigen(&[0.0, 1e200, 1e200, 0.0], 2, 50).unwrap();
+    assert_eq!(vals.len(), 2);
+    assert!((vals[0] / 1e200 - 1.0).abs() < 1e-15 && (vals[1] / 1e200 + 1.0).abs() < 1e-15);
+    let h = std::f64::consts::FRAC_1_SQRT_2;
+    assert!(vecs.iter().all(|x| (x.abs() - h).abs() < 1e-15), "{vecs:?}");
+    // tiny as well as huge
+    let (small, _) = symmetric_eigen(&[0.0, 1e-200, 1e-200, 0.0], 2, 50).unwrap();
+    assert!((small[0] / 1e-200 - 1.0).abs() < 1e-15);
+}
+
+/// The scaled solve is exact: a matrix times 2^k (beyond the scaling bounds either way) has its eigenvalues times 2^k
+/// and the same eigenvectors, bit for bit.
+#[test]
+fn scaling_by_a_power_of_two_is_exact() {
+    let a = [4.0, 1.0, 2.0, 1.0, 3.0, 0.5, 2.0, 0.5, 1.0];
+    let (vals, vecs) = symmetric_eigen(&a, 3, 64).unwrap();
+    for k in [-600, 600] {
+        let f = 2.0_f64.powi(k);
+        let scaled: Vec<f64> = a.iter().map(|x| x * f).collect();
+        let (sv, svecs) = symmetric_eigen(&scaled, 3, 64).unwrap();
+        let expect: Vec<u64> = vals.iter().map(|x| (x * f).to_bits()).collect();
+        assert_eq!(
+            sv.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+            expect,
+            "2^{k}"
+        );
+        assert_eq!(svecs, vecs, "2^{k}");
+    }
+}
+
+#[test]
+fn an_eigenproblem_whose_size_overflows_is_refused() {
+    assert_eq!(
+        symmetric_eigen(&[], 1 << 32, 10),
+        Err(FactoriseError::Overflow("n x n"))
+    );
+}
+
+/// The guardian's SVD case: a matrix scaled by 1e100 has the same singular values, scaled.
+#[test]
+fn the_svd_of_a_scaled_matrix_is_the_scaled_svd() {
+    let dense = [
+        1.0, 2.0, 0.0, 1.0, 0.0, 3.0, 1.0, 0.0, 2.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 4.0,
+    ];
+    let at = |f: f64| {
+        let d: Vec<f64> = dense.iter().map(|x| x * f).collect();
+        truncated_svd(&csr(4, 4, &d), 2, &BUDGET).unwrap().s
+    };
+    let (one, big) = (at(1.0), at(1e100));
+    for (a, b) in one.iter().zip(&big) {
+        assert!((b / 1e100 / a - 1.0).abs() < 1e-12, "{one:?} {big:?}");
+    }
+}
+
 #[test]
 fn the_truncated_svd_recovers_an_exact_low_rank_matrix() {
     let (m, n, r) = (30, 20, 3);

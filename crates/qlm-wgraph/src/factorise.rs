@@ -71,8 +71,16 @@ impl fmt::Display for FactoriseError {
 
 impl std::error::Error for FactoriseError {}
 
-/// The most `f64` values one allocation can hold (`isize::MAX` bytes).
-const MAX_VALUES: usize = isize::MAX as usize / std::mem::size_of::<f64>();
+/// The most `f64` values one allocation can hold (`isize::MAX` bytes): a length past it is refused, never a capacity
+/// panic.
+pub const MAX_VALUES: usize = isize::MAX as usize / std::mem::size_of::<f64>();
+
+/// Beyond these magnitudes (2^±400) the eigensolver's sums of squares could overflow or underflow: it solves the matrix
+/// scaled by a power of two instead (exact), so its decisions are those of the matrix as given.
+const SCALE_ABOVE: f64 = 2.582249878086908e120;
+const SCALE_BELOW: f64 = 3.872591914849318e-121;
+/// The largest power-of-two exponent the scaled solve uses (2^±1000 is a normal f64).
+const MAX_SCALE_EXP: i32 = 1000;
 
 impl Csr {
     /// A matrix from its parts. Refused: `indptr` not `rows + 1` long, not starting at 0, decreasing, or not ending at
@@ -267,13 +275,16 @@ fn orthonormalise(a: &mut [f64], m: usize, k: usize, need: usize) -> Result<(), 
 /// eigenvectors as the columns of an `n × n` row-major matrix, by cyclic Jacobi rotations (in row-major pair order).
 /// Converged when the off-diagonal mass is at most `OFF_TOLERANCE` times the matrix's; refused after `max_sweeps`
 /// sweeps without converging. A non-symmetric input is the caller's error and is not checked beyond its length.
+///
+/// A matrix whose largest entry is beyond 2^±400 is solved scaled by a power of two (exact: every rotation and the
+/// convergence test are those of the unscaled matrix) and its eigenvalues scaled back; at ordinary magnitudes nothing is
+/// scaled, so the arithmetic is unchanged.
 pub fn symmetric_eigen(
     a: &[f64],
     n: usize,
     max_sweeps: usize,
 ) -> Result<(Vec<f64>, Vec<f64>), FactoriseError> {
-    const OFF_TOLERANCE: f64 = 1e-26;
-    if a.len() != n * n {
+    if n.checked_mul(n).ok_or(FactoriseError::Overflow("n x n"))? != a.len() {
         return Err(FactoriseError::Malformed(
             "an eigenproblem that is not n x n",
         ));
@@ -281,7 +292,24 @@ pub fn symmetric_eigen(
     if a.iter().any(|x| !x.is_finite()) {
         return Err(FactoriseError::NotFinite);
     }
-    let mut a = a.to_vec();
+    let big = a.iter().fold(0.0_f64, |m, x| m.max(x.abs()));
+    if big > SCALE_ABOVE || (big > 0.0 && big < SCALE_BELOW) {
+        let e = (big.log2().floor() as i32).clamp(-MAX_SCALE_EXP, MAX_SCALE_EXP);
+        let (down, up) = (2.0_f64.powi(-e), 2.0_f64.powi(e));
+        let scaled: Vec<f64> = a.iter().map(|x| x * down).collect();
+        let (values, vectors) = jacobi(scaled, n, max_sweeps)?;
+        return Ok((values.into_iter().map(|x| x * up).collect(), vectors));
+    }
+    jacobi(a.to_vec(), n, max_sweeps)
+}
+
+/// Cyclic Jacobi on a checked `n × n` matrix (see [`symmetric_eigen`]).
+fn jacobi(
+    mut a: Vec<f64>,
+    n: usize,
+    max_sweeps: usize,
+) -> Result<(Vec<f64>, Vec<f64>), FactoriseError> {
+    const OFF_TOLERANCE: f64 = 1e-26;
     let mut v = vec![0.0; n * n];
     (0..n).for_each(|i| v[i * n + i] = 1.0);
     let total: f64 = a.iter().map(|x| x * x).sum();

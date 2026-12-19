@@ -17,7 +17,7 @@
 //! it is a subspace parity, declared and tested in the Python suite. Every result is deterministic in its inputs and
 //! budget.
 
-use qlm_wgraph::factorise::{truncated_svd, Csr, FactoriseError, SvdBudget};
+use qlm_wgraph::factorise::{truncated_svd, Csr, FactoriseError, SvdBudget, MAX_VALUES};
 use qlm_wgraph::linalg::{pairwise_sum, Matrix};
 
 /// The reference's floor under a singular value before its square root is divided by.
@@ -115,6 +115,13 @@ pub fn ppmi(sentences: &[Vec<usize>], v: usize, spec: &PpmiSpec) -> Result<Csr, 
     let (end, start) = (v, v + 1);
     let cols = (spec.offsets.len().checked_mul(width))
         .ok_or(EmbedError::Overflow("offsets x (vocabulary + 2)"))?;
+    // the dense tables below are v + 1 and cols long: each must be a length one allocation can hold
+    if v >= MAX_VALUES {
+        return Err(EmbedError::Overflow("vocabulary + 1 values"));
+    }
+    if cols > MAX_VALUES {
+        return Err(EmbedError::Overflow("offsets x (vocabulary + 2) values"));
+    }
     // co-occurrence pairs, then counted by sorting: (word, context)
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     for (si, s) in sentences.iter().enumerate() {
