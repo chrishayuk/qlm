@@ -13,8 +13,10 @@ import argparse
 import hashlib
 import json
 import resource
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 from pathlib import Path
@@ -42,6 +44,11 @@ SETTINGS = {
     "vocabulary": "distinct tokens of statistics.txt, by descending count then word; "
                   "readout tokens outside it map to <unk>",
 }
+# Arrays omitted on purpose: the loader reads each absence as "no such stage", never as zeros.
+ABSENT_BY_DESIGN = {"qb": "no query-band stage (format rule 6, DB-19)",
+                    "values": "B2Y's dV came from transitional frozen-readout credit (principles 3)",
+                    "context": "transitional credit (principles 3)", "heads": "transitional credit (principles 3)",
+                    "roles": "deferred to N0-roles"}
 POLICIES = {k: None for k in ("search", "versions", "identity", "commit", "reweight", "wake", "retention")}
 
 
@@ -100,7 +107,8 @@ def config(d, dq, readout_sentences):
 
 def write(qlm, out, vocab, arrays, cfg, sources, hashes):
     native = {"vocab": vocab, "arrays": arrays, "ints": {}, "config": cfg,
-              "model_provenance": {"writer": "del4_native_1/fit_n0a.py", "sources": sources},
+              "model_provenance": {"writer": "del4_native_1/fit_n0a.py", "sources": sources,
+                                   "absent_by_design": ABSENT_BY_DESIGN},
               "policies": POLICIES, "hashes": hashes}
     qlm.block.write_sections(None, str(out), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                              provenance={"writer": "del4_native_1/fit_n0a.py"}, native=native)
@@ -161,13 +169,21 @@ def run(package, population_dir, out_dir, do_fit):
     arrays = {"ein": np.asarray(ein, np.float64), "eq1": np.asarray(eq1, np.float64),
               "m": np.asarray(m, np.float64), "bb": np.asarray(bb, np.float64)}
     v1 = len(vocab) + 1
-    # Stage checkpoint with a zero readout. It exists only so the engine can compute the readout's
-    # input states, and it is never measured.
-    scratch = out_dir / "stage-zero-readout"
-    write(qlm, scratch, vocab, {**arrays, "w": np.zeros((2 * d + 1, v1))}, cfg, sources, hashes)
-    model = qlm.block.open_model(str(scratch))
-    x, y = model.states(readout[:plan["readout_sentences"]])
+    # Stage checkpoint with a zero readout, in its own temporary directory outside the output tree.
+    # It exists only so the engine can compute the readout's input states. It is recorded as a stage,
+    # never measured, and deleted once the states are taken.
+    tmp = Path(tempfile.mkdtemp(prefix="n0a-stage-"))
+    try:
+        scratch = tmp / "stage-zero-readout"
+        write(qlm, scratch, vocab, {**arrays, "w": np.zeros((2 * d + 1, v1))}, cfg, sources, hashes)
+        stage_id = json.loads((scratch / "manifest.json").read_text())["checkpoint_id"]
+        model = qlm.block.open_model(str(scratch))
+        x, y = model.states(readout[:plan["readout_sentences"]])
+        del model
+    finally:
+        shutil.rmtree(tmp)
     stage("states")
+    log[-1]["stage_checkpoint_id"] = stage_id
     ro = SETTINGS["readout"]
     w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), ro["lam_w"], ro["lam_b"], ro["maxiter"])
     if w.shape != (2 * d + 1, v1):
@@ -176,8 +192,11 @@ def run(package, population_dir, out_dir, do_fit):
     final = out_dir / "N0a-minimal"
     write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes)
     stage("written")
+    m = json.loads((final / "manifest.json").read_text())
     report = dict(plan, readout_fit=fit, stages=log, checkpoint=str(final),
-                  manifest_sha256=sha256(final / "manifest.json"))
+                  hashes=dict(checkpoint=m["checkpoint_id"], manifest_sha256=sha256(final / "manifest.json"),
+                              engine_so=plan["engine_so_sha256"], config=m["provenance"]["hashes"]["config"],
+                              population=MANIFEST_SHA256))
     (out_dir / "fit-report.json").write_text(json.dumps(report, indent=2) + "\n")
     return report
 
