@@ -82,3 +82,114 @@ Every policy in del4-native-format.md is declared explicitly, with `null` where 
 Ablations are data: a checkpoint without a section, or with that section's declared null policy.
 Every result names four hashes: the checkpoint, the engine .so and CLI, the config, and the population.
 Fits run one at a time, with a declared memory bound, on AC power only.
+
+## Integrity checks before any measurement (owner 19 Dec)
+
+Each check must pass on the fitted checkpoint before any measurement is read.
+- **No inherited parameters.**
+  - No native-0 array may equal a B2Y array. The check compares the sha256 of every array with the sha256
+    of all 127 B2Y-mv16 arrays.
+  - No provenance dependency may name a B2Y file. The embedding is rebuilt by the engine from
+    `statistics.txt`, never loaded from `embed-100000-svd-64.npz`.
+- **No compatibility path.** Three loads must each fail with the typed error the format names:
+  - B2Y-mv16 loaded by the native-0 engine;
+  - native-0 loaded by B2Y's frozen engine;
+  - a copy of native-0 with one policy key deleted.
+- **No silent fallback.** Each ablation checkpoint below has a declared reason for every absent part:
+  - Loading it must not reach any default.
+  - The loader's record of which part reads each array must list only the sections present.
+  - A read that needs an absent section returns a typed refusal or a declared null, never a value.
+
+## Ablations (data, never engine flags)
+
+Each arm is its own checkpoint, written by `write_native` from the same fitted parts with one change.
+It has its own hashes. Arms are fitted once and only subtracted.
+
+| Arm | Change | Question |
+|---|---|---|
+| N0 | full native-0a: sections 1-4 | reference |
+| N0-rows | no `readout_rows` | how much prediction comes from features read off the graph rows |
+| N0-heads | primary address only, no further `heads` | what the extra addressing adds |
+| N0-uniform | `attention` declared as uniform over the window (a declared policy, not a fit) | addressing compared with no addressing |
+| N0b | full native-0b: sections 1-7 | reference for capability |
+| N0b-exact | no `exact_memory` / `mixture` | contribution of the counted memory |
+| N0b-holder | `read_templates` without the holder-relation features | does ownership depend on the holder relation (CAP-OWN-001 G-simplest) |
+
+The graph-edit ablations below are the other kind: the checkpoint stays fixed and the working graph is edited.
+
+## Early measurements
+
+All three run on N0 and the arms above. B2Y-mv16 runs on the same harness as the comparator. Each result
+records the checkpoint, engine .so and CLI, config and population hashes, and is checked at runtime for the
+identity it actually loaded. A measurement a checkpoint cannot perform is reported as N/A with its reason,
+never as 0.
+
+### (1) Language acquisition
+
+- **Prediction:** known-word bits per position and perplexity on delivery's TinyStories development set
+  (`D/records/DEL3-B1M-stories.npz`: 430 stories, 85,640 positions).
+  - Use delivery's protocol: a session per story, scoring before each target is pushed, unknowns excluded
+    from loss only, and identical finite rows in every comparison.
+  - Publish coverage and every exclusion.
+  - B2Y reads 3.5229 bits on this set. The CONFIRM-3 population is never reused.
+- **Generation:** GEN-E protocol, the first 120 openings, scored by two blind readers with rubric v2.
+  Also report the stop rate and loop rate with the declared generation settings.
+- **Cost:** load time, net words/s in delivery's unit (excluding load), and peak RSS, measured in a quiet
+  window. Also each fit stage's wall time and peak RSS.
+
+### (2) Graph dependence (text fixed, parameters fixed)
+
+Each edit is one `GraphEditRequest` on the working graph. It is recorded in `graph_edits()`, and replay must
+be equal. For each edit, report:
+- the change in the next-token distribution (KL in bits, on finite rows) and in the top-1 token;
+- the declared expected outcome, and whether it occurred.
+
+| Edit | On | Expected |
+|---|---|---|
+| E-slot | StoryState slot value, using the r3 intervention harness reused unchanged | prediction follows the edit; B==F reconstruction |
+| E-remove | delete a relevant relation: holder edge, or the identity link of a repeated name | the dependent read loses that support, or refuses with a typed error; no value is invented |
+| E-reverse | re-point or reverse a directed relation: holder to the other name, or transfer direction | the answer follows the edited relation |
+| E-control | an edit to a relation no read uses | prediction bit-identical, with zero stale dependents |
+
+For N0 (language only), E-slot and E-control apply. E-remove and E-reverse are N/A until 0b, which has
+holder edges, because N0 does not read typed relations. That missing capability is the reason. N0's
+dependence on graph rows is measured by the N0-rows arm and by `set_readout_rows` interventions.
+
+### (3) Semantic acquisition on unseen examples
+
+All of these sets are evaluation only. They are made by their owners and frozen before the native-0
+checkpoint exists. Nothing is fitted on them or on their templates.
+- **Ownership:** CAP-OWN-001, run under its preregistration.
+  - Dev: 48 cases, G-construct to G-controls.
+  - Confirm: 192 cases, sealed, read once after the freeze.
+  - B2Y reference: 0/48 individual, with the product returned on 28/48.
+- **Identity:** equal words with different referents (two Lilys) and different words with one referent
+  (a name and its pronoun). The S2a/S2b gate items are the model. A fresh unseen set is requested from the
+  semantic graph session.
+- **Corrections:** "Lily has 3 apples. No, she has 4."
+  - The read must use the latest version.
+  - The superseded version is retained, with provenance.
+  - Results derived from the superseded version are ineligible.
+  - Fresh set requested.
+- **Deferred resolution:** the question comes before the text that binds it.
+  - The read is Pending with a recorded resumer.
+  - It resumes when the binding arrives.
+  - It never invents a binding.
+  - Fresh set requested.
+
+On N0 every semantic measure is N/A, because N0 has no numeric or slot sections. They are first scored on
+N0b.
+
+## Model workbench
+
+native-0 has to be runnable in the delivery workbench (`qlm-workbench/workbench/bridge.py`).
+- The checkpoint is copied once to an immutable path, `qlm-model-history/DEL4-native-0/weights/`, and never
+  rebuilt there.
+- The package is built from the fitting engine revision into its own `pkg-<rev>` directory.
+- Workbench needs a `CONFIG` entry giving the checkpoint, the package and the revision, and a `MANIFEST`
+  entry with the manifest sha256. That change is delivery's, in its worktree. I supply the hashes.
+- Chat, Compare against B2Y and Playground should work as soon as the package opens a format-3
+  checkpoint.
+- The B2Y benchmark adapters (LT-94, CAP · Development) are B2Y-specific. On native-0 they report N/A
+  until delivery points them at the format-3 session.
+- Peak RSS has to stay under the workbench's 1024 MiB admission limit, or the limit is raised explicitly.
