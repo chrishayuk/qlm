@@ -42,6 +42,49 @@ pub enum Binding<'a> {
     },
 }
 
+/// The Result the graph already holds for this application, if any (constitution rule 4: evaluate equivalent
+/// computations once): produced as `prov` says, derived from exactly `operands` in order, at `level` (None: no
+/// level), retained (held by a saying or committed, [`super::selection::is_held`]) and eligible for current
+/// computation (C6); the provenance carries the operation's content id (a supplied entry's or a capability's), so two
+/// operations with one name are never equivalent. Two such Results are refused, typed ([`AMBIGUOUS_EQUIVALENT`]),
+/// never one picked. Addressed through the graph's own reverse `derived_from` index on the first operand; nothing is
+/// cached. A read's own fresh candidates are not retained until a saying or a commit holds them, so two derivations
+/// within one read are never merged, and the derivation set (its items, scores and probabilities) is unchanged.
+fn equivalent(
+    g: &Graph,
+    t: &CycleTypes,
+    prov: &qlm_wgraph::Provenance,
+    operands: &[NodeId],
+    level: Option<&Value>,
+) -> Result<Option<NodeId>, StepRefusal> {
+    let Some(&first) = operands.first() else {
+        return Ok(None);
+    };
+    let from = t.quantity.derived_from;
+    let mut found: Option<NodeId> = None;
+    // the reverse index lists a Result once per edge, so a repeated operand ([a, a]) meets the same Result twice:
+    // ambiguity is decided on distinct Result nodes, the operands' order and multiplicity by the exact match below
+    for r in g.incoming(first, from) {
+        if found == Some(r) {
+            continue;
+        }
+        let same = g.kind(r) == Some(qlm_wgraph::NodeKind::Result)
+            && g.provenance(r) == Some(prov)
+            && g.attr(r, t.quantity.level) == level
+            && (g.edges(r, from).iter().map(|e| e.dst)).eq(operands.iter().copied())
+            && super::selection::is_held(g, r);
+        let undecided = |u| StepRefusal::new(RefusalReason::Undecided(u));
+        if same && super::selection::is_eligible(g, r).map_err(|e| undecided(Undecided::Eligibility(e)))? {
+            // two retained Results that are one computation: which one this application is cannot be chosen here
+            if let Some(first) = found {
+                return Err(undecided(Undecided::Ambiguous { first, second: r }));
+            }
+            found = Some(r);
+        }
+    }
+    Ok(found)
+}
+
 /// The largest magnitude a Result may have, from a depth on (a caller's bound on derived values).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResultBound {
@@ -201,6 +244,37 @@ impl Transform for InvokeTransform<'_> {
                     .ok_or_else(|| invalid("an operand the derivation does not have"))
             })
             .collect::<Result<_, _>>()?;
+        let depth = at.depth() + 1;
+        let level = match &self.binding {
+            Binding::Exhaustive { .. } => Some(Value::int(
+                i64::try_from(depth).map_err(|_| StepRefusal::new(RefusalReason::Range))?,
+            )),
+            Binding::Counted { .. } => None,
+        };
+        let prov = crate::quantity::supplied::provenance(cap)
+            .map_err(|e| StepRefusal::new(RefusalReason::Invalid(e)))?;
+        // constitution rule 4: an equivalent computation the graph already holds is that computation, evaluated
+        // once (nothing executes, no work is spent)
+        if let Some(n) = equivalent(g, t, &prov, &nodes, level.as_ref())? {
+            // held to this read's bounds on the value, as a fresh Result is: the ALU's result bits and the caller's
+            // result bound. Not to the execution's (steps, work bits): nothing executes.
+            let value = (g.attr(n, t.quantity.value))
+                .ok_or_else(|| invalid("a held Result without a value"))?;
+            if (self.alu.limits().result_bits()).is_some_and(|bits| value.bits() > bits) {
+                return Err(StepRefusal::new(RefusalReason::Bound));
+            }
+            if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
+                if b.exceeds(value, depth) {
+                    return Err(StepRefusal::new(RefusalReason::ResultBound));
+                }
+            }
+            return Ok(Applied {
+                results: vec![n],
+                event: None,
+                work: 0,
+                reused: true,
+            });
+        }
         let args: Vec<Value> = (nodes.iter())
             .map(|&n| {
                 (g.attr(n, t.quantity.value).cloned())
@@ -221,19 +295,15 @@ impl Transform for InvokeTransform<'_> {
                 return Err(refuse(RefusalReason::Invalid(REFUSED_ARGUMENTS.into())))
             }
         };
-        let depth = at.depth() + 1;
         if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
             if b.exceeds(&value, depth) {
                 return Err(refuse(RefusalReason::ResultBound));
             }
         }
-        let prov = crate::quantity::supplied::provenance(cap)
-            .map_err(|e| refuse(RefusalReason::Invalid(e)))?;
         let types = (t.quantity.value, t.quantity.derived_from);
         // the Result, its value, its sources and (exhaustive binding) its level: one checked write
         let mut w = crate::quantity::graph::result_writes(g, types, value, &nodes, prov);
-        if let Binding::Exhaustive { .. } = &self.binding {
-            let level = Value::int(i64::try_from(depth).map_err(|_| refuse(RefusalReason::Range))?);
+        if let Some(level) = level {
             w.push(crate::cycle::GraphWrite::Attr {
                 at: crate::cycle::Place::New(0),
                 name: g.types.name(t.quantity.level).to_string(),
@@ -247,6 +317,7 @@ impl Transform for InvokeTransform<'_> {
             results: vec![n],
             event: None,
             work: used,
+            reused: false,
         })
     }
 }
@@ -317,3 +388,7 @@ impl InvokeTransform<'_> {
         Ok(Proposed::free(out))
     }
 }
+
+#[cfg(test)]
+#[path = "invoke_tests.rs"]
+mod tests;

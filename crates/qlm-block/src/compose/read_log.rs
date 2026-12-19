@@ -14,6 +14,7 @@
 use super::numeric_step::author;
 use super::NUMERIC_OFFER;
 use crate::quantity::graph::QuantityTypes;
+use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Mode, NodeKind};
 
@@ -73,12 +74,19 @@ pub fn capture(g: &Graph, step: usize, last: Option<NodeId>) -> Option<ReadEntry
     })
 }
 
-/// A read's account now. A candidate written after its Goal is a Result of this read; an earlier one is an operand
-/// (node ids only grow).
+/// A read's account now. Its Goal's first [`QuantityTypes::records`] candidates are its operands (its records); the
+/// rest are its Results, whichever read first wrote their nodes (a derivation equal to held work is that work).
 pub fn view(g: &Graph, e: &ReadEntry) -> ReadView {
     let (mut operands, mut results) = (vec![], vec![]);
-    for &(n, w) in &e.candidates {
-        if n > e.goal && g.kind(n) == Some(NodeKind::Result) {
+    let records = (QuantityTypes::lookup(g))
+        .and_then(|t| g.attr(e.goal, t.records))
+        .and_then(|v| match v {
+            Value::Int(i) => num_traits::ToPrimitive::to_usize(i),
+            _ => None,
+        });
+    for (i, &(n, w)) in e.candidates.iter().enumerate() {
+        // a Goal without its records boundary has no derived candidates written yet: everything is an operand
+        if records.is_some_and(|k| i >= k) && g.kind(n) == Some(NodeKind::Result) {
             results.push((n, w));
         } else {
             operands.push(n);

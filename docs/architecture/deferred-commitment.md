@@ -252,14 +252,24 @@ is chosen:
   current. A further edit of the 3 leaves the 7 with no current witness, so the 7 and everything computed from it
   become history.
 - **History stays:** historical witnesses stay held, and replay is equal.
+- **Evaluated once (constitution rule 4):** the later read's 3 + 4 over the earlier question's mentions is each held
+  witness itself. `cycle::invoke` addresses an equivalent retained Result through the graph's reverse
+  `derived_from` index before executing: same provenance (the operation's content id), same ordered operands, same
+  level, retained (held or committed) and eligible. The step is `Applied { reused: true }` and spends no work; the
+  driver accepts a reused step only when it wrote nothing. A reused Result is held to the read's bounds on the value,
+  as a fresh one is: the caller's result bound (`ResultBound`, a cut) and the ALU's result bits (`Bound`). It is
+  not held to the execution's limits (steps, work bits), since nothing executes. **Semantic change, declared:**
+  because a reused step spends no work, a read's derivation set can depend on what earlier reads left held whenever
+  its work budget binds. The gate's budgets never bind, so the gate is unaffected. Ambiguity is decided on distinct
+  Result nodes (a repeated operand, `x + x`, is one Result). Two distinct retained equivalents, or eligibility the
+  graph cannot decide, are `RefusalReason::Undecided`: not an evaluation, but a cut (`CutBy::Undecided`), so
+  the search is not complete. A read's own
+  fresh candidates are never retained, so within one read nothing merges and the derivation set is unchanged.
+  `read_log::view` bounds a read's Results by the Goal's record count (`QuantityTypes::records`), not by id order.
+  Still re-derived: offers that expired unheld (each word start's read derives its frame afresh). Reusing them would
+  revive expired Results, which needs a ruling on expiry, not a lookup.
 
 **Not met (open, Q-systems):**
-- **No re-execution.** The later read derives 3 + 4 again from the earlier question's mentions: it writes new
-  Results beside the held witnesses instead of reusing them, because each read derives over its whole frame.
-  Constitution rule 4 ("evaluate equivalent computations once") needs the numeric read to address an existing
-  equivalent Result before it derives one.
-  Exit test: in `d2_reuse`, no Result written by the later read has the same operation and the same operand nodes
-  as a held witness.
 - **The reversal in production ("the initially weaker explanation wins and the subsequent prediction changes").**
   Still open. No production reader yet makes a prediction depend on which witness a mention resolves to, and no
   production writer constructs the holder relation it needs.

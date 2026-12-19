@@ -62,6 +62,10 @@ pub struct Applied {
     /// The work the step used (program steps; for a dense map, multiply-adds). At most the allowance the
     /// driver gave.
     pub work: u64,
+    /// The step wrote nothing: `results` are an equivalent computation the graph already held (constitution rule 4,
+    /// [`super::invoke`]), written before the step's region. The driver accepts such a step only when it wrote no
+    /// node; a fresh step's results must all be in its region.
+    pub reused: bool,
 }
 
 /// Why a proposal was not applied, with the work done before the refusal (the driver charges it). The driver
@@ -113,6 +117,31 @@ pub enum RefusalReason {
     /// A derivation's depth past the graph's 64-bit integers (the level an exhaustive binding writes). A bound of
     /// the representation, so a cut ([`CutBy::Range`]), as [`effects::Refusal::Range`] is for a value.
     Range,
+    /// The graph's state did not let the step decide what its application is ([`Undecided`]). Not an evaluation
+    /// of the candidate: a cut ([`CutBy::Undecided`]), so a search that met one is not complete (rule 5).
+    Undecided(Undecided),
+}
+
+/// Why a step could not decide what its application is, from the graph it read ([`RefusalReason::Undecided`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Undecided {
+    /// Whether an equivalent held Result may stand for this application could not be decided
+    /// ([`super::selection::is_eligible`]).
+    Eligibility(super::selection::EligibilityError),
+    /// The graph retains two distinct Results that are this one computation (rule 4 says there is one): which one
+    /// the application is cannot be chosen here.
+    Ambiguous { first: NodeId, second: NodeId },
+}
+
+impl std::fmt::Display for Undecided {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Undecided::Eligibility(e) => write!(f, "{e}"),
+            Undecided::Ambiguous { first, second } => {
+                write!(f, "Results {first} and {second} are one retained computation")
+            }
+        }
+    }
 }
 
 /// What a refusal says about the search ([`RefusalReason::class`]): the alternative was evaluated and failed on its
@@ -133,6 +162,8 @@ pub enum RefusalClass {
     Range,
     /// The driver's allowance ran out: the cycle stops ([`CutBy::Spent`]).
     Spent,
+    /// The step could not decide what its application is ([`RefusalReason::Undecided`]; [`CutBy::Undecided`]).
+    Undecided,
 }
 
 impl RefusalReason {
@@ -187,6 +218,7 @@ impl RefusalReason {
             RefusalReason::Spent => C::Spent,
             RefusalReason::ResultBound => C::ResultBound,
             RefusalReason::Range => C::Range,
+            RefusalReason::Undecided(_) => C::Undecided,
         }
     }
 }
@@ -548,6 +580,8 @@ pub enum CutBy {
     Full,
     /// The scoped route ([`super::run_cycle_scoped`]) kept the best `keep` accepted chains and released the rest.
     Keep { released: usize },
+    /// Applications the graph's state left undecided ([`RefusalReason::Undecided`]).
+    Undecided { refused: usize },
 }
 
 impl Completeness {
@@ -596,6 +630,7 @@ impl CutBy {
             CutBy::Cancelled => 12,
             CutBy::Full => 13,
             CutBy::Keep { .. } => 14,
+            CutBy::Undecided { .. } => 15,
         }
     }
 
@@ -617,6 +652,7 @@ impl CutBy {
             CutBy::Cancelled => "cancelled",
             CutBy::Full => "full",
             CutBy::Keep { .. } => "keep",
+            CutBy::Undecided { .. } => "undecided",
         }
     }
 
@@ -634,7 +670,8 @@ impl CutBy {
             | CutBy::TopK { unexamined: n }
             | CutBy::MaxSteps { unextended: n }
             | CutBy::Stopped { depth: n }
-            | CutBy::Keep { released: n } => n,
+            | CutBy::Keep { released: n }
+            | CutBy::Undecided { refused: n } => n,
             CutBy::Spent | CutBy::Cancelled | CutBy::Full => 0,
         }
     }
