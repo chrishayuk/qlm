@@ -136,17 +136,25 @@ def fit_readout(learn, x, y, lam_w, lam_b, maxiter):
                                          converged=bool(result.success), message=str(result.message))
 
 
-def run(package, population_dir, out_dir, do_fit):
+def run(package, population_dir, out_dir, do_fit, slice_=None):
+    """slice_ = (statistics sentences, readout sentences, maxiter) for a cost check, never a result."""
     qlm, learn = engine(package)
     so = Path(package) / ENGINE_SO
     pop = load_population(population_dir)
     vocab = vocabulary(pop["statistics"])
     wid = {w: i for i, w in enumerate(vocab)}
     stats, readout = encode(pop["statistics"], wid), encode(pop["readout"], wid)
-    n_ro = SETTINGS["readout"]["sentences"]
+    n_ro, maxiter = SETTINGS["readout"]["sentences"], SETTINGS["readout"]["maxiter"]
+    if slice_ is not None:
+        n_stats, n_ro, maxiter = slice_
+        if min(slice_) < 1:
+            raise ValueError("slice sizes must be positive")
+        stats = stats[:n_stats]
     plan = dict(engine=qlm.ENGINE_REVISION, engine_so_sha256=sha256(so), population=MANIFEST_SHA256,
                 vocabulary=len(vocab), statistics_sentences=len(stats),
-                readout_sentences=min(n_ro, len(readout)), out=str(out_dir), fit=do_fit)
+                readout_sentences=min(n_ro, len(readout)), out=str(out_dir), fit=do_fit,
+                kind="SLICE COST CHECK - not a result" if slice_ else "N0a-minimal",
+                slice=list(slice_) if slice_ else None, maxiter=maxiter)
     print(json.dumps(plan, indent=2), flush=True)
     if not do_fit:
         return plan
@@ -193,11 +201,11 @@ def run(package, population_dir, out_dir, do_fit):
     stage("states")
     log[-1]["stage_checkpoint_id"] = stage_id
     ro = SETTINGS["readout"]
-    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), ro["lam_w"], ro["lam_b"], ro["maxiter"])
+    w, fit = fit_readout(learn, np.asarray(x), np.asarray(y), ro["lam_w"], ro["lam_b"], maxiter)
     if w.shape != (2 * d + 1, v1):
         raise RuntimeError(f"readout is {w.shape}, expected {(2 * d + 1, v1)}")
     stage("readout")
-    final = out_dir / "N0a-minimal"
+    final = out_dir / ("slice-cost-check" if slice_ else "N0a-minimal")
     write(qlm, final, vocab, {**arrays, "w": w}, cfg, sources, hashes, n_used)
     stage("written")
     m = json.loads((final / "manifest.json").read_text())
@@ -215,5 +223,7 @@ if __name__ == "__main__":
     parser.add_argument("population_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--fit", action="store_true")
+    parser.add_argument("--slice", nargs=3, type=int, metavar=("STATS", "READOUT", "MAXITER"),
+                        help="a bounded cost check on prefixes; its checkpoint is never measured")
     args = parser.parse_args()
-    run(args.package, args.population_dir, args.out_dir, args.fit)
+    run(args.package, args.population_dir, args.out_dir, args.fit, tuple(args.slice) if args.slice else None)
