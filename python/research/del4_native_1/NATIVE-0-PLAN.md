@@ -95,6 +95,28 @@ Engine mechanisms the fit needs that main does not have:
 - HMM class initialisation;
 - role-block construction (P, mu, scl, attended table).
 These are requested from the engine owner. They are not to be reimplemented in research code.
+**Order (coordinator, 19 Dec; the owner may overturn it):**
+1. **N0a-minimal**, the first checkpoint: embedding (#237), least-squares relevance (`fit::relevance`,
+   engine item (h)) and the penalised readout.
+2. **N0-roles**, the second checkpoint: H1/K4 roles, after (i) HMM class initialisation and (j) role-block
+   construction land.
+
+The fit::relevance parity reference is q-lm `v6/fblock.py` at 6873f16, sha256 30488463…a732.
+
+**Missing capabilities against B2Y, one row per omitted stage**, so that the gap can be attributed stage by
+stage:
+
+| B2Y stage | B2Y arrays | Reason omitted |
+|---|---|---|
+| BC learned attention (attnscale/lcurve rounds) | `m`, `qb` refit | transitional frozen-readout credit, principles §3 |
+| day100k B/BC arms | attention refit | transitional credit, principles §3 |
+| coopFR attention step | `m`, `bb`, `qb` | transitional credit, principles §3 |
+| gen003 dV, V2, Ux heads | `values`, `context_*`, `head2_*` | transitional credit, principles §3 |
+| story memory and opening prior (story001, derive_story_*) | `story_*` | `story_read` is credit-fitted; story coefficients fitted on dev |
+| interaction block | `interaction_*` | DB-19: all zero in B2Y, no section |
+| readout refit | `readout_refit` | DB-21 |
+| copy and evidence steps | `steps_*` | fitted with autodiff |
+| H1/K4 roles | `h1_*`, `k4_*` | not omitted: deferred to N0-roles |
 
 Stages 1-4 (including 2b) are native-0a: language only. Stages 5-7 are native-0b.
 
