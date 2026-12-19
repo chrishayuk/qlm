@@ -81,6 +81,9 @@ pub mod names {
     /// The identity relation (C3): a mention `--identity-->` each node it may be, by its evidence weight, qualified by
     /// the evidence's kind. Written only by C1's `GraphWrite::Identity` ([`crate::cycle::identity`]).
     pub const IDENTITY: &str = "identity";
+    /// Node → the scope it waits in, qualified by the role still to be supplied (written only by a pending write).
+    /// Not `pending`: the deferred-selection fixture already names its weighted retained alternatives that.
+    pub const AWAITS: &str = "awaits";
     /// The relations a node depends on its sources through: what it was derived from, and through a mention, every
     /// node the mention may be. The one list the eligibility rule ([`super::is_eligible`]) and the lifetime traversal read (and,
     /// as they migrate, the commit closure and the write plan's cycle check: plan #218, Q3 and C6).

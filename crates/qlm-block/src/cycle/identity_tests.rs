@@ -2,7 +2,7 @@
 //! refusals leave the graph as it was, and the evidence kind is the edge's declared qualifier.
 
 use super::*;
-use crate::cycle::selection::names::{DERIVED_FROM, IDENTITY};
+use crate::cycle::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place, WriteRefusal};
 use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
 
@@ -67,7 +67,10 @@ fn one_write_sets_the_whole_set_with_its_reasons_and_resolve_normalises() {
         c.iter().map(|c| (c.node, c.reason)).collect::<Vec<_>>(),
         [(r1, IdentityReason::Said), (r2, IdentityReason::Lexical)]
     );
-    assert_eq!(resolve(&g, m).unwrap(), [(r1, 0.75), (r2, 0.25)]);
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.75), (r2, 0.25)])
+    );
 }
 
 #[test]
@@ -86,7 +89,10 @@ fn a_second_write_replaces_the_set_a_repoint_is_one_intervention_candidate() {
     let c = candidates(&g, m).unwrap();
     assert_eq!(c.len(), 1);
     assert_eq!((c[0].node, c[0].reason), (r2, IdentityReason::Intervention));
-    assert_eq!(resolve(&g, m).unwrap(), [(r2, 1.0)]);
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r2, 1.0)])
+    );
 }
 
 #[test]
@@ -198,7 +204,10 @@ fn a_cleared_dependency_no_longer_closes_a_cycle() {
         set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
     ];
     apply_writes(&mut g, None, &list).expect("the edge that closed the cycle is removed first");
-    assert_eq!(resolve(&g, m).unwrap(), [(r1, 1.0)]);
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
 }
 
 #[test]
@@ -271,7 +280,11 @@ fn a_set_over_the_edge_budget_is_refused_and_leaves_the_old_set() {
         apply_writes(&mut g, None, &[three]),
         Err(WriteRefusal::Budget("max_edges"))
     );
-    assert_eq!(resolve(&g, m).unwrap(), [(r1, 1.0)], "the old set is kept");
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)]),
+        "the old set is kept"
+    );
 }
 
 #[test]
@@ -299,4 +312,112 @@ fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
 #[test]
 fn the_dependency_list_names_derivation_and_identity() {
     assert_eq!(DEPENDENCY, [DERIVED_FROM, IDENTITY]);
+}
+
+fn wait(at: NodeId, scope: NodeId) -> GraphWrite {
+    GraphWrite::Pending {
+        at: Place::Node(at),
+        scope: Place::Node(scope),
+        role: PendingRole::Identity,
+    }
+}
+
+#[test]
+fn unexamined_pending_and_identified_never_share_an_encoding() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    assert_eq!(resolve(&g, m).unwrap(), Resolution::Unexamined);
+    let out = apply_writes(&mut g, None, &[wait(m, sentence)]).unwrap();
+    assert_eq!(out.pending, [(m, sentence, PendingRole::Identity)]);
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Pending { scope: sentence }
+    );
+    // binding the identity retires the pending edge in the same write
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Asserted)])],
+    )
+    .unwrap();
+    assert_eq!(out.bound, [(m, PendingRole::Identity)]);
+    assert!(pending(&g, m).unwrap().is_empty());
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
+}
+
+#[test]
+fn pending_and_binding_in_one_list_leave_the_node_identified() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    let list = [
+        wait(m, sentence),
+        set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
+    ];
+    apply_writes(&mut g, None, &list).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
+    assert!(pending(&g, m).unwrap().is_empty());
+}
+
+#[test]
+fn malformed_pending_writes_are_refused_by_cause_and_write_nothing() {
+    let (mut g, [m, r1, r2, e, sentence]) = graph(4);
+    // the scope must be a Sentence
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(m, e)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::ScopeKind(
+            NodeKind::Entity
+        )))
+    );
+    // waiting twice for the same role
+    apply_writes(&mut g, None, &[wait(m, sentence)]).unwrap();
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(m, sentence)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::AlreadyPending))
+    );
+    // an identified node cannot wait for its identity
+    apply_writes(
+        &mut g,
+        None,
+        &[set(r2, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(r2, sentence)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Identified))
+    );
+    // a pending edge written as a plain edge
+    let plain = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: AWAITS.into(),
+        to: Place::Node(sentence),
+        weight: 1.0,
+        replace: false,
+    };
+    assert_eq!(
+        apply_writes(&mut g, None, &[plain]),
+        Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge))
+    );
+    assert!(pending(&g, r1).unwrap().is_empty() && pending(&g, r2).unwrap().is_empty());
+    assert_eq!(pending(&g, m).unwrap(), [(PendingRole::Identity, sentence)]);
+}
+
+#[test]
+fn a_pending_edge_without_a_declared_role_is_a_read_error() {
+    let (mut g, [m, _, _, _, sentence]) = graph(4);
+    let rel = g.types.id(AWAITS);
+    g.add_edge(m, rel, sentence, 1.0).unwrap();
+    assert_eq!(
+        resolve(&g, m),
+        Err(IdentityReadError::Role {
+            node: m,
+            scope: sentence
+        })
+    );
+    for r in PendingRole::ALL {
+        assert_eq!(PendingRole::from_qualifier(r.qualifier()), Some(r));
+    }
 }

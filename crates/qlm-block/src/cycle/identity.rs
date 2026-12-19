@@ -11,12 +11,10 @@
 //! Identity is a dependency: a mention depends on what it may be, as a Result depends on what it was derived from.
 //! [`DEPENDENCY`] lists both relations, and a write that would close a cycle over them is refused.
 
-use super::selection::names::{DERIVED_FROM, IDENTITY};
+pub use super::selection::names::DEPENDENCY;
+use super::selection::names::{AWAITS, IDENTITY};
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, NodeKind};
-
-/// The relations a node depends on its targets through. Lifetime, commitment and cycle checks all read this list.
-pub const DEPENDENCY: [&str; 2] = [DERIVED_FROM, IDENTITY];
 
 /// The kinds of node a mention may be identified with.
 pub const CANDIDATE_KINDS: [NodeKind; 3] = [NodeKind::Token, NodeKind::Entity, NodeKind::Result];
@@ -63,6 +61,37 @@ impl IdentityReason {
     }
 }
 
+/// What a node still waits for ([`super::GraphWrite::Pending`]): a role the text implies but has not supplied yet.
+/// The closed set of the pending relation's qualifiers. A name that might be new is not pending: it gets an identity
+/// set with an [`IdentityReason::Introduced`] candidate. Waking is not on the edge: a waiting computation resumes
+/// through the one revision signal (eligibility, C6). D4 adds the roles its binding writes retire (operand, holder,
+/// unit) when those writes exist.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum PendingRole {
+    /// The node's identity (a pronoun with no antecedent yet, "the other one"); an identity write retires it.
+    Identity,
+}
+
+impl PendingRole {
+    /// Every role, in declaration order.
+    pub const ALL: [PendingRole; 1] = [PendingRole::Identity];
+
+    /// The interned name of this role as a pending edge's qualifier.
+    pub const fn qualifier(self) -> &'static str {
+        match self {
+            PendingRole::Identity => "pending.role/identity",
+        }
+    }
+
+    /// The role a qualifier name declares, if it is one of the closed set.
+    pub fn from_qualifier(name: &str) -> Option<PendingRole> {
+        Self::ALL.into_iter().find(|r| r.qualifier() == name)
+    }
+}
+
+/// The kinds of node a pending role waits in.
+pub const PENDING_SCOPE_KINDS: [NodeKind; 1] = [NodeKind::Sentence];
+
 /// Why an identity write was refused (nothing was written).
 #[derive(Clone, Debug, PartialEq)]
 pub enum IdentityRefusal {
@@ -76,8 +105,14 @@ pub enum IdentityRefusal {
     Kind(NodeKind),
     /// The mention is its own candidate.
     SelfIdentity,
-    /// An identity edge was written as a plain edge: identity is written only by an identity write.
+    /// An identity or pending edge was written as a plain edge: each is written only by its own write.
     NotByEdge,
+    /// A pending write names a scope whose kind is not one a role waits in ([`PENDING_SCOPE_KINDS`]).
+    ScopeKind(NodeKind),
+    /// The node already waits for this role.
+    AlreadyPending,
+    /// A node with an identity set cannot wait for its identity: it is identified.
+    Identified,
 }
 
 impl std::fmt::Display for IdentityRefusal {
@@ -93,7 +128,43 @@ impl std::fmt::Display for IdentityRefusal {
             }
             IdentityRefusal::SelfIdentity => write!(f, "a mention cannot be its own identity"),
             IdentityRefusal::NotByEdge => {
-                write!(f, "identity edges are written only by an identity write")
+                write!(
+                    f,
+                    "identity and pending edges are written only by their own writes"
+                )
+            }
+            IdentityRefusal::ScopeKind(k) => write!(f, "a role cannot wait in a {k:?} node"),
+            IdentityRefusal::AlreadyPending => write!(f, "the node already waits for this role"),
+            IdentityRefusal::Identified => {
+                write!(f, "an identified node cannot wait for its identity")
+            }
+        }
+    }
+}
+
+/// Why an identity set could not be read.
+#[derive(Clone, Debug, PartialEq)]
+pub enum IdentityReadError {
+    /// An identity edge carries no qualifier, or one outside [`IdentityReason`]'s closed set.
+    Qualifier { mention: NodeId, candidate: NodeId },
+    /// A pending edge carries no qualifier, or one outside [`PendingRole`]'s closed set.
+    Role { node: NodeId, scope: NodeId },
+    /// The node both waits for its identity and has an identity set (the writes never leave this).
+    PendingAndIdentified(NodeId),
+}
+
+impl std::fmt::Display for IdentityReadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IdentityReadError::Qualifier { mention, candidate } => write!(
+                f,
+                "identity edge {mention} -> {candidate} has no declared evidence kind"
+            ),
+            IdentityReadError::Role { node, scope } => {
+                write!(f, "pending edge {node} -> {scope} has no declared role")
+            }
+            IdentityReadError::PendingAndIdentified(n) => {
+                write!(f, "node {n} both waits for its identity and has one")
             }
         }
     }
@@ -106,24 +177,6 @@ pub struct Candidate {
     /// Unnormalised evidence strength.
     pub weight: f64,
     pub reason: IdentityReason,
-}
-
-/// Why an identity set could not be read.
-#[derive(Clone, Debug, PartialEq)]
-pub enum IdentityReadError {
-    /// An identity edge carries no qualifier, or one outside [`IdentityReason`]'s closed set.
-    Qualifier { mention: NodeId, candidate: NodeId },
-}
-
-impl std::fmt::Display for IdentityReadError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            IdentityReadError::Qualifier { mention, candidate } => write!(
-                f,
-                "identity edge {mention} -> {candidate} has no declared evidence kind"
-            ),
-        }
-    }
 }
 
 /// The identity set of `mention`, in written order (empty: no identity written).
@@ -148,13 +201,81 @@ pub fn candidates(g: &Graph, mention: NodeId) -> Result<Vec<Candidate>, Identity
         .collect()
 }
 
-/// The normalised identity of `mention`: each candidate with its share of the evidence (summing to one). The one
-/// normaliser of identity weights. Empty: no identity written.
-pub fn resolve(g: &Graph, mention: NodeId) -> Result<Vec<(NodeId, f64)>, IdentityReadError> {
+/// The roles `node` waits for, each with the scope it waits in, in written order.
+pub fn pending(g: &Graph, node: NodeId) -> Result<Vec<(PendingRole, NodeId)>, IdentityReadError> {
+    let Some(rel) = g.types.get(AWAITS) else {
+        return Ok(Vec::new());
+    };
+    (g.edges(node, rel).into_iter())
+        .map(|e| {
+            let role = (e.qualifier)
+                .and_then(|q| PendingRole::from_qualifier(g.types.name(q)))
+                .ok_or(IdentityReadError::Role { node, scope: e.dst })?;
+            Ok((role, e.dst))
+        })
+        .collect()
+}
+
+/// What is known of a mention's identity: three states that never share an encoding, and no reader may take one
+/// for another.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resolution {
+    /// Nothing has examined it: no identity set and no pending identity.
+    Unexamined,
+    /// It was examined and no candidate has evidence yet: the text implies a referent it has not supplied. It waits in
+    /// `scope`.
+    Pending { scope: NodeId },
+    /// Each candidate with its share of the evidence (summing to one): resolved with one, unresolved with several.
+    Identified(Vec<(NodeId, f64)>),
+}
+
+/// The identity of `mention`, the one normaliser of identity weights: never an empty distribution and never a guess.
+pub fn resolve(g: &Graph, mention: NodeId) -> Result<Resolution, IdentityReadError> {
     let set = candidates(g, mention)?;
-    // the write refuses weights that are not finite and above zero, so the total is positive
-    let total: f64 = set.iter().map(|c| c.weight).sum();
-    Ok(set.iter().map(|c| (c.node, c.weight / total)).collect())
+    let waits = (pending(g, mention)?.into_iter()).find(|p| p.0 == PendingRole::Identity);
+    match (waits, set.is_empty()) {
+        (Some(_), false) => Err(IdentityReadError::PendingAndIdentified(mention)),
+        (Some((_, scope)), true) => Ok(Resolution::Pending { scope }),
+        (None, true) => Ok(Resolution::Unexamined),
+        (None, false) => {
+            // the write refuses weights that are not finite and above zero, so the total is positive
+            let total: f64 = set.iter().map(|c| c.weight).sum();
+            let shares = set.iter().map(|c| (c.node, c.weight / total)).collect();
+            Ok(Resolution::Identified(shares))
+        }
+    }
+}
+
+/// Removes `node`'s pending edges of `role`, keeping its other roles in order; returns how many were removed. The
+/// caller has checked that `node` is writable.
+pub(crate) fn retire_pending(
+    g: &mut Graph,
+    node: NodeId,
+    role: PendingRole,
+) -> Result<usize, qlm_wgraph::StateError> {
+    let (Some(rel), Some(q)) = (g.types.get(AWAITS), g.types.get(role.qualifier())) else {
+        return Ok(0);
+    };
+    let (gone, kept): (Vec<_>, Vec<_>) =
+        (g.edges(node, rel).into_iter()).partition(|e| e.qualifier == Some(q));
+    if gone.is_empty() {
+        return Ok(0);
+    }
+    g.remove_edges(node, rel)?;
+    for e in kept {
+        g.add_qualified_edge(node, rel, e.dst, e.weight, e.qualifier)?;
+    }
+    Ok(gone.len())
+}
+
+/// The number of `node`'s pending edges of `role` on the graph.
+pub(crate) fn pending_count(g: &Graph, node: NodeId, role: PendingRole) -> usize {
+    match (g.types.get(AWAITS), g.types.get(role.qualifier())) {
+        (Some(rel), Some(q)) => (g.edges(node, rel).iter())
+            .filter(|e| e.qualifier == Some(q))
+            .count(),
+        _ => 0,
+    }
 }
 
 /// Whether adding the `planned` dependency edges (source, target) closes a cycle, where `existing(s)` gives the
