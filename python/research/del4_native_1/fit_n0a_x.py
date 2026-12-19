@@ -192,7 +192,7 @@ def run(package, n0a_r2, population_dir, heldout_dir, out_dir, do_fit):
 
     mem = learn.ExactMemory(stream, end + 1, order=MEMORY["order"], discount=MEMORY["discount"],
                             floor=MEMORY["floor"])
-    stage("memory", rows=list(mem.rows()), nbytes=int(mem.nbytes()), bits=int(mem.bits()))
+    stage("memory", rows=list(mem.rows), nbytes=int(mem.nbytes), bits=int(mem.bits))
     model, sections = qlm.block.open_checkpoint(str(n0a_r2))
     if sections is not None:
         raise RuntimeError("N0a-r2 opened with sections")
