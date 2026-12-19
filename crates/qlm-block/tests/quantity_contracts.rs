@@ -15,6 +15,14 @@ use qlm_block::{
 use std::collections::HashMap;
 use std::ops::Range;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+};
+
 fn toks(s: &str) -> Vec<String> {
     s.split(' ').map(|x| x.to_string()).collect()
 }
@@ -363,6 +371,7 @@ fn comparison_primitives() {
             max_dense_values: 0,
         },
         4,
+        IDENTITY,
         cfg.declared(),
     );
     mem.commit(0, &[2], &cfg).unwrap();

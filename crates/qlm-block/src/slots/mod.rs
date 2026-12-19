@@ -25,6 +25,7 @@
 //! `_StS._post`).
 
 pub mod read;
+pub(crate) mod referents;
 mod retention;
 pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
@@ -39,7 +40,8 @@ mod session;
 pub use read::ReadTables;
 pub use session::SlotSession;
 
-use crate::cycle::{apply_writes, entity, GraphWrite, Place, ENTITY_WORD};
+use crate::cycle::construct::{labelled, IdentityPolicy};
+use crate::cycle::{apply_writes, GraphWrite, Place, ENTITY_WORD};
 use crate::select::{finite_nonneg, hop_weight, Decay};
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
@@ -136,6 +138,14 @@ pub struct SlotMemory {
     g: SharedGraph,
     time: u64,
     max_versions: u32,
+    identity: IdentityPolicy,
+}
+
+/// The mentions of a span being observed: the Token of each span word, and the subject's Token (in the span, or the
+/// last subject's).
+pub(crate) struct Mentions<'a> {
+    pub span: &'a [NodeId],
+    pub subject: NodeId,
 }
 
 impl Clone for SlotMemory {
@@ -144,6 +154,7 @@ impl Clone for SlotMemory {
             g: std::rc::Rc::new(std::cell::RefCell::new(self.g.borrow().clone())),
             time: self.time,
             max_versions: self.max_versions,
+            identity: self.identity,
         }
     }
 }
@@ -219,7 +230,7 @@ impl<'a> SlotView<'a> {
     /// Whether the Entity of `key` holds a value in any slot (refused for a malformed memory, see
     /// [`SlotView::slots`]). Word-keyed: the comparison reads it (S2 replaces it with an identity read).
     pub fn contains(&self, key: u32) -> Result<bool, SlotWriteError> {
-        match entity(self.g, key) {
+        match self.referent(key)? {
             Some(n) => Ok(!self.slots_of(n)?.is_empty()),
             None => Ok(false),
         }
@@ -235,7 +246,7 @@ impl<'a> SlotView<'a> {
     /// matching value. If several classes point to one value only the newest
     /// time for that value can win. Keep the node identity until after the walk.
     pub(crate) fn timed_values(&self, key: u32) -> Result<Vec<(u32, u64)>, SlotWriteError> {
-        let Some(start) = entity(self.g, key) else {
+        let Some(start) = self.referent(key)? else {
             return Ok(vec![]);
         };
         // the newest revision per value node, over the start's current slots
@@ -276,7 +287,7 @@ impl<'a> SlotView<'a> {
 
     /// The slots of `key` that hold a value (None if none does); refused for a malformed memory.
     pub fn slots(&self, key: u32) -> Result<Option<BTreeMap<u32, Fact>>, SlotWriteError> {
-        let Some(n) = entity(self.g, key) else {
+        let Some(n) = self.referent(key)? else {
             return Ok(None);
         };
         let s = self.slots_of(n)?;
@@ -305,84 +316,94 @@ impl<'a> SlotView<'a> {
         span: &[u32],
         cfg: &SlotConfig,
         t: u64,
-        max_versions: u32,
+        (max_versions, identity): (u32, &IdentityPolicy),
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
         self.plan_transition(
             subject,
             span,
             cfg,
             t,
-            (max_versions, &Pins::default()),
+            (max_versions, &Pins::default(), identity),
             None,
         )
     }
 
     /// As [`SlotView::transition`], with the dependencies of the observation being planned (`limit.1`, which the
-    /// budget never retires) and the observation's Token (`observed_at`: None outside a push).
+    /// budget never retires) and the observation: its Token and the mentions of the span (`observed`: None outside a
+    /// push). Each key and value mention gets its identity set in the same list.
     pub(crate) fn plan_transition(
         &self,
         subject: u32,
         span: &[u32],
         cfg: &SlotConfig,
         t: u64,
-        limit: (u32, &Pins),
-        observed_at: Option<Place>,
+        limit: (u32, &Pins, &IdentityPolicy),
+        observed: Option<(Place, &Mentions<'_>)>,
     ) -> Result<Vec<GraphWrite>, SlotWriteError> {
+        let observed_at = observed.as_ref().map(|o| o.0.clone());
+        let mentions = observed.as_ref().map(|o| o.1);
+        if let Some(m) = mentions {
+            if m.span.len() != span.len() {
+                return Err("slot transition: a mention per span word"
+                    .to_string()
+                    .into());
+            }
+        }
         let n = cfg.slot_of.len();
         if subject as usize >= n {
             return Err(format!("subject {subject} outside the vocabulary 0..{n}").into());
         }
-        // (key, slot class, value), in the order written
+        // (key, slot class, value), in the order written, with the span position of each word's mention (None: the
+        // subject's)
         let mut writes = Vec::new();
         let mut linked = Vec::new();
-        for &w in span {
+        for (j, &w) in span.iter().enumerate() {
             if w == subject || !cfg.is(&cfg.value, w) {
                 continue;
             }
-            writes.push((subject, cfg.slot_of[w as usize], w));
+            writes.push(((subject, None), cfg.slot_of[w as usize], (w, Some(j))));
             if cfg.is(&cfg.addressable, w) {
-                linked.push(w);
+                linked.push((w, Some(j)));
             }
         }
         let back = cfg.slot_of[subject as usize];
-        writes.extend(linked.into_iter().map(|o| (o, back, subject)));
+        writes.extend(linked.into_iter().map(|o| (o, back, (subject, None))));
+        let mention = |at: Option<usize>| -> Option<Place> {
+            let m = mentions?;
+            Some(Place::Node(match at {
+                Some(j) => m.span[j],
+                None => m.subject,
+            }))
+        };
         // Only the final target of each directed slot becomes visible at
         // span settlement. Preserve entity allocation order for replay.
         let mut final_write = BTreeMap::new();
-        for (i, &(key, class, _)) in writes.iter().enumerate() {
+        for (i, &((key, _), class, _)) in writes.iter().enumerate() {
             final_write.insert((key, class), i);
         }
-        let ensure = |word| GraphWrite::Entity {
-            word,
-            provenance: Provenance {
-                mode: Mode::Observed,
-                by: None,
-                op: TRANSITION.into(),
-            },
+        let observed_prov = Provenance {
+            mode: Mode::Observed,
+            by: None,
+            op: TRANSITION.into(),
         };
+        let (max, pins, identity) = limit;
+        let mut referents = referents::Referents::new(self.g, identity);
         let mut list = Vec::with_capacity(3 * writes.len());
-        for (i, (key, class, value)) in writes.into_iter().enumerate() {
-            // A word-keyed write cannot safely choose a namesake. In
-            // particular a Token with the same attribute must not receive it.
-            for w in [key, value] {
-                let ids = self.candidates(w);
-                if ids.len() > 1 || entity(self.g, w) != ids.first().copied() {
-                    return Err(
-                        format!("slot write requires unambiguous entity for word {w}").into(),
-                    );
-                }
-            }
-            // Entities in allocation order, even for non-final values.
-            list.push(ensure(key));
-            list.push(ensure(value));
+        for (i, ((key, key_at), class, (value, value_at))) in writes.into_iter().enumerate() {
+            // Entities in allocation order, even for non-final values: each mention's referent from its identity set
+            let holder = referents.of(&mut list, key, mention(key_at), &observed_prov)?;
+            let target = referents.of(&mut list, value, mention(value_at), &observed_prov)?;
             if final_write[&(key, class)] == i {
-                let (max, pins) = limit;
                 let new = versions::nodes_added(&list);
+                let existing = match holder {
+                    Place::Node(n) => Some(n),
+                    _ => None,
+                };
                 list.extend(self.plan_binding(
-                    Place::Entity(key),
-                    entity(self.g, key),
+                    holder,
+                    existing,
                     class,
-                    Place::Entity(value),
+                    target,
                     versions::Retain::Span {
                         max: max as usize,
                         pins,
@@ -411,17 +432,23 @@ impl<'a> SlotView<'a> {
             .unwrap_or_default()
     }
 
-    /// Every in-scope Entity matching a display word. A label alone never
+    /// Every in-scope Entity matching a display word ([`labelled`]). A label alone never
     /// chooses among namesakes. No new graph nodes are allocated on a miss.
     pub fn candidates(&self, word: u32) -> Vec<NodeId> {
-        let Some(label) = self.g.types.get(ENTITY_WORD) else {
-            return vec![];
-        };
-        self.g
-            .with_attr(label, &Value::Int(word.into()))
-            .into_iter()
-            .filter(|&n| self.g.kind(n) == Some(NodeKind::Entity))
-            .collect()
+        labelled(self.g, word)
+    }
+
+    /// The one Entity a word-keyed read of `word` reads (S2a): none, the single Entity its label names, or a refusal
+    /// when several carry it ([`SlotWriteError::Ambiguous`]); never a pick among namesakes.
+    pub fn referent(&self, word: u32) -> Result<Option<NodeId>, SlotWriteError> {
+        match labelled(self.g, word).as_slice() {
+            [] => Ok(None),
+            [n] => Ok(Some(*n)),
+            many => Err(SlotWriteError::Ambiguous {
+                word,
+                candidates: many.len(),
+            }),
+        }
     }
 
     /// The slot read's walk: each hop follows a slot edge to its version and on to the value, scored by the
@@ -484,14 +511,27 @@ impl<'a> SlotView<'a> {
         self.offers(focus, cfg, exclude).map(project)
     }
 
-    pub(crate) fn scope(&self, focus: &[u32], exclude: &[u32]) -> (Vec<NodeId>, Vec<NodeId>) {
-        let mut starts: Vec<_> = focus.iter().flat_map(|&k| self.candidates(k)).collect();
+    /// The start and excluded nodes of a read of `focus` (excluding `exclude`): each word's one referent
+    /// ([`SlotView::referent`]; a word with none is skipped). A word several Entities carry is refused, never read
+    /// as their pool (S2a: a read over several candidates is S2b's, through identity shares or a pending wait).
+    pub(crate) fn scope(
+        &self,
+        focus: &[u32],
+        exclude: &[u32],
+    ) -> Result<(Vec<NodeId>, Vec<NodeId>), SlotWriteError> {
+        let referents = |words: &[u32]| -> Result<Vec<NodeId>, SlotWriteError> {
+            let mut out = Vec::new();
+            for &w in words {
+                out.extend(self.referent(w)?);
+            }
+            Ok(out)
+        };
+        let mut starts = referents(focus)?;
         starts.sort_unstable();
         starts.dedup();
-
         let mut excluded = starts.clone();
-        excluded.extend(exclude.iter().flat_map(|&k| self.candidates(k)));
-        (starts, excluded)
+        excluded.extend(referents(exclude)?);
+        Ok((starts, excluded))
     }
     /// Common address step for word prediction and settlement. Preserve every
     /// distinct destination until the read explicitly requests word weights.
@@ -502,7 +542,7 @@ impl<'a> SlotView<'a> {
         exclude: &[u32],
     ) -> Result<Vec<Offer>, String> {
         use qlm_wgraph::policies::ReadAddress;
-        let (starts, excluded) = self.scope(focus, exclude);
+        let (starts, excluded) = self.scope(focus, exclude)?;
         let Some(&first) = starts.first() else {
             return Ok(vec![]);
         };
@@ -539,18 +579,29 @@ impl SlotMemory {
     /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
     /// `budgets.max_edges` edges per node, keeping at most `max_versions` live versions per slot; a write beyond
     /// them is refused.
-    pub fn new(budgets: StateBudgets, max_versions: u32, declared: versions::Declared) -> Self {
-        Self::on(shared_graph(budgets), max_versions, declared)
+    pub fn new(
+        budgets: StateBudgets,
+        max_versions: u32,
+        identity: IdentityPolicy,
+        declared: versions::Declared,
+    ) -> Self {
+        Self::on(shared_graph(budgets), max_versions, identity, declared)
     }
     /// An empty memory in the working graph `g` (its budgets bound the memory's writes), keeping at most
-    /// `max_versions` live versions per slot, over the slot relations `declared` (interned here; a write of any
-    /// other class is refused, [`SlotWriteError::Undeclared`]).
-    pub fn on(g: SharedGraph, max_versions: u32, declared: versions::Declared) -> Self {
+    /// `max_versions` live versions per slot, constructing each key's and value's referent under `identity`, over the
+    /// slot relations `declared` (interned here; a write of any other class is refused, [`SlotWriteError::Undeclared`]).
+    pub fn on(
+        g: SharedGraph,
+        max_versions: u32,
+        identity: IdentityPolicy,
+        declared: versions::Declared,
+    ) -> Self {
         versions::declare_relations(&mut g.borrow_mut(), &[declared]);
         SlotMemory {
             g,
             time: 0,
             max_versions,
+            identity,
         }
     }
     /// The live versions each slot keeps.
@@ -594,8 +645,13 @@ impl SlotMemory {
         cfg: &SlotConfig,
     ) -> Result<(), SlotWriteError> {
         let mut g = self.g.borrow_mut();
-        let list =
-            SlotView::of(&g).transition(subject, span, cfg, self.time + 1, self.max_versions)?;
+        let list = SlotView::of(&g).transition(
+            subject,
+            span,
+            cfg,
+            self.time + 1,
+            (self.max_versions, &self.identity),
+        )?;
         apply_writes(&mut g, None, &list)?;
         self.time += 1;
         Ok(())

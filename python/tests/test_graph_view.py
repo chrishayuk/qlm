@@ -110,7 +110,8 @@ def slots_session(bc):
     tables = T.SlotTables(1, {}, {}, {}, {}, a=0.1, b=4.0, n_classes=3, post_k=1.0, beta=1.0)
     cfg = {"version": 1, "end": v, "unk": bc.index["<unk>"], "spell": None, "top": [],
            "stages": [{"kind": "slots", "recency": "0.5", "rho": "0.5", "carry": True, "consume": False, "topic": True,
-                       "pronouns": [], "label": None, "question": None, "max_versions": 4}]}
+                       "pronouns": [], "label": None, "question": None, "max_versions": 4,
+                       "identity": {"lexical": "1", "introduced": "1", "introduced_beside": "0", "max_candidates": 1}}]}
     comp = T.Composition(cfg, v1, slot_of=slot_of, slot_value=value, slot_addressable=addressable, slot_tables=tables)
     return Session(bc, comp, 200, None)
 

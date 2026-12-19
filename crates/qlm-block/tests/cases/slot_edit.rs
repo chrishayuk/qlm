@@ -35,7 +35,7 @@ fn other_value(m: &Model, class: u32, not: u32) -> u32 {
 
 fn mark(s: &Session, word: u32) -> Option<Value> {
     let g = s.document().graph();
-    let n = qlm_block::cycle::entity(&g, word)?;
+    let n = qlm_block::slots::SlotView::of(&g).referent(word).unwrap()?;
     g.attr(n, g.types.get(NODE_MARK)?).cloned()
 }
 
@@ -475,7 +475,10 @@ fn an_edit_past_the_budgets_changes_nothing() {
         .find(|w| {
             *w != key
                 && *w != fact.value
-                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+                && qlm_block::slots::SlotView::of(&s.document().graph())
+                    .referent(*w)
+                    .unwrap()
+                    .is_none()
         })
         .unwrap();
     {
@@ -500,7 +503,12 @@ fn an_edit_past_the_budgets_changes_nothing() {
     let n_edges = s
         .document()
         .graph()
-        .out_edges(qlm_block::cycle::entity(&s.document().graph(), key).unwrap())
+        .out_edges(
+            qlm_block::slots::SlotView::of(&s.document().graph())
+                .referent(key)
+                .unwrap()
+                .unwrap(),
+        )
         .len();
     {
         let mut g = s.document().graph_mut();
@@ -541,7 +549,10 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
         .find(|w| {
             *w != key
                 && *w != fact.value
-                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+                && qlm_block::slots::SlotView::of(&s.document().graph())
+                    .referent(*w)
+                    .unwrap()
+                    .is_none()
         })
         .unwrap();
     let v = s.spell().unwrap().vocab().clone();
@@ -589,7 +600,10 @@ fn an_edit_adding_a_node_inside_an_open_region_is_refused() {
     assert_eq!(entries(&s)[&fresh][&class].value, fact.value);
     // the Entity the edit made is the experimenter's, not the text's or the model's
     let g = s.document().graph();
-    let n = qlm_block::cycle::entity(&g, fresh).unwrap();
+    let n = qlm_block::slots::SlotView::of(&g)
+        .referent(fresh)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         g.provenance(n).unwrap().mode,
         qlm_wgraph::Mode::Intervention
@@ -808,7 +822,10 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
     let record = serde_json::to_string(&s.record()[RECORD_KEY]).unwrap();
     assert_eq!(record, RECORD);
     // the Entity the move created for key 0 (after the set's and the move's version nodes)
-    let zero = qlm_block::cycle::entity(&s.document().graph(), 0).unwrap();
+    let zero = qlm_block::slots::SlotView::of(&s.document().graph())
+        .referent(0)
+        .unwrap()
+        .unwrap();
     assert_eq!(
         s.graph_edits(),
         [
@@ -846,7 +863,10 @@ fn the_slot_edits_records_and_refusals_are_those_of_the_methods_they_replaced() 
         .find(|w| {
             *w != key
                 && *w != value
-                && qlm_block::cycle::entity(&s.document().graph(), *w).is_none()
+                && qlm_block::slots::SlotView::of(&s.document().graph())
+                    .referent(*w)
+                    .unwrap()
+                    .is_none()
         })
         .unwrap();
     for edit in [
@@ -942,7 +962,6 @@ fn a_token_edit_under_a_slot_transplant_is_a_conflict() {
 /// composed distribution before and after, including its cached path.
 #[test]
 fn a_relation_move_and_its_inverse_control_the_composed_read() {
-    use qlm_block::cycle::entity;
     use qlm_wgraph::policies::{Combine, EdgeScore, ReadAddress, Relations, Walk};
     let m = model();
     let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
@@ -958,7 +977,10 @@ fn a_relation_move_and_its_inverse_control_the_composed_read() {
         .value;
     let address = |s: &Session, word| {
         let g = s.document().graph();
-        let start = entity(&g, word).unwrap();
+        let start = qlm_block::slots::SlotView::of(&g)
+            .referent(word)
+            .unwrap()
+            .unwrap();
         let rel = g
             .types
             .get(&format!("{}{}", qlm_block::slots::SLOT_PREFIX, class))

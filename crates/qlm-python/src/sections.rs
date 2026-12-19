@@ -274,12 +274,17 @@ impl PyCheckpointSections {
             b::SlotRead::Learned(t) => Some((**t).clone()),
             b::SlotRead::Boost { .. } => None,
         };
-        let max_versions = (self.s.slot_rules.as_ref())
-            .map(|r| r.max_versions)
-            .ok_or_else(|| err(b::compose::MISSING_MAX_VERSIONS))?;
+        let rules =
+            (self.s.slot_rules.as_ref()).ok_or_else(|| err(b::compose::MISSING_MAX_VERSIONS))?;
         Ok(PySlotSession {
-            inner: b::SlotSession::new(s.config.clone(), t, s.end, max_tokens, max_versions)
-                .map_err(err)?,
+            inner: b::SlotSession::new(
+                s.config.clone(),
+                t,
+                s.end,
+                max_tokens,
+                (rules.max_versions, rules.identity),
+            )
+            .map_err(err)?,
         })
     }
 

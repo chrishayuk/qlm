@@ -22,7 +22,9 @@
 use super::edit_request::GraphEditError;
 use super::graph_edit::{GraphEdit, PROVENANCE};
 use super::slot_step::{clock_at, SLOT_CLOCK};
-use crate::cycle::{apply_writes, entity, GraphWrite, Place, WriteRefusal};
+use crate::cycle::construct::IdentityPolicy;
+use crate::cycle::{apply_writes, AppliedWrites, GraphWrite, Place, WriteRefusal};
+use crate::slots::referents::Referents;
 use crate::slots::versions::{BindingWrite, Retain};
 use crate::slots::{Pins, RetirementReason, SlotConfig, SlotView, SlotWriteError};
 use qlm_wgraph::basics::NodeId;
@@ -147,7 +149,10 @@ fn word(cfg: &SlotConfig, w: u32, role: SlotWord) -> Result<(), SlotEditError> {
 
 /// The value slot `class` of entity `key` holds, and the key's Entity node.
 fn held(g: &Graph, key: u32, class: u32) -> Result<Option<(u32, NodeId)>, SlotEditError> {
-    let Some(n) = entity(g, key) else {
+    let Some(n) = SlotView::of(g)
+        .referent(key)
+        .map_err(SlotEditError::Version)?
+    else {
         return Ok(None);
     };
     let slots = SlotView::of(g).slots(key).map_err(SlotEditError::Version)?;
@@ -175,38 +180,30 @@ fn provenance() -> Provenance {
     }
 }
 
-fn ensure(word: u32) -> GraphWrite {
-    GraphWrite::Entity {
-        word,
-        provenance: provenance(),
-    }
-}
-
-/// The writes of a new version of `key`'s slot `class` holding `value`, restated at the memory's clock (never
-/// before the slot's newest version), keeping at most `max_versions` live versions (the oldest unpinned one
-/// retires to make room). `new`: the index the version node takes in the list.
+/// The writes of a new version of `holder`'s slot `class` holding `value` (both places in the list being planned),
+/// restated at the memory's clock (never before the slot's newest version), keeping at most `max_versions` live
+/// versions (the oldest unpinned one retires to make room). `new`: the index the version node takes in the list.
 fn version(
     g: &Graph,
     max_versions: u32,
-    key: u32,
-    class: u32,
-    value: u32,
+    (holder, class, value): (&Place, u32, &Place),
     new: usize,
 ) -> Result<Vec<GraphWrite>, SlotEditError> {
     let pins = Pins::default();
     let view = SlotView::of(g);
+    let existing = on_graph(holder);
     // restated at the memory's clock, never before the slot's newest version
-    let newest = match entity(g, key) {
+    let newest = match existing {
         Some(n) => (view.chain(n, class).map_err(SlotEditError::Version)?)
             .first()
             .map_or(0, |v| v.revision),
         None => 0,
     };
     view.plan_binding(
-        Place::Entity(key),
-        entity(g, key),
+        holder.clone(),
+        existing,
         class,
-        Place::Entity(value),
+        value.clone(),
         Retain::Span {
             max: max_versions as usize,
             pins: &pins,
@@ -245,15 +242,37 @@ fn class_in(cfg: &SlotConfig, class: u32) -> Result<(), SlotEditError> {
     }
 }
 
-// Word-based interventions cannot pick a namesake (S2 replaces them with node-addressed edits).
-fn lexical(g: &Graph, word: u32) -> Result<(), SlotEditError> {
-    let ids = SlotView::of(g).candidates(word);
-    if ids.len() > 1 || entity(g, word) != ids.first().copied() {
-        return Err(SlotEditError::State(StateError::Malformed(
-            "slot edit requires an unambiguous key",
-        )));
+/// The node of a place on the graph already (None: one the list adds).
+fn on_graph(p: &Place) -> Option<NodeId> {
+    match p {
+        Place::Node(n) => Some(*n),
+        _ => None,
     }
-    Ok(())
+}
+
+/// The node a planned place became once `applied` was written.
+fn written(p: &Place, applied: &AppliedWrites) -> NodeId {
+    match p {
+        Place::New(i) => applied.nodes[*i].1,
+        other => on_graph(other).expect("a referent is on the graph or added by the list"),
+    }
+}
+
+/// The referents of an edit's words, planned into `writes` under the stage's identity policy (an intervention's
+/// Entities; a word whose set is unresolved, or past the policy's bound, is refused).
+fn referents(
+    g: &Graph,
+    identity: &IdentityPolicy,
+    writes: &mut Vec<GraphWrite>,
+    words: &[u32],
+) -> Result<Vec<Place>, SlotEditError> {
+    let mut r = Referents::new(g, identity);
+    (words.iter())
+        .map(|&w| {
+            r.of(writes, w, None, &provenance())
+                .map_err(SlotEditError::Version)
+        })
+        .collect()
 }
 
 /// Sets slot `class` of entity `key` to the word `value` (a value, or a reverse link's subject): a new version of
@@ -264,7 +283,7 @@ fn lexical(g: &Graph, word: u32) -> Result<(), SlotEditError> {
 pub fn set_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
-    max_versions: u32,
+    (max_versions, identity): (u32, &IdentityPolicy),
     key: u32,
     class: u32,
     value: u32,
@@ -279,14 +298,16 @@ pub fn set_slot(
     if own != class {
         return Err(SlotEditError::OtherClass { value, own, class });
     }
-    lexical(g, key)?;
-    lexical(g, value)?;
+    let mut writes = Vec::new();
+    let [holder, target]: [Place; 2] = (referents(g, identity, &mut writes, &[key, value])?)
+        .try_into()
+        .expect("one referent per word");
     adds_no_node_in_region(g, key)?;
     let old = held(g, key, class)?.map(|h| h.0);
-    let mut writes = vec![ensure(key), ensure(value)];
-    writes.extend(version(g, max_versions, key, class, value, 0)?);
-    apply_writes(g, None, &writes).map_err(SlotEditError::Write)?;
-    let node = entity(g, key).expect("the write ensured the entity");
+    let new = crate::slots::versions::nodes_added(&writes);
+    writes.extend(version(g, max_versions, (&holder, class, &target), new)?);
+    let applied = apply_writes(g, None, &writes).map_err(SlotEditError::Write)?;
+    let node = written(&holder, &applied);
     Ok(GraphEdit::SlotSet {
         key,
         class,
@@ -304,7 +325,7 @@ pub fn set_slot(
 pub fn move_slot(
     g: &mut Graph,
     cfg: &SlotConfig,
-    max_versions: u32,
+    (max_versions, identity): (u32, &IdentityPolicy),
     key: u32,
     class: u32,
     to_key: u32,
@@ -315,21 +336,21 @@ pub fn move_slot(
     if key == to_key {
         return Err(SlotEditError::MoveToItself { entity: key });
     }
-    lexical(g, key)?;
-    lexical(g, to_key)?;
     let (value, from) =
         held(g, key, class)?.ok_or(SlotEditError::EmptySlot { entity: key, class })?;
     if value == to_key {
         return Err(SlotEditError::OwnValue { entity: to_key });
     }
-    lexical(g, value)?;
+    let mut writes = retire_current(g, from, class)?;
+    let [to_holder, target]: [Place; 2] = (referents(g, identity, &mut writes, &[to_key, value])?)
+        .try_into()
+        .expect("one referent per word");
     adds_no_node_in_region(g, to_key)?;
     let replaced = held(g, to_key, class)?.map(|h| h.0);
-    let mut writes = retire_current(g, from, class)?;
-    writes.push(ensure(to_key));
-    writes.extend(version(g, max_versions, to_key, class, value, 0)?);
-    apply_writes(g, None, &writes).map_err(SlotEditError::Write)?;
-    let to = entity(g, to_key).expect("the write ensured the entity");
+    let new = crate::slots::versions::nodes_added(&writes);
+    writes.extend(version(g, max_versions, (&to_holder, class, &target), new)?);
+    let applied = apply_writes(g, None, &writes).map_err(SlotEditError::Write)?;
+    let to = written(&to_holder, &applied);
     Ok(GraphEdit::SlotMove {
         key,
         to_key,
@@ -350,7 +371,6 @@ pub fn clear_slot(
 ) -> Result<GraphEdit, SlotEditError> {
     word(cfg, key, SlotWord::Entity)?;
     class_in(cfg, class)?;
-    lexical(g, key)?;
     let (old, node) =
         held(g, key, class)?.ok_or(SlotEditError::EmptySlot { entity: key, class })?;
     let writes = retire_current(g, node, class)?;
@@ -366,11 +386,14 @@ pub fn clear_slot(
 impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
     /// The stack's slot configuration for a slot edit; refused after a failed push (first, as for every edit) and
     /// without a slot read.
-    pub(super) fn slots_to_edit(&self) -> Result<(SlotConfig, u32), GraphEditError> {
+    pub(super) fn slots_to_edit(
+        &self,
+    ) -> Result<(SlotConfig, (u32, IdentityPolicy)), GraphEditError> {
         self.editable()?;
         let none = GraphEditError::Slot(SlotEditError::NoSlotRead);
         let cfg = self.slot_config().cloned().ok_or(none.clone())?;
-        Ok((cfg, self.slot_versions().ok_or(none)?))
+        let step = self.slot_step().ok_or(none)?;
+        Ok((cfg, (step.max_versions(), step.identity())))
     }
 }
 
