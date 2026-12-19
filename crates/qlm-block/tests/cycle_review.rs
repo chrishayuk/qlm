@@ -283,6 +283,11 @@ fn the_scoped_route_keeps_only_the_chosen_derivation() {
     .unwrap();
     assert_eq!(out.status, Status::Reached);
     assert_eq!(out.chains.len(), 1);
+    // the second accepted chain was released, not refuted: the search is reported cut by the scope's keep
+    let Completeness::Cut(cuts) = &out.completeness else {
+        panic!("a released accepted chain is a cut: {:?}", out.completeness)
+    };
+    assert!(cuts.contains(&CutBy::Keep { released: 1 }), "{cuts:?}");
     let ch = &out.chains[0];
     let event = ch.events[0].expect("an effect update reports its Event");
     assert_eq!(g.kind(event), Some(NodeKind::Event));
@@ -413,6 +418,10 @@ fn a_full_graph_stops_the_cycle_explicitly() {
     let out = invoke_run(&mut g, &t, &[x], &cfg, &always(Verdict::Accept));
     // before: Exhausted, no chain, the accept dropped without a trace
     assert_eq!(out.status, Status::Full);
+    let Completeness::Cut(cuts) = &out.completeness else {
+        panic!("a refused commit is a cut: {:?}", out.completeness)
+    };
+    assert_eq!(cuts.last(), Some(&CutBy::Full), "{cuts:?}");
     assert!(out.chains.is_empty());
     assert_eq!(fingerprint(&g), before);
 }

@@ -396,6 +396,126 @@ pub struct CycleOutcome {
     pub refused_by_kind: [u64; 3],
     /// Of those, the applications a caller's execution bound refused ([`RefusalReason::Bound`]), per kind.
     pub bound_refused_by_kind: [u64; 3],
+    /// Whether the search covered everything it was given, or which bounds removed something ([`Completeness`]).
+    pub completeness: Completeness,
+}
+
+/// Whether a cycle's search was complete (E7). A commitment may rest only on a complete search
+/// (`docs/architecture/deferred-commitment.md`): a share among the alternatives a bound left is not certainty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Completeness {
+    /// No bound removed anything: every proposal was applied and every continued derivation was extended until
+    /// none was left.
+    Complete,
+    /// Each bound that removed something, once, in [`CutBy`]'s declaration order, with what it removed.
+    Cut(Vec<CutBy>),
+}
+
+/// A bound that removed part of a search, and how much ([`Completeness::Cut`]). Alternatives that were evaluated
+/// and rejected are not cuts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CutBy {
+    /// [`super::Cut::Applied`]: candidates left unapplied once `beam` had been applied, summed over depths.
+    Beam { not_applied: usize },
+    /// [`super::Cut::Parents`]: continued derivations dropped when the frontier was cut to `beam`.
+    Parents { dropped: usize },
+    /// [`super::Dedup::Template`]: candidates dropped as repeating a template already proposed at that depth.
+    Dedup { dropped: usize },
+    /// Proposals refused because their derivation already had `max_branches` independent branches.
+    Branches { refused: usize },
+    /// Applications a caller's execution bound refused ([`RefusalReason::Bound`]).
+    Bound { refused: usize },
+    /// Derivations that asked to continue at the last depth `max_steps` allows, so were never extended.
+    MaxSteps { unextended: usize },
+    /// The cycle stopped at the first depth with an accepted derivation (`depth` levels searched); deeper
+    /// levels were not explored. Complete only for a consumer whose declared scope is at most `depth`.
+    Stopped { depth: usize },
+    /// A work or expansion account ran out ([`Status::Spent`]).
+    Spent,
+    /// The caller cancelled ([`Status::Cancelled`]).
+    Cancelled,
+    /// The graph's budget refused a step, or the enclosing scope refused the commit ([`Status::Full`]).
+    Full,
+    /// The scoped route ([`super::run_cycle_scoped`]) kept the best `keep` accepted chains and released the rest.
+    Keep { released: usize },
+}
+
+impl Completeness {
+    /// `Complete` when `cuts` is empty, else `Cut` with the cuts sorted into declaration order.
+    pub fn from_cuts(mut cuts: Vec<CutBy>) -> Completeness {
+        if cuts.is_empty() {
+            return Completeness::Complete;
+        }
+        cuts.sort_by_key(CutBy::rank);
+        Completeness::Cut(cuts)
+    }
+
+    /// Adds `cut`, keeping declaration order. A cut of a kind already reported replaces it (each kind is
+    /// reported once).
+    pub fn add(&mut self, cut: CutBy) {
+        let mut cuts = match std::mem::replace(self, Completeness::Complete) {
+            Completeness::Complete => Vec::new(),
+            Completeness::Cut(c) => c,
+        };
+        cuts.retain(|c| c.rank() != cut.rank());
+        cuts.push(cut);
+        *self = Completeness::from_cuts(cuts);
+    }
+
+    pub fn is_complete(&self) -> bool {
+        *self == Completeness::Complete
+    }
+}
+
+impl CutBy {
+    /// Declaration order: the order a report lists cuts in.
+    fn rank(&self) -> u8 {
+        match self {
+            CutBy::Beam { .. } => 0,
+            CutBy::Parents { .. } => 1,
+            CutBy::Dedup { .. } => 2,
+            CutBy::Branches { .. } => 3,
+            CutBy::Bound { .. } => 4,
+            CutBy::MaxSteps { .. } => 5,
+            CutBy::Stopped { .. } => 6,
+            CutBy::Spent => 7,
+            CutBy::Cancelled => 8,
+            CutBy::Full => 9,
+            CutBy::Keep { .. } => 10,
+        }
+    }
+
+    /// The cut's name, as reported to Python.
+    pub fn name(&self) -> &'static str {
+        match self {
+            CutBy::Beam { .. } => "beam",
+            CutBy::Parents { .. } => "parents",
+            CutBy::Dedup { .. } => "dedup",
+            CutBy::Branches { .. } => "branches",
+            CutBy::Bound { .. } => "bound",
+            CutBy::MaxSteps { .. } => "max_steps",
+            CutBy::Stopped { .. } => "stopped",
+            CutBy::Spent => "spent",
+            CutBy::Cancelled => "cancelled",
+            CutBy::Full => "full",
+            CutBy::Keep { .. } => "keep",
+        }
+    }
+
+    /// What the cut removed (or, for `Stopped`, the depth searched); 0 for the status cuts.
+    pub fn count(&self) -> usize {
+        match *self {
+            CutBy::Beam { not_applied: n }
+            | CutBy::Parents { dropped: n }
+            | CutBy::Dedup { dropped: n }
+            | CutBy::Branches { refused: n }
+            | CutBy::Bound { refused: n }
+            | CutBy::MaxSteps { unextended: n }
+            | CutBy::Stopped { depth: n }
+            | CutBy::Keep { released: n } => n,
+            CutBy::Spent | CutBy::Cancelled | CutBy::Full => 0,
+        }
+    }
 }
 
 /// One step kind. The driver ([`super::run_cycle`]) owns the beam, budgets, regions, templates, goal tests,

@@ -763,3 +763,68 @@ fn each_named_search_has_its_own_stable_content_id() {
     assert_eq!(Search::EXHAUSTIVE.on_state_refusal(), OnStateRefusal::Fail);
     assert_eq!(Search::PROPOSAL.on_state_refusal(), OnStateRefusal::Refuse);
 }
+
+/// The cycle reports whether its search was complete, and every bound that removed something with how much (E7):
+/// a commitment may rest only on a complete search.
+#[test]
+fn completeness_names_every_bound_that_removed_something() {
+    let ok = |values: &[i64], caps: &[Invocable], alu: &qlm_alu::Alu, cfg: &CycleConfig| {
+        run(values, caps, None, alu, cfg).out.unwrap()
+    };
+    // two inputs, one operation, a wide beam, never accepted: every derivation is extended until none is left
+    let out = ok(&[2, 3], &ops(&[AluOp::Sub]), &alu(), &exhaustive(3, 100));
+    assert_eq!(
+        (out.status, out.completeness),
+        (Status::Exhausted, Completeness::Complete)
+    );
+    // a beam of one over parents: five of depth 1's six children and one of depth 2's two are dropped
+    let out = ok(&[1, 2, 4], &ops(&[AluOp::Sub]), &alu(), &exhaustive(3, 1));
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Parents { dropped: 6 }])
+    );
+    // accepted at depth 1: the deeper levels are unexplored, reported as stopped
+    let both = ops(&[AluOp::Add, AluOp::Mul]);
+    let out = ok(&[2, 3, 5], &both, &alu(), &exhaustive(1, 1));
+    assert_eq!(out.status, Status::Reached);
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Stopped { depth: 1 }])
+    );
+    // the ALU's bound refuses six applications: they were cut, not evaluated
+    let tight = qlm_alu::Alu::new(Limits::bounded(3, 1 << 16));
+    let out = ok(&[2, 3, 5], &both, &tight, &exhaustive(1, 1));
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![
+            CutBy::Bound { refused: 6 },
+            CutBy::Stopped { depth: 1 }
+        ])
+    );
+    // a run is reproduced exactly, its completeness included
+    let again = ok(&[2, 3, 5], &both, &tight, &exhaustive(1, 1));
+    assert_eq!(again.completeness, out.completeness);
+}
+
+#[test]
+fn a_cut_is_reported_once_in_declaration_order() {
+    let mut c = Completeness::Complete;
+    assert!(c.is_complete());
+    c.add(CutBy::Full);
+    c.add(CutBy::Beam { not_applied: 2 });
+    c.add(CutBy::Full);
+    assert_eq!(
+        c,
+        Completeness::Cut(vec![CutBy::Beam { not_applied: 2 }, CutBy::Full])
+    );
+    assert!(!c.is_complete());
+    assert_eq!(Completeness::from_cuts(vec![]), Completeness::Complete);
+    assert_eq!(
+        (
+            CutBy::Keep { released: 3 }.name(),
+            CutBy::Keep { released: 3 }.count()
+        ),
+        ("keep", 3)
+    );
+    assert_eq!((CutBy::Spent.name(), CutBy::Spent.count()), ("spent", 0));
+}

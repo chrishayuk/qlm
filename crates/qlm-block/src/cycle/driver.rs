@@ -130,6 +130,7 @@ pub fn run_cycle(
     let mut rejected_nodes = 0usize;
     let (mut expansions, mut work, mut refused) = ([0u64; 3], [0u64; 3], [0u64; 3]);
     let mut bound_refused = [0u64; 3];
+    let mut cut = Cuts::default();
     let mut status = None;
     'depths: for depth in 0..cfg.max_steps {
         if frontier.is_empty() {
@@ -141,7 +142,18 @@ pub fn run_cycle(
         }
         let mut cands = Vec::new();
         for (pi, at) in frontier.iter().enumerate() {
-            if propose_for(g, t, transforms, &order, cfg, pi, at, &mut work, &mut cands)? {
+            if propose_for(
+                g,
+                t,
+                transforms,
+                &order,
+                cfg,
+                pi,
+                at,
+                &mut work,
+                &mut cands,
+                &mut cut.branches,
+            )? {
                 status = Some(Status::Spent);
                 break 'depths;
             }
@@ -159,14 +171,18 @@ pub fn run_cycle(
         }
         if cfg.search.dedup == Dedup::Template {
             let mut seen = HashSet::new();
+            let before = cands.len();
             cands.retain(|c| seen.insert(c.template));
+            cut.dedup += before - cands.len();
         }
         let last_depth = depth + 1 == cfg.max_steps;
         let depth_start = chains.len();
 
         let (mut next, mut applied, mut reached) = (Vec::new(), 0, false);
-        for c in cands {
+        let offered = cands.len();
+        for (ci, c) in cands.into_iter().enumerate() {
             if cfg.search.cut == Cut::Applied && applied >= cfg.beam {
+                cut.beam += offered - ci;
                 break;
             }
             if cancelled() {
@@ -271,6 +287,9 @@ pub fn run_cycle(
             child.steps.last_mut().expect("pushed").stop_log_prob = d.stop_log_prob;
             applied += 1;
             // a Reject, or a Continue that can never be extended: stored as marked evidence within the bound
+            if verdict == Verdict::Continue && last_depth {
+                cut.max_steps += 1; // a derivation that wanted another step and had none left
+            }
             if verdict == Verdict::Reject || (verdict == Verdict::Continue && last_depth) {
                 let mut record = Rejection {
                     template: Template {
@@ -335,6 +354,7 @@ pub fn run_cycle(
         }
         if reached {
             status = Some(Status::Reached);
+            cut.stopped = Some(depth + 1);
             break;
         }
         if cfg.search.cut == Cut::Parents {
@@ -342,6 +362,7 @@ pub fn run_cycle(
             next.sort_by(|a, b| {
                 (b.log_score.partial_cmp(&a.log_score)).unwrap_or(std::cmp::Ordering::Equal)
             });
+            cut.parents += next.len().saturating_sub(cfg.beam);
             next.truncate(cfg.beam);
         }
         frontier = next;
@@ -360,7 +381,69 @@ pub fn run_cycle(
         work_by_kind: work,
         refused_by_kind: refused,
         bound_refused_by_kind: bound_refused,
+        completeness: cut.report(status, bound_refused.iter().sum::<u64>() as usize),
     })
+}
+
+/// What the bounds removed during one cycle ([`Completeness`]).
+#[derive(Default)]
+struct Cuts {
+    beam: usize,
+    parents: usize,
+    dedup: usize,
+    branches: usize,
+    max_steps: usize,
+    stopped: Option<usize>,
+}
+
+impl Cuts {
+    fn report(&self, status: Option<Status>, bound: usize) -> Completeness {
+        let counted = [
+            (
+                self.beam,
+                CutBy::Beam {
+                    not_applied: self.beam,
+                },
+            ),
+            (
+                self.parents,
+                CutBy::Parents {
+                    dropped: self.parents,
+                },
+            ),
+            (
+                self.dedup,
+                CutBy::Dedup {
+                    dropped: self.dedup,
+                },
+            ),
+            (
+                self.branches,
+                CutBy::Branches {
+                    refused: self.branches,
+                },
+            ),
+            (bound, CutBy::Bound { refused: bound }),
+            (
+                self.max_steps,
+                CutBy::MaxSteps {
+                    unextended: self.max_steps,
+                },
+            ),
+        ];
+        let mut cuts: Vec<CutBy> = (counted.into_iter())
+            .filter(|(n, _)| *n > 0)
+            .map(|(_, c)| c)
+            .collect();
+        cuts.extend(self.stopped.map(|depth| CutBy::Stopped { depth }));
+        cuts.extend(match status {
+            Some(Status::Spent) => Some(CutBy::Spent),
+            Some(Status::Cancelled) => Some(CutBy::Cancelled),
+            Some(Status::Full) => Some(CutBy::Full),
+            Some(Status::Reached | Status::Exhausted) | None => None,
+        });
+        Completeness::from_cuts(cuts)
+    }
 }
 
 /// Every transform's proposals for derivation `at` (frontier position `pi`), checked, filtered and scored; their
@@ -376,6 +459,7 @@ fn propose_for(
     at: &Partial,
     work: &mut [u64; 3],
     out: &mut Vec<Candidate>,
+    branches_refused: &mut usize,
 ) -> Result<bool, String> {
     let mut mine: Vec<(usize, Proposal, Id)> = Vec::new();
     for &ti in order {
@@ -409,10 +493,11 @@ fn propose_for(
                 ));
             }
             // a new independent branch only within max_branches
-            if p.log_prob == f64::NEG_INFINITY
-                || (p.operands.iter().all(|r| r.step().is_none())
-                    && at.branches() >= cfg.max_branches)
-            {
+            if p.log_prob == f64::NEG_INFINITY {
+                continue;
+            }
+            if p.operands.iter().all(|r| r.step().is_none()) && at.branches() >= cfg.max_branches {
+                *branches_refused += 1;
                 continue;
             }
             let content = step_content(at, p.kind, p.op, &p.operands)?;

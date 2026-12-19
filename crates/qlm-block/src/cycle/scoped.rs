@@ -40,10 +40,14 @@ pub fn run_cycle_scoped(
             return Err(e);
         }
     };
-    let kept: Vec<Chain> = (out.chains.drain(..))
+    let accepted: Vec<Chain> = (out.chains.drain(..))
         .filter(|c| c.verdict == Verdict::Accept)
-        .take(scope.keep)
         .collect();
+    let released = accepted.len().saturating_sub(scope.keep);
+    if released > 0 {
+        out.completeness.add(CutBy::Keep { released });
+    }
+    let kept: Vec<Chain> = accepted.into_iter().take(scope.keep).collect();
     let roots: Vec<NodeId> = (kept.iter())
         .flat_map(|c| c.results.iter().flatten().chain(c.events.iter().flatten()))
         .copied()
@@ -69,6 +73,7 @@ pub fn run_cycle_scoped(
         Err(_) => {
             g.discard_region(&outer).map_err(err)?;
             out.status = Status::Full;
+            out.completeness.add(CutBy::Full);
         }
     }
     Ok(out)
