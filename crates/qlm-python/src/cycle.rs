@@ -272,7 +272,7 @@ impl PyGoal {
         at: &cy::Partial,
     ) -> PyResult<cy::Decision> {
         if let Some(tg) = &self.typed {
-            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(err);
+            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(|e| err(e.to_string()));
         }
         let f = self.call.as_ref().expect("a callable or a type goal");
         Python::attach(|py| {
@@ -311,12 +311,12 @@ impl cy::GoalTest for PyGoal {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &cy::Partial,
-    ) -> Result<cy::Decision, String> {
+    ) -> Result<cy::Decision, cy::GoalTestError> {
         // an exception stops the cycle (an error), and is re-raised as itself after it returns
         self.decide(g, t, goal, results, at).map_err(|e| {
             let msg = e.to_string();
             *self.error.borrow_mut() = Some(e);
-            msg
+            cy::GoalTestError::Caller(msg)
         })
     }
 }
@@ -364,7 +364,7 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 /// needs a scorer called after execution (a [`cy::Scorer`] whose `when` is `Executed`), which no Python scorer form
 /// is; its one caller is the numeric read (qlm.derive and a composed session's read).
 ///
-/// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
+/// Returns {status, chains, rejected, completeness ({complete, cuts: [{by, count}]}), expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
 /// the refusals, those a caller's execution bound made)}; each chain {template
 /// (steps of kind, op id hex, operand refs), template_id, results, events (per step, the Event node of an effect
 /// update or None), step_log_scores ([raw, combined]), stop_log_probs, log_score, verdict}.
@@ -596,7 +596,7 @@ fn run_cycle<'py>(
     if let Some(e) = test.error.borrow_mut().take() {
         return Err(e);
     }
-    let out = out.map_err(err)?;
+    let out = out.map_err(|e| err(e.to_string()))?;
     let d = PyDict::new(py);
     d.set_item(
         "status",
@@ -643,6 +643,19 @@ fn run_cycle<'py>(
         rejected.append(e)?;
     }
     d.set_item("rejected", rejected)?;
+    let completeness = PyDict::new(py);
+    completeness.set_item("complete", out.completeness.is_complete())?;
+    let cuts = PyList::empty(py);
+    if let cy::Completeness::Cut(cs) = &out.completeness {
+        for c in cs {
+            let e = PyDict::new(py);
+            e.set_item("by", c.name())?;
+            e.set_item("count", c.count())?;
+            cuts.append(e)?;
+        }
+    }
+    completeness.set_item("cuts", cuts)?;
+    d.set_item("completeness", completeness)?;
     for (name, v) in [
         ("expansions_by_kind", out.expansions_by_kind),
         ("work_by_kind", out.work_by_kind),

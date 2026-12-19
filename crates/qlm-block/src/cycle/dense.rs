@@ -5,6 +5,7 @@
 use super::template::Hasher;
 use super::types::*;
 use super::{by_score, is_rejected, normalise, score_checked, Scored, Scorer};
+use super::{Defined, DefinitionError, LimitError, TransformError};
 use qlm_program::capability::Id;
 use qlm_wgraph::basics::NodeId;
 use qlm_wgraph::{Graph, Matrix, Mode, ModelRef, NodeKind, Provenance};
@@ -49,12 +50,12 @@ impl DenseMap {
     }
 
     /// Checks that `id` is the map's content id.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), DefinitionError> {
         if DenseMap::content_id(&self.from, &self.to, &self.matrix) != self.id {
-            return Err(format!(
-                "{}: an id that is not the map's content id",
-                self.name
-            ));
+            return Err(DefinitionError::ContentId {
+                name: self.name.clone(),
+                of: Defined::Map,
+            });
         }
         Ok(())
     }
@@ -92,7 +93,7 @@ impl Transform for DenseTransform<'_> {
         at: &Partial,
         b: &StepBounds,
         _allowance: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         let what = Scored::Proposal {
             at,
             ops: self.maps.len(),
@@ -129,12 +130,12 @@ impl Transform for DenseTransform<'_> {
                 .map(|&(r, _)| r)
                 .collect();
             if mine.len() > b.dense.max_operands {
-                return Err(format!(
-                    "{} operands of {}, at most {}",
-                    mine.len(),
-                    self.maps[i].from,
-                    b.dense.max_operands
-                ));
+                return Err(LimitError::MapOperands {
+                    found: mine.len(),
+                    from: self.maps[i].from.clone(),
+                    limit: b.dense.max_operands,
+                }
+                .into());
             }
             if mine.is_empty() {
                 continue;

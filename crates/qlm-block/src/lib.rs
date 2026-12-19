@@ -142,7 +142,7 @@ pub use counted_gate::{CountedGate, GateParams};
 pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
-pub use explain::{softmax, Candidate, Explanation};
+pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
 pub use fit::attention::{AttnStep, Bands, Sequences};
 pub use fit::interact::InteractionGrads;
 pub use fit::plan::ReadPlan;

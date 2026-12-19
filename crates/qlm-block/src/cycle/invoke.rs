@@ -6,6 +6,7 @@
 
 use super::types::*;
 use super::{is_rejected, score_checked, Scored, Scorer};
+use super::{DefinitionError, LimitError, TransformError};
 use crate::invoke::enumerate::{candidates, Enumerate};
 use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
 use qlm_alu::{Alu, Value};
@@ -128,7 +129,7 @@ impl Transform for InvokeTransform<'_> {
         at: &Partial,
         b: &StepBounds,
         allowance: u64,
-    ) -> Result<Proposed, String> {
+    ) -> Result<Proposed, TransformError> {
         let (address, bind) = match &self.binding {
             Binding::Counted { address, bind, .. } => (address, *bind),
             Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
@@ -143,11 +144,11 @@ impl Transform for InvokeTransform<'_> {
         }
         let ops = self.operands(g, t, at);
         if ops.len() > b.invoke.max_operands {
-            return Err(format!(
-                "{} operands, at most {}",
-                ops.len(),
-                b.invoke.max_operands
-            ));
+            return Err(LimitError::Operands {
+                found: ops.len(),
+                limit: b.invoke.max_operands,
+            }
+            .into());
         }
         let e = Enumerate {
             top_caps: b.invoke.top_caps,
@@ -177,6 +178,7 @@ impl Transform for InvokeTransform<'_> {
             proposals,
             work: found.work,
             spent: found.spent,
+            unexamined: found.unexamined,
         })
     }
 
@@ -212,7 +214,7 @@ impl Transform for InvokeTransform<'_> {
         let value = match cap.classify(applied, allowance) {
             Classified::Value(v) => v,
             Classified::Spent => return Err(refuse(RefusalReason::Spent)),
-            Classified::StepBound | Classified::BitBound => {
+            Classified::StepBound | Classified::ExecBound => {
                 return Err(refuse(RefusalReason::Bound))
             }
             Classified::Refused => {
@@ -231,10 +233,7 @@ impl Transform for InvokeTransform<'_> {
         // the Result, its value, its sources and (exhaustive binding) its level: one checked write
         let mut w = crate::quantity::graph::result_writes(g, types, value, &nodes, prov);
         if let Binding::Exhaustive { .. } = &self.binding {
-            let level = Value::int(
-                i64::try_from(depth)
-                    .map_err(|_| refuse(RefusalReason::Invalid("a depth past i64".into())))?,
-            );
+            let level = Value::int(i64::try_from(depth).map_err(|_| refuse(RefusalReason::Range))?);
             w.push(crate::cycle::GraphWrite::Attr {
                 at: crate::cycle::Place::New(0),
                 name: g.types.name(t.quantity.level).to_string(),
@@ -258,20 +257,25 @@ pub const REFUSED_ARGUMENTS: &str = "the capability refused its arguments";
 impl InvokeTransform<'_> {
     /// [`Binding::Exhaustive`]'s proposals for `at` (see there), in its order; each with log-probability 0 (scored
     /// after execution).
-    fn exhaustive(&self, g: &Graph, t: &CycleTypes, at: &Partial) -> Result<Proposed, String> {
+    fn exhaustive(
+        &self,
+        g: &Graph,
+        t: &CycleTypes,
+        at: &Partial,
+    ) -> Result<Proposed, TransformError> {
         let n = at.inputs.len();
         if let Some(&x) = at
             .inputs
             .iter()
             .find(|&&x| g.attr(x, t.quantity.value).is_none())
         {
-            return Err(format!("input {x} has no value"));
+            return Err(TransformError::InputWithoutValue(x));
         }
         if let Some(c) = self.caps.iter().find(|c| c.arity() != 2) {
-            return Err(format!(
-                "{}: exhaustive binding takes binary operations",
-                c.name
-            ));
+            return Err(DefinitionError::NotBinary {
+                name: c.name.clone(),
+            }
+            .into());
         }
         let step = |operands: Vec<Ref>, op| Proposal {
             kind: Kind::Invoke,

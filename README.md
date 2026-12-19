@@ -28,8 +28,9 @@ distinguish what the engine can represent from what a model has learned to do.
 The [architectural constitution](AGENTS.md#architectural-constitution) governs all five decisions.
 The [architecture guide](docs/architecture/README.md) describes the machinery and the
 [review criteria](docs/architecture/guardian.md) explain how to test it. B2Y remains the frozen
-behavioural reference. DEL4 can change its predictions when an intentional semantic change
-is tested against that reference.
+behavioural reference with its own engine. DEL4 may break API and checkpoint compatibility.
+The [architectural reset](docs/architecture/principles.md#del4-architectural-reset) requires each
+replacement to remove its predecessor. See the [implementation status and registers](docs/architecture/status.md).
 
 ## What runs today
 
@@ -181,8 +182,8 @@ share the formats, observability and interfaces: the **language model** and **co
    fixtures or the research layer.
 3. **A crate is an architectural responsibility, not a technique.** Sub-concerns are modules; a
    new crate needs a real dependency boundary.
-4. **One implementation per mechanism.** A deliberate fast path (the search evaluator in
-   `qlm-synth`) carries a parity test against the exact path.
+4. **One implementation per mechanism.** Optimisations must preserve the same semantics.
+   A parity test alone cannot justify maintaining a superseded implementation.
 5. **Small files** (aim under ~500 lines), split by concern, and **names that say what**, with
    no name meaning two things across the workspace.
 6. **Python is the reference and the harness.** A mechanism ported here is qualified against it

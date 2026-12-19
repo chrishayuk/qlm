@@ -13,7 +13,8 @@
 <!-- Can changing only a relationship (words, values and parameters fixed) demonstrate the effect? Name the test. -->
 
 ## Missing, ambiguous or exhausted
-<!-- What happens when information is missing or ambiguous, and when a budget is spent? No silent fallback. -->
+<!-- Apply docs/architecture/guardian.md#evidence-integrity. Which typed outcome reaches the next
+consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
 
 ## Behaviour against B2Y
 <!-- Mechanical refactor: parity gates. Intentional change: causal and quality gates, and what moved. -->

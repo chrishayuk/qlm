@@ -81,9 +81,4 @@ impl Readout {
     }
 }
 
-pub fn logsumexp(z: &[f64]) -> f64 {
-    let mx = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    mx + z.iter().map(|x| (x - mx).exp()).sum::<f64>().ln()
-}
-
-pub use qlm_wgraph::linalg::pairwise_sum;
+use qlm_wgraph::linalg::logsumexp;

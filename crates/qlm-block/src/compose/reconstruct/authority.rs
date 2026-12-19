@@ -29,7 +29,7 @@ pub const COMMITTED: &str = quantity::COMMITTED;
 
 /// Types whose values on an authoritative node are authoritative: who produced a word or a saying (its origin),
 /// an intervention's mark, and a committed Result's value, level and operands.
-pub const AUTHORITATIVE_TYPES: [&str; 8] = [
+pub const AUTHORITATIVE_TYPES: [&str; 9] = [
     // a Token's word (qlm_wgraph::basics::ORIGINAL[0], "w"): the text itself
     qlm_wgraph::basics::ORIGINAL[0],
     WORD_AUTHOR,
@@ -39,10 +39,12 @@ pub const AUTHORITATIVE_TYPES: [&str; 8] = [
     quantity::VALUE,
     quantity::LEVEL,
     quantity::DERIVED_FROM,
+    // who holds a quantity (S3 §1): the relation the text states
+    quantity::HOLDER,
 ];
 
 /// Types the engine writes that are derived wherever they are, by exact name.
-pub const DERIVED_TYPES: [&str; 38] = [
+pub const DERIVED_TYPES: [&str; 39] = [
     // a Token's class and its positions (qlm_wgraph::basics::ORIGINAL: "c", "ps", "ss"), from its word and order
     qlm_wgraph::basics::ORIGINAL[1],
     qlm_wgraph::basics::ORIGINAL[2],
@@ -85,6 +87,7 @@ pub const DERIVED_TYPES: [&str; 38] = [
     crate::slots::versions::names::RELATION,
     crate::slots::versions::names::RETIRED,
     crate::slots::versions::names::RETIRED_AT,
+    crate::slots::versions::names::ENTITY_STATE,
     // the capability library's source (crate::model_library), written at construction from the model graph
     crate::model_library::NODE_SOURCE,
     // the numeric read's kept rows

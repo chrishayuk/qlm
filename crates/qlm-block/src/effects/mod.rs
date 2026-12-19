@@ -107,7 +107,7 @@ pub(crate) fn number_of(g: &Graph, t: &EffectTypes, node: NodeId) -> Result<i64,
     let Some(Value::Int(v)) = g.attr(node, t.value) else {
         return Err(Refusal::NotInteger { role: None });
     };
-    i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })
+    i64::try_from(v).map_err(|_| Refusal::Range { role: None })
 }
 
 /// What a committed application wrote (ids after the commit).
@@ -131,8 +131,10 @@ pub enum Refusal {
     Unread { role: usize, read: State },
     /// Undefined: a negative count (`role`), or a negative answer (`None`).
     Negative { role: Option<usize> },
-    /// A result that is not an integer, or beyond 64 bits.
+    /// A value that is not an integer.
     NotInteger { role: Option<usize> },
+    /// An integer beyond the effect state's 64 bits: a range bound, not undefined (a cut, not an evaluation).
+    Range { role: Option<usize> },
     /// An entity would exceed `max_versions`.
     Versions { role: usize },
     /// A program bound was reached (work, a call's allowance, the ALU's limits).
@@ -279,7 +281,7 @@ pub fn apply_versions_counted(
     };
     match outcome {
         Outcome::Answer(v) => {
-            let value = i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })?;
+            let value = i64::try_from(v).map_err(|_| Refusal::Range { role: None })?;
             let read: Vec<NodeId> = nodes.iter().flatten().copied().chain(source).collect();
             in_region(g, bounds.region, |g| {
                 let v = Value::Int(BigInt::from(value));
@@ -297,7 +299,7 @@ pub fn apply_versions_counted(
                     Written::Keep => None,
                     Written::Unknown => Some(State::Unknown),
                     Written::Value(v) => Some(State::Value(
-                        i64::try_from(v).map_err(|_| Refusal::NotInteger { role: Some(i) })?,
+                        i64::try_from(v).map_err(|_| Refusal::Range { role: Some(i) })?,
                     )),
                 });
                 if new[i].is_some() && history[i] >= bounds.max_versions {
@@ -320,8 +322,8 @@ pub fn apply_versions_counted(
                     states.push(match s {
                         None => None,
                         Some(s) => {
-                            let w =
-                                state::write_state(g, t, bindings[i], *s, nodes[i], prov.clone())?;
+                            let at = (nodes[i], history[i] + 1);
+                            let w = state::write_state(g, t, bindings[i], *s, at, prov.clone())?;
                             g.add_edge(ev, t.after, w, 1.0)?;
                             Some(w)
                         }

@@ -30,6 +30,7 @@ pub mod decay;
 pub mod decoder;
 pub mod dense;
 pub mod dense_address;
+pub mod factorise;
 pub mod graph;
 pub mod lift;
 pub mod linalg;

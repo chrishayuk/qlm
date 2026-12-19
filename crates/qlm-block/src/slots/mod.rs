@@ -32,7 +32,11 @@ mod retention;
 pub(crate) use retention::Pins;
 pub use retention::{RetirementReason, SlotWriteError, Visibility};
 pub mod versions;
-pub use versions::{commit_binding, is_current, is_version, supersede, Binding, VERSION_EDGES};
+pub use versions::{
+    commit_binding, current_of, declare_relations, history, is_current, is_version,
+    relation as version_relation, supersede, value as version_value, Binding, Declared,
+    RelationKey, VersionError, VersionValue, VERSION_EDGES,
+};
 mod session;
 
 pub use read::ReadTables;
@@ -68,6 +72,11 @@ pub struct SlotConfig {
 }
 
 impl SlotConfig {
+    /// The relations this configuration declares: one slot relation per class its tokens carry (model data).
+    pub fn declared(&self) -> versions::Declared {
+        versions::Declared::SlotClasses(self.slot_of.iter().max().map_or(0, |&c| c + 1))
+    }
+
     pub fn check(&self) -> Result<(), String> {
         let n = self.slot_of.len();
         if n == 0 {
@@ -659,12 +668,24 @@ impl SlotMemory {
     /// An empty memory in a fresh graph that holds at most `budgets.max_nodes` nodes and
     /// `budgets.max_edges` edges per node, keeping at most `max_versions` live versions per slot; a write beyond
     /// them is refused.
-    pub fn new(budgets: StateBudgets, max_versions: u32, identity: IdentityPolicy) -> Self {
-        Self::on(shared_graph(budgets), max_versions, identity)
+    pub fn new(
+        budgets: StateBudgets,
+        max_versions: u32,
+        identity: IdentityPolicy,
+        declared: versions::Declared,
+    ) -> Self {
+        Self::on(shared_graph(budgets), max_versions, identity, declared)
     }
     /// An empty memory in the working graph `g` (its budgets bound the memory's writes), keeping at most
-    /// `max_versions` live versions per slot, constructing each key's and value's referent under `identity`.
-    pub fn on(g: SharedGraph, max_versions: u32, identity: IdentityPolicy) -> Self {
+    /// `max_versions` live versions per slot, constructing each key's and value's referent under `identity`, over the
+    /// slot relations `declared` (interned here; a write of any other class is refused, [`SlotWriteError::Undeclared`]).
+    pub fn on(
+        g: SharedGraph,
+        max_versions: u32,
+        identity: IdentityPolicy,
+        declared: versions::Declared,
+    ) -> Self {
+        versions::declare_relations(&mut g.borrow_mut(), &[declared]);
         SlotMemory {
             g,
             time: 0,

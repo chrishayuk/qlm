@@ -122,6 +122,7 @@ impl Model {
     /// base model with [`Model::from_checkpoint_base_only`].
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
+        super::native_config::check_checkpoint(ck)?;
         let comp = composition_features(ck)?;
         if !comp.is_empty() {
             return bad(format!(
@@ -159,6 +160,7 @@ impl Model {
         model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
     ) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
+        super::native_config::check_checkpoint(ck)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;
         // the addressing arrays are dq + 1 wide: a dq with no successor is refused, never wrapped or overflowed

@@ -6,6 +6,7 @@
 //! [`super::operands`] offers constants as operands (features `kind:constant`, `constant:<value>`), so a capability
 //! such as `add` can bind one (`successor = add(x, 1)`), and the Result's `derived_from` names the constant node.
 
+use crate::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
 use crate::quantity::graph::QuantityTypes;
 use qlm_alu::Value;
 use qlm_wgraph::basics::NodeId;
@@ -14,31 +15,41 @@ use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateError};
 /// The attribute that marks a Quantity node as a caller-declared constant (value `true`).
 pub const CONSTANT: &str = "constant";
 
-/// Writes a constant operand node holding `value` (an integer, ratio or truth value) and returns it. Room is
-/// checked first, so a refusal writes nothing.
+/// Writes a constant operand node holding `value` (an integer, ratio or truth value) and returns it, as one write
+/// list ([`apply_writes`]), so a refusal writes nothing and is the list's typed refusal.
 pub fn write_constant(
     g: &mut Graph,
     t: &QuantityTypes,
     value: Value,
-) -> Result<NodeId, StateError> {
+) -> Result<NodeId, WriteRefusal> {
     if !matches!(value, Value::Int(_) | Value::Rat(_) | Value::Bool(_)) {
-        return Err(StateError::Malformed(
+        return Err(WriteRefusal::State(StateError::Malformed(
             "a constant is an integer, a ratio or a truth value",
-        ));
+        )));
     }
-    g.room_for(1, &[])?;
-    let c = g.types.id(CONSTANT);
-    let n = g.add_node(
-        NodeKind::Quantity,
-        Provenance {
-            mode: Mode::Supplied,
-            by: None,
-            op: CONSTANT.to_string(),
+    // the node, its value and its mark: one checked list
+    let w = [
+        GraphWrite::Node {
+            kind: NodeKind::Quantity,
+            provenance: Provenance {
+                mode: Mode::Supplied,
+                by: None,
+                op: CONSTANT.to_string(),
+            },
         },
-    )?;
-    g.set_attr(n, t.value, value)?;
-    g.set_attr(n, c, Value::Bool(true))?;
-    Ok(n)
+        GraphWrite::Attr {
+            at: Place::New(0),
+            name: g.types.name(t.value).to_string(),
+            value,
+        },
+        GraphWrite::Attr {
+            at: Place::New(0),
+            name: CONSTANT.to_string(),
+            value: Value::Bool(true),
+        },
+    ];
+    let applied = apply_writes(g, None, &w)?;
+    Ok(applied.nodes[0].1)
 }
 
 /// Whether `n` is a Quantity node marked as a constant (reads only: a graph that never declared one has none).

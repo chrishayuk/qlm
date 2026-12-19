@@ -18,6 +18,10 @@ pub enum Limit {
     ResultBits,
     WorkBits,
     StoreBits,
+    /// A store's cell capacity (supplied by the caller: [`qlm_store::StoreError::CapacityExceeded`]).
+    StoreCells,
+    /// A step trace's bit budget ([`qlm_step::StepError::TraceFull`]).
+    TraceBits,
 }
 
 impl Limit {
@@ -28,6 +32,8 @@ impl Limit {
             Limit::ResultBits => "result_bits",
             Limit::WorkBits => "work_bits",
             Limit::StoreBits => "store_bits",
+            Limit::StoreCells => "store_cells",
+            Limit::TraceBits => "trace_bits",
         }
     }
 }
@@ -99,17 +105,7 @@ impl Outcome {
         while let ExecError::Call { error, .. } = inner {
             inner = error;
         }
-        let limit = match inner {
-            ExecError::Work => Some(Limit::TotalSteps),
-            ExecError::Step(StepError::BudgetExhausted { .. }) => Some(Limit::OwnSteps),
-            ExecError::Step(StepError::Alu(AluError::ResultTooLarge { .. })) => {
-                Some(Limit::ResultBits)
-            }
-            ExecError::Step(StepError::Alu(AluError::WorkExceeded { .. })) => Some(Limit::WorkBits),
-            ExecError::Step(StepError::Store(StoreError::SizeExceeded { .. }))
-            | ExecError::Read(StoreError::SizeExceeded { .. }) => Some(Limit::StoreBits),
-            _ => None,
-        };
+        let limit = exec_limit(inner);
         match (limit, error) {
             (Some(l), _) => Outcome::Exhausted(l),
             _ if matches!(
@@ -135,5 +131,70 @@ impl Outcome {
             }),
             (None, e) => Outcome::Failed(e.clone()),
         }
+    }
+}
+
+/// The limit an execution error reached, if it is one. Every variant of [`ExecError`], [`StepError`],
+/// [`StoreError`] and [`AluError`] is named with no wildcard, so a new error must be classified as a limit or
+/// not before this compiles: a bound never becomes a failure by omission.
+fn exec_limit(e: &ExecError) -> Option<Limit> {
+    match e {
+        ExecError::Work => Some(Limit::TotalSteps),
+        ExecError::Step(e) => step_limit(e),
+        ExecError::Read(e) | ExecError::Memory(e) => store_limit(e),
+        ExecError::Call { error, .. } => exec_limit(error),
+        ExecError::Graph { .. }
+        | ExecError::NoRule { .. }
+        | ExecError::Compare { .. }
+        | ExecError::NoMemory
+        | ExecError::NoWindow
+        | ExecError::WindowNotInteger { .. }
+        | ExecError::WindowLength { .. }
+        | ExecError::WindowOutsideMemory
+        | ExecError::Outputs { .. }
+        | ExecError::Operation
+        | ExecError::Arity { .. }
+        | ExecError::OutsideDomain { .. }
+        | ExecError::NotInteger { .. }
+        | ExecError::ResultType { .. } => None,
+    }
+}
+
+fn step_limit(e: &StepError) -> Option<Limit> {
+    match e {
+        StepError::BudgetExhausted { .. } => Some(Limit::OwnSteps),
+        StepError::TraceFull { .. } => Some(Limit::TraceBits),
+        StepError::Alu(e) => alu_limit(e),
+        StepError::Store(e) => store_limit(e),
+        StepError::NotAnAddress { .. } | StepError::Halted => None,
+    }
+}
+
+fn store_limit(e: &StoreError) -> Option<Limit> {
+    match e {
+        StoreError::SizeExceeded { .. } => Some(Limit::StoreBits),
+        StoreError::CapacityExceeded { .. } => Some(Limit::StoreCells),
+        StoreError::NoRegister { .. }
+        | StoreError::ReadOnly { .. }
+        | StoreError::ReadOnlyMemory
+        | StoreError::Unset { .. }
+        | StoreError::NotAnAddress { .. }
+        | StoreError::OutsideWindow { .. }
+        | StoreError::WindowLength { .. } => None,
+    }
+}
+
+fn alu_limit(e: &AluError) -> Option<Limit> {
+    match e {
+        AluError::ResultTooLarge { .. } => Some(Limit::ResultBits),
+        AluError::WorkExceeded { .. } => Some(Limit::WorkBits),
+        AluError::Arity { .. }
+        | AluError::TypeMismatch { .. }
+        | AluError::NotInteger { .. }
+        | AluError::DivisionByZero { .. } => None,
+        // Known exception (DB-34, owner Q-systems D4): an unknown operand is missing information, not a limit and
+        // not a failure, but the contract has no pending outcome, so it becomes `Failed` and the cycle counts it
+        // as evaluated (rule 5). D4 changes this arm: a pending record the cycle can resume.
+        AluError::Undetermined { .. } => None,
     }
 }

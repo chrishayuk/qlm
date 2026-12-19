@@ -112,9 +112,103 @@ pub fn pairwise_sum(a: &[f64]) -> f64 {
     pairwise_sum(&a[..n2]) + pairwise_sum(&a[n2..])
 }
 
+/// log Σ exp(x): the one log-normaliser (E4). Empty or all −∞ gives −∞ (no mass); any +∞ gives +∞; a NaN gives
+/// NaN. Finite inputs are summed in order after subtracting the maximum, so results are those every caller had.
+pub fn logsumexp(xs: &[f64]) -> f64 {
+    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    if !m.is_finite() {
+        // −∞ (empty or no mass) or +∞; a NaN beside them still propagates
+        return if xs.iter().any(|x| x.is_nan()) {
+            f64::NAN
+        } else {
+            m
+        };
+    }
+    m + xs.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+}
+
+/// How a softmax totals its weights: in order, or in numpy's pairwise order ([`pairwise_sum`]) where a numpy
+/// reference fixes the order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Total {
+    InOrder,
+    Pairwise,
+}
+
+/// The softmax of `xs` at temperature `temp`: exp((x − max) / temp), each divided by their total. The one softmax
+/// (E4). No alternatives is the empty distribution. `None` when there are alternatives but no mass to share (every
+/// score −∞) or a score is +∞ or NaN: a caller says what that means, never a uniform or a guess. `temp` must be
+/// positive and finite (`None` otherwise).
+pub fn softmax(xs: &[f64], temp: f64, total: Total) -> Option<Vec<f64>> {
+    if !(temp > 0.0 && temp.is_finite()) || xs.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
+        return None;
+    }
+    if xs.is_empty() {
+        return Some(Vec::new());
+    }
+    let m = xs.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
+    if !m.is_finite() {
+        return None;
+    }
+    let mut e: Vec<f64> = xs.iter().map(|x| ((x - m) / temp).exp()).collect();
+    let z = match total {
+        Total::InOrder => e.iter().sum::<f64>(),
+        Total::Pairwise => pairwise_sum(&e),
+    };
+    e.iter_mut().for_each(|w| *w /= z);
+    Some(e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logsumexp_has_one_meaning_at_every_extreme() {
+        let ninf = f64::NEG_INFINITY;
+        assert_eq!(logsumexp(&[]), ninf);
+        assert_eq!(logsumexp(&[ninf, ninf]), ninf);
+        assert_eq!(logsumexp(&[0.0, f64::INFINITY]), f64::INFINITY);
+        assert!(logsumexp(&[0.0, f64::NAN]).is_nan());
+        assert!(logsumexp(&[ninf, f64::NAN]).is_nan());
+        assert_eq!(logsumexp(&[ninf, 2.0]), 2.0);
+        assert_eq!(logsumexp(&[0.0, 0.0]), std::f64::consts::LN_2);
+        // large scores do not overflow
+        assert!((logsumexp(&[1000.0, 1000.0]) - (1000.0 + std::f64::consts::LN_2)).abs() < 1e-9);
+        // the order of the finite formula every caller used
+        let z = [0.3, -1.2, 2.5];
+        let m = 2.5f64;
+        assert_eq!(
+            logsumexp(&z),
+            m + z.iter().map(|x| (x - m).exp()).sum::<f64>().ln()
+        );
+    }
+
+    #[test]
+    fn softmax_refuses_rather_than_inventing_mass() {
+        let ninf = f64::NEG_INFINITY;
+        assert_eq!(softmax(&[], 1.0, Total::InOrder), Some(vec![]));
+        assert_eq!(softmax(&[ninf, ninf], 1.0, Total::InOrder), None);
+        assert_eq!(softmax(&[0.0, f64::INFINITY], 1.0, Total::InOrder), None);
+        assert_eq!(softmax(&[0.0, f64::NAN], 1.0, Total::InOrder), None);
+        assert_eq!(softmax(&[0.0], 0.0, Total::InOrder), None);
+        assert_eq!(softmax(&[0.0], f64::INFINITY, Total::InOrder), None);
+        assert_eq!(
+            softmax(&[ninf, 0.0], 1.0, Total::InOrder),
+            Some(vec![0.0, 1.0])
+        );
+        assert_eq!(
+            softmax(&[1.0, 1.0], 2.0, Total::Pairwise),
+            Some(vec![0.5, 0.5])
+        );
+        let p = softmax(&[0.1, 0.7, -0.4], 0.5, Total::InOrder).unwrap();
+        let e: Vec<f64> = [0.1f64, 0.7, -0.4]
+            .iter()
+            .map(|x| ((x - 0.7) / 0.5).exp())
+            .collect();
+        let z: f64 = e.iter().sum();
+        assert_eq!(p, e.iter().map(|w| w / z).collect::<Vec<_>>());
+    }
 
     #[test]
     fn apply_is_a_row_vector_times_the_matrix() {

@@ -30,6 +30,8 @@ pub enum RowsRefusal {
     NotTheReadsScores {
         item: usize,
     },
+    /// The policy's scores make no distribution (no mass to share, or a score +∞ or NaN).
+    NoDistribution,
     /// The scorer refused (an operation without a symbol, terms out of order, ...).
     Policy(crate::cycle::PolicyError),
     /// The read's Results could not be read back from the graph.
@@ -58,6 +60,7 @@ impl std::fmt::Display for RowsRefusal {
                 f,
                 "row evidence refused: the policy's evidence does not make the read's probability of item {item}"
             ),
+            RowsRefusal::NoDistribution => write!(f, "row evidence refused: {}", crate::NO_DISTRIBUTION),
             RowsRefusal::Policy(e) => write!(f, "row evidence refused: {e}"),
             RowsRefusal::Read(e) => write!(f, "row evidence readback failed at {e:?}"),
             Self::NoPolicy => f.write_str("no read policy"),

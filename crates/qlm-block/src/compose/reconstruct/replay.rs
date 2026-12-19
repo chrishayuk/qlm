@@ -49,6 +49,13 @@ impl<M: Deref<Target = Model> + Clone> Recipe<M> {
         numeric: Option<(Arc<NumericStep>, Box<dyn ReadPolicy>)>,
     ) -> Result<ComposedSession<M>, String> {
         let graph = token_graph::model_graph(&self.model, self.budgets);
+        // the relations the stages declare enter the type table here, before anything is written: a session and
+        // every reconstruction of it intern them in the same order
+        for s in &self.stages {
+            if let super::super::steps::StepOperator::Slots(step) = &s.op {
+                crate::slots::declare_relations(&mut graph.borrow_mut(), &[step.declared()]);
+            }
+        }
         if let Some(l) = &self.capabilities {
             l.write_nodes(&mut graph.borrow_mut())?;
         }
@@ -336,6 +343,17 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
         let side = self.replay(None)?;
         let (lg, sg) = (self.document().graph(), side.document().graph());
         if let Some(d) = lg.first_difference(&sg, &|_| false) {
+            return Ok(Some(ReplayDifference::Graph(d)));
+        }
+        // the type table itself, in order: a version's relation is an interned type id (C2), so the same graph
+        // under another table would name other relations
+        let names = |g: &Graph| {
+            (0..g.types.len())
+                .map(|t| g.types.name(t as _).to_string())
+                .collect::<Vec<_>>()
+        };
+        if names(&lg) != names(&sg) {
+            let d = qlm_wgraph::GraphDifference::Structure("type tables");
             return Ok(Some(ReplayDifference::Graph(d)));
         }
         Ok((self.base().first_store_difference(side.base())).map(ReplayDifference::Store))

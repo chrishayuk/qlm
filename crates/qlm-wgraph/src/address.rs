@@ -147,13 +147,17 @@ pub fn normalise(xs: &[(NodeId, f64)], norm: Norm) -> Result<Vec<(NodeId, f64)>,
                     "softmax temperature {temperature} is not positive and finite"
                 ));
             }
-            let m = xs.iter().map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
-            if !m.is_finite() {
-                return Ok(Vec::new());
+            let scores: Vec<f64> = xs.iter().map(|x| x.1).collect();
+            if scores.iter().any(|x| x.is_nan()) {
+                return Err("a softmax score is NaN".into());
             }
-            let e: Vec<f64> = xs.iter().map(|x| ((x.1 - m) / temperature).exp()).collect();
-            let z: f64 = e.iter().sum();
-            xs.iter().zip(e).map(|(x, w)| (x.0, w / z)).collect()
+            // no mass to share (every score −∞, or one +∞): nothing is addressed
+            let Some(w) =
+                crate::linalg::softmax(&scores, temperature, crate::linalg::Total::InOrder)
+            else {
+                return Ok(Vec::new());
+            };
+            xs.iter().zip(w).map(|(x, w)| (x.0, w)).collect()
         }
     })
 }

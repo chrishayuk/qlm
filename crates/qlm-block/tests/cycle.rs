@@ -43,7 +43,7 @@ fn run(
     test: &Test<'_>,
     cfg: &CycleConfig,
     cancel: Option<&AtomicBool>,
-) -> Result<CycleOutcome, String> {
+) -> Result<CycleOutcome, CycleError> {
     let alu = alu();
     let inv = InvokeTransform {
         caps,
@@ -281,6 +281,22 @@ fn max_branches_bounds_independent_branches() {
             None,
         )
         .unwrap();
+        // every bound that removed something is reported: the beam over applications, repeated templates, and
+        // proposals past max_branches; the last depth's continues were never extended
+        let (beam, dedup, branches) = if max == 1 {
+            (998, 132, 464)
+        } else {
+            (1180, 224, 176)
+        };
+        assert_eq!(
+            out.completeness,
+            Completeness::Cut(vec![
+                CutBy::Beam { not_applied: beam },
+                CutBy::Dedup { dropped: dedup },
+                CutBy::Branches { refused: branches },
+                CutBy::MaxSteps { unextended: 50 },
+            ])
+        );
         assert_eq!(out.status, Status::Exhausted);
         let most = (out.chains.iter())
             .map(|ch| {
@@ -308,7 +324,10 @@ fn max_branches_bounds_independent_branches() {
         &cfg,
         None,
     );
-    assert!(e.unwrap_err().contains("max_branches"));
+    assert_eq!(
+        e.unwrap_err(),
+        CycleError::Config(ConfigError::MaxBranchesZero)
+    );
 }
 #[test]
 fn templates_collapse_by_content_not_by_value() {
@@ -328,6 +347,16 @@ fn templates_collapse_by_content_not_by_value() {
         None,
     )
     .unwrap();
+    // a template already proposed at a depth is dropped, a cut; so is a branch past max_branches, and the last
+    // depth's continues were never extended
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![
+            CutBy::Dedup { dropped: 30 },
+            CutBy::Branches { refused: 28 },
+            CutBy::MaxSteps { unextended: 150 },
+        ])
+    );
     // the last depth's Continues are rejection records (verdict Continue): templates of both
     let templates: Vec<(&Template, qlm_program::capability::Id)> = (out.chains.iter())
         .map(|ch| (&ch.template, ch.template_id))
@@ -596,6 +625,10 @@ fn expansions_are_bounded_per_kind_exactly() {
         None,
     )
     .unwrap();
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Branches { refused: 4 }, CutBy::Spent])
+    );
     assert_eq!(out.status, Status::Spent);
     assert_eq!(out.expansions_by_kind, [3, 0, 0]);
     assert_eq!(out.chains.len(), 3);
@@ -676,6 +709,7 @@ fn cancellation_stops_before_the_next_application() {
         Some(&flag),
     )
     .unwrap();
+    assert_eq!(out.completeness, Completeness::Cut(vec![CutBy::Cancelled]));
     assert_eq!(out.status, Status::Cancelled);
     assert_eq!((out.expansions_by_kind, out.chains.len()), ([0; 3], 0));
     // cancelled by the first goal test: exactly one step applied
@@ -805,18 +839,39 @@ fn malformed_arguments_are_refused() {
     let ok = config(1, 1, Bindings::Distinct);
     let mut zero = ok;
     zero.beam = 0;
-    assert!(go(&mut g, &[x], &zero, 1).unwrap_err().contains("beam"));
+    assert_eq!(
+        go(&mut g, &[x], &zero, 1).unwrap_err(),
+        CycleError::Search(SearchError::BeamZero)
+    );
     let mut nan = ok;
     nan.kind_log_prior[0] = f64::NAN;
     assert!(go(&mut g, &[x], &nan, 1).is_err());
-    assert!(go(&mut g, &[999], &ok, 1)
-        .unwrap_err()
-        .contains("not a node"));
-    assert!(go(&mut g, &[x, x], &ok, 1).unwrap_err().contains("twice"));
-    assert!(go(&mut g, &[x], &ok, 2).unwrap_err().contains("scores"));
+    assert_eq!(
+        go(&mut g, &[999], &ok, 1).unwrap_err(),
+        CycleError::Config(ConfigError::NotANode(999))
+    );
+    assert_eq!(
+        go(&mut g, &[x, x], &ok, 1).unwrap_err(),
+        CycleError::Config(ConfigError::DuplicateInput)
+    );
+    // the invoke transform refuses a scorer that gives the wrong number of scores (its contract's message)
+    assert!(matches!(
+        go(&mut g, &[x], &ok, 2).unwrap_err(),
+        CycleError::Proposal(ProposalError::Transform(TransformError::Scorer(
+            ScorerError::Count {
+                got: 2,
+                want: 1,
+                ..
+            }
+        )))
+    ));
     let mut narrow = ok;
     narrow.step.invoke.max_operands = 0;
-    assert!(go(&mut g, &[x], &narrow, 1)
-        .unwrap_err()
-        .contains("operands"));
+    // the invoke transform's own refusal (its contract's message, carried unchanged)
+    assert!(matches!(
+        go(&mut g, &[x], &narrow, 1).unwrap_err(),
+        CycleError::Proposal(ProposalError::Transform(TransformError::Limit(
+            LimitError::Operands { limit: 0, .. }
+        )))
+    ));
 }

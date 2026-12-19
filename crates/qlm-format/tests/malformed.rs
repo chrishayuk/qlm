@@ -139,14 +139,22 @@ fn manifest_errors() {
             Box::new(|m| {
                 m.insert("format".into(), "other".into());
             }),
-            "not a qlm-fblock-checkpoint v1 or v2",
+            "not a qlm-fblock-checkpoint v1, v2 or v3",
         ),
         (
             "version",
             Box::new(|m| {
+                m.insert("format_version".into(), 4.into());
+            }),
+            "not a qlm-fblock-checkpoint v1, v2 or v3",
+        ),
+        (
+            // a version 1 checkpoint relabelled native: refused by the version 3 rules, not read as version 1
+            "relabelled",
+            Box::new(|m| {
                 m.insert("format_version".into(), 3.into());
             }),
-            "not a qlm-fblock-checkpoint v1 or v2",
+            "declares config.policies",
         ),
         (
             "novocab",

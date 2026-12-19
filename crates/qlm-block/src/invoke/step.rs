@@ -5,8 +5,8 @@ use super::constant::is_constant;
 use super::enumerate::{candidates, Enumerate};
 #[cfg(doc)]
 use super::keys::CountedKeys;
-use crate::cycle::is_rejected;
 use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place};
+use crate::cycle::{is_rejected, Defined, DefinitionError};
 use crate::effects::is_state_node;
 use crate::quantity::graph::{result_writes, QuantityTypes};
 use crate::quantity::{Domain, Transform};
@@ -48,9 +48,13 @@ pub enum Classified {
     Spent,
     /// The program's own step bound stopped it.
     StepBound,
-    /// The ALU's result or work bits refused it (a caller's execution bound).
-    BitBound,
-    /// Outside the domain, a contract or execution refusal, or not one value.
+    /// A declared execution bound other than the step budget refused it: the ALU's result or work bits, the
+    /// store's size or cell capacity, a step trace's budget, or (checked) the per-call step allowance its contract
+    /// declares. A larger bound might give a
+    /// value, so the cycle counts it as a cut, never as an evaluation.
+    ExecBound,
+    /// The program's answer on these arguments: outside its domain or contract, undefined, a malformed call, an
+    /// execution failure that is not a bound, or not one value. Evaluated, not cut.
     Refused,
 }
 
@@ -66,28 +70,26 @@ pub struct Applied {
 }
 
 impl Invocable {
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), DefinitionError> {
+        let name = || self.name.clone();
         if self.op.outputs.len() != 1 || self.op.inputs.is_empty() || !self.op.is_valid() {
-            return Err(format!(
-                "{}: a capability with inputs and one output",
-                self.name
-            ));
+            return Err(DefinitionError::CapabilityShape { name: name() });
         }
         if self.op.memory != qlm_program::graph::Memory::None {
-            return Err(format!("{}: reads memory", self.name));
+            return Err(DefinitionError::ReadsMemory { name: name() });
         }
         match qlm_program::capability::id(&self.op) {
             Ok(id) if id == self.id => {}
             _ => {
-                return Err(format!(
-                    "{}: an id that is not the program's content id",
-                    self.name
-                ))
+                return Err(DefinitionError::ContentId {
+                    name: name(),
+                    of: Defined::Program,
+                })
             }
         }
         match &self.contract {
             Some(p) if p.contract.program != self.id => {
-                Err(format!("{}: a contract for another program", self.name))
+                Err(DefinitionError::ForeignContract { name: name() })
             }
             _ => Ok(()),
         }
@@ -121,7 +123,7 @@ impl Invocable {
         match self.classify(applied, allowance) {
             Classified::Value(v) => (Some(v), false, steps),
             Classified::Spent | Classified::StepBound => (None, true, steps),
-            Classified::BitBound | Classified::Refused => (None, false, steps),
+            Classified::ExecBound | Classified::Refused => (None, false, steps),
         }
     }
 
@@ -130,8 +132,12 @@ impl Invocable {
     /// - the step bound stopped it (unchecked: the steps reached `min(work, allowance)`, never outside the declared
     ///   domain; checked: the outcome says the step budget) with `allowance < work`: the caller's account (`Spent`);
     /// - the step bound otherwise: the program's own bound (`StepBound`);
-    /// - the ALU's result or work bits: a caller's execution bound (`BitBound`);
-    /// - anything else (outside the domain, a contract or execution refusal, not one value): `Refused`.
+    /// - any other declared limit (the ALU's result or work bits, the store's size or cells, a trace's budget, a
+    ///   contract's per-call step allowance): an execution bound (`ExecBound`);
+    /// - the program's answer otherwise (outside the domain or contract, undefined, a malformed call, an execution
+    ///   failure that is not a limit, not one value): `Refused`.
+    ///
+    /// The match names every outcome and every limit, so a new one must be classified before this compiles.
     pub fn classify(&self, applied: Applied, allowance: u64) -> Classified {
         let steps = match (&applied.outcome, applied.contract) {
             (Outcome::Success(_), _) | (Outcome::OutsideDomain { .. }, None) => false,
@@ -144,8 +150,24 @@ impl Invocable {
             }
             _ if steps && allowance < self.work => Classified::Spent,
             _ if steps => Classified::StepBound,
-            Outcome::Exhausted(Limit::ResultBits | Limit::WorkBits) => Classified::BitBound,
-            _ => Classified::Refused,
+            // the shared step budget is what `steps` reads, so it is classified above; named here so the match
+            // stays exhaustive over the limits
+            Outcome::Exhausted(Limit::TotalSteps) if allowance < self.work => Classified::Spent,
+            Outcome::Exhausted(Limit::TotalSteps) => Classified::StepBound,
+            Outcome::Exhausted(
+                Limit::ResultBits
+                | Limit::WorkBits
+                | Limit::StoreBits
+                | Limit::StoreCells
+                | Limit::TraceBits
+                | Limit::OwnSteps,
+            ) => Classified::ExecBound,
+            Outcome::Success(_)
+            | Outcome::NoContract
+            | Outcome::Malformed(_)
+            | Outcome::OutsideDomain { .. }
+            | Outcome::Undefined
+            | Outcome::Failed(_) => Classified::Refused,
         }
     }
 
@@ -380,7 +402,7 @@ pub fn invoke_step(
         ));
     }
     for c in caps {
-        c.check()?;
+        c.check().map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
     }
     let values: Vec<Value> = (ops.iter())
         .map(|o| {
@@ -397,11 +419,12 @@ pub fn invoke_step(
         require: require.as_ref().map(|r| &r[..]),
         allowance: u64::MAX,
     };
-    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)?)
-        .found
-        .into_iter()
-        .map(|(c, _)| c)
-        .collect();
+    let mut out: Vec<StepCandidate> = (candidates(caps, address, bind, ops, &values, &e, alu)
+        .map_err(|e| e.to_string())?)
+    .found
+    .into_iter()
+    .map(|(c, _)| c)
+    .collect();
     if cfg.write {
         let e = |e: qlm_wgraph::StateError| format!("{e:?}");
         // Every write is checked before the first, so a refusal leaves the graph unchanged.

@@ -6,8 +6,8 @@
 
 use super::{CharNgram, SpellParams, SpellVocab};
 use crate::cycle::selection::Reduction;
-use crate::readout::pairwise_sum;
 use crate::select::Decay;
+use qlm_wgraph::linalg::pairwise_sum;
 
 /// Word mode: the base distribution over its V ids with the unknown token's mass moved to SPELL (the unknown
 /// token itself gets −∞); the other extended ids get −∞.

@@ -45,6 +45,8 @@ fn bound_slot_paths_follow_identity_before_word_projection() {
         max_edges: qlm_block::slots::VERSION_EDGES,
         max_dense_values: 0,
     });
+    // the classes this test binds (0 and 1): declared relations, as a stage declares its own
+    qlm_block::slots::declare_relations(&mut g, &[qlm_block::slots::Declared::SlotClasses(2)]);
     let label = g.types.id(qlm_block::cycle::ENTITY_WORD);
     g.add(1);
     g.set_attr(0, label, qlm_alu::Value::int(1)).unwrap();

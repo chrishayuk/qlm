@@ -280,6 +280,93 @@ pub fn resolve(g: &Graph, mention: NodeId) -> Result<Resolution, IdentityReadErr
     }
 }
 
+/// How evidence reweights an identity set ([`posterior`]): declared model data, never an engine default. `floor` is
+/// the least likelihood any candidate keeps: `max(likelihood, floor)`. Above zero it smooths (no evidence eliminates
+/// a candidate); zero lets a likelihood of zero take a candidate's share to zero. Reweighting retires and commits
+/// nothing: a zero share is still a held alternative.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ReweightPolicy {
+    floor: f64,
+}
+
+impl ReweightPolicy {
+    /// Refused unless `0 <= floor < 1`: a floor of one would make every likelihood equal.
+    pub fn new(floor: f64) -> Result<ReweightPolicy, PosteriorError<std::convert::Infallible>> {
+        if floor.is_finite() && (0.0..1.0).contains(&floor) {
+            Ok(ReweightPolicy { floor })
+        } else {
+            Err(PosteriorError::Floor(floor))
+        }
+    }
+
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+}
+
+/// Why a posterior could not be formed (typed; nothing is assumed).
+#[derive(Clone, Debug, PartialEq)]
+pub enum PosteriorError<E> {
+    /// A floor outside `[0, 1)`.
+    Floor(f64),
+    /// The identity set could not be read.
+    Identity(IdentityReadError),
+    /// The mention has no identity set to reweight (it is unexamined or pending).
+    NotIdentified(NodeId),
+    /// The evidence for a candidate could not be read.
+    Evidence(E),
+    /// A likelihood outside `[0, 1]`.
+    Likelihood { candidate: NodeId, value: f64 },
+    /// Every candidate's reweighted evidence is zero: nothing the evidence allows.
+    Unsupported(NodeId),
+    /// The reweighted shares cannot be represented.
+    Unrepresentable(NodeId),
+}
+
+/// The posterior identity of `mention` given evidence: each candidate's share is proportional to its evidence weight
+/// (the identity edge, as [`resolve`] reads it) times `max(likelihood(candidate), floor)`, normalised by the one
+/// normaliser of identity weights (the shares [`resolve`] forms). A candidate whose reweighted weight is zero keeps
+/// share zero, in place. Candidates in written order. Derived each time from the graph and the evidence, never stored.
+/// D2's supplied-state acceptance and D3's learned reversal are this rule with different likelihoods.
+pub fn posterior<E>(
+    g: &Graph,
+    mention: NodeId,
+    policy: &ReweightPolicy,
+    mut likelihood: impl FnMut(NodeId) -> Result<f64, E>,
+) -> Result<Vec<(NodeId, f64)>, PosteriorError<E>> {
+    let set = candidates(g, mention).map_err(PosteriorError::Identity)?;
+    if set.is_empty() {
+        return Err(PosteriorError::NotIdentified(mention));
+    }
+    let mut weights = Vec::with_capacity(set.len());
+    for c in &set {
+        let l = likelihood(c.node).map_err(PosteriorError::Evidence)?;
+        if !(l.is_finite() && (0.0..=1.0).contains(&l)) {
+            return Err(PosteriorError::Likelihood {
+                candidate: c.node,
+                value: l,
+            });
+        }
+        weights.push(c.weight * l.max(policy.floor));
+    }
+    let live: Vec<f64> = weights.iter().copied().filter(|w| *w > 0.0).collect();
+    if live.is_empty() {
+        return Err(PosteriorError::Unsupported(mention));
+    }
+    let mut shares = shares(&live)
+        .ok_or(PosteriorError::Unrepresentable(mention))?
+        .into_iter();
+    // one share per live weight, in order: a live weight without one is a mismatch, refused, never a zero
+    (set.iter().zip(&weights))
+        .map(|(c, &w)| match w > 0.0 {
+            true => (shares.next())
+                .map(|p| (c.node, p))
+                .ok_or(PosteriorError::Unrepresentable(mention)),
+            false => Ok((c.node, 0.0)),
+        })
+        .collect()
+}
+
 /// Each weight's share of the total, summing to one, or None when a share cannot be represented. The weights are
 /// first rescaled by the largest, so the sum never overflows however large they are; a weight whose share would
 /// underflow to zero is unrepresentable, never silently dropped.
