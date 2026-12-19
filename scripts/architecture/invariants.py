@@ -5,6 +5,8 @@ import time
 
 CASES = {
     "ARCH-01": [
+        ("qlm_block", "fit::native::tests::readout_features_match_every_frozen_reference_row_before_push"),
+        ("qlm_block", "fit::native::tests::every_observation_matches_execution_including_end_reset_edit_and_replay"),
         ("cycle_review", "changing_only_the_source_moves_the_debit_and_restores_exactly"),
         ("compose_sections", "slot_edit::a_relation_move_and_its_inverse_control_the_composed_read"),
         ("compose_numeric", "identity::re_pointing_a_mentions_identity_changes_its_operand"),

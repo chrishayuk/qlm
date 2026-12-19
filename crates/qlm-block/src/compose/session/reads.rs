@@ -77,7 +77,7 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             return Ok(c.clone());
         }
         // inside a spelled word the base distribution is the one cached at its SPELL (the step does not read it)
-        let lp = self.stack_log_probs()?;
+        let lp = self.stack_recorded(observe)?;
         let Some(at) = self.spell_at else {
             return Ok(lp);
         };
@@ -167,16 +167,46 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
 
     /// The next id's log-probabilities over the session's vocabulary.
     pub fn next_log_probs(&mut self) -> Result<Vec<f64>, String> {
+        self.next_observed(None)
+    }
+
+    fn next_observed(
+        &mut self,
+        observer: Option<&crate::compose::steps::Observer<'_>>,
+    ) -> Result<Vec<f64>, String> {
         self.usable()?;
         let start = self.transition_start();
-        let out = self.transition(|s| s.read_next())?;
+        let out = self.transition(|s| s.read_recorded(observer))?;
         self.commit(Transition::Read(ReadKind::Next), start);
         Ok(out)
     }
 
-    pub(super) fn read_next(&mut self) -> Result<Vec<f64>, String> {
-        self.read_recorded(None)
+    /// Observe one ordinary exact-only transition. The same graph lookup
+    /// and reduction must reproduce the actual output at every position.
+    pub(crate) fn exact_inputs(&mut self) -> Result<(Vec<f64>, Vec<f64>), String> {
+        use crate::compose::steps::{PlacedStep, StepOperator};
+        let row = std::cell::RefCell::new(None);
+        let observe =
+            |g: &qlm_wgraph::Graph, _, _, step: &PlacedStep, input: &[f64], output: &[f64]| {
+                let StepOperator::ExactMix(x) = &step.op else {
+                    return Err("expected the exact step".into());
+                };
+                if row.borrow().is_some() {
+                    return Err("multiple exact steps".into());
+                }
+                let p = x.params();
+                let memory = x.memory().dist(&x.context(g)?)?;
+                if crate::mix::log_linear(input, &memory, p.k_base, p.w, p.floor)? != output {
+                    return Err("exact evidence differs from execution".into());
+                }
+                row.replace(Some((input.to_vec(), memory)));
+                Ok(())
+            };
+        self.next_observed(Some(&observe))?;
+        row.into_inner()
+            .ok_or_else(|| "no fresh exact evidence".into())
     }
+
     pub(super) fn read_recorded(
         &mut self,
         observe: Option<&crate::compose::steps::Observer<'_>>,

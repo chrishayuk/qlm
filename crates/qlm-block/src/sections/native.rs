@@ -81,17 +81,7 @@ pub fn write_native(
         ));
     }
     let deps = Dependency::manifest(dependencies)?;
-    let mut config = model.config.clone();
-    config.insert(POLICIES.into(), policies);
-    // the model's parts as an unwritten checkpoint, read by the same loader and assembler as a written one
-    let parts = Checkpoint {
-        path: PathBuf::from(out.as_ref()),
-        id: String::new(),
-        manifest: json!({"config": Value::Object(config), "data": {}, "provenance": {}}),
-        vocab: model.vocab.clone(),
-        arrays: model.arrays.clone(),
-        ints: model.ints.clone(),
-    };
+    let parts = model.parts(out.as_ref().into(), policies);
     let m = Model::from_checkpoint_base_only(&parts)?;
     sections.check()?;
     if !sections.model.is_empty() {
@@ -124,4 +114,46 @@ pub fn write_native(
         hashes,
         created,
     )
+}
+
+impl NativeModel {
+    fn parts(&self, path: PathBuf, policies: Value) -> Checkpoint {
+        let mut config = self.config.clone();
+        config.insert(POLICIES.into(), policies);
+        // the model's parts as an unwritten checkpoint, read by the same loader and assembler as a written one
+        Checkpoint {
+            path,
+            id: String::new(),
+            manifest: json!({"config": Value::Object(config), "data": {}, "provenance": {}}),
+            vocab: self.vocab.clone(),
+            arrays: self.arrays.clone(),
+            ints: self.ints.clone(),
+        }
+    }
+
+    /// Load the pre-readout model through the native writer's in-memory loader.
+    /// No fitted readout may enter the initial state.
+    pub fn before_readout(mut self, policies: Value) -> Result<Model> {
+        native_config::check(&self.config)?;
+        native_config::check_admitted(&self.config)?;
+        if self.arrays.contains_key("w")
+            || self.config.get("arm").and_then(Value::as_str) != Some("F1")
+        {
+            return bad("readout acquisition requires F1 parts without w");
+        }
+        let Some(d) = self.arrays.get("ein").and_then(|a| a.shape.get(1)).copied() else {
+            return bad("readout acquisition needs the embedding table");
+        };
+        let width = d
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(1))
+            .ok_or_else(|| qlm_format::Error::Format("readout width overflow".into()))?;
+        let v = self.vocab.len() + 1;
+        let size = width
+            .checked_mul(v)
+            .ok_or_else(|| qlm_format::Error::Format("readout size overflow".into()))?;
+        self.arrays
+            .insert("w".into(), Array::new(vec![width, v], vec![0.; size]));
+        Model::from_checkpoint_base_only(&self.parts(PathBuf::new(), policies))
+    }
 }

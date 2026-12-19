@@ -240,9 +240,6 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
                     message,
                 }))
         };
-        if !self.spelling() {
-            self.stack_recorded(Some(&observe)).map_err(replay)?;
-        }
         let lp = self.read_recorded(Some(&observe)).map_err(replay)?;
         let mut out = self.inspect_position(position, epoch)?;
         out.decisions = records.into_inner();
