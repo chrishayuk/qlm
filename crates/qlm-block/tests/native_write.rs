@@ -58,7 +58,7 @@ fn not_admitted(k: &'static str) -> NativeRefusal {
 }
 
 /// An interaction block shaped for `m` (the guardian's reproduction).
-fn block(m: &Model) -> Interaction {
+fn excluded_interaction(m: &Model) -> Interaction {
     let (din, rank, dout) = (m.width(), 3, 2 * m.d());
     let rand = |n: usize, seed: u64| -> Vec<f64> {
         let mut s = seed;
@@ -224,7 +224,7 @@ fn refusals_come_before_anything_is_written() {
     // guardian, e6ff2578: the interaction block given as a model section is refused, not written
     let sections = Sections {
         model: ModelSections {
-            interaction: Some(block(&m)),
+            interaction: Some(excluded_interaction(&m)),
             ..Default::default()
         },
         ..Default::default()
