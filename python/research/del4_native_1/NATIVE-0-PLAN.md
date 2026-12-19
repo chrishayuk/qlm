@@ -164,6 +164,23 @@ path (qlm-synth), or from a declared primitive set whose provenance is recorded.
     acquired library.
 - **(c) is refused.** Re-declaring B2Y's library is inheritance.
 
+**Owner ruling (19 Dec), which confirms the above with one refinement: two native-0b models.**
+
+| Model | Library | Purpose |
+|---|---|---|
+| Native-0a | none | language acquisition |
+| **Native-0b-S** | supplied primitives, each with its content id and provenance labelled "supplied"; the same primitives in every comparison arm | an explicitly labelled experimental control that isolates graph reasoning |
+| **Native-0b-A** | acquired fresh through qlm-synth (mid-training) | the same experiment repeated, to show autonomous acquisition |
+| Native-1 | acquired only | promotion candidate |
+
+- 0b-S and 0b-A use the same execution, addressing, selection and settlement machinery.
+- Neither may inherit a B2Y section, mix acquired programs with silently supplied ones, contain benchmark
+  logic or use a second execution path.
+- Each runs the five-arm comparison: N0a / N0b / E-remove / E-reverse / E-control.
+- Language quality, graph dependence and capability acquisition are reported separately.
+- Graph-reasoning measurement is not delayed for acquisition. 0b-S goes first, once the numeric wiring
+  bundle lands. 0b-A follows when the acquired library exists.
+
 N0a is unaffected: its sections are all model parts. Stages 5-7 are native-0b.
 
 Excluded, each documented as a missing capability or a deliberate omission:
