@@ -600,7 +600,10 @@ fn a_declared_constant_expresses_successor() {
         max_edges: 1000,
         max_dense_values: 0,
     });
-    assert!(write_constant(&mut g, &t, Value::int(2)).is_err());
+    assert!(matches!(
+        write_constant(&mut g, &t, Value::int(2)),
+        Err(qlm_block::cycle::WriteRefusal::Budget(_))
+    ));
     assert_eq!(g.len(), len);
 }
 
