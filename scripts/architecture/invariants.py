@@ -1,0 +1,72 @@
+"""Run the named QLM-ARCH Rust fixtures. Empty filters and ignored tests fail."""
+import json
+import subprocess
+import time
+
+CASES = {
+    "ARCH-01": [
+        ("cycle_review", "changing_only_the_source_moves_the_debit_and_restores_exactly"),
+        ("compose_sections", "slot_edit::a_relation_move_and_its_inverse_control_the_composed_read"),
+        ("compose_numeric", "identity::re_pointing_a_mentions_identity_changes_its_operand"),
+    ],
+    "ARCH-02": [
+        ("slot_identity", "bound_slot_paths_follow_identity_before_word_projection"),
+        ("slot_versions", "identities_versions_and_current_inverse_are_independent_of_labels"),
+    ],
+    "ARCH-03": [
+        ("deferred_session", "rare_witness_survives_live_pushes_edit_and_replay"),
+        ("compose_numeric", "a_later_read_computes_once_from_every_result_its_operand_may_be"),
+    ],
+    "ARCH-04": [
+        ("architecture", "one_execution_survives_either_goals_release"),
+        ("qlm_block", "cycle::selection::tests::another_holder_keeps_the_offer_and_stale_expiry_is_idempotent"),
+    ],
+    "ARCH-05": [
+        ("compose_numeric", "graph_edit::a_mention_edit_makes_held_results_computed_from_it_ineligible_history"),
+        ("compose_numeric", "graph_edit::successive_mention_edits_keep_each_version_and_each_result_reads_its_own"),
+    ],
+    "ARCH-06": [
+        ("compose_numeric", "identity::mentions_that_do_not_fit_refuse_the_read_never_fall_back_to_text"),
+        ("compose_numeric", "identity::a_saying_with_no_supported_explanation_refuses_the_read_never_uniform_weights"),
+        ("qlm_block", "cycle::identity::tests::unexamined_pending_and_identified_never_share_an_encoding"),
+        ("graph_writes", "a_refused_list_names_its_cause_and_writes_nothing"),
+    ],
+    "ARCH-07": [
+        ("architecture", "a_pruned_survivor_is_not_committed"),
+        ("cycle_review", "proposing_is_charged_and_stops_the_cycle_when_spent"),
+        ("cycle_review", "a_full_graph_stops_the_cycle_explicitly"),
+        ("cycle", "a_refused_step_leaves_the_graph_unchanged"),
+    ],
+    "ARCH-08": [
+        ("architecture", "unseen_program_is_addressed_by_content_and_executed"),
+        ("checkpoint_capabilities", "a_checkpoint_loaded_session_executes_the_acquired_capability"),
+        ("checkpoint_capabilities", "the_numeric_read_refuses_ids_it_cannot_resolve"),
+    ],
+}
+
+
+def main():
+    cmd = ["cargo", "test", "--locked", "-p", "qlm-block", "--no-run",
+           "--message-format=json-render-diagnostics", "--lib"]
+    for target in sorted({target for group in CASES.values() for target, _ in group} - {"qlm_block"}):
+        cmd += ["--test", target]
+    paths = {}
+    for line in subprocess.check_output(cmd, text=True).splitlines():
+        artifact = json.loads(line)
+        if artifact.get("executable") and artifact["profile"]["test"]:
+            paths[artifact["target"]["name"]] = artifact["executable"]
+    start = time.monotonic()
+    for group, tests in CASES.items():
+        if not tests:
+            raise SystemExit(f"{group} has no tests")
+        for target, name in tests:
+            print(group, target, name, flush=True)
+            run = subprocess.run([paths[target], "--exact", name, "--color", "never"],
+                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60)
+            if run.returncode or f"test {name} ... ok" not in run.stdout.splitlines():
+                raise SystemExit(f"Failed, missing or ignored fixture\n{run.stdout}")
+    print(f"QLM-ARCH fixtures passed in {time.monotonic() - start:.2f}s after compilation")
+
+
+if __name__ == "__main__":
+    main()

@@ -116,12 +116,13 @@ impl SlotSession {
         if end as usize >= cfg.slot_of.len() {
             return Err(format!("end token {end} outside the vocabulary"));
         }
+        let declared = cfg.declared();
         Ok(SlotSession {
             cfg,
             tables,
             end,
             max_tokens,
-            mem: SlotMemory::on(g, max_versions, identity),
+            mem: SlotMemory::on(g, max_versions, identity, declared),
             pushed: 0,
             recent: Vec::new(),
             span: Vec::new(),

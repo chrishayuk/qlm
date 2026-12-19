@@ -451,3 +451,81 @@ fn a_malformed_scored_goal_is_refused() {
     let e = run_cycle(&mut g, &t, None, &[x], &[], &[&inv], &late, &cfg, None).unwrap_err();
     assert!(e.contains("accept_at"), "{e}");
 }
+
+/// ARCH-01. Supplied role edges and effect. The fixture binds the cycle inputs from
+/// the edges. It makes no claim about learned construction or ordering of roles.
+#[test]
+fn changing_only_the_source_moves_the_debit_and_restores_exactly() {
+    let (mut g, t) = graph();
+    for token in [1, 2, 3] {
+        g.add(token);
+    }
+    let tokens = g.token_nodes().to_vec();
+    let people = [3, 3, 0].map(|v| entity(&mut g, &t, v));
+    let original = people.map(|e| current_node(&g, &t.effect, e).unwrap().unwrap());
+    let amount = quantity(&mut g, &t, 1);
+    let from = g.types.id("fixture/source");
+    let to = g.types.id("fixture/destination");
+    let request = g.add_node(NodeKind::Goal, observed()).unwrap();
+    g.add_edge(request, to, people[2], 1.).unwrap();
+    g.add_edge(request, from, people[0], 1.).unwrap();
+    let before = fingerprint(&g);
+    let fx = [give()];
+    let tr = EffectTransform {
+        effects: &fx,
+        score: &uniform(1),
+        alu: &alu(),
+    };
+    let execute = |base: &Graph, source: usize| {
+        let mut graph = base.clone();
+        let roles = [from, to].map(|rel| graph.edges(request, rel)[0].dst);
+        let out = run_cycle_scoped(
+            &mut graph,
+            &t,
+            None,
+            &[roles[0], roles[1], amount],
+            &[],
+            &[&tr],
+            &always(Verdict::Accept),
+            &config(1, 2, Bindings::Distinct),
+            None,
+            Scope {
+                region: StateBudgets {
+                    max_nodes: 16,
+                    max_edges: 64,
+                    max_dense_values: 0,
+                },
+                keep: 1,
+            },
+        )
+        .unwrap();
+        let event = out.chains[0].events[0].unwrap();
+        let mut total = 0;
+        for (i, e) in people.into_iter().enumerate() {
+            let State::Value(v) = current_state(&graph, &t.effect, e).unwrap() else {
+                panic!()
+            };
+            total += v;
+            let n = current_node(&graph, &t.effect, e).unwrap().unwrap();
+            if i == source || i == 2 {
+                assert_eq!(v, if i == source { 2 } else { 1 });
+                assert_eq!(
+                    graph.edges(event, t.effect.roles[usize::from(i == 2)])[0].dst,
+                    e
+                );
+                assert_eq!(graph.edges(n, t.effect.version_of)[0].dst, original[i]);
+            } else {
+                assert_eq!((v, n), (3, original[i]));
+            }
+        }
+        assert_eq!(total, 6);
+        assert_eq!(graph.token_nodes(), tokens);
+        fingerprint(&graph)
+    };
+    let first = execute(&g, 0);
+    g.set_edge(request, from, people[1], 1.).unwrap();
+    assert_ne!(first, execute(&g, 1));
+    g.set_edge(request, from, people[0], 1.).unwrap();
+    assert_eq!(before, fingerprint(&g));
+    assert_eq!(first, execute(&g, 0));
+}

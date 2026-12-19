@@ -50,6 +50,9 @@ pub enum SlotWriteError {
     Unresolved { word: u32 },
     /// A read of `word` whose label several Entities carry: the read takes one referent, never a choice among them.
     Ambiguous { word: u32, candidates: usize },
+    /// A slot class the stage did not declare ([`super::versions::declare_relations`]): a relation is model data,
+    /// never minted by a write.
+    Undeclared { class: u32 },
 }
 impl std::fmt::Display for SlotWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -71,6 +74,7 @@ impl std::fmt::Display for SlotWriteError {
                 f,
                 "word {word} labels {candidates} Entities: a slot read takes one referent"
             ),
+            Self::Undeclared { class } => write!(f, "slot class {class} is not a declared relation"),
             Self::Shadowed => f.write_str("noncanonical relation shadows slot version"),
             Self::Incomplete => f.write_str("slot has no complete version history"),
             Self::SelfBinding => f.write_str("self binding is not a slot value"),
