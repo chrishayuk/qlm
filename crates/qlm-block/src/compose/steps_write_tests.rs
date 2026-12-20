@@ -1,0 +1,189 @@
+//! [`super::write`]: a push's settlements are ONE list (S2.2 review M2). Called directly on a bare graph, so no
+//! session rollback is involved: what the test sees is the write routine's own atomicity.
+
+use super::write;
+use crate::cycle::{GraphWrite, Place, Settlement};
+use qlm_alu::Value;
+use qlm_wgraph::{Graph, Predict, StateBudgets};
+
+const MARK: &str = "test/mark";
+const ROW: &str = "test/row";
+const LINK: &str = "test/link";
+
+fn graph() -> (Graph, usize) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 8,
+        max_edges: 4,
+        max_dense_values: 4,
+    });
+    g.add(7);
+    let t = *g.token_nodes().last().expect("a Token");
+    (g, t)
+}
+
+fn first() -> Settlement {
+    Settlement {
+        rows: vec![(ROW.into(), vec![1.0])],
+        writes: vec![GraphWrite::Attr {
+            at: Place::Token,
+            name: MARK.into(),
+            value: Value::Bool(true),
+        }],
+    }
+}
+
+#[test]
+fn a_refused_settlement_leaves_nothing_of_an_earlier_one() {
+    let (mut g, t) = graph();
+    let dangling = Settlement {
+        rows: Vec::new(),
+        writes: vec![GraphWrite::Edge {
+            from: Place::Token,
+            relation: LINK.into(),
+            to: Place::Node(usize::MAX / 2),
+            weight: 1.0,
+        }],
+    };
+    let len = g.len();
+    assert!(write(&mut g, t, &[first(), dangling]).is_err());
+    assert_eq!(g.len(), len);
+    assert!(
+        g.types.get(MARK).is_none(),
+        "the first settlement's attribute is not written"
+    );
+    assert!(g.types.get(ROW).is_none(), "nor is its row declared");
+    assert!(
+        g.types.get(LINK).is_none(),
+        "nor the refused relation interned"
+    );
+}
+
+#[test]
+fn settlements_are_written_in_order_and_recorded() {
+    let (mut g, t) = graph();
+    let second = Settlement {
+        rows: vec![(ROW.into(), vec![2.0])],
+        writes: Vec::new(),
+    };
+    let w = write(&mut g, t, &[first(), second]).expect("written");
+    assert_eq!(w.rows, vec![(t, ROW.to_string()), (t, ROW.to_string())]);
+    assert_eq!(w.attrs, vec![(t, MARK.to_string(), Value::Bool(true))]);
+    let row = g.types.get(ROW).expect("declared");
+    assert_eq!(
+        g.dense(t, row),
+        Some(&[2.0][..]),
+        "the later settlement's row is the one kept"
+    );
+}
+
+/// A settlement that adds one node of kind Result with provenance `op`, an edge from the Token to it, an
+/// attribute and a row on it: every write names the node by its own list's `New(0)`.
+fn adds_one(op: &str) -> Settlement {
+    use qlm_wgraph::{Mode, NodeKind, Provenance};
+    Settlement {
+        rows: Vec::new(),
+        writes: vec![
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: Provenance {
+                    mode: Mode::Supplied,
+                    by: None,
+                    op: op.into(),
+                },
+            },
+            GraphWrite::Edge {
+                from: Place::Token,
+                relation: LINK.into(),
+                to: Place::New(0),
+                weight: 1.0,
+            },
+            GraphWrite::Attr {
+                at: Place::New(0),
+                name: MARK.into(),
+                value: Value::int(if op == "a" { 1 } else { 2 }),
+            },
+            GraphWrite::Row {
+                at: Place::New(0),
+                name: ROW.into(),
+                values: vec![if op == "a" { 1.0 } else { 2.0 }],
+            },
+        ],
+    }
+}
+
+/// Two settlements that each add a node and name it `New(0)`, in both orders: each settlement's writes land on its
+/// own node (its provenance, attribute, row and the Token's edge to it), never on the other's, and the recorded
+/// nodes are in list order.
+#[test]
+fn fresh_nodes_are_scoped_to_the_settlement_that_adds_them() {
+    for order in [["a", "b"], ["b", "a"]] {
+        let (mut g, t) = graph();
+        let first_new = g.len();
+        let w = write(&mut g, t, &[adds_one(order[0]), adds_one(order[1])]).expect("written");
+        let ids: Vec<_> = w.nodes.iter().map(|n| n.1).collect();
+        assert_eq!(
+            ids,
+            [first_new, first_new + 1],
+            "one node each, in list order"
+        );
+        let (mark, row, link) = (
+            g.types.get(MARK).unwrap(),
+            g.types.get(ROW).unwrap(),
+            g.types.get(LINK).unwrap(),
+        );
+        for (op, &n) in order.iter().zip(&ids) {
+            assert_eq!(g.provenance(n).unwrap().op, *op);
+            assert_eq!(
+                g.attr(n, mark),
+                Some(&Value::int(if *op == "a" { 1 } else { 2 })),
+                "{order:?}"
+            );
+            let want = if *op == "a" { 1.0 } else { 2.0 };
+            assert_eq!(g.dense(n, row), Some(&[want][..]), "{order:?}");
+            assert_eq!(g.incoming(n, link), [t], "the inverse link names the Token");
+        }
+        let to: Vec<_> = g.edges(t, link).iter().map(|e| e.dst).collect();
+        assert_eq!(
+            to, ids,
+            "the Token's edges, one to each settlement's own node"
+        );
+    }
+}
+
+/// A second settlement whose `New(0)` names a node it has not added is refused by list and index, even though the
+/// first settlement adds a node that the combined list would call `New(0)`: nothing is written, the first
+/// settlement's node included.
+#[test]
+fn an_invalid_local_reference_is_refused_and_leaves_nothing() {
+    let (mut g, t) = graph();
+    let len = g.len();
+    let stray = Settlement {
+        rows: Vec::new(),
+        writes: vec![GraphWrite::Attr {
+            at: Place::New(0),
+            name: MARK.into(),
+            value: Value::Bool(true),
+        }],
+    };
+    let e = write(&mut g, t, &[adds_one("a"), stray]).unwrap_err();
+    assert!(e.contains("settlement 1 names its new node 0"), "{e}");
+    assert_eq!(g.len(), len, "the first settlement's node is not added");
+    assert!(g.types.get(MARK).is_none() && g.types.get(LINK).is_none());
+}
+
+/// A budget refusal late in the joined list (the second settlement's node is one past the node budget) leaves
+/// nothing: no node of the first settlement, no edge, attribute or row.
+#[test]
+fn a_late_budget_refusal_leaves_nothing() {
+    let (mut g, t) = graph();
+    let len = g.len();
+    let spare = 8 - len; // the node budget is 8 (graph())
+    let lists: Vec<Settlement> = (0..=spare).map(|_| adds_one("a")).collect();
+    let e = write(&mut g, t, &lists).unwrap_err();
+    assert!(e.contains("budget"), "{e}");
+    assert_eq!(g.len(), len);
+    assert!(
+        g.types.get(MARK).is_none() && g.types.get(LINK).is_none() && g.types.get(ROW).is_none()
+    );
+}

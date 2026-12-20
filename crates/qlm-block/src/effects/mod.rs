@@ -9,7 +9,9 @@
 //!    execution mode given; `number` = n; a `role:<i>` edge to each bound entity) and one new state node per
 //!    non-`Keep` role (`value`, or marked `unknown`), each with an `after` edge from the Event and a
 //!    `version_of` edge to the state it supersedes; for a query, a **Result** node with the answer's `value`
-//!    and a `derived_from` edge to every role's current state node (a query writes no state);
+//!    and a `derived_from` edge to every role's current state node (a query writes no state).
+//!    With [`EffectNumber::Node`], the Event or Result has one additional `derived_from`
+//!    edge to the bound number. The region must have room for that edge.
 //! 4. commits the region, or discards it and returns a [`Refusal`].
 //!
 //! Undefined is exactly the research reference's `apply_effect` returning `None`: a program reads a role
@@ -94,6 +96,20 @@ pub struct Bounds<'a> {
     pub work: u64,
 }
 
+/// Proposal and direct application use the same eligibility and conversion.
+pub(crate) fn number_of(g: &Graph, t: &EffectTypes, node: NodeId) -> Result<i64, Refusal> {
+    if !matches!(g.kind(node), Some(NodeKind::Quantity | NodeKind::Result)) {
+        return Err(Refusal::Bindings("the number is not a quantity or result"));
+    }
+    if crate::cycle::is_rejected(g, node) {
+        return Err(Refusal::Bindings("the number was rejected"));
+    }
+    let Some(Value::Int(v)) = g.attr(node, t.value) else {
+        return Err(Refusal::NotInteger { role: None });
+    };
+    i64::try_from(v).map_err(|_| Refusal::Range { role: None })
+}
+
 /// What a committed application wrote (ids after the commit).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Applied {
@@ -107,7 +123,7 @@ pub enum Applied {
 }
 
 /// Why an application wrote nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
     /// The bindings do not fit: not one distinct entity node per role.
     Bindings(&'static str),
@@ -115,8 +131,10 @@ pub enum Refusal {
     Unread { role: usize, read: State },
     /// Undefined: a negative count (`role`), or a negative answer (`None`).
     Negative { role: Option<usize> },
-    /// A result that is not an integer, or beyond 64 bits.
+    /// A value that is not an integer.
     NotInteger { role: Option<usize> },
+    /// An integer beyond the effect state's 64 bits: a range bound, not undefined (a cut, not an evaluation).
+    Range { role: Option<usize> },
     /// An entity would exceed `max_versions`.
     Versions { role: usize },
     /// A program bound was reached (work, a call's allowance, the ALU's limits).
@@ -125,10 +143,34 @@ pub enum Refusal {
     Effect(effect::Refusal),
     /// The graph refused a read or a write (a state budget, a malformed chain).
     State(StateError),
+    /// The write contract refused a write list (nothing of it was written).
+    Write(crate::cycle::WriteRefusal),
     /// An execution mode an effect cannot be labelled with (`Verified`, `UnverifiedNative`).
     Mode(Execution),
     /// A capability whose id is not its effect's content id.
     Identity,
+}
+
+/// Where the number supplied to an effect comes from. A graph binding
+/// carries no copy of the value: the executor reads it on the graph and
+/// records that exact operand on the Event or Result it commits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectNumber {
+    Literal(i64),
+    Node(NodeId),
+    Absent,
+}
+
+impl From<i64> for EffectNumber {
+    fn from(n: i64) -> Self {
+        Self::Literal(n)
+    }
+}
+
+impl From<Option<i64>> for EffectNumber {
+    fn from(n: Option<i64>) -> Self {
+        n.map_or(Self::Absent, Self::Literal)
+    }
 }
 
 /// Applies `cap` to the entities `bindings` (one per role, in role order) with number `n` (see the module
@@ -138,7 +180,7 @@ pub fn apply(
     t: &EffectTypes,
     cap: &EffectCapability,
     bindings: &[NodeId],
-    n: i64,
+    n: impl Into<EffectNumber>,
     bounds: Bounds<'_>,
 ) -> Result<Applied, Refusal> {
     cap.check()?;
@@ -147,7 +189,7 @@ pub fn apply(
     for &b in bindings {
         previous.push(current_node(g, t, b).map_err(Refusal::State)?);
     }
-    apply_versions(g, t, cap, bindings, &previous, Some(n), bounds).map(|(a, _)| a)
+    apply_versions_counted(g, t, cap, bindings, &previous, n, bounds, &mut 0)
 }
 
 /// [`apply`] reading, for each role, the state version `previous[i]` (a state node of `bindings[i]`, or `None`
@@ -178,7 +220,7 @@ pub fn apply_versions_counted(
     cap: &EffectCapability,
     bindings: &[NodeId],
     previous: &[Option<NodeId>],
-    n: Option<i64>,
+    n: impl Into<EffectNumber>,
     bounds: Bounds<'_>,
     used: &mut u64,
 ) -> Result<Applied, Refusal> {
@@ -209,6 +251,11 @@ pub fn apply_versions_counted(
         snapshot.push(st);
         history.push(state::chain_len(g, t, b, s).map_err(Refusal::State)?);
     }
+    let (n, source) = match n.into() {
+        EffectNumber::Absent => (None, None),
+        EffectNumber::Literal(v) => (Some(v), None),
+        EffectNumber::Node(node) => (Some(number_of(g, t, node)?), Some(node)),
+    };
     // 2. evaluate on it
     let values: Vec<Option<BigInt>> = (snapshot.iter())
         .map(|s| match s {
@@ -234,11 +281,12 @@ pub fn apply_versions_counted(
     };
     match outcome {
         Outcome::Answer(v) => {
-            let value = i64::try_from(v).map_err(|_| Refusal::NotInteger { role: None })?;
-            let read: Vec<NodeId> = nodes.iter().flatten().copied().collect();
+            let value = i64::try_from(v).map_err(|_| Refusal::Range { role: None })?;
+            let read: Vec<NodeId> = nodes.iter().flatten().copied().chain(source).collect();
             in_region(g, bounds.region, |g| {
                 let v = Value::Int(BigInt::from(value));
-                let r = write_result(g, (t.value, t.derived_from), v, &read, prov)?;
+                let r = write_result(g, (t.value, t.derived_from), v, &read, prov)
+                    .map_err(Refusal::Write)?;
                 Ok((r, vec![]))
             })
             .map(|(result, _)| Applied::Answer { result, value })
@@ -251,7 +299,7 @@ pub fn apply_versions_counted(
                     Written::Keep => None,
                     Written::Unknown => Some(State::Unknown),
                     Written::Value(v) => Some(State::Value(
-                        i64::try_from(v).map_err(|_| Refusal::NotInteger { role: Some(i) })?,
+                        i64::try_from(v).map_err(|_| Refusal::Range { role: Some(i) })?,
                     )),
                 });
                 if new[i].is_some() && history[i] >= bounds.max_versions {
@@ -263,6 +311,9 @@ pub fn apply_versions_counted(
                 if let Some(n) = n {
                     g.set_attr(ev, t.number, Value::Int(BigInt::from(n)))?;
                 }
+                if let Some(src) = source {
+                    g.add_edge(ev, t.derived_from, src, 1.0)?;
+                }
                 for (i, &b) in bindings.iter().enumerate() {
                     g.add_edge(ev, t.roles[i], b, 1.0)?;
                 }
@@ -271,8 +322,8 @@ pub fn apply_versions_counted(
                     states.push(match s {
                         None => None,
                         Some(s) => {
-                            let w =
-                                state::write_state(g, t, bindings[i], *s, nodes[i], prov.clone())?;
+                            let at = (nodes[i], history[i] + 1);
+                            let w = state::write_state(g, t, bindings[i], *s, at, prov.clone())?;
                             g.add_edge(ev, t.after, w, 1.0)?;
                             Some(w)
                         }
@@ -317,7 +368,7 @@ fn check_bindings(
 fn in_region(
     g: &mut Graph,
     budgets: StateBudgets,
-    write: impl FnOnce(&mut Graph) -> Result<(NodeId, Vec<Option<NodeId>>), StateError>,
+    write: impl FnOnce(&mut Graph) -> Result<(NodeId, Vec<Option<NodeId>>), Refusal>,
 ) -> Result<(NodeId, Vec<Option<NodeId>>), Refusal> {
     let region = g.open_region(budgets).map_err(Refusal::State)?;
     match write(g) {
@@ -333,8 +384,14 @@ fn in_region(
         },
         Err(err) => {
             g.discard_region(&region).map_err(Refusal::State)?;
-            Err(Refusal::State(err))
+            Err(err)
         }
+    }
+}
+
+impl From<StateError> for Refusal {
+    fn from(e: StateError) -> Self {
+        Refusal::State(e)
     }
 }
 

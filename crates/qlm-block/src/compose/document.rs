@@ -75,10 +75,30 @@ impl Document {
     pub fn graph(&self) -> std::cell::Ref<'_, Graph> {
         self.graph.borrow()
     }
+    /// The working graph, borrowed only if no write is in progress (a read in progress elsewhere).
+    pub fn try_graph(&self) -> Result<std::cell::Ref<'_, Graph>, std::cell::BorrowError> {
+        self.graph.try_borrow()
+    }
+    /// The working graph to write: the engine's own mechanisms only. A caller changes the graph through the logged
+    /// edit route ([`super::ComposedSession::apply_graph_edit`]); a write outside it would be an unlogged
+    /// intervention (and the next reconstruction refuses one that changed a Token's word: the words come from the
+    /// log). Public only to this crate's own tests (feature `reconstruct-fault`), which use it to set up states.
+    #[cfg(not(feature = "reconstruct-fault"))]
+    pub(crate) fn graph_mut(&self) -> std::cell::RefMut<'_, Graph> {
+        self.graph.borrow_mut()
+    }
+    /// See the build without the feature: public here only for this crate's own tests.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn graph_mut(&self) -> std::cell::RefMut<'_, Graph> {
         self.graph.borrow_mut()
     }
-    /// A handle to the working graph (for a mechanism that writes into it).
+    /// A handle to the working graph (for a mechanism of this crate that writes into it): as [`Self::graph_mut`].
+    #[cfg(not(feature = "reconstruct-fault"))]
+    pub(crate) fn shared(&self) -> SharedGraph {
+        self.graph.clone()
+    }
+    /// See the build without the feature: public here only for this crate's own tests.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn shared(&self) -> SharedGraph {
         self.graph.clone()
     }
@@ -88,7 +108,22 @@ impl Document {
     /// Refused otherwise, with nothing changed.
     pub fn push(&mut self, tok: u32) -> Result<(), String> {
         if self.writes_tokens {
-            self.graph.borrow_mut().add(tok as i64);
+            let mut g = self.graph.borrow_mut();
+            if g.open_regions() != 0 {
+                return Err("cannot append a document token inside a region".into());
+            }
+            let sequence = g.token_sequence().map_err(|e| format!("{e:?}"))?;
+            let previous = sequence.last().copied();
+            if sequence.len() != self.accepted || previous != g.current() {
+                return Err("document append cursor disagrees with sequence".into());
+            }
+            if let Some(p) = previous {
+                g.room_for(0, &[(p, 1)]).map_err(|e| format!("{e:?}"))?;
+            }
+            g.add(tok as i64);
+            let n = g.current().expect("just added");
+            crate::cycle::write_sequence(&mut g, n, previous, None)
+                .expect("preflighted Token link");
         }
         {
             let g = self.graph.borrow();
@@ -110,4 +145,18 @@ impl Document {
         self.accepted += 1;
         Ok(())
     }
+}
+
+#[test]
+fn standalone_document_refuses_an_exhausted_link_before_appending() {
+    let mut doc = Document::new(StateBudgets {
+        max_nodes: 4,
+        max_edges: 0,
+        max_dense_values: 0,
+    });
+    doc.push(3).unwrap();
+    let before = doc.graph().token_sequence().unwrap();
+    assert!(doc.push(4).unwrap_err().contains("max_edges"));
+    assert_eq!(doc.graph().token_sequence().unwrap(), before);
+    assert_eq!(doc.tokens(), [3]);
 }

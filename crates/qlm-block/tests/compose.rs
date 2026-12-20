@@ -12,6 +12,15 @@ use qlm_block::spell::SpellParams;
 use qlm_block::*;
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
+
 const UNK: u32 = 3;
 
 fn model() -> Arc<Model> {
@@ -81,7 +90,7 @@ fn evidence_cfg() -> MaskEvidenceConfig {
 fn config(m: &Model, stages: Vec<StageConfig>, spell: bool) -> ComposeConfig {
     ComposeConfig {
         end: m.end() as u32,
-        unk: UNK,
+        unk: spell.then_some(UNK),
         stages,
         spell: spell.then(spell_cfg),
         top: vec![],
@@ -232,19 +241,19 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     let c = full(&m);
     let v = c.vocab().unwrap().clone();
     let log = Arc::new(Recorder(Default::default()));
-    let base = StorySession::new(
-        m.clone(),
-        Policy::Threshold,
-        StoryLimits { max_tokens: 100 },
-    )
-    .unwrap();
-    let spell =
-        Arc::new(SpellStep::new(v.clone(), Arc::new(ngram()), spell_cfg().params, None).unwrap());
-    let mut s = ComposedSession::new(base, vec![step(log.clone())], Some(spell), 100).unwrap();
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(0, [(Some(0), step(log.clone()))]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
     let mut ids = vec![5u32];
-    ids.extend(v.spell("cab"));
+    ids.extend(v.spell("cab").unwrap());
     ids.push(7);
-    ids.extend(v.spell("cab"));
+    ids.extend(v.spell("cab").unwrap());
     let mut total = 0.0;
     for &t in &ids {
         let lp = s.next_log_probs().unwrap();
@@ -261,6 +270,306 @@ fn spelled_words_reach_the_base_as_unknown_with_their_spelling() {
     // the unknown token pushed directly is a word like any other
     s.push_unscored(UNK).unwrap();
     assert_eq!(log.0.lock().unwrap().last(), Some(&UNK));
+    // every type the spelled words wrote is authoritative or derived
+    assert_eq!(s.unclassified_types(), Vec::<String>::new());
+    // and mid-word: the open region's types too
+    s.push_unscored(v.spell_id()).unwrap();
+    s.push_unscored(v.first_char_id()).unwrap();
+    assert_eq!(s.unclassified_types(), Vec::<String>::new());
+}
+
+/// A step whose transition at each pushed id is a fixed list of writes on the word's Token.
+struct Writes(Vec<qlm_block::cycle::GraphWrite>);
+
+impl qlm_block::cycle::Operator for Writes {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/writes").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn advance(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: vec![("test/row".into(), vec![1.0])],
+                writes: self.0.clone(),
+            }),
+        })
+    }
+}
+
+/// A push's settlements are one list, applied once: when a later step's write is refused, an earlier step's writes
+/// and rows are not on the graph either, and the session is as it was before the id.
+#[test]
+fn a_refused_settlement_writes_nothing_of_the_push() {
+    use qlm_block::cycle::{GraphWrite, Place};
+    let m = model();
+    let mark = GraphWrite::Attr {
+        at: Place::Token,
+        name: "test/mark".into(),
+        value: qlm_alu::Value::Bool(true),
+    };
+    let dangling = GraphWrite::Edge {
+        from: Place::Token,
+        relation: "test/link".into(),
+        to: Place::Node(usize::MAX / 2),
+        weight: 1.0,
+    };
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(
+            0,
+            [
+                (Some(0), step(Arc::new(Writes(vec![mark])))),
+                (Some(0), step(Arc::new(Writes(vec![dangling])))),
+            ],
+        )
+        .unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    assert!(s.push_unscored(5).is_err());
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
+    let g = s.document().graph();
+    assert!(g
+        .types
+        .get("test/mark")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.attr(n, t).is_none())));
+    assert!(g
+        .types
+        .get("test/row")
+        .is_none_or(|t| (g.token_nodes().iter()).all(|&n| g.dense(n, t).is_none())));
+}
+
+/// A step with a word-start read (it changes no distribution).
+struct WordStartReader;
+
+impl qlm_block::cycle::Operator for WordStartReader {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/word-start-reader").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        0
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn reads_word_start(&self) -> bool {
+        true
+    }
+    fn read(
+        &self,
+        _: &mut qlm_wgraph::Graph,
+        _: &mut qlm_block::compose::StepReads<'_>,
+    ) -> Result<bool, String> {
+        Ok(true)
+    }
+}
+
+/// A step that is not the numeric read but declares a word-start read is refused, typed, when the session is
+/// built, wherever it is placed where the session makes no reads (below the open vocabulary, or on the complete
+/// distribution): it is never silently left unread.
+#[test]
+fn a_word_start_read_outside_the_read_place_is_refused_at_build() {
+    let m = model();
+    // below the open vocabulary the step is the order's first; on the complete distribution it follows the open
+    // vocabulary's step
+    for (place, at) in [(Some(0), 0), (None, 1)] {
+        let data = ComposeData {
+            char_ngram: Some(Arc::new(ngram())),
+            order: order_of(0, [(place, step(Arc::new(WordStartReader)))]).unwrap(),
+            ..Default::default()
+        };
+        let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+        let e = c
+            .session_with(m.clone(), Policy::Threshold, 100, None)
+            .err()
+            .expect("refused");
+        assert!(
+            e.contains(&format!("step 'operator' (at {at}) has a word-start read")),
+            "{place:?}: {e}"
+        );
+    }
+}
+
+/// A step that changes no distribution and, by its transition at each pushed id, marks the word's Token with its
+/// word and the Token before it as followed; its room is refused once `refuse_at` Tokens are on the graph.
+struct Advancer {
+    refuse_at: usize,
+}
+
+const ADVANCED: &str = "test/advanced";
+const FOLLOWED: &str = "test/followed";
+
+impl qlm_block::cycle::Operator for Advancer {
+    fn content(&self) -> qlm_program::capability::Id {
+        qlm_program::template::ContentHasher::new("test/advancer").finish()
+    }
+    fn apply(
+        &self,
+        _: &qlm_wgraph::Graph,
+        _: usize,
+        _: usize,
+        row: &[f64],
+    ) -> Result<qlm_block::cycle::Output, String> {
+        Ok(qlm_block::cycle::Output {
+            row: row.to_vec(),
+            work: 0,
+            counted: Default::default(),
+        })
+    }
+    fn work(&self) -> u64 {
+        1
+    }
+    fn physical(&self, _: &qlm_wgraph::Graph) -> qlm_block::cycle::Physical {
+        Default::default()
+    }
+    fn derived_types(&self) -> Vec<String> {
+        vec![ADVANCED.into(), FOLLOWED.into()]
+    }
+    fn room(&self, g: &qlm_wgraph::Graph) -> Result<(), String> {
+        match g.token_nodes().len() >= self.refuse_at {
+            true => Err("the advancer has no room".into()),
+            false => Ok(()),
+        }
+    }
+    fn advance(
+        &self,
+        g: &qlm_wgraph::Graph,
+        word: u32,
+        _: &[f64],
+        _: &mut qlm_block::cycle::AdvanceAt<'_>,
+    ) -> Result<qlm_block::cycle::Advance, String> {
+        use qlm_block::cycle::{GraphWrite, Place};
+        let mut writes = vec![GraphWrite::Attr {
+            at: Place::Token,
+            name: ADVANCED.into(),
+            value: qlm_alu::Value::int(word as i64),
+        }];
+        if !g.token_nodes().is_empty() {
+            writes.push(GraphWrite::Attr {
+                at: Place::Earlier(1),
+                name: FOLLOWED.into(),
+                value: qlm_alu::Value::Bool(true),
+            });
+        }
+        Ok(qlm_block::cycle::Advance {
+            word_rows: Vec::new(),
+            settlement: Some(qlm_block::cycle::Settlement {
+                rows: Vec::new(),
+                writes,
+            }),
+        })
+    }
+}
+
+/// The push lifecycle is the same for any operator, not only the engine's named kinds: each pushed id's transition
+/// ([`qlm_block::cycle::Operator::advance`]) is data the session writes on the word's Token through the one write
+/// routine; a step's refused room refuses the id with nothing changed.
+#[test]
+fn any_steps_transition_is_written_on_the_words_token() {
+    let m = model();
+    let data = ComposeData {
+        char_ngram: Some(Arc::new(ngram())),
+        order: order_of(0, [(Some(0), step(Arc::new(Advancer { refuse_at: 3 })))]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config(&m, vec![], true), data, m.v1()).unwrap();
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 100, None)
+        .unwrap();
+    for t in [5u32, 7, 9] {
+        s.push_unscored(t).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let (adv, fol) = (
+            g.types.get(ADVANCED).unwrap(),
+            g.types.get(FOLLOWED).unwrap(),
+        );
+        let tokens = g.token_nodes();
+        let words: Vec<_> = (tokens.iter()).map(|&n| g.attr(n, adv).cloned()).collect();
+        assert_eq!(
+            words,
+            [5, 7, 9].map(|w| Some(qlm_alu::Value::int(w))).to_vec()
+        );
+        let followed: Vec<bool> = (tokens.iter()).map(|&n| g.attr(n, fol).is_some()).collect();
+        assert_eq!(followed, [true, true, false]);
+    }
+    // the written list is what the session reports for the last word, by node id
+    let last = s.document().graph().token_nodes()[2];
+    assert!(s
+        .last_writes()
+        .attrs
+        .iter()
+        .any(|a| a.0 == last && a.1 == ADVANCED));
+    // three Tokens: the step has no room, so the next id is refused and nothing changes
+    let before = (
+        s.pushed(),
+        s.document().graph().len(),
+        s.document().tokens(),
+    );
+    let e = s.push_unscored(11).unwrap_err();
+    assert!(e.contains("no room"), "{e}");
+    assert_eq!(
+        (
+            s.pushed(),
+            s.document().graph().len(),
+            s.document().tokens()
+        ),
+        before
+    );
 }
 
 #[test]
@@ -349,6 +658,8 @@ fn the_configuration_reads_back_exactly() {
         carry: true,
         consume: false,
         rules: SlotRulesConfig {
+            max_versions: 4,
+            identity: IDENTITY,
             topic: true,
             pronouns: vec![1, 2],
             label: Some(5),
@@ -420,8 +731,20 @@ fn the_composition_refuses_inconsistent_data() {
     assert!(Composition::new(cfg.clone(), d, v1).is_err());
     assert!(Composition::new(cfg.clone(), data.clone(), v1 + 1).is_err());
     let mut c = cfg.clone();
-    c.unk = v1 as u32;
+    c.unk = Some(v1 as u32);
     assert!(Composition::new(c, data.clone(), v1).is_err());
+    // the unknown token is named exactly when the open vocabulary is
+    let mut c = cfg.clone();
+    c.unk = None;
+    assert_eq!(
+        Composition::new(c.clone(), data.clone(), v1)
+            .err()
+            .as_deref(),
+        Some(UNK_WITHOUT_SPELL_MISSING)
+    );
+    c.unk = Some(UNK);
+    c.spell = None;
+    assert_eq!(c.check().err().as_deref(), Some(UNK_WITHOUT_SPELL));
     let mut c = cfg.clone();
     c.spell.as_mut().unwrap().params.lam = 1.5;
     assert!(Composition::new(c, data.clone(), v1).is_err());
@@ -456,7 +779,7 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
     let mut r = SpellSession::new(v.clone(), ngram(), spell_cfg().params).unwrap();
     let mut ids = vec![5u32];
     for w in ["cab", "ab", "cab", "cabbac", "ab"] {
-        ids.extend(v.spell(w));
+        ids.extend(v.spell(w).unwrap());
         ids.push(7);
     }
     let nodes = |s: &ComposedSession<Arc<Model>>| s.document().graph().len();
@@ -487,9 +810,9 @@ fn the_spelling_step_is_the_spelling_session_and_its_state_is_the_graph() {
         }
     }
     assert_eq!(words, 5);
-    assert_eq!(s.remembered(), r.remembered());
+    assert_eq!(s.remembered().unwrap(), r.remembered());
     assert_eq!(
-        s.remembered(),
+        s.remembered().unwrap(),
         vec![("cab".into(), 2), ("ab".into(), 2), ("cabbac".into(), 1)]
     );
     // the memory is rows on the spelled words' Token nodes: the symbols, their number and the key
@@ -571,7 +894,7 @@ fn the_declared_budget_of_spelled_words_refuses_spell_by_name() {
     let c = Composition::new(cfg, d, m.v1()).unwrap();
     let v = c.vocab().unwrap().clone();
     let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
-    for t in v.spell("ab") {
+    for t in v.spell("ab").unwrap() {
         s.push_unscored(t).unwrap();
     }
     let state = |s: &mut ComposedSession<Arc<Model>>| {

@@ -25,12 +25,63 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
   Everything else is released: continued derivations, sibling state versions, rejected evidence. The outcome reports
   only the kept chains (under their committed ids); rejection records keep `results: None`. A refused outer commit
   keeps nothing, status `Full`; an error discards the outer region.
-- `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`), so its callers, tests and
-  Python are unchanged.
+- `invoke_step` remains as a thin wrapper over the same enumeration (`invoke::enumerate`) as the cycle's COUNTED
+  binding, so its callers, tests and Python are unchanged. The exhaustive binding (below) does not use it.
+
 - **The invoke address** is the caller's explicit choice: its own `Scorer` (a score function or vector), or the
-  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (for `invoke_step`, `score_graph`): a
-  fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
-  ([capabilities.md](capabilities.md)). Python: `run_cycle(..., invoke={..., "address": CapabilityAddress})`.
+  graph-addressed one, `capability_address::CapabilityAddress::cycle_scorer` (an `AddressScorer`, for `invoke_step`,
+  `score_graph`): a fitted counted table that reads the Capability nodes' candidates, the graph and the derivation
+  ([capabilities.md](capabilities.md)), named by the table's content id. Python: `run_cycle(..., invoke={...,
+  "address": CapabilityAddress})`.
+
+## Scoring
+
+Every transform's scores pass one contract, `cycle::Scorer` ([selection.md](selection.md) for what follows them):
+- `when()` says when it scores: `StepScore::Proposal` (before application) or `Executed` (after, all children of a
+  depth at once). A search scores at one time; a scorer for the other time is refused before anything runs
+  (`SearchError::ScorerWhen`), and a scorer called at a time it does not score at refuses (`ScorerError::WrongCall`).
+- `score` gives one score per op asked for. One check (`cycle::check_scores`, through `score_checked`) takes every score
+  before it can reach a probability: the count, and at proposal no NaN or +inf (-inf masks an op), after execution
+  every score finite. The numeric read's policy hook passes its records' first scores through the same check.
+- `identity()` names the model data that scored (`PolicyIdentity`): a checkpoint section's content id (`Section`: a
+  fitted capability address, the read policy), `Fixed` (nothing fitted: the distribution-step chain scores 0), or
+  `Caller` (a closure, a score table or a Python callable: untracked). A read records it with its derivations.
+- **Evidence** (S2.2e-2, the numeric read): a derivation's score and its terms are one arithmetic
+  (`quantity::scorer::Evidence`): the earlier Result's score, plus the sum of its template bucket weights, plus each dense
+  term, in that order. `Evidence::check` verifies a score bit for bit. Rows for fitting (req 40, `invoke_rows` with
+  `EvidenceCaps`) carry every candidate's terms, rebuilt from the Result tree on the graph by a fresh copy of the read's
+  own policy, with the exact pooled vector once per source sentence or question. The row cap counts all returned
+  word starts. Rust callers receive a typed `RowsRefusal`. Candidate probabilities must match the graph bit for bit.
+  The graph stores probabilities only. This check cannot distinguish a common shift, a singleton score change
+  or a difference lost to softmax underflow.
+- Errors are typed (`ScorerError`, `PolicyError`) inside the driver; `propose` and `run_cycle` still return `String`
+  (follow-up by 18 Dec 2026, S2.2e-1 review m2, n2–n7 and q1–q2).
+
+## Searches
+
+How the driver searches is declared data, `cycle::Search` (principles.md: families differ only as declared policy data).
+Only the named searches exist; each has a content id (`Search::content_id`, its strategy), and a run is named by its
+whole configuration (`CycleConfig::content_id`: the search and every bound), so two runs that differ in any bound have
+different ids.
+
+| | `Search::PROPOSAL` | `Search::EXHAUSTIVE` |
+|---|---|---|
+| used by | invocation, effects, dense maps, the distribution-step chain, Python `run_cycle` | the numeric read's derivations (`quantity::derive_on_graph`) |
+| cut (`Cut`) | `Applied`: at most `beam` proposals applied per depth, best first | `Parents`: every proposal applied, in enumeration order; the best `beam` continued children are the next depth's parents |
+| scored (`StepScore`) | `Proposal`: by each transform's log-probabilities, before application | `Executed`: by the transform's scorer, after execution, all children of a depth at once; needs exactly one transform |
+| dedup (`Dedup`) | `Template`: one candidate per template id, before the cut | `None`: every candidate kept (equal templates are distinct derivations of the reference) |
+| a failed graph write (`OnStateRefusal`) | `Refuse`: refused and counted, the cycle goes on | `Fail`: the cycle fails (`SearchError::StateWrite`); nothing is dropped silently |
+
+**Bindings** (`cycle::Binding`) of the invoke transform: `Counted` (the address scores capabilities, `invoke::enumerate`
+binds them, the counted bounds apply) or `Exhaustive`. Exhaustive binding offers every binary operation, in a stated
+order: at the first step, each ordered pair (i, k) of distinct inputs × each operation; at every later step, the
+derivation's last Result with each input no step of it has used (ascending) × each operation × both orders (the Result
+first, then the input first). An optional `ResultBound` refuses a result above `max_abs` from a stated depth on.
+
+**Refusals.** One rule classifies an application (`Invocable::classify`): a value, or refused as spent, a step or bit
+bound (`RefusalReason::Bound`), a result bound (`RefusalReason::ResultBound`) or invalid (a zero divisor: never a
+derivation). `CycleOutcome.bound_refused_by_kind` counts the caller-bound refusals (step, bit), not the result bound.
+The driver's own refusals are typed (`SearchError`).
 
 ## Semantics
 
@@ -77,12 +128,13 @@ R11c; review compromise 2 ([review-2026-12-08.md](review-2026-12-08.md)). Code: 
     later ones; their records are kept.
 - **Templates and dedup.** A step's content id hashes (kind, op id, operands), an operand reading an earlier step
   replaced by that step's content id and the output index. A template id hashes the SORTED step content ids
-  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Candidates are deduplicated by template
-  id before the beam cut. There is NO value-level dedup: equal values from different templates are evidence the
+  (`TEMPLATE_SEMANTICS`), so the same steps in another order are one template. Under `Dedup::Template` candidates are
+  deduplicated by template id before the beam cut (`Search::PROPOSAL`); `Dedup::None` keeps them all. There is NO value-level dedup: equal values from different templates are evidence the
   scoring needs.
 - **Determinism.** Candidates are ordered by score, ties by kind (Invoke, Effect, Dense), op id, operand refs, then
   frontier position and template id. Two runs on equal graphs give equal outcomes.
-- **Budgets.** All explicit: `max_steps`, `beam` (applications per depth; refusals do not count), `max_branches`,
+- **Budgets.** All explicit: `max_steps`, `beam` (under `Cut::Applied`, applications per depth, refusals not
+  counted; under `Cut::Parents`, the parents extended), `max_branches`,
   `max_rejected_nodes`, `max_expansions` and `max_work` per kind, and per-kind step bounds (`InvokeBounds`,
   `EffectBounds`, `DenseBounds`; enumeration past a bound is refused with an error, never truncated). An expansion
   account is spent when the next application of that kind would pass it.

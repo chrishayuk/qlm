@@ -38,6 +38,16 @@ fn mode_error(e: ModeError) -> PyErr {
             format!("callable number {i} is both supplied and acquired (one or the other)")
         }
         ModeError::Work => "the work limit is spent (nothing was counted)".to_string(),
+        ModeError::Primitive { op, cause } => {
+            format!(
+                "primitive {}: its program could not be built: {cause}",
+                op.name()
+            )
+        }
+        ModeError::NoProgramForm(op) => format!(
+            "primitive {} has no program form (only binary operations are executed)",
+            op.name()
+        ),
     })
 }
 

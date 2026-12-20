@@ -125,9 +125,101 @@ pub struct PlacedStep {
     pub op: StepOperator,
 }
 
+/// What a step's read phase needs from its session: the derivation policy (the session's, a caller's choice; None: the
+/// session has none, and a read that needs one makes nothing), whether every frame's derivations run whatever the
+/// gate's weight, and how many reads the phase made (it adds to `made`).
+pub struct StepReads<'a> {
+    pub policy: Option<&'a mut dyn super::numeric::ReadPolicy>,
+    pub every: bool,
+    pub made: usize,
+    /// What the reads wrote through [`crate::cycle::apply_writes`], in order.
+    pub written: crate::cycle::AppliedWrites,
+}
+
+/// The read phase of the steps in `range` (address, select, write: a step that reads a word start makes its read on
+/// the graph, once per word start), before any of them transforms the distribution. The one place a step's read is
+/// made: a session's distribution (through [`run`]) and its push both come here. True when it wrote to the graph.
+pub fn make_reads(
+    g: &mut Graph,
+    order: &[PlacedStep],
+    range: std::ops::Range<usize>,
+    reads: &mut StepReads<'_>,
+) -> Result<bool, String> {
+    if let Some((i, s)) = (order.iter().enumerate())
+        .find(|(i, s)| !range.contains(i) && s.op.operator().reads_word_start())
+    {
+        return Err(PlacementError::ReadOutsideReadPlace {
+            step: s.name.clone(),
+            at: i,
+        }
+        .to_string());
+    }
+    let before = g.dense_values();
+    for s in &order[range] {
+        reads.made += usize::from(s.op.operator().read(g, reads)?);
+    }
+    Ok(g.dense_values() != before)
+}
+
+/// A step placed where the session cannot run what it declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlacementError {
+    /// A step with a word-start read phase ([`crate::cycle::Operator::reads_word_start`]) stands outside the place
+    /// whose reads the session makes (above the open vocabulary, below the steps on the complete distribution).
+    ReadOutsideReadPlace { step: String, at: usize },
+    /// The steps with a read phase are not one run of the order.
+    ReadsNotContiguous { first: usize, gap: usize },
+}
+
+impl std::fmt::Display for PlacementError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            PlacementError::ReadOutsideReadPlace { step, at } => write!(
+                f,
+                "step '{step}' (at {at}) has a word-start read: only a step above the open vocabulary and below \
+                 the complete distribution can"
+            ),
+            PlacementError::ReadsNotContiguous { first, gap } => write!(
+                f,
+                "the steps with a word-start read run from {first} with a step without one at {gap}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for PlacementError {}
+
+/// The steps of `order` with a word-start read phase: one run of it (refused otherwise); empty where none has one.
+pub fn read_place(order: &[PlacedStep]) -> Result<std::ops::Range<usize>, PlacementError> {
+    let reads = |i: &usize| order[*i].op.operator().reads_word_start();
+    let Some(first) = (0..order.len()).find(reads) else {
+        return Ok(0..0);
+    };
+    let end = (first..order.len())
+        .find(|i| !reads(i))
+        .unwrap_or(order.len());
+    match (end..order.len()).find(reads) {
+        Some(_) => Err(PlacementError::ReadsNotContiguous { first, gap: end }),
+        None => Ok(first..end),
+    }
+}
+
+/// Refuses steps with a word-start read in `steps` (placed where the session makes no reads: below the open
+/// vocabulary, or on the complete distribution), naming the first with its place in the order (`offset` + its index).
+pub fn refuse_reads(steps: &[PlacedStep], offset: usize) -> Result<(), PlacementError> {
+    match (steps.iter().enumerate()).find(|(_, s)| s.op.operator().reads_word_start()) {
+        Some((i, s)) => Err(PlacementError::ReadOutsideReadPlace {
+            step: s.name.clone(),
+            at: offset + i,
+        }),
+        None => Ok(()),
+    }
+}
+
 /// The operator of a placed step: model data, shared by the sessions.
 #[derive(Clone)]
 pub enum StepOperator {
+    Occurrences(Arc<crate::occurrence::Read>),
     EvidenceRead(Arc<crate::evidence_read::EvidenceRead>),
     CopyRead(Arc<crate::copy_read::CopyRead>),
     ExactMix(Arc<crate::exact::ExactMixStep>),
@@ -156,10 +248,17 @@ impl StepOperator {
             StepOperator::Slots(_) => "slots",
             StepOperator::Spell(_) => "spell",
             StepOperator::Numeric(_) => "numeric_read",
+            StepOperator::Occurrences(_) => crate::occurrence::NAME,
             StepOperator::Other(_) => "operator",
         }
     }
-    fn operator(&self) -> &dyn Operator {
+    /// What the operator writes on the graph, by type name: all derived state ([`Operator::derived_types`]).
+    pub fn derived_types(&self) -> Vec<String> {
+        self.operator().derived_types()
+    }
+
+    /// The step's operator: what the cycle runs, through one lifecycle for every kind.
+    pub fn operator(&self) -> &dyn Operator {
         match self {
             StepOperator::EvidenceRead(r) => &**r,
             StepOperator::CopyRead(r) => &**r,
@@ -168,6 +267,7 @@ impl StepOperator {
             StepOperator::Slots(r) => &**r,
             StepOperator::Spell(r) => &**r,
             StepOperator::Numeric(r) => &**r,
+            StepOperator::Occurrences(r) => &**r,
             StepOperator::Other(r) => &**r,
         }
     }
@@ -212,7 +312,9 @@ pub fn check(order: &[PlacedStep], bounds: &[usize]) -> Result<(), String> {
                 ));
             }
         }
-        DistributionSteps::new(&chain(&order[i..j])).check()?;
+        DistributionSteps::new(&chain(&order[i..j]))
+            .check()
+            .map_err(|e| e.to_string())?; // DB-2: this caller's own error is a String
         made.push(&order[j - 1].to);
         i = j;
     }
@@ -289,6 +391,7 @@ fn bounds(chain: &[DistributionStep<'_>], width: usize) -> CycleConfig {
     expansions[Kind::Dense.index()] = chain.len() as u64;
     work[Kind::Dense.index()] = chain.iter().map(|s| s.op.work()).sum();
     CycleConfig {
+        search: crate::cycle::Search::PROPOSAL,
         max_steps: chain.len(),
         beam: 1,
         max_branches: 1,
@@ -332,12 +435,17 @@ pub fn keep(order: &[PlacedStep], kept: &mut Kept, made: &str, lp: &[f64]) {
     }
 }
 
+/// Invoked before the temporary position and the step's input and output rows expire.
+pub(crate) type Observer<'a> =
+    dyn Fn(&Graph, NodeId, usize, &PlacedStep, &[f64], &[f64]) -> Result<(), String> + 'a;
+
 /// Runs `order[range]` on distribution `lp`, unit by unit. `rows` are the position's dense rows (type name,
 /// values), written on the position node for the steps that read them, with the distributions kept so far when
-/// a step of the unit reads one. Everything written is discarded before returning, on success and on refusal
-/// alike.
+/// a step of the unit reads one. With `reads`, the steps' reads of the word start are made first ([`make_reads`]):
+/// what a read writes is document state and stays. Everything else written is discarded before returning, on success
+/// and on refusal alike.
 #[allow(clippy::too_many_arguments)]
-pub fn run(
+pub(crate) fn run_recorded(
     g: &mut Graph,
     t: &CycleTypes,
     order: &[PlacedStep],
@@ -346,8 +454,14 @@ pub fn run(
     kept: &mut Kept,
     mut lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
+    reads: Option<&mut StepReads<'_>>,
+    observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
     let (limits, costs) = account;
+    // address, select, write: the steps' reads of this word start, before any transform
+    if let Some(r) = reads {
+        make_reads(g, order, range.clone(), r)?;
+    }
     let mut i = range.start;
     while i < range.end {
         let j = unit(order, i, range.end);
@@ -366,10 +480,11 @@ pub fn run(
             g,
             t,
             order,
-            chain(steps),
+            i..j,
             unit_rows,
             lp,
             (limits, &mut *costs),
+            observe,
         )?;
         keep(order, kept, &order[j - 1].to, &lp);
         i = j;
@@ -377,15 +492,20 @@ pub fn run(
     Ok(lp)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run_chain(
     g: &mut Graph,
     t: &CycleTypes,
     steps: &[PlacedStep],
-    chain: Vec<DistributionStep<'_>>,
+    range: std::ops::Range<usize>,
     rows: &[(String, Vec<f64>)],
     lp: Vec<f64>,
     account: (StepLimits, &mut StepCosts),
+    observe: Option<&Observer<'_>>,
 ) -> Result<Vec<f64>, String> {
+    let unit = &steps[range.clone()];
+    let chain = chain(unit);
+
     let (limits, costs) = account;
     let (Some(first), Some(last)) = (chain.first().map(|s| s.from), chain.last().map(|s| s.to))
     else {
@@ -448,7 +568,8 @@ fn run_chain(
             None => Verdict::Continue,
         };
         let cfg = bounds(&chain, widest);
-        let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)?;
+        let out = run_cycle(g, t, None, &[pos], &[], &[&seq], &done, &cfg, None)
+            .map_err(|e| e.to_string())?; // E2 residue: this step's own error is a String (DB-2)
         costs.applications += out.expansions_by_kind[Kind::Dense.index()];
         costs.work += out.work_by_kind[Kind::Dense.index()];
         let row = (out.chains.first())
@@ -456,7 +577,27 @@ fn run_chain(
             .and_then(|c| c.results.last()?.first().copied())
             .and_then(|n| g.dense(n, last));
         match row {
-            Some(r) => Ok(r.to_vec()),
+            Some(r) => {
+                if let Some(f) = observe {
+                    let mut previous = pos;
+                    let results = &out.chains[0].results;
+                    if results.len() != unit.len() {
+                        return Err("incomplete distribution evidence".into());
+                    }
+                    for (index, (step, nodes)) in range.zip(unit.iter().zip(results)) {
+                        let next = *nodes.first().ok_or("step without a result")?;
+                        let input = g
+                            .dense(previous, ty(g, &step.from))
+                            .ok_or("step without an input row")?;
+                        let output = g
+                            .dense(next, ty(g, &step.to))
+                            .ok_or("step without an output row")?;
+                        f(g, pos, index, step, input, output)?;
+                        previous = next;
+                    }
+                }
+                Ok(r.to_vec())
+            }
             None => Err(format!(
                 "the distribution steps ending at {last_name} did not finish ({:?}){}",
                 out.status,
@@ -551,24 +692,32 @@ pub fn settle(
     result
 }
 
-/// Writes settlements on Token node `token`.
+#[cfg(test)]
+#[path = "steps_write_tests.rs"]
+mod write_tests;
+
+/// Writes settlements on Token node `token`: every settlement's rows (on the Token) and writes, in the settlements'
+/// order, as ONE list applied once by [`crate::cycle::apply_writes`], so a push's writes are all made or none is.
 pub fn write(
     g: &mut Graph,
     token: NodeId,
     settlements: &[crate::cycle::Settlement],
 ) -> Result<crate::cycle::AppliedWrites, String> {
-    let e = |e: qlm_wgraph::StateError| format!("{e:?}");
-    let mut applied = crate::cycle::AppliedWrites::default();
-    for s in settlements {
-        for (name, row) in &s.rows {
-            let t = g.declare_dense(name, row.len()).map_err(e)?;
-            g.set_dense(token, t, row).map_err(e)?;
-        }
-        let w = crate::cycle::apply_writes(g, Some(token), &s.writes).map_err(|e| e.to_string())?;
-        applied.entities.extend(w.entities);
-        applied.edges.extend(w.edges);
-    }
-    Ok(applied)
+    use crate::cycle::{GraphWrite, Place};
+    // each settlement's list, rows first; its fresh-node references stay its own (`join_scoped`)
+    let lists: Vec<Vec<GraphWrite>> = (settlements.iter())
+        .map(|s| {
+            let rows = s.rows.iter().map(|(name, values)| GraphWrite::Row {
+                at: Place::Token,
+                name: name.clone(),
+                values: values.clone(),
+            });
+            rows.chain(s.writes.iter().cloned()).collect()
+        })
+        .collect();
+    let list =
+        crate::cycle::join_scoped(lists.iter().map(Vec::as_slice)).map_err(|e| e.to_string())?;
+    crate::cycle::apply_writes(g, Some(token), &list).map_err(|e| e.to_string())
 }
 
 /// Declares a position row: a distribution (a type some step reads or writes: log-probabilities, which may be

@@ -3,7 +3,8 @@
 //! distribution from a named row of the position node, and what it keeps (address rows, the running evidences,
 //! the gate and the place read when it acted) is written on Token nodes by the caller.
 
-use super::{address, mix, project, read, settle, CopyParams, Reading};
+use super::params::{ADDRESS, GATE, PROJECTION, READ, RUNNING};
+use super::{address, mix, project, settle, CopyParams, Reading};
 use crate::cycle::{GraphWrite, Operator, Output, Physical, Place, Settlement};
 use crate::evidence_read::{history, History};
 use qlm_program::capability::Id;
@@ -52,10 +53,16 @@ impl CopyRead {
 
     /// The read at the pending position: the words and origins, the address rows and the running evidences from
     /// the Token nodes, the evidence distribution from the position node.
+    pub(crate) fn reading(&self, g: &Graph, position: NodeId) -> Result<Option<Reading>, String> {
+        Ok(self.gather(g, position)?.reading)
+    }
+
     fn gather(&self, g: &Graph, position: NodeId) -> Result<Gathered, String> {
         let p = &*self.params;
         let history = history(g, u32::MAX)?;
-        let nodes = g.token_nodes();
+        let nodes = g
+            .token_sequence()
+            .map_err(|e| format!("copy sequence: {e:?}"))?;
         if nodes.len() > p.max_words {
             return Err(format!(
                 "copy read: the document has {} words, the read is bounded at {}",
@@ -66,15 +73,43 @@ impl CopyRead {
         let evidence = (self.dense(g, position, &p.evidence_row))
             .ok_or_else(|| format!("copy read: the position has no row {}", p.evidence_row))?
             .to_vec();
-        let name = p.row("address");
-        // the address rows borrowed from the graph (a node without one reads as empty)
-        let q: Vec<&[f64]> = (nodes.iter())
-            .map(|&n| self.dense(g, n, &name).unwrap_or(&[]))
-            .collect();
+        use qlm_wgraph::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query, ReadAddress};
+        let mut pairs = Vec::new();
+        if nodes.len() >= 3 {
+            let kind = g
+                .types
+                .get(&p.row(ADDRESS))
+                .ok_or("copy read: missing address type")?;
+            if g.dense_width(kind) != Some(p.a) {
+                return Err("copy read: wrong address width".into());
+            }
+            let policy = Bilinear {
+                query: Query::Dense(kind),
+                keys: Keys::Dense(kind),
+                candidates: Candidates::Successors {
+                    except: p.unknown.into(),
+                    modes: &p.sources,
+                },
+                bias: Bias::None,
+                kernel: Kernel::NegSquaredDistance,
+            };
+            pairs = policy
+                .scores(g, nodes[nodes.len() - 1])
+                .map_err(|e| format!("copy address: {e:?}"))?;
+        }
+        // Score order is independent of occurrence order. Restore the latter
+        // for the reduction and for its settlement witness.
+        let mut by_node: std::collections::HashMap<_, _> = pairs.into_iter().collect();
+        let (places, scores) = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| by_node.remove(n).map(|score| (i, score)))
+            .unzip();
         let running = (nodes.last())
-            .and_then(|&n| self.dense(g, n, &p.row("running")))
+            .and_then(|&n| self.dense(g, n, &p.row(RUNNING)))
             .map_or(vec![0.0; p.rates.len()], <[f64]>::to_vec);
-        let reading = read(p, &history, &q, &evidence, &running)?;
+        let reading =
+            super::compute::from_scores(p, &history, places, scores, &evidence, &running)?;
         Ok(Gathered {
             history,
             reading,
@@ -87,6 +122,10 @@ impl CopyRead {
 impl Operator for CopyRead {
     fn content(&self) -> Id {
         self.id
+    }
+
+    fn derived_types(&self) -> Vec<String> {
+        self.params.written()
     }
 
     fn apply(
@@ -141,11 +180,13 @@ impl Operator for CopyRead {
         rows: &[(String, Vec<f64>)],
     ) -> Result<Vec<(String, Vec<f64>)>, String> {
         let p = &*self.params;
-        let nodes = g.token_nodes();
+        let nodes = g
+            .token_sequence()
+            .map_err(|e| format!("copy sequence: {e:?}"))?;
         let Some(&newest) = nodes.last() else {
             return Ok(Vec::new());
         };
-        let name = p.row("projection");
+        let name = p.row(PROJECTION);
         if self.dense(g, newest, &name).is_some() {
             return Ok(Vec::new());
         }
@@ -157,7 +198,7 @@ impl Operator for CopyRead {
             let zb = (self.dense(g, before, &name)).ok_or(
                 "copy read: the word before has no projection row (a position was skipped)",
             )?;
-            out.push((p.row("address"), address(p, &z, zb)?));
+            out.push((p.row(ADDRESS), address(p, &z, zb)?));
         }
         out.push((name, z));
         Ok(out)
@@ -170,18 +211,28 @@ impl Operator for CopyRead {
         let x = self.gather(g, position)?;
         let running = settle(p, x.reading.as_ref(), word, &x.evidence, &x.running)?;
         let mut out = Settlement {
-            rows: vec![(p.row("running"), running)],
+            rows: vec![(p.row(RUNNING), running)],
             writes: Vec::new(),
         };
-        if let Some(r) = x.reading.filter(|r| r.gate > p.threshold) {
+        let sel = super::compute::selection(p);
+        let opened = match x.reading {
+            Some(r) => {
+                let proposed = super::compute::proposal(&r).map_err(|e| e.to_string())?;
+                sel.applies(&proposed).then_some(r)
+            }
+            None => None,
+        };
+        if let Some(r) = opened {
             let (place, weight) = r.best();
-            out.rows.push((p.row("gate"), vec![r.gate]));
+            out.rows.push((p.row(GATE), vec![r.gate]));
             out.writes.push(GraphWrite::Edge {
                 from: Place::Token,
-                relation: p.row("read"),
-                to: Place::Node(g.token_nodes()[place + 1]),
+                relation: p.row(READ),
+                to: Place::Node(
+                    g.token_sequence()
+                        .map_err(|e| format!("copy sequence: {e:?}"))?[place + 1],
+                ),
                 weight,
-                replace: false,
             });
         }
         Ok(Some(out))

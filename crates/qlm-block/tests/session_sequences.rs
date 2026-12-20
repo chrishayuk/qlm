@@ -314,7 +314,7 @@ fn composition(m: &Model) -> Composition {
         .collect();
     let cfg = ComposeConfig {
         end: m.end() as u32,
-        unk: 3,
+        unk: Some(3),
         stages: vec![],
         spell: Some(SpellStageConfig {
             symbols: vec!['a', 'b', 'c', '?'],
@@ -339,7 +339,7 @@ fn composition(m: &Model) -> Composition {
 fn composed(m: &Arc<Model>, c: &Composition, admit: bool) -> Composed {
     let s = c.session(m.clone(), Policy::Threshold, LIMIT).unwrap();
     match admit {
-        true => s.with_admission(policy()),
+        true => s.with_admission(policy()).unwrap(),
         false => s,
     }
 }
@@ -361,7 +361,7 @@ fn same_composed(s: &mut Composed, clean: &mut Composed, at: &str) {
         "{at}"
     );
     assert_eq!(s.words(), clean.words(), "{at}");
-    let spelt = |s: &Composed| s.remembered();
+    let spelt = |s: &Composed| s.remembered().unwrap();
     assert_eq!(spelt(s), spelt(clean), "{at}");
     same_story(s.base(), clean.base(), at);
     let (a, b) = (s.next_log_probs().unwrap(), clean.next_log_probs().unwrap());

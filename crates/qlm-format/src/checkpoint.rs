@@ -1,6 +1,7 @@
 //! Opening, verifying and writing checkpoints.
 
 use crate::canonical::{body_of, canonical};
+use crate::native::{self, VERSION_NATIVE};
 use crate::npy::{npy_bytes, npy_bytes_int, npy_parse_any, IntArray, NpyArray};
 use crate::{
     bad, io, sha256_hex, Array, Error, Result, ENGINE_REVISION, FORMAT, VERSION, VERSION_INT,
@@ -51,14 +52,20 @@ impl Checkpoint {
             .ok_or(Error::Format("manifest is not an object".into()))?;
         let version = obj.get("format_version").and_then(Value::as_u64);
         if obj.get("format").and_then(Value::as_str) != Some(FORMAT)
-            || !matches!(version, Some(VERSION) | Some(VERSION_INT))
+            || !matches!(
+                version,
+                Some(VERSION) | Some(VERSION_INT) | Some(VERSION_NATIVE)
+            )
         {
             return bad(format!(
-                "{}: not a {FORMAT} v{VERSION} or v{VERSION_INT} checkpoint",
+                "{}: not a {FORMAT} v{VERSION}, v{VERSION_INT} or v{VERSION_NATIVE} checkpoint",
                 path.display()
             ));
         }
-        let typed = version == Some(VERSION_INT);
+        let typed = matches!(version, Some(VERSION_INT) | Some(VERSION_NATIVE));
+        if version == Some(VERSION_NATIVE) {
+            native::check_manifest(obj.get("config"), obj.get("provenance"))?;
+        }
         let id = obj
             .get("checkpoint_id")
             .and_then(Value::as_str)
@@ -147,7 +154,7 @@ impl Checkpoint {
                 (Some(dt), true) => return bad(format!("{name}: dtype {dt} is not supported")),
                 (None, true) => {
                     return bad(format!(
-                        "{name}: a v{VERSION_INT} checkpoint gives every array's dtype"
+                        "{name}: a v{VERSION_INT} or v{VERSION_NATIVE} checkpoint gives every array's dtype"
                     ))
                 }
             };
@@ -192,7 +199,7 @@ impl Checkpoint {
         })
     }
 
-    /// The format version (1: float64 arrays only; 2: integer arrays too).
+    /// The format version (1: float64 arrays only; 2: integer arrays too; 3: native, see [`crate::native`]).
     pub fn format_version(&self) -> u64 {
         self.manifest
             .get("format_version")
@@ -299,6 +306,30 @@ pub fn write_typed(
     provenance: Value,
     created: &str,
 ) -> Result<String> {
+    let version = if ints.is_empty() {
+        VERSION
+    } else {
+        VERSION_INT
+    };
+    write_versioned(
+        out, arrays, ints, vocab, config, data, provenance, created, version,
+    )
+}
+
+/// [`write_typed`] at an explicit format version (the native writer's route: [`crate::native::write_native`]
+/// checks its own rules first). Every refusal of [`write_typed`] is made here.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_versioned(
+    out: impl AsRef<Path>,
+    arrays: &BTreeMap<String, Array>,
+    ints: &BTreeMap<String, IntArray>,
+    vocab: &[String],
+    config: Value,
+    data: Value,
+    provenance: Value,
+    created: &str,
+    version: u64,
+) -> Result<String> {
     let out = out.as_ref();
     if let Some(k) = ints.keys().find(|k| arrays.contains_key(*k)) {
         return bad(format!("array {k:?} is given as both float64 and integer"));
@@ -332,7 +363,7 @@ pub fn write_typed(
     }
     let tmp = partial(out)?;
     let r = write_into(
-        &tmp, out, arrays, ints, vocab, config, data, provenance, created,
+        &tmp, out, arrays, ints, vocab, config, data, provenance, created, version,
     );
     if r.is_err() {
         // only this call's own directory, made above
@@ -377,6 +408,7 @@ fn write_into(
     data: Value,
     provenance: Value,
     created: &str,
+    version: u64,
 ) -> Result<String> {
     io(tmp, fs::create_dir(tmp.join("arrays")))?;
     let mut meta = Map::new();
@@ -392,11 +424,6 @@ fn write_into(
         io(&fp, fs::write(&fp, &b))?;
         meta.insert(name.clone(), serde_json::json!({"file": format!("arrays/{name}.npy"), "dtype": a.data.descr(), "shape": a.shape, "sha256": sha256_hex(&b)}));
     }
-    let version = if ints.is_empty() {
-        VERSION
-    } else {
-        VERSION_INT
-    };
     let vt = vocab.join("\n") + "\n";
     let vp = tmp.join("vocab.txt");
     io(&vp, fs::write(&vp, vt.as_bytes()))?;

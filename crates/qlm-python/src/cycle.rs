@@ -158,6 +158,47 @@ enum PyScorer {
     Address(CapabilityAddress),
 }
 
+/// One kind's scorer as the cycle's [`cy::Scorer`] (at proposal). It names its model data: a `CapabilityAddress`
+/// is the fitted table's content id; a score table or a Python callable is the caller's own scores, so Caller
+/// (untracked). The invoke kind carries the capabilities and goal the address scores.
+struct KindScorer<'a> {
+    scorer: Option<&'a PyScorer>,
+    invoke: Option<(&'a [Invocable], Option<NodeId>)>,
+}
+
+impl cy::Scorer for KindScorer<'_> {
+    fn when(&self) -> cy::StepScore {
+        cy::StepScore::Proposal
+    }
+
+    fn score(
+        &self,
+        g: &Graph,
+        t: &cy::CycleTypes,
+        what: cy::Scored<'_>,
+    ) -> Result<Vec<f64>, cy::ScorerError> {
+        let cy::Scored::Proposal { at, .. } = what else {
+            return Err(cy::ScorerError::WrongCall {
+                scores: cy::StepScore::Proposal,
+                called: cy::StepScore::Executed,
+            });
+        };
+        let scores = match (self.scorer, self.invoke) {
+            (None, _) => Ok(Vec::new()),
+            (Some(s), Some((caps, goal))) => s.score_invoke(g, t, at, caps, goal),
+            (Some(s), None) => s.score(g, t, at),
+        };
+        scores.map_err(|message| cy::ScorerError::Caller { message })
+    }
+
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        match self.scorer {
+            Some(PyScorer::Address(a)) => a.policy_identity(),
+            _ => qlm_block::PolicyIdentity::Caller,
+        }
+    }
+}
+
 impl PyScorer {
     fn new(v: &Bound<'_, PyAny>) -> PyResult<PyScorer> {
         if let Ok(a) = v.cast::<PyCapabilityAddress>() {
@@ -231,7 +272,7 @@ impl PyGoal {
         at: &cy::Partial,
     ) -> PyResult<cy::Decision> {
         if let Some(tg) = &self.typed {
-            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(err);
+            return cy::GoalTest::test(tg, g, t, goal, results, at).map_err(|e| err(e.to_string()));
         }
         let f = self.call.as_ref().expect("a callable or a type goal");
         Python::attach(|py| {
@@ -270,12 +311,12 @@ impl cy::GoalTest for PyGoal {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &cy::Partial,
-    ) -> Result<cy::Decision, String> {
+    ) -> Result<cy::Decision, cy::GoalTestError> {
         // an exception stops the cycle (an error), and is re-raised as itself after it returns
         self.decide(g, t, goal, results, at).map_err(|e| {
             let msg = e.to_string();
             *self.error.borrow_mut() = Some(e);
-            msg
+            cy::GoalTestError::Caller(msg)
         })
     }
 }
@@ -319,7 +360,12 @@ fn kinds3(v: [u64; 3]) -> [(&'static str, u64); 3] {
 /// else is released, and only the kept chains are reported. Without it every step stays in the graph (sibling state
 /// versions of an entity then make its current state refused as branched).
 ///
-/// Returns {status, chains, rejected, expansions_by_kind, work_by_kind, refused_by_kind}; each chain {template
+/// The search is the cycle's proposal search ([`cy::Search::PROPOSAL`]). The exhaustive search is not offered here: it
+/// needs a scorer called after execution (a [`cy::Scorer`] whose `when` is `Executed`), which no Python scorer form
+/// is; its one caller is the numeric read (qlm.derive and a composed session's read).
+///
+/// Returns {status, chains, rejected, completeness ({complete, cuts: [{by, count}]}), expansions_by_kind, work_by_kind, refused_by_kind, bound_refused_by_kind (of
+/// the refusals, those a caller's execution bound made)}; each chain {template
 /// (steps of kind, op id hex, operand refs), template_id, results, events (per step, the Event node of an effect
 /// update or None), step_log_scores ([raw, combined]), stop_log_probs, log_score, verdict}.
 #[pyfunction]
@@ -469,6 +515,7 @@ fn run_cycle<'py>(
         return Err(err("goal_test is a callable or {\"kind\", \"carries\"}"));
     };
     let cfg = cy::CycleConfig {
+        search: cy::Search::PROPOSAL,
         max_steps,
         beam,
         max_branches,
@@ -478,27 +525,28 @@ fn run_cycle<'py>(
         kind_log_prior,
         step,
     };
-    let tt = &t;
-    let inv_score = |g: &Graph, at: &cy::Partial| match &inv_parts {
-        Some((_, s, _)) => s.score_invoke(g, tt, at, &caps, goal),
-        None => Ok(vec![]),
+    let inv_score = KindScorer {
+        scorer: inv_parts.as_ref().map(|(_, s, _)| s),
+        invoke: Some((&caps, goal)),
     };
-    let eff_score = |g: &Graph, at: &cy::Partial| match &eff_parts {
-        Some((s, _)) => s.score(g, tt, at),
-        None => Ok(vec![]),
+    let eff_score = KindScorer {
+        scorer: eff_parts.as_ref().map(|(s, _)| s),
+        invoke: None,
     };
-    let den_score = |g: &Graph, at: &cy::Partial| match &dense_score {
-        Some(s) => s.score(g, tt, at),
-        None => Ok(vec![]),
+    let den_score = KindScorer {
+        scorer: dense_score.as_ref(),
+        invoke: None,
     };
     let inv = inv_parts
         .as_ref()
         .map(|(bind, _, alu)| cy::InvokeTransform {
             caps: &caps,
-            address: &inv_score,
-            bind,
+            binding: cy::Binding::Counted {
+                address: &inv_score,
+                bind,
+                extra: None,
+            },
             alu,
-            extra: None,
         });
     let eff = eff_parts.as_ref().map(|(_, alu)| cy::EffectTransform {
         effects: &effects,
@@ -548,7 +596,7 @@ fn run_cycle<'py>(
     if let Some(e) = test.error.borrow_mut().take() {
         return Err(e);
     }
-    let out = out.map_err(err)?;
+    let out = out.map_err(|e| err(e.to_string()))?;
     let d = PyDict::new(py);
     d.set_item(
         "status",
@@ -595,10 +643,24 @@ fn run_cycle<'py>(
         rejected.append(e)?;
     }
     d.set_item("rejected", rejected)?;
+    let completeness = PyDict::new(py);
+    completeness.set_item("complete", out.completeness.is_complete())?;
+    let cuts = PyList::empty(py);
+    if let cy::Completeness::Cut(cs) = &out.completeness {
+        for c in cs {
+            let e = PyDict::new(py);
+            e.set_item("by", c.name())?;
+            e.set_item("count", c.count())?;
+            cuts.append(e)?;
+        }
+    }
+    completeness.set_item("cuts", cuts)?;
+    d.set_item("completeness", completeness)?;
     for (name, v) in [
         ("expansions_by_kind", out.expansions_by_kind),
         ("work_by_kind", out.work_by_kind),
         ("refused_by_kind", out.refused_by_kind),
+        ("bound_refused_by_kind", out.bound_refused_by_kind),
     ] {
         let k = PyDict::new(py);
         for (kn, x) in kinds3(v) {

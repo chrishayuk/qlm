@@ -34,6 +34,8 @@ pub struct Addressed {
 /// The next position, inspected.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Inspection {
+    /// Current first-pass state, before it is stored when the next token is accepted.
+    pub first: Vec<f64>,
     /// Its position in the sentence.
     pub position: usize,
     /// Per read with its own addressing, in reading order.
@@ -104,6 +106,7 @@ impl<M: Deref<Target = Model>> Session<M> {
         }
         Inspection {
             position: t,
+            first,
             addressed,
             reads,
             x,

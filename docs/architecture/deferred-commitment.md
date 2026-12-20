@@ -1,0 +1,308 @@
+# Deferred commitment at a distribution step
+
+**Proposed DEL4 requirement for E3 review, 18 December.** An emitted id records an
+observation. It does not establish which action explained it. Preserve every compatible
+interpretation within the declared budget, with its own weight, dependencies and history.
+Every omission must be measurable. This requirement extends [the joint choice](transition-choice.md).
+It does not change v1 or the frozen delivery contract.
+
+## Why carry alternatives forward?
+
+The [Q-system reconstruction](https://chrishayuk.com/notebook/a-q-system-rule-never-replaced-anything)
+keeps two attachments in one graph. The [prediction experiment](https://chrishayuk.com/notebook/can-a-language-from-1969-predict-the-next-token)
+uses prefix reachability and continuation counts on a finite graph. That works under its
+path measure. QLM cannot assume that another proof is another independent observation.
+The [parity experiment](https://chrishayuk.com/notebook/a-q-system-can-hold-a-trillion-strings-but-never-sees-two-become-one)
+shows why compact storage alone cannot bound repeated work. The [Absys reconstruction](https://chrishayuk.com/notebook/absys-did-not-unify-two-unknowns-it-waited)
+keeps a dependency on both unknowns so binding either can resume the relation. Adopt that
+dependency discipline without importing an equation solver.
+
+## Audit before extension
+
+| Question | Already expressible | Missing production semantics |
+|---|---|---|
+| Can alternatives coexist? | Typed nodes, provenance and weighted edges can represent mutually exclusive role bindings in one graph. | Declare choice scope. Prevent a path from joining incompatible branches. |
+| Can work wait before a Goal? | An Event can reference operands and an operation by identity. No Goal is needed to store a reference. | The numeric offer gates discovery. Generalise the descriptor lifecycle, including pre-Goal mentions and unresolved roles. |
+| Can later evidence matter? | Walk can follow a new edge to the relevant binding. LogScore can update the weights. | Dependency changes must cause bounded re-addressing once per revision, with invalidation and cancellation. |
+| Can predictions combine? | Selection mixes equal id contributions. Reduction records ordered terms. | Outcome ids and scalars cannot recover the binding. Retain the action key before grouping. |
+| Can observation leave uncertainty? | GraphWrite can attach weighted alternatives to successive Tokens. | commit marks a Result and ancestors, expire removes unchosen offers, and numeric_step/frame_state.rs said_result selects one by weight and id. None preserves an unresolved posterior across ordinary words. |
+| Can equivalent states share work? | Distinct paths can point to one immutable node. | Walk combines by destination. It cannot certify proof equivalence or preserve multiple incoming witnesses on its own. |
+
+The current search policy (cycle/search.rs and cycle/driver.rs) either keeps
+the first candidate per template after ordering or applies every candidate. The first
+policy can discard a witness. The second can repeat work. Neither policy constructs an
+equivalence class with a reverse map to all compatible witnesses. Beam width limits
+cost without bounding omitted probability.
+
+The bounded region used for temporary computation cannot span a token append
+(qlm-wgraph/src/graph.rs). Promote only surviving descriptors and version references
+through atomic settlement writes before releasing scratch state. Never keep a scratch
+node id alive by accident. Do not mark a surviving possibility as a committed Result.
+
+## Minimum semantics on the existing graph
+
+1. Bind a choice to an epoch and observation boundary. Address a **witness node** for
+   each distinct action before following edges to any shared value. Give each witness
+   a model content id, ordered role and source versions, pending dependencies, compatible
+   parent choices and expression cursor. Facts are unconditional. Hypotheses and their
+   effects remain conditional. A historical link names a particular earlier version.
+2. Use the existing scorer and selection once over eligible descriptors. For observed id
+   t, update each compatible mass by its own likelihood, then normalise over the entire
+   observed row. Gather equal t for prediction only. If all explanations have zero
+   likelihood, refuse the update explicitly. Do not choose by node order. A completed
+   word may still have several explanations. Record observation, new weights and a
+   predecessor link atomically. Preserve the old version.
+3. Continue the same cycle. A later read carries an assignment of choice ids to branches.
+   Join only compatible assignments. Shared facts are readable in all branches.
+   Conditional writes point to their parent witness. A branch cannot consume its rival's
+   transfer debit. Only an explicit resolution with justification can promote branch-local
+   effects to facts. A high posterior alone does not prove a relation.
+4. For missing inputs keep the operation reference and edges to the unresolved roles.
+   Wake through the normal address phase when a dependency version changes. A change
+   on either endpoint suffices. Deduplicate by witness and dependency revision. No work
+   runs for a still-missing input. Detect cycles by unchanged revisions and charge attempts
+   to the same cycle budget. A deferred descriptor makes no assertion about its output.
+5. Reuse a pure execution only for identical program content, ordered typed inputs,
+   versions, relevant environment and execution semantics, including resource limits.
+   Reuse the immutable output, never the caller's effects. Keep reverse dependencies.
+   Merge entire future states only with a proof of identical future observations,
+   transitions and effects under every legal continuation and edit. Otherwise retain
+   separate witnesses. Equal surface, equal value and equal hash alone are insufficient.
+   Indexes are rebuildable from graph and model data.
+
+An exact duplicate of the same witness and evidence event has one vote. Independent
+observations need distinct evidence ids. Distinct mutually exclusive explanations have
+separate shares of a normalised choice. A shared ancestor's likelihood is applied once
+per path, never multiplied again at a join. Reaching one state by several traversals
+does not license summing them. Require a disjoint partition or deduplicate before scoring.
+
+## Bounded uncertainty
+
+Separate retained ambiguity from omitted mass. A 50/50 pair can be retained exactly with
+zero approximation error. Charge discovery, pending witnesses, dependency edges, work,
+live bytes, depth and age to caller-declared limits. Record retained, refused, deferred
+and omitted mass separately with reasons. A work limit is not evidence against a branch.
+
+For exact pre-execution weights, retain suspended descriptors and sum their mass.
+For a bounded frontier use the total upper bound from the joint proposal. If prior
+omitted mass is at most r and the retained conditional distribution gives observation
+likelihood L, a worst-case posterior omitted share is r / (r + (1-r)L). This assumes
+an omitted likelihood at most one and a nonzero denominator. For r = 0.01 and L = 0.001
+it exceeds 0.90. Re-expand or explicitly lose the guarantee. Never carry a one-step
+epsilon forward unchanged. When the retained row has zero likelihood, seek omitted
+support before declaring the observation impossible. Do not promote a branch because
+its competitors exceeded a budget. A bounded approximate emission needs an explicit
+residual explanation, with no invented source binding.
+
+## Discriminating engineering checks
+
+The permanent test in crates/qlm-block/src/cycle/selection/deferred.rs supplies two
+different directed roles and a common surface Token. It uses Walk, Selection, GraphWrite,
+apply_writes and Reduction. A single emitted id leaves two equal weights on that Token.
+A later cue points to evidence giving likelihoods 3/4 and 1/4. Reversing this edge
+reverses the next-id probabilities. Changing only the losing branch's successor moves
+its mass to a third id with the winner bit-identical. The old weights and both role
+edges remain intact. Clones isolate the two counterfactual trials only. Both alternatives
+within each trial use the same graph. The fixture explicitly schedules writes and uses
+supplied likelihoods. It neither runs a learned session nor proves general branch isolation.
+
+Before delivery, repeat through the composed session with intervening neutral words,
+prefix replay, edit reversal, alias duplication, all-refused and capacity tests.
+
+| Case | Discriminator |
+|---|---|
+| Counted gate and MEAN2 | Retain compatible operand descriptors on low-count prefixes. Measure availability, selected operation and causal intervention separately. Preserve the failed frozen gate. |
+| Pronoun | Two antecedents yield the same pronoun. A later relation favours one. Swapping that relation reverses the next prediction with no entity renaming. |
+| Ownership | Ambiguous donor yields two conditional histories. No mixed debit and credit from different branches. Reversing the source leaves the unchosen holding intact. |
+| History | Retrieve, derive and recall the same number. A later question about its origin selects the appropriate version. Editing the current holding leaves the earlier one intact. |
+| Suspension and reuse | Bind either previously missing role. Resume once per changed dependency. Duplicate aliases add zero probability and zero program executions. Distinct witnesses sharing pure work survive separate edits. |
+
+These are requirements on addressing, weighted selection and graph settlement in the
+existing driver. Execution remains bounded through qlm_program::exec. No private store,
+solver, new learning rule or language-specific routing is proposed. E3 review must cover
+branch compatibility, omission guarantees and promotion policy before fitting.
+
+## Live session probe and the production boundary
+
+`crates/qlm-block/tests/deferred_session.rs` registers a **test-only** operator via
+StepOperator::Other on a synthetic model. It has fixed likelihood rows and no mutable
+state. ComposedSession runs the ordinary distribution driver, push, settlement and
+atomic graph writes. Two Token occurrences are the distinct witnesses. The fixture
+seeds them at the second push. Each following Token has weighted edges to both sources
+and an edge to the previous version. Walk starts at the latest Token. Selection projects
+the addressed weights and supplied conditional distributions into one observable row.
+
+Two common observations and END have equal likelihood under the two witnesses. Their
+odds stay 99:1, including across the sentence boundary. The next observation has a
+likelihood ratio of 9,801 in favour of the minority. Its posterior is now 99%, and the
+next prediction reverses. Only the preceding posterior and the referenced source nodes
+are read for that update. No prefix scan, replay or change of epoch drives the reversal.
+
+A separate intervention uses TokenSet on the second source in the closed sentence.
+This edit deliberately replays the committed log in a new epoch. Equalising the source
+symbols equalises the likelihoods and restores the original 99:1 odds while preserving
+both occurrences. The inverse edit uses the original epoch stamp and restores every
+prediction bit. Replay checks compare graph and story stores after the live reversal,
+the edit and its inverse. The probe tests the existing push path, with supplied emission
+data and an explicit two-witness settlement policy. It neither acquires those likelihoods
+nor changes retention for other reads. The 1% witness never leaves the graph.
+
+### Minimum change to the unified lifecycle
+
+| Event | Existing seam and required effect |
+|---|---|
+| Observe | A push durably records the id and origin. Associate it with the pre-observation action set and expression cursor. Do not mark any interpretation true. |
+| Reweight | advance/settle produces a new immutable posterior version and predecessor edge for each compatible scope. Apply its writes atomically with observation. On refusal roll back both. |
+| Commit | Invoke the existing Result commit operation only on explicit resolution, with a compatible dependency closure and a reason. Committing a word is insufficient. |
+| Retire | Replace unconditional end-of-offer expiry for joint decisions with reachability from pending versions, durable facts and history. Release scratch promptly. Log contradictions, explicit withdrawals and resource truncation separately. |
+
+No new session loop is needed for word-level retention. Move the fixture's scheduling
+responsibility into the common proposal and settlement contract before adoption. Model data
+must supply eligibility, conditional likelihoods and settlement references. A shared decision
+must distinguish the consuming word boundary from intermediate spelling ids, cache the
+actual proposal used for prediction, and preserve enough evidence to reproduce an unscored
+push. A token edit invalidates descendants from the changed version, whereas a prospective
+cue adds a new version. Rebuild from authoritative transitions on historical edits when
+necessary. Test both paths independently.
+
+For shared work, change the driver from discarding duplicate templates to grouping
+eligible **pure** applications by a checked execution key after scoring. Charge discovery
+per witness, execution per distinct key and fan-out per dependency edge. Keep one output
+payload with separate result witnesses and parent assignments. Replay must recover these
+links without a memo table. If a dependency changes, detach only the affected witnesses.
+A mutable effect, branch-specific read or different execution budget requires a distinct
+application unless equivalence is proved. The live fixture demonstrates persistent weights,
+not this driver optimisation.
+
+## Production status: D1 (owner ruling, 18 December: option B)
+
+**Observations are authoritative.** The derivations that support an observation stay conditional graph state: each
+is addressable on its own, and replay can reconstruct it. Since #216 the numeric read's offer asks for and commits
+nothing. When the offer ends, the saying holds every Result that explains the said value (`expresses`), and the
+rest expire. One predicate, `cycle::selection::is_held` (committed, or expressed by a Token), decides three things:
+- what survives an offer (`lifetime::retiring`);
+- what a mention may be re-pointed to (`graph_edit::repoint`);
+- what a read reports (`ReadView::held`).
+
+A Result is in one of four states, and the eventual model needs all four:
+
+| State | Meaning | On the graph | Survives reconstruction as |
+|---|---|---|---|
+| Observed | something was said | a Token with `said/value` and its author | authoritative |
+| Held | an interpretation still has support | a Result some Token `expresses` | derived: replay regenerates it |
+| Committed | evidence establishes the conclusion | `status/committed` on the Result and its dependency closure | authoritative: a reconstruction that changes it is refused |
+| Retired | the interpretation no longer warrants retention | `status/expired` (or `rejected` for a contradiction) | derived |
+
+No production mechanism commits today. That is an intermediate state, not the design: commitment stays a required,
+independent decision. Its refusal contract is kept by a direct regression test (`token_edit::
+a_token_edit_that_would_change_a_committed_result_is_refused_with_nothing_changed`), and the same edit without the
+commitment is accepted.
+
+## Commit: the evidence requirements (proposed, for owner and guardian review)
+
+A Result is committed only through `cycle::selection::commit`, and only when all of the following hold:
+1. **A typed reason.** The decision names its reason from a closed set:
+   - `Resolved`: the posterior of its choice scope, over the alternatives compatible with every observation so far,
+     reaches a threshold;
+   - `Sole`: after retirement it is the only compatible alternative, and the omitted mass is under a declared bound;
+   - `Asserted`: a logged intervention or a verified capability states it.
+
+   Observation alone is never a reason: committing a word is not enough.
+2. **Model data, not code.** Thresholds and bounds come from the checkpoint with their provenance. There are no
+   constants in the engine, and a checkpoint without them never commits.
+3. **Logged and replayable.** The commit is a logged transition, so replay reproduces it. A commit that replay cannot
+   reproduce is refused, which is the regression test above.
+4. **The whole closure.** Everything the Result was derived from is committed with it (existing behaviour).
+5. **Explicit withdrawal.** A committed Result is retired only by an explicit withdrawal with a reason (a
+   contradiction, an intervention), never by expiry or by budget.
+
+## D2: consuming the held alternatives
+
+`frame_state::said_result` reduced a saying to one Result: the highest weight, then the lowest id. A later read
+whose mention says 7 computed from 3 + 4 alone, and 4 + 3 had no dependants. `said_results` replaces it, and nothing
+is chosen:
+- **A mention is identified with every Result its saying holds.** One identity write (C3, `GraphWrite::Identity`,
+  reason `Said`) sets its whole candidate set, with the saying's `expresses` weights kept unnormalised;
+  `cycle::identity::resolve` is the one normaliser. With one held Result the mention is that Result, unchanged
+  from T3 ("identity is the node"). With several, the identity is unresolved, and the mention node itself is the
+  operand, standing for the set. This is ABSYS's discipline: an unresolved identity waits; it is not guessed.
+- **The computation is shared.** Every witness carries the mention's value (a set whose witnesses differ in value is
+  refused as malformed), so the later derivation runs once. Its Result is `derived_from` the mention, whose identity
+  edges reach every witness: one payload, separate witnesses.
+- **Re-pointing replaces the set.** A re-point replaces the whole set with the one held Result it names. The record's
+  `from` is none for an unresolved set.
+- **The views.** `MentionView::is` is the resolved identity (exactly one). `MentionView::identities` lists every
+  witness with its weight. Python's `mentions()` has the same `is` and `identities` keys, and `reads()` has `held`.
+
+**Tested:**
+- a said 7 holding 3 + 4 and 4 + 3 is a mention with two equal-weight identities, in digit and in spelled form;
+- a later read's derivations from it are `derived_from` the mention, never from one witness alone;
+- both witnesses stay held;
+- every other qlm-block test is unchanged, including the next-distribution and parity tests (the alternatives agree
+  in value, so D2 is a mechanical-refactor change for prediction).
+
+**Acceptance (guardian.md, D2 · reuse):** `tests/cases/d2_reuse.rs`, on ordinary input through the composed session.
+"3 and 4 and 4" has two 4s, so the said 7 has two derivations with different parents, plus their reversed orders.
+- **Reuse:** the said 7's mention is identified with all four witnesses. The weights are the saying's, kept
+  unnormalised; the reason is `Said`; the shares sum to one. All four stay held, and none is committed.
+- **One computation:** a later read's derivations that use the 7 are `derived_from` the mention, never from a
+  single witness.
+- **Independent invalidation:** an edit of the second 4 makes its two witnesses, and the later Results that used
+  that 4 directly, history. The other witnesses, the 7 and the later Results that use it with another operand stay
+  current. A further edit of the 3 leaves the 7 with no current witness, so the 7 and everything computed from it
+  become history.
+- **History stays:** historical witnesses stay held, and replay is equal.
+- **Evaluated once (constitution rule 4):** the later read's 3 + 4 over the earlier question's mentions is each held
+  witness itself. `cycle::invoke` addresses an equivalent retained Result through the graph's reverse
+  `derived_from` index before executing: same provenance (the operation's content id), same ordered operands, same
+  level, retained (held or committed) and eligible. The step is `Applied { reused: true }` and spends no work; the
+  driver accepts a reused step only when it wrote nothing. A reused Result is held to the read's bounds on the value,
+  as a fresh one is: the caller's result bound (`ResultBound`, a cut) and the ALU's result bits (`Bound`). It is
+  not held to the execution's limits (steps, work bits), since nothing executes. **Semantic change, declared:**
+  because a reused step spends no work, a read's derivation set can depend on what earlier reads left held whenever
+  its work budget binds. The gate's budgets never bind, so the gate is unaffected. Ambiguity is decided on distinct
+  Result nodes (a repeated operand, `x + x`, is one Result). Two distinct retained equivalents, or eligibility the
+  graph cannot decide, are `RefusalReason::Undecided`: not an evaluation, but a cut (`CutBy::Undecided`), so
+  the search is not complete. It is a cut under both `OnStateRefusal` policies, since it is not a malformed state
+  write. **Temporary (DB-39, Q-systems, with D4's pending work):** rule 3 wants both equivalents kept as
+  alternatives, not the step refused. Exit: an application with two retained equivalents, or undecidable
+  eligibility, yields a pending record or both candidates, and no `Undecided` refusal remains. A read's own
+  fresh candidates are never retained, so within one read nothing merges and the derivation set is unchanged.
+  `read_log::view` bounds a read's Results by the Goal's record count (`QuantityTypes::records`), not by id order.
+  Still re-derived: offers that expired unheld (each word start's read derives its frame afresh). Reusing them would
+  revive expired Results, which needs a ruling on expiry, not a lookup.
+
+**Not met (open, Q-systems):**
+- **The reversal in production ("the initially weaker explanation wins and the subsequent prediction changes").**
+  Still open. No production reader yet makes a prediction depend on which witness a mention resolves to, and no
+  production writer constructs the holder relation it needs.
+  It closes when S3 constructs `quantity.holder` from text and L1 (ROLE-ADDRESS-001) reads it, or through D3.
+  Exit test: a relation edit reweights the 7's witnesses, the next distribution moves, and the inverse edit restores it.
+- `graph_edit::derives_from` checks re-point cycles through `derived_from` only. The write plan refuses a cycle
+  over `DEPENDENCY`, so this check is now redundant, and it should be deleted in favour of that refusal.
+
+**Infrastructure acceptance with supplied state** (owner ruling, 19 December). This is not the production reversal
+above.
+- `d2_reuse::supplied_holder_evidence_reverses_the_weaker_witness_of_a_said_value_and_nothing_else_moves`.
+- **Fixture:** "3 and 4 and 4 and 4", with a said 7. Its six witnesses (3 + each 4, in both orders) are held with
+  equal weight. Holders are supplied through C1 with provenance `Supplied`, in S3's relation (`quantity.holder`
+  from mention to the holder's Token, whose identity names the Entity): Tom holds the 3, Lily the first two 4s,
+  Sam the third.
+- **The weaker reading** is Tom's 3 with Sam's 4, a third of the prior.
+- **Evidence** "Tom and Sam have 7" (holder edges on the 7) reverses it to ≥ 0.99 under a fixture
+  `ReweightPolicy { floor: 1e-3 }`.
+- **Controls:**
+  - "Tom and Lily" keeps the stronger reading;
+  - evidence consistent with every witness moves nothing;
+  - value-only evidence moves nothing;
+  - a floor of zero keeps inconsistent witnesses in place at share zero;
+  - evidence no witness meets is `Unsupported`, typed.
+- **Nothing commits or retires.** The posterior is derived, deterministic and stored nowhere.
+- **The rule** is `cycle::identity::posterior`: the evidence weight times `max(likelihood, floor)`, normalised by the
+  one normaliser. D3 uses the same rule with the role read's offers as the likelihood. Here the likelihood is
+  `quantity::holders::likelihood`: 1 if the witness's operand holders are among the total's holders, else 0.
+- **Not covered:** replay of the supplied state (temporary exception DB-38, register on #218; owner S3). It is
+  applied outside the session's log, so a replay does not rebuild it. Exit: holder writes go through the session
+  log, and replay of a session with holders is equal, tested with at least two holders and a namesake. The posterior is a function of the graph, and it is recomputed on whatever graph holds the evidence.
+
+D3 (learned reweighting, where the alternatives differ) is measured against B2Y on quality, not parity.

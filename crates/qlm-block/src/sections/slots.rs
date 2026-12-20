@@ -33,7 +33,8 @@ pub(super) const NAME: &str = "slots";
 #[derive(Clone, Debug, PartialEq)]
 pub enum SlotRead {
     /// The learned read ([`crate::SlotSession::next_log_probs`]) with its tables.
-    Learned(Box<ReadTables>),
+    /// Shared ([`std::sync::Arc`]): a composition built from these sections holds the same tables.
+    Learned(std::sync::Arc<ReadTables>),
     /// The fixed-strength read ([`crate::SlotSession::boost`]).
     Boost { gamma: f64 },
 }
@@ -244,7 +245,7 @@ pub(super) fn from_section(ck: &Checkpoint, v: &Value, v1: usize) -> Result<Slot
     }
     let rv = s.get("read")?;
     let read = match rv.get("kind").and_then(Value::as_str) {
-        Some("learned") => SlotRead::Learned(Box::new(learned(ck, rv)?)),
+        Some("learned") => SlotRead::Learned(std::sync::Arc::new(learned(ck, rv)?)),
         Some("boost") => {
             let r = Sec::new(&format!("{}.read", s.name), rv, &["kind", "gamma"])?;
             let gamma = r.real("gamma")?;

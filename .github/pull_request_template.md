@@ -1,0 +1,37 @@
+<!-- Every production PR answers these (AGENTS.md, the constitution). Docs-only and test-only PRs may answer "n/a". -->
+
+<!-- At every major integration milestone, link the independent three-part review
+from docs/architecture/guardian.md#major-integration-review on the combined SHA.
+Record pending verdicts explicitly. Keep the seven headings. -->
+
+## What did we unify?
+<!-- Architecture review. Which predictions still work without the graph relationships? -->
+<!-- Give the Rust CLI reproduction without Python, including acquisition and inference
+where applicable. Trace the same graph evidence through both. Name any untested stages. -->
+
+## What did we remove?
+<!-- Link the deletion diff, migrated callers and Python debt IDs before and after.
+Identify any independent references and show that their outputs cannot enter the model. -->
+
+## Which principle does this advance?
+
+## Where is semantic identity preserved?
+<!-- Information loss review. Which distinctions survive each reduction for future reads?
+Show how one dependency can change without invalidating another. -->
+
+## Relationship-only intervention
+<!-- Causal behaviour review. Give the predicted direction, removal, irrelevant-edge,
+renumbering, undo and replay results. At milestones link the fixed-population ablations,
+signed bits lost, changed distributions and coverage per read and overall. -->
+<!-- Can changing only a relationship (words, values and parameters fixed) demonstrate the effect? Name the test. -->
+
+## Missing, ambiguous or exhausted
+<!-- Apply docs/architecture/guardian.md#evidence-integrity. Which typed outcome reaches the next
+consumer? What justifies commitment? For a reproduced defect, link the regression and its control. -->
+
+## Behaviour against B2Y
+<!-- Declare the affected scope. Give exact parity evidence against the PR base for equivalent
+and unaffected behaviour, including deterministic replay. For semantic changes name the new
+information, controlling edge, deletion and expected direction. Report relevant and irrelevant
+interventions at fixed words and weights. Separate supplied fixtures from learned behaviour.
+Give held-out quality, generalisation, cost and regressions against frozen B2Y or list gaps. -->

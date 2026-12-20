@@ -117,6 +117,43 @@ impl PyComposition {
         })
     }
 
+    /// The same composition with the numeric read's address table (minimal native E3; model data): the value and
+    /// Boolean reads' weights keyed by graph features instead of words. `families` in key order (of "R", "Q", "P",
+    /// "K", "c1", "c2"), `bins` one list per family (edges strictly increasing from 0 for R, Q and P; empty for the
+    /// others), `classes` an acquired class per base id (-1: no class), `value_gate` and `boolean_gate` CountedGates
+    /// keyed by the families' strings (qlm_block::compose::AddressTable). Write it with `write_sections(compose=...)`.
+    #[pyo3(signature = (families, bins, classes, value_gate, boolean_gate=None))]
+    fn with_address(
+        &self,
+        families: Vec<String>,
+        bins: Vec<Vec<u64>>,
+        classes: Vec<i64>,
+        value_gate: PyRef<'_, PyCountedGate>,
+        boolean_gate: Option<PyRef<'_, PyCountedGate>>,
+    ) -> PyResult<PyComposition> {
+        let classes: Vec<u32> = (classes.iter())
+            .map(|&k| match k {
+                -1 => Ok(0),
+                k if (0..u32::MAX as i64 - 1).contains(&k) => Ok(k as u32 + 1),
+                k => Err(PyValueError::new_err(format!(
+                    "class {k}: -1 or a class index"
+                ))),
+            })
+            .collect::<PyResult<_>>()?;
+        let a = b::compose::AddressTable::new(
+            families,
+            bins,
+            Arc::new(classes),
+            Arc::new(value_gate.inner.clone()),
+            boolean_gate.map(|g| Arc::new(g.inner.clone())),
+            self.inner.v1(),
+        )
+        .map_err(err)?;
+        Ok(PyComposition {
+            inner: Arc::new(self.inner.with_address(Some(a)).map_err(err)?),
+        })
+    }
+
     /// The configuration (its JSON form).
     #[getter]
     fn config(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
@@ -161,7 +198,7 @@ impl PyComposition {
         Ok(PyComposedSession {
             inner: match admission {
                 None => s,
-                Some(a) => s.with_admission(a),
+                Some(a) => s.with_admission(a).map_err(err)?,
             },
         })
     }
@@ -203,17 +240,138 @@ pub struct PyComposedSession {
 
 #[pymethods]
 impl PyComposedSession {
+    /// Read once with a live observer. This opens the same read as next_log_probs.
+    fn next_with_evidence<'py>(
+        &mut self,
+        py: Python<'py>,
+    ) -> PyResult<(Bound<'py, PyArray1<f64>>, Py<PyAny>)> {
+        let (lp, report) = self
+            .inner
+            .next_with_evidence()
+            .map_err(|e| err(format!("evidence: {e:?}")))?;
+        Ok((
+            lp.into_pyarray(py),
+            crate::to_py_json(py, &report.to_json())?,
+        ))
+    }
+
+    /// As-of read evidence before a pushed id or at the current boundary.
+    fn evidence(&self, py: Python<'_>, position: usize) -> PyResult<Py<PyAny>> {
+        let report = self
+            .inner
+            .evidence(position)
+            .map_err(|e| err(format!("evidence: {e:?}")))?;
+        crate::to_py_json(py, &report.to_json())
+    }
+
     /// What produced this session's results, for a run's record: {"model_id", "derivation" (None: the
     /// checkpoint as it is), "engine_revision", "admission" (the policy, or "off"), "routes" ("model"),
     /// "composition" (the id of the checkpoint it was read from), "read_policy" ("composition": its own
     /// scorer, "none": no numeric read)}. The last three are "untracked" where the caller gave them, as a
     /// registered read policy: the record then does not identify what ran.
     fn record(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
-        crate::to_py_json(py, &self.inner.record())
+        let r = crate::to_py_json(py, &self.inner.record())?;
+        crate::compose_graph::stamp_record(py, r.bind(py), self.inner.epoch())?;
+        Ok(r)
+    }
+
+    /// The id of the engine's supplied operation set (SHA-256 of its entries' content ids, in operation order), in
+    /// which this session's supplied Results name their entries.
+    fn supplied_set(&self) -> PyResult<String> {
+        (self.inner.supplied_set().map(String::from)).map_err(PyValueError::new_err)
+    }
+
+    /// A copy of the session's working graph now (a `qlm.Graph`; writing to it does not reach the session).
+    fn graph(&self) -> PyResult<crate::graph::PyGraph> {
+        crate::compose_graph::snapshot(&self.inner)
+    }
+
+    /// The mentions the numeric read wrote: [{node, token, value, is}] in Token order.
+    fn mentions<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        crate::compose_graph::mentions(py, &self.inner)
+    }
+
+    /// Every numeric read that kept a Goal (reads that kept none are not listed): [{step, goal, operands, results,
+    /// committed, said}].
+    fn reads<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        crate::compose_graph::reads(py, &self.inner)
+    }
+
+    /// Intervention: applies a typed graph edit (a qlm.observe request: TokenSet, MentionValue, MentionRepoint, SlotSet,
+    /// SlotMove, SlotClear, ControlEdge), named in `record()["interventions"]`; refused with nothing changed, raising what the edit's
+    /// family raises (crate::compose_edit). The one graph-edit entry point.
+    fn apply_graph_edit(&mut self, py: Python<'_>, edit: Bound<'_, PyAny>) -> PyResult<()> {
+        crate::compose_edit::apply_graph_edit(&mut self.inner, &edit, py)
     }
 
     fn next_log_probs<'py>(&mut self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
         Ok(self.inner.next_log_probs().map_err(err)?.into_pyarray(py))
+    }
+
+    /// The story's stores at the current position, for diagnosis (one entry point: the index check, the replay check
+    /// and the split together), keyed by `STORY_DIAGNOSTICS_KEYS`:
+    /// - "indexes": None when every store the story keeps beside its Token nodes is their index (check_indexes), else
+    ///   {"store", "error"} for the first that is not;
+    /// - "replay": None when the session is its own reconstruction (its committed transitions run again from
+    ///   construction give the same graph, every node, row and edge bit for bit at the same ids, and the same story
+    ///   stores); else {"refused": the reconstruction's refusal kind} or {"where": "graph" or "store", "difference":
+    ///   the first difference}. It runs the whole log again: a check for the end of a story, not for every position;
+    /// - "unclassified": the type names on the document graph in neither category (authoritative or derived): a store
+    ///   with hidden authority; empty for a compliant composition;
+    /// - "split": {"block": the block's own logits, "terms": [{"kind": "lookup" or "decayed", "contribution"}] in order
+    ///   (block plus the contributions, added in order, is base bit for bit), "base": the base logits, "corrected":
+    ///   the story corrections applied to base}.
+    ///
+    /// Transitional: it folds into the unified observation surface (INTROSPECT) by 2026-12-23; until then the only new
+    /// Python method of the unification branch.
+    fn story_diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
+        use diagnostics_keys as k;
+        let story = self.inner.base();
+        let out = PyDict::new(py);
+        match story.check_indexes() {
+            Ok(()) => out.set_item(k::INDEXES, py.None())?,
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item(k::STORE, e.store())?;
+                d.set_item(k::ERROR, e.to_string())?;
+                out.set_item(k::INDEXES, d)?;
+            }
+        }
+        match self.inner.replay_difference() {
+            Ok(None) => out.set_item(k::REPLAY, py.None())?,
+            Ok(Some(diff)) => {
+                let d = PyDict::new(py);
+                let at = match diff {
+                    b::compose::reconstruct::ReplayDifference::Graph(_) => k::IN_GRAPH,
+                    b::compose::reconstruct::ReplayDifference::Store(_) => k::IN_STORE,
+                };
+                d.set_item(k::WHERE, at)?;
+                d.set_item(k::DIFFERENCE, diff.to_string())?;
+                out.set_item(k::REPLAY, d)?;
+            }
+            Err(e) => {
+                let d = PyDict::new(py);
+                d.set_item(k::REFUSED, e.kind())?;
+                out.set_item(k::REPLAY, d)?;
+            }
+        }
+        out.set_item(k::UNCLASSIFIED, self.inner.unclassified_types())?;
+        let s = story.story_split();
+        let split = PyDict::new(py);
+        split.set_item(k::BLOCK, s.block.into_pyarray(py))?;
+        let terms = (s.terms.into_iter())
+            .map(|t| {
+                let d = PyDict::new(py);
+                d.set_item(k::KIND, t.kind.name())?;
+                d.set_item(k::CONTRIBUTION, t.contribution.into_pyarray(py))?;
+                Ok(d)
+            })
+            .collect::<PyResult<Vec<_>>>()?;
+        split.set_item(k::TERMS, terms)?;
+        split.set_item(k::BASE, s.base.into_pyarray(py))?;
+        split.set_item(k::CORRECTED, s.corrected.into_pyarray(py))?;
+        out.set_item(k::SPLIT, split)?;
+        Ok(out)
     }
 
     /// The stack's distribution over the base vocabulary at the current position (before the
@@ -282,7 +440,7 @@ impl PyComposedSession {
     }
     /// The stack's slot memory {key: {slot: (value, time)}}, or None without a slots stage.
     fn slot_state<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
-        let Some(entries) = self.inner.slot_entries() else {
+        let Some(entries) = self.inner.slot_entries().map_err(err)? else {
             return Ok(None);
         };
         let d = PyDict::new(py);
@@ -303,6 +461,12 @@ impl PyComposedSession {
     #[getter]
     fn pushed(&self) -> usize {
         self.inner.pushed()
+    }
+    /// Whether the session has ended: a request failed and could not be rolled back (an engine fault). Every other
+    /// failed read, push or edit is rolled back to the committed transitions, and the session goes on.
+    #[getter]
+    fn broken(&self) -> bool {
+        self.inner.broken()
     }
     /// The document's BASE token stream, in order (the engine's own record): the base-vocabulary ids that reached
     /// the base story session. Not every id pushed: with the open vocabulary, a spelled word's SPELL, character and
@@ -361,10 +525,122 @@ impl PyComposedSession {
     fn stages(&self) -> Vec<&'static str> {
         self.inner.stage_kinds()
     }
+
+    /// The computation reads' rows over `ids` (pushed as observed text), for fitting outside the engine
+    /// (INVOKE-001 §2): one dict per chosen word start, the engine's own computation (see
+    /// `qlm_block::compose::InvokeRow`): `t`, `word`, `y`, raw `features` (R, Q, K, w1, w2, c1, c2, M, P),
+    /// `log_p_lang` (below the reads), `log_p_v1` (today's composition), `answered`, `continues`, `min_lam`, and
+    /// per read (`value`, `boolean`) its `lam`, `l` (the target's probability under the read), `count`,
+    /// `sayable` and `top` [{node, value, q, c_res}]. `positions`: "all", "numbers" (target word is a number) or
+    /// a list of word indices. `every`: run the derivations at every word start, whatever today's gate.
+    /// `classes`: an acquired word-class table (model data). `evidence` (req 40): `(max_rows, max_candidates)`, the
+    /// caller's caps; the value read then also carries `terms`: every candidate with its scorer terms
+    /// and vectors keyed by sentence (None for the question). Ops carry names and optional capability ids.
+    /// With no derivations, terms is {none: boolean | across_sign | no_goal}. Otherwise it is
+    /// [{item, node, level, ops, score, terms: [{earlier, score} | {bucket, weight} | {dense, sentence, value}]}],
+    /// checked by the engine to make the read's probabilities bit for bit; past a cap, or under a caller's policy
+    /// (no terms), refused. No defaults hide a bound: all but `classes` and `evidence` are given.
+    #[pyo3(signature = (ids, top_k, every, positions, classes=None, evidence=None))]
+    fn invoke_rows(
+        &mut self,
+        ids: Vec<i64>,
+        top_k: usize,
+        every: bool,
+        positions: &Bound<'_, PyAny>,
+        classes: Option<std::collections::HashMap<String, String>>,
+        evidence: Option<(usize, usize)>,
+    ) -> PyResult<Vec<Py<PyAny>>> {
+        let py = positions.py();
+        let ids = self::ids(&ids, "invoke_rows")?;
+        let positions = match positions.extract::<String>() {
+            Ok(s) if s == "all" => b::compose::RowPositions::All,
+            Ok(s) if s == "numbers" => b::compose::RowPositions::Numbers,
+            Ok(s) => {
+                return Err(PyValueError::new_err(format!(
+                    "positions '{s}': \"all\", \"numbers\" or word indices"
+                )))
+            }
+            Err(_) => b::compose::RowPositions::Words(positions.extract()?),
+        };
+        let cfg = b::compose::InvokeRowsConfig {
+            top_k,
+            every,
+            positions,
+            classes,
+            evidence: evidence.map(|(max_rows, max_candidates)| b::compose::EvidenceCaps {
+                max_rows,
+                max_candidates,
+            }),
+        };
+        let rows = self.inner.invoke_rows(&ids, &cfg).map_err(err)?;
+        rows.iter()
+            .map(|r| crate::to_py_json(py, &r.to_json()))
+            .collect()
+    }
 }
 
 pub(crate) fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyComposition>()?;
     m.add_class::<PyComposedSession>()?;
+    // the names story_diagnostics reports: the stores of check_indexes, the kinds of readout terms
+    use b::story::index_names as names;
+    let stores = [
+        names::STORE_COUNTS,
+        names::STORE_MEMORY,
+        names::STORE_TERMS,
+        names::STORE_STORY_READ,
+        names::STORE_DECAY,
+    ];
+    m.add("STORY_INDEX_STORES", stores.to_vec())?;
+    m.add("STORY_TERM_LOOKUP", b::story::TERM_LOOKUP)?;
+    m.add("STORY_TERM_DECAYED", b::story::TERM_DECAYED)?;
+    let keys = PyDict::new(m.py());
+    for (name, key) in diagnostics_keys::ALL {
+        keys.set_item(name, key)?;
+    }
+    m.add("STORY_DIAGNOSTICS_KEYS", keys)?;
+    m.add("RECORD_EPOCH", b::compose::RECORD_EPOCH)?;
+    crate::compose_graph::register(m)?;
     Ok(())
+}
+
+/// The keys and values of `ComposedSession.story_diagnostics`'s dict (Python: `STORY_DIAGNOSTICS_KEYS`, by name).
+mod diagnostics_keys {
+    pub const INDEXES: &str = "indexes";
+    pub const STORE: &str = "store";
+    pub const ERROR: &str = "error";
+    pub const REPLAY: &str = "replay";
+    pub const REFUSED: &str = "refused";
+    pub const WHERE: &str = "where";
+    pub const DIFFERENCE: &str = "difference";
+    pub const IN_GRAPH: &str = "graph";
+    pub const IN_STORE: &str = "store";
+    pub const SPLIT: &str = "split";
+    pub const BLOCK: &str = "block";
+    pub const TERMS: &str = "terms";
+    pub const KIND: &str = "kind";
+    pub const CONTRIBUTION: &str = "contribution";
+    pub const BASE: &str = "base";
+    pub const CORRECTED: &str = "corrected";
+    pub const UNCLASSIFIED: &str = "unclassified";
+    /// (name, key), for Python.
+    pub const ALL: [(&str, &str); 17] = [
+        ("indexes", INDEXES),
+        ("store", STORE),
+        ("error", ERROR),
+        ("replay", REPLAY),
+        ("refused", REFUSED),
+        ("where", WHERE),
+        ("difference", DIFFERENCE),
+        ("in_graph", IN_GRAPH),
+        ("in_store", IN_STORE),
+        ("split", SPLIT),
+        ("block", BLOCK),
+        ("terms", TERMS),
+        ("kind", KIND),
+        ("contribution", CONTRIBUTION),
+        ("base", BASE),
+        ("corrected", CORRECTED),
+        ("unclassified", UNCLASSIFIED),
+    ];
 }

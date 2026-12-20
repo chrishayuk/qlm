@@ -33,6 +33,7 @@ fn bad<T>(s: String) -> Result<T> {
 /// composition itself, or deliberately wants the base model, says so with
 /// [`Model::from_checkpoint_base_only`]. A test keeps the lists in step.
 pub const SUPPORTED: &[&str] = &[
+    crate::occurrence::FEATURE,
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,
@@ -122,6 +123,7 @@ impl Model {
     /// base model with [`Model::from_checkpoint_base_only`].
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
+        super::native_config::check_checkpoint(ck)?;
         let comp = composition_features(ck)?;
         if !comp.is_empty() {
             return bad(format!(
@@ -140,7 +142,26 @@ impl Model {
     /// wants the base model alone. Every other requirement is checked as by
     /// [`Model::from_checkpoint`].
     pub fn from_checkpoint_base_only(ck: &Checkpoint) -> Result<Self> {
+        Self::base_only(ck, || crate::sections::ModelSections::from_checkpoint(ck))
+    }
+
+    /// As [`Model::from_checkpoint_base_only`], with the checkpoint's model sections already read
+    /// ([`crate::sections::ModelSections::from_checkpoint`] of the same checkpoint, as
+    /// [`crate::Sections::from_checkpoint`] reads them): a caller that has read the sections moves them in, so
+    /// they are neither read nor held twice. The checks and their order are [`Model::from_checkpoint_base_only`]'s.
+    pub fn from_checkpoint_base_only_with(
+        ck: &Checkpoint,
+        sections: crate::sections::ModelSections,
+    ) -> Result<Self> {
+        Self::base_only(ck, || Ok(sections))
+    }
+
+    fn base_only(
+        ck: &Checkpoint,
+        model_sections: impl FnOnce() -> Result<crate::sections::ModelSections>,
+    ) -> Result<Self> {
         ck.check_requires(SUPPORTED)?;
+        super::native_config::check_checkpoint(ck)?;
         let d = cfg_usize(ck, "d")?;
         let dq = cfg_usize(ck, "dq")?;
         // the addressing arrays are dq + 1 wide: a dq with no successor is refused, never wrapped or overflowed
@@ -321,7 +342,7 @@ impl Model {
             (Err(_), false) => model,
         };
         let model = model.with_heads_from(ck)?;
-        let model = crate::sections::ModelSections::from_checkpoint(ck)?.apply(model)?;
+        let model = model_sections()?.apply(model)?;
         if let Some(a) = ck.config("arm").and_then(|x| x.as_str()) {
             if a != model.arm.name() {
                 return bad(format!(
@@ -521,13 +542,21 @@ fn role_block(
     };
     let scl = arr("scl", vec![1])?[0];
     let hmm = if with_hmm {
-        Some(Hmm::new(
-            k,
-            v + 1,
+        let (pi, a, e) = (
             arr("pi", vec![k])?,
             arr("a", vec![k, k])?,
             arr("e", vec![k, v + 1])?,
-        ))
+        );
+        for (name, x) in [("pi", &pi), ("a", &a), ("e", &e)] {
+            if x.iter().any(|&p| p < 0.0) {
+                return bad(format!("{prefix}_{name} has a negative probability"));
+            }
+        }
+        // a word no state emits makes the filter's posterior 0/0 when it is read
+        if let Some(y) = (0..v + 1).find(|&y| (0..k).all(|s| e[s * (v + 1) + y] == 0.0)) {
+            return bad(format!("{prefix}_e: word {y} is emitted by no state"));
+        }
+        Some(Hmm::new(k, v + 1, pi, a, e))
     } else {
         None
     };

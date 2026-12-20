@@ -42,8 +42,9 @@ A later step can require the previous result, so it re-addresses through the gra
 writes-disabled control.
 
 **Under the cycle.** `invoke_step` is now one transform kind of the bounded cycle ([cycle.md](cycle.md)):
-`cycle::InvokeTransform` runs the same enumeration (`invoke::enumerate`, shared with `invoke_step`, which stays as a
-thin wrapper with unchanged behaviour), beside `cycle::EffectTransform` (effects) and `cycle::DenseTransform` (a
+`cycle::InvokeTransform` runs, under its COUNTED binding, the same enumeration (`invoke::enumerate`, shared with
+`invoke_step`, which stays as a thin wrapper with unchanged behaviour); its EXHAUSTIVE binding (the numeric read's
+derivations) binds every capability over every ordered pair of distinct operands ([cycle.md](cycle.md#searches)), beside `cycle::EffectTransform` (effects) and `cycle::DenseTransform` (a
 content-addressed matrix map between dense types, written as a new node). The driver owns the beam, budgets, regions,
 templates and goal tests; multi-step derivations are run by it rather than by callers chaining `invoke_step`.
 

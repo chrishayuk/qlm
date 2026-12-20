@@ -14,6 +14,7 @@ use qlm_block::model_library::model_ref;
 use qlm_block::quantity::{Domain, NumeralTokens, Transform};
 use qlm_block::sections;
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use qlm_program::capability::json::operation_from_json;
@@ -88,6 +89,8 @@ fn numeric(caps: Vec<invoke::Invocable>) -> NumericReadConfig {
             max_abs: Some(cap.clone()),
             bound_from: 2,
             capabilities: caps,
+            max_expansions: 100_000,
+            max_work: 1 << 40,
         },
         result_bits: 4096,
         work_bits: 1 << 16,
@@ -126,7 +129,7 @@ fn config(m: &Model, top: Vec<TopStageConfig>) -> ComposeConfig {
     symbols.push('?');
     ComposeConfig {
         end: m.end() as u32,
-        unk: UNK,
+        unk: Some(UNK),
         stages: vec![StageConfig::Evidence(MaskEvidenceConfig {
             g_new: -1.5,
             g_old: 0.4,
@@ -177,6 +180,7 @@ fn data(m: &Model) -> ComposeData {
             CharNgram::count(&digits, 3, DIGITS.len() + 2).unwrap(),
         )),
         numeric: Some(NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(
                 CountedGate::from_counts(&w[..w.len() - 1], std::iter::empty(), gate).unwrap(),
@@ -208,15 +212,24 @@ fn composition(m: &Model) -> (Composition, ModelLibrary, Id) {
 
 struct Flat;
 impl ReadPolicy for Flat {
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Flat)
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,
         _: &QuantityState,
         _: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(vec![0.0; new.len()])
     }
 }
@@ -479,16 +492,20 @@ fn a_checkpoint_loaded_session_executes_the_acquired_capability() {
         ),
         n => panic!("{n:?}"),
     }
-    // its Result node carries the capability's identity and the Acquired mode
     let g = b.document().graph();
-    let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
-    let res = g.edges(goal, g.types.get("candidate").unwrap())[0].dst;
-    let p = g.provenance(res).unwrap();
-    assert_eq!((p.mode, p.by), (Mode::Acquired, Some(model_ref(add))));
-    assert_eq!(
-        g.attr(res, g.types.get("value").unwrap()),
-        Some(&Value::Int(7.into()))
-    );
+    // the said 7 holds the Results that produced it (add(3, 4) and add(4, 3); commitment is deferred, so they
+    // are reached from the saying), each carrying the capability's identity and the Acquired mode
+    let said = *g.token_nodes().last().unwrap();
+    let held = g.edges(said, g.types.get("expresses").unwrap());
+    assert_eq!(held.len(), 2);
+    for e in held {
+        let p = g.provenance(e.dst).unwrap();
+        assert_eq!((p.mode, p.by), (Mode::Acquired, Some(model_ref(add))));
+        assert_eq!(
+            g.attr(e.dst, g.types.get("value").unwrap()),
+            Some(&Value::Int(7.into()))
+        );
+    }
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //!   of records (depth 1), and successive operations (depth k: a beam of the best items of the
 //!   previous depth, each combined with one unused record, in both orders), all executed
 //!   exactly by the ALU under caller limits. The engine enumerates and executes; a caller's
-//!   [`DerivationPolicy`] scores. P(derivation) is the softmax of the scores and P(value) sums
+//!   [`crate::cycle::DerivationPolicy`] scores. P(derivation) is the softmax of the scores and P(value) sums
 //!   the derivations that give it.
 //! - **Expression** ([`Expression`]): which values are said, and their words.
 //! - **Value read** ([`ValueReadSession`]): the exact sequence mixture of a backend and the
@@ -28,21 +28,33 @@
 //! and `q-lm-arch/v6/numread.py` (`frame`, `fmt`, `_NS`).
 
 mod derive;
+mod derive_cycle;
+pub(crate) use derive_cycle::{derivation_id, operations};
 mod express;
 pub mod graph;
+pub mod holders;
+pub mod mention;
 mod read;
+
+pub(crate) enum ReadStage {
+    Value,
+    Boolean,
+    AfterAnswer,
+    InWord,
+}
 pub mod scorer;
+pub mod supplied;
 mod tokens;
 mod transform;
 
-pub use derive::{derive, Derivation, DerivationPolicy, Derivations, DeriveConfig, Operand};
+pub(crate) use derive::softmax;
+pub use derive::{derive, Derivation, Derivations, DeriveConfig, Operand};
 pub use express::Expression;
 pub use read::{AnswerRead, ValueRead, ValueReadConfig, ValueReadSession, ValueReadState};
 pub use tokens::NumeralTokens;
 pub use transform::{Domain, Transform};
 
-use qlm_alu::number::{locate, NumberWords};
-use qlm_alu::{Alu, AluOp, Value};
+use qlm_alu::Value;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -96,61 +108,6 @@ pub struct QuantityState {
 }
 
 impl QuantityState {
-    /// Read the records of `tokens`. Scaling is exact (through the ALU, under `alu`'s limits);
-    /// a scaled value the ALU refuses is not a record.
-    pub fn read<S: AsRef<str>>(
-        tokens: &[S],
-        lex: &QuantityLexicon,
-        alu: &Alu,
-    ) -> Result<QuantityState, String> {
-        let tokens: Vec<String> = tokens.iter().map(|t| t.as_ref().to_string()).collect();
-        let mut sentences = Vec::new();
-        let mut start = 0;
-        for (i, t) in tokens.iter().enumerate() {
-            if lex.sentence_end.contains(t) {
-                sentences.push(start..i + 1);
-                start = i + 1;
-            }
-        }
-        if start < tokens.len() {
-            sentences.push(start..tokens.len());
-        }
-        let ends_question = |r: &Range<usize>| lex.question_end.contains(&tokens[r.end - 1]);
-        let question =
-            (sentences.iter().rposition(ends_question)).or_else(|| sentences.len().checked_sub(1));
-        let words = NumberWords::new(lex.number_words.clone());
-        let mut records = Vec::new();
-        for (si, r) in sentences.iter().enumerate() {
-            let s = &tokens[r.clone()];
-            let stripped: Vec<&str> = s.iter().map(|t| strip(t, &lex.prefixes)).collect();
-            for (j, value) in locate(&stripped, &words, lex.max_chars) {
-                let word = lex.number_words.contains_key(&s[j]);
-                if word && Some(si) == question && lex.not_in_question.contains(&s[j]) {
-                    continue;
-                }
-                let value = match s.get(j + 1).and_then(|n| lex.scale_after.get(n)) {
-                    Some(f) => match alu.apply(AluOp::Mul, &[value, f.clone()]) {
-                        Ok(v) => v,
-                        Err(_) => continue,
-                    },
-                    None => value,
-                };
-                records.push(Record {
-                    value,
-                    sentence: si,
-                    position: j,
-                    word,
-                });
-            }
-        }
-        Ok(QuantityState {
-            tokens,
-            sentences,
-            question,
-            records,
-        })
-    }
-
     /// The tokens of sentence `i`.
     pub fn sentence(&self, i: usize) -> &[String] {
         &self.tokens[self.sentences[i].clone()]

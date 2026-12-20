@@ -69,8 +69,9 @@ impl StepPlace {
 /// A step's operator and its model data.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StepRead {
-    Evidence(Box<EvidenceParams>),
-    Copy(Box<crate::copy_read::CopyParams>),
+    /// Shared ([`std::sync::Arc`]): the composition's step operators hold the same parameters.
+    Evidence(std::sync::Arc<EvidenceParams>),
+    Copy(std::sync::Arc<crate::copy_read::CopyParams>),
 }
 
 /// One step of the section.
@@ -218,7 +219,7 @@ pub fn from_parts(
             "evidence_read" => {}
             "copy_read" => {
                 let p = super::steps_copy::read(&format!("{name}.read"), s.get("read")?, i, array)?;
-                steps.push(header(StepRead::Copy(Box::new(p))));
+                steps.push(header(StepRead::Copy(std::sync::Arc::new(p))));
                 continue;
             }
             other => return bad(format!("{name}: unknown operator {other:?}")),
@@ -341,7 +342,7 @@ pub fn from_parts(
         };
         read.check()
             .map_err(|e| Error::Format(format!("{name}: {e}")))?;
-        steps.push(header(StepRead::Evidence(Box::new(read))));
+        steps.push(header(StepRead::Evidence(std::sync::Arc::new(read))));
     }
     if steps.is_empty() {
         return bad(format!("config.{NAME}: a steps section with no step"));

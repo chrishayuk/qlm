@@ -1,9 +1,10 @@
 //! The copy read's arithmetic, in the contract's order.
 
 use super::CopyParams;
+use crate::cycle::selection::{Empty, Opens, ReadProposal, Scale, Selection};
 use crate::evidence_read::History;
-use crate::readout::pairwise_sum;
 use crate::state_read::vec_mat;
+use qlm_wgraph::linalg::pairwise_sum;
 
 /// What one read found (None from [`read`] when no place may be copied from).
 #[derive(Clone, Debug, PartialEq)]
@@ -92,17 +93,36 @@ pub fn read<R: AsRef<[f64]>>(
     if (places.iter().chain([&t])).any(|&j| q[j].as_ref().len() != p.a) {
         return Err("copy read: a place has no address row".into());
     }
-    // one buffer for every place's squared differences (the sum is the same pairwise sum over the same values)
-    let now = q[t].as_ref();
-    let mut sq = vec![0.0; p.a];
-    let score: Vec<f64> = (places.iter())
+    let mut work = Vec::new();
+    let score = places
+        .iter()
         .map(|&j| {
-            for ((o, a), b) in sq.iter_mut().zip(q[j].as_ref()).zip(now) {
-                *o = (a - b) * (a - b);
-            }
-            -pairwise_sum(&sq)
+            qlm_wgraph::policies::Kernel::NegSquaredDistance
+                .score(q[t].as_ref(), q[j].as_ref(), &mut work)
+                .map_err(|e| format!("{e:?}"))
         })
-        .collect();
+        .collect::<Result<Vec<_>, _>>()?;
+    from_scores(p, h, places, score, evidence, running)
+}
+
+/// The two entry points (graph operator and row parity fixture) share every
+/// operation after addressing, in the original position order.
+pub(super) fn from_scores(
+    p: &CopyParams,
+    h: &History,
+    places: Vec<usize>,
+    score: Vec<f64>,
+    evidence: &[f64],
+    running: &[f64],
+) -> Result<Option<Reading>, String> {
+    if evidence.len() != p.words || running.len() != p.rates.len() {
+        return Err("copy read: incorrect evidence or running row width".into());
+    }
+    if places.is_empty() {
+        return Ok(None);
+    }
+    let y = &h.uses;
+    let t = y.len() - 1;
     let best = score.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let mut weights: Vec<f64> = score.iter().map(|c| (c - best).exp()).collect();
     let total = pairwise_sum(&weights);
@@ -150,7 +170,9 @@ pub fn read<R: AsRef<[f64]>>(
 /// The output row: (1 − g) p + g d in probabilities when the gate is above the threshold, else `row` as it is.
 /// `row` may be wider than the words (tokens above them get no copy mass and are scaled by 1 − g).
 pub fn mix(p: &CopyParams, r: Option<&Reading>, row: &[f64]) -> Result<Vec<f64>, String> {
-    let Some(r) = r.filter(|r| r.gate > p.threshold) else {
+    let sel = selection(p);
+    let proposed = r.map(proposal).transpose().map_err(|e| e.to_string())?;
+    let Some(r) = proposed.filter(|r| sel.applies(r)) else {
         return Ok(row.to_vec());
     };
     if row.len() < p.words {
@@ -160,12 +182,35 @@ pub fn mix(p: &CopyParams, r: Option<&Reading>, row: &[f64]) -> Result<Vec<f64>,
             p.words
         ));
     }
-    Ok(crate::mix::linear_in_probability(
-        row,
-        r.gate,
-        r.copy.iter().map(|&(w, v)| (w as usize, r.gate * v)),
-        crate::mix::Floor::Add(p.tiny),
-    ))
+    sel.apply(row, Some(&r)).map_err(|e| e.to_string())
+}
+
+/// The copy read's selection: its gate opens above the section's threshold, `tiny` is added to every probability
+/// before its logarithm, and an open read with no copy mass still scales the row.
+pub fn selection(p: &CopyParams) -> Selection {
+    Selection {
+        opens: Opens::Above(p.threshold),
+        floor: crate::mix::Floor::Add(p.tiny),
+        empty: Empty::Scale,
+    }
+}
+
+/// What the read proposes: its gate, and the copy mass per word (a gate that is not finite is refused).
+pub(crate) fn proposal(r: &Reading) -> Result<ReadProposal, crate::cycle::SelectionError> {
+    copy_proposal(r.gate, r.copy.iter().copied())
+}
+
+/// Shared projection after addressing. Keep occurrence terms in supplied order.
+/// Summing equal symbols before gate scaling changes floating-point results.
+pub(crate) fn copy_proposal(
+    gate: f64,
+    terms: impl Iterator<Item = (u32, f64)>,
+) -> Result<ReadProposal, crate::cycle::SelectionError> {
+    ReadProposal::new(
+        gate,
+        terms.map(|(word, mass)| (word as usize, mass)).collect(),
+        Scale::Gate,
+    )
 }
 
 /// The running evidences after `word` is known, given the read made before it and the evidence distribution it

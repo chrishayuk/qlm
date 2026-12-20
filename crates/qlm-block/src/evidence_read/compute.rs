@@ -1,10 +1,11 @@
 //! The read's arithmetic, in the contract's order.
 
 use super::{EvidenceParams, History};
-use crate::mix::log_add_exp;
-use crate::readout::pairwise_sum;
+use crate::cycle::selection::Reduction;
+use crate::select::Decay;
 use crate::state_read::vec_mat;
 use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::linalg::pairwise_sum;
 use qlm_wgraph::Graph;
 
 /// Σ a[i]·b[i], left to right.
@@ -18,7 +19,7 @@ fn dot(a: &[f64], b: &[f64]) -> f64 {
 
 /// `v[w] += dot(row w of vectors, t)` for every word: the same left-to-right sum per word as [`dot`], taken for
 /// eight words at a time (eight independent sums, so the values are bit for bit those of one word at a time).
-pub(crate) fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64]) {
+fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64], mut record: impl FnMut(f64)) {
     let mut rows = vectors.chunks_exact(d);
     let (eights, rest) = v.as_chunks_mut::<8>();
     for o in eights {
@@ -30,11 +31,14 @@ pub(crate) fn add_products(v: &mut [f64], vectors: &[f64], d: usize, t: &[f64]) 
             }
         }
         for j in 0..8 {
+            record(s[j]);
             o[j] += s[j];
         }
     }
     for o in rest {
-        *o += dot(rows.next().expect("a vector per word"), t);
+        let x = dot(rows.next().expect("a vector per word"), t);
+        record(x);
+        *o += x;
     }
 }
 
@@ -54,6 +58,16 @@ pub fn state(p: &EvidenceParams, g: &Graph, position: NodeId) -> Result<Vec<f64>
 /// The evidence over the words at the position after `h`'s last use, given the position's state.
 /// Refused if a use inside the window has an origin the read has no weights for.
 pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f64>, String> {
+    evidence_recorded(p, h, state, |_, _, _| {}, |_| {})
+}
+
+pub(crate) fn evidence_recorded(
+    p: &EvidenceParams,
+    h: &History,
+    state: &[f64],
+    mut record: impl FnMut(usize, &str, f64),
+    record_topic: impl FnMut(f64),
+) -> Result<Vec<f64>, String> {
     if state.len() != p.state_width() {
         return Err(format!(
             "a state of {} columns for an evidence read over {}",
@@ -111,7 +125,9 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
             + p.count[b] * ln
             + gate[b]
             + dot(e(u.word), &by_word);
-        v[u.word as usize] += q * (1.0 + t.recency[b]) + t.count[b] * ln;
+        let amount = q * (1.0 + t.recency[b]) + t.count[b] * ln;
+        record(i, "recency", amount);
+        v[u.word as usize] += amount;
     }
 
     // (b) match and context: every use inside the window after the first word, by what preceded it
@@ -127,6 +143,7 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
             + (1.0 + t.match2[b]) * if m2 { p.match2[b] } else { 0.0 }
             + (1.0 + t.context[b]) * dot(e(pre), &ctx);
         if u.word != p.end {
+            record(i, "context", a);
             v[u.word as usize] += a;
         }
     }
@@ -139,7 +156,9 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
     let m = n - lo;
     let mut sums = Vec::with_capacity(p.fades.len() * d);
     for &fade in &p.fades {
-        let k: Vec<f64> = (0..m).map(|i| fade.powf(i as f64)).collect();
+        let k: Vec<f64> = (0..m)
+            .map(|i| Decay::PerStep(fade).weight(i as u64))
+            .collect();
         let mut t = vec![0.0; d];
         for (i, w) in k.iter().enumerate() {
             for (o, x) in t.iter_mut().zip(e(y[n - 1 - i].word)) {
@@ -153,7 +172,7 @@ pub fn evidence(p: &EvidenceParams, h: &History, state: &[f64]) -> Result<Vec<f6
         *s /= c;
     }
     let topic = vec_mat(&sums, &p.topic, d);
-    add_products(&mut v, &p.vectors, d, &topic);
+    add_products(&mut v, &p.vectors, d, &topic, record_topic);
     Ok(v)
 }
 
@@ -171,21 +190,13 @@ pub fn mix(p: &EvidenceParams, lp: &[f64], mut evidence: Vec<f64>) -> Result<Vec
         evidence[c as usize] = 0.0;
     }
     let k = 1.0 + p.scale;
-    let mut q: Vec<f64> = (lp.iter())
+    let base = lp
+        .iter()
         .map(|&x| p.floor.map_or(x, |f| x.max(f)) * k)
         .collect();
-    for (o, x) in q.iter_mut().zip(&evidence) {
-        *o += x;
-    }
-    // the normaliser as the reference takes it: a running log-add from the first entry
-    let z = q[1..].iter().fold(q[0], |a, &b| log_add_exp(a, b));
-    if !z.is_finite() {
-        return Err("the evidence read's distribution has no finite normaliser".into());
-    }
-    for x in &mut q {
-        *x -= z;
-    }
-    Ok(q)
+    Reduction::RunningLogScore
+        .apply(base, evidence.into_iter().enumerate(), None)
+        .ok_or_else(|| "the evidence read's distribution has no finite normaliser".into())
 }
 
 #[cfg(test)]
@@ -208,7 +219,7 @@ mod tests {
             let t: Vec<f64> = (0..d).map(|_| next()).collect();
             let start: Vec<f64> = (0..words).map(|_| next()).collect();
             let mut fast = start.clone();
-            add_products(&mut fast, &vectors, d, &t);
+            add_products(&mut fast, &vectors, d, &t, |_| {});
             let slow: Vec<f64> = (start.iter().enumerate())
                 .map(|(w, s)| s + dot(&vectors[w * d..(w + 1) * d], &t))
                 .collect();

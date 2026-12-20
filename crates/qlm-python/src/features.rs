@@ -269,8 +269,7 @@ pub(crate) fn inspected<'py>(
     s: &b::StorySession<Arc<b::Model>>,
 ) -> PyResult<Bound<'py, PyDict>> {
     let i = s.inspect();
-    let graph = s.token_graph_ref().map(b::TokenGraph::graph);
-    let graph = graph.as_ref().map(|g| g.borrow());
+    let graph = s.token_graph_ref().map(b::TokenGraph::graph_ref);
     let out = PyDict::new(py);
     out.set_item("position", i.position)?;
     out.set_item("x", floats(py, &i.x))?;

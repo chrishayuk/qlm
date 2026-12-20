@@ -13,6 +13,11 @@
 //!  "boolean": null | {"gate": GATE, "comparison": {"rows": R, "dim": D, "tau": "0.4"},
 //!                     "answers": {"answers": ["no", "yes"], "statuses": ["match", ...],
 //!                                 "smoothing": "0.5"}}}
+//! Optional (minimal native E3, written only when present):
+//!  "address": {"families": ["R", "Q", "c1"], "bins": [[0, 1, 2], [0, 1, 2], []],
+//!              "value": GATE, "boolean": null | GATE}
+//! numeric_read_address_classes <u4 [V1]>         per base id: 0 no class, k + 1 class k
+//! numeric_read_address_{value,boolean}_gate_*    as a gate's arrays
 //! GATE = {"a": "0.1", "b": "20.0", "s": "2.0", "width": 4, "coarse_len": 2, "min_lam": "0.1",
 //!         "pool_base": P, "pool_extra": ["...", ...]}
 //! numeric_read_{value,bool}_gate_keys <u8 [K]>, _n <u4 [K]>, _hit <u4 [K]>   fine counts
@@ -26,7 +31,7 @@
 
 use super::fields::{bad, dec, floats, mask, u4, u8s, Out, Sec};
 use crate::compare::{AnswerTable, Comparison, QuestionStatus};
-use crate::compose::{BooleanData, NumericData, NumericReadConfig};
+use crate::compose::{AddressTable, BooleanData, NumericData, NumericReadConfig};
 use crate::counted_gate::{CountedGate, GateParams};
 use crate::model_library::ModelLibrary;
 use crate::quantity::QuantityLexicon;
@@ -60,6 +65,7 @@ impl PartialEq for NumericSection {
             && lex(&a.lexicon) == lex(&b.lexicon)
             && a.value_gate == b.value_gate
             && boolean
+            && a.address == b.address
     }
 }
 
@@ -137,8 +143,64 @@ pub(super) fn to_section(s: &NumericSection, vocab: &[String], out: &mut Out) ->
                 "statuses": statuses.iter().map(|x| x.name()).collect::<Vec<_>>(),
                 "smoothing": dec(t.smoothing())}})
     });
-    json!({"version": 1, "read": s.config.to_json(), "lexicon": lexicon_json(&d.lexicon),
-        "value_gate": vg, "boolean": boolean})
+    let mut v = json!({"version": 1, "read": s.config.to_json(), "lexicon": lexicon_json(&d.lexicon),
+        "value_gate": vg, "boolean": boolean});
+    // written only when present: a section without it is byte for byte what it was
+    if let Some(a) = &d.address {
+        out.int(
+            &format!("{NAME}_address_classes"),
+            vec![a.classes.len()],
+            IntData::U4(a.classes.to_vec()),
+        );
+        let value = gate_json(&a.value, &format!("{NAME}_address_value_gate"), vocab, out);
+        let boolean = (a.boolean.as_ref())
+            .map(|b| gate_json(b, &format!("{NAME}_address_boolean_gate"), vocab, out));
+        v["address"] = json!({"families": a.families, "bins": a.bins, "value": value,
+            "boolean": boolean});
+    }
+    v
+}
+
+fn address(ck: &Checkpoint, v: &Value, v1: usize) -> Result<AddressTable> {
+    let name = format!("config.{NAME}.address");
+    let s = Sec::new(&name, v, &["families", "bins", "value", "boolean"])?;
+    let families = strings(&s, "families")?;
+    let bins = (list(&s, "bins")?.iter())
+        .map(|b| {
+            (b.as_array().ok_or(()))
+                .and_then(|x| {
+                    x.iter()
+                        .map(|e| e.as_u64().ok_or(()))
+                        .collect::<std::result::Result<Vec<u64>, ()>>()
+                })
+                .map_err(|_| Error::Format(format!("{name}.bins: lists of counts")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let classes = u4(ck, &format!("{NAME}_address_classes"), &[Some(v1)])?.to_vec();
+    let value = gate(
+        ck,
+        s.get("value")?,
+        &format!("{name}.value"),
+        &format!("{NAME}_address_value_gate"),
+    )?;
+    let boolean = match s.opt("boolean") {
+        None | Some(Value::Null) => None,
+        Some(b) => Some(Arc::new(gate(
+            ck,
+            b,
+            &format!("{name}.boolean"),
+            &format!("{NAME}_address_boolean_gate"),
+        )?)),
+    };
+    AddressTable::new(
+        families,
+        bins,
+        Arc::new(classes),
+        Arc::new(value),
+        boolean,
+        v1,
+    )
+    .map_err(|e| Error::Format(format!("{name}: {e}")))
 }
 
 fn list<'a>(s: &Sec<'a>, k: &str) -> Result<&'a Vec<Value>> {
@@ -166,7 +228,7 @@ fn value_map(s: &Sec<'_>, k: &str) -> Result<HashMap<String, Num>> {
     m.iter()
         .map(|(w, v)| {
             let t = v.as_str().unwrap_or_default();
-            Num::parse_bounded(t, 4096)
+            Num::parse_bounded(t, crate::execution_contracts::MAX_DIGITS)
                 .map(|x| (w.clone(), x))
                 .map_err(|e| Error::Format(format!("{}.{k}.{w}: {e}", s.name)))
         })
@@ -308,7 +370,14 @@ pub(super) fn from_section(
     let s = Sec::versioned(
         &format!("config.{NAME}"),
         v,
-        &["version", "read", "lexicon", "value_gate", "boolean"],
+        &[
+            "version",
+            "read",
+            "lexicon",
+            "value_gate",
+            "boolean",
+            "address",
+        ],
     )?;
     let config = NumericReadConfig::from_json_with(s.get("read")?, library)
         .map_err(|e| Error::Format(format!("config.{NAME}.read: {e}")))?;
@@ -321,6 +390,25 @@ pub(super) fn from_section(
             &format!("{NAME}_value_gate"),
         )?),
         boolean: s.opt("boolean").map(|b| boolean(ck, b, v1)).transpose()?,
+        address: s.opt("address").map(|a| address(ck, a, v1)).transpose()?,
     };
     Ok(NumericSection { config, data })
+}
+
+#[cfg(test)]
+mod max_digits_tests {
+    use super::*;
+    use crate::execution_contracts::MAX_DIGITS;
+
+    /// A checkpoint lexicon's values are read up to MAX_DIGITS decimal digits and refused past it.
+    #[test]
+    fn a_lexicon_value_is_bounded_by_max_digits() {
+        let map = |digits: usize| {
+            let v = serde_json::json!({"number_words": {"big": "9".repeat(digits)}});
+            let s = Sec::new("lexicon", &v, &["number_words"]).unwrap();
+            value_map(&s, "number_words")
+        };
+        assert!(map(MAX_DIGITS).is_ok());
+        assert!(map(MAX_DIGITS + 1).is_err());
+    }
 }

@@ -88,7 +88,10 @@ pub struct SweepStats {
     pub evals: usize,
     pub converged: usize,
     pub stalled: usize,
+    pub dimension_errors: usize,
     pub max_steps: usize,
+    /// Rows stopped because Newton's Hessian was not positive definite.
+    pub indefinite: usize,
     /// The largest returned row gradient norm.
     pub max_grad_norm: f64,
     pub work: Work,
@@ -102,11 +105,36 @@ impl SweepStats {
         self.evals += r.evals;
         match r.status {
             Status::Converged => self.converged += 1,
+            Status::Dimension => self.dimension_errors += 1,
             Status::Stalled => self.stalled += 1,
             Status::MaxSteps => self.max_steps += 1,
+            Status::Indefinite => self.indefinite += 1,
             Status::Untouched => {}
         }
         self.max_grad_norm = self.max_grad_norm.max(r.grad_norm);
         self.work.add(w);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::row::{RowResult, Status};
+    use super::{SweepStats, Work};
+
+    /// A row stopped by an indefinite Hessian is counted as such, once, and by no other status.
+    #[test]
+    fn an_indefinite_row_is_counted_as_indefinite() {
+        let mut st = SweepStats::default();
+        let row = |status| RowResult {
+            decrease: 0.0,
+            steps: 0,
+            evals: 1,
+            grad_norm: 0.25,
+            status,
+        };
+        st.add(&row(Status::Indefinite), &Work::default());
+        st.add(&row(Status::Converged), &Work::default());
+        assert_eq!((st.rows, st.indefinite, st.converged), (2, 1, 1));
+        assert_eq!((st.stalled, st.max_steps), (0, 0));
     }
 }

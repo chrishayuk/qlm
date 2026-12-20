@@ -64,7 +64,8 @@ fn softmax<'py>(
     py: Python<'py>,
     z: PyReadonlyArray1<'_, f64>,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    Ok(b::softmax(&vec1(&z, "z")?).into_pyarray(py))
+    let p = b::softmax(&vec1(&z, "z")?).ok_or_else(|| PyValueError::new_err(b::NO_DISTRIBUTION))?;
+    Ok(p.into_pyarray(py))
 }
 
 /// The addressing vectors (queries and keys), one row per token: tokens x q1.

@@ -16,7 +16,7 @@ fn base_lp(pos: usize, v: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..v)
         .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
         .collect();
-    let lz = qlm_block::readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -36,7 +36,7 @@ fn ctx_symbols(v: &SpellVocab, s: &str) -> Vec<u16> {
             if c == '^' {
                 CharNgram::BOW
             } else {
-                v.symbol(c) as u16
+                v.symbol(c).unwrap() as u16
             }
         })
         .collect()
@@ -53,8 +53,23 @@ fn sessions_match_the_reference() {
             .unwrap()
             .iter()
             .map(|w| {
-                let s = w.as_str().unwrap();
-                (s.chars().map(|ch| v.symbol(ch) as u16).collect(), 1.0)
+                // The frozen reference counted eé as e?. Verify its historical
+                // numerical tables with those literal symbols, and independently
+                // require lossless encoding to reject the original spelling.
+                let s = match w.as_str().unwrap() {
+                    "eé" => {
+                        assert_eq!(
+                            v.spell("eé"),
+                            Err(qlm_block::spell::EncodeError::UnsupportedCharacter('é'))
+                        );
+                        "e?"
+                    }
+                    word => word,
+                };
+                (
+                    s.chars().map(|ch| v.symbol(ch).unwrap() as u16).collect(),
+                    1.0,
+                )
             })
             .collect();
         let ng = CharNgram::count(&words, order, v.n_sym()).unwrap();
@@ -135,8 +150,12 @@ fn token_extension_and_spelling() {
         (v.spell_id(), v.eow_id(), v.first_char_id(), v.len()),
         (5, 6, 7, 11)
     );
-    assert_eq!(v.spell("abz"), vec![5, 7, 8, 10, 6], "z falls back to ?");
-    assert_eq!(v.symbol('?'), 3);
+    assert_eq!(
+        v.spell("abz"),
+        Err(qlm_block::spell::EncodeError::UnsupportedCharacter('z'))
+    );
+    assert_eq!(v.spell("ab?").unwrap(), vec![5, 7, 8, 10, 6]);
+    assert_eq!(v.symbol('?'), Ok(3));
     assert_eq!(v.spelled_words(&[0, 5, 7, 8, 6, 2, 5, 9]), vec!["ab", "c"]);
     assert_eq!(v.char_symbol(6), None);
 }
@@ -238,4 +257,63 @@ fn errors_and_limits() {
         s.push(0, None).is_err(),
         "a base token inside a spelled word"
     );
+}
+
+#[test]
+fn spelling_copy_uses_directed_occurrence_order_for_groups_and_age() {
+    use qlm_block::compose::{spell_word, SpellStep, SPELL_LENGTH};
+    use qlm_block::cycle::Operator;
+    use qlm_wgraph::{sequence, Graph, Predict, StateBudgets};
+    let vocab = small();
+    let ng = CharNgram::count(&[(vec![0], 1.), (vec![1], 1.)], 2, vocab.n_sym()).unwrap();
+    let a = vocab.first_char_id() as usize;
+    let step = SpellStep::new(
+        vocab,
+        ng.into(),
+        SpellParams {
+            lam: 0.9,
+            half: 1.,
+            beta: 0.,
+            max_len: 3,
+        },
+        None,
+    )
+    .unwrap();
+    let lp = vec![0.2f64.ln(); 5];
+    let run = |symbols: [f64; 3], order: &[usize]| {
+        let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+        g.set_state_budgets(StateBudgets {
+            max_nodes: 16,
+            max_edges: 16,
+            max_dense_values: 64,
+        });
+        let length = g.declare_dense(SPELL_LENGTH, 1).unwrap();
+        let word = g.declare_dense(&spell_word(1), 1).unwrap();
+        let precedes = g.types.id(sequence::PRECEDES);
+        for (n, sym) in symbols.into_iter().enumerate() {
+            g.add(1);
+            g.set_dense(n, length, &[1.]).unwrap();
+            g.set_dense(n, word, &[sym]).unwrap();
+        }
+        for pair in order.windows(2) {
+            g.add_edge(pair[0], precedes, pair[1], 1.).unwrap();
+        }
+        let (_, goal, _) = step.begin(&mut g, &lp, None, 3)?;
+        let row = step.apply(&g, goal, goal, &lp)?.row;
+        Ok::<_, String>((step.remembered(&g)?, row))
+    };
+    let original = run([0., 1., 0.], &[0, 1, 2]).unwrap();
+    assert_eq!(original.0, [("a".into(), 2), ("b".into(), 1)]);
+    let permuted = run([1., 0., 0.], &[2, 0, 1]).unwrap();
+    assert_eq!(original.0, permuted.0);
+    assert_eq!(
+        original.1.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        permuted.1.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    let edited = run([0., 1., 0.], &[0, 2, 1]).unwrap();
+    assert!(original.1[a] > original.1[a + 1]);
+    assert!(edited.1[a] < edited.1[a + 1]);
+    assert!(run([0., 1., 0.], &[0, 1])
+        .unwrap_err()
+        .contains("linear Token sequence"));
 }

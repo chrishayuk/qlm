@@ -115,6 +115,7 @@ pub mod memory;
 pub mod mix;
 pub mod model;
 pub mod model_library;
+pub mod occurrence;
 pub mod provenance;
 pub mod quantity;
 pub mod read;
@@ -131,6 +132,7 @@ pub mod spell;
 pub mod state_read;
 pub mod story;
 pub mod token_graph;
+pub mod transitional;
 
 pub use address::{top_k, Addressing, Relevance};
 pub use attention::{AttentionConfig, Candidates, Detail, Selection, Weighting};
@@ -138,9 +140,10 @@ pub use compare::{AnswerTable, Comparison, QuestionStatus};
 pub use compose::{ComposeConfig, ComposeData, ComposedSession, Composition};
 pub use correct::{Classes, Correction, Evidence, Redistribution};
 pub use counted_gate::{CountedGate, GateParams};
+pub use cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 pub use embed::Embeddings;
 pub use exact::{ContextEvidence, ExactConfig, ExactMemory, OrderRows};
-pub use explain::{softmax, Candidate, Explanation};
+pub use explain::{softmax, Candidate, Explanation, NO_DISTRIBUTION};
 pub use fit::attention::{AttnStep, Bands, Sequences};
 pub use fit::interact::InteractionGrads;
 pub use fit::plan::ReadPlan;
@@ -156,9 +159,8 @@ pub use model::{Arm, Model};
 pub use model_library::ModelLibrary;
 pub use provenance::{Counterfactual, Eval, Execution, Intervention, Mode, Provenance, Stage};
 pub use quantity::{
-    derive, AnswerRead, Derivation, DerivationPolicy, Derivations, DeriveConfig, Domain,
-    Expression, Operand, QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig,
-    ValueReadSession,
+    derive, AnswerRead, Derivation, Derivations, DeriveConfig, Domain, Expression, Operand,
+    QuantityLexicon, QuantityState, Transform, ValueRead, ValueReadConfig, ValueReadSession,
 };
 pub use read_parts::{ReadPart, ReadParts, ReadSource};
 pub use readout::Readout;

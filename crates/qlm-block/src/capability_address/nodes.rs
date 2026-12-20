@@ -3,7 +3,10 @@
 
 use super::features::{capability_features, StateView};
 use super::table::{CapabilityAddress, CapabilityRecord};
-use crate::cycle::{Chain, Kind, Partial, TemplateStep, Verdict};
+use crate::cycle::{
+    Chain, CycleTypes, Kind, Partial, PolicyIdentity, Scored, Scorer, ScorerError, StepScore,
+    TemplateStep, Verdict,
+};
 use crate::invoke::{is_constant, Invocable};
 use crate::model_library::ModelLibrary;
 use crate::quantity::graph::QuantityTypes;
@@ -149,13 +152,55 @@ impl CapabilityAddress {
 
     /// The cycle's scorer for an [`crate::cycle::InvokeTransform`] offering `caps`: pass it as the transform's
     /// `address` in place of a caller's score function. The caller's choice is explicit: this scorer, or its own.
+    /// It names its model data: this table's content id.
     pub fn cycle_scorer<'a>(
         &'a self,
         t: &'a QuantityTypes,
         goal: Option<NodeId>,
         caps: &'a [Invocable],
-    ) -> impl Fn(&Graph, &Partial) -> Result<Vec<f64>, String> + 'a {
-        move |g: &Graph, at: &Partial| Ok(self.score_partial(g, t, goal, at, caps))
+    ) -> AddressScorer<'a> {
+        AddressScorer {
+            table: self,
+            types: t,
+            goal,
+            caps,
+        }
+    }
+
+    /// The table as model data a scorer names: its own content id ([`CapabilityAddress::content_id`]), typed.
+    pub fn policy_identity(&self) -> PolicyIdentity {
+        PolicyIdentity::Section(Id::from_bytes(self.content_id()))
+    }
+}
+
+/// The fitted capability address as the invoke kind's scorer (at proposal), named by the table's content id
+/// ([`CapabilityAddress::policy_identity`]): a read it scores is tracked, not a caller's.
+pub struct AddressScorer<'a> {
+    pub table: &'a CapabilityAddress,
+    pub types: &'a QuantityTypes,
+    pub goal: Option<NodeId>,
+    pub caps: &'a [Invocable],
+}
+
+impl Scorer for AddressScorer<'_> {
+    fn when(&self) -> StepScore {
+        StepScore::Proposal
+    }
+
+    fn score(&self, g: &Graph, _t: &CycleTypes, what: Scored<'_>) -> Result<Vec<f64>, ScorerError> {
+        match what {
+            Scored::Proposal { at, .. } => {
+                Ok((self.table).score_partial(g, self.types, self.goal, at, self.caps))
+            }
+            Scored::Executed { .. } => Err(ScorerError::WrongCall {
+                scores: StepScore::Proposal,
+                called: StepScore::Executed,
+            }),
+        }
+    }
+
+    fn identity(&self) -> PolicyIdentity {
+        self.table.policy_identity()
     }
 }
 

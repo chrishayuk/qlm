@@ -15,9 +15,11 @@
 //! reads and what the graph then predicts. `--passes` prints every pass. `lift` prints the counted
 //! lift for a query word and an earlier word. No neural network and no gradients are involved:
 //! the lift table was counted (`qlm_wgraph::count_lift`), and everything else is the graph.
+mod acquire;
 mod block;
 mod pull;
 mod run;
+mod source;
 
 use indexmap::IndexMap;
 use qlm_wgraph::{Graph, LiftTable, Op, PassTrace, Predict, ValueKind};
@@ -189,7 +191,9 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("block") => block::main(&args[1..]),
         Some("story") => block::story::main(&args[1..]),
+        Some("acquire") => acquire::main(&args[1..]),
         Some("run") => run::main(&args[1..]),
+        Some("source-check") => source::main(&args[1..]),
         Some("pull") => pull::main(&args[1..]),
         Some("trace") => {
             let Some(text) = args.get(1).filter(|t| !t.starts_with("--")) else {

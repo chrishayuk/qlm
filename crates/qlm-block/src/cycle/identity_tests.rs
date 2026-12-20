@@ -1,0 +1,822 @@
+//! [`super`] and [`crate::cycle::GraphWrite::Identity`]: one write sets a mention's whole candidate set, typed
+//! refusals leave the graph as it was, and the evidence kind is the edge's declared qualifier.
+
+use super::*;
+use crate::cycle::selection::names::{AWAITS, DERIVED_FROM, IDENTITY};
+use crate::cycle::{apply_writes, join_scoped, GraphWrite, Place, WriteRefusal};
+use qlm_wgraph::{Mode, Predict, Provenance, StateBudgets};
+
+fn prov() -> Provenance {
+    Provenance {
+        mode: Mode::Supplied,
+        by: None,
+        op: "test".into(),
+    }
+}
+
+/// A graph with a Quantity mention, two Results, an Entity and a Sentence; budgets as given.
+fn graph(max_edges: usize) -> (Graph, [NodeId; 5]) {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(StateBudgets {
+        max_nodes: 16,
+        max_edges,
+        max_dense_values: 0,
+    });
+    g.add(1);
+    let n = |g: &mut Graph, k| g.add_node(k, prov()).unwrap();
+    let ids = [
+        n(&mut g, NodeKind::Quantity),
+        n(&mut g, NodeKind::Result),
+        n(&mut g, NodeKind::Result),
+        n(&mut g, NodeKind::Entity),
+        n(&mut g, NodeKind::Sentence),
+    ];
+    (g, ids)
+}
+
+fn set(mention: NodeId, cands: &[(Place, f64, IdentityReason)]) -> GraphWrite {
+    GraphWrite::Identity {
+        mention: Place::Node(mention),
+        candidates: cands.to_vec(),
+    }
+}
+
+#[test]
+fn one_write_sets_the_whole_set_with_its_reasons_and_resolve_normalises() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    let w = set(
+        m,
+        &[
+            (Place::Node(r1), 3.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Lexical),
+        ],
+    );
+    let out = apply_writes(&mut g, None, &[w]).expect("written");
+    assert_eq!(
+        out.identities,
+        [(
+            m,
+            vec![
+                (r1, 3.0, IdentityReason::Said),
+                (r2, 1.0, IdentityReason::Lexical)
+            ]
+        )]
+    );
+    let c = candidates(&g, m).unwrap();
+    assert_eq!(
+        c.iter().map(|c| (c.node, c.reason)).collect::<Vec<_>>(),
+        [(r1, IdentityReason::Said), (r2, IdentityReason::Lexical)]
+    );
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.75), (r2, 0.25)])
+    );
+}
+
+#[test]
+fn a_second_write_replaces_the_set_a_repoint_is_one_intervention_candidate() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    let first = set(
+        m,
+        &[
+            (Place::Node(r1), 1.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[first]).unwrap();
+    let repoint = set(m, &[(Place::Node(r2), 1.0, IdentityReason::Intervention)]);
+    apply_writes(&mut g, None, &[repoint]).unwrap();
+    let c = candidates(&g, m).unwrap();
+    assert_eq!(c.len(), 1);
+    assert_eq!((c[0].node, c[0].reason), (r2, IdentityReason::Intervention));
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r2, 1.0)])
+    );
+}
+
+#[test]
+fn malformed_sets_are_refused_by_cause_and_write_nothing() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    let cases: Vec<(GraphWrite, IdentityRefusal)> = vec![
+        (set(m, &[]), IdentityRefusal::Empty),
+        (
+            set(m, &[(Place::Node(r1), 0.0, IdentityReason::Said)]),
+            IdentityRefusal::Weight(0.0),
+        ),
+        (
+            set(m, &[(Place::Node(r1), -1.0, IdentityReason::Said)]),
+            IdentityRefusal::Weight(-1.0),
+        ),
+        (
+            set(
+                m,
+                &[
+                    (Place::Node(r1), 1.0, IdentityReason::Said),
+                    (Place::Node(r1), 2.0, IdentityReason::Lexical),
+                ],
+            ),
+            IdentityRefusal::Duplicate,
+        ),
+        (
+            set(m, &[(Place::Node(sentence), 1.0, IdentityReason::Lexical)]),
+            IdentityRefusal::Kind(NodeKind::Sentence),
+        ),
+        (
+            GraphWrite::Identity {
+                mention: Place::Node(r1),
+                candidates: vec![(Place::Node(r1), 1.0, IdentityReason::Said)],
+            },
+            IdentityRefusal::SelfIdentity,
+        ),
+        (
+            GraphWrite::Edge {
+                from: Place::Node(m),
+                relation: IDENTITY.into(),
+                to: Place::Node(r1),
+                weight: 1.0,
+            },
+            IdentityRefusal::NotByEdge,
+        ),
+    ];
+    let len = g.len();
+    for (w, want) in cases {
+        assert_eq!(
+            apply_writes(&mut g, None, &[w]),
+            Err(WriteRefusal::Identity(want))
+        );
+        assert_eq!(g.len(), len);
+        assert!(candidates(&g, m).unwrap().is_empty(), "nothing written");
+    }
+    let nan = set(m, &[(Place::Node(r1), f64::NAN, IdentityReason::Said)]);
+    assert!(matches!(
+        apply_writes(&mut g, None, &[nan]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Weight(_)))
+    ));
+}
+
+#[test]
+fn a_set_that_closes_a_dependency_cycle_is_refused() {
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    // r1 is derived from the mention: the mention may not be r1
+    let dep = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(m),
+        weight: 1.0,
+    };
+    apply_writes(&mut g, None, std::slice::from_ref(&dep)).unwrap();
+    let w = set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]);
+    assert_eq!(apply_writes(&mut g, None, &[w]), Err(WriteRefusal::Cycle));
+    // a cycle the list itself closes: r2 -> m planned in the same list as m -> r2
+    let list = [
+        GraphWrite::Edge {
+            from: Place::Node(r2),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.0,
+        },
+        set(m, &[(Place::Node(r2), 1.0, IdentityReason::Said)]),
+    ];
+    assert_eq!(apply_writes(&mut g, None, &list), Err(WriteRefusal::Cycle));
+    assert!(candidates(&g, m).unwrap().is_empty());
+}
+
+#[test]
+fn a_cleared_dependency_no_longer_closes_a_cycle() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    let dep = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: DERIVED_FROM.into(),
+        to: Place::Node(m),
+        weight: 1.0,
+    };
+    apply_writes(&mut g, None, &[dep]).unwrap();
+    let list = [
+        GraphWrite::RemoveEdges {
+            from: Place::Node(r1),
+            relation: DERIVED_FROM.into(),
+        },
+        set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
+    ];
+    apply_writes(&mut g, None, &list).expect("the edge that closed the cycle is removed first");
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
+}
+
+#[test]
+fn a_new_entity_candidate_is_scoped_to_its_settlement() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    // settlement 0 adds a node; settlement 1 introduces an Entity and names it New(0): its own, not settlement 0's
+    let first = vec![GraphWrite::Node {
+        kind: NodeKind::Event,
+        provenance: prov(),
+    }];
+    let second = vec![
+        GraphWrite::Node {
+            kind: NodeKind::Entity,
+            provenance: prov(),
+        },
+        set(
+            m,
+            &[
+                (Place::Node(r1), 1.0, IdentityReason::Lexical),
+                (Place::New(0), 1.0, IdentityReason::Introduced),
+            ],
+        ),
+    ];
+    let list = join_scoped([first.as_slice(), second.as_slice()]).unwrap();
+    let out = apply_writes(&mut g, None, &list).expect("written");
+    let entity = out.nodes[1].1;
+    assert_eq!(out.nodes[1].0, NodeKind::Entity);
+    assert_eq!(
+        candidates(&g, m)
+            .unwrap()
+            .iter()
+            .map(|c| (c.node, c.reason))
+            .collect::<Vec<_>>(),
+        [
+            (r1, IdentityReason::Lexical),
+            (entity, IdentityReason::Introduced)
+        ]
+    );
+    // the same set naming settlement 0's Event would be a kind refusal, so the scoping is what makes it valid
+    let wrong = [
+        first[0].clone(),
+        set(m, &[(Place::New(0), 1.0, IdentityReason::Introduced)]),
+    ];
+    assert_eq!(
+        apply_writes(&mut g, None, &wrong),
+        Err(WriteRefusal::Identity(IdentityRefusal::Kind(
+            NodeKind::Event
+        )))
+    );
+}
+
+#[test]
+fn a_set_over_the_edge_budget_is_refused_and_leaves_the_old_set() {
+    // a revision holds its candidates, its mention and its predecessor: one candidate fits in 4, three do not
+    let (mut g, [m, r1, r2, e, _]) = graph(4);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let three = set(
+        m,
+        &[
+            (Place::Node(r1), 1.0, IdentityReason::Said),
+            (Place::Node(r2), 1.0, IdentityReason::Said),
+            (Place::Node(e), 1.0, IdentityReason::Lexical),
+        ],
+    );
+    assert_eq!(
+        apply_writes(&mut g, None, &[three]),
+        Err(WriteRefusal::Budget("max_edges"))
+    );
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)]),
+        "the old set is kept"
+    );
+}
+
+#[test]
+fn every_reason_round_trips_through_its_qualifier_and_no_other_name_reads() {
+    for r in IdentityReason::ALL {
+        assert_eq!(IdentityReason::from_qualifier(r.qualifier()), Some(r));
+    }
+    assert_eq!(
+        IdentityReason::from_qualifier("identity.reason/guessed"),
+        None
+    );
+    // an identity edge that does not head a revision is a read error, never read as unidentified
+    let (mut g, [m, r1, ..]) = graph(4);
+    let rel = g.types.id(IDENTITY);
+    g.add_edge(m, rel, r1, 1.0).unwrap();
+    assert_eq!(
+        candidates(&g, m),
+        Err(IdentityReadError::Head { mention: m })
+    );
+    // a revision's candidate edge without a declared qualifier is a read error, not a silent default
+    let (mut g, [m, r1, r2, ..]) = graph(4);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = crate::cycle::identity::revision(&g, m).unwrap().unwrap();
+    g.add_edge(rev, rel, r2, 1.0).unwrap();
+    assert_eq!(
+        candidates(&g, m),
+        Err(IdentityReadError::Qualifier {
+            mention: m,
+            candidate: r2
+        })
+    );
+}
+
+#[test]
+fn the_dependency_list_names_derivation_and_identity() {
+    assert_eq!(DEPENDENCY, [DERIVED_FROM, IDENTITY]);
+}
+
+fn wait(at: NodeId, scope: NodeId) -> GraphWrite {
+    GraphWrite::Pending {
+        at: Place::Node(at),
+        scope: Place::Node(scope),
+        role: PendingRole::Identity,
+    }
+}
+
+#[test]
+fn unexamined_pending_and_identified_never_share_an_encoding() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    assert_eq!(resolve(&g, m).unwrap(), Resolution::Unexamined);
+    let out = apply_writes(&mut g, None, &[wait(m, sentence)]).unwrap();
+    assert_eq!(out.pending, [(m, sentence, PendingRole::Identity)]);
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Pending { scope: sentence }
+    );
+    // binding the identity retires the pending edge in the same write
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Asserted)])],
+    )
+    .unwrap();
+    assert_eq!(out.bound, [(m, PendingRole::Identity)]);
+    assert!(pending(&g, m).unwrap().is_empty());
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
+}
+
+#[test]
+fn pending_and_binding_in_one_list_leave_the_node_identified() {
+    let (mut g, [m, r1, _, _, sentence]) = graph(4);
+    let list = [
+        wait(m, sentence),
+        set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)]),
+    ];
+    apply_writes(&mut g, None, &list).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 1.0)])
+    );
+    assert!(pending(&g, m).unwrap().is_empty());
+}
+
+#[test]
+fn malformed_pending_writes_are_refused_by_cause_and_write_nothing() {
+    let (mut g, [m, r1, r2, e, sentence]) = graph(4);
+    // the scope must be a Sentence
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(m, e)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::ScopeKind(
+            NodeKind::Entity
+        )))
+    );
+    // waiting twice for the same role
+    apply_writes(&mut g, None, &[wait(m, sentence)]).unwrap();
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(m, sentence)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::AlreadyPending))
+    );
+    // an identified node cannot wait for its identity
+    apply_writes(
+        &mut g,
+        None,
+        &[set(r2, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    assert_eq!(
+        apply_writes(&mut g, None, &[wait(r2, sentence)]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Identified))
+    );
+    // a pending edge written as a plain edge
+    let plain = GraphWrite::Edge {
+        from: Place::Node(r1),
+        relation: AWAITS.into(),
+        to: Place::Node(sentence),
+        weight: 1.0,
+    };
+    assert_eq!(
+        apply_writes(&mut g, None, &[plain]),
+        Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge))
+    );
+    assert!(pending(&g, r1).unwrap().is_empty() && pending(&g, r2).unwrap().is_empty());
+    assert_eq!(pending(&g, m).unwrap(), [(PendingRole::Identity, sentence)]);
+}
+
+#[test]
+fn a_pending_edge_without_a_declared_role_is_a_read_error() {
+    let (mut g, [m, _, _, _, sentence]) = graph(4);
+    let rel = g.types.id(AWAITS);
+    g.add_edge(m, rel, sentence, 1.0).unwrap();
+    assert_eq!(
+        resolve(&g, m),
+        Err(IdentityReadError::Role {
+            node: m,
+            scope: sentence
+        })
+    );
+    for r in PendingRole::ALL {
+        assert_eq!(PendingRole::from_qualifier(r.qualifier()), Some(r));
+    }
+}
+
+#[test]
+fn large_weights_keep_their_ratio_and_an_unrepresentable_ratio_is_refused() {
+    let (mut g, [m, r1, r2, e, _]) = graph(4);
+    let equal = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(r2), f64::MAX, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[equal]).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.5), (r2, 0.5)])
+    );
+    let unequal = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(r2), f64::MAX / 4.0, IdentityReason::Said),
+        ],
+    );
+    apply_writes(&mut g, None, &[unequal]).unwrap();
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.8), (r2, 0.2)])
+    );
+    // a share that would underflow to zero is refused, never silently dropped
+    let lost = set(
+        m,
+        &[
+            (Place::Node(r1), f64::MAX, IdentityReason::Said),
+            (Place::Node(e), f64::MIN_POSITIVE, IdentityReason::Lexical),
+        ],
+    );
+    assert_eq!(
+        apply_writes(&mut g, None, &[lost]),
+        Err(WriteRefusal::Identity(IdentityRefusal::Unrepresentable))
+    );
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(r1, 0.8), (r2, 0.2)]),
+        "the old set is kept"
+    );
+}
+
+#[test]
+fn an_absent_or_non_token_accepted_word_is_a_typed_refusal_with_the_graph_unchanged() {
+    let (mut g, [m, r1, ..]) = graph(4);
+    let w = set(m, &[(Place::Token, 1.0, IdentityReason::Said)]);
+    let len = g.len();
+    for token in [Some(999), Some(r1), None] {
+        assert_eq!(
+            apply_writes(&mut g, token, std::slice::from_ref(&w)),
+            Err(WriteRefusal::NoToken)
+        );
+        assert_eq!(g.len(), len);
+        assert_eq!(resolve(&g, m).unwrap(), Resolution::Unexamined);
+    }
+    let t = *g.token_nodes().last().unwrap();
+    apply_writes(&mut g, Some(t), &[w]).expect("a real Token is accepted");
+    assert_eq!(
+        resolve(&g, m).unwrap(),
+        Resolution::Identified(vec![(t, 1.0)])
+    );
+}
+
+/// S3 §3 (LI-9): a consumer pins the identity revision it read; a re-point supersedes it, so the consumer is not
+/// eligible, while the pin still names what it read and the history keeps the old set.
+#[test]
+fn a_consumer_pins_the_revision_it_read_and_a_repoint_makes_it_ineligible() {
+    use crate::cycle::identity::{history, revision, revision_candidates};
+    use crate::cycle::selection::is_eligible;
+    let (mut g, [m, r1, r2, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r1), 1.0, IdentityReason::Said)])],
+    )
+    .unwrap();
+    let first = revision(&g, m).unwrap().expect("a revision");
+    // a consumer derived from the mention pins its current revision, reported beside the edge
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    let c = out.nodes[0].1;
+    assert_eq!(out.pins, [(c, first)]);
+    assert!(is_eligible(&g, c).unwrap());
+    // the re-point: a new revision supersedes the one the consumer read
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[set(
+            m,
+            &[(Place::Node(r2), 1.0, IdentityReason::Intervention)],
+        )],
+    )
+    .unwrap();
+    let second = revision(&g, m).unwrap().unwrap();
+    assert_eq!(out.revisions, [(m, second)]);
+    assert_ne!(second, first);
+    assert_eq!(targets(&g, m), [r2]);
+    assert!(
+        !is_eligible(&g, c).unwrap(),
+        "computed under the old referent: no stale ownership"
+    );
+    // history: the pin still names the revision read, which keeps its set
+    let read: Vec<NodeId> = g
+        .edges(c, g.types.get(DERIVED_FROM).unwrap())
+        .iter()
+        .map(|e| e.dst)
+        .collect();
+    assert!(read.contains(&first) && !read.contains(&second));
+    assert_eq!(history(&g, m).unwrap(), [second, first]);
+    let old: Vec<NodeId> = revision_candidates(&g, m, first)
+        .unwrap()
+        .iter()
+        .map(|c| c.node)
+        .collect();
+    assert_eq!(old, [r1]);
+    // a consumer written after the re-point pins the new revision and is eligible
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: prov(),
+            },
+            GraphWrite::Edge {
+                from: Place::New(0),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.0,
+            },
+        ],
+    )
+    .unwrap();
+    assert_eq!(out.pins, [(out.nodes[0].1, second)]);
+    assert!(is_eligible(&g, out.nodes[0].1).unwrap());
+}
+
+/// A dependency edge to a node with no identity pins nothing.
+#[test]
+fn an_unidentified_source_is_not_pinned() {
+    let (mut g, [m, r1, ..]) = graph(8);
+    let out = apply_writes(
+        &mut g,
+        None,
+        &[GraphWrite::Edge {
+            from: Place::Node(r1),
+            relation: DERIVED_FROM.into(),
+            to: Place::Node(m),
+            weight: 1.0,
+        }],
+    )
+    .unwrap();
+    assert!(out.pins.is_empty());
+}
+#[test]
+fn pending_focus_blocks_both_an_older_namesake_and_a_sole_label_until_binding() {
+    use crate::slots::support::{focus_set, read_scope, FocusSet};
+    for older in [false, true] {
+        let (mut g, [_, _, _, e, scope]) = graph(12);
+        let key = g.types.id(crate::cycle::ENTITY_WORD);
+        g.set_attr(e, key, qlm_alu::Value::int(1)).unwrap();
+        let old = g.token_nodes()[0];
+        let bind = |t| set(t, &[(Place::Node(e), 1., IdentityReason::Lexical)]);
+        if older {
+            apply_writes(&mut g, None, &[bind(old)]).unwrap();
+        }
+        let referents = |mention| FocusSet::Referents {
+            mention,
+            members: vec![(e, 1.)],
+        };
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            referents(older.then_some(old))
+        );
+        g.add(1);
+        let current = g.token_nodes()[1];
+        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        g.add_edge(old, rel, current, 1.).unwrap();
+        apply_writes(&mut g, None, &[wait(current, scope)]).unwrap();
+        assert_eq!(resolve(&g, current).unwrap(), Resolution::Pending { scope });
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            FocusSet::Waiting
+        );
+        let blocked = read_scope(&g, &[1], &[], 1).unwrap();
+        assert!(blocked.assignments.iter().all(|a| a.starts.is_empty()));
+        apply_writes(&mut g, None, &[bind(current)]).unwrap();
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            referents(Some(current))
+        );
+        assert_eq!(
+            read_scope(&g, &[1], &[], 1).unwrap().assignments[0].starts,
+            [e]
+        );
+    }
+}
+
+#[test]
+fn revisions_are_readable_only_under_their_own_mentions() {
+    use crate::cycle::selection::{is_eligible, EligibilityError};
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [a, x, y, _, _]) = graph(12);
+    let b = g.add_node(NodeKind::Quantity, prov()).unwrap();
+    let bind = |m, t| set(m, &[(Place::Node(t), 1., IdentityReason::Said)]);
+    apply_writes(&mut g, None, &[bind(a, x), bind(b, y)]).unwrap();
+    let ra = revision(&g, a).unwrap().unwrap();
+    let rb = revision(&g, b).unwrap().unwrap();
+    for (mention, own, foreign, target) in [(a, ra, rb, x), (b, rb, ra, y)] {
+        assert_eq!(
+            revision_candidates(&g, mention, own).unwrap()[0].node,
+            target
+        );
+        assert_eq!(
+            revision_candidates(&g, mention, foreign),
+            Err(IdentityReadError::ForeignRevision {
+                mention,
+                revision: foreign
+            })
+        );
+    }
+    for (src, relation, dst) in [(a, IDENTITY, rb), (ra, STATE_OF, b), (ra, VERSION_OF, rb)] {
+        let mut broken = g.clone();
+        let rel = broken.types.id(relation);
+        broken.add_edge(src, rel, dst, 1.).unwrap();
+        let err = history(&broken, a).unwrap_err();
+        assert_eq!(revision(&broken, a), Err(err));
+        assert_eq!(revision_candidates(&broken, a, ra), Err(err));
+        assert_eq!(
+            is_eligible(&broken, a),
+            Err(EligibilityError::Identity(err))
+        );
+        let count = broken.len();
+        assert_eq!(
+            apply_writes(&mut broken, None, &[bind(a, y)]).unwrap_err(),
+            WriteRefusal::Identity(IdentityRefusal::Malformed(err))
+        );
+        assert_eq!(broken.len(), count);
+        assert_eq!(history(&broken, a), Err(err));
+    }
+    apply_writes(&mut g, None, &[bind(a, y)]).unwrap();
+    assert_eq!(revision_candidates(&g, a, ra).unwrap()[0].node, x);
+    assert_eq!(candidates(&g, a).unwrap()[0].node, y);
+}
+
+#[test]
+fn latest_mixed_identity_blocks_namesakes_and_labels_until_entity_binding() {
+    use crate::slots::support::{focus_set, read_scope, FocusSet};
+    for older in [false, true] {
+        let (mut g, [_, r, _, e, _]) = graph(40);
+        let key = g.types.id(crate::cycle::ENTITY_WORD);
+        g.set_attr(e, key, qlm_alu::Value::int(1)).unwrap();
+        let bind = |t| set(t, &[(Place::Node(e), 1., IdentityReason::Lexical)]);
+        if older {
+            let old = g.token_nodes()[0];
+            apply_writes(&mut g, None, &[bind(old)]).unwrap();
+        }
+        g.add(1);
+        let latest = g.token_nodes()[1];
+        let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+        g.add_edge(g.token_nodes()[0], rel, latest, 1.).unwrap();
+        let mixed = set(
+            latest,
+            &[
+                (Place::Node(e), 1., IdentityReason::Lexical),
+                (Place::Node(r), 1., IdentityReason::Said),
+            ],
+        );
+        apply_writes(&mut g, None, &[mixed]).unwrap();
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            FocusSet::Waiting
+        );
+        assert!(read_scope(&g, &[1], &[], 1)
+            .unwrap()
+            .assignments
+            .iter()
+            .all(|a| a.starts.is_empty()));
+        apply_writes(&mut g, None, &[bind(latest)]).unwrap();
+        assert_eq!(
+            focus_set(&g, &g.token_sequence().unwrap(), 1).unwrap(),
+            FocusSet::Referents {
+                mention: Some(latest),
+                members: vec![(e, 1.)]
+            }
+        );
+    }
+}
+
+#[test]
+fn revision_metadata_cannot_be_mutated_before_a_dependency_write() {
+    use crate::effects::state::names::{STATE_OF, VERSION_OF};
+    let (mut g, [m, r, c, ..]) = graph(8);
+    apply_writes(
+        &mut g,
+        None,
+        &[set(m, &[(Place::Node(r), 1., IdentityReason::Said)])],
+    )
+    .unwrap();
+    let rev = revision(&g, m).unwrap().unwrap();
+    for (n, relation) in [
+        (rev, STATE_OF),
+        (m, IDENTITY),
+        (rev, IDENTITY),
+        (rev, VERSION_OF),
+    ] {
+        let mut trial = g.clone();
+        let writes = [
+            GraphWrite::RemoveEdges {
+                from: Place::Node(n),
+                relation: relation.into(),
+            },
+            GraphWrite::Edge {
+                from: Place::Node(c),
+                relation: DERIVED_FROM.into(),
+                to: Place::Node(m),
+                weight: 1.,
+            },
+        ];
+        let result = apply_writes(&mut trial, None, &writes);
+        for (src, name) in [
+            (rev, STATE_OF),
+            (rev, IDENTITY),
+            (rev, VERSION_OF),
+            (c, DERIVED_FROM),
+        ] {
+            let edges = |graph: &Graph| graph.types.get(name).map(|t| graph.edges(src, t));
+            assert_eq!(edges(&trial), edges(&g));
+        }
+        assert_eq!(revision(&trial, m), Ok(Some(rev)));
+        assert!(matches!(result, Err(WriteRefusal::Identity(_))));
+    }
+}
+
+#[test]
+fn slot_focus_and_exclusion_follow_the_sequence_between_namesakes() {
+    use crate::slots::support::read_scope;
+    let (mut g, [_, _, _, a, _]) = graph(40);
+    let b = g.add_node(NodeKind::Entity, prov()).unwrap();
+    g.add(1);
+    let first = g.token_nodes()[0];
+    let second = g.token_nodes()[1];
+    apply_writes(
+        &mut g,
+        None,
+        &[
+            set(first, &[(Place::Node(a), 1., IdentityReason::Lexical)]),
+            set(second, &[(Place::Node(b), 1., IdentityReason::Lexical)]),
+        ],
+    )
+    .unwrap();
+    let rel = g.types.id(qlm_wgraph::sequence::PRECEDES);
+    for (before, after, expected) in [(second, first, a), (first, second, b)] {
+        let mut ordered = g.clone();
+        ordered.add_edge(before, rel, after, 1.).unwrap();
+        let scope = read_scope(&ordered, &[1], &[], 1).unwrap();
+        assert_eq!(scope.assignments[0].starts, [expected]);
+        assert_eq!(
+            read_scope(&ordered, &[], &[1], 1).unwrap().exclude,
+            [expected]
+        );
+    }
+    assert!(matches!(
+        read_scope(&g, &[1], &[], 1),
+        Err(crate::slots::SlotWriteError::Sequence(
+            qlm_wgraph::StateError::Malformed(_)
+        ))
+    ));
+}

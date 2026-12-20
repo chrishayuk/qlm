@@ -40,7 +40,9 @@
 //!
 //! Nothing here knows any capability or task: which template, constants and cases are the caller's data.
 
+mod admission;
 pub mod json;
+pub use admission::{from_program, Acquisition, ProgramPromotion};
 
 use crate::budget::Meter;
 use crate::task::{Frame, Task, Vocabulary};
@@ -149,6 +151,8 @@ pub struct Compiled {
 /// Why a template is not promoted. Nothing is inserted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
+    /// Acquisition history was incomplete or outside the stated budget.
+    Acquisition,
     /// The template has no step.
     Empty,
     /// One step reading no constant, passing the inputs unchanged to `callee`: a wrapper with its behaviour.
@@ -202,6 +206,7 @@ pub enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Refusal::Acquisition => write!(f,"incomplete acquisition record or invalid budget"),
             Refusal::Empty => write!(f, "an empty template"),
             Refusal::Wrapper { callee } => write!(
                 f,
@@ -526,27 +531,17 @@ pub fn from_template(
     meter: &mut Meter,
 ) -> Result<Promotion, Refusal> {
     let c = compile(template, constants, library)?;
-    let lib = |e: CapabilityError| Refusal::Library(format!("{e:?}"));
-    let stored = capability::canonical(&c.operation).map_err(lib)?;
-    let verification = verify(&stored, plan, alu, bounds, meter)?;
-    let id = capability::id(&stored).map_err(lib)?;
-    let new = library.get(id).is_err();
-    if new {
-        let mut next = library.clone();
-        next.insert(&stored).map_err(lib)?;
-        next.validate().map_err(lib)?;
-        *library = next;
-    }
+    let admitted = admission::admit(&c.operation, library, plan, alu, bounds, meter)?;
     Ok(Promotion {
-        id,
-        new,
-        operation: library.get(id).map_err(lib)?,
+        id: admitted.id,
+        new: admitted.new,
+        operation: admitted.operation,
         provenance: Provenance {
             mode: Mode::Acquired,
             composed_from: c.composed_from,
             template: c.template,
             constants: constants_id(constants),
-            verification,
+            verification: admitted.verification,
         },
     })
 }

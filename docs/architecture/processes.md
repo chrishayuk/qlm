@@ -1,6 +1,9 @@
 # Processes: pre-training, mid-training, inference
 
-These are three processes over one architecture, not three systems.
+All three use [one Rust implementation](principles.md#rust-only-model-lifecycle).
+The CLI must work without Python. Fit-time observations use the same graph state,
+addressing, execution and decisions as inference. A separately reconstructed history
+cannot supply training rows.
 
 | process | input | changes | output |
 |---|---|---|---|

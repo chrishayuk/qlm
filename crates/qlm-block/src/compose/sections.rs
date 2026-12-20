@@ -16,17 +16,24 @@ use crate::sections::{
 use crate::slots::SlotConfig;
 use std::sync::Arc;
 
+/// The spell stage listed with no spell section.
+pub const SPELL_STAGE_WITHOUT_SECTION: &str = "the spell stage needs the spell section";
+
 impl Composition {
     /// The composition the sections describe, over a checkpoint vocabulary of `vocab.len()`
     /// words (the end token is the id after them). The model sections are not used (they are
     /// part of the base model). Refuses sections that do not make a complete composition: a
     /// stage the composed session does not run (span copy, a linear exact mixture, the slot
-    /// boost, more than one mask term), the slot stage without its decision rules, or no
-    /// open vocabulary (its unknown token is the composition's).
+    /// boost, more than one mask term), the slot stage without its decision rules, or the spell stage
+    /// without its section. A composition without the open vocabulary has no unknown token.
     pub fn from_sections(s: Sections, vocab: &[String]) -> Result<Composition, String> {
+        if s.occurrences.is_some() {
+            s.check().map_err(|e| e.to_string())?;
+        }
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
         let Sections {
+            occurrences,
             exact,
             mixture,
             slots,
@@ -45,8 +52,7 @@ impl Composition {
         if composition.is_empty() {
             return Err("the checkpoint has no composition section".into());
         }
-        let spell = spell.ok_or("a composition from sections needs the spell section")?;
-        let mut stages = Vec::new();
+        let mut stages: Vec<StageConfig> = Vec::new();
         // per listed stage: how many composed stages there are once it is in place
         let mut placed: Vec<(CompositionStage, usize)> = Vec::new();
         let mut data = ComposeData::default();
@@ -56,6 +62,35 @@ impl Composition {
         let mut numeric = numeric;
         for st in &composition {
             match st {
+                CompositionStage::Occurrences => {
+                    let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
+                    read.check_vocab(vocab)?;
+                    data.order = super::order_of(
+                        stages.len(),
+                        [(
+                            Some(stages.len()),
+                            PlacedStep {
+                                rows: false,
+                                reads: vec![],
+                                name: crate::occurrence::NAME.into(),
+                                from: match stages.as_slice() {
+                                    [] => super::STEPS_BASE.into(),
+                                    [stage @ StageConfig::Exact(_)] => {
+                                        Self::stage_output(stage.kind())
+                                    }
+                                    _ => {
+                                        return Err(
+                                            "occurrence read requires the base or exact stage"
+                                                .into(),
+                                        )
+                                    }
+                                },
+                                to: "prediction/occurrence".into(),
+                                op: StepOperator::Occurrences(Arc::new(read.clone())),
+                            },
+                        )],
+                    )?;
+                }
                 CompositionStage::ExactMemory => {
                     let Some(ExactMix::LogLinear { k_base, w, floor }) =
                         mixture.as_ref().and_then(|m| m.exact.clone())
@@ -71,7 +106,7 @@ impl Composition {
                         prefix: exact_prefix.clone(),
                     }));
                     placed.push((CompositionStage::ExactMemory, stages.len()));
-                    data.exact = Some(Arc::new(exact.take().ok_or("no exact memory")?));
+                    data.exact = Some(exact.take().ok_or("no exact memory")?);
                 }
                 CompositionStage::MaskTerms => {
                     let terms = &mixture.as_ref().ok_or("no mixture")?.mask_terms;
@@ -109,17 +144,18 @@ impl Composition {
                     placed.push((CompositionStage::Slots, stages.len()));
                     data.slots = Some(SlotData {
                         slots: c.clone(),
-                        tables: Arc::new((**tables).clone()),
+                        tables: Arc::clone(tables),
                     });
                 }
                 CompositionStage::Spell => {
+                    let spell = spell.as_ref().ok_or(SPELL_STAGE_WITHOUT_SECTION)?;
                     cfg_spell = Some(SpellStageConfig {
                         symbols: spell.vocab.symbols.clone(),
                         fallback: spell.vocab.fallback,
                         params: spell.params,
                         max_words: spell.max_words.map(|n| n as usize),
                     });
-                    data.char_ngram = Some(Arc::new(spell.ngram.clone()));
+                    data.char_ngram = Some(Arc::clone(&spell.ngram));
                 }
                 CompositionStage::NumericRead => {
                     let n = numeric.take().ok_or("no numeric_read section")?;
@@ -168,10 +204,10 @@ impl Composition {
                 .collect::<Result<Vec<_>, String>>()?;
             let op = match st.read {
                 StepRead::Evidence(p) => StepOperator::EvidenceRead(Arc::new(
-                    crate::evidence_read::EvidenceRead::new(Arc::new(*p))?,
+                    crate::evidence_read::EvidenceRead::new(p)?,
                 )),
                 StepRead::Copy(p) => {
-                    StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(Arc::new(*p))?))
+                    StepOperator::CopyRead(Arc::new(crate::copy_read::CopyRead::new(p)?))
                 }
             };
             let step = PlacedStep {
@@ -201,7 +237,11 @@ impl Composition {
         }
         let config = ComposeConfig {
             end,
-            unk: spell.vocab.unk,
+            // the open vocabulary's unknown token, exactly when the composition has the open vocabulary
+            unk: spell
+                .as_ref()
+                .filter(|_| cfg_spell.is_some())
+                .map(|s| s.vocab.unk),
             stages,
             spell: cfg_spell,
             top,
@@ -235,7 +275,7 @@ impl Composition {
             match st {
                 StageConfig::Exact(e) => {
                     let m = d.exact.as_ref().expect("checked by new");
-                    s.exact = Some((**m).clone());
+                    s.exact = Some(Arc::clone(m));
                     mixture.exact = Some(ExactMix::LogLinear {
                         k_base: e.k_base,
                         w: e.w,
@@ -260,7 +300,7 @@ impl Composition {
                             ..sd.slots.clone()
                         },
                         end: c.end,
-                        read: SlotRead::Learned(Box::new((*sd.tables).clone())),
+                        read: SlotRead::Learned(Arc::clone(&sd.tables)),
                     });
                     s.slot_rules = Some(sc.rules.clone());
                     s.composition.push(CompositionStage::Slots);
@@ -273,7 +313,7 @@ impl Composition {
         if let (Some(sp), Some(v)) = (&c.spell, &self.vocab) {
             s.spell = Some(SpellSection {
                 vocab: v.clone(),
-                ngram: (**d.char_ngram.as_ref().expect("checked by new")).clone(),
+                ngram: Arc::clone(d.char_ngram.as_ref().expect("checked by new")),
                 params: sp.params,
                 text: text.into(),
                 max_words: sp.max_words.map(|n| n as u64),
@@ -317,6 +357,12 @@ impl Composition {
                 }
                 Entry::Step(st) => st,
             };
+            if let StepOperator::Occurrences(r) = &st.op {
+                r.check(self.v1)?;
+                s.occurrences = Some((**r).clone());
+                s.composition.push(CompositionStage::Occurrences);
+                continue;
+            }
             let made = |name: &str| {
                 if name == super::STEPS_BASE {
                     return Ok(StepPlace::Base);
@@ -338,14 +384,15 @@ impl Composition {
                 to: st.to.clone(),
                 read: match &st.op {
                     StepOperator::EvidenceRead(r) => {
-                        StepRead::Evidence(Box::new(r.params().clone()))
+                        StepRead::Evidence(Arc::new(r.params().clone()))
                     }
-                    StepOperator::CopyRead(r) => StepRead::Copy(Box::new(r.params().clone())),
+                    StepOperator::CopyRead(r) => StepRead::Copy(Arc::new(r.params().clone())),
                     StepOperator::ExactMix(_)
                     | StepOperator::MaskEvidence(_)
                     | StepOperator::Slots(_)
                     | StepOperator::Spell(_)
                     | StepOperator::Numeric(_)
+                    | StepOperator::Occurrences(_)
                     | StepOperator::Other(_) => {
                         return Err("a stage of the composition's order is not a placed step".into())
                     }

@@ -28,10 +28,10 @@
 //!
 //! Layout: this module builds the graph and evaluates logits; `objective` (F, its gradient and
 //! the joint L-BFGS reference), `row` (the row optimisers and line search), `sweep` (colour
-//! classes and parallel sweeps), `optim` (L-BFGS directions, vector helpers, Cholesky).
+//! classes and parallel sweeps). Shared searches and directions live in `fit::optim`.
 
 mod objective;
-mod optim;
+
 mod row;
 mod sweep;
 

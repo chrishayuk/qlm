@@ -166,12 +166,10 @@ impl PyCheckpointSections {
             .transpose()
     }
 
-    /// The exact memory (a copy of its tables).
+    /// The exact memory (its tables shared with the sections, not copied).
     fn exact_memory(&self) -> PyResult<PyExactMemory> {
         let m = self.s.exact.clone().ok_or_else(|| absent("exact_memory"))?;
-        Ok(PyExactMemory {
-            inner: std::sync::Arc::new(m),
-        })
+        Ok(PyExactMemory { inner: m })
     }
 
     /// The exact memory's composition with base log-probabilities after `history`.
@@ -268,15 +266,25 @@ impl PyCheckpointSections {
         })
     }
 
-    /// A slot session over at most `max_tokens` tokens.
+    /// A slot session over at most `max_tokens` tokens, keeping the versions the checkpoint's slot rules declare
+    /// (refused without them).
     fn slot_session(&self, max_tokens: usize) -> PyResult<PySlotSession> {
         let s = self.s.slots.as_ref().ok_or_else(|| absent("slots"))?;
         let t = match &s.read {
             b::SlotRead::Learned(t) => Some((**t).clone()),
             b::SlotRead::Boost { .. } => None,
         };
+        let rules =
+            (self.s.slot_rules.as_ref()).ok_or_else(|| err(b::compose::MISSING_MAX_VERSIONS))?;
         Ok(PySlotSession {
-            inner: b::SlotSession::new(s.config.clone(), t, s.end, max_tokens).map_err(err)?,
+            inner: b::SlotSession::new(
+                s.config.clone(),
+                t,
+                s.end,
+                max_tokens,
+                (rules.max_versions, rules.identity),
+            )
+            .map_err(err)?,
         })
     }
 
@@ -292,7 +300,7 @@ impl PyCheckpointSections {
     fn char_ngram(&self) -> PyResult<PyCharNgram> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PyCharNgram {
-            inner: s.ngram.clone(),
+            inner: (*s.ngram).clone(),
             vocab: s.vocab.clone(),
         })
     }
@@ -340,7 +348,12 @@ impl PyCheckpointSections {
     fn spell_session(&self) -> PyResult<PySpellSession> {
         let s = self.s.spell.as_ref().ok_or_else(|| absent("spell"))?;
         Ok(PySpellSession {
-            inner: b::SpellSession::new(s.vocab.clone(), s.ngram.clone(), s.params).map_err(err)?,
+            inner: b::SpellSession::shared(
+                s.vocab.clone(),
+                std::sync::Arc::clone(&s.ngram),
+                s.params,
+            )
+            .map_err(err)?,
         })
     }
 }
@@ -397,22 +410,35 @@ fn open(py: Python<'_>, path: &str, sparse: bool, with_text: bool) -> PyResult<O
     let (model, manifest, secs, text) = py
         .detach(|| -> qlm_format::Result<_> {
             let mut ck = qlm_format::Checkpoint::open(path)?;
-            let secs = PyCheckpointSections::of(&ck)?;
+            let mut secs = PyCheckpointSections::of(&ck)?;
             let text = with_text
-                .then(|| b::TextLayer::of_checkpoint(ck.vocab.clone(), secs.s.spell.as_ref()))
+                .then(|| b::TextLayer::for_sections(ck.vocab.clone(), &secs.s))
                 .transpose()
                 .map_err(qlm_format::Error::Format)?;
             ck.ints.clear();
+            let empty = secs.s.is_empty();
+            // the model sections, read once with the others, build the model. The readout terms move into it: the
+            // sections' accessors never read them (`model_sections` lists the other four), so they are not held
+            // twice. The other model sections stay readable through the sections' accessors.
+            let rows = secs.s.model.readout_rows.take();
+            let ms = b::sections::ModelSections {
+                readout_rows: rows,
+                ..secs.s.model.clone()
+            };
             // the composition sections are returned beside the model (`secs`), for the composed
             // session to run; the base model alone does not read them
-            let mut m = b::Model::from_checkpoint_base_only(&ck)?;
+            let mut m = b::Model::from_checkpoint_base_only_with(&ck, ms)?;
             if sparse {
                 m = m.with_sparse_embeddings();
             }
-            Ok((m, std::mem::take(&mut ck.manifest), secs, text))
+            Ok((
+                m,
+                std::mem::take(&mut ck.manifest),
+                (!empty).then_some(secs),
+                text,
+            ))
         })
         .map_err(err)?;
-    let secs = (!secs.s.is_empty()).then_some(secs);
     Ok((PyBlockModel::of(model, manifest), secs, text))
 }
 

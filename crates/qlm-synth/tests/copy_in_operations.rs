@@ -218,3 +218,22 @@ fn an_operation_with_a_step_search_cannot_run_is_refused() {
         })
     );
 }
+
+#[test]
+fn repeated_calls_validate_the_shared_callee_once_per_graph() {
+    let mut op = triple(copy(0, 1));
+    for _ in 0..32 {
+        let mut parent = triple(copy(0, 1));
+        parent.graph.operations = vec![op];
+        for node in &mut parent.graph.nodes[..2] {
+            node.action = Action::Call(qlm_program::graph::Call {
+                operation: 0,
+                dsts: vec![Reg(0)],
+                args: vec![Reg(1)],
+                window: None,
+            });
+        }
+        op = parent;
+    }
+    assert_eq!(eval::unrunnable(&op.graph), None);
+}

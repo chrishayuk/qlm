@@ -38,7 +38,7 @@ pub(crate) enum Reads<'a> {
 
 impl TokenGraph {
     /// The dense type holding `table`'s rows (`None`: a table this graph does not carry).
-    fn table_type(&self, table: Table) -> Option<TypeId> {
+    pub(crate) fn table_type(&self, table: Table) -> Option<TypeId> {
         match table {
             Table::Values => Some(self.rows.value),
             Table::Embed => self.rows.embed,
@@ -52,19 +52,16 @@ impl TokenGraph {
         if pos == START_NODE {
             return Ok(self.sentence);
         }
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
-        (toks.get(first + pos).copied())
-            .ok_or(StateError::Malformed("a route position past the sentence"))
+        let toks = g.sentence_order(self.sentence)?;
+        (toks.get(pos).copied()).ok_or(StateError::Malformed("a route position past the sentence"))
     }
 
     /// The route's slots as (node, weight) pairs, in slot order.
     pub fn route_nodes(&self, g: &Graph, route: &Route) -> Result<Vec<(NodeId, f64)>, StateError> {
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
+        let toks = g.sentence_order(self.sentence)?;
         let at = |p: usize| match p {
             START_NODE => Ok(self.sentence),
-            p => (toks.get(first + p).copied())
+            p => (toks.get(p).copied())
                 .ok_or(StateError::Malformed("a route position past the sentence")),
         };
         route.iter().map(|s| Ok((at(s.node)?, s.weight))).collect()

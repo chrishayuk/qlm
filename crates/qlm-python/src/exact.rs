@@ -25,7 +25,10 @@ fn f64s<'a>(a: &'a PyReadonlyArray1<'_, f64>, what: &str) -> PyResult<&'a [f64]>
 
 /// Exact-context count tables of orders 1..=order built from a token stream (int64 ids below
 /// `vocab`; separators such as END are ordinary tokens), read as an interpolated Kneser-Ney
-/// distribution with one discount; `floor` is added to every unigram count.
+/// distribution with one discount; `floor` is added to every unigram count. Built here, it is a fitted part
+/// (`qlm.learn.ExactMemory`) that `write_sections(exact=...)` writes. Its `dist()` is for parity and inspection only:
+/// the inference path is the composed session's exact read (a distribution step of the cycle that reads its context
+/// from the document's Token nodes).
 #[pyclass(name = "ExactMemory", module = "qlm", frozen, skip_from_py_object)]
 pub struct PyExactMemory {
     /// Shared with the compositions that read it (`qlm.Composition`).
@@ -54,6 +57,33 @@ impl PyExactMemory {
             .detach(|| b::ExactMemory::build(&t, vocab, config))
             .map_err(err)?;
         Ok(PyExactMemory {
+            inner: Arc::new(inner),
+        })
+    }
+
+    /// Independent token sequences, including prefix and delimiters.
+    #[staticmethod]
+    #[pyo3(signature = (documents, vocab, *, order, discount, floor))]
+    fn from_documents(
+        py: Python<'_>,
+        documents: Vec<Vec<u32>>,
+        vocab: usize,
+        order: usize,
+        discount: f64,
+        floor: f64,
+    ) -> PyResult<Self> {
+        let config = b::ExactConfig {
+            order,
+            discount,
+            floor,
+        };
+        let inner = py
+            .detach(|| {
+                let docs: Vec<_> = documents.iter().map(Vec::as_slice).collect();
+                b::ExactMemory::build_documents(&docs, vocab, config)
+            })
+            .map_err(err)?;
+        Ok(Self {
             inner: Arc::new(inner),
         })
     }

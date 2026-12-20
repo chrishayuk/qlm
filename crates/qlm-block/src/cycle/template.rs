@@ -14,7 +14,12 @@ pub use qlm_program::template::{template_id, TEMPLATE_SEMANTICS};
 
 /// The content id of a step of `kind` applying `op` to `operands` in derivation `at` (an operand reading a step
 /// `at` does not have is refused).
-pub fn step_content(at: &Partial, kind: Kind, op: Id, operands: &[Ref]) -> Result<Id, String> {
+pub fn step_content(
+    at: &Partial,
+    kind: Kind,
+    op: Id,
+    operands: &[Ref],
+) -> Result<Id, qlm_program::template::DanglingStep> {
     qlm_program::template::step_id(
         kind,
         op,

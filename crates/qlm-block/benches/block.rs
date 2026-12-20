@@ -163,7 +163,7 @@ fn composed_step(c: &mut Criterion) {
     .unwrap();
     let config = ComposeConfig {
         end,
-        unk: 0,
+        unk: None,
         stages: vec![
             StageConfig::Exact(ExactMixConfig {
                 k_base: 0.7,

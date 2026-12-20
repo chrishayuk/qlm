@@ -42,11 +42,11 @@ mod tests {
     }
 
     #[test]
-    fn the_names_that_are_not_execution_labels_are_statistical_and_observed() {
+    fn the_names_that_are_not_execution_labels_are_statistical_observed_and_intervention() {
         let extra: Vec<&str> = (Provenance::ALL.into_iter())
             .filter(|p| Execution::from_name(p.name()).is_none())
             .map(Provenance::name)
             .collect();
-        assert_eq!(extra, ["statistical", "observed"]);
+        assert_eq!(extra, ["statistical", "observed", "intervention"]);
     }
 }

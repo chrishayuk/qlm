@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-type Object = Map<String, Value>;
+pub(super) type Object = Map<String, Value>;
 
 /// Write a new checkpoint: `base` (its vocabulary, arrays, config, data and provenance) with
 /// `sections` added, their features appended to `config.requires`, `provenance.sections` set
@@ -29,6 +29,9 @@ pub fn write(
     dependencies: &[Dependency],
     created: &str,
 ) -> Result<String> {
+    if sections.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     if sections.is_empty() {
         return bad("no sections to write");
     }
@@ -71,10 +74,16 @@ pub fn replace(
     label: Option<&str>,
     created: &str,
 ) -> Result<String> {
+    if sections.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     if sections.is_empty() {
         return bad("no sections to replace");
     }
     let mut merged = Sections::from_checkpoint(parent)?;
+    if merged.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     merged.model = super::ModelSections::from_checkpoint(parent)?;
     let old = merged.take_replaced(sections);
     merged.check()?;
@@ -137,14 +146,22 @@ pub fn replace(
     })
 }
 
-fn object<'a>(manifest: &'a mut Value, key: &str) -> Result<&'a mut Object> {
+pub(super) fn object<'a>(manifest: &'a mut Value, key: &str) -> Result<&'a mut Object> {
     (manifest.as_object_mut())
         .and_then(|m| m.entry(key).or_insert(json!({})).as_object_mut())
         .ok_or(Error::Format(format!("base {key} is not an object")))
 }
 
-/// `base` with `sections` added, which it must not have; `record` puts the sections' provenance
-/// into the checkpoint's.
+/// The parts of a checkpoint about to be written: arrays, config, data and provenance.
+pub(super) struct Assembled {
+    pub floats: BTreeMap<String, qlm_format::Array>,
+    pub ints: BTreeMap<String, qlm_format::IntArray>,
+    pub config: Value,
+    pub data: Value,
+    pub provenance: Value,
+}
+
+/// `base` with `sections` added, which it must not have, written as a version 1 or 2 checkpoint.
 fn add(
     base: &Checkpoint,
     out: impl AsRef<Path>,
@@ -153,6 +170,27 @@ fn add(
     created: &str,
     record: impl FnOnce(&mut Object, Object) -> Result<()>,
 ) -> Result<String> {
+    let a = assemble(base, sections, provenance, record)?;
+    qlm_format::write_typed(
+        out,
+        &a.floats,
+        &a.ints,
+        &base.vocab,
+        a.config,
+        a.data,
+        a.provenance,
+        created,
+    )
+}
+
+/// `base` with `sections` added, which it must not have; `record` puts the sections' provenance
+/// into the checkpoint's. The one assembly of sections into a checkpoint's parts, for every writer.
+pub(super) fn assemble(
+    base: &Checkpoint,
+    sections: &Sections,
+    provenance: &BTreeMap<String, Value>,
+    record: impl FnOnce(&mut Object, Object) -> Result<()>,
+) -> Result<Assembled> {
     let v1 = base.vocab.len() + 1;
     let mut manifest = base.manifest.clone();
     let (secs, arrays) = sections.to_parts(&base.vocab)?;
@@ -211,15 +249,16 @@ fn add(
             return bad(format!("array {k} exists in the base"));
         }
     }
-    let take = |k: &str| manifest.get(k).cloned().unwrap_or(json!({}));
-    qlm_format::write_typed(
-        out,
-        &floats,
-        &ints,
-        &base.vocab,
-        take("config"),
-        take("data"),
-        take("provenance"),
-        created,
-    )
+    // config and provenance were made objects above; data is written by every writer: an absent one is refused
+    let take = |k: &str| {
+        (manifest.get(k).cloned())
+            .ok_or_else(|| Error::Format(format!("the base manifest has no {k}")))
+    };
+    Ok(Assembled {
+        floats,
+        ints,
+        config: take("config")?,
+        data: take("data")?,
+        provenance: take("provenance")?,
+    })
 }

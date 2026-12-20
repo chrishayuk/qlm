@@ -1,38 +1,85 @@
 # qlm
 
-**An experimental graph-native language model engine and statistical learning runtime.**
+**QLM is an experimental engine for a language model that learns to compute over a graph of possibilities.**
+The graph holds facts, unresolved interpretations and computations that later evidence can change.
+The model learns through statistical estimation and local optimisation, without conventional neural
+networks or end-to-end neural training. Its operations run on a CPU. Training uses counts,
+expectation maximisation, matrix factorisation and local optimisation of individual components
+while their neighbours stay frozen. See the [learning constraints](docs/architecture/principles.md#3-learning-constraints-2026-12-08-tightened-the-same-day).
 
-qlm runs the computation of Q-LM, a language model built from explicit, independently learned
-operations that run on a CPU. Its parts are learned by counting, EM, selection by held-out gain,
-and, for the attention relevance and the readout, local gradients: each operation is fitted with
-its neighbours frozen, alternately, never by end-to-end backpropagation through a stack. It uses
-linear algebra (SVD embeddings, bilinear addressing, a linear-softmax readout); the claim is
-explicit, inspectable operations, not "no matrices".
+[CLI](docs/CLI.md) · [Workbench](docs/WORKBENCH.md) · [Roadmap](ROADMAP.md) · [Architecture](docs/architecture/README.md) · [Status and debt](docs/architecture/status.md) · [Run the Rust example](docs/architecture/occurrence-acquisition.md#reproduce-with-synthetic-data)
 
-**Architecture:** [`docs/architecture/`](docs/architecture/README.md) explains each element. Its principles,
-[`docs/architecture/principles.md`](docs/architecture/principles.md), are the rules every change and experiment
-follows: graph-native, neural-network-free, no backpropagation beyond one frozen stage, and acquired capabilities as
-first-class objects.
+**Next milestone · [DEL4 Stable](ROADMAP.md#del4-stable)**. Production work is focused on correctness, shared execution and reproducibility. Transfer and native-0b fitting are paused.
 
-**Graph-native: current and transitional.**
+## What graph-native means here
+
+A relationship can change a prediction while the text and learned parameters
+stay fixed. In the experiment below, swapping two links changed which food
+the model preferred. Restoring those links restored the original predictions
+in all 120 cases. This demonstrates graph-driven computation in one learned
+read. How much ordinary language prediction depends on semantic relationships
+remains an open question.
+
+QLM uses arrays and statistical weights to score alternatives. The architectural
+test is whether later computations can still address the right occurrence,
+interpretation and supporting evidence. Some reads still rely on word equality
+or allocation order. The [stabilisation plan](ROADMAP.md#stabilisation-first)
+covers those limits and the correctness findings from the latest review.
+
+## Native relational acquisition
+
+On 20 December 2026, QLM acquired nine rules and one veto from 64 raw stories,
+saved them in a format-3 checkpoint and ran them in a fresh process. On the
+120 development cases it preferred the expected answer over the paired alternative
+104 times. The expected answer was the unique top prediction across the entire
+vocabulary 88 times. Redirecting the relevant links produced 88 strict reversals.
+
+This [bounded experiment](docs/architecture/occurrence-acquisition.md#20-december-2026--native-relational-acquisition)
+used an empirical prior. A separate synthetic test shows that the same read can
+work alongside a native language model and exact memory. The next test is whether
+the model can add a procedure to a pretrained checkpoint while retaining existing
+language skills. The first obstacle is a single word, `plum`, missing from both
+pretrained vocabularies.
+
+## One graph, five decisions
+
+| Decision | What the model must learn |
+|---|---|
+| Address | Which occurrences and relationships matter here? |
+| Extend | Which possibilities deserve more computation now? |
+| Select | What should influence the next prediction? |
+| Commit | Which conclusions have enough support to settle? |
+| Retain | Which alternatives and dependencies might matter later? |
+
+The [architectural constitution](AGENTS.md#architectural-constitution) governs all five decisions.
+The [architecture guide](docs/architecture/README.md) describes the machinery and the
+[review criteria](docs/architecture/guardian.md) explain how to test it. B2Y remains the frozen
+behavioural reference with its own engine. DEL4 may break API and checkpoint compatibility.
+The [architectural reset](docs/architecture/principles.md#del4-architectural-reset) requires each
+replacement to remove its predecessor. See the [implementation status and registers](docs/architecture/status.md).
+
+## What runs today
+
 - **Token prediction.** A story or composed session writes each token as a Token node on its working graph
   (`qlm-wgraph`). The block's attention addresses those nodes, and its value reads come from their rows. The token
   array path remains as the parity reference: both paths give the same predictions, bit for bit.
 - **Capabilities.** They live in the checkpoint (`capabilities/1`, with promotion provenance), appear as Capability
-  nodes, and are addressed by a counted table (`capability-address/1`).
+  nodes, and can be addressed by a counted table (`capability-address/1`). The composed numeric
+  read does not yet use that table to choose newly admitted capabilities.
 - **The cycle.** A bounded cycle (`qlm_block::cycle`) runs address → transform → write → re-address over
   capability, semantic-effect, dense and distribution-valued transforms, under caller budgets. A composed session's
   prediction is one ordered list of distribution steps on that cycle: exact memory, mask evidence, the slot read,
   the open vocabulary (spelling), the computation reads (numeric and Boolean), the provenance-weighted evidence read
-  and the gated copy read. Each reads the document's working graph and keeps its state there.
+  and the gated copy read. A native exact mixture can also run a terminal acquired occurrence read. The numeric read uses graph mentions for marked segments. It still parses
+  open segments and can fall back to text when it cannot store a closed segment.
 - **Admission.** A caller can say which earlier sentences each story reader sees, by their origin: given text or the
   model's own output.
 - **Still transitional.**
-  - The base story session (token history, first-pass states, role filters, story context and counts) keeps its
-    state in arrays beside the graph, and the token array read path remains.
+  - The base story session (token history, first-pass states, role filters, story context and counts) uses
+    caches checked against Token nodes in debug builds. The token array read path remains available for parity.
   - Standalone sessions (`SlotSession`, `SpellSession`) keep their own state; the composed path uses neither of them.
     `SpanCopySession` was retired on 14 Dec 2026 (tag `archive/span-copy-2026-12-14`).
-  - The numeric read keeps its own derivation enumeration, beam and scoring (selection is research, R26).
+  - The cycle runs numeric derivations. The numeric read retains its own scoring policy and lexical gate.
   - Supplied rules remain (for example the slot read's `SlotRules`).
 - **Expression and commitment.** A said number's `expresses` edges reach every Result that produced it, committed
   or not; saying never commits. (Fixed by #128; DEL3-B2, frozen before it, links committed Results only:
@@ -49,6 +96,22 @@ model is still short of a small transformer trained on the same data, and its st
 yet coherent.
 
 ## Quick start
+
+Build the current research engine from a checkout with Rust and Cargo. These tests
+exercise acquisition, checkpoint reload, combined prediction and graph edits.
+
+```sh
+cargo test --locked -p qlm-cli --test occurrence
+cargo test --locked -p qlm-block --test native_write acquired_read_composes
+cargo build --release --locked -p qlm-cli
+printf 'Lily has 3+5 apples. π × 2' | target/release/qlm source-check 128
+```
+
+The last command reconstructs the input. It tests the standalone UTF-8 probe.
+The [acquisition walkthrough](docs/architecture/occurrence-acquisition.md) includes
+a complete training and inference example.
+
+### Published Python package
 
 Python 3.11 or later, on macOS (Apple Silicon), Linux (x86_64) or Windows:
 
@@ -73,7 +136,7 @@ Works* is in
 [transformer-series](https://github.com/chrishayuk/transformer-series/blob/main/studies/01-attention/REPLICATE.md).
 The `qlm` command is a prebuilt binary on the [releases page](https://github.com/chrishayuk/qlm/releases).
 
-What it runs today:
+### Other engine features and historical examples
 - **WG-001's token-occurrence graph (`qlm trace`, `qlm lift`; a closed experiment, kept as a historical
   demonstration and separate from current-model inference, which is `qlm run`, `qlm story` and `qlm block`):** a node per token occurrence, typed sparse
   features, an inverted index, learned addressing (query and key types with lift tables), bounded writes, and
@@ -92,7 +155,7 @@ What it runs today:
   prediction can be **explained** stage by stage: each earlier word's score by term, the
   weights, the read, each word's logit by part, and the prediction with the read removed.
 - **Model checkpoints:** an immutable, hash-verified format (manifest, vocabulary, `.npy`
-  arrays) written by the research layer and read by the engine, so experimental arms share
+  arrays). The engine reads and writes native format 3. Experimental arms can share
   one exact fitted base.
 - **Observability:** mergeable metrics, a standard capability breakdown, run directories
   that can be watched from outside while a run is going, and verified per-pass computation
@@ -116,7 +179,7 @@ Design: [`docs/DESIGN.md`](docs/DESIGN.md) (principles, observability, crates, p
 The specification, element by element, is [`docs/architecture/`](docs/architecture/README.md):
 - principles;
 - representation;
-- state (an immutable model graph and a typed working graph);
+- state (an immutable model graph, today a content-addressed checkpoint of named arrays, and a typed working graph);
 - addressing;
 - transformation;
 - capabilities;
@@ -129,7 +192,7 @@ The specification, element by element, is [`docs/architecture/`](docs/architectu
 What follows describes the crates as they are today. Several mechanisms in `qlm-block` are transitional; see
 [`docs/architecture/status.md`](docs/architecture/status.md).
 
-The engine is layered: stable, qualified mechanisms in Rust; experiments in Python. Two tracks
+Rust owns model mechanisms. Python provides optional bindings and experiment tooling. Two tracks
 share the formats, observability and interfaces: the **language model** and **computation**
 (executable knowledge acquired from examples).
 
@@ -161,12 +224,12 @@ share the formats, observability and interfaces: the **language model** and **co
    fixtures or the research layer.
 3. **A crate is an architectural responsibility, not a technique.** Sub-concerns are modules; a
    new crate needs a real dependency boundary.
-4. **One implementation per mechanism.** A deliberate fast path (the search evaluator in
-   `qlm-synth`) carries a parity test against the exact path.
+4. **One implementation per mechanism.** Optimisations must preserve the same semantics.
+   A parity test alone cannot justify maintaining a superseded implementation.
 5. **Small files** (aim under ~500 lines), split by concern, and **names that say what**, with
    no name meaning two things across the workspace.
-6. **Python is the reference and the harness.** A mechanism ported here is qualified against it
-   (parity tests); afterwards experiments call the engine rather than the Python copy.
+6. **Rust owns the complete model lifecycle.** Python may orchestrate, prepare data, report
+   and verify results independently. See the [remaining dependencies](docs/architecture/python-debt.md).
 
 **The code is laid out as the architecture.** In `qlm-block`, each stage of the block is a
 module with its own type, and the model is their composition:
@@ -189,16 +252,19 @@ module with its own type, and the model is their composition:
 
 Attention routing and memory lookup share one selection rule (`address::top_k`).
 
-**Division of labour.** The engine provides operations, traces and counterfactual
-execution. Established learning procedures live in `qlm-block::fit`, and new learning policies are
-prototyped in Python. Every learning procedure obeys the constraint in
-[`docs/architecture/principles.md`](docs/architecture/principles.md) §3. The research layer can drive an
-optimiser (SciPy's L-BFGS) with the engine's objective and gradient
-(`qlm.linear_nll_grad`).
+**Acquisition.** Implement model learning and optimisation in Rust from the first fit.
+Apply the [learning constraints and Rust-only rule](docs/architecture/principles.md).
+See the [current Rust acquisition workflow](docs/architecture/occurrence-acquisition.md) and the [19 December audit](docs/architecture/native-acquisition.md).
 
-## Run it: `qlm`
+## CLI and Workbench
 
-The `qlm` command runs WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
+Use the [CLI walkthrough](docs/CLI.md) to acquire a model, reload it and inspect a prediction.
+The [Workbench guide](docs/WORKBENCH.md) covers the separate macOS preview, including
+Playground, model comparison and benchmarks.
+
+### Historical WG-001 demonstration
+
+The `trace` and `lift` commands run WG-001's token-occurrence graph (a closed experiment, not the typed working graph) on your own
 sentence, with one learned operation and its counted lift table built in (WG-001's (w, w) model: 300 TinyStories
 stories, 40,182 pairs; `crates/qlm-cli/data/NOTICE.md`). It needs only Rust.
 
@@ -250,9 +316,8 @@ qlm block generate CKPT --prompt "once upon a time" --seed 1 --samples 4   # rep
 qlm block bench    CKPT --sentences 500                    # session, Fast and parallel throughput
 ```
 
-Text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
-stays one token, so prepared text scores as in the research layer). The model is
-sentence-level: a prefix is the start of one sentence.
+For the sentence-level block examples, text is normalised as the training data was (lowercase, word and punctuation tokens; `<unk>`
+stays one token, so prepared text scores as in the research layer). A block prefix starts one sentence. The composed runner uses the checkpoint’s own text policy.
 
 **Published checkpoints** are fetched and verified with `qlm pull NAME` (`checkpoints.json`
 lists them; an entry without a URL is not published yet). The archive's sha256 is checked, and
@@ -400,7 +465,6 @@ e = blk.evaluate(dev_seqs)                         # parallel: nats, bits, cover
 e = blk.evaluate(dev_seqs, ("matched", M2, bb2))   # T0's slots, ranked by another relevance
 sw = blk.slot_sweep(fit_seqs)                      # every slot x every alternative occupant
 rp = blk.replay(seq, [("slot", t, 0, j)])          # recompute only what the change invalidates
-f, g = qlm.linear_nll_grad(X, y, W)                # readout objective + gradient (for L-BFGS)
 
 # ask the engine for its state instead of rebuilding it (python/tests/test_native_state.py)
 blk.roles()                                        # role blocks: kind, P, mu, scl, table / HMM

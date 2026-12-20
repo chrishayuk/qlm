@@ -50,6 +50,17 @@ pub const SEMANTICS: &str = "qlm-program/1";
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Id([u8; 32]);
 
+/// Identity of a promotion record, bound to the program it verifies.
+/// Pass the record without its own record_id field.
+pub fn provenance_id(id: Id, record: &serde_json::Value) -> Id {
+    let mut h = crate::template::ContentHasher::new("qlm-program/promotion/1");
+    h.id(id);
+    let mut canonical = record.clone();
+    canonical.sort_all_objects();
+    h.text(&canonical.to_string());
+    h.finish()
+}
+
 impl Id {
     /// The identity's bytes (SHA-256 of the canonical form).
     pub fn bytes(self) -> [u8; 32] {
@@ -58,6 +69,13 @@ impl Id {
 
     /// An identity from a digest computed elsewhere in this crate (an effect's, `crate::effect`).
     pub(crate) fn from_digest(bytes: [u8; 32]) -> Id {
+        Id(bytes)
+    }
+
+    /// An identity from its bytes ([`Id::bytes`]'s inverse): a content id that model data computes itself (a fitted
+    /// capability address table's SHA-256), carried typed. As [`std::str::FromStr`], it does not check that the
+    /// bytes name anything.
+    pub fn from_bytes(bytes: [u8; 32]) -> Id {
         Id(bytes)
     }
 }

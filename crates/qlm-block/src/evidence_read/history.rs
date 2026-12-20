@@ -24,11 +24,13 @@ pub struct History {
 
 /// Reads the graph's Token nodes, oldest first. Refused if a Token has no provenance (a word with no origin).
 pub fn history(g: &Graph, end: u32) -> Result<History, String> {
-    let nodes = g.token_nodes();
+    let nodes = g
+        .token_sequence()
+        .map_err(|e| format!("evidence sequence: {e:?}"))?;
     let mut uses = Vec::with_capacity(nodes.len());
     let mut seen: HashMap<u32, usize> = HashMap::new();
     let mut k = 0;
-    for &n in nodes {
+    for n in nodes {
         let word = (g.token(n).and_then(|t| u32::try_from(t).ok()))
             .ok_or("a Token node without a word id")?;
         let origin = (g.provenance(n).map(|p| p.mode))

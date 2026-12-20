@@ -15,7 +15,7 @@
 //!   [`NUMERIC_CONTINUES`] (a Boolean attribute of the sign word's Token; the continuation's posterior weight is
 //!   the weight of that Token's `numeric.offer` edge) carries it across the sign word, and [`NUMERIC_POSTERIOR`] (a one-value row on the Goal of the word being spelled:
 //!   the read's posterior weight, negative when the read has left the mixture) through a spelled value.
-//! - **Expiry** ([`NumericStep::settle`]): the candidates that were not committed are marked `status/expired` (not
+//! - **Expiry** ([`crate::cycle::selection::expire`], from the read's settlement): the candidates that were not committed are marked `status/expired` (not
 //!   rejected: no selector judged them), the Goal's `candidate` edges are cut back to the selected Result, and the
 //!   `numeric.offer` edge is removed. An expired offer leaves no edge to an expired Result.
 //! - [`NUMERIC_ANSWERED`], a Boolean attribute of a Token: that word was a read's answer (the next position mixes
@@ -23,7 +23,9 @@
 //! - **A settlement cannot be refused part-way.** What a pushed word makes the read write is attributes (no
 //!   budget), edge removals, and edges: those on nodes that exist are checked before the push changes anything
 //!   ([`NumericStep::room`]); those on the word's own Token are inside the per-node budget the composition sizes.
-//!   It writes no dense value outside a region.
+//!   A settlement writes no dense value outside a region. The read phase does: the read's weight, address key and
+//!   Boolean rows on the newest Token (`NUMERIC_READ`, `NUMERIC_READ_KEY`, `NUMERIC_READ_BOOLEAN`), written directly,
+//!   not through the write list (see [`crate::compose::ComposedSession::last_writes`]).
 //! - A said value is written as before (`said_value`, `length`, `responds_to`, `expresses`).
 //!
 //! Selection and normalisation are unchanged (the most probable derivation of the most probable said value).
@@ -31,8 +33,8 @@
 use super::numeric::{gate_key, offer_in_region, NumericData, NumericReadConfig, ReadPolicy};
 use super::trace::{self, ReadRecord, ValueTrace};
 use super::SpellStep;
-use crate::cycle::{Operator, Output, Physical};
-use crate::quantity::graph::{answer_values, expire_result, write_said, QuantityTypes};
+use crate::cycle::{Advance, AdvanceAt, GraphWrite, Operator, Output, Physical, Place, Settlement};
+use crate::quantity::graph::{answer_values, QuantityTypes};
 use crate::quantity::{
     frame, AnswerRead, Derivation, Derivations, Operand, QuantityState, Transform, ValueRead,
     ValueReadConfig, ValueReadSession, ValueReadState,
@@ -48,11 +50,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub const NUMERIC_STEP_SEMANTICS: &str = "qlm-block/numeric-step/1";
+/// The family of the numeric read's state: every name of it starts with this.
+pub const NUMERIC_PREFIX: &str = "numeric.";
 pub const NUMERIC_READ: &str = "numeric.read";
 pub const NUMERIC_OFFER: &str = "numeric.offer";
 pub const NUMERIC_CONTINUES: &str = "numeric.continues";
 pub const NUMERIC_POSTERIOR: &str = "numeric.posterior";
 pub const NUMERIC_ANSWERED: &str = "numeric.answered";
+/// With an address table: the Boolean read's weight and the key, as rows on the Token the read was made after.
+pub const NUMERIC_READ_BOOLEAN: &str = "numeric.read.boolean";
+pub const NUMERIC_READ_KEY: &str = "numeric.read.key";
 
 /// The computation reads of a composition: configuration and tables. Its one document-dependent field is a derived
 /// index of the word stream ([`WordIndex`]), rebuilt from the Token nodes whenever they disagree with it.
@@ -63,8 +70,9 @@ pub struct NumericStep {
     /// The arithmetic, with no state (resumed from the graph at each id).
     kernel: ValueReadSession,
     spell: Arc<SpellStep>,
-    /// The base vocabulary's words, by id.
+    /// The base vocabulary's words, by id, and their ids by word.
     words: Arc<Vec<String>>,
+    base_words: Arc<HashMap<String, u32>>,
     end: u32,
     /// Whether the stack below keeps a slot memory (the Boolean read needs one).
     memory: bool,
@@ -81,21 +89,19 @@ pub struct NumericStep {
 struct WordIndex {
     nodes: Vec<NodeId>,
     words: Arc<Vec<String>>,
+    /// The graph's token revision when the words were read ([`qlm_wgraph::Graph::token_revision`]).
+    revision: u64,
 }
 
-/// What a push leaves to be written once the pushed word's Token exists ([`NumericStep::settle`]).
+/// What the word a push ends leaves the read to write on its Token ([`NumericStep::settlement`]).
 #[derive(Debug, Default)]
-pub struct Pending {
-    /// The posterior weight to keep on the Goal of the word the pushed SPELL opens (negative: none).
-    pub posterior: Option<f64>,
+struct Ends {
     answered: bool,
     /// The read continues after its sign word: (posterior weight, the read's Goal).
     continues: Option<(f64, NodeId)>,
     said: Option<Said>,
     /// The offer that ends with this word: (its Goal, the Token that carries its `numeric.offer` edge).
     expire: Option<(NodeId, NodeId)>,
-    /// The pushed id adds a base Token.
-    token: bool,
 }
 
 /// A said value awaiting its Token node: the Goal it responds to, the exact value, every Result on the graph that
@@ -134,7 +140,44 @@ fn one(g: &Graph, n: NodeId, name: &str) -> Option<f64> {
     g.dense(n, t).and_then(|r| r.first().copied())
 }
 
+mod address;
+pub mod author;
+mod boolean;
+mod features;
+mod frame_state;
+mod offer;
+pub use author::{SAID_AUTHOR, WORD_AUTHOR};
+pub(super) use frame_state::FrameState;
+pub use frame_state::{
+    MentionTypes, MENTIONS, MENTION_OFFSET, MENTION_PREFIX, ROOM_REFUSED, SEGMENT,
+    UNSUPPORTED_REFUSED,
+};
+#[cfg(test)]
+mod frame_split_tests;
+mod rows;
 mod settle;
+#[cfg(test)]
+mod settle_tests;
+
+pub use address::{AddressEstimator, AddressTable, Features, ADDRESS_FAMILIES, KINDS};
+
+pub use rows::{
+    CandidateEvidence, CandidateTerms, EvidenceCaps, InvokeCandidate, InvokeRead, InvokeRow,
+    NoTerms, ReadBack, RowCap, RowsRefusal,
+};
+
+/// Why a composition with a Boolean read and no slot memory is refused.
+pub(crate) const BOOLEAN_NEEDS_MEMORY: &str = "the Boolean read needs a slots stage below it";
+
+/// The Boolean read answers from the slot memory below it, so a Boolean read without one is refused when it is built
+/// or validated, never when its gate first opens. The one statement of this precondition: the composition's validation
+/// (a checkpoint is refused when written or loaded) and [`NumericStep::new`] (a step built directly) both call it.
+pub(crate) fn boolean_needs_memory(boolean: bool, memory: bool) -> Result<(), String> {
+    match boolean && !memory {
+        true => Err(BOOLEAN_NEEDS_MEMORY.into()),
+        false => Ok(()),
+    }
+}
 
 impl NumericStep {
     #[allow(clippy::too_many_arguments)]
@@ -149,6 +192,7 @@ impl NumericStep {
     ) -> Result<Self, String> {
         cfg.derive.check()?;
         cfg.expression.check()?;
+        boolean_needs_memory(data.boolean.is_some(), memory)?;
         let g = data.value_gate.params();
         let post_mu = if cfg.post_n > 0.0 {
             crate::select::rate(cfg.post_n, cfg.post_n, g.a, g.b)
@@ -157,7 +201,7 @@ impl NumericStep {
         };
         let kernel = ValueReadSession::new(ValueReadConfig {
             vocab: spell.vocab().clone(),
-            base_words,
+            base_words: base_words.clone(),
             end,
             sign: cfg.sign.clone(),
             min_lam: cfg.min_lam,
@@ -172,6 +216,21 @@ impl NumericStep {
         }
         h.n(end as u64);
         h.n(u64::from(memory));
+        // hashed only when present: a step without an address table keeps its id
+        if let Some(a) = &data.address {
+            h.text("address");
+            for (f, b) in a.families.iter().zip(&a.bins) {
+                h.text(f);
+                b.iter().for_each(|&e| h.n(e));
+            }
+            for t in std::iter::once(&a.value).chain(a.boolean.as_ref()) {
+                let p = t.params();
+                for x in [p.a, p.b, p.s, p.min_lam] {
+                    h.f64(x);
+                }
+                h.n(p.coarse_len as u64);
+            }
+        }
         h.id(spell.content());
         Ok(NumericStep {
             alu: Alu::new(Limits::bounded(cfg.result_bits, cfg.work_bits)),
@@ -180,11 +239,25 @@ impl NumericStep {
             kernel,
             spell,
             words,
+            base_words,
             end,
             memory,
             id: h.finish(),
             index: Mutex::default(),
         })
+    }
+
+    /// The same step for a new document: its model data shared, its derived word index empty (a reconstruction's).
+    pub(crate) fn fresh(&self) -> Result<NumericStep, String> {
+        NumericStep::new(
+            self.cfg.clone(),
+            self.data.clone(),
+            self.spell.clone(),
+            self.base_words.clone(),
+            self.words.clone(),
+            self.end,
+            self.memory,
+        )
     }
 
     pub fn config(&self) -> &NumericReadConfig {
@@ -206,18 +279,18 @@ impl NumericStep {
 
     /// The word stream of the document's Token nodes: a base word by its text, a spelled word assembled, the end
     /// token as its configured word. Read through the step's derived index ([`WordIndex`]): the words of the
-    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same; the
+    /// Tokens before the newest are kept from the last call when the Token nodes up to them are the same and no
+    /// existing Token's word changed since ([`qlm_wgraph::Graph::token_revision`]: an edit restarts the index); the
     /// newest is read again. Equal to [`NumericStep::words_rebuilt`] at every call (asserted in debug builds).
     pub fn words(&self, g: &Graph) -> Arc<Vec<String>> {
         let nodes = g.token_nodes();
         let mut ix = self.index.lock().unwrap_or_else(|e| e.into_inner());
-        // the cached words to keep: those of nodes before the newest, where the node list still agrees
+        // the cached words to keep: those of nodes before the newest, where the node list still agrees and no word
+        // of an existing Token changed
         let keep = ix.nodes.len().min(nodes.len().saturating_sub(1));
-        let keep = if ix.nodes[..keep] == nodes[..keep] {
-            keep
-        } else {
-            0
-        };
+        let same = ix.revision == g.token_revision() && ix.nodes[..keep] == nodes[..keep];
+        let keep = if same { keep } else { 0 };
+        ix.revision = g.token_revision();
         ix.nodes.truncate(keep);
         ix.nodes.extend_from_slice(&nodes[keep..]);
         let words = Arc::make_mut(&mut ix.words);
@@ -249,159 +322,14 @@ impl NumericStep {
         }
     }
 
-    /// The said values a Goal offers, read from its `candidate` edges.
-    fn values(&self, g: &Graph, goal: NodeId) -> Vec<(String, f64)> {
-        match QuantityTypes::lookup(g) {
-            Some(t) => self
-                .cfg
-                .expression
-                .distribution(&answer_values(g, goal, &t)),
-            None => Vec::new(),
-        }
-    }
-
-    fn offer_goal(&self, g: &Graph, token: NodeId) -> Option<NodeId> {
-        let t = g.types.get(NUMERIC_OFFER)?;
-        g.edges(token, t).first().map(|e| e.dst)
-    }
-
-    fn gate(&self, words: &[String]) -> Result<f64, String> {
-        let key = gate_key(words, &self.cfg.question, self.cfg.value_key);
-        self.data.value_gate.lam(&key)
-    }
-
-    /// The read in force at the word start after the newest Token, if it was made.
-    fn offer(&self, g: &Graph, words: &[String]) -> Result<Option<Offer>, String> {
-        let Some(&newest) = g.token_nodes().last() else {
-            // before the first word: no frame, so no value; nothing to keep
-            let lam = self.gate(words)?;
-            return Ok(Some(Offer {
-                given: ValueRead {
-                    lam,
-                    values: Vec::new(),
-                },
-                cont: None,
-                goal: None,
-            }));
-        };
-        let goal = self.offer_goal(g, newest);
-        if let Some(w) = continues(g, newest) {
-            let all = ValueRead {
-                lam: 1.0,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            };
-            let (_, values, _) = self.kernel.magnitudes(&all);
-            return Ok(Some(Offer {
-                given: ValueRead::default(),
-                cont: Some(ValueRead { lam: w, values }),
-                goal,
-            }));
-        }
-        Ok(one(g, newest, NUMERIC_READ).map(|lam| Offer {
-            given: ValueRead {
-                lam,
-                values: goal.map_or(Vec::new(), |n| self.values(g, n)),
-            },
-            cont: None,
-            goal,
-        }))
-    }
-
-    /// Room for what one pushed id can make the read write on a node that exists: a saying's edges on the newest
-    /// Token (when the value follows its sign word). Checked before the push changes anything, so a refusal
-    /// leaves the graph and the session as they were. The rest of a settlement cannot be refused: attributes
-    /// and removals take no budget, it writes no dense value, and the pushed word's own Token takes at most
-    /// [`NumericStep::token_room`] edges, inside the per-node budget the composition sizes.
-    pub fn room(&self, g: &Graph) -> Result<(), String> {
-        let b = g.state_budgets().ok_or(NO_ROOM)?;
-        match g.token_nodes().last() {
-            Some(&n) if g.out_edges(n).len() + self.token_room().1 > b.max_edges => {
-                Err(format!("{NO_ROOM} (edges on the newest Token)"))
-            }
-            _ => Ok(()),
-        }
-    }
-
-    /// Makes the read of the current word start, if it has not been made: the gate, and where it opens, the
-    /// frame's derivations on the graph ([`offer_in_region`]). Writes [`NUMERIC_READ`] and, with an offer,
-    /// [`NUMERIC_OFFER`] on the newest Token. Nothing inside a spelled word, after the read's sign word, or
-    /// before the first word. Returns whether derivations were run. A refusal writes nothing.
-    pub fn read(&self, g: &mut Graph, policy: &mut dyn ReadPolicy) -> Result<bool, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
-        if self.spell.open(g).is_some() {
-            return Ok(false);
-        }
-        let Some(&newest) = g.token_nodes().last() else {
-            return Ok(false);
-        };
-        if one(g, newest, NUMERIC_READ).is_some() || flag(g, newest, NUMERIC_CONTINUES) {
-            return Ok(false);
-        }
-        // the read is written on the document's Token nodes: not while the caller holds a region open
-        if g.open_regions() > 0 {
-            return Err("the numeric read while a region is open on the document graph".into());
-        }
-        // room for the read's mark and its offer edge, before anything is derived or written
-        dense_room(g, 1)?;
-        g.room_for(0, &[(newest, 1)]).map_err(e)?;
-        let read = g.declare_dense(NUMERIC_READ, 1).map_err(e)?;
-        let offer = g.types.id(NUMERIC_OFFER);
-        let words = self.words(g);
-        let lam = self.gate(&words)?;
-        let mut ran = false;
-        let mut goal = None;
-        if lam >= self.cfg.min_lam {
-            let r = frame(&words, &self.data.lexicon);
-            let text = frame_text(&words[r], &self.cfg.end_word);
-            let toks = self.cfg.tokens.split(&text);
-            let state = QuantityState::read(&toks, &self.data.lexicon, &self.alu)?;
-            if !state.records.is_empty() {
-                policy.begin(&text)?;
-                ran = true;
-                goal = offer_in_region(g, &state, policy, &self.cfg, &self.alu)?;
-            }
-        }
-        g.set_dense(newest, read, &[lam]).map_err(e)?;
-        if let Some(goal) = goal {
-            g.add_edge(newest, offer, goal, 1.0).map_err(e)?;
-        }
-        Ok(ran)
-    }
-
-    /// The Boolean read at the current word start, if it applies.
-    fn answer(&self, g: &Graph, words: &[String]) -> Result<Option<AnswerRead>, String> {
-        let Some(b) = &self.data.boolean else {
-            return Ok(None);
-        };
-        let lam = b
-            .gate
-            .lam(&gate_key(words, &self.cfg.question, self.cfg.bool_key))?;
-        if lam < self.cfg.min_lam {
-            return Ok(None);
-        }
-        if !self.memory {
-            return Err("the Boolean read needs a slot memory below it".into());
-        }
-        let mem = SlotView::of(g);
-        let index = &self.kernel.config().base_words;
-        let q: Vec<u32> = (self.cfg.question.words(words).iter())
-            .filter_map(|w| index.get(w).copied())
-            .collect();
-        let dist = b
-            .comparison
-            .status_in(&q, &mem)
-            .and_then(|s| b.table.distribution(s));
-        Ok(dist.map(|answers| AnswerRead { lam, answers }))
-    }
-
     /// The arithmetic resumed inside the spelled word at `goal`, with the read in force at its start.
-    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> ValueReadSession {
+    fn in_word(&self, g: &Graph, goal: NodeId, o: &Offer) -> Result<ValueReadSession, String> {
         let mut at_start = self.kernel.clone();
         at_start.set_state(ValueReadState {
             cont: o.cont.clone(),
             ..Default::default()
         });
-        let (_, vals, _) = at_start.spelled_values(&o.given);
+        let (_, vals, _) = at_start.spelled_values(&o.given)?;
         let mut s = self.kernel.clone();
         s.set_state(ValueReadState {
             spell: Some(self.spell.text(g, goal)),
@@ -412,9 +340,9 @@ impl NumericStep {
         });
         // what the read offered at the word's start (a spelled value is compared with it at the word's end)
         let mut support = at_start;
-        support.set_support(None, &o.given);
+        support.set_support(None, &o.given)?;
         s.take_support(&support);
-        s
+        Ok(s)
     }
 
     /// Whether the push of `tok` reads the distribution below the step at this position: a spelled value's
@@ -427,19 +355,18 @@ impl NumericStep {
         }
     }
 
-    /// Advances by `tok` (before it is on the graph): `below` is the distribution below the step here (any row
-    /// of the right width when [`NumericStep::needs_below`] says it is not read). The read of this word start
-    /// must have been made ([`NumericStep::read`]). Inside a spelled word the posterior on the word's Goal is
-    /// updated; everything else is returned for [`NumericStep::settle`]. A value said by this id is added to
-    /// `traces`.
+    /// Advances by `tok` (before it is on the graph) ([`Operator::advance`]): `below` is the distribution below the
+    /// step here (any row of the right width when [`NumericStep::needs_below`] says it is not read). The read of this
+    /// word start must have been made (the step chain's read phase, [`Operator::read`]). Inside a spelled word the
+    /// posterior on the word's Goal is the advance's word row; the rest is the settlement written on the word's Token
+    /// ([`NumericStep::settlement`]). A value said by this id is added to `at.said`.
     pub fn advance(
         &self,
-        g: &mut Graph,
+        g: &Graph,
         tok: u32,
         below: &[f64],
-        traces: &mut Vec<ValueTrace>,
-    ) -> Result<Pending, String> {
-        let e = |e: qlm_wgraph::StateError| format!("the numeric read's state: {e:?}");
+        at: &mut AdvanceAt<'_>,
+    ) -> Result<Advance, String> {
         let words = self.words(g);
         let n = words.len();
         let v = &self.kernel.config().vocab;
@@ -457,33 +384,40 @@ impl NumericStep {
                 && !before.is_some_and(|b| flag(g, b, NUMERIC_CONTINUES))
         });
         let offer_at = |goal: NodeId| newest.map(|t| (goal, t));
-        let mut p = Pending::default();
+        let mut out = Advance::default();
         if let Some(word) = self.spell.open(g) {
-            let mut s = self.in_word(g, word, &o);
+            let mut s = self.in_word(g, word, &o)?;
             let pre = self.spell.text(g, word);
             s.push(tok, below, &ValueRead::default())?;
             if tok != v.eow_id() {
-                if let Some(t) = g.types.get(NUMERIC_POSTERIOR) {
-                    if g.dense(word, t).is_some() {
-                        let w = s.state().num.map_or(-1.0, |x| x.0);
-                        g.set_dense(word, t, &[w]).map_err(e)?;
-                    }
+                if (g.types.get(NUMERIC_POSTERIOR)).is_some_and(|t| g.dense(word, t).is_some()) {
+                    let w = s.state().num.map_or(-1.0, |x| x.0);
+                    out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
                 }
-                return Ok(p);
+                return Ok(out);
             }
-            p.token = true;
-            p.answered = s.answered();
-            p.expire = o.goal.and_then(offer_at);
+            let answered = s.answered();
+            let expire = o.goal.and_then(offer_at);
             let said = match after_sign {
                 // after a sign word the read did not offer, nothing is said (the word is not the read's)
                 true => (o.cont.is_some()).then(|| (n - 1, format!("{}{pre}", self.cfg.sign), 2)),
-                false if p.answered => Some((n, pre, 1)),
+                false if answered => Some((n, pre, 1)),
                 false => None,
             };
-            if let Some((at, said, tokens)) = said {
-                p.said = self.trace(g, &words, at, said, tokens, o.goal, traces)?;
-            }
-            return Ok(p);
+            let said = match said {
+                Some((x, said, tokens)) => {
+                    self.trace(g, &words, x, said, tokens, o.goal, at.said)?
+                }
+                None => None,
+            };
+            let ends = Ends {
+                answered,
+                continues: None,
+                said,
+                expire,
+            };
+            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            return Ok(out);
         }
         let answer = self.answer(g, &words)?;
         let mut s = self.kernel.clone();
@@ -491,22 +425,28 @@ impl NumericStep {
             cont: o.cont.clone(),
             ..Default::default()
         });
-        s.set_support(answer.as_ref(), &o.given);
+        s.set_support(answer.as_ref(), &o.given)?;
         s.push(tok, below, &o.given)?;
         if tok == v.spell_id() {
-            // declared here, before the word's region opens: the row is written on the word's Goal
-            g.declare_dense(NUMERIC_POSTERIOR, 1).map_err(e)?;
-            p.posterior = Some(s.state().num.map_or(-1.0, |x| x.0));
-            return Ok(p);
+            // the read's posterior weight, kept on the Goal of the word SPELL opens
+            let w = s.state().num.map_or(-1.0, |x| x.0);
+            out.word_rows.push((NUMERIC_POSTERIOR.into(), vec![w]));
+            return Ok(out);
         }
-        p.token = true;
-        p.answered = s.answered();
-        match (s.state().cont, o.goal) {
-            (Some(c), Some(goal)) => p.continues = Some((c.lam, goal)),
-            _ => p.expire = o.goal.and_then(offer_at),
-        }
+        let answered = s.answered();
+        let (continues, expire) = match (s.state().cont, o.goal) {
+            (Some(c), Some(goal)) => (Some((c.lam, goal)), None),
+            _ => (None, o.goal.and_then(offer_at)),
+        };
+        let mut ends = Ends {
+            answered,
+            continues,
+            said: None,
+            expire,
+        };
         if Some(tok) == sign && o.cont.is_none() {
-            return Ok(p);
+            out.settlement = Some(self.settlement(g, ends, at.author)?);
+            return Ok(out);
         }
         let base = &self.kernel.config().base_words;
         let said = match after_sign {
@@ -520,16 +460,17 @@ impl NumericStep {
                     })
                 })
                 .map(|v| (n - 1, v, 2)),
-            false if p.answered => (o.given.values.iter().map(|x| &x.0))
+            false if answered => (o.given.values.iter().map(|x| &x.0))
                 .find(|v| base.get(v.as_str()) == Some(&tok))
                 .cloned()
                 .map(|v| (n, v, 1)),
             false => None,
         };
-        if let Some((at, said, tokens)) = said {
-            p.said = self.trace(g, &words, at, said, tokens, o.goal, traces)?;
+        if let Some((x, said, tokens)) = said {
+            ends.said = self.trace(g, &words, x, said, tokens, o.goal, at.said)?;
         }
-        Ok(p)
+        out.settlement = Some(self.settlement(g, ends, at.author)?);
+        Ok(out)
     }
 }
 
@@ -543,12 +484,6 @@ fn dense_room(g: &Graph, values: usize) -> Result<(), String> {
         true => Err(format!("{NO_ROOM} ({values} dense values)")),
         false => Ok(()),
     }
-}
-
-fn nodes_before(g: &Graph, token: NodeId) -> Option<NodeId> {
-    let nodes = g.token_nodes();
-    let i = nodes.iter().rposition(|&n| n == token)?;
-    i.checked_sub(1).map(|j| nodes[j])
 }
 
 /// A frame's text: its words but the end word, joined by single spaces.
@@ -565,29 +500,9 @@ impl Operator for NumericStep {
         self.id
     }
     /// The distribution at the graph's position: the row below mixed with the reads in force there. Reads the
-    /// graph alone; the read of the word start must have been made ([`NumericStep::read`]).
+    /// graph alone; the read of the word start must have been made (the step chain's read phase).
     fn apply(&self, g: &Graph, _: NodeId, _: NodeId, row: &[f64]) -> Result<Output, String> {
-        let words = self.words(g);
-        let o = (self.offer(g, &words)?)
-            .ok_or("the numeric read of this word start has not been made")?;
-        let out = match self.spell.open(g) {
-            Some(word) => {
-                let mut s = self.in_word(g, word, &o);
-                s.next_log_probs(row, None, &ValueRead::default())?
-            }
-            None => {
-                let answer = self.answer(g, &words)?;
-                let mut s = self.kernel.clone();
-                let answered =
-                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
-                s.set_state(ValueReadState {
-                    answered,
-                    cont: o.cont.clone(),
-                    ..Default::default()
-                });
-                s.next_log_probs(row, answer.as_ref(), &o.given)?
-            }
-        };
+        let out = self.mix_recorded(g, row, |_, _, _| {})?;
         Ok(Output {
             row: out,
             work: self.work(),
@@ -603,5 +518,66 @@ impl Operator for NumericStep {
             nodes_read: g.token_nodes().len() as u64 + 2,
             held: 4 * self.kernel.config().vocab.len() as u64,
         }
+    }
+    fn reads_word_start(&self) -> bool {
+        true
+    }
+    fn read(&self, g: &mut Graph, reads: &mut super::StepReads<'_>) -> Result<bool, String> {
+        match reads.policy.as_deref_mut() {
+            Some(policy) => self.read_with(g, policy, reads.every, &mut reads.written),
+            // a session without a derivation policy makes no read
+            None => Ok(false),
+        }
+    }
+    fn room(&self, g: &Graph) -> Result<(), String> {
+        NumericStep::room(self, g)
+    }
+    fn reads_below(&self, g: &Graph, word: u32) -> Result<bool, String> {
+        Ok(self.needs_below(g, word))
+    }
+    fn advance(
+        &self,
+        g: &Graph,
+        word: u32,
+        below: &[f64],
+        at: &mut AdvanceAt<'_>,
+    ) -> Result<Advance, String> {
+        NumericStep::advance(self, g, word, below, at)
+    }
+}
+
+impl NumericStep {
+    pub(crate) fn mix_recorded(
+        &self,
+        g: &Graph,
+        row: &[f64],
+        record: impl FnMut(
+            crate::quantity::ReadStage,
+            &crate::cycle::selection::Selection,
+            &crate::cycle::selection::ReadProposal,
+        ),
+    ) -> Result<Vec<f64>, String> {
+        let words = self.words(g);
+        let o = (self.offer(g, &words)?)
+            .ok_or("the numeric read of this word start has not been made")?;
+        let out = match self.spell.open(g) {
+            Some(word) => {
+                let mut s = self.in_word(g, word, &o)?;
+                s.next_recorded(row, None, &ValueRead::default(), record)?
+            }
+            None => {
+                let answer = self.answer(g, &words)?;
+                let mut s = self.kernel.clone();
+                let answered =
+                    (g.token_nodes().last()).is_some_and(|&t| flag(g, t, NUMERIC_ANSWERED));
+                s.set_state(ValueReadState {
+                    answered,
+                    cont: o.cont.clone(),
+                    ..Default::default()
+                });
+                s.next_recorded(row, answer.as_ref(), &o.given, record)?
+            }
+        };
+        Ok(out)
     }
 }

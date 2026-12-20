@@ -2,9 +2,10 @@
 //! (damped Newton, L-BFGS), with an Armijo line search that rejects steps without sufficient
 //! decrease.
 
-use super::optim::{norm, solve_spd, sub, Lbfgs};
 use super::{ReadGraph, Work};
-use crate::readout::logsumexp;
+use crate::fit::optim::{armijo, norm, sub, Lbfgs, SearchError};
+use qlm_wgraph::factorise::Cholesky;
+use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
 impl ReadGraph {
@@ -236,7 +237,14 @@ impl ReadGraph {
                 break;
             }
             let dir: Vec<f64> = match &h {
-                Some(h) => solve_spd(h, &gr, d).iter().map(|x| -x).collect(),
+                // a Hessian that is not positive definite gives no Newton step: the row stops where it is
+                Some(h) => match Cholesky::factor(h, d).and_then(|c| c.solve(&gr)) {
+                    Ok(x) => x.iter().map(|x| -x).collect(),
+                    Err(_) => {
+                        status = Status::Indefinite;
+                        break;
+                    }
+                },
                 None => hist.direction(&gr),
             };
             match self.backtrack(
@@ -278,7 +286,12 @@ impl ReadGraph {
                     }
                     steps += 1;
                 }
-                Err(ne) => {
+                Err(SearchError::Dimension(ne)) => {
+                    evals += ne;
+                    status = Status::Dimension;
+                    break;
+                }
+                Err(SearchError::Stalled(ne)) => {
                     evals += ne;
                     status = Status::Stalled;
                     break;
@@ -299,13 +312,13 @@ impl ReadGraph {
     }
 
     /// Armijo backtracking from delta along a descent direction: the accepted (delta, f, grad,
-    /// evaluations), or `Err(trials)` if no step of length >= 2^-LS_MAX gives sufficient (and strict:
+    /// evaluations), or a typed failure with its trial count if no step of length >= 2^-LS_MAX gives sufficient (and strict:
     /// a step that leaves F unchanged in floating point is not a decrease) decrease, or the
     /// direction is not a descent direction. A rejected search changes nothing. Near the optimum
     /// this is how the floating-point floor shows: decreases below F's precision cannot be
     /// verified, and the result is `Stalled` with a small gradient norm.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn backtrack(
+    fn backtrack(
         &self,
         j: usize,
         vals: &[f64],
@@ -318,22 +331,12 @@ impl ReadGraph {
         max_cached: usize,
         cache: &mut Vec<Vec<f64>>,
         work: &mut Work,
-    ) -> Result<(Vec<f64>, f64, Vec<f64>, usize), usize> {
-        let slope: f64 = gr.iter().zip(dir).map(|(a, b)| a * b).sum();
-        if slope.is_nan() || slope >= 0.0 {
-            return Err(0);
-        }
-        let mut t = 1.0;
-        for k in 1..=LS_MAX {
-            let trial: Vec<f64> = delta.iter().zip(dir).map(|(a, s)| a + t * s).collect();
+    ) -> Result<crate::fit::optim::Step, SearchError<std::convert::Infallible>> {
+        armijo(delta, f, gr, dir, LS_MAX, |trial| {
             let (ft, gt, _) =
-                self.row_eval(j, vals, v0, lambda, &trial, false, max_cached, cache, work);
-            if ft.is_finite() && ft < f && ft <= f + 1e-4 * t * slope {
-                return Ok((trial, ft, gt, k));
-            }
-            t *= 0.5;
-        }
-        Err(LS_MAX)
+                self.row_eval(j, vals, v0, lambda, trial, false, max_cached, cache, work);
+            Ok::<_, std::convert::Infallible>((ft, gt))
+        })
     }
 }
 
@@ -376,8 +379,13 @@ pub enum Status {
     /// A line search found no sufficient decrease; that step was rejected (also how the
     /// floating-point floor shows near an optimum: check `grad_norm`).
     Stalled,
+    /// Inconsistent coordinate, direction or gradient length.
+    Dimension,
     /// The row has no consumers and sits at its anchor: nothing to do.
     Untouched,
+    /// Newton's Hessian was not positive definite, so there was no Newton step; the row stops at its last accepted
+    /// point (before, the pivot was clamped and the step solved a different system).
+    Indefinite,
 }
 
 /// The outcome of one optimisation.

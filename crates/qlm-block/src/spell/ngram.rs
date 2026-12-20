@@ -10,7 +10,7 @@
 //!
 //! Reference: `q-lm-arch/v6/openvocab.py` (`char_ngram`, `OVBackend.ngram_cond`).
 
-use crate::readout::pairwise_sum;
+use qlm_wgraph::linalg::pairwise_sum;
 use std::collections::HashMap;
 
 /// Witten-Bell character n-gram tables (data).

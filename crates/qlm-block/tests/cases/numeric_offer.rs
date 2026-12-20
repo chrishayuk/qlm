@@ -1,21 +1,32 @@
 //! The numeric read's offers on the working graph (contract: lifetime, expiry, lazy = eager, exactly once).
 use super::*;
+use qlm_block::DerivationPolicy;
 use std::cell::Cell;
 use std::rc::Rc;
 
 /// Scores every derivation 0 and counts its `begin` calls.
 struct Counting(Rc<Cell<usize>>);
 impl ReadPolicy for Counting {
+    /// A new count (a reconstruction's begins are not this session's).
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Counting(Rc::new(Cell::new(0))))
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         self.0.set(self.0.get() + 1);
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Counting {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,
         _: &QuantityState,
         _: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(vec![0.0; new.len()])
     }
 }
@@ -166,7 +177,8 @@ fn flag(s: &ComposedSession<Arc<Model>>, n: qlm_wgraph::basics::NodeId, a: &str)
 
 /// The offer's lifetime is the expression: it is active across the sign word and through the spelled magnitude,
 /// and expires at the word's end. V1: no edge is left to an expired Result. V3: expiry is its own mark; nothing
-/// is rejected, and the committed selection is untouched. The signed value has its trace and its saying.
+/// is rejected or committed (commitment is deferred): the Results the signed saying expresses are held by it, the
+/// rest expire. The signed value has its trace and its saying.
 #[test]
 fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     let (mut s, _, m) = session(None);
@@ -200,11 +212,8 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     assert_eq!(holder, at - 1);
     let all = candidates(&s, goal);
     assert_eq!(all.len(), 10);
-    // candidates: one committed selection, the rest neither committed, rejected nor expired
-    let committed: Vec<_> = (all.iter().copied())
-        .filter(|&n| flag(&s, n, "status/committed"))
-        .collect();
-    assert_eq!(committed.len(), 1);
+    // candidates: none committed (commitment is deferred), none rejected nor expired
+    assert!(all.iter().all(|&n| !flag(&s, n, "status/committed")));
     assert!(all
         .iter()
         .all(|&n| !flag(&s, n, "status/expired") && !flag(&s, n, "rejected")));
@@ -235,19 +244,26 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
     let t = s.traces();
     assert_eq!((t.len(), t[0].position, t[0].value.as_str()), (1, at, "-1"));
     assert!(active(&s).is_empty());
-    assert_eq!(candidates(&s, goal), committed);
+    assert!(
+        candidates(&s, goal).is_empty(),
+        "the ended offer keeps no edge"
+    );
     let g = s.document().graph();
+    let expresses = g.types.get("expresses").unwrap();
     for &n in &all {
         if g.kind(n) != Some(qlm_wgraph::NodeKind::Result) {
             continue;
         }
-        let (c, x) = (
-            flag(&s, n, "status/committed"),
+        let (h, x) = (
+            !g.incoming(n, expresses).is_empty(),
             flag(&s, n, "status/expired"),
         );
-        assert!(c != x, "a Result is committed or expired, not both");
+        assert!(
+            h != x,
+            "a Result is held by the saying or expired, not both"
+        );
+        assert!(!flag(&s, n, "status/committed"));
         assert!(!flag(&s, n, "rejected"), "expiry is not rejection");
-        assert_eq!(c, committed.contains(&n));
     }
     for goal in g.nodes_of(qlm_wgraph::NodeKind::Goal) {
         assert!(g
@@ -265,6 +281,79 @@ fn an_offer_lives_through_a_signed_spelled_value_and_then_expires() {
         g.edges(first, g.types.get("responds_to").unwrap())[0].dst,
         goal
     );
+}
+
+/// A read holds its records while its offer is active, not only to the next push: across a sign word and a spelled
+/// magnitude, an edit of a held mention is refused (typed: the offer's Goal) though the position is not read, while a
+/// mention outside the read's frame stays editable; once the word ends and the offer expires, the same edit is
+/// accepted.
+#[test]
+fn a_held_mention_is_editable_once_its_offer_expires() {
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use qlm_block::compose::graph_edit::{MentionEditError, OpenRead};
+    let (mut s, _, m) = session(None);
+    let (spell, end) = (m.v1() as u32, m.end() as u32);
+    let earlier = ["question", ":", "7", "?"].map(id);
+    let next = [":", "7"].map(id);
+    let question = ["question", ":", "3", "and", "4", "?"].map(id);
+    let doc = [
+        &earlier[..],
+        &[end, id("answer")],
+        &next,
+        &[end],
+        &question,
+        &[end, id("answer"), id(":")],
+    ]
+    .concat();
+    for t in doc {
+        s.next_log_probs().unwrap();
+        s.push_unscored(t).unwrap();
+    }
+    s.next_log_probs().unwrap();
+    s.push(id("-")).unwrap();
+    // the sign word: the offer continues, and its position is not read
+    let (mut held, mut free) = (Vec::new(), Vec::new());
+    for x in s.mentions() {
+        match s.apply_graph_edit(R::MentionValue {
+            mention: x.node,
+            value: "5".parse().unwrap(),
+        }) {
+            Err(GraphEditError::Mention(MentionEditError::Held(h))) => {
+                assert!(matches!(h.by, OpenRead::Offer { .. }), "{h}");
+                held.push(x.node);
+            }
+            Ok(()) => free.push(x.node),
+            Err(e) => panic!("{e}"),
+        }
+    }
+    assert!(!held.is_empty(), "the offer holds the question's mentions");
+    assert!(
+        !free.is_empty(),
+        "an earlier frame's mention stays editable during the open read"
+    );
+    // the magnitude, spelled: still held inside the word
+    let said = s.traces().len();
+    s.push(spell).unwrap();
+    s.push(spell + 2 + 1).unwrap();
+    assert!(matches!(
+        s.apply_graph_edit(R::MentionValue {
+            mention: held[0],
+            value: "5".parse().unwrap()
+        }),
+        Err(GraphEditError::Mention(MentionEditError::Held(_)))
+    ));
+    s.push(spell + 1).unwrap();
+    // the word ended, the value was said, and the offer expired: the same edits are accepted
+    assert_eq!(s.traces().len(), said + 1);
+    for &x in &held {
+        s.apply_graph_edit(R::MentionValue {
+            mention: x,
+            value: "5".parse().unwrap(),
+        })
+        .unwrap();
+    }
+    assert_eq!(s.graph_edits().len(), free.len() + held.len());
+    s.next_log_probs().unwrap();
 }
 
 /// A checkpoint-declared budget of offered nodes: the read that would pass it is refused by name, nothing is
@@ -368,37 +457,45 @@ fn a_push_is_refused_whole_or_accepted_whole() {
             );
         }
         assert_eq!(dump(&s), dump(&whole), "document {k}");
-        // pushed without reading: a refused id may leave the word start's read made, never more (the next
-        // refusal changes nothing), and the document ends on the same graph
+        // pushed without reading: an id refused for room (the read of its word start included) changes nothing and
+        // the session goes on. Each squeeze is tried on a copy of the document so far (the budgets a squeeze sets
+        // are outside the session's log: the document itself is pushed under its own budgets), and the document
+        // ends on the same graph
         let (mut s, _, _) = session(None);
         lead(&mut s);
         for (i, &t) in tail.iter().enumerate() {
-            if INSIDE(k, i) {
-                s.push_unscored(t).unwrap();
-                continue;
-            }
-            let full = s.document().graph().state_budgets().unwrap();
-            let used = s.document().graph().dense_values();
-            let (mut free, mut after_refusal) = (0, None);
-            loop {
-                let room = qlm_wgraph::StateBudgets {
-                    max_dense_values: used + free,
-                    ..full
-                };
-                s.document().graph_mut().set_state_budgets(room);
-                let r = s.push_unscored(t);
-                assert!(!s.broken(), "{k}/{i} with {free} free: {r:?}");
-                if r.is_ok() {
-                    break;
+            if !INSIDE(k, i) {
+                let (mut copy, _, _) = session(None);
+                lead(&mut copy);
+                for &u in &tail[..i] {
+                    copy.push_unscored(u).unwrap();
                 }
-                let now = dump(&s);
-                if let Some(d) = after_refusal.replace(now.clone()) {
-                    assert!(d == now || d.len() < now.len(), "{k}/{i} with {free} free");
+                let full = copy.document().graph().state_budgets().unwrap();
+                let used = copy.document().graph().dense_values();
+                let mut free = 0;
+                loop {
+                    let before = dump(&copy);
+                    let room = qlm_wgraph::StateBudgets {
+                        max_dense_values: used + free,
+                        ..full
+                    };
+                    copy.document().graph_mut().set_state_budgets(room);
+                    let r = copy.push_unscored(t);
+                    assert!(!copy.broken(), "{k}/{i} with {free} free: {r:?}");
+                    if r.is_ok() {
+                        break;
+                    }
+                    assert_eq!(
+                        dump(&copy),
+                        before,
+                        "{k}/{i} with {free} free: refused whole"
+                    );
+                    assert_eq!(copy.document().graph().open_regions(), 0);
+                    free += 1;
+                    assert!(free < 100_000, "{k}/{i}: never accepted");
                 }
-                assert_eq!(s.document().graph().open_regions(), 0);
-                free += 1;
             }
-            s.document().graph_mut().set_state_budgets(full);
+            s.push_unscored(t).unwrap();
         }
         assert_eq!(
             dump(&s),
@@ -450,7 +547,8 @@ fn a_push_is_refused_whole_or_accepted_whole() {
 /// No reader of committed quantity state returns an offered or an expired Result. The readers are the status
 /// index (`with_attr` on `status/committed`) and a Goal's answer distribution after its offer ended
 /// ([`qlm_block::quantity::graph::answer_values`]). While the offer is active the Goal's distribution is the
-/// offer's (every candidate); the status index holds the selection and what it consumed, never a candidate.
+/// offer's (every candidate). Commitment is deferred, so the status index is empty and an ended offer answers
+/// nothing: what survives is reached from a saying, never from committed state.
 #[test]
 fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     use qlm_block::quantity::graph::{answer_values, QuantityTypes};
@@ -467,14 +565,10 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
         let g = s.document().graph();
         let t = QuantityTypes::lookup(&g).unwrap();
         let committed = g.with_attr(t.committed, &qlm_alu::Value::Bool(true));
-        assert!(!committed.is_empty());
-        for &n in &committed {
-            assert!(
-                !flag(s, n, "status/expired"),
-                "a committed Result is not expired"
-            );
-            assert!(!flag(s, n, "rejected"));
-        }
+        assert!(
+            committed.is_empty(),
+            "commitment is deferred: nothing is committed"
+        );
         let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
         let offered: Vec<_> = (goals.iter())
             .flat_map(|&goal| g.edges(goal, t.candidate))
@@ -487,7 +581,7 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
             "uncommitted candidates only while an offer is active"
         );
         if !active {
-            // every Goal answers with its committed selection alone
+            // every Goal answers with what it asked for alone: nothing, as it asks for nothing
             for &goal in &goals {
                 let asked: Vec<_> = (g.edges(goal, t.asked).iter())
                     .filter_map(|e| g.attr(e.dst, t.value).cloned())
@@ -517,9 +611,9 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     s.push_unscored(id("how")).unwrap();
     check(&s, false);
 
-    // VINDEX's case: a saying expresses a Result that then expires. The value said is not the committed
-    // selection (-1, signed and spelled), so the Results it expresses are uncommitted candidates; the word's end
-    // expires them. Afterwards no reader of committed state returns them, and no reader of offers does.
+    // VINDEX's case, under deferred commitment: a saying expresses Results and holds them (-1, signed and
+    // spelled). The word's end ends the offer but does not expire them; they are not committed state, and no
+    // reader of committed state or of offers returns them.
     let (mut s, _, m) = session(None);
     let spell = m.v1() as u32;
     for t in ["question", ":", "3", "and", "4", "?"].map(id) {
@@ -550,7 +644,10 @@ fn no_reader_of_committed_state_returns_an_offered_or_expired_result() {
     let goals = g.nodes_of(qlm_wgraph::NodeKind::Goal);
     let offer = g.types.get(NUMERIC_OFFER).unwrap();
     for &r in &expressed {
-        assert!(flag(&s, r, "status/expired"), "expired at the word's end");
+        assert!(
+            !flag(&s, r, "status/expired"),
+            "held by the saying, not expired"
+        );
         assert!(!flag(&s, r, "rejected"), "expiry is not rejection");
         assert!(!committed.contains(&r), "not committed state");
         for &goal in &goals {

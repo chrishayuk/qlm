@@ -306,6 +306,40 @@ fn absent_unknown_and_value_are_distinct_reads() {
     assert!(current_state(&g, &t, es[2]).is_err());
 }
 
+/// An entity's states are versions of one declared relation (C2): each carries the relation's key and its place
+/// in the chain as its revision; a `state_of` node with no declared relation is malformed, never skipped.
+#[test]
+fn entity_states_are_versions_of_the_declared_relation() {
+    let (mut g, t) = graph();
+    let es = entities(&mut g, &t, &[State::Value(1)]);
+    observe(&mut g, &t, es[0], State::Value(2), observed(), 4).unwrap();
+    observe(&mut g, &t, es[0], State::Unknown, observed(), 4).unwrap();
+    let chain = qlm_block::effects::versions(&g, &t, es[0]).unwrap();
+    assert_eq!(chain.len(), 3);
+    let revision = |n| match g.attr(n, t.revision) {
+        Some(qlm_alu::Value::Int(r)) => r.clone(),
+        other => panic!("revision {other:?}"),
+    };
+    for (i, &n) in chain.iter().enumerate() {
+        assert_eq!(qlm_block::slots::version_relation(&g, n), Ok(t.relation));
+        // oldest first: the first state is revision 1
+        assert_eq!(revision(n), (i + 1).into());
+    }
+    assert_eq!(
+        g.types.name(t.relation.0),
+        qlm_block::slots::versions::names::ENTITY_STATE
+    );
+    // a state_of node without a relation
+    let s = g.add_node(NodeKind::Quantity, observed()).unwrap();
+    g.set_attr(s, t.value, qlm_alu::Value::Int(1.into()))
+        .unwrap();
+    g.add_edge(s, t.state_of, es[0], 1.0).unwrap();
+    assert_eq!(
+        current_state(&g, &t, es[0]),
+        Err(StateError::Malformed("a state without a declared relation"))
+    );
+}
+
 /// `observe` inside a region is checked against the region's budgets before it writes: a state that needs two
 /// edges in a region allowing one is refused with nothing written, and the entity keeps one current state.
 #[test]
@@ -406,3 +440,9 @@ fn effect_provenance_is_checked() {
     assert_eq!(fingerprint(&g), print);
     assert!(apply(&mut g, &t, &give(Execution::Acquired), &es, 3, bounds(&alu)).is_ok());
 }
+
+#[path = "effects_support/relationship.rs"]
+mod relationship;
+
+#[path = "effects_support/address_min.rs"]
+mod address_min;

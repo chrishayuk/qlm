@@ -7,6 +7,7 @@
 //!   log-probability enters the beam score, so stopping is learned rather than declared.
 
 use super::types::{CycleTypes, Decision, GoalTest, Partial, Verdict};
+use super::GoalTestError;
 use qlm_wgraph::basics::{NodeId, TypeId};
 use qlm_wgraph::{Graph, NodeKind};
 
@@ -26,7 +27,7 @@ impl GoalTest for TypeGoal {
         _goal: Option<NodeId>,
         results: &[NodeId],
         _at: &Partial,
-    ) -> Result<Decision, String> {
+    ) -> Result<Decision, GoalTestError> {
         let Some(&r) = results.first() else {
             return Ok(Verdict::Continue.into());
         };
@@ -63,7 +64,7 @@ impl<'a> ScoredGoal<'a> {
         weights: Vec<f64>,
         bias: f64,
         accept_at: f64,
-    ) -> Result<ScoredGoal<'a>, String> {
+    ) -> Result<ScoredGoal<'a>, GoalTestError> {
         let g = ScoredGoal {
             features,
             weights,
@@ -76,28 +77,27 @@ impl<'a> ScoredGoal<'a> {
 
     /// Refuses a non-finite weight or bias, and `accept_at` outside (0, 1] (0 would accept everything; NaN would
     /// accept nothing).
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), GoalTestError> {
         if !(self.accept_at > 0.0 && self.accept_at <= 1.0) {
-            return Err(format!("accept_at {} is not in (0, 1]", self.accept_at));
+            return Err(GoalTestError::AcceptAt(self.accept_at));
         }
         if !self.bias.is_finite() || self.weights.iter().any(|w| !w.is_finite()) {
-            return Err("a stopping weight or bias that is not finite".into());
+            return Err(GoalTestError::StopWeights);
         }
         Ok(())
     }
 
     /// log P(stop) for these features (refused: a length mismatch, or a non-finite score).
-    pub fn stop_log_prob(&self, f: &[f64]) -> Result<f64, String> {
+    pub fn stop_log_prob(&self, f: &[f64]) -> Result<f64, GoalTestError> {
         if f.len() != self.weights.len() {
-            return Err(format!(
-                "{} stopping features for {} weights",
-                f.len(),
-                self.weights.len()
-            ));
+            return Err(GoalTestError::StopFeatures {
+                got: f.len(),
+                want: self.weights.len(),
+            });
         }
         let z = self.bias + f.iter().zip(&self.weights).map(|(x, w)| x * w).sum::<f64>();
         if !z.is_finite() {
-            return Err("a stopping score that is not finite".into());
+            return Err(GoalTestError::StopScore);
         }
         // log σ(z), stably on both sides
         Ok(if z >= 0.0 {
@@ -116,7 +116,7 @@ impl GoalTest for ScoredGoal<'_> {
         goal: Option<NodeId>,
         results: &[NodeId],
         at: &Partial,
-    ) -> Result<Decision, String> {
+    ) -> Result<Decision, GoalTestError> {
         self.check()?;
         let f = (self.features)(g, goal, results, at);
         let lp = self.stop_log_prob(&f)?;

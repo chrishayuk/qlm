@@ -34,8 +34,8 @@ pub struct Graph {
     pub(crate) nodes: Vec<Node>,
     index: Vec<IndexMap<Value, BTreeSet<NodeId>>>, // by TypeId
     all_addr: IndexMap<NodeId, f64>,
-    sent: i64,
-    pos: i64,
+    pub(crate) sent: i64,
+    pub(crate) pos: i64,
     t_w: TypeId,
     t_c: TypeId,
     t_ps: TypeId,
@@ -46,9 +46,11 @@ pub struct Graph {
     pub tracing: bool,
     trace: Vec<PassTrace>,
     /// The current position: the last token node (typed nodes never become it).
-    current: Option<NodeId>,
+    pub(crate) current: Option<NodeId>,
     /// The token nodes in order: the addressing window counts tokens, not typed nodes.
-    token_nodes: Vec<NodeId>,
+    pub(crate) token_nodes: Vec<NodeId>,
+    /// Bumped whenever an existing Token node's word changes ([`Graph::token_revision`]).
+    token_revision: u64,
     pub(crate) state: crate::state::State,
 }
 
@@ -116,6 +118,7 @@ impl Graph {
             trace: Vec::new(),
             current: None,
             token_nodes: Vec::new(),
+            token_revision: 0,
             state: Default::default(),
         }
     }
@@ -157,6 +160,11 @@ impl Graph {
             (Some(id), Some(node)) => node.disc(id),
             _ => 0.0,
         }
+    }
+
+    /// Whether any typed edge leaves or reaches node `n` (something on the graph was written from it or refers to it).
+    pub fn is_referenced(&self, n: NodeId) -> bool {
+        !self.out_edges(n).is_empty() || self.state.incoming.get(&n).is_some_and(|v| !v.is_empty())
     }
 
     /// The token that follows node `n` (`None` for the last token, a typed node, or an id not in the graph).
@@ -225,6 +233,14 @@ impl Graph {
 
     /// [`Graph::write`] once its checks hold (the passes write the current token node, outside any region).
     fn write_token(&mut self, n: NodeId, t: TypeId, vals: &Features) {
+        let word = (t == self.t_w).then(|| self.token(n));
+        self.write_token_features(n, t, vals);
+        if word.is_some_and(|w| w.is_some() && w != self.token(n)) {
+            self.token_revision += 1;
+        }
+    }
+
+    fn write_token_features(&mut self, n: NodeId, t: TypeId, vals: &Features) {
         let mut new_keys = Vec::new();
         {
             let cur = self.nodes[n].slot(t);
@@ -506,6 +522,13 @@ impl Graph {
     /// The recorded passes since the last call (empty unless `tracing`).
     pub fn take_trace(&mut self) -> Vec<PassTrace> {
         std::mem::take(&mut self.trace)
+    }
+
+    /// A counter of changes to existing Token nodes' words (by a feature write of the word type): appending a Token
+    /// does not move it. What is derived from the Tokens' words compares
+    /// their (node, word) pairs again only when it moved, so a story that was never edited pays nothing.
+    pub fn token_revision(&self) -> u64 {
+        self.token_revision
     }
 
     /// The token of node n (its word).

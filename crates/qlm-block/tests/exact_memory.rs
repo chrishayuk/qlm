@@ -1,6 +1,6 @@
 //! The exact-context memory (qlm_block::exact) and the distribution mixtures (qlm_block::mix):
 //! - parity with the numpy reference (fixtures/exact_memory.json, from q-lm-arch v6/ngram5.py
-//!   and v6/ngram.py): equal tables from the same token stream, distributions and mixtures to
+//!   and v6/ngram.py): equal supported rows from the same token stream, distributions and mixtures to
 //!   1e-12;
 //! - contracts: normalisation, backoff to the unigram, the role of each order, evidence;
 //! - errors and limits: configuration, tokens outside the vocabulary, malformed tables.
@@ -71,9 +71,17 @@ fn tables_equal_the_reference_build() {
             .iter()
             .map(|x| x.as_u64().unwrap())
             .collect();
-        assert_eq!(o.ctx, ctx, "order {} keys", k + 1);
-        assert_eq!(o.next, ids(&t["next"]), "order {} next", k + 1);
-        assert_eq!(o.count, ids(&t["count"]), "order {} counts", k + 1);
+        let next = ids(&t["next"]);
+        let count = ids(&t["count"]);
+        let mut supported = OrderRows::default();
+        for (i, &c) in count.iter().enumerate() {
+            if k == 0 || c > 0 {
+                supported.ctx.push(ctx[i]);
+                supported.next.push(next[i]);
+                supported.count.push(c);
+            }
+        }
+        assert_eq!(o, &supported, "order {}", k + 1);
     }
 }
 
@@ -110,7 +118,7 @@ fn base(phase: f64, n: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..n)
         .map(|j| 3.0 * (0.37 * j as f64 + phase).sin())
         .collect();
-    let lz = qlm_block::readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -219,6 +227,14 @@ fn evidence_reports_types_and_totals() {
 
 #[test]
 fn every_distribution_sums_to_one() {
+    // [1,2] occurs only at the start while [1,3] has a left extension.
+    let ids = [1, 2, 1, 3];
+    let mixed = ExactMemory::build(&ids, 4, cfg(3)).unwrap();
+    assert_eq!(
+        mixed,
+        ExactMemory::build_documents(&[&ids], 4, cfg(3)).unwrap()
+    );
+    assert!((mixed.dist(&[1]).unwrap().iter().sum::<f64>() - 1.).abs() < 1e-12);
     let toks: Vec<u32> = (0..500u32).map(|i| (i * 7 + i / 3) % 11).collect();
     let m = ExactMemory::build(&toks, 12, cfg(4)).unwrap();
     for i in 0..60 {
@@ -350,4 +366,92 @@ fn mixture_errors() {
     assert!(log_linear(&a, &[0.5; 3], f64::NAN, 0.5, 1e-30).is_err());
     assert!(linear(&a, &[0.5; 3], 1.5, 1e-30).is_err());
     assert!(linear(&[], &[], 0.5, 1e-30).is_err());
+}
+
+#[test]
+fn windows_reset_at_documents_but_keep_sentence_transitions() {
+    let a = [0, 1, 4, 2, 4];
+    let b = [3, 1, 4, 0, 4];
+    let docs = ExactMemory::build_documents(&[&a, &b], 5, cfg(5)).unwrap();
+    let flat = ExactMemory::build(&[a, b].concat(), 5, cfg(5)).unwrap();
+    let count = |m: &ExactMemory| m.tables()[4].count.iter().sum::<u32>();
+    assert_eq!((count(&flat), count(&docs)), (6, 2));
+    assert_eq!(docs.evidence(&a[..4])[3].total, 1);
+    assert_eq!(flat.evidence(&a[1..])[3].total, 1);
+    assert_eq!(docs.evidence(&a[1..])[3].total, 0);
+    let swapped = ExactMemory::build_documents(&[&b, &[], &a], 5, cfg(5)).unwrap();
+    assert_eq!(docs.tables(), swapped.tables());
+}
+
+#[test]
+fn document_continuations_are_distinct_and_only_positive_counts_are_discounted() {
+    // 1 -> 2 occurs only at a start. 1 -> 3 has one distinct predecessor,
+    // even though the same trigram occurs in two documents.
+    let docs: &[&[u32]] = &[&[1, 2], &[0, 1, 3], &[0, 1, 3]];
+    let m = ExactMemory::build_documents(docs, 4, cfg(3)).unwrap();
+    let e = m.evidence(&[0, 1]);
+    assert_eq!((e[0].types, e[0].total, e[1].total), (1, 1, 2));
+    assert_eq!(m.unigram()[2], m.unigram()[3]);
+    let roundtrip = ExactMemory::from_tables(4, cfg(3), m.tables().to_vec()).unwrap();
+    for a in 0..4 {
+        for b in 0..4 {
+            let p = m.dist(&[a, b]).unwrap();
+            assert!((p.iter().sum::<f64>() - 1.).abs() < 1e-12);
+            assert_eq!(roundtrip.dist(&[a, b]).unwrap(), p);
+        }
+    }
+}
+
+#[test]
+fn document_errors_identify_the_input_and_order_one_counts_occurrences() {
+    use qlm_block::exact::DocumentError;
+    assert_eq!(
+        ExactMemory::build_documents(&[&[0, 1], &[1, 4]], 4, cfg(2)).unwrap_err(),
+        DocumentError::Token {
+            document: 1,
+            offset: 1,
+            id: 4,
+            vocab: 4
+        }
+    );
+    assert!(matches!(
+        ExactMemory::build_documents(&[], 4, cfg(0)),
+        Err(DocumentError::Config(_))
+    ));
+    assert_eq!(
+        ExactMemory::build_documents(&[&[0, 1], &[1]], 2, cfg(1))
+            .unwrap()
+            .tables()[0]
+            .count,
+        [1, 2]
+    );
+}
+
+#[test]
+fn a_single_document_always_uses_the_same_normalized_counter() {
+    let ids = [1, 2, 0, 1, 3];
+    let m = ExactMemory::build(&ids, 4, cfg(3)).unwrap();
+    assert_eq!(m, ExactMemory::build_documents(&[&ids], 4, cfg(3)).unwrap());
+    assert_eq!(m.tables(), count_rows(&ids, 3, key_bits(4)));
+    assert!((m.dist(&[1]).unwrap().iter().sum::<f64>() - 1.).abs() < 1e-12);
+    // Loading a persisted table must not silently rewrite its evidence.
+    let mut archived = m.tables().to_vec();
+    let row = archived[1].range(1).start;
+    archived[1].ctx.insert(row, 1);
+    archived[1].next.insert(row, 2);
+    archived[1].count.insert(row, 0);
+    let loaded = ExactMemory::from_tables(4, cfg(3), archived.clone()).unwrap();
+    assert_eq!(loaded.tables(), archived);
+    assert_eq!(loaded.dist(&[1]), m.dist(&[1]));
+    assert_eq!(loaded.evidence(&[1]), m.evidence(&[1]));
+}
+
+#[test]
+fn count_overflow_is_refused_before_reading_the_corpus() {
+    let chunk = vec![0; 65536];
+    let docs = vec![chunk.as_slice(); 65536];
+    assert_eq!(
+        ExactMemory::build_documents(&docs, 2, cfg(1)).unwrap_err(),
+        qlm_block::exact::DocumentError::Capacity
+    );
 }

@@ -17,6 +17,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
+
 const V: usize = 7; // vocabulary; END = 7; outcomes V1 = 8
 const V1: usize = V + 1;
 const END: u32 = V as u32;
@@ -129,7 +138,7 @@ fn slots(reverse: bool) -> SlotSection {
             consume: false,
         },
         end: END,
-        read: SlotRead::Learned(Box::new(tables(reverse))),
+        read: SlotRead::Learned(std::sync::Arc::new(tables(reverse))),
     }
 }
 
@@ -137,10 +146,15 @@ fn spell() -> SpellSection {
     let vocab = SpellVocab::new(V1, 1, "abc?".chars().collect(), 3).unwrap();
     let words: Vec<(Vec<u16>, f64)> = ["ab", "cab", "a", "bbc", "ca"]
         .iter()
-        .map(|w| (w.chars().map(|c| vocab.symbol(c) as u16).collect(), 1.0))
+        .map(|w| {
+            (
+                w.chars().map(|c| vocab.symbol(c).unwrap() as u16).collect(),
+                1.0,
+            )
+        })
         .collect();
     SpellSection {
-        ngram: CharNgram::count(&words, 3, vocab.n_sym()).unwrap(),
+        ngram: std::sync::Arc::new(CharNgram::count(&words, 3, vocab.n_sym()).unwrap()),
         vocab,
         params: SpellParams {
             lam: 0.9,
@@ -261,7 +275,7 @@ fn step() -> sections::StepSection {
         reads: Vec::new(),
         from: "prediction/below".into(),
         to: "prediction/read".into(),
-        read: sections::StepRead::Evidence(Box::new(EvidenceParams {
+        read: sections::StepRead::Evidence(std::sync::Arc::new(EvidenceParams {
             words: v,
             d,
             vectors: seq(v * d, 1.0),
@@ -308,8 +322,9 @@ fn step() -> sections::StepSection {
 
 fn all(reverse: bool) -> Sections {
     Sections {
+        occurrences: None,
         steps: vec![step()],
-        exact: Some(exact()),
+        exact: Some(std::sync::Arc::new(exact())),
         mixture: Some(Mixture {
             exact: Some(ExactMix::Linear {
                 floor: 1e-30,
@@ -353,6 +368,8 @@ fn all(reverse: bool) -> Sections {
         ],
         exact_prefix: vec![END],
         slot_rules: Some(compose::SlotRulesConfig {
+            max_versions: 4,
+            identity: IDENTITY,
             topic: true,
             pronouns: vec![2, 6],
             label: Some(4),
@@ -419,6 +436,7 @@ fn numeric() -> NumericSection {
     NumericSection {
         config: cfg,
         data: compose::NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(gate.clone()),
             boolean: Some(compose::BooleanData {
@@ -484,7 +502,7 @@ fn lp(pos: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..V1)
         .map(|j| (0.37 * j as f64 + 0.3 * pos as f64).sin())
         .collect();
-    let lz = readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
@@ -503,7 +521,12 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     let req = ck.requires().unwrap();
     assert_eq!(req[0], "story/1");
     for (_, f) in FEATURES {
-        assert!(req.iter().any(|r| r == f), "{f}");
+        // Occurrences are admitted only by the format-3 writer.
+        assert_eq!(
+            req.iter().any(|r| r == f),
+            *f != qlm_block::occurrence::FEATURE,
+            "{f}"
+        );
     }
     assert_eq!(ck.provenance()["engine_revision"], "base");
     assert_eq!(ck.provenance()["sections_base"], base(&t).id);
@@ -526,8 +549,10 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
         SlotRead::Learned(t) => Some((**t).clone()),
         _ => None,
     };
-    let mut ra = SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100).unwrap();
-    let mut rb = SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100).unwrap();
+    let mut ra =
+        SlotSession::new(sa.config.clone(), tabs(&sa), sa.end, 100, (4, IDENTITY)).unwrap();
+    let mut rb =
+        SlotSession::new(sb.config.clone(), tabs(&sb), sb.end, 100, (4, IDENTITY)).unwrap();
     for (i, &tok) in [2u32, 3, 5, END, 4, 3, 1, END, 2, 5, 3].iter().enumerate() {
         assert_eq!(
             ra.next_log_probs(&lp(i), &[2], Some(4)).unwrap(),
@@ -1036,6 +1061,7 @@ fn read_templates_need_their_policy_and_its_parameters() {
             "wide",
             Box::new(|p| p.params[3].1 = Array::new(vec![3, 2], vec![0.5; 6])),
         ),
+        ("rows for", Box::new(|p| p.params[1].1.shape[0] += 1)),
         ("theta holds", Box::new(|p| p.params[0].1.data.truncate(1))),
     ];
     for (want, edit) in cases {
@@ -1142,4 +1168,125 @@ fn a_copy_with_sections_replaced_keeps_everything_else() {
         ..Default::default()
     };
     refused(&stages, &["composition"], "composition");
+}
+
+/// The numeric read's address table (minimal native E3) is written only when present, and reads back equal.
+#[test]
+fn the_numeric_address_table_round_trips_and_is_absent_without_one() {
+    let t = tmp("address");
+    let plain = all(false);
+    let (p, _) = write_all(&t, "plain", &plain, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    assert!(ck.config("numeric_read").unwrap().get("address").is_none());
+    assert!(ck.int_array("numeric_read_address_classes").is_err());
+    let mut with = all(false);
+    let vocab: Vec<String> = (0..V).map(|i| format!("w{i}")).collect();
+    let p2 = GateParams {
+        a: 100.0,
+        b: 20000.0,
+        s: 2000.0,
+        width: 3,
+        coarse_len: 2,
+        min_lam: 0.1,
+    };
+    let entries = vec![
+        (vec![Some("2"), Some("1"), Some("c4")], 12000, 9500),
+        (vec![Some("2"), Some("N"), None], 3000, 10),
+        (vec![Some("0"), Some("0"), Some("")], 50000, 2),
+    ];
+    let value = CountedGate::from_counts(&vocab, entries.clone(), p2).unwrap();
+    let boolean = CountedGate::from_counts(&[], entries, p2).unwrap();
+    let mut classes = vec![0u32; V1];
+    classes[3] = 5;
+    with.numeric.as_mut().unwrap().data.address = Some(
+        compose::AddressTable::new(
+            ["R", "Q", "c1"].map(String::from).to_vec(),
+            vec![vec![0, 1, 2], vec![0, 1, 2], vec![]],
+            Arc::new(classes),
+            Arc::new(value),
+            Some(Arc::new(boolean)),
+            V1,
+        )
+        .unwrap(),
+    );
+    let (p, _) = write_all(&t, "with", &with, "now");
+    let ck = Checkpoint::open(&p).unwrap();
+    let got = Sections::from_checkpoint(&ck).unwrap();
+    assert_eq!(got.numeric, with.numeric);
+    assert_ne!(got.numeric, plain.numeric);
+    let a = got.numeric.unwrap().data.address.unwrap();
+    let key = |k: [Option<&str>; 3]| k.map(|x| x.map(String::from)).to_vec();
+    let l = a
+        .lam(&key([Some("2"), Some("1"), Some("c4")]), false)
+        .unwrap()
+        .unwrap();
+    // CountedGate's estimate: the coarse key (2, 1) holds only this cell
+    let lc = (9500.0 + 100.0) / (12000.0 + 100.0 + 20000.0);
+    assert!(
+        (l - (9500.0 + 2000.0 * lc) / (12000.0 + 2000.0)).abs() < 1e-12,
+        "{l}"
+    );
+    assert!(a
+        .lam(&key([Some("2"), Some("1"), Some("c4")]), true)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn numeric_config_refuses_dangling_ids_before_writing() {
+    use compose::{NumericConfigError, NumericReadConfig};
+    let mut read = all(false).numeric.unwrap().config.to_json();
+    let id = qlm_program::capability::Id::from_bytes([0; 32]);
+    read["capabilities"] =
+        json!([{"id":id.to_string(),"name":"missing","domain":"any","work":1,"store_bits":64}]);
+    assert_eq!(
+        NumericReadConfig::from_json_with(&read, None).unwrap_err(),
+        NumericConfigError::NoLibrary
+    );
+    assert_eq!(
+        NumericReadConfig::from_json_with(&read, Some(&library())).unwrap_err(),
+        NumericConfigError::MissingCapability(id)
+    );
+}
+
+#[test]
+fn program_provenance_is_bound_to_program_and_claim() {
+    use qlm_synth::compose::{from_program, Acquisition, CallBounds, Case, VerifyPlan};
+    let (mut lib, id) = store();
+    let op = lib.get(id).unwrap();
+    let src = Acquisition {
+        request: id,
+        search: "term".into(),
+        steps: 1,
+        max_steps: 10,
+        claim: "small integers".into(),
+    };
+    let plan = VerifyPlan {
+        domain: "positive".into(),
+        cases: vec![Case {
+            inputs: vec![qlm_alu::Value::int(1), qlm_alu::Value::int(2)],
+            output: qlm_alu::Value::int(3),
+        }],
+    };
+    let result = from_program(
+        &op,
+        &src,
+        &mut lib,
+        &plan,
+        &qlm_alu::Alu::new(qlm_alu::Limits::bounded(64, 128)),
+        CallBounds {
+            work: 20,
+            store_bits: 10000,
+        },
+        &mut qlm_synth::budget::Meter::new(0, 100),
+    )
+    .unwrap();
+    let mut record = result.provenance;
+    let model = ModelLibrary::new(lib)
+        .unwrap()
+        .with_provenance([(id, record.clone())].into())
+        .unwrap();
+    assert_eq!(model.provenance(id), Some(&record));
+    record["acquisition"]["claim"] = json!("other");
+    assert!(model.with_provenance([(id, record)].into()).is_err());
 }

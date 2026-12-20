@@ -45,6 +45,10 @@ impl Readout {
         }
         if rows > 0 && k > 0 {
             let wsub = &self.w[lo * self.v1..self.din * self.v1];
+            // SAFETY: dgemm reads dx as rows x k (row stride k, column stride 1): rows * k elements, asserted above;
+            // wsub as k x v1 (row stride v1): exactly wsub.len() = (din - lo) * v1 = k * v1 elements, by the slice;
+            // and writes out as rows x v1 (row stride v1): out.len() = rows * v1 by construction. The three
+            // regions are distinct allocations (out is fresh), so the mutable one aliases neither input.
             unsafe {
                 matrixmultiply::dgemm(
                     rows,
@@ -77,36 +81,4 @@ impl Readout {
     }
 }
 
-pub fn logsumexp(z: &[f64]) -> f64 {
-    let mx = z.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    mx + z.iter().map(|x| (x - mx).exp()).sum::<f64>().ln()
-}
-
-/// Sum in numpy's order (pairwise, blocks of 8 below 128 terms), for parity with numpy
-/// references where the order matters (the spelling kernel's normalisers, the comparison
-/// norms).
-pub fn pairwise_sum(a: &[f64]) -> f64 {
-    let n = a.len();
-    if n < 8 {
-        return a.iter().fold(0.0, |r, &x| r + x);
-    }
-    if n <= 128 {
-        let mut r = [0.0; 8];
-        r.copy_from_slice(&a[..8]);
-        let mut i = 8;
-        while i < n - n % 8 {
-            for j in 0..8 {
-                r[j] += a[i + j];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        for &x in &a[i..] {
-            res += x;
-        }
-        return res;
-    }
-    let mut n2 = n / 2;
-    n2 -= n2 % 8;
-    pairwise_sum(&a[..n2]) + pairwise_sum(&a[n2..])
-}
+use qlm_wgraph::linalg::logsumexp;

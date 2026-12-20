@@ -36,7 +36,7 @@ pyo3::create_exception!(
     EffectRefusal,
     PyValueError,
     "An effect that was not applied or evaluated: `kind` names why (bindings, unread, no_number, negative, \
-     not_integer, versions, budget, malformed, failed, state), `role` the role concerned (None: the query or \
+     not_integer, range, versions, budget, malformed, failed, state), `role` the role concerned (None: the query or \
      none), `read` the state an unread role had (absent, unknown). A refused application wrote nothing."
 );
 
@@ -74,18 +74,19 @@ fn apply_refusal(r: fx::Refusal) -> PyErr {
         fx::Refusal::Negative { role } => {
             refusal("negative", role, None, "a count below zero".into())
         }
-        fx::Refusal::NotInteger { role } => refusal(
-            "not_integer",
-            role,
-            None,
-            "not an integer of 64 bits".into(),
-        ),
+        fx::Refusal::NotInteger { role } => {
+            refusal("not_integer", role, None, "not an integer".into())
+        }
+        fx::Refusal::Range { role } => {
+            refusal("range", role, None, "an integer beyond 64 bits".into())
+        }
         fx::Refusal::Versions { role } => {
             refusal("versions", Some(role), None, "max_versions reached".into())
         }
         fx::Refusal::Budget(e) => refusal("budget", None, None, format!("{e:?}")),
         fx::Refusal::Effect(e) => evaluate_refusal(e),
         fx::Refusal::State(e) => refusal("state", None, None, state_err(e).to_string()),
+        fx::Refusal::Write(e) => refusal("write", None, None, e.to_string()),
         fx::Refusal::Mode(m) => refusal(
             "mode",
             None,

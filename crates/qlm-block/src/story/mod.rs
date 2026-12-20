@@ -66,7 +66,10 @@ mod table;
 pub use admission::StoryAdmission;
 pub use features::{story_features, FeatureRow};
 pub use read::{DistanceParts, StoryContext, StoryRead, StoryReadParts};
-pub use session::{score_story, StorySession, UNTRACKED};
+pub use session::{
+    index_names, score_story, IndexMismatch, StorySession, StorySplit, TermKind, TermSplit,
+    TERM_DECAYED, TERM_LOOKUP, UNTRACKED,
+};
 pub use state::{StoryError, StoryLimits, StoryState};
 pub use table::SparseRows;
 
@@ -146,13 +149,17 @@ impl StoryMemory {
     /// The same memory with other coefficients (the tables unchanged), for calibration: every
     /// coefficient must be finite. The status records that the coefficients were replaced.
     pub fn with_params(&self, params: StoryParams) -> Result<Self, String> {
+        self.clone().into_params(params)
+    }
+
+    /// As [`StoryMemory::with_params`], consuming the memory (no copy of its tables): what a loader uses.
+    pub(crate) fn into_params(mut self, params: StoryParams) -> Result<Self, String> {
         if let Some(x) = params.as_array().iter().find(|x| !x.is_finite()) {
             return Err(format!("story coefficients must be finite (got {x})"));
         }
-        let mut m = self.clone();
-        m.params = params;
-        m.status = format!("{} (coefficients replaced)", self.status);
-        Ok(m)
+        self.params = params;
+        self.status = format!("{} (coefficients replaced)", self.status);
+        Ok(self)
     }
 
     /// Assemble and validate: every table over `v1` outcomes, finite coefficients.
@@ -197,6 +204,11 @@ impl StoryMemory {
     /// The same memory with a sentence-opening operator (or without one): `delta` over V1
     /// outcomes, every entry and the weight finite.
     pub fn with_opening(&self, opening: Option<Opening>) -> Result<Self, String> {
+        self.clone().into_opening(opening)
+    }
+
+    /// As [`StoryMemory::with_opening`], consuming the memory (no copy of its tables): what a loader uses.
+    pub(crate) fn into_opening(mut self, opening: Option<Opening>) -> Result<Self, String> {
         if let Some(o) = &opening {
             if o.delta.len() != self.v1() {
                 return Err(format!(
@@ -209,9 +221,8 @@ impl StoryMemory {
                 return Err("the opening table and weight must be finite".into());
             }
         }
-        let mut m = self.clone();
-        m.opening = opening;
-        Ok(m)
+        self.opening = opening;
+        Ok(self)
     }
 
     pub fn v1(&self) -> usize {
@@ -289,7 +300,7 @@ impl StoryMemory {
                 for (l, d) in lp.iter_mut().zip(&o.delta) {
                     *l += o.weight * d;
                 }
-                let s = crate::readout::logsumexp(&lp);
+                let s = qlm_wgraph::linalg::logsumexp(&lp);
                 lp.iter_mut().for_each(|l| *l -= s);
             }
         }

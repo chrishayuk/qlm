@@ -133,6 +133,10 @@ def test_malformed_declarations(doc):
         mk([dict(name="x", supplied="ADD", acquired=acquired, native=None)])
     with pytest.raises(ValueError, match="per_unit"):
         mk(caps, contract=dict(base=1, max=2))
+    # a unary primitive has no program form (T1.2b): refused when the executor is made, not at a call
+    for op in ("NEG", "NOT"):
+        with pytest.raises(ValueError, match=f"primitive {op} has no program form"):
+            mk([dict(name="x", supplied=op, acquired=None, native=None)])
     with pytest.raises(TypeError):
         C.ModeExecutor(doc["capabilities"], caps, ["supplied"], proofs=[], contract=None, result_bits=8, work_bits=8)
 

@@ -16,10 +16,10 @@
 
 use crate::address::Address;
 use crate::basics::{NodeId, TypeId};
-use crate::linalg::{dot, Matrix};
+use crate::linalg::Matrix;
+use crate::policies::{Bias, Bilinear, Candidates, Kernel, Keys, Query, ReadAddress};
 use crate::state::StateError;
 use crate::Graph;
-use qlm_alu::Value as Exact;
 
 /// Bilinear addressing of nodes by their dense features.
 #[derive(Clone, Copy, Debug)]
@@ -68,32 +68,22 @@ impl DenseBilinear<'_> {
     /// (`StateError::Weight`).
     pub fn scores(&self, g: &Graph, from: NodeId) -> Result<Vec<(NodeId, f64)>, StateError> {
         self.check(g)?;
-        let Some(qv) = g.dense(from, self.q) else {
+        if g.dense(from, self.q).is_none() {
             return Ok(Vec::new());
-        };
-        let qp = self.qmap.apply(qv)?;
-        let mut out = Vec::new();
-        for j in g.dense_nodes(self.k) {
-            if j == from || (self.causal && j > from) {
-                continue;
-            }
-            let kv = g.dense(j, self.k).expect("a node carrying the type");
-            let mut s = dot(&qp, &self.kmap.apply(kv)?);
-            if let Some((attr, b)) = self.bias {
-                if let Some(Exact::Int(i)) = g.attr(j, attr) {
-                    if let Some(x) = usize::try_from(i).ok().and_then(|i| b.get(i)) {
-                        s += x;
-                    }
-                }
-            }
-            if !s.is_finite() {
-                // finite vectors and maps can still overflow (inf · 0 = NaN); never rank such a score
-                return Err(StateError::Weight);
-            }
-            out.push((j, s));
         }
-        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-        Ok(out)
+        Bilinear {
+            query: Query::Mapped(self.q, self.qmap),
+            keys: Keys::Mapped(self.k, self.kmap),
+            candidates: Candidates::Dense {
+                kind: self.k,
+                causal: self.causal,
+            },
+            bias: self
+                .bias
+                .map_or(Bias::None, |(kind, b)| Bias::Attribute(kind, b)),
+            kernel: Kernel::Dot,
+        }
+        .scores(g, from)
     }
 }
 

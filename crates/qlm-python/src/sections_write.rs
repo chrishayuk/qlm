@@ -208,8 +208,11 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
     }
 }
 
-/// Write a new checkpoint at `out`: the checkpoint at `base` with sections added. `exact` is a
-/// qlm.ExactMemory; `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
+/// Write a new checkpoint at `out`: the checkpoint at `base` with sections added, or (with `native` in place of
+/// `base`, None) a format-3 checkpoint from a native model's parts and these sections, with no base (see
+/// `sections_native` for the dict; `replace`, `label`, `numeric_read` and `numeric_address` need a base). `exact` is a
+/// qlm.learn.ExactMemory, and `exact_prefix` the token ids its history starts with at the start of a document (part of
+/// the composition section; empty for none); `mixture` a dict (see the module); `slots` a qlm.SlotSession (its data,
 /// parameters and tables; without tables, `slots_gamma` is the boost's strength); `spell` a qlm.SpellSession with `spell_text` the text layer's name and, optionally,
 /// `spell_max_words` the most spelled words a document may remember (the checkpoint's declared budget).
 /// `composition` lists the stages innermost first; `provenance` maps each section written to
@@ -220,6 +223,10 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// `BlockModel.with_readout_rows` takes them. `dependencies` ([{"path", "sha256"}]) is
 /// recorded as provenance.dependencies, the frozen manifest of the files the checkpoint was
 /// made from (part of its id).
+/// `numeric_read` (with replace=True) replaces config.numeric_read.read, resolving ids against the
+/// supplied or inherited library. The parent supplies all other numeric data.
+/// `numeric_address` (a qlm.block.AddressTable, with `replace`): the parent's numeric read with that address table
+/// (native E3), the only section replaced; give the numeric_read provenance.
 /// `compose` (a qlm.Composition) persists a whole composition instead of the separate
 /// composition sections: its data sections, the numeric read and the composition section
 /// with the exact prefix and the slot rules (`spell_text` names its text layer, default
@@ -236,16 +243,18 @@ fn steps(d: &Bound<'_, PyDict>) -> PyResult<Vec<b::sections::StepSection>> {
 /// and everything else is copied unchanged; the copy records its parent and `label`
 /// (qlm_block::sections::replace).
 #[pyfunction]
-#[pyo3(signature = (base, out, created, *, provenance, composition=Vec::new(), exact=None, mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, replace=false, label=None))]
+#[pyo3(signature = (base, out, created, *, provenance, native=None, composition=Vec::new(), exact=None, exact_prefix=Vec::new(), mixture=None, slots=None, slots_gamma=None, spell=None, spell_text=None, spell_max_words=None, readout_refit=None, story_read=None, interaction=None, story_params=None, readout_rows=None, dependencies=None, compose=None, read_policy=None, read_templates=None, capabilities=None, capability_address=None, steps=None, numeric_address=None, numeric_read=None, replace=false, label=None))]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_sections(
     py: Python<'_>,
-    base: &str,
+    base: Option<&str>,
     out: &str,
     created: &str,
     provenance: &Bound<'_, PyDict>,
+    native: Option<&Bound<'_, PyDict>>,
     composition: Vec<String>,
     exact: Option<PyRef<'_, PyExactMemory>>,
+    exact_prefix: Vec<u32>,
     mixture: Option<&Bound<'_, PyDict>>,
     slots: Option<PyRef<'_, PySlotSession>>,
     slots_gamma: Option<f64>,
@@ -264,9 +273,21 @@ pub(crate) fn write_sections(
     capabilities: Option<PyRef<'_, PyLibrary>>,
     capability_address: Option<PyRef<'_, PyCapabilityAddress>>,
     steps: Option<&Bound<'_, PyDict>>,
+    numeric_address: Option<PyRef<'_, crate::address_table::PyAddressTable>>,
+    numeric_read: Option<&Bound<'_, PyDict>>,
     replace: bool,
     label: Option<&str>,
 ) -> PyResult<String> {
+    // exactly one target: a base to add sections to (format 1 or 2), or a native model's parts (format 3)
+    let target =
+        match (base, native) {
+            (Some(b), None) => Target::Base(qlm_format::Checkpoint::open(b).map_err(err)?),
+            (None, Some(n)) => Target::Native(Box::new(crate::sections_native::parse(py, n)?)),
+            _ => return Err(PyValueError::new_err(
+                "give exactly one of base (a checkpoint path) and native (a native model's parts)",
+            )),
+        };
+    let vocab = target.vocab().to_vec();
     let model = b::ModelSections {
         readout: readout_refit
             .map(|w| -> PyResult<b::Readout> {
@@ -285,10 +306,7 @@ pub(crate) fn write_sections(
         interaction: interaction.map(|x| x.inner.clone()),
         story_params: story_params.map(self::story_params).transpose()?,
         readout_rows: readout_rows
-            .map(|d| {
-                let v1 = qlm_format::Checkpoint::open(base).map_err(err)?.vocab.len() + 1;
-                crate::readout::readout_rows(d, v1)
-            })
+            .map(|d| crate::readout::readout_rows(d, vocab.len() + 1))
             .transpose()?,
     };
     let deps = dependencies
@@ -308,7 +326,7 @@ pub(crate) fn write_sections(
         (Some(s), g) => {
             let s = &s.inner;
             let read = match (s.tables(), g) {
-                (Some(t), None) => b::SlotRead::Learned(Box::new(t.clone())),
+                (Some(t), None) => b::SlotRead::Learned(std::sync::Arc::new(t.clone())),
                 (None, Some(gamma)) => b::SlotRead::Boost { gamma },
                 _ => {
                     return Err(PyValueError::new_err(
@@ -328,7 +346,7 @@ pub(crate) fn write_sections(
         (None, Some(_)) if compose.is_some() => None,
         (Some(s), Some(text)) => Some(b::SpellSection {
             vocab: s.inner.vocab().clone(),
-            ngram: s.inner.ngram().clone(),
+            ngram: std::sync::Arc::new(s.inner.ngram().clone()),
             params: s.inner.params(),
             text,
             max_words: spell_max_words,
@@ -337,10 +355,10 @@ pub(crate) fn write_sections(
     };
     let read_policy = read_policy.map(self::read_policy).transpose()?;
     let read_templates = read_templates.map(self::read_templates).transpose()?;
-    let ck = qlm_format::Checkpoint::open(base).map_err(err)?;
     let mut s = match compose {
         Some(c) => {
             let separate = exact.is_some()
+                || !exact_prefix.is_empty()
                 || mixture.is_some()
                 || slots.is_some()
                 || spell.is_some()
@@ -351,14 +369,15 @@ pub(crate) fn write_sections(
                 ));
             }
             let text = spell_text.unwrap_or_else(|| "sentences/1".into());
-            let mut s = c.inner.to_sections(&ck.vocab, &text).map_err(err)?;
+            let mut s = c.inner.to_sections(&vocab, &text).map_err(err)?;
             s.model = model;
             s.read_policy = read_policy;
             s.read_templates = read_templates;
             s
         }
         None => b::Sections {
-            exact: exact.map(|e| (*e.inner).clone()),
+            occurrences: None,
+            exact: exact.map(|e| std::sync::Arc::clone(&e.inner)),
             mixture: mixture.map(self::mixture).transpose()?,
             slots,
             spell,
@@ -372,7 +391,7 @@ pub(crate) fn write_sections(
                 .iter()
                 .map(|x| stage(x))
                 .collect::<PyResult<_>>()?,
-            exact_prefix: Vec::new(),
+            exact_prefix,
             slot_rules: None,
             steps: Vec::new(),
             model,
@@ -397,6 +416,53 @@ pub(crate) fn write_sections(
         s.capabilities = Some(l.with_provenance(all).map_err(PyValueError::new_err)?);
     }
     s.capability_address = capability_address.map(|a| a.inner.clone());
+    if (numeric_read.is_some() || numeric_address.is_some() || replace || label.is_some())
+        && matches!(target, Target::Native(_))
+    {
+        return Err(PyValueError::new_err(
+            "native: a new checkpoint has no parent (no replace, label, numeric_read or numeric_address)",
+        ));
+    }
+    if let Some(read) = numeric_read {
+        let ck = target.base()?;
+        if !replace || s.numeric.is_some() || numeric_address.is_some() {
+            return Err(PyValueError::new_err(
+                "numeric_read requires replace=True without compose or numeric_address",
+            ));
+        }
+        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
+        let mut section = parent
+            .numeric
+            .ok_or_else(|| PyValueError::new_err("parent has no numeric read"))?;
+        let library = s.capabilities.as_ref().or(parent.capabilities.as_ref());
+        let config = crate::from_py_json(py, read)?;
+        section.config =
+            b::compose::NumericReadConfig::from_json_with(&config, library).map_err(err)?;
+        s.numeric = Some(section);
+    }
+    // native E3: the parent's numeric read with this address table (only that section is replaced)
+    if let Some(t) = numeric_address {
+        let ck = target.base()?;
+        if !replace || s.numeric.is_some() {
+            return Err(PyValueError::new_err(
+                "numeric_address replaces the parent's numeric read: with replace=True and no other numeric read",
+            ));
+        }
+        // the class table covers the parent's whole id space (V1 = vocabulary + END), as the loader requires
+        let v1 = ck.vocab.len() + 1;
+        if t.inner.classes.len() != v1 {
+            return Err(PyValueError::new_err(format!(
+                "numeric_address: the class table has {} entries, the parent's id space {v1}",
+                t.inner.classes.len()
+            )));
+        }
+        let parent = b::Sections::from_checkpoint(ck).map_err(err)?;
+        let mut n = (parent.numeric).ok_or_else(|| {
+            PyValueError::new_err("numeric_address: the parent has no numeric read")
+        })?;
+        n.data.address = Some(t.inner.clone());
+        s.numeric = Some(n);
+    }
     let mut prov = BTreeMap::new();
     for (k, v) in provenance.iter() {
         prov.insert(k.extract::<String>()?, crate::from_py_json(py, &v)?);
@@ -409,9 +475,44 @@ pub(crate) fn write_sections(
     if !replace && label.is_some() {
         return Err(PyValueError::new_err("label goes with replace"));
     }
-    py.detach(|| match replace {
-        true => sections::replace(&ck, out, &s, &prov, label, created),
-        false => sections::write(&ck, out, &s, &prov, &deps, created),
+    py.detach(|| match (&target, replace) {
+        (Target::Base(ck), true) => sections::replace(ck, out, &s, &prov, label, created),
+        (Target::Base(ck), false) => sections::write(ck, out, &s, &prov, &deps, created),
+        (Target::Native(n), _) => sections::write_native(
+            &n.model,
+            &s,
+            n.policies.clone(),
+            &prov,
+            &deps,
+            &n.hashes,
+            out,
+            created,
+        ),
     })
     .map_err(err)
+}
+
+/// Where `write_sections` writes.
+enum Target {
+    /// Sections added to this checkpoint (format 1 or 2).
+    Base(qlm_format::Checkpoint),
+    /// A format-3 checkpoint from these parts, with no base.
+    Native(Box<crate::sections_native::NativeArgs>),
+}
+
+impl Target {
+    fn vocab(&self) -> &[String] {
+        match self {
+            Target::Base(ck) => &ck.vocab,
+            Target::Native(n) => &n.model.vocab,
+        }
+    }
+
+    /// The base checkpoint, for the arguments that edit one.
+    fn base(&self) -> PyResult<&qlm_format::Checkpoint> {
+        match self {
+            Target::Base(ck) => Ok(ck),
+            Target::Native(_) => Err(PyValueError::new_err("native: no parent checkpoint")),
+        }
+    }
 }

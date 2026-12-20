@@ -10,7 +10,8 @@ The readout expresses the state as language: a next-token distribution and, from
 | expression of computed values | a result node's value rendered as tokens | `qlm_block::quantity::express` |
 | open vocabulary | spelling of words outside the vocabulary (character n-gram, copy) | `qlm_block::spell` |
 
-**Weighted selection** (`qlm_block::select`):
+**Weighted selection.** Every read's open test, mixture, commit and expiry is decided by one contract,
+`qlm_block::cycle::selection` ([selection.md](selection.md)). Beneath it (`qlm_block::select`):
 - A weight is fixed (supplied or fitted elsewhere) or counted. There is no weight type yet (an unused
   `select::Weight` was removed, 2026-12-08): what the stages share today is the estimator below.
 - `select::rate` and `select::backoff` are the one counted estimator that the slot read, the counted gate and the

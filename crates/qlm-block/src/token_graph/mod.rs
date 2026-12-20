@@ -21,8 +21,8 @@
 //!     head `i`'s values).
 //! - **Sentence nodes** ([`NodeKind::Sentence`]). One per sentence, written before its first
 //!   token. It carries START's rows: it is START, the query at a sentence's first position and
-//!   the optional START read candidate. A sentence's tokens are the token nodes after its
-//!   sentence node.
+//!   the optional START read candidate. Tokens name their Sentence through
+//!   `sequence.in_sentence` and their next occurrence through `sequence.precedes`.
 //! - **Attention scoring and routing.** [`BlockAttention`] scores the sentence's token nodes
 //!   (and the self and START candidates) for the query node from their rows and their distances
 //!   in the token index; [`crate::Model::route_on_graph`] turns the scores into the route with the
@@ -68,7 +68,7 @@ pub use attention::BlockAttention;
 pub(crate) use read::{Reads, Table};
 
 use crate::model::Model;
-use qlm_alu::Value as Exact;
+
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
 use qlm_wgraph::{
     Graph, Mode, NodeKind, Predict, Provenance, SharedGraph, StateBudgets, StateError,
@@ -77,6 +77,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The dense type of the addressing vectors on token and sentence nodes.
+/// The family of the block's rows and relations on Tokens: every name of it starts with this.
+pub const BLOCK_PREFIX: &str = "block.";
 pub const KEY: &str = "block.address";
 /// The dense type of the value rows the primary read sums: the model's value table
 /// ([`Model::value_table`]) row of the node's token (START's on a sentence node).
@@ -174,18 +176,21 @@ fn role_rows(m: &Model) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// Membership and at most one outgoing successor per Token.
+pub(crate) const SEQUENCE_EDGES: usize = 2;
+
 /// The typed-state budgets of a token graph of `max_tokens` tokens whose nodes carry `width`
 /// values ([`row_width`]): one sentence node per token and one more, and the rows of every node.
 pub fn budgets(max_tokens: usize, width: usize) -> StateBudgets {
     let nodes = max_tokens.saturating_add(1);
     StateBudgets {
         max_nodes: nodes,
-        max_edges: 0,
+        max_edges: SEQUENCE_EDGES,
         max_dense_values: nodes.saturating_add(max_tokens).saturating_mul(width),
     }
 }
 
-/// `a` and `b` together: the budgets of a graph holding both (edges per node: the larger).
+/// `a` and `b` together: the budgets of a graph holding both (use the larger edge limit for separate populations).
 pub fn add_budgets(a: StateBudgets, b: StateBudgets) -> StateBudgets {
     StateBudgets {
         max_nodes: a.max_nodes.saturating_add(b.max_nodes),
@@ -256,7 +261,19 @@ impl TokenGraph {
         Ok(tg)
     }
 
-    /// The working graph (shared handle).
+    /// The working graph, to read (borrowed for as long as the returned guard lives).
+    pub fn graph_ref(&self) -> std::cell::Ref<'_, Graph> {
+        self.graph.borrow()
+    }
+    /// The working graph's shared (writable) handle: the engine's own mechanisms only. A composed session's graph
+    /// changes only through its logged edit route (see [`crate::compose::Document::graph_mut`]). Public only to this
+    /// crate's own tests (feature `reconstruct-fault`).
+    #[cfg(not(feature = "reconstruct-fault"))]
+    pub(crate) fn graph(&self) -> SharedGraph {
+        self.graph.clone()
+    }
+    /// See the build without the feature: public here only for this crate's own tests.
+    #[cfg(feature = "reconstruct-fault")]
     pub fn graph(&self) -> SharedGraph {
         self.graph.clone()
     }
@@ -295,10 +312,38 @@ impl TokenGraph {
     /// The query node of the next position: the current sentence's last token node, or the
     /// sentence node (START) before its first token.
     pub fn query(&self) -> NodeId {
-        if self.len == 0 {
-            self.sentence
-        } else {
-            *self.graph.borrow().token_nodes().last().expect("a token")
+        self.try_query().expect("valid sentence")
+    }
+
+    /// Resolve the query without assuming that the shared graph is intact.
+    pub fn try_query(&self) -> Result<NodeId, StateError> {
+        self.query_in(&self.graph.borrow())
+    }
+
+    /// Before a session transition, validate the whole chain and the active
+    /// sentence suffix. A broken cursor must never splice a new branch.
+    pub fn validate_sequence(&self) -> Result<(), StateError> {
+        let g = self.graph.borrow();
+        let order = g.token_sequence()?;
+        let active = g.sentence_order(self.sentence)?;
+        if order.last().copied() != g.current()
+            || active.len() != self.len
+            || !order.ends_with(&active)
+        {
+            return Err(StateError::Malformed("inconsistent document cursor"));
+        }
+        for n in order {
+            g.sentence_of(n)?;
+        }
+        Ok(())
+    }
+
+    fn query_in(&self, g: &Graph) -> Result<NodeId, StateError> {
+        let nodes = g.sentence_order(self.sentence)?;
+        match nodes.last() {
+            Some(&n) => Ok(n),
+            None if self.len == 0 => Ok(self.sentence),
+            None => Err(StateError::Malformed("missing sentence members")),
         }
     }
 
@@ -308,31 +353,32 @@ impl TokenGraph {
         if n == self.sentence {
             return crate::START_NODE;
         }
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
-        let o = toks.partition_point(|&x| x < n);
-        debug_assert_eq!(toks.get(o), Some(&n), "a token node");
-        o - first
+        g.sentence_order(self.sentence)
+            .expect("valid sentence")
+            .iter()
+            .position(|&t| t == n)
+            .expect("addressed sentence member")
     }
 
-    /// [`TokenGraph::position_of`] for every node of `nodes`; nodes in token order (an
-    /// address's candidates) cost O(1) each.
+    /// Resolve the route against the very same membership and order as attention.
     pub fn positions_of(&self, g: &Graph, nodes: impl Iterator<Item = NodeId>) -> Vec<usize> {
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
-        let mut next = first;
+        let order = g.sentence_order(self.sentence).expect("valid sentence");
+        let mut next = 0;
         nodes
             .map(|n| {
                 if n == self.sentence {
                     return crate::START_NODE;
                 }
-                let o = match toks.get(next) {
-                    Some(&x) if x == n => next,
-                    _ => toks.partition_point(|&x| x < n),
+                let pos = if order.get(next) == Some(&n) {
+                    next
+                } else {
+                    order
+                        .iter()
+                        .position(|&x| x == n)
+                        .expect("addressed sentence member")
                 };
-                debug_assert_eq!(toks.get(o), Some(&n), "a token node");
-                next = o + 1;
-                o - first
+                next = pos + 1;
+                pos
             })
             .collect()
     }
@@ -358,19 +404,34 @@ impl TokenGraph {
     /// fewer.
     pub fn last_tokens(&self, k: usize) -> Vec<usize> {
         let g = self.graph.borrow();
-        let toks = g.token_nodes();
+        let toks = g.token_sequence().expect("valid document sequence");
         (toks.iter().rev().take(k))
             .map(|&n| g.token(n).expect("a token node") as usize)
             .collect()
     }
 
     /// Brings `known` (Token node ids, oldest first) and `tokens` (their tokens) up to the graph's Token nodes,
-    /// appending the new ones. When `known` is not a prefix of the graph's Token nodes, both start again from
-    /// the first; returns whether they did.
-    pub fn sync_tokens(&self, known: &mut Vec<NodeId>, tokens: &mut Vec<usize>) -> bool {
+    /// appending the new ones. When the (node, token) pairs `known` and `tokens` are not a prefix of the graph's
+    /// Token nodes and their tokens (a node gone, or a node's token changed by an edit), both start again from the
+    /// first; returns whether they did. With no token changed it only appends, as an id-only rule would: what is
+    /// derived over them is a function of the nodes' tokens, not of their ids.
+    ///
+    /// `revision` is the graph's [`qlm_wgraph::Graph::token_revision`] when the pairs were last brought up: the pairs
+    /// are compared again only when it moved (a word of an existing Token changed), so a story never edited pays
+    /// nothing for the rule.
+    pub fn sync_tokens(
+        &self,
+        known: &mut Vec<NodeId>,
+        tokens: &mut Vec<usize>,
+        revision: &mut u64,
+    ) -> bool {
         let g = self.graph.borrow();
-        let all = g.token_nodes();
-        let again = all.len() < known.len() || all[..known.len()] != known[..];
+        let all = g.token_sequence().expect("valid document sequence");
+        let token = |n: NodeId| g.token(n).map(|t| t as usize);
+        let moved = std::mem::replace(revision, g.token_revision()) != g.token_revision();
+        let again = all.len() < known.len()
+            || all[..known.len()] != known[..]
+            || (moved && (known.iter().zip(tokens.iter())).any(|(&n, &t)| token(n) != Some(t)));
         if again {
             known.clear();
             tokens.clear();
@@ -382,24 +443,24 @@ impl TokenGraph {
         again
     }
 
-    /// The current sentence's tokens, read from its Token nodes in order.
-    /// Whether `ids` are the current sentence's Token nodes' ids, by their number and the last one (`O(log n)`):
-    /// the check a derived copy of [`TokenGraph::sentence_tokens`] makes before it is trusted.
+    /// Compare every occurrence before trusting a derived sentence.
     pub fn sentence_matches(&self, ids: &[usize]) -> bool {
         let g = self.graph.borrow();
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
-        toks.len() - first == ids.len()
-            && (toks.last().zip(ids.last()))
-                .is_none_or(|(&n, &t)| g.token(n).map(|x| x as usize) == Some(t))
+        g.sentence_order(self.sentence).is_ok_and(|ns| {
+            ns.len() == ids.len()
+                && ns
+                    .iter()
+                    .zip(ids)
+                    .all(|(&n, &w)| g.token(n) == Some(w as Token))
+        })
     }
 
     pub fn sentence_tokens(&self) -> Vec<usize> {
         let g = self.graph.borrow();
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&x| x < self.sentence);
-        (toks[first..].iter())
-            .map(|&n| g.token(n).expect("a token node") as usize)
+        g.sentence_order(self.sentence)
+            .expect("valid sentence")
+            .into_iter()
+            .map(|n| g.token(n).expect("a token node") as usize)
             .collect()
     }
 
@@ -410,7 +471,7 @@ impl TokenGraph {
             return m.role_filters();
         }
         let g = self.graph.borrow();
-        let n = *g.token_nodes().last().expect("a token");
+        let n = self.query();
         (m.roles.iter().zip(&self.rows.roles))
             .map(|(r, t)| match t {
                 Some(t) => crate::role::RoleFilter::from_row(
@@ -444,7 +505,7 @@ impl TokenGraph {
         GraphFirst {
             tg: self,
             g,
-            count: self.len,
+            order: g.sentence_order(self.sentence).expect("valid sentence"),
             current: None,
         }
     }
@@ -454,7 +515,24 @@ impl TokenGraph {
         if self.tokens >= self.max_tokens {
             return Err(StateError::Budget("max_tokens"));
         }
-        self.check_row(&self.graph.borrow(), 0)
+        self.validate_sequence()?;
+        let g = self.graph.borrow();
+        self.check_row(&g, 0)?;
+        if g.scope_budgets()?.max_edges < 1 {
+            return Err(StateError::Budget("max_edges"));
+        }
+        if let Some(previous) = g.current() {
+            g.room_for(0, &[(previous, 1)])?;
+            if g.types
+                .get(qlm_wgraph::sequence::PRECEDES)
+                .is_some_and(|r| !g.edges(previous, r).is_empty())
+            {
+                return Err(StateError::Malformed(
+                    "the append cursor already has a successor",
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// Whether one more token and then a new sentence fit (a sentence's END), without writing
@@ -484,21 +562,33 @@ impl TokenGraph {
 
     /// Writes token `tok`'s rows (or START's, `tok = m.start()`) on node `n`.
     fn write_rows(&self, g: &mut Graph, m: &Model, n: NodeId, tok: usize) {
+        for (t, v) in self.token_rows(m, tok) {
+            g.set_dense(n, t, &v).expect("room checked");
+        }
+    }
+
+    /// The rows of a node that are functions of its token alone (the model's tables: its address vector, value row,
+    /// embedding row and further heads' value rows), by dense type: what a node is given when its token is taken, and
+    /// what a Token edit writes for the new token (`crate::compose::edit_request`). The context's rows (roles,
+    /// first-pass states) are not among them.
+    pub(crate) fn token_rows(&self, m: &Model, tok: usize) -> Vec<(TypeId, Vec<f64>)> {
         let r = &self.rows;
-        let set = |g: &mut Graph, t: TypeId, v: &[f64]| g.set_dense(n, t, v).expect("room checked");
         // START reads each table's last row, as the array read does ([`crate::read::read`])
         let row = |e: &crate::embed::Embeddings| match tok == m.start() {
-            true => e.row(e.rows() - 1),
-            false => e.row(tok),
+            true => e.row(e.rows() - 1).to_vec(),
+            false => e.row(tok).to_vec(),
         };
-        set(g, r.key, m.address.vector(tok));
-        set(g, r.value, &row(m.value_table()));
+        let mut out = vec![
+            (r.key, m.address.vector(tok).to_vec()),
+            (r.value, row(m.value_table())),
+        ];
         if let Some(t) = r.embed {
-            set(g, t, &row(&m.embed));
+            out.push((t, row(&m.embed)));
         }
         for (h, &t) in m.heads.iter().zip(&r.heads) {
-            set(g, t, &row(&h.values));
+            out.push((t, row(&h.values)));
         }
+        out
     }
 
     /// Begins a sentence: a Sentence node carrying START's rows. Refused (nothing written)
@@ -527,11 +617,13 @@ impl TokenGraph {
     pub fn push(&mut self, m: &Model, tok: usize) -> Result<NodeId, StateError> {
         self.check_token()?;
         let mut g = self.graph.borrow_mut();
+        let previous = g.current();
         g.add(tok as Token);
-        let n = *g.token_nodes().last().expect("just added");
+        let n = g.current().expect("just added");
         self.write_rows(&mut g, m, n, tok);
-        g.set_attr(n, self.position, Exact::int(self.len as u64))
-            .expect("a token node outside any region");
+        // check_token reserved both structural edges before any mutation.
+        crate::cycle::write_sequence(&mut g, n, previous, Some((self.sentence, self.len)))
+            .expect("preflighted sequence writes");
         self.len += 1;
         self.tokens += 1;
         Ok(n)
@@ -543,16 +635,16 @@ impl TokenGraph {
 pub(crate) struct GraphFirst<'a> {
     tg: &'a TokenGraph,
     g: &'a Graph,
-    count: usize,
+    order: Vec<NodeId>,
     current: Option<Vec<f64>>,
 }
 
 impl crate::heads::FirstPassRows for GraphFirst<'_> {
     fn count(&self) -> usize {
-        self.count + usize::from(self.current.is_some())
+        self.order.len() + usize::from(self.current.is_some())
     }
     fn row(&self, pos: usize) -> &[f64] {
-        if pos == self.count {
+        if pos == self.order.len() {
             return self.current.as_deref().expect("the position's own state");
         }
         let t = self
@@ -562,7 +654,7 @@ impl crate::heads::FirstPassRows for GraphFirst<'_> {
             .expect("a graph keeping first-pass states");
         let n = match pos {
             0 => self.tg.sentence,
-            p => (self.tg.node_at(self.g, p - 1)).expect("a position of the sentence"),
+            p => self.order[p - 1],
         };
         self.g
             .dense(n, t)

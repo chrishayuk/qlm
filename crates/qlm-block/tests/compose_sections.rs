@@ -16,6 +16,7 @@ use qlm_block::bench_data;
 use qlm_block::compose::*;
 use qlm_block::sections::{self, CompositionStage as St};
 use qlm_block::spell::SpellParams;
+use qlm_block::DerivationPolicy;
 use qlm_block::*;
 use qlm_format::{Array, Checkpoint};
 use serde_json::json;
@@ -23,6 +24,15 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
 
 const UNK: u32 = 3;
 const DIGITS: &str = "0123456789";
@@ -87,7 +97,7 @@ fn config(m: &Model) -> ComposeConfig {
     .unwrap();
     ComposeConfig {
         end,
-        unk: UNK,
+        unk: Some(UNK),
         stages: vec![
             StageConfig::Exact(ExactMixConfig {
                 k_base: 0.7,
@@ -106,6 +116,8 @@ fn config(m: &Model) -> ComposeConfig {
                 carry: true,
                 consume: false,
                 rules: SlotRulesConfig {
+                    max_versions: 4,
+                    identity: IDENTITY,
                     topic: true,
                     pronouns: vec![20, 21],
                     label: Some(11),
@@ -191,6 +203,7 @@ fn data(m: &Model) -> ComposeData {
         )),
         words: Some(Arc::new(w)),
         numeric: Some(NumericData {
+            address: None,
             lexicon: Arc::new(lexicon),
             value_gate: Arc::new(gate),
             boolean: None,
@@ -202,15 +215,24 @@ fn data(m: &Model) -> ComposeData {
 
 struct Flat;
 impl ReadPolicy for Flat {
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(Flat)
+    }
     fn begin(&mut self, _: &str) -> Result<(), String> {
         Ok(())
+    }
+}
+
+impl DerivationPolicy for Flat {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
     }
     fn score(
         &mut self,
         _: &QuantityState,
         _: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(vec![0.0; new.len()])
     }
 }
@@ -418,6 +440,7 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     }
     let mem = s
         .slot_entries()
+        .unwrap()
         .expect("the configuration has a slot stage");
     let keys: Vec<u32> = mem.iter().map(|(k, _)| *k).collect();
     assert!(!keys.is_empty(), "the story wrote slots");
@@ -432,19 +455,24 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         );
     }
     // what the slot step decided when words were accepted is on the graph too: every end word's Token after a
-    // span with a subject points at that subject's Token, carrying the memory's clock; and the transition's
-    // writes were the last word's when it was an end word
+    // span with a subject points at that subject's Token and carries the memory's clock as an exact attribute (never
+    // an edge weight); and the transition's writes were the last word's when it was an end word
     let last = g.types.get(SLOT_LAST).expect("a subject was written");
+    let clock = g.types.get(SLOT_CLOCK).expect("a subject was written");
     let tokens = g.token_nodes();
-    let clocks: Vec<f64> = (tokens.iter())
+    let clocks: Vec<u64> = (tokens.iter())
         .filter(|&&n| g.token(n) == Some(end as i64))
-        .filter_map(|&n| g.out_edges(n).iter().find(|e| e.rel == last))
-        .map(|e| {
+        .filter_map(|&n| Some((n, g.out_edges(n).iter().find(|e| e.rel == last)?)))
+        .map(|(n, e)| {
             assert!(
                 tokens.contains(&e.dst),
                 "the subject is a Token of the document"
             );
-            e.weight
+            assert_eq!(e.weight, 1.0, "the last-subject edge carries no clock");
+            match g.attr(n, clock) {
+                Some(qlm_alu::Value::Int(c)) => u64::try_from(c).unwrap(),
+                other => panic!("an end Token without its exact clock: {other:?}"),
+            }
         })
         .collect();
     assert!(!clocks.is_empty() && clocks.windows(2).all(|w| w[0] <= w[1]));
@@ -452,12 +480,51 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
         .iter()
         .flat_map(|(_, s)| s.values().map(|f| f.time))
         .max();
-    assert_eq!(newest, clocks.last().map(|&c| c as u64));
+    assert_eq!(newest, clocks.last().copied());
     drop(g);
+    // the last word ended no span and read no value: the slot step wrote nothing for it (the numeric read's
+    // settlement of the same word, its author and the offer's expiry, is written through the same routine)
+    let slot_relations = [SLOT_READ, SLOT_LAST, SLOT_CONDITION, SLOT_FOCUS];
     assert!(
-        s.last_writes().is_empty(),
-        "the last word ended no span and read no value"
+        (s.last_writes().attrs.iter()).all(|a| a.1 != SLOT_CLOCK),
+        "no clock either"
     );
+    let w = s.last_writes();
+    assert!(
+        !w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
+        "no Entity node: {w:?}"
+    );
+    assert!(
+        (w.edges.iter()).all(|e| !e.1.starts_with(qlm_block::slots::SLOT_PREFIX)
+            && !slot_relations.contains(&e.1.as_str())),
+        "no slot edge: {w:?}"
+    );
+    // and the rest is the numeric settlement's: its attributes, its removals, nothing of another step
+    {
+        use qlm_block::compose::{
+            NUMERIC_ANSWERED, NUMERIC_CONTINUES, NUMERIC_OFFER, SAID_AUTHOR, WORD_AUTHOR,
+        };
+        use qlm_block::quantity::graph::names as q;
+        let attrs = [
+            WORD_AUTHOR,
+            SAID_AUTHOR,
+            NUMERIC_ANSWERED,
+            NUMERIC_CONTINUES,
+            q::EXPIRED,
+            q::SAID_VALUE,
+            q::LENGTH,
+        ];
+        assert!(
+            (w.attrs.iter()).all(|a| attrs.contains(&a.1.as_str())),
+            "{w:?}"
+        );
+        let removed = [q::CANDIDATE, NUMERIC_OFFER];
+        assert!(
+            (w.removed.iter()).all(|r| removed.contains(&r.1.as_str())),
+            "{w:?}"
+        );
+        assert!(w.rows.is_empty(), "no spelled word: {w:?}");
+    }
     let mut t = c
         .session_with(m.clone(), Policy::Threshold, 200, Some(Box::new(Flat)))
         .unwrap();
@@ -466,11 +533,13 @@ fn a_composed_sessions_slots_are_in_its_document_graph() {
     }
     let w = t.last_writes();
     assert!(
-        !w.entities.is_empty(),
+        w.nodes.iter().any(|n| n.0 == qlm_wgraph::NodeKind::Entity),
         "the span's transition added Entity nodes"
     );
-    assert!(w.edges.iter().any(|e| e.1.starts_with("slot/") && e.4));
-    assert!(w.edges.iter().any(|e| e.1 == SLOT_LAST && !e.4));
+    // a slot's head moves to its new version explicitly: the old head edge is removed, the new one added
+    assert!(w.edges.iter().any(|e| e.1.starts_with("slot/")));
+    assert!(w.removed.iter().any(|r| r.1.starts_with("slot/")));
+    assert!(w.edges.iter().any(|e| e.1 == SLOT_LAST));
     let mut two = config(&m);
     let slot = (two.stages.iter())
         .find(|x| matches!(x, StageConfig::Slots(_)))
@@ -495,7 +564,7 @@ fn a_composed_session_keeps_one_document_graph() {
     };
     let (mut a, mut g) = (on(), on());
     let v = g.spell().unwrap().vocab().clone();
-    let ch = |c: char| v.first_char_id() + v.symbol(c) as u32;
+    let ch = |c: char| v.first_char_id() + v.symbol(c).unwrap() as u32;
     let end = m.end() as u32;
     let mut doc = vec![20, 5, 7, 22, 9, end, 10, 11, 12, 13, 14, end, 10, 11];
     doc.extend([
@@ -538,7 +607,7 @@ fn a_composed_session_keeps_one_document_graph() {
         "the numeric read ran"
     );
     // the slot entities share the graph with the tokens
-    assert!(g.slot_entries().is_some_and(|s| !s.is_empty()));
+    assert!(g.slot_entries().unwrap().is_some_and(|s| !s.is_empty()));
     drop(dg);
     // a story on a document's graph cannot begin another story
     let mut s = StorySession::on_graph(
@@ -669,7 +738,7 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
         assert_eq!(s.steps[0].after, stage);
         assert_eq!(
             s.steps[0].read,
-            StepRead::Evidence(Box::new(read.params().clone()))
+            StepRead::Evidence(std::sync::Arc::new(read.params().clone()))
         );
         assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
         // following a stage the composition does not list below the open vocabulary: refused
@@ -731,3 +800,12 @@ fn a_placed_step_round_trips_through_a_checkpoint() {
 
 #[path = "cases/compose_copy.rs"]
 mod copy_cases;
+
+#[path = "cases/slot_edit.rs"]
+mod slot_edit;
+
+#[path = "cases/slot_identity_sets.rs"]
+mod slot_identity_sets;
+
+#[path = "dependence/semantic.rs"]
+mod graph_dependence_001;

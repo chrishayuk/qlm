@@ -1,0 +1,552 @@
+//! Identity sets at mention time (C3, S2a), through a composed session on ordinary text, asserted on node ids:
+//! - every key and value Token of a slot transition has one identity set, of one candidate, an Entity carrying the
+//!   Token's word; an Entity is `Introduced` at its word's first mention and read as `Lexical` after;
+//! - every Entity the memory holds is some mention's referent (none is found by its word alone);
+//! - the stage's identity policy is declared data: refused when absent or invalid, and part of the operator's id;
+//! - more candidates than the policy allows is a typed refusal of the write, never a pick.
+use super::*;
+use qlm_block::cycle::identity::{candidates, IdentityReason};
+use qlm_block::cycle::ENTITY_WORD;
+use qlm_wgraph::NodeKind;
+
+type Session = ComposedSession<Arc<Model>>;
+
+fn pushed(c: &Composition, m: &Arc<Model>, words: &[u32]) -> Session {
+    let scorer = (!c.config().top.is_empty()).then(|| Box::new(Flat) as Box<dyn ReadPolicy>);
+    let mut s = c
+        .session_with(m.clone(), Policy::Threshold, 200, scorer)
+        .unwrap();
+    for &w in words {
+        s.push(w).unwrap();
+    }
+    s
+}
+
+/// Two spans of the slot tests' document, the second mentioning the first's words again.
+fn text(m: &Model) -> Vec<u32> {
+    let end = m.end() as u32;
+    vec![20, 5, 7, 22, 9, end, 20, 7, 9, end]
+}
+
+fn label(g: &qlm_wgraph::Graph, n: usize) -> Option<i64> {
+    match g.attr(n, g.types.get(ENTITY_WORD)?) {
+        Some(qlm_alu::Value::Int(i)) => i64::try_from(i).ok(),
+        _ => None,
+    }
+}
+
+#[test]
+fn every_slot_mention_has_one_candidate_introduced_once_then_lexical() {
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let s = pushed(&c, &m, &text(&m));
+    let g = s.document().graph();
+    let mut introduced: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut mentions = 0;
+    for &t in g.token_nodes() {
+        let set = candidates(&g, t).unwrap();
+        if set.is_empty() {
+            continue;
+        }
+        mentions += 1;
+        assert_eq!(set.len(), 1, "token {t}: {set:?}");
+        let e = set[0].node;
+        assert_eq!(g.kind(e), Some(NodeKind::Entity));
+        assert_eq!(label(&g, e), g.token(t), "token {t} names entity {e}");
+        match set[0].reason {
+            IdentityReason::Introduced => {
+                assert!(
+                    introduced.insert(e, t).is_none(),
+                    "entity {e} introduced twice"
+                );
+            }
+            IdentityReason::Lexical => {
+                let first = introduced.get(&e).copied();
+                assert!(
+                    first.is_some_and(|f| f < t),
+                    "entity {e} read before it was introduced"
+                );
+            }
+            r => panic!("token {t}: reason {r:?}"),
+        }
+    }
+    assert!(
+        mentions > 0 && introduced.len() < mentions,
+        "the text mentions its words again"
+    );
+    // every Entity is the referent of a mention: none exists without one
+    for e in g.nodes_of(NodeKind::Entity) {
+        assert!(
+            introduced.contains_key(&e),
+            "entity {e} has no introducing mention"
+        );
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn the_identity_policy_is_declared_data() {
+    use qlm_block::compose::{IdentityPolicy, MISSING_IDENTITY};
+    use qlm_block::cycle::Operator;
+    let m = model();
+    let mut cfg = config(&m);
+    let d = data(&m).slots.unwrap();
+    let step =
+        |s: &SlotStageConfig| SlotStep::new(d.slots.clone(), d.tables.clone(), s, m.end() as u32);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    let one = step(stage).unwrap().content();
+    stage.rules.identity = IdentityPolicy {
+        introduced_beside: 0.5,
+        max_candidates: 2,
+        ..stage.rules.identity
+    };
+    assert_ne!(
+        one,
+        step(stage).unwrap().content(),
+        "the policy is part of the operator"
+    );
+    stage.rules.identity.lexical = 0.0;
+    assert!(step(stage).is_err(), "an invalid policy is refused");
+    assert!(ComposeConfig::from_json(&cfg.to_json()).is_err());
+    // round trip, then a stage that does not declare it is refused, naming the declaration (no default)
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.identity = IDENTITY;
+    let back = ComposeConfig::from_json(&cfg.to_json()).unwrap();
+    assert_eq!(back.to_json(), cfg.to_json());
+    let mut j = cfg.to_json();
+    for st in j["stages"].as_array_mut().unwrap() {
+        st.as_object_mut().unwrap().remove("identity");
+    }
+    let e = ComposeConfig::from_json(&j).unwrap_err().to_string();
+    assert!(e.contains(MISSING_IDENTITY), "{e}");
+}
+
+#[test]
+fn more_candidates_than_the_policy_allows_refuses_the_write() {
+    use qlm_block::cycle::construct::ConstructError;
+    use qlm_block::slots::{SlotView, SlotWriteError};
+    let m = model();
+    let c = Composition::new(config(&m), data(&m), m.v1()).unwrap();
+    let s = pushed(&c, &m, &text(&m)[..6]);
+    let mut g = s.document().graph().clone();
+    // a second Entity carrying a word the memory holds: one more candidate than the policy's one
+    let e = g.nodes_of(NodeKind::Entity)[0];
+    let word = label(&g, e).unwrap();
+    let prov = qlm_wgraph::Provenance {
+        mode: qlm_wgraph::Mode::Supplied,
+        by: None,
+        op: "fixture".into(),
+    };
+    let twin = g.add_node(NodeKind::Entity, prov).unwrap();
+    let t = g.types.id(ENTITY_WORD);
+    g.set_attr(twin, t, qlm_alu::Value::int(word)).unwrap();
+    let cfg = data(&m).slots.unwrap().slots.clone();
+    let value = (0..cfg.value.len() as u32)
+        .find(|&w| cfg.value[w as usize] && i64::from(w) != word && w != UNK)
+        .unwrap();
+    let r = SlotView::of(&g).transition(word as u32, &[value], &cfg, 9, (4, &IDENTITY));
+    assert_eq!(
+        r,
+        Err(SlotWriteError::Identity(ConstructError::TooMany {
+            word: word as u32,
+            candidates: 2,
+            max: 1
+        }))
+    );
+    // a read of the word refuses too: one referent, never a pick
+    assert!(matches!(
+        SlotView::of(&g).slots(word as u32),
+        Err(SlotWriteError::Ambiguous { candidates: 2, .. })
+    ));
+}
+
+// ---- S2b-1: reads marginalise over identity assignments; bindings wait on their mentions ----
+
+/// A fixture policy (test data, not a delivered checkpoint): a mention of a word with Entities also proposes a new one
+/// beside them (so the n-th mention of a word has n candidates), three at most, and a read may marginalise over up to
+/// nine assignments (two unresolved mentions of three).
+const BESIDE: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 1.0,
+    max_candidates: 3,
+    max_assignments: 9,
+};
+
+fn composition(m: &Model, identity: qlm_block::compose::IdentityPolicy) -> Composition {
+    Composition::new(slot_config(m, identity), data(m), m.v1()).unwrap()
+}
+
+fn slot_config(m: &Model, identity: qlm_block::compose::IdentityPolicy) -> ComposeConfig {
+    let mut cfg = config(m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.identity = identity;
+    cfg
+}
+
+/// The span the slot tests' document opens with, which writes slots.
+fn span(m: &Model) -> Vec<u32> {
+    vec![20, 5, 7, 22, 9, m.end() as u32]
+}
+
+fn versions(g: &qlm_wgraph::Graph) -> usize {
+    (0..g.len())
+        .filter(|&n| qlm_block::slots::is_version(g, n))
+        .count()
+}
+
+/// The Tokens of the newest span ending at the graph's last Token.
+fn last_span(g: &qlm_wgraph::Graph, end: u32) -> Vec<usize> {
+    let t = g.token_nodes();
+    let mut i = t.len() - 1;
+    while i > 0 && g.token(t[i - 1]).map(|w| w as u32) != Some(end) {
+        i -= 1;
+    }
+    t[i..].to_vec()
+}
+
+#[test]
+fn binding_is_a_declared_pending_role() {
+    use qlm_block::cycle::identity::PendingRole;
+    assert!(PendingRole::ALL.contains(&PendingRole::Binding));
+    let q = PendingRole::Binding.qualifier();
+    assert_eq!(PendingRole::from_qualifier(q), Some(PendingRole::Binding));
+    assert_ne!(q, PendingRole::Identity.qualifier());
+}
+
+#[test]
+fn an_unresolved_binding_waits_on_each_unresolved_mention_and_writes_no_version() {
+    use qlm_block::cycle::identity::{pending, PendingRole};
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let s = pushed(&c, &m, &span(&m));
+    let before = versions(&s.document().graph());
+    assert!(before > 0, "the first span binds");
+    let mut s = s;
+    for w in span(&m) {
+        s.push(w).unwrap();
+    }
+    let g = s.document().graph();
+    // the second span's mentions of known words have two candidates: the Entity and one introduced beside it
+    let mut waiting = Vec::new();
+    for t in last_span(&g, m.end() as u32) {
+        let set = candidates(&g, t).unwrap();
+        if set.len() == 2 {
+            assert_eq!(set[0].reason, IdentityReason::Lexical);
+            assert_eq!(set[1].reason, IdentityReason::Introduced);
+            assert_eq!(label(&g, set[0].node), label(&g, set[1].node));
+        }
+        for (role, scope) in pending(&g, t).unwrap() {
+            assert_eq!(role, PendingRole::Binding);
+            assert_eq!(g.kind(scope), Some(NodeKind::Sentence));
+            assert!(scope < t, "it waits in its own sentence");
+            assert!(set.len() >= 2, "only an unresolved mention waits");
+            waiting.push(t);
+        }
+        // every unresolved mention of the span waits (a holder's or a target's): resolving any of them wakes it
+        if set.len() >= 2 {
+            assert!(waiting.contains(&t), "unresolved mention {t} is not marked");
+        }
+    }
+    assert!(!waiting.is_empty(), "the second span's binding waits");
+    // a binding never takes a share: no version was written for the waiting span
+    assert_eq!(versions(&g), before);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+/// A session over three repeats of the span: the third span's reads of the subject see two candidates.
+fn three_spans(c: &Composition, m: &Arc<Model>) -> ComposedSession<Arc<Model>> {
+    let mut words = span(m);
+    words.extend(span(m));
+    words.extend(span(m));
+    pushed(c, m, &words)
+}
+
+#[test]
+fn a_read_over_two_candidates_is_their_marginal_and_records_its_support() {
+    use qlm_block::slots::{read_support, SLOT_SUPPORT};
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let s = three_spans(&c, &m);
+    let g = s.document().graph();
+    let read = g.types.get(qlm_block::compose::SLOT_READ).unwrap();
+    let mut supported = 0;
+    for t in last_span(&g, m.end() as u32) {
+        let support = read_support(&g, t);
+        let marginal: Vec<_> = support.iter().filter(|r| r.node.is_some()).collect();
+        if marginal.is_empty() {
+            continue;
+        }
+        supported += 1;
+        for r in &marginal {
+            let n = r.node.unwrap();
+            assert_eq!(g.kind(n), Some(NodeKind::Support));
+            assert!(g.attr(n, g.types.get(SLOT_SUPPORT).unwrap()).is_some());
+            assert!(r.offer > 0.0);
+            // each names the identity edge it went through: a mention, one of its candidates, that candidate's share
+            assert!(!r.identities.is_empty());
+            for &(mention, e, share) in &r.identities {
+                let set = candidates(&g, mention).unwrap();
+                assert!(set.iter().any(|c| c.node == e));
+                // equal evidence (lexical 1 per Entity, introduced 1): equal shares
+                assert!((share - 1.0 / set.len() as f64).abs() < 1e-12);
+            }
+        }
+        // the read edge's weight is the marginal: the sum over assignments of P(a) · offer_a
+        for e in g.edges(t, read) {
+            let want: f64 = (marginal.iter())
+                .filter(|r| r.value == e.dst)
+                .map(|r| r.offer * r.identities.iter().map(|i| i.2).product::<f64>())
+                .sum();
+            assert!((e.weight - want).abs() < 1e-12, "{} vs {want}", e.weight);
+        }
+    }
+    assert!(supported > 0, "the third span reads over two candidates");
+    // nothing but the read's account consumes a support node
+    let support: Vec<_> = g.nodes_of(NodeKind::Support);
+    assert!(!support.is_empty());
+    let results = g.nodes_of(NodeKind::Result);
+    assert!(support.iter().all(|n| !results.contains(n)));
+    assert!(support
+        .iter()
+        .all(|&n| !qlm_block::compose::reconstruct::node_is_authoritative(&g, n)));
+    // replay rebuilds the support nodes equal (derived, never authoritative)
+    assert_eq!(s.replay_difference().unwrap(), None);
+}
+
+#[test]
+fn a_repoint_resolves_the_read_and_its_trace_names_the_identity_edge() {
+    let m = model();
+    check_repoint(&m, &composition(&m, BESIDE));
+}
+
+#[test]
+fn identity_controls_word_prediction_without_a_numeric_stage() {
+    let m = model();
+    let mut cfg = slot_config(&m, BESIDE);
+    cfg.top.clear();
+    let mut inputs = data(&m);
+    inputs.numeric = None;
+    inputs.words = None;
+    let c = Composition::new(cfg, inputs, m.v1()).unwrap();
+    check_repoint(&m, &c);
+}
+
+fn check_repoint(m: &Arc<Model>, c: &Composition) {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    use qlm_block::slots::read_support;
+    let mut two = span(m);
+    two.extend(span(m));
+    // the third span's key mention: unresolved between the two earlier Entities and one introduced beside them
+    let probe = three_spans(c, m);
+    let (at, mention, first, beside) = {
+        let g = probe.document().graph();
+        let tokens = last_span(&g, m.end() as u32);
+        // a waiting mention whose first candidate holds slots: the reads after it start from that holder
+        let holds =
+            |e: usize| (g.out_edges(e).iter()).any(|x| g.types.name(x.rel).starts_with("slot/"));
+        let (i, t) = (tokens.iter().copied().enumerate())
+            .find(|&(_, t)| {
+                !qlm_block::cycle::identity::pending(&g, t)
+                    .unwrap()
+                    .is_empty()
+                    && holds(candidates(&g, t).unwrap()[0].node)
+            })
+            .expect("a waiting holder mention");
+        let set = candidates(&g, t).unwrap();
+        assert_eq!(set.len(), 3);
+        (i, t, set[0].node, set[2].node)
+    };
+    // the session up to and including the key mention, then (perhaps) one re-point, then the rest of the span
+    let run = |to: &[usize], control: bool| {
+        let mut s = pushed(c, m, &two);
+        let words = span(m);
+        for &w in &words[..=at] {
+            s.push(w).unwrap();
+        }
+        for &to in to {
+            s.apply_graph_edit(R::MentionRepoint { mention, to })
+                .unwrap();
+        }
+        if control {
+            use qlm_block::compose::control_edit::CONTROL_RELATION;
+            let from = mention;
+            let to = s.document().graph().token_nodes()[0];
+            assert_ne!(from, to);
+            s.apply_graph_edit(R::ControlEdge { from, to }).unwrap();
+            let g = s.document().graph();
+            assert!(g
+                .edges(from, g.types.get(CONTROL_RELATION).unwrap())
+                .iter()
+                .any(|e| e.dst == to));
+        }
+        let mut lps = Vec::new();
+        for &w in &words[at + 1..] {
+            lps.push(s.next_log_probs().unwrap());
+            s.push(w).unwrap();
+        }
+        (s, lps)
+    };
+    let (open, open_lp) = run(&[], false);
+    let (to_first, first_lp) = run(&[first], false);
+    let (to_beside, beside_lp) = run(&[beside], false);
+    // only the first Entity holds values: the open read's marginal, normalised, is its read (a candidate holding
+    // nothing adds no support); re-pointed to the newcomer, which holds nothing, the prediction moves
+    assert_eq!(first_lp, open_lp);
+    assert_ne!(first_lp, beside_lp);
+    // Same prefix and suffix, with an irrelevant relationship from the very mention under test.
+    // Check all outcomes under uncertainty and under each resolution.
+    for (target, expected) in [
+        (&[][..], &open_lp),
+        (&[first][..], &first_lp),
+        (&[beside][..], &beside_lp),
+    ] {
+        let (control, actual) = run(target, true);
+        let bits = |rows: &[Vec<f64>]| {
+            rows.iter()
+                .map(|row| row.iter().map(|x| x.to_bits()).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(bits(&actual), bits(expected));
+        assert_eq!(control.replay_difference().unwrap(), None);
+    }
+    // re-pointed, the reads through it are resolved, and their trace names the re-pointed identity edge
+    let g = to_first.document().graph();
+    let mut traced = 0;
+    let mut raised = 0;
+    for (row, t) in last_span(&g, m.end() as u32)
+        .into_iter()
+        .skip(at + 1)
+        .enumerate()
+    {
+        for r in read_support(&g, t) {
+            if r.identities
+                .iter()
+                .any(|&(mm, e, share)| mm == mention && e == first && share == 1.0)
+            {
+                assert_eq!(r.node, None, "a resolved read has no support node");
+                let word = usize::try_from(label(&g, r.value).unwrap()).unwrap();
+                assert_eq!(word, span(m)[at + 1 + row] as usize);
+                if first_lp[row][word] > beside_lp[row][word] {
+                    raised += 1;
+                }
+                traced += 1;
+            }
+        }
+    }
+    assert!(
+        traced > 0,
+        "the changed prediction came through the re-pointed identity edge"
+    );
+    assert!(
+        raised > 0,
+        "the holder must raise a value traced through its identity"
+    );
+    // a sham re-point (the set it already has, again) moves nothing
+    let (_, sham_lp) = run(&[first, first], false);
+    assert_eq!(sham_lp, first_lp);
+    // a re-point to a node that is not an Entity is refused, and changes nothing
+    let mut bad = pushed(c, m, &two);
+    for &w in &span(m)[..=at] {
+        bad.push(w).unwrap();
+    }
+    let before = bad.next_log_probs().unwrap();
+    assert!(bad
+        .apply_graph_edit(R::MentionRepoint {
+            mention,
+            to: mention
+        })
+        .is_err());
+    assert_eq!(bad.next_log_probs().unwrap(), before);
+    for s in [&open, &to_first, &to_beside] {
+        assert_eq!(s.replay_difference().unwrap(), None);
+    }
+}
+
+#[test]
+fn the_assignment_limit_is_declared_and_refused_past() {
+    let m = model();
+    // a policy that admits two candidates but reads over one assignment: the third span's read is refused, typed
+    let one = qlm_block::compose::IdentityPolicy {
+        max_assignments: 1,
+        ..BESIDE
+    };
+    let c = composition(&m, one);
+    let mut s = pushed(&c, &m, &span(&m));
+    let mut refused = None;
+    for w in span(&m).into_iter().chain(span(&m)) {
+        if let Err(e) = s.push(w) {
+            refused = Some(e.to_string());
+            break;
+        }
+    }
+    let e = refused.expect("a read over several assignments is refused under max_assignments 1");
+    assert!(e.contains("identity assignments"), "{e}");
+    // and a policy of no assignment at all is not one
+    let none = qlm_block::compose::IdentityPolicy {
+        max_assignments: 0,
+        ..BESIDE
+    };
+    let mut cfg = config(&m);
+    let StageConfig::Slots(stage) = &mut cfg.stages[2] else {
+        unreachable!()
+    };
+    stage.rules.identity = none;
+    assert!(Composition::new(cfg, data(&m), m.v1()).is_err());
+}
+
+/// S3 §3 (LI-9), the stale-dependency gate on a slot read: a read that marginalised over a mention's candidates
+/// pins the revision it read (through its support nodes); a re-point supersedes it, so the read's support is not
+/// eligible, while its trace still names the identity edges it went through. Replay is equal.
+#[test]
+fn a_repoint_makes_a_slot_read_made_before_it_ineligible() {
+    use qlm_block::compose::edit_request::GraphEditRequest as R;
+    use qlm_block::cycle::identity::{history, revision};
+    use qlm_block::cycle::selection::is_eligible;
+    use qlm_block::slots::read_support;
+    let m = model();
+    let c = composition(&m, BESIDE);
+    let mut s = three_spans(&c, &m);
+    // a settled read of the third span with support nodes, and the mention its first support went through
+    let (t, support, mention, to, before) = {
+        let g = s.document().graph();
+        let (t, support, mention) = (last_span(&g, m.end() as u32).into_iter())
+            .find_map(|t| {
+                let r = read_support(&g, t).into_iter().find(|r| r.node.is_some())?;
+                Some((t, r.node?, r.identities.first()?.0))
+            })
+            .expect("a read that marginalised");
+        assert!(is_eligible(&g, support).unwrap());
+        let to = candidates(&g, mention).unwrap()[0].node;
+        (
+            t,
+            support,
+            mention,
+            to,
+            revision(&g, mention).unwrap().unwrap(),
+        )
+    };
+    s.apply_graph_edit(R::MentionRepoint { mention, to })
+        .unwrap();
+    let g = s.document().graph();
+    assert!(
+        !is_eligible(&g, support).unwrap(),
+        "the read went through the old identity"
+    );
+    assert_eq!(history(&g, mention).unwrap()[1], before);
+    // its trace is unchanged: the support node still names the mention it went through
+    let traced = read_support(&g, t);
+    let r = traced
+        .iter()
+        .find(|r| r.node == Some(support))
+        .expect("the support is still traced");
+    assert!(r.identities.iter().any(|i| i.0 == mention));
+    drop(g);
+    assert_eq!(s.replay_difference().unwrap(), None);
+}

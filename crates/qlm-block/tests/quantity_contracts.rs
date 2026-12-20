@@ -15,6 +15,15 @@ use qlm_block::{
 use std::collections::HashMap;
 use std::ops::Range;
 
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
+
 fn toks(s: &str) -> Vec<String> {
     s.split(' ').map(|x| x.to_string()).collect()
 }
@@ -23,7 +32,7 @@ fn toks(s: &str) -> Vec<String> {
 fn state_reads_exact_values_and_scales() {
     let f = fixture();
     let lex = lexicon(&f);
-    let st = QuantityState::read(
+    let st = qlm_block::transitional::quantity_state(
         &toks("it was 33 % of $1,000.10 and half . what ?"),
         &lex,
         &alu(),
@@ -44,7 +53,7 @@ fn state_reads_exact_values_and_scales() {
     let mut short = lex.clone();
     short.max_chars = 3;
     assert_eq!(
-        QuantityState::read(&toks("1234 and 12"), &short, &alu())
+        qlm_block::transitional::quantity_state(&toks("1234 and 12"), &short, &alu())
             .unwrap()
             .records
             .len(),
@@ -54,7 +63,8 @@ fn state_reads_exact_values_and_scales() {
         max_chars: 40,
         ..QuantityLexicon::default()
     };
-    let st = QuantityState::read(&toks("two and 3 . what ?"), &empty, &alu()).unwrap();
+    let st = qlm_block::transitional::quantity_state(&toks("two and 3 . what ?"), &empty, &alu())
+        .unwrap();
     assert_eq!(
         st.records,
         vec![Record {
@@ -67,22 +77,27 @@ fn state_reads_exact_values_and_scales() {
     assert_eq!(st.sentences.len(), 1);
     // a scale the ALU refuses under its limits drops the record
     let tiny = Alu::new(Limits::bounded(4, 4));
-    assert!(QuantityState::read(&toks("99 %"), &lex, &tiny)
-        .unwrap()
-        .records
-        .is_empty());
+    assert!(
+        qlm_block::transitional::quantity_state(&toks("99 %"), &lex, &tiny)
+            .unwrap()
+            .records
+            .is_empty()
+    );
 }
 
 /// Scores by level: a fixed table, for contracts.
 struct ByLevel(Vec<f64>);
 
 impl DerivationPolicy for ByLevel {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         Ok(new
             .map(|i| self.0[items[i].level] + i as f64 * 1e-3)
             .collect())
@@ -92,7 +107,8 @@ impl DerivationPolicy for ByLevel {
 #[test]
 fn derivations_are_exact_bounded_and_scored_by_the_policy() {
     let lex = lexicon(&fixture());
-    let st = QuantityState::read(&toks("1 and 3 and 0 ."), &lex, &alu()).unwrap();
+    let st =
+        qlm_block::transitional::quantity_state(&toks("1 and 3 and 0 ."), &lex, &alu()).unwrap();
     let d = derive(
         &st,
         &mut ByLevel(vec![0.0, 1.0, 2.0]),
@@ -124,12 +140,15 @@ fn derivations_are_exact_bounded_and_scored_by_the_policy() {
     assert_eq!(d0.items.len(), 3);
     struct Bad;
     impl DerivationPolicy for Bad {
+        fn identity(&self) -> qlm_block::PolicyIdentity {
+            qlm_block::PolicyIdentity::Caller
+        }
         fn score(
             &mut self,
             _: &QuantityState,
             _: &[Derivation],
             _: Range<usize>,
-        ) -> Result<Vec<f64>, String> {
+        ) -> Result<Vec<f64>, qlm_block::PolicyError> {
             Ok(vec![0.0])
         }
     }
@@ -138,7 +157,8 @@ fn derivations_are_exact_bounded_and_scored_by_the_policy() {
     bad.ops.push(AluOp::Neg);
     assert!(derive(&st, &mut ByLevel(vec![0.0; 3]), &bad, &alu()).is_err());
     // the ALU's result bound refuses (and counts) what the caller's limits exclude
-    let big = QuantityState::read(&toks("100000 and 100000 ."), &lex, &alu()).unwrap();
+    let big = qlm_block::transitional::quantity_state(&toks("100000 and 100000 ."), &lex, &alu())
+        .unwrap();
     let small = Alu::new(Limits::bounded(20, 64));
     let d = derive(&big, &mut ByLevel(vec![0.0; 3]), &config(2, 1), &small).unwrap();
     assert!(
@@ -202,6 +222,18 @@ fn value_read_contracts_and_errors() {
         values: vec![("12".into(), 1.0)],
     };
     assert_eq!(s.next_log_probs(&lp, None, &weak).unwrap(), lp);
+    for text in ["99é", "-99é"] {
+        let invalid = ValueRead {
+            lam: 0.5,
+            values: vec![(text.into(), 1.)],
+        };
+        assert!(s
+            .next_log_probs(&lp, None, &invalid)
+            .unwrap_err()
+            .contains("outside spelling alphabet"));
+        assert!(s.push(cfg.vocab.spell_id(), &lp, &invalid).is_err());
+        assert!(!s.spelling());
+    }
     // a read: the mixture is normalised, and puts the value's mass on its word
     let r = ValueRead {
         lam: 0.5,
@@ -215,7 +247,7 @@ fn value_read_contracts_and_errors() {
     // the spelled value's posterior carries to its digits: after SPELL, "9" is most likely
     s.push(cfg.vocab.spell_id(), &lp, &r).unwrap();
     let out = s.next_log_probs(&lp, None, &r).unwrap();
-    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9');
+    let nine = cfg.vocab.first_char_id() as usize + cfg.vocab.symbol('9').unwrap();
     assert!(out[nine].exp() > 0.4);
     // errors: wrong length, a base token inside a spelled word, a token outside the vocabulary
     assert!(s.next_log_probs(&lp[1..], None, &r).is_err());
@@ -345,18 +377,32 @@ fn comparison_primitives() {
         carry: false,
         consume: false,
     };
-    let mut mem = SlotMemory::new(qlm_wgraph::StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut mem = SlotMemory::new(
+        qlm_wgraph::StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        4,
+        IDENTITY,
+        cfg.declared(),
+    );
     mem.commit(0, &[2], &cfg).unwrap();
     let graph = mem.graph();
     let mem = qlm_block::SlotView::of(&graph);
-    assert_eq!(cmp.status_in(&[0, 2], &mem), Some(QuestionStatus::Match));
-    assert_eq!(cmp.status_in(&[0, 3], &mem), Some(QuestionStatus::Mismatch));
-    assert_eq!(cmp.status_in(&[0, 1], &mem), Some(QuestionStatus::Unknown));
-    assert_eq!(cmp.status_in(&[1, 2], &mem), None);
+    assert_eq!(
+        cmp.status_in(&[0, 2], &mem).unwrap(),
+        Some(QuestionStatus::Match)
+    );
+    assert_eq!(
+        cmp.status_in(&[0, 3], &mem).unwrap(),
+        Some(QuestionStatus::Mismatch)
+    );
+    assert_eq!(
+        cmp.status_in(&[0, 1], &mem).unwrap(),
+        Some(QuestionStatus::Unknown)
+    );
+    assert_eq!(cmp.status_in(&[1, 2], &mem).unwrap(), None);
     assert!(Comparison::new(vec![1.0; 5], 2, true, vec![], 0.4).is_err());
     // the answer table: smoothing over every answer; no entry, no read
     let t = AnswerTable::new(

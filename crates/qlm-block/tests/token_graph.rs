@@ -171,6 +171,12 @@ fn a_refused_token_changes_nothing() {
     assert_eq!(&s.tokens()[..], &[5, 6]);
     assert_eq!(s.history().len(), 2);
     assert_eq!(s.next_logits_uncached(), z);
+    // a token out of range is refused the same way (an error, not a panic)
+    let out = Err(StateError::Malformed("a token out of range"));
+    assert_eq!(s.try_push(m.v + 1).map(|_| ()), out);
+    assert_eq!(s.try_push_unscored(m.v + 1), out);
+    assert_eq!(&s.tokens()[..], &[5, 6]);
+    assert_eq!(s.next_logits_uncached(), z);
     assert_eq!(s.next_logits().1, r);
     // the budgets cover a sentence node per token, and one more
     let b = qlm_block::token_graph::budgets(3, 17);
@@ -528,7 +534,7 @@ fn composed_paths_agree(m: &Model, name: &str, doc: &[(usize, u64)]) {
     let (k_base, w, floor) = (0.7, 0.3, 1e-30);
     let config = ComposeConfig {
         end,
-        unk: 0,
+        unk: None,
         stages: vec![StageConfig::Exact(ExactMixConfig {
             k_base,
             w,
@@ -631,3 +637,6 @@ fn the_graph_paths_token_list_is_the_token_nodes_at_every_step() {
         }
     }
 }
+
+#[path = "cases/token_sequence.rs"]
+mod token_sequence;

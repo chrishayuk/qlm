@@ -10,14 +10,22 @@
 //!   matrices and for the state it reads (so an upstream read can be fitted with it downstream);
 //! - [`story_read`]: the story read's reads over a corpus of stories and its credit
 //!   ([`crate::story::StoryRead`]: value table and addressing);
+//! - [`embed`]: static word embeddings from corpus statistics (PPMI over positional contexts, truncated SVD);
 //! - [`hmm`]: Baum-Welch for the HMM of contextual roles ([`crate::hmm::Hmm`]).
 //!
 //! The readout's objective lives with its forward pass, in [`crate::readout::linear`].
 
 pub mod attention;
+pub mod embed;
 pub mod hmm;
 pub mod interact;
+mod optim;
 pub mod plan;
 pub mod reads;
+pub mod relevance;
 pub mod story_read;
 pub mod values;
+
+pub mod corpus;
+pub mod native;
+pub mod occurrence;

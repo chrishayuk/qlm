@@ -1,23 +1,141 @@
-//! The invoke transform: an acquired capability called on bound operands, [`crate::invoke::invoke_step`]'s logic
-//! (address, arity/domain/definedness filter, counted binding, exact execution, a Result node) as a step kind.
+//! The invoke transform: an operation of the capability library (a supplied operation or an acquired capability,
+//! one identity: its content id) called on bound operands, executed exactly, its value written as a Result node.
+//! How operands are bound is the transform's data ([`Binding`]): counted binding ([`crate::invoke::invoke_step`]'s
+//! logic: address, arity/domain/definedness filter, a bind table) or exhaustive binding (the numeric read's
+//! derivations).
 
 use super::types::*;
-use super::{check_scores, is_rejected};
+use super::{is_rejected, score_checked, Scored, Scorer};
+use super::{DefinitionError, LimitError, TransformError};
 use crate::invoke::enumerate::{candidates, Enumerate};
-use crate::invoke::{is_constant, BindTable, Invocable, Operand};
-use crate::quantity::graph::write_result;
+use crate::invoke::{is_constant, BindTable, Classified, Invocable, Operand};
 use qlm_alu::{Alu, Value};
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, ModelRef, Provenance};
+use qlm_wgraph::Graph;
 
-/// Capabilities as a step kind. `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by
-/// position in `caps`, as for `invoke_step`; `extra` adds binding features to an operand node.
+/// The library's operations as a step kind: `caps` (supplied operations and acquired capabilities alike), bound as
+/// `binding` says, executed under `alu`.
 pub struct InvokeTransform<'a> {
     pub caps: &'a [Invocable],
-    pub address: Scorer<'a>,
-    pub bind: &'a BindTable,
+    pub binding: Binding<'a>,
     pub alu: &'a Alu,
-    pub extra: Option<&'a dyn Fn(NodeId) -> Vec<String>>,
+}
+
+/// How an invoke step binds its operands and is scored: declared data on the one transform.
+pub enum Binding<'a> {
+    /// `address` scores `caps` (one log-score each, −∞ masks); `bind` is indexed by position in `caps`, as for
+    /// `invoke_step`; `extra` adds binding features to an operand node. Scored at proposal
+    /// ([`StepScore::Proposal`]).
+    Counted {
+        address: &'a dyn Scorer,
+        bind: &'a BindTable,
+        extra: Option<&'a dyn Fn(NodeId) -> Vec<String>>,
+    },
+    /// Every binary operation on every binding, in this order: at the first step, each ordered pair (i, k) of
+    /// distinct inputs × each operation; after it, the derivation's last Result with each input no step of it has
+    /// used (ascending) × each operation × (the Result first, then the input first). Every input must carry a value.
+    /// A value beyond `bound` is not a Result. Scored after execution by `scorer` ([`StepScore::Executed`]); each
+    /// Result records its depth (`level`).
+    Exhaustive {
+        bound: Option<ResultBound>,
+        scorer: &'a dyn Scorer,
+    },
+}
+
+/// The Result the graph already holds for this application, if any (constitution rule 4: evaluate equivalent
+/// computations once): produced as `prov` says, derived from exactly `operands` in order, at `level` (None: no
+/// level), retained (held by a saying or committed, [`super::selection::is_held`]) and eligible for current
+/// computation (C6); the provenance carries the operation's content id (a supplied entry's or a capability's), so two
+/// operations with one name are never equivalent. Two distinct such Results, or eligibility the graph cannot decide,
+/// are refused, typed ([`RefusalReason::Undecided`], a cut), never one picked; a repeated operand is one Result. A
+/// Result without a value is not a computation to reuse, so it never matches. Addressed through the graph's own reverse `derived_from` index on the first operand; nothing is
+/// cached. A read's own fresh candidates are not retained until a saying or a commit holds them, so two derivations
+/// within one read are never merged, and the derivation set (its items, scores and probabilities) is unchanged.
+fn equivalent(
+    g: &Graph,
+    t: &CycleTypes,
+    prov: &qlm_wgraph::Provenance,
+    operands: &[NodeId],
+    level: Option<&Value>,
+) -> Result<Option<NodeId>, StepRefusal> {
+    let Some(&first) = operands.first() else {
+        return Ok(None);
+    };
+    let from = t.quantity.derived_from;
+    let mut found: Option<NodeId> = None;
+    // the reverse index lists a Result once per edge, so a repeated operand ([a, a]) meets the same Result twice:
+    // ambiguity is decided on distinct Result nodes, the operands' order and multiplicity by the exact match below
+    for r in g.incoming(first, from) {
+        if found == Some(r) {
+            continue;
+        }
+        if g.kind(r) != Some(qlm_wgraph::NodeKind::Result)
+            || g.provenance(r) != Some(prov)
+            || g.attr(r, t.quantity.level) != level
+            || g.attr(r, t.quantity.value).is_none()
+            || !super::selection::is_held(g, r)
+        {
+            continue;
+        }
+        // Match the exact C1 write order including every current revision.
+        // A committed result remains historically valid even when it can
+        // no longer serve a fresh application under a different identity.
+        let edges = g.edges(r, from);
+        let mut dependencies = edges.iter().map(|e| e.dst);
+        let mut same = true;
+        for &operand in operands {
+            if dependencies.next() != Some(operand) || super::identity::is_revision(g, operand) {
+                same = false;
+                break;
+            }
+            let pin = super::identity::revision(g, operand).map_err(|e| {
+                StepRefusal::new(RefusalReason::Undecided(Undecided::Eligibility(
+                    super::selection::EligibilityError::Identity(e),
+                )))
+            })?;
+            if let Some(pin) = pin {
+                if dependencies.next() != Some(pin) {
+                    same = false;
+                    break;
+                }
+            }
+        }
+        let same = same && dependencies.next().is_none();
+        let undecided = |u| StepRefusal::new(RefusalReason::Undecided(u));
+        if same
+            && super::selection::is_eligible(g, r)
+                .map_err(|e| undecided(Undecided::Eligibility(e)))?
+        {
+            // two retained Results that are one computation: which one this application is cannot be chosen here
+            if let Some(first) = found {
+                return Err(undecided(Undecided::Ambiguous { first, second: r }));
+            }
+            found = Some(r);
+        }
+    }
+    Ok(found)
+}
+
+/// The largest magnitude a Result may have, from a depth on (a caller's bound on derived values).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ResultBound {
+    /// |v| above it is not a Result.
+    pub max_abs: Value,
+    /// The first depth (1: the first step) the bound applies at.
+    pub from_depth: usize,
+}
+
+impl ResultBound {
+    /// Whether `v`, made at `depth`, is beyond the bound.
+    fn exceeds(&self, v: &Value, depth: usize) -> bool {
+        if depth < self.from_depth {
+            return false;
+        }
+        match (self.max_abs.as_rational(), v.as_rational()) {
+            (Some(m), Some(r)) => num_traits::Signed::abs(&r) > m,
+            _ => false,
+        }
+    }
 }
 
 impl InvokeTransform<'_> {
@@ -26,10 +144,14 @@ impl InvokeTransform<'_> {
     /// (`kind:result`, `rank:result`); each with its reference and value.
     fn operands(&self, g: &Graph, t: &CycleTypes, at: &Partial) -> Vec<(Ref, Operand, Value)> {
         let v = t.quantity.value;
+        let extra = match &self.binding {
+            Binding::Counted { extra, .. } => *extra,
+            Binding::Exhaustive { .. } => None,
+        };
         let mut out = Vec::new();
         let mut push = |r: Ref, n: NodeId, mut feats: Vec<String>| {
             if let (Some(val), false) = (g.attr(n, v), is_rejected(g, n)) {
-                if let Some(x) = self.extra {
+                if let Some(x) = extra {
                     feats.extend(x(n));
                 }
                 out.push((r, Operand { node: n, feats }, val.clone()));
@@ -67,6 +189,13 @@ impl Transform for InvokeTransform<'_> {
         Kind::Invoke
     }
 
+    fn scorer(&self) -> &dyn Scorer {
+        match &self.binding {
+            Binding::Counted { address, .. } => *address,
+            Binding::Exhaustive { scorer, .. } => *scorer,
+        }
+    }
+
     fn propose(
         &self,
         g: &Graph,
@@ -74,19 +203,26 @@ impl Transform for InvokeTransform<'_> {
         at: &Partial,
         b: &StepBounds,
         allowance: u64,
-    ) -> Result<Proposed, String> {
-        let address = (self.address)(g, at)?;
-        check_scores(&address, self.caps.len(), "capabilities")?;
+    ) -> Result<Proposed, TransformError> {
+        let (address, bind) = match &self.binding {
+            Binding::Counted { address, bind, .. } => (address, *bind),
+            Binding::Exhaustive { .. } => return self.exhaustive(g, t, at),
+        };
+        let what = Scored::Proposal {
+            at,
+            ops: self.caps.len(),
+        };
+        let address = score_checked(*address, g, t, what)?;
         for c in self.caps {
             c.check()?;
         }
         let ops = self.operands(g, t, at);
         if ops.len() > b.invoke.max_operands {
-            return Err(format!(
-                "{} operands, at most {}",
-                ops.len(),
-                b.invoke.max_operands
-            ));
+            return Err(LimitError::Operands {
+                found: ops.len(),
+                limit: b.invoke.max_operands,
+            }
+            .into());
         }
         let e = Enumerate {
             top_caps: b.invoke.top_caps,
@@ -97,9 +233,7 @@ impl Transform for InvokeTransform<'_> {
         };
         let operands: Vec<Operand> = ops.iter().map(|(_, o, _)| o.clone()).collect();
         let values: Vec<Value> = ops.iter().map(|(_, _, v)| v.clone()).collect();
-        let found = candidates(
-            self.caps, &address, self.bind, &operands, &values, &e, self.alu,
-        )?;
+        let found = candidates(self.caps, &address, bind, &operands, &values, &e, self.alu)?;
         let refs = |n: NodeId| {
             (ops.iter())
                 .find(|(_, o, _)| o.node == n)
@@ -118,6 +252,7 @@ impl Transform for InvokeTransform<'_> {
             proposals,
             work: found.work,
             spent: found.spent,
+            unexamined: found.unexamined,
         })
     }
 
@@ -140,35 +275,151 @@ impl Transform for InvokeTransform<'_> {
                     .ok_or_else(|| invalid("an operand the derivation does not have"))
             })
             .collect::<Result<_, _>>()?;
+        let depth = at.depth() + 1;
+        let level = match &self.binding {
+            Binding::Exhaustive { .. } => Some(Value::int(
+                i64::try_from(depth).map_err(|_| StepRefusal::new(RefusalReason::Range))?,
+            )),
+            Binding::Counted { .. } => None,
+        };
+        let prov = crate::quantity::supplied::provenance(cap)
+            .map_err(|e| StepRefusal::new(RefusalReason::Invalid(e)))?;
+        // constitution rule 4: an equivalent computation the graph already holds is that computation, evaluated
+        // once (nothing executes, no work is spent)
+        // (equivalence matches only Results with a value: one without is not a computation to reuse)
+        let held = equivalent(g, t, &prov, &nodes, level.as_ref())?;
+        if let Some((n, value)) = held.and_then(|n| g.attr(n, t.quantity.value).map(|v| (n, v))) {
+            // held to this read's bounds on the value, as a fresh Result is: the ALU's result bits and the caller's
+            // result bound. Not to the execution's (steps, work bits): nothing executes.
+            if (self.alu.limits().result_bits()).is_some_and(|bits| value.bits() > bits) {
+                return Err(StepRefusal::new(RefusalReason::Bound));
+            }
+            if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
+                if b.exceeds(value, depth) {
+                    return Err(StepRefusal::new(RefusalReason::ResultBound));
+                }
+            }
+            return Ok(Applied {
+                results: vec![n],
+                event: None,
+                work: 0,
+                reused: true,
+            });
+        }
         let args: Vec<Value> = (nodes.iter())
             .map(|&n| {
                 (g.attr(n, t.quantity.value).cloned())
                     .ok_or_else(|| invalid("an operand without a value"))
             })
             .collect::<Result<_, _>>()?;
-        let (value, bound, used) = cap.apply_within(&args, self.alu, allowance);
-        let Some(value) = value else {
-            let reason = if bound && allowance < cap.work {
-                RefusalReason::Spent
-            } else {
-                RefusalReason::Invalid("the capability refused its arguments".into())
-            };
-            return Err(StepRefusal { reason, work: used });
+        let applied = cap.apply_outcome(&args, self.alu, allowance);
+        let used = applied.steps;
+        let refuse = |reason| StepRefusal { reason, work: used };
+        // the one refusal rule (Invocable::classify), read as the driver's reasons
+        let value = match cap.classify(applied, allowance) {
+            Classified::Value(v) => v,
+            Classified::Spent => return Err(refuse(RefusalReason::Spent)),
+            Classified::StepBound | Classified::ExecBound => {
+                return Err(refuse(RefusalReason::Bound))
+            }
+            Classified::Refused => {
+                return Err(refuse(RefusalReason::Invalid(REFUSED_ARGUMENTS.into())))
+            }
         };
-        let prov = Provenance {
-            mode: Mode::Acquired,
-            by: Some(ModelRef(cap.id.bytes())),
-            op: cap.name.clone(),
-        };
+        if let Binding::Exhaustive { bound: Some(b), .. } = &self.binding {
+            if b.exceeds(&value, depth) {
+                return Err(refuse(RefusalReason::ResultBound));
+            }
+        }
         let types = (t.quantity.value, t.quantity.derived_from);
-        let n = write_result(g, types, value, &nodes, prov).map_err(|e| StepRefusal {
-            reason: RefusalReason::State(e),
-            work: used,
-        })?;
+        // the Result, its value, its sources and (exhaustive binding) its level: one checked write
+        let mut w = crate::quantity::graph::result_writes(g, types, value, &nodes, prov);
+        if let Some(level) = level {
+            w.push(crate::cycle::GraphWrite::Attr {
+                at: crate::cycle::Place::New(0),
+                name: g.types.name(t.quantity.level).to_string(),
+                value: level,
+            });
+        }
+        let applied =
+            crate::cycle::apply_writes(g, None, &w).map_err(|e| refuse(RefusalReason::Write(e)))?;
+        let n = applied.nodes[0].1;
         Ok(Applied {
             results: vec![n],
             event: None,
             work: used,
+            reused: false,
         })
     }
 }
+
+/// The message of an application the capability refused (outside its domain, a contract or execution refusal).
+pub const REFUSED_ARGUMENTS: &str = "the capability refused its arguments";
+
+impl InvokeTransform<'_> {
+    /// [`Binding::Exhaustive`]'s proposals for `at` (see there), in its order; each with log-probability 0 (scored
+    /// after execution).
+    fn exhaustive(
+        &self,
+        g: &Graph,
+        t: &CycleTypes,
+        at: &Partial,
+    ) -> Result<Proposed, TransformError> {
+        let n = at.inputs.len();
+        if let Some(&x) = at
+            .inputs
+            .iter()
+            .find(|&&x| g.attr(x, t.quantity.value).is_none())
+        {
+            return Err(TransformError::InputWithoutValue(x));
+        }
+        if let Some(c) = self.caps.iter().find(|c| c.arity() != 2) {
+            return Err(DefinitionError::NotBinary {
+                name: c.name.clone(),
+            }
+            .into());
+        }
+        let step = |operands: Vec<Ref>, op| Proposal {
+            kind: Kind::Invoke,
+            op,
+            operands,
+            log_prob: 0.0,
+        };
+        let mut out = Vec::new();
+        match at.steps.last() {
+            None => {
+                for i in 0..n {
+                    for k in (0..n).filter(|&k| k != i) {
+                        for c in self.caps {
+                            out.push(step(vec![Ref::Input(i), Ref::Input(k)], c.id));
+                        }
+                    }
+                }
+            }
+            Some(_) => {
+                let last = Ref::Step {
+                    step: at.steps.len() - 1,
+                    output: 0,
+                };
+                let used: Vec<usize> = (at.steps.iter())
+                    .flat_map(|s| s.step.operands.iter())
+                    .filter_map(|r| match r {
+                        Ref::Input(i) => Some(*i),
+                        _ => None,
+                    })
+                    .collect();
+                for k in (0..n).filter(|k| !used.contains(k)) {
+                    for c in self.caps {
+                        out.push(step(vec![last, Ref::Input(k)], c.id));
+                        out.push(step(vec![Ref::Input(k), last], c.id));
+                    }
+                }
+            }
+        }
+        Ok(Proposed::free(out))
+    }
+}
+
+#[cfg(test)]
+#[path = "invoke_tests.rs"]
+mod tests;

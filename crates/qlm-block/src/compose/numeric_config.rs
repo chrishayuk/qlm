@@ -15,6 +15,39 @@ use crate::quantity::{DeriveConfig, Domain, Expression, NumeralTokens};
 use qlm_alu::{AluOp, Value};
 use serde_json::{json, Map, Value as Json};
 
+/// The keys a numeric_read configuration may have.
+const NUMERIC_READ_KEYS: &[&str] = &[
+    "kind",
+    "ops",
+    "depth",
+    "beam",
+    "max_abs",
+    "bound_from",
+    "result_bits",
+    "work_bits",
+    "said_max_abs",
+    "said_max_places",
+    "min_lam",
+    "post_n",
+    "sign",
+    "prefixes",
+    "group_sep",
+    "group_len",
+    "decimal_sep",
+    "question_delimiters",
+    "question_mark",
+    "value_key",
+    "bool_key",
+    "end_word",
+    "capabilities",
+    "max_offered",
+];
+
+/// Keys a frozen checkpoint may carry that no longer configure anything: accepted (each checked to be well formed)
+/// and ignored, a load-time translation. `bind_said_results` (E7): since T3 a mention that says a committed Result
+/// is that Result whatever the key says.
+const RETIRED_NUMERIC_READ_KEYS: &[&str] = &["bind_said_results"];
+
 fn num(x: f64) -> Json {
     Json::String(format!("{x:?}"))
 }
@@ -55,7 +88,8 @@ fn strs(o: &Map<String, Json>, k: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 fn val(t: &str) -> Result<Value, String> {
-    Value::parse_bounded(t, 4096).map_err(|e| format!("value {t:?}: {e}"))
+    Value::parse_bounded(t, crate::execution_contracts::MAX_DIGITS)
+        .map_err(|e| format!("value {t:?}: {e}"))
 }
 fn opt_char(o: &Map<String, Json>, k: &str) -> Result<Option<char>, String> {
     match get(o, k)? {
@@ -79,11 +113,44 @@ fn capability_json(c: &Invocable) -> Json {
            "store_bits": c.store_bits})
 }
 
+/// Resolution fails before writing a checkpoint if any graph reference is dangling.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NumericConfigError {
+    MissingCapability(qlm_program::capability::Id),
+    NoLibrary,
+    Invalid(String),
+}
+
+impl std::fmt::Display for NumericConfigError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingCapability(id) => {
+                write!(f, "capability {id} is not in the checkpoint's library")
+            }
+            Self::NoLibrary => f.write_str(
+                "numeric_read names capabilities, but the checkpoint has no capabilities section",
+            ),
+            Self::Invalid(reason) => f.write_str(reason),
+        }
+    }
+}
+impl std::error::Error for NumericConfigError {}
+impl From<String> for NumericConfigError {
+    fn from(reason: String) -> Self {
+        Self::Invalid(reason)
+    }
+}
+impl From<&str> for NumericConfigError {
+    fn from(reason: &str) -> Self {
+        Self::Invalid(reason.into())
+    }
+}
+
 /// The capabilities `o` names (none without the field), resolved in `library`.
 fn capabilities(
     o: &Map<String, Json>,
     library: Option<&ModelLibrary>,
-) -> Result<Vec<Invocable>, String> {
+) -> Result<Vec<Invocable>, NumericConfigError> {
     let Some(list) = o.get("capabilities") else {
         return Ok(Vec::new());
     };
@@ -91,15 +158,14 @@ fn capabilities(
         .as_array()
         .filter(|l| !l.is_empty())
         .ok_or("\"capabilities\" must be a non-empty list (no capabilities: no field)")?;
-    let library = library
-        .ok_or("numeric_read names capabilities, but the checkpoint has no capabilities section")?;
+    let library = library.ok_or(NumericConfigError::NoLibrary)?;
     list.iter()
         .map(|c| {
             let c = c.as_object().ok_or("a capability is an object")?;
             if let Some(k) = (c.keys())
                 .find(|k| !["id", "name", "domain", "work", "store_bits"].contains(&k.as_str()))
             {
-                return Err(format!("a capability: unknown field {k:?}"));
+                return Err(format!("a capability: unknown field {k:?}").into());
             }
             let id = s(c, "id")?
                 .parse()
@@ -107,13 +173,18 @@ fn capabilities(
             let domain = s(c, "domain")?;
             let domain = Domain::from_name(&domain)
                 .ok_or_else(|| format!("unknown domain {domain:?} (non_negative_integers, any)"))?;
-            library.invocable(
-                id,
-                &s(c, "name")?,
-                domain,
-                u(c, "work")?,
-                u(c, "store_bits")?,
-            )
+            if library.get(id).is_none() {
+                return Err(NumericConfigError::MissingCapability(id));
+            }
+            library
+                .invocable(
+                    id,
+                    &s(c, "name")?,
+                    domain,
+                    u(c, "work")?,
+                    u(c, "store_bits")?,
+                )
+                .map_err(Into::into)
         })
         .collect()
 }
@@ -151,12 +222,30 @@ impl NumericReadConfig {
 
     /// The configuration of `v`, which names no capability (see [`NumericReadConfig::from_json_with`]).
     pub fn from_json(v: &Json) -> Result<Self, String> {
-        Self::from_json_with(v, None)
+        Self::from_json_with(v, None).map_err(|e| e.to_string())
     }
 
     /// The configuration of `v`, its capabilities resolved in `library` (the checkpoint's).
-    pub fn from_json_with(v: &Json, library: Option<&ModelLibrary>) -> Result<Self, String> {
+    pub fn from_json_with(
+        v: &Json,
+        library: Option<&ModelLibrary>,
+    ) -> Result<Self, NumericConfigError> {
         let o = v.as_object().ok_or("numeric_read must be an object")?;
+        // an unknown key is refused: a field this engine does not know would otherwise be ignored silently
+        // (every frozen package's keys are in this list; checked over the checkpoints on disk, 15 Dec)
+        let known =
+            |k: &str| NUMERIC_READ_KEYS.contains(&k) || RETIRED_NUMERIC_READ_KEYS.contains(&k);
+        if let Some(k) = o.keys().find(|k| !known(k.as_str())) {
+            return Err(format!("numeric_read: unknown field {k:?}").into());
+        }
+        for k in RETIRED_NUMERIC_READ_KEYS {
+            if let Some(v) = o
+                .get(*k)
+                .filter(|v| !matches!(v, Json::Null | Json::Bool(_)))
+            {
+                return Err(format!("{k}: {v} is not a boolean").into());
+            }
+        }
         let ops = strs(o, "ops")?
             .iter()
             .map(|t| t.parse::<AluOp>().map_err(|e| format!("op {t:?}: {e}")))
@@ -164,9 +253,9 @@ impl NumericReadConfig {
         let max_abs = match get(o, "max_abs")? {
             Json::Null => None,
             Json::String(t) => Some(val(t)?),
-            v => return Err(format!("max_abs: {v}")),
+            v => return Err(format!("max_abs: {v}").into()),
         };
-        let cfg = NumericReadConfig {
+        let mut cfg = NumericReadConfig {
             derive: DeriveConfig {
                 ops,
                 depth: u(o, "depth")? as usize,
@@ -174,6 +263,9 @@ impl NumericReadConfig {
                 max_abs,
                 bound_from: u(o, "bound_from")? as usize,
                 capabilities: capabilities(o, library)?,
+                max_expansions: NUMERIC_READ_MAX_EXPANSIONS,
+                // execution steps, set below from the operations offered (numeric_read_max_work)
+                max_work: 0,
             },
             result_bits: u(o, "result_bits")?,
             work_bits: u(o, "work_bits")?,
@@ -202,6 +294,7 @@ impl NumericReadConfig {
                 Some(_) => Some(u(o, "max_offered")? as usize),
             },
         };
+        cfg.derive.max_work = numeric_read_max_work(&cfg.derive)?;
         cfg.check()?;
         Ok(cfg)
     }
@@ -226,4 +319,26 @@ impl PartialEq for NumericReadConfig {
     fn eq(&self, other: &Self) -> bool {
         self.to_json() == other.to_json()
     }
+}
+
+/// The numeric read's derivation search may attempt at most this many applications (refused ones included); the read
+/// FAILS if it is reached, so it can never truncate a read silently. Stated, not fitted: the section format has no
+/// field for it yet. The largest delivered search (depth 2, beam 20, 4 operations) attempts n(n-1)·4 applications at
+/// depth 1 and at most 20·2(n+1)·4 at depth 2, about 18,000 for a frame of n = 50 records, so this leaves a margin
+/// of about 50×. The derivation checks on the gate texts run every read under it (a bound that binds would fail
+/// the read). Its work account is [`numeric_read_max_work`].
+/// **Deletion condition:** the next numeric_read section format states `max_expansions` (with an identity
+/// migration), and this constant is deleted in that commit.
+pub const NUMERIC_READ_MAX_EXPANSIONS: u64 = 1_000_000;
+
+/// The derivation search's work account, in program execution steps (the unit of `Invocable::work` and of the cycle's
+/// work accounts): [`NUMERIC_READ_MAX_EXPANSIONS`] applications, each at most the largest step bound of the operations
+/// offered. So the work account can never bind before the expansion account does. It is not the ALU's `work_bits`,
+/// which bounds the size in bits of one operation's intermediate values, not a count of steps.
+pub fn numeric_read_max_work(derive: &DeriveConfig) -> Result<u64, String> {
+    let per = (crate::quantity::operations(derive)?.iter())
+        .map(|c| c.work)
+        .max()
+        .unwrap_or(0);
+    Ok(NUMERIC_READ_MAX_EXPANSIONS.saturating_mul(per))
 }

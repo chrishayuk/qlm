@@ -26,7 +26,7 @@ fn ngram() -> CharNgram {
 fn spelled(m: &Model) -> Composition {
     let cfg = ComposeConfig {
         end: m.end() as u32,
-        unk: 3,
+        unk: Some(3),
         stages: vec![],
         spell: Some(SpellStageConfig {
             symbols: vec!['a', 'b', 'c', '?'],
@@ -75,7 +75,7 @@ fn a_push_the_base_refuses_changes_nothing() {
         spell: None,
         top: vec![],
         end: m.end() as u32,
-        unk: 3,
+        unk: None,
     };
     let c = Composition::new(cfg, ComposeData::default(), m.v1()).unwrap();
     let mut s = c.session(m.clone(), Policy::Threshold, 50).unwrap();
@@ -170,8 +170,9 @@ fn admission_and_origins_reach_the_base_session() {
         story_read: Some(prompt.clone()),
         memory: Some(prompt),
     };
-    let mut s =
-        (c.session(m.clone(), Policy::Threshold, 50).unwrap()).with_admission(policy.clone());
+    let mut s = (c.session(m.clone(), Policy::Threshold, 50).unwrap())
+        .with_admission(policy.clone())
+        .unwrap();
     let mut base = StorySession::new(m.clone(), Policy::Threshold, StoryLimits { max_tokens: 50 })
         .unwrap()
         .with_admission(policy);
@@ -266,7 +267,6 @@ impl qlm_block::cycle::Operator for Faulty {
                 relation: "test.fault".into(),
                 to: Place::Node(usize::MAX),
                 weight: 1.0,
-                replace: false,
             }],
         }))
     }
@@ -277,7 +277,6 @@ impl qlm_block::cycle::Operator for Faulty {
 
 fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<Model>> {
     let m = model();
-    let base = StorySession::new(m, Policy::Threshold, StoryLimits { max_tokens: 16 }).unwrap();
     let op = Faulty {
         push_at,
         read_at,
@@ -291,34 +290,102 @@ fn faulty(push_at: usize, read_at: usize, panics: bool) -> ComposedSession<Arc<M
         to: "prediction/faulty".into(),
         op: qlm_block::compose::StepOperator::Other(Arc::new(op)),
     };
-    ComposedSession::new(base, vec![step], None, 16).unwrap()
+    let config = ComposeConfig {
+        end: m.end() as u32,
+        unk: None,
+        stages: vec![],
+        spell: None,
+        top: vec![],
+    };
+    let data = ComposeData {
+        order: order_of(0, [(Some(0), step)]).unwrap(),
+        ..Default::default()
+    };
+    let c = Composition::new(config, data, m.v1()).unwrap();
+    c.session_with(m, Policy::Threshold, 16, None).unwrap()
 }
 
-/// A push that fails after its checks leaves the parts of the session disagreeing: the session says so and
-/// refuses everything after, where it would otherwise predict from a document only some parts have read.
+/// A push that fails after it began to write is rolled back to the session's committed transitions (replayed): it
+/// is refused with nothing changed, and the session goes on, as after a refusal by the checks.
 #[test]
-fn a_push_that_fails_part_way_ends_the_session() {
+fn a_push_that_fails_part_way_is_rolled_back() {
     let never = usize::MAX;
     let mut s = faulty(3, never, false);
     s.push(4).unwrap();
     s.push_unscored(5).unwrap();
     // refused by the checks: nothing changed, the session goes on
     assert!(s.push(u32::MAX).is_err() && !s.broken());
-    s.next_log_probs().unwrap();
+    let before = s.next_log_probs().unwrap();
+    let state = |s: &ComposedSession<Arc<Model>>| {
+        (
+            s.words(),
+            s.pushed(),
+            s.transitions().count(),
+            s.document().graph().len(),
+        )
+    };
+    let was = state(&s);
+    let replays = s.replays_run();
     let e = s.push(4).unwrap_err();
+    assert_eq!(
+        s.replays_run(),
+        replays + 1,
+        "one roll-back for the scored push (its read and push are one request)"
+    );
     assert!(e.contains("graph writes refused: no node"), "{e}");
-    assert!(s.broken());
-    let says = |e: String| assert!(e.contains("start a new session"), "{e}");
-    says(s.next_log_probs().unwrap_err());
-    says(s.base_log_probs().unwrap_err());
-    says(s.push(4).unwrap_err());
-    says(s.push_unscored(4).unwrap_err());
+    assert!(
+        !s.broken(),
+        "the failed push is rolled back, not the session ended"
+    );
+    assert_eq!(state(&s), was, "nothing of the failed push is left");
+    assert_eq!(
+        s.next_log_probs().unwrap(),
+        before,
+        "the same prediction as before it"
+    );
+    assert!(
+        s.replay_difference().unwrap().is_none(),
+        "the session is its log's"
+    );
+    // the step fails at that position again: refused again, the same way
+    assert!(s
+        .push_unscored(4)
+        .unwrap_err()
+        .contains("graph writes refused"));
+    assert!(!s.broken());
+}
 
-    // a panic the caller catches (as the Python binding does) is the same
-    let mut s = faulty(1, never, true);
+/// An admission policy is part of how the whole log is read: given after the first push, it is refused, typed.
+#[test]
+fn admission_after_the_first_push_is_refused() {
+    use qlm_block::compose::AdmissionAfterPush;
+    let mut s = faulty(usize::MAX, usize::MAX, false);
+    s.push_unscored(4).unwrap();
+    match s.with_admission(StoryAdmission::default()) {
+        Err(e) => assert_eq!(e, AdmissionAfterPush { pushed: 1 }),
+        Ok(_) => panic!("an admission policy after a push is refused"),
+    }
+}
+
+/// A step that panics mid-push (an engine fault, never a valid input's: the panic a caller catches, as the Python
+/// binding does) cannot be rolled back from inside the push: the session ends, and says so.
+#[test]
+fn a_step_that_panics_ends_the_session() {
+    let mut s = faulty(1, usize::MAX, true);
     let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| s.push_unscored(4)));
     assert!(caught.is_err() && s.broken());
+    let says = |e: String| assert!(e.contains("start a new session"), "{e}");
     says(s.next_log_probs().unwrap_err());
+    says(s.push(4).unwrap_err());
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest as R};
+    use qlm_block::compose::edit_route::EditRouteError::SessionEnded;
+    let e = (s.apply_graph_edit(R::SlotSet {
+        key: 0,
+        class: 0,
+        value: 1,
+    }))
+    .unwrap_err();
+    assert_eq!(e, GraphEditError::Route(SessionEnded));
 }
 
 /// A failed read changes nothing: the document can go on without it.

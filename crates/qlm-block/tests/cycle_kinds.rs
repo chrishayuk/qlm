@@ -101,6 +101,11 @@ fn an_effect_then_a_query_reads_the_new_version() {
     let cfg = config(2, 8, Bindings::Distinct);
     let out = run_cycle(&mut g, &t, None, &[a, b, n], &[], &[&tr], &test, &cfg, None).unwrap();
     assert_eq!(out.status, Status::Reached);
+    let events = g.nodes_of(qlm_wgraph::NodeKind::Event);
+    assert!(!events.is_empty());
+    for event in events {
+        assert_eq!(derived_from(&g, &t, event), [n]);
+    }
     // b (2) cannot give 3: only a gives to b, then each entity's new count is read
     let mut got: Vec<(Vec<TemplateStep>, Option<i64>)> = (out.chains.iter())
         .filter(|c| c.verdict == Verdict::Accept)
@@ -169,6 +174,50 @@ fn a_refused_effect_leaves_the_graph_unchanged() {
     assert_eq!(out.status, Status::Exhausted);
     assert_eq!((out.refused_by_kind, out.chains.len()), ([0, 1, 0], 0));
     assert_eq!(fingerprint(&g), before);
+    // the version bound removed it before it was evaluated: a cut, not a complete search (guardian, 14937c04)
+    assert_eq!(
+        out.completeness,
+        Completeness::Cut(vec![CutBy::Budget { refused: 1 }])
+    );
+}
+
+/// Guardian, 14937c04: `top_effects` pruned by score inside the transform and nothing reported it. The eligible
+/// effects past it are counted as a cut (`CutBy::TopK`); a top-k covering every effect is not one.
+#[test]
+fn the_effect_transform_s_top_k_is_a_counted_cut() {
+    let alu = alu();
+    let top = |top_effects: usize| {
+        let (mut g, t) = graph();
+        let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
+        let n = quantity(&mut g, &t, 3);
+        let fx = [give(), have()];
+        let score = uniform(2);
+        let tr = EffectTransform {
+            effects: &fx,
+            score: &score,
+            alu: &alu,
+        };
+        let mut cfg = config(1, 8, Bindings::Distinct);
+        cfg.step.effect.top_effects = top_effects;
+        let out = run_cycle(
+            &mut g,
+            &t,
+            None,
+            &[a, b, n],
+            &[],
+            &[&tr],
+            &result_at(1),
+            &cfg,
+            None,
+        )
+        .unwrap();
+        match out.completeness {
+            Completeness::Cut(cuts) => cuts.into_iter().find(|c| matches!(c, CutBy::TopK { .. })),
+            Completeness::Complete => None,
+        }
+    };
+    assert_eq!(top(1), Some(CutBy::TopK { unexamined: 1 }));
+    assert_eq!(top(2), None);
 }
 
 fn maps() -> [DenseMap; 2] {
@@ -282,10 +331,12 @@ fn a_mixed_derivation_of_effects_and_an_invocation() {
     };
     let inv = InvokeTransform {
         caps: &caps,
-        address: &iscore,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &iscore,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = result_at(3);
     let mut cfg = config(3, 1000, Bindings::Distinct);
@@ -383,10 +434,12 @@ fn one_transform_per_kind() {
     let bind = BindTable::new(0.5).unwrap();
     let inv = InvokeTransform {
         caps: &caps,
-        address: &s,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &s,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = result_at(1);
     let cfg = config(1, 1, Bindings::Distinct);
@@ -402,7 +455,7 @@ fn one_transform_per_kind() {
         None,
     )
     .unwrap_err();
-    assert!(e.contains("one kind"));
+    assert_eq!(e, CycleError::Config(ConfigError::DuplicateKind));
 }
 
 #[test]
@@ -424,10 +477,12 @@ fn a_later_step_reads_one_output_of_a_multi_output_effect() {
     };
     let inv = InvokeTransform {
         caps: &caps,
-        address: &iscore,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address: &iscore,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = TypeGoal {
         kind: NodeKind::Result,
@@ -462,4 +517,24 @@ fn a_later_step_reads_one_output_of_a_multi_output_effect() {
     );
     assert_eq!(value(&g, &t, last(c)), Some(10));
     assert_eq!(derived_from(&g, &t, last(c)), [outputs[1], two]);
+}
+
+#[test]
+fn an_integer_on_an_entity_cannot_consume_an_effect_expansion() {
+    let alu = alu();
+    let (mut g, t) = graph();
+    let (a, b) = (entity(&mut g, &t, 10), entity(&mut g, &t, 2));
+    g.set_attr(a, t.quantity.value, qlm_alu::Value::int(3))
+        .unwrap();
+    let fx = [give()];
+    let score = uniform(1);
+    let tr = EffectTransform {
+        effects: &fx,
+        score: &score,
+        alu: &alu,
+    };
+    let test = result_at(1);
+    let cfg = config(1, 8, Bindings::Distinct);
+    let out = run_cycle(&mut g, &t, None, &[a, b], &[], &[&tr], &test, &cfg, None).unwrap();
+    assert_eq!(out.expansions_by_kind, [0, 0, 0]);
 }

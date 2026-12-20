@@ -48,8 +48,8 @@ use std::sync::Arc;
 /// The format of an evidence record.
 pub const EVIDENCE_FORMAT: &str = "execution-evidence/1";
 
-/// The longest decimal text of an integer in a contract read from a checkpoint (the reader's bound: a
-/// contract's own bounds have no size limit).
+/// The longest decimal text of a number read from a checkpoint: in a contract, the numeric read's configuration or
+/// its lexicon (the reader's bound: a contract's own bounds have no size limit).
 pub const MAX_DIGITS: usize = 4096;
 
 const EVIDENCE_FIELDS: [&str; 16] = [
@@ -212,7 +212,7 @@ impl ExecutionContracts {
             )
         })?;
         cap.contract = Some(Arc::new(plan.clone()));
-        cap.check()
+        cap.check().map_err(|e| e.to_string()) // DB-2: this caller's own error is a String
     }
 
     /// The programs with a contract, and the contract of each.

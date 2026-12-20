@@ -39,7 +39,7 @@
 //! - [`modes`]: labelled execution (`ModeExecutor`, `EXECUTION_MODES`, `step_allowance`: every call supplied,
 //!   acquired, verified or unverified-native, or refused, and the account by mode);
 //! - [`quantity_graph`]: capabilities offered to derivations (`Capability`) and quantity state on
-//!   the working graph (`write_quantities`, `answer_values`);
+//!   the working graph (`derive_on_graph`, `answer_values`);
 //! - [`sections`]: checkpoint sections (`write_sections`, `CheckpointSections`);
 //! - [`steps`]: the block's computational steps one call at a time (`tokenize`, `pull`, the
 //!   three score parts, `weigh`, `read`, `logits`, `nearest`, `explain`, `logit_parts`), which
@@ -54,6 +54,7 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 mod acquire;
+mod address_table;
 mod args;
 mod attention;
 mod block;
@@ -61,10 +62,14 @@ mod call;
 mod capability_address;
 mod compare;
 mod compose;
+mod compose_edit;
+mod compose_edit_requests;
+mod compose_graph;
 mod compose_numeric;
 mod cycle;
 mod decoder;
 mod effects;
+mod embed_fit;
 mod exact;
 mod features;
 mod graph;
@@ -77,14 +82,18 @@ mod interact;
 mod invoke;
 mod metrics;
 mod modes;
+mod native_fit;
 mod promote;
 mod quantity;
 mod quantity_graph;
 mod readout;
+mod relevance_fit;
 mod sections;
+mod sections_native;
 mod sections_write;
 mod slots;
 mod spell;
+mod stamped;
 mod state;
 mod steps;
 mod story;
@@ -118,15 +127,19 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
 fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     graph::register(m)?;
+    address_table::register(m)?;
     capability_address::register(m)?;
     graph_state::register(m)?;
     graph_address::register(m)?;
     graph_dense::register(m)?;
+    embed_fit::register(m)?;
+    relevance_fit::register(m)?;
     hmm::register(m)?;
     metrics::register(m)?;
     decoder::register(m)?;
     block::register(m)?;
     readout::register(m)?;
+    native_fit::register(m)?;
     values::register(m)?;
     attention::register(m)?;
     state::register(m)?;

@@ -24,57 +24,64 @@ use super::question::QuestionSpan;
 use super::trace;
 use crate::compare::{AnswerTable, Comparison};
 use crate::counted_gate::CountedGate;
+use crate::cycle::DerivationPolicy;
 use crate::quantity::graph::{
-    answer_values, commit_results, derive_on_graph, write_records, QuantityTypes,
+    answer_values, derive_on_graph, write_records_bound, QuantityOp, QuantityTypes,
 };
 use crate::quantity::scorer::TemplateScorer;
-use crate::quantity::{
-    Derivation, DerivationPolicy, DeriveConfig, Expression, NumeralTokens, QuantityLexicon,
-    QuantityState,
-};
+use crate::quantity::{DeriveConfig, Expression, NumeralTokens, QuantityLexicon, QuantityState};
 use qlm_alu::Alu;
 use qlm_wgraph::basics::NodeId;
-use qlm_wgraph::{Graph, Mode, NodeKind, Provenance, StateBudgets};
-use std::ops::Range;
+use qlm_wgraph::{Graph, NodeKind, StateBudgets};
 use std::sync::Arc;
 
-/// Scores the derivations of a frame (the learned selector; pluggable). `begin` is called with
-/// the frame's text (its words joined by single spaces) before its derivations are scored.
-pub trait ReadPolicy {
+/// One score decomposition per item and one vector per source sentence (None for the question).
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct ReadTerms {
+    pub items: Vec<crate::quantity::scorer::Evidence>,
+    pub vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
+}
+
+/// A derivation policy as a session holds one (the learned selector; pluggable): it scores derivations
+/// ([`DerivationPolicy`], the one driver's after-execution hook), can be restored to its state at construction, and is
+/// told each frame's text (its words joined by single spaces) before its derivations are scored.
+pub trait ReadPolicy: DerivationPolicy {
+    /// The policy in its state at construction, before any read: what a reconstruction (and the roll-back of a
+    /// failed request) starts from. Every policy gives it: a session is always reconstructible from its log.
+    fn initial(&self) -> Box<dyn ReadPolicy>;
     fn begin(&mut self, text: &str) -> Result<(), String>;
-    fn score(
+    /// The evidence of every item of a state, as this policy scores them (S2.2e-2, req 40), from the first item;
+    /// None: the policy gives no terms (a caller's policy). Called on a fresh policy ([`ReadPolicy::initial`]), never on
+    /// the session's own.
+    fn evidence(
         &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String>;
+        _state: &QuantityState,
+        _items: &[crate::quantity::Derivation],
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
+        None
+    }
 }
 
 /// The engine's own scorer reads the frame's records, not its text.
 impl ReadPolicy for TemplateScorer {
+    /// A new scorer on the same data: the state it was constructed in.
+    fn initial(&self) -> Box<dyn ReadPolicy> {
+        Box::new(TemplateScorer::new(self.data()))
+    }
     fn begin(&mut self, _text: &str) -> Result<(), String> {
         Ok(())
     }
-    fn score(
+    fn evidence(
         &mut self,
         state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        DerivationPolicy::score(self, state, items, new)
-    }
-}
-
-struct Adapter<'a>(&'a mut dyn ReadPolicy);
-
-impl DerivationPolicy for Adapter<'_> {
-    fn score(
-        &mut self,
-        state: &QuantityState,
-        items: &[Derivation],
-        new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        self.0.score(state, items, new)
+        items: &[crate::quantity::Derivation],
+    ) -> Option<Result<ReadTerms, crate::cycle::PolicyError>> {
+        Some(
+            TemplateScorer::evidence(self, state, items).map(|items| ReadTerms {
+                items,
+                vectors: self.take_vectors(),
+            }),
+        )
     }
 }
 
@@ -127,6 +134,9 @@ pub struct NumericData {
     pub lexicon: Arc<QuantityLexicon>,
     pub value_gate: Arc<CountedGate>,
     pub boolean: Option<BooleanData>,
+    /// The minimal native E3 selection (opt-in model data): the reads' weights keyed by graph features
+    /// ([`super::AddressTable`]) in place of the word-keyed gates. None: today's gates.
+    pub address: Option<super::AddressTable>,
 }
 
 pub(super) fn gate_key<'w>(
@@ -195,37 +205,35 @@ pub fn offered_nodes(g: &Graph) -> usize {
         .sum()
 }
 
-/// One read, in a region of its own on the document graph: the records and the Goal are written, the derivations
-/// run on the graph (each operand read from a node, each result written as it is derived), and the Goal is linked
-/// to every item by its probability (`candidate`). The selector's choice (the most probable derivation of the most
-/// probable said value) is linked `asked` and committed with what it consumed. The region then keeps the Goal and
-/// all it reaches: **the offer**. The other Results are candidates (neither committed nor rejected) until the
-/// offer expires ([`super::NumericStep`]). Returns the Goal, or None when the frame says no value (nothing is
-/// kept). A refusal (the region's budget, the document's, or the declared budget `max_offered`) keeps nothing.
+/// Keep the weighted candidates and the identity revisions this offer used
+/// together in one region. The offer depends on each mention that selected a
+/// Result. A separate use of the same arithmetic has its own dependencies.
+/// Refusal or an empty offer discards the whole region.
 pub(super) fn offer_in_region(
     g: &mut Graph,
-    state: &QuantityState,
+    frame: &super::numeric_step::FrameState,
     policy: &mut dyn ReadPolicy,
     cfg: &NumericReadConfig,
     alu: &Alu,
 ) -> Result<Option<NodeId>, String> {
+    use crate::cycle::{apply_writes, GraphWrite, Place};
+    let state = &frame.state;
     let e = |e: qlm_wgraph::StateError| format!("{e:?}");
     let t = QuantityTypes::intern(g);
     let kept = g.declare_dense(NUMERIC_KEPT, 1).map_err(e)?;
-    let region = g
-        .open_region(question_budgets(state, &cfg.derive))
-        .map_err(e)?;
+    let mut budget = question_budgets(state, &cfg.derive);
+    let uses = frame.resolved_uses().count();
+    budget.max_edges = budget
+        .max_edges
+        .saturating_add(uses.saturating_mul(1 + crate::cycle::identity::PINS_PER_DEPENDENCY));
+    let region = g.open_region(budget).map_err(e)?;
     let made = (|| {
-        let records = write_records(state, g, &t).map_err(e)?;
-        let prov = Provenance {
-            mode: Mode::Observed,
-            by: None,
-            op: "question".into(),
-        };
+        let records = write_records_bound(state, g, &t, &frame.nodes).map_err(|x| x.to_string())?;
+        let prov = QuantityOp::Question.observed();
         let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
         let (d, nodes) = derive_on_graph(
             state,
-            &mut Adapter(policy),
+            policy as &mut dyn DerivationPolicy,
             &cfg.derive,
             alu,
             g,
@@ -234,19 +242,27 @@ pub(super) fn offer_in_region(
             goal,
         )?;
         let dist = cfg.expression.distribution(&answer_values(g, goal, &t));
-        let top = dist
-            .iter()
-            .fold(None::<&(String, f64)>, |b, x| match b {
-                Some(b) if b.1 >= x.1 => Some(b),
-                _ => Some(x),
-            })
-            .and_then(|(said, _)| trace::support(&d, said, &cfg.expression).first().copied());
-        let Some(i) = top else {
+        // Deferred commitment (Q-systems): the offer commits no Result and asks for none. Every derivation stays
+        // a weighted candidate of the Goal; a saying later holds the Results that explain the value it says
+        // (`expresses`, see `numeric_step::settle`), and the rest expire with the offer. An offer is made only
+        // when the most probable value has a supporting derivation (the first maximum, as before).
+        let top = dist.iter().fold(None::<&(String, f64)>, |b, x| match b {
+            Some(b) if b.1 >= x.1 => Some(b),
+            _ => Some(x),
+        });
+        if !top.is_some_and(|(said, _)| !trace::support(&d, said, &cfg.expression).is_empty()) {
             return Ok(None);
-        };
-        // the selector's choice: the Goal asked for this Result, and it (with what it consumed) is committed
-        g.add_edge(goal, t.asked, nodes[i], 1.0).map_err(e)?;
-        commit_results(g, nodes[i], &t).map_err(e)?;
+        }
+        let dependencies: Vec<_> = frame
+            .resolved_uses()
+            .map(|mention| GraphWrite::Edge {
+                from: Place::Node(goal),
+                relation: crate::cycle::selection::names::DERIVED_FROM.into(),
+                to: Place::Node(mention),
+                weight: 1.0,
+            })
+            .collect();
+        apply_writes(g, None, &dependencies).map_err(|x| x.to_string())?;
         // every record is an item: the items' nodes and the Goal
         let count = nodes.len() + 1;
         if let Some(max) = cfg.max_offered {

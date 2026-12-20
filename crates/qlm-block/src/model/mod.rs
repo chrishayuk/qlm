@@ -13,6 +13,7 @@ mod identity;
 mod intervene;
 mod load;
 mod load_heads;
+pub mod native_config;
 mod routing;
 
 pub use load::{composition_features, COMPOSED_REFUSED, SUPPORTED};
@@ -149,6 +150,11 @@ impl Model {
         for (r, f) in self.roles.iter().zip(fs) {
             r.push(f, tok);
         }
+    }
+
+    /// Whether every role filter can read `tok` ([`Role::reads`]).
+    pub(crate) fn roles_read(&self, fs: &[RoleFilter], tok: usize) -> bool {
+        self.roles.iter().zip(fs).all(|(r, f)| r.reads(f, tok))
     }
 
     /// Position t's role columns g = [g_1; ...; g_n] given the filters (advanced over

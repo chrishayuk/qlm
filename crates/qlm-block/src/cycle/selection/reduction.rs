@@ -1,0 +1,146 @@
+//! Reduce a read's ordered terms to one weight per outcome. Each read
+//! supplies its addressed contributions. The policy states their units and
+//! the original arithmetic order. No branch depends on the producing read.
+use crate::mix::{log_add_exp, Floor};
+use qlm_wgraph::linalg::{logsumexp, softmax, Total};
+
+#[derive(Clone, Copy)]
+pub(crate) enum Reduction {
+    /// Add probability masses, floor once after all contributions, then log.
+    Mass(Floor),
+    /// Add log-score contributions and subtract log Z.
+    LogScore,
+    /// As LogScore, with a left-to-right log-add normaliser.
+    RunningLogScore,
+    /// Combine alternative log masses by log-add and subtract log Z.
+    LogMass,
+    /// Exponentiate relative to the best score and divide by the pairwise sum.
+    PairwiseProbability,
+    /// exp(score - log Z), preserving the reporting arithmetic.
+    Probability,
+}
+
+impl Reduction {
+    /// The caller has checked the row dimensions and outcome ids. A
+    /// mask can rule out an outcome after contributions, before normalisation.
+    pub(crate) fn apply(
+        self,
+        row: Vec<f64>,
+        terms: impl IntoIterator<Item = (usize, f64)>,
+        exclude: Option<usize>,
+    ) -> Option<Vec<f64>> {
+        self.recorded(row, terms, exclude, |_, _| {})
+    }
+    pub(crate) fn recorded(
+        self,
+        mut row: Vec<f64>,
+        terms: impl IntoIterator<Item = (usize, f64)>,
+        exclude: Option<usize>,
+        mut record: impl FnMut(f64, f64),
+    ) -> Option<Vec<f64>> {
+        for (i, x) in terms {
+            record(row[i], x);
+            match self {
+                Self::LogMass => row[i] = log_add_exp(row[i], x),
+                _ => row[i] += x,
+            }
+        }
+        if let Some(i) = exclude {
+            row[i] = f64::NEG_INFINITY;
+        }
+        match self {
+            Self::Mass(floor) => {
+                for x in &mut row {
+                    *x = match floor {
+                        Floor::None => x.ln(),
+                        Floor::Max(v) => x.max(v).ln(),
+                        Floor::Add(v) => (*x + v).ln(),
+                    };
+                }
+            }
+            Self::PairwiseProbability => {
+                // no mass to share is no distribution (never a row of NaN)
+                row = softmax(&row, 1.0, Total::Pairwise)?;
+            }
+            _ => {
+                let z = match self {
+                    Self::RunningLogScore => row.iter().copied().reduce(log_add_exp)?,
+                    _ => logsumexp(&row),
+                };
+                // alternatives with no mass (or an infinite one) are no distribution, for every reduction; no
+                // alternatives is the empty one
+                if !z.is_finite() && !row.is_empty() {
+                    return None;
+                }
+                for x in &mut row {
+                    *x -= z;
+                    if matches!(self, Self::Probability) {
+                        *x = x.exp();
+                    }
+                }
+            }
+        }
+        Some(row)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn repeated_contributions_and_masking() {
+        let lp = Reduction::Mass(Floor::None)
+            .apply(vec![0.25, 0.25], [(0, 0.25), (0, 0.25)], None)
+            .unwrap();
+        assert_eq!(lp, vec![0.75_f64.ln(), 0.25_f64.ln()]);
+        let single = Reduction::LogMass
+            .apply(vec![0., 0.], [(0, 0.)], Some(0))
+            .unwrap();
+        assert_eq!(single, vec![f64::NEG_INFINITY, 0.]);
+        assert!(Reduction::LogMass.apply(vec![0.], [], Some(0)).is_none());
+        assert!(Reduction::LogScore
+            .apply(vec![f64::NEG_INFINITY], [], None)
+            .is_none());
+    }
+    #[test]
+    fn coincident_emissions_retain_ordered_terms_for_attribution() {
+        // Positions in the input identify distinct witnesses, even for the same id.
+        let terms = [(0, 0.05_f64), (0, 0.21), (1, 0.66), (0, 0.08)];
+        let mut contributions = Vec::new();
+        let lp = Reduction::LogMass
+            .recorded(
+                vec![f64::NEG_INFINITY; 2],
+                terms.map(|(id, mass)| (id, mass.ln())),
+                None,
+                |_, term| contributions.push(term),
+            )
+            .unwrap();
+        assert_eq!(contributions, terms.map(|(_, mass)| mass.ln()));
+        assert!((lp[0].exp() - 0.34).abs() < 1e-15);
+        assert!((lp[1].exp() - 0.66).abs() < 1e-15);
+        for (i, share) in [(0, 5.), (1, 21.), (3, 8.)] {
+            assert!(((contributions[i] - lp[0]).exp() - share / 34.).abs() < 1e-15);
+        }
+    }
+
+    #[test]
+    fn summation_order_is_explicit() {
+        use qlm_wgraph::linalg::pairwise_sum;
+        let s: Vec<f64> = vec![-200., 0.23, 9., -2., 0.01, 0.5, 4., -199., 1.];
+        let e: Vec<f64> = s.iter().map(|&v| (v - 9.).exp()).collect();
+        let z = pairwise_sum(&e);
+        let p = Reduction::PairwiseProbability
+            .apply(s.clone(), [], None)
+            .unwrap();
+        assert_eq!(p, e.iter().map(|v| v / z).collect::<Vec<_>>());
+        let z = s[1..].iter().fold(s[0], |a, &b| log_add_exp(a, b));
+        let lp = Reduction::RunningLogScore
+            .apply(s.clone(), [], None)
+            .unwrap();
+        assert_eq!(lp, s.iter().map(|v| v - z).collect::<Vec<_>>());
+        assert!(Reduction::PairwiseProbability
+            .apply(vec![], [], None)
+            .unwrap()
+            .is_empty());
+    }
+}

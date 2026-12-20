@@ -11,6 +11,18 @@ use qlm_block::{ReadTables, SlotConfig, SlotMemory, SlotSession};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
+/// The live versions each slot keeps: every write is a version, and the oldest unpinned one retires at the bound,
+/// so the reference's overwrite reads the same at any positive bound.
+const VERSIONS: u32 = 4;
+/// One Entity per word, created at its first mention: the identity policy these tests declare (C3, S2a).
+const IDENTITY: qlm_block::compose::IdentityPolicy = qlm_block::compose::IdentityPolicy {
+    lexical: 1.0,
+    introduced: 1.0,
+    introduced_beside: 0.0,
+    max_candidates: 1,
+    max_assignments: 1,
+};
+
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/slot_state.json")).expect("fixture json")
 }
@@ -85,12 +97,14 @@ fn base_lp(pos: usize, v: usize) -> Vec<f64> {
     let raw: Vec<f64> = (0..v)
         .map(|j| 3.0 * (0.37 * j as f64 + 0.1 * pos as f64).sin())
         .collect();
-    let lz = qlm_block::readout::logsumexp(&raw);
+    let lz = qlm_wgraph::linalg::logsumexp(&raw);
     raw.iter().map(|x| x - lz).collect()
 }
 
 fn state_of(m: &SlotMemory) -> Vec<(u32, Vec<(u32, u32, u64)>)> {
     m.entries()
+        .unwrap()
+        .into_iter()
         .map(|(k, s)| (k, s.iter().map(|(&c, f)| (c, f.value, f.time)).collect()))
         .collect()
 }
@@ -115,7 +129,9 @@ fn sessions_match_the_reference() {
         let mut worst = 0.0f64;
         for (d, run) in c["runs"].as_array().unwrap().iter().enumerate() {
             let end = f["end"].as_u64().unwrap() as u32;
-            let mut s = SlotSession::new(cfg.clone(), tab.clone(), end, 10_000).unwrap();
+            let mut s =
+                SlotSession::new(cfg.clone(), tab.clone(), end, 10_000, (VERSIONS, IDENTITY))
+                    .unwrap();
             for (pos, st) in run["steps"].as_array().unwrap().iter().enumerate() {
                 let focus = u32s(&st["focus"]);
                 let cond = st["cond"].as_u64().map(|q| q as u32);
@@ -185,25 +201,30 @@ fn cfg(n: usize) -> SlotConfig {
 #[test]
 fn commit_overwrites_and_links_back() {
     let c = cfg(10);
-    let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut m = SlotMemory::new(
+        qlm_wgraph::StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        VERSIONS,
+        IDENTITY,
+        c.declared(),
+    );
     // subject 0; values 4 (slot 1), 1 (slot 1, addressable: linked back), 5 (slot 2)
     m.commit(0, &[0, 4, 1, 5], &c).unwrap();
-    let s = m.slots(0).unwrap();
+    let s = m.slots(0).unwrap().unwrap();
     assert_eq!(
         s[&1],
         Fact { value: 1, time: 1 },
         "the later value of slot 1 wins"
     );
     assert_eq!(s[&2].value, 5);
-    assert_eq!(m.slots(1).unwrap()[&0], Fact { value: 0, time: 1 });
-    assert!(m.slots(4).is_none(), "4 is not addressable");
+    assert_eq!(m.slots(1).unwrap().unwrap()[&0], Fact { value: 0, time: 1 });
+    assert!(m.slots(4).unwrap().is_none(), "4 is not addressable");
     m.commit(0, &[7], &c).unwrap();
     assert_eq!(
-        m.slots(0).unwrap()[&1],
+        m.slots(0).unwrap().unwrap()[&1],
         Fact { value: 7, time: 2 },
         "an update"
     );
@@ -213,11 +234,16 @@ fn commit_overwrites_and_links_back() {
 #[test]
 fn recency_and_successive_reads() {
     let mut c = cfg(10);
-    let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut m = SlotMemory::new(
+        qlm_wgraph::StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        VERSIONS,
+        IDENTITY,
+        c.declared(),
+    );
     m.commit(0, &[4], &c).unwrap(); // 0: slot 1 <- 4 at t1
     m.commit(0, &[5], &c).unwrap(); // 0: slot 2 <- 5 at t2
     m.commit(1, &[6], &c).unwrap(); // 1: slot 0 <- 6 at t3
@@ -266,17 +292,17 @@ fn read_tables_lam_classes_post() {
     );
     // the mixture puts λ of the mass on the values
     let lp = vec![(0.25f64).ln(); 4];
-    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None);
+    let out = t.mix(&lp, &[(1, 1.0)], &[0, 1, 2, 0], &k, None).unwrap();
     assert!((out[1].exp() - (0.1 * 0.25 + 0.9)).abs() < 1e-12);
     assert!((out.iter().map(|x| x.exp()).sum::<f64>() - 1.0).abs() < 1e-12);
-    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None), lp);
+    assert_eq!(t.mix(&lp, &[], &[0, 1, 2, 0], &k, None).unwrap(), lp);
     // post: one continuation with all the counts: mu = n / (n + k)
     t.post_k = 2.0;
     t.post.insert(k.clone(), BTreeMap::from([(3, 2.0)]));
-    let p = t.post(&lp, &k);
+    let p = t.post(&lp, &k).unwrap();
     let mu = 2.0 / 4.0;
     assert!((p[3].exp() - ((1.0 - mu) * 0.25 + mu)).abs() < 1e-12);
-    assert_eq!(t.post(&lp, &vec![9, 9]), lp);
+    assert_eq!(t.post(&lp, &vec![9, 9]).unwrap(), lp);
 }
 
 #[test]
@@ -285,7 +311,7 @@ fn session_carry_consume_and_read_key() {
     c.carry = true;
     c.consume = true;
     let end = 9;
-    let mut s = SlotSession::new(c, Some(tabs()), end, 100).unwrap();
+    let mut s = SlotSession::new(c, Some(tabs()), end, 100, (VERSIONS, IDENTITY)).unwrap();
     s.push(4, &[]).unwrap();
     s.push(end, &[]).unwrap();
     assert!(s.push(5, &[]).is_err(), "commit first");
@@ -313,7 +339,7 @@ fn session_carry_consume_and_read_key() {
 #[test]
 fn boost_is_log_linear() {
     let c = cfg(4);
-    let mut s = SlotSession::new(c, None, 3, 10).unwrap();
+    let mut s = SlotSession::new(c, None, 3, 10, (VERSIONS, IDENTITY)).unwrap();
     s.push(1, &[]).unwrap();
     s.push(3, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
@@ -331,24 +357,24 @@ fn boost_is_log_linear() {
 fn errors_and_limits() {
     let mut c = cfg(5);
     c.value.pop();
-    assert!(SlotSession::new(c, None, 4, 10).is_err());
+    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     let mut c = cfg(5);
     c.recency = -1.0;
-    assert!(SlotSession::new(c, None, 4, 10).is_err());
+    assert!(SlotSession::new(c, None, 4, 10, (VERSIONS, IDENTITY)).is_err());
     assert!(
-        SlotSession::new(cfg(5), None, 5, 10).is_err(),
+        SlotSession::new(cfg(5), None, 5, 10, (VERSIONS, IDENTITY)).is_err(),
         "end outside"
     );
     let mut t = tabs();
     t.n.insert(vec![1], 1.0);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10).is_err(),
+        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "key length"
     );
     let mut t = tabs();
     t.lam.insert(vec![1, 1], 1.5);
     assert!(
-        SlotSession::new(cfg(5), Some(t), 4, 10).is_err(),
+        SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err(),
         "λ outside [0, 1]"
     );
     let t = ReadTables {
@@ -356,18 +382,23 @@ fn errors_and_limits() {
         b: 0.0,
         ..tabs()
     };
-    assert!(SlotSession::new(cfg(5), Some(t), 4, 10).is_err());
-    let mut s = SlotSession::new(cfg(5), None, 4, 2).unwrap();
+    assert!(SlotSession::new(cfg(5), Some(t), 4, 10, (VERSIONS, IDENTITY)).is_err());
+    let mut s = SlotSession::new(cfg(5), None, 4, 2, (VERSIONS, IDENTITY)).unwrap();
     assert!(s.push(7, &[]).is_err(), "token outside");
     s.push(1, &[]).unwrap();
     s.push(2, &[]).unwrap();
     assert!(s.push(3, &[]).is_err(), "budget");
     assert!(s.commit(None, true, &[]).is_err(), "no end token");
-    assert!(SlotMemory::new(qlm_wgraph::StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    })
+    assert!(SlotMemory::new(
+        qlm_wgraph::StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        VERSIONS,
+        IDENTITY,
+        cfg(5).declared()
+    )
     .commit(9, &[1], &cfg(5))
     .is_err());
 }
@@ -378,11 +409,16 @@ fn errors_and_limits() {
 fn the_memory_is_entity_nodes_and_slot_edges() {
     use qlm_wgraph::{NodeKind, StateBudgets};
     let c = cfg(5);
-    let mut m = SlotMemory::new(StateBudgets {
-        max_nodes: 64,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut m = SlotMemory::new(
+        StateBudgets {
+            max_nodes: 64,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        VERSIONS,
+        IDENTITY,
+        c.declared(),
+    );
     m.commit(0, &[1, 2], &c).unwrap();
     let g = m.graph();
     let ents = g.nodes_of(NodeKind::Entity);
@@ -395,11 +431,16 @@ fn the_memory_is_entity_nodes_and_slot_edges() {
         .unwrap();
     assert!(!g.out_edges(subject).is_empty());
     // Too few nodes for a subject and its values: the write is refused, not truncated.
-    let mut small = SlotMemory::new(StateBudgets {
-        max_nodes: 1,
-        max_edges: 16,
-        max_dense_values: 0,
-    });
+    let mut small = SlotMemory::new(
+        StateBudgets {
+            max_nodes: 1,
+            max_edges: 16,
+            max_dense_values: 0,
+        },
+        VERSIONS,
+        IDENTITY,
+        c.declared(),
+    );
     assert!(small.commit(0, &[1, 2], &c).is_err());
 }
 
@@ -434,11 +475,12 @@ fn the_memory_shares_the_documents_graph() {
         n
     };
     let end = 3;
-    let mut s = SlotSession::on_graph(cfg(4), None, end, 10, doc.shared()).unwrap();
+    let mut s =
+        SlotSession::on_graph(cfg(4), None, end, 10, (VERSIONS, IDENTITY), doc.shared()).unwrap();
     s.push(1, &[]).unwrap();
     s.push(end, &[]).unwrap();
     s.commit(Some(0), true, &[]).unwrap();
-    let mut alone = SlotSession::new(cfg(4), None, end, 10).unwrap();
+    let mut alone = SlotSession::new(cfg(4), None, end, 10, (VERSIONS, IDENTITY)).unwrap();
     alone.push(1, &[]).unwrap();
     alone.push(end, &[]).unwrap();
     alone.commit(Some(0), true, &[]).unwrap();
@@ -450,17 +492,26 @@ fn the_memory_shares_the_documents_graph() {
     assert_eq!(g.kind(other), Some(NodeKind::Result));
     assert!(g.nodes_of(NodeKind::Entity).len() >= 2);
     assert!(
-        !s.memory().contains(7),
+        !s.memory().contains(7).unwrap(),
         "a Result node's value is not a slot key"
     );
 }
 
 /// A whole dump of a memory: its entries, its clock, and its graph's Entity nodes and edges.
+/// The memory's state, clock, typed nodes (its Entities and slot versions, what `max_nodes` bounds) and their edges.
 fn whole(m: &SlotMemory) -> (Vec<(u32, Vec<(u32, u32, u64)>)>, u64, usize, usize) {
     let g = m.graph();
-    let ents = g.nodes_of(qlm_wgraph::NodeKind::Entity);
-    let edges = ents.iter().map(|&n| g.out_edges(n).len()).sum();
-    (state_of(m), m.time(), ents.len(), edges)
+    let typed: Vec<_> = (0..g.len()).filter(|&n| g.token(n).is_none()).collect();
+    let edges = typed.iter().map(|&n| g.out_edges(n).len()).sum();
+    (state_of(m), m.time(), typed.len(), edges)
+}
+
+/// The version nodes on a memory's graph.
+fn versions(m: &SlotMemory) -> usize {
+    let g = m.graph();
+    (0..g.len())
+        .filter(|&n| qlm_block::slots::is_version(&g, n))
+        .count()
 }
 
 /// A refused transition changes nothing: not the slots, their times, the clock or the graph. For
@@ -479,7 +530,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     // first: subject 0 gets 4 (slot 1) and 5 (slot 2). Second: subject 0 gets 7 (slot 1,
     // overwrite), 2 (slot 2, addressable: linked back), 6 (slot 0), 1 (slot 1, linked back).
     let (first, second): (&[u32], &[u32]) = (&[4, 5], &[7, 2, 6, 1]);
-    let mut free = SlotMemory::new(b(64, 16));
+    let mut free = SlotMemory::new(b(64, 16), VERSIONS, IDENTITY, c.declared());
     free.commit(0, first, &c).unwrap();
     let before = whole(&free);
     free.commit(0, second, &c).unwrap();
@@ -487,7 +538,7 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
     let (nodes, edges_of_subject) = (after.2, 3);
 
     let run = |budgets| {
-        let mut m = SlotMemory::new(budgets);
+        let mut m = SlotMemory::new(budgets, VERSIONS, IDENTITY, c.declared());
         m.commit(0, first, &c).unwrap();
         assert_eq!(whole(&m), before);
         let r = m.commit(0, second, &c);
@@ -501,14 +552,18 @@ fn a_refused_commit_leaves_the_memory_as_it_was() {
         assert_eq!(whole(&m), if ok { after.clone() } else { before.clone() });
         if !ok {
             refused += 1;
-            // the next transition that fits takes the next clock value, with no gap
-            m.commit(0, &[4], &c).unwrap();
-            assert_eq!(m.time(), before.1 + 1);
-            assert_eq!(m.slots(0).unwrap()[&1], Fact { value: 4, time: 2 });
+            // the next transition takes the next clock value, with no gap, once there is room for its one version
+            let next = m.commit(0, &[4], &c);
+            assert_eq!(next.is_ok(), max_nodes > before.2, "max_nodes {max_nodes}");
+            if next.is_ok() {
+                assert_eq!(m.time(), before.1 + 1);
+                assert_eq!(m.slots(0).unwrap().unwrap()[&1], Fact { value: 4, time: 2 });
+            }
         }
     }
     assert_eq!(refused, nodes - before.2, "every short budget refuses");
-    // by edges: the subject holds slots 1 and 2 and needs slot 0 as well
+    // by edges: the subject holds slots 1 and 2 and needs slot 0 as well (a version with a predecessor holds three
+    // edges too: its holder, value and predecessor)
     for max_edges in 2..=edges_of_subject {
         let (ok, m) = run(b(64, max_edges));
         assert_eq!(ok, max_edges >= edges_of_subject, "max_edges {max_edges}");
@@ -560,12 +615,34 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
             carry: false,
             consume: false,
         };
-        let mut m = SlotMemory::new(qlm_wgraph::StateBudgets {
-            max_nodes: c["budget"]["max_nodes"].as_u64().unwrap() as usize,
-            max_edges: c["budget"]["max_edges"].as_u64().unwrap() as usize,
-            max_dense_values: 0,
-        });
         let commits = c["commits"].as_array().unwrap();
+        // The file's store counts the tokens it holds (max_nodes) and the slots of a key (max_edges). The engine also
+        // holds one version node per slot write, so its node budget is the file's plus the versions the commits
+        // write (on an unbounded memory): the file's token budget stays the one that runs short.
+        let free = qlm_wgraph::StateBudgets {
+            max_nodes: 1 << 20,
+            max_edges: 1 << 20,
+            max_dense_values: 0,
+        };
+        let mut unbounded = SlotMemory::new(free, VERSIONS, IDENTITY, cfg.declared());
+        for x in commits
+            .iter()
+            .chain((!c["refused"].is_null()).then_some(&c["refused"]))
+        {
+            commit(&mut unbounded, x, &cfg).unwrap();
+        }
+        let fixture_edges = c["budget"]["max_edges"].as_u64().unwrap() as usize;
+        let mut m = SlotMemory::new(
+            qlm_wgraph::StateBudgets {
+                max_nodes: (c["budget"]["max_nodes"].as_u64().unwrap() as usize)
+                    .saturating_add(versions(&unbounded)),
+                max_edges: fixture_edges,
+                max_dense_values: 0,
+            },
+            VERSIONS,
+            IDENTITY,
+            cfg.declared(),
+        );
         let (last, earlier) = match c["refused"].is_null() {
             // the control: its last commit is the one that fits
             true => commits.split_last().map(|(l, e)| (Some(l), e)).unwrap(),
@@ -580,12 +657,30 @@ fn the_shared_refusal_cases_agree_byte_for_byte() {
             None => assert!(commit(&mut m, &c["refused"], &cfg).is_err(), "{name}"),
         }
         assert_eq!(dump(&m), text(&c["after"]), "{name}: after");
-        commit(&mut m, &c["next"], &cfg).unwrap();
-        assert_eq!(
-            dump(&m),
-            text(&c["after_next"]),
-            "{name}: after the next commit"
-        );
+        // The engine's edge budget is per node, and a version that supersedes another holds its holder, value and
+        // predecessor: below that the next commit is refused too, by the same typed budget, and changes nothing.
+        if fixture_edges < 3 {
+            let e = commit(&mut m, &c["next"], &cfg).unwrap_err();
+            assert_eq!(
+                e,
+                qlm_block::slots::SlotWriteError::Write(qlm_block::cycle::WriteRefusal::Budget(
+                    "max_edges"
+                )),
+                "{name}"
+            );
+            assert_eq!(
+                dump(&m),
+                text(&c["after"]),
+                "{name}: after the refused next commit"
+            );
+        } else {
+            commit(&mut m, &c["next"], &cfg).unwrap();
+            assert_eq!(
+                dump(&m),
+                text(&c["after_next"]),
+                "{name}: after the next commit"
+            );
+        }
         cases += 1;
     }
     assert_eq!(cases, 5);

@@ -28,13 +28,18 @@ test:             ## Rust unit tests
 QLM_HOME_TEST ?= $(abspath target/qlm-home)
 
 test-py: build    ## the self-contained Python tests (as CI runs them)
-	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_invoke.py python/tests/test_cycle.py python/tests/test_promote.py python/tests/test_capability_address.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_dense.py python/tests/test_effects.py python/tests/test_trace.py
+	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_transitional_quarantine.py python/tests/test_graph_state.py python/tests/test_invoke.py python/tests/test_cycle.py python/tests/test_promote.py python/tests/test_capability_address.py python/tests/test_acquire.py python/tests/test_modes.py python/tests/test_dense.py python/tests/test_effects.py python/tests/test_trace.py
 	$(PY) python/tests/test_session_ids.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_composed_load.py
+	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_graph_view.py
+	$(PY) python/tests/test_native_write.py
+	$(PY) -B -m unittest discover -s python/research/del4_native_1
 	QLM_BC=bc QLM_FR=fr QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_api.py
 	QLM_BC=bc QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_identity.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_token_graph.py
 	QLM_HOME=$(QLM_HOME_TEST) $(PY) python/tests/test_story_features.py
+	$(PY) python/tests/test_embed_fit.py
+	$(PY) python/tests/test_relevance_fit.py
 
 test-py-unit: build  ## the Python package's self-contained tests (layout, typed state, addressing, capabilities) and test_api.py
 	$(PY) -m pytest -q python/tests/test_package_layout.py python/tests/test_graph_state.py python/tests/test_dense.py

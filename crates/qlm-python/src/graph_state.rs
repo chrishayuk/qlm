@@ -17,6 +17,11 @@ use qlm_alu::{NodeId as RefId, Value};
 use qlm_wgraph as g;
 use qlm_wgraph::basics::TypeId;
 
+/// The longest decimal text of a Python number written to the graph (an int's or a Fraction's). Wider than a
+/// checkpoint reader's `MAX_DIGITS` (4096) on purpose: research scripts write large exact values directly, and this only
+/// guards against an unbounded parse.
+const PY_VALUE_MAX_DIGITS: usize = 1 << 16;
+
 pyo3::create_exception!(
     qlm,
     StateError,
@@ -36,7 +41,15 @@ pub(crate) fn state_err(e: g::StateError) -> PyErr {
     })
 }
 
-const KINDS: [(&str, g::NodeKind); 9] = [
+/// A write list the write contract refused (nothing of it was written), as the typed-state exception.
+pub(crate) fn write_err(e: qlm_block::cycle::WriteRefusal) -> PyErr {
+    match e {
+        qlm_block::cycle::WriteRefusal::State(e) => state_err(e),
+        e => StateError::new_err(e.to_string()),
+    }
+}
+
+const KINDS: [(&str, g::NodeKind); 10] = [
     ("token", g::NodeKind::Token),
     ("sentence", g::NodeKind::Sentence),
     ("entity", g::NodeKind::Entity),
@@ -46,6 +59,7 @@ const KINDS: [(&str, g::NodeKind); 9] = [
     ("result", g::NodeKind::Result),
     ("goal", g::NodeKind::Goal),
     ("capability", g::NodeKind::Capability),
+    ("support", g::NodeKind::Support),
 ];
 
 pub(crate) fn kind(s: &str) -> PyResult<g::NodeKind> {
@@ -128,7 +142,8 @@ pub(crate) fn exact(v: &Bound<'_, PyAny>) -> PyResult<Value> {
     let fraction = v.py().import("fractions")?.getattr("Fraction")?;
     if v.is_instance_of::<PyInt>() || v.is_instance(&fraction)? {
         let s: String = v.str()?.extract()?;
-        return Value::parse_bounded(&s, 1 << 16).map_err(|e| PyValueError::new_err(e.to_string()));
+        return Value::parse_bounded(&s, PY_VALUE_MAX_DIGITS)
+            .map_err(|e| PyValueError::new_err(e.to_string()));
     }
     Err(PyTypeError::new_err(format!(
         "an exact value is a bool, int, fractions.Fraction or NodeRef, not {}",

@@ -60,6 +60,7 @@ mod fields;
 pub mod interaction;
 pub mod mixture;
 pub mod model;
+pub mod native;
 pub mod numeric;
 pub mod policy;
 pub mod read_templates;
@@ -76,6 +77,7 @@ mod write;
 pub use dependency::Dependency;
 pub use mixture::Mixture;
 pub use model::{ModelSections, MODEL_FEATURES};
+pub use native::{write_native, NativeModel};
 pub use numeric::NumericSection;
 pub use policy::ReadPolicySection;
 pub use read_templates::{ReadTemplates, ScorerParamNames};
@@ -96,6 +98,7 @@ use serde_json::Value;
 /// (section name, feature) of every composition section (the model sections are
 /// [`MODEL_FEATURES`]).
 pub const FEATURES: &[(&str, &str)] = &[
+    (crate::occurrence::NAME, crate::occurrence::FEATURE),
     (exact::NAME, "exact-memory/1"),
     (mixture::NAME, "mixture/1"),
     (slots::NAME, "slots/1"),
@@ -112,9 +115,19 @@ pub const FEATURES: &[(&str, &str)] = &[
 
 const COMPOSITION: &str = "composition";
 
+/// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
+/// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
+pub const NATIVE_READS: [&str; 4] = [
+    exact::NAME,
+    mixture::NAME,
+    COMPOSITION,
+    crate::occurrence::NAME,
+];
+
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompositionStage {
+    Occurrences,
     /// The exact memory, composed by the mixture section's `exact`.
     ExactMemory,
     /// The mixture section's mask terms, in order.
@@ -125,7 +138,8 @@ pub enum CompositionStage {
     NumericRead,
 }
 
-const STAGES: [CompositionStage; 5] = [
+const STAGES: [CompositionStage; 6] = [
+    CompositionStage::Occurrences,
     CompositionStage::ExactMemory,
     CompositionStage::MaskTerms,
     CompositionStage::Slots,
@@ -136,6 +150,7 @@ const STAGES: [CompositionStage; 5] = [
 impl CompositionStage {
     pub fn name(&self) -> &'static str {
         match self {
+            CompositionStage::Occurrences => crate::occurrence::NAME,
             CompositionStage::ExactMemory => "exact_memory",
             CompositionStage::MaskTerms => "mask_terms",
             CompositionStage::Slots => "slots",
@@ -157,7 +172,9 @@ impl CompositionStage {
 /// The sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sections {
-    pub exact: Option<ExactMemory>,
+    pub occurrences: Option<crate::occurrence::Read>,
+    /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
+    pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
     pub slots: Option<SlotSection>,
     pub spell: Option<SpellSection>,
@@ -194,7 +211,22 @@ impl Sections {
 
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
+        if let Some(r) = &self.occurrences {
+            r.check(r.width)
+                .map_err(|_| crate::occurrence::invalid_policy())?;
+            let admitted = match self.composition.as_slice() {
+                [CompositionStage::Occurrences] => true,
+                [CompositionStage::ExactMemory, CompositionStage::Occurrences] => {
+                    r.text == crate::spell::SENTENCES_1
+                }
+                _ => false,
+            };
+            if !admitted || !self.steps.is_empty() {
+                return Err(crate::occurrence::invalid_policy());
+            }
+        }
         let has = |s: CompositionStage| match s {
+            CompositionStage::Occurrences => self.occurrences.is_some(),
             CompositionStage::ExactMemory => self.exact.is_some(),
             CompositionStage::MaskTerms => self
                 .mixture
@@ -254,6 +286,9 @@ impl Sections {
             return bad("slot rules without the slots section");
         }
         if let Some(r) = &self.slot_rules {
+            if r.max_versions == 0 {
+                return bad(crate::compose::NONPOSITIVE_MAX_VERSIONS);
+            }
             if r.label.is_some() && r.label == r.question {
                 return bad("slot rules: the label and question tokens must differ");
             }
@@ -349,6 +384,7 @@ impl Sections {
     /// The checkpoint's sections over its V + 1 outcomes (vocabulary and END). Refuses a section
     /// without its feature in `config.requires` and a feature without its section.
     pub fn from_checkpoint(ck: &Checkpoint) -> Result<Sections> {
+        crate::model::native_config::check_checkpoint(ck)?;
         model::check_features(ck, FEATURES)?;
         let v1 = ck.vocab.len() + 1;
         let get = |n: &str| ck.config(n);
@@ -359,8 +395,16 @@ impl Sections {
             .map(|v| execution_contracts::from_section(v, capabilities.as_ref()))
             .transpose()?;
         let s = Sections {
+            occurrences: get(crate::occurrence::NAME)
+                .map(|v| {
+                    let r = crate::occurrence::Read::admitted(v, ck.format_version(), Some(v1))?;
+                    r.check_vocab(&ck.vocab)
+                        .map_err(|_| crate::occurrence::invalid_policy())?;
+                    Ok::<_, Error>(r)
+                })
+                .transpose()?,
             exact: get(exact::NAME)
-                .map(|v| exact::from_section(ck, v, v1))
+                .map(|v| exact::from_section(ck, v, v1).map(std::sync::Arc::new))
                 .transpose()?,
             mixture: get(mixture::NAME)
                 .map(|v| mixture::from_section(ck, v, v1))
@@ -450,9 +494,20 @@ impl Sections {
     }
 
     /// The config sections, their features, and the arrays they add.
-    fn to_parts(&self, vocab: &[String]) -> Result<(Vec<(&'static str, Value)>, Out)> {
+    pub(in crate::sections) fn to_parts(
+        &self,
+        vocab: &[String],
+    ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
+        if let Some(r) = &self.occurrences {
+            r.check_vocab(vocab)
+                .map_err(|_| crate::occurrence::invalid_policy())?;
+            secs.push((
+                crate::occurrence::NAME,
+                serde_json::to_value(r).map_err(|e| Error::Format(e.to_string()))?,
+            ));
+        }
         let ms = &self.model;
         if let Some(r) = &ms.readout {
             secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));

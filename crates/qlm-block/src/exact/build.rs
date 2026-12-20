@@ -7,21 +7,28 @@ use super::OrderRows;
 /// contexts packed at `bits` bits per token. Order `order` holds raw counts; order k < `order`
 /// holds, for each k-gram, the number of distinct (k + 1)-grams that end in it.
 pub fn count_rows(tokens: &[u32], order: usize, bits: u32) -> Vec<OrderRows> {
-    let mut raw: Vec<OrderRows> = (1..=order).map(|k| ngram_rows(tokens, k, bits)).collect();
+    document_rows(&[tokens], order, bits)
+}
+
+// Union before continuation counting. A left extension seen in two documents
+// contributes once, while a top-order occurrence contributes twice.
+pub(super) fn document_rows(docs: &[&[u32]], order: usize, bits: u32) -> Vec<OrderRows> {
+    let mut raw: Vec<OrderRows> = (1..=order).map(|k| ngram_rows(docs, k, bits)).collect();
     for k in 1..order {
         let (lower, upper) = raw.split_at_mut(k);
         continuation(&mut lower[k - 1], &upper[0], k, bits);
+    }
+    for rows in raw.iter_mut().skip(1) {
+        retain_positive(rows);
     }
     raw
 }
 
 /// Distinct k-grams of the stream with their occurrence counts, sorted by (context, next).
-fn ngram_rows(tokens: &[u32], k: usize, bits: u32) -> OrderRows {
-    if tokens.len() < k {
-        return OrderRows::default();
-    }
-    let mut pairs: Vec<(u64, u32)> = tokens
-        .windows(k)
+fn ngram_rows(docs: &[&[u32]], k: usize, bits: u32) -> OrderRows {
+    let mut pairs: Vec<(u64, u32)> = docs
+        .iter()
+        .flat_map(|doc| doc.windows(k))
         .map(|g| {
             let key = g[..k - 1].iter().fold(0u64, |a, &t| (a << bits) | t as u64);
             (key, g[k - 1])
@@ -67,4 +74,21 @@ fn continuation(rows: &mut OrderRows, upper: &OrderRows, k: usize, bits: u32) {
         debug_assert_eq!((rows.ctx[r], rows.next[r]), (key, w), "a suffix k-gram");
         rows.count[r] += 1;
     }
+}
+
+// Compact only after all suffixes have been counted. A prefix with no
+// left extension can itself still be a left extension of a shorter gram.
+fn retain_positive(rows: &mut OrderRows) {
+    let mut keep = 0;
+    for i in 0..rows.len() {
+        if rows.count[i] != 0 {
+            rows.ctx[keep] = rows.ctx[i];
+            rows.next[keep] = rows.next[i];
+            rows.count[keep] = rows.count[i];
+            keep += 1;
+        }
+    }
+    rows.ctx.truncate(keep);
+    rows.next.truncate(keep);
+    rows.count.truncate(keep);
 }

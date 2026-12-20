@@ -244,7 +244,10 @@ fn a_copy_step_round_trips_through_a_checkpoint() {
         s.steps[0].reads,
         vec![(StepPlace::Stage(St::Slots), "prediction/below".to_string())]
     );
-    assert_eq!(s.steps[0].read, StepRead::Copy(Box::new(p.clone())));
+    assert_eq!(
+        s.steps[0].read,
+        StepRead::Copy(std::sync::Arc::new(p.clone()))
+    );
     assert_eq!(s, c.to_sections(&vocab(&m), "sentences/1").unwrap());
     // a kept distribution must be one below the open vocabulary
     let mut bad = s.clone();
@@ -302,7 +305,7 @@ fn a_spelled_word_is_silent_inside_and_settled_once_at_its_end() {
     let before = counts(&s);
     // a generated spelled word: inside it the step is silent and nothing of the copy's is written
     let v = s.spell().unwrap().vocab().clone();
-    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    let ch = |x: char| v.first_char_id() + v.symbol(x).unwrap() as u32;
     for (i, t) in [v.spell_id(), ch('1'), ch('2')].into_iter().enumerate() {
         s.push_from(t, Mode::Statistical).unwrap();
         plain.push_from(t, Mode::Statistical).unwrap();
@@ -348,7 +351,7 @@ fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
     let c = composition(&m, params(&m, 6.0));
     let (mut read, mut pushed) = (session(&c, &m), session(&c, &m));
     let v = read.spell().unwrap().vocab().clone();
-    let ch = |x: char| v.first_char_id() + v.symbol(x) as u32;
+    let ch = |x: char| v.first_char_id() + v.symbol(x).unwrap() as u32;
     let mut ids: Vec<(u32, Mode)> = pushes(&m).into_iter().take(12).collect();
     for word in [['1', '2'], ['2', '1'], ['1', '2']] {
         ids.push((v.spell_id(), Mode::Observed));
@@ -361,8 +364,16 @@ fn a_spelled_word_pushed_without_reads_settles_the_copy_read() {
         read.push_from(t, origin).unwrap();
         pushed.push_unscored_from(t, origin).unwrap();
     }
-    assert_eq!(pushed.remembered(), read.remembered());
-    assert_eq!(pushed.remembered().iter().map(|r| r.1).sum::<usize>(), 3);
+    assert_eq!(pushed.remembered().unwrap(), read.remembered().unwrap());
+    assert_eq!(
+        pushed
+            .remembered()
+            .unwrap()
+            .iter()
+            .map(|r| r.1)
+            .sum::<usize>(),
+        3
+    );
     let rows = |s: &ComposedSession<Arc<Model>>| {
         let g = s.document().graph();
         let t = g.types.get("copy.running").unwrap();
@@ -423,4 +434,310 @@ fn the_step_allowance_moves_only_the_refusal_threshold() {
         e.contains("would read") && e.contains("the session allows"),
         "{e}"
     );
+}
+
+/// A Token edit in a composition with a copy read gives what a session given the edited text from the start gives:
+/// the copy read's projection, address, running and gate rows on the Tokens are computed again from the edited word
+/// by the reconstruction, so the next distribution and the whole graph (but the edit's own mark) are a fresh
+/// session's, bit for bit. The shape of POST's story 73103, the one story S1 left different.
+#[test]
+fn a_token_edit_under_the_copy_read_equals_a_fresh_session() {
+    use qlm_block::compose::edit_request::GraphEditRequest;
+    use qlm_block::compose::graph_edit::NODE_MARK;
+    let m = model();
+    let c = composition(&m, params(&m, 0.0));
+    let run = |words: &[(u32, Mode)]| {
+        let mut s = session(&c, &m);
+        for &(t, mode) in words {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(t, mode).unwrap();
+        }
+        s
+    };
+    let words = pushes(&m);
+    let mut edited = run(&words);
+    // word 6 is no read's operand
+    let (at, new) = (6, 22);
+    let node = edited.document().graph().token_nodes()[at];
+    assert_ne!(words[at].0, new);
+    edited
+        .apply_graph_edit(GraphEditRequest::TokenSet { node, token: new })
+        .unwrap();
+    let mut fresh_words = words.clone();
+    fresh_words[at].0 = new;
+    let mut fresh = run(&fresh_words);
+    let bits = |s: &mut ComposedSession<Arc<Model>>| -> Vec<u64> {
+        (s.next_log_probs().unwrap().iter())
+            .map(|x| x.to_bits())
+            .collect()
+    };
+    let (eg, fg) = (edited.document().graph(), fresh.document().graph());
+    assert_eq!(eg.first_difference(&fg, &|n| n == NODE_MARK), None);
+    drop((eg, fg));
+    assert_eq!(bits(&mut edited), bits(&mut fresh));
+}
+
+mod reconstruction {
+    //! S1b's properties on the copy-read composition (which also commits numeric Results): a session is its own
+    //! reconstruction; a refused reconstruction changes nothing (faults injected at the first, a middle and the last
+    //! transition, and at adoption); the log keeps the original push and the edit; an authoritative node's id held
+    //! from before an edit that moves it resolves to the same node, a derived one is refused.
+    use super::*;
+    use qlm_block::compose::edit_request::{GraphEditError, GraphEditRequest};
+    use qlm_block::compose::reconstruct::{LoggedEdit, ReconstructError, Transition};
+
+    type Session = ComposedSession<Arc<Model>>;
+
+    fn run(c: &Composition, m: &Arc<Model>, words: &[(u32, Mode)]) -> Session {
+        let mut s = session(c, m);
+        for &(t, mode) in words {
+            s.next_log_probs().unwrap();
+            s.push_unscored_from(t, mode).unwrap();
+        }
+        s
+    }
+
+    /// Everything a refused edit must leave: the whole graph (compared with an untouched twin), the record, the
+    /// log's length and the read's held state.
+    fn unchanged(s: &Session, twin: &Session) {
+        let (g, t) = (s.document().graph(), twin.document().graph());
+        assert_eq!(g.first_difference(&t, &|_| false), None);
+        drop((g, t));
+        assert_eq!(s.record().to_string(), twin.record().to_string());
+        assert_eq!(s.transitions().count(), twin.transitions().count());
+        assert_eq!(held(s), held(twin));
+    }
+
+    /// Every type the session's graph holds (node features, attributes, edge relations, dense rows) is in exactly one
+    /// category: authoritative or derived. One in neither is a store with hidden authority (a finding).
+    #[test]
+    fn every_type_on_the_graph_is_authoritative_or_derived() {
+        use qlm_block::compose::reconstruct::category;
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let mut s = run(&c, &m, &pushes(&m));
+        s.next_log_probs().unwrap();
+        let declared = s.derived_types();
+        let g = s.document().graph();
+        let unclassified: Vec<String> = (0..g.types.len())
+            .map(|t| g.types.name(t as _).to_string())
+            .filter(|n| category(n, &declared).is_none())
+            .collect();
+        assert_eq!(unclassified, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_session_is_its_own_reconstruction() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let mut s = run(&c, &m, &pushes(&m));
+        assert_eq!(s.replay_difference(), Ok(None));
+        s.next_log_probs().unwrap();
+        assert_eq!(s.replay_difference(), Ok(None), "with an open read");
+    }
+
+    #[test]
+    fn a_failed_reconstruction_changes_nothing() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let words = pushes(&m);
+        let twin = run(&c, &m, &words);
+        let mut s = run(&c, &m, &words);
+        let node = s.document().graph().token_nodes()[6];
+        // the pending edit is transition `last`; `last + 1` is after the whole replay, before its result is checked
+        let last = s.transitions().count();
+        for at in [0, last / 2, last, last + 1] {
+            s.inject_reconstruction_fault(Some(at));
+            assert_eq!(
+                s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 }),
+                Err(GraphEditError::Reconstruct(ReconstructError::Injected {
+                    at
+                })),
+                "fault at {at}"
+            );
+            unchanged(&s, &twin);
+        }
+        s.inject_reconstruction_fault(None);
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 })
+            .unwrap();
+    }
+
+    #[test]
+    fn the_log_keeps_the_original_push_and_the_edit() {
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        let words = pushes(&m);
+        let mut s = run(&c, &m, &words);
+        let node = s.document().graph().token_nodes()[6];
+        s.apply_graph_edit(GraphEditRequest::TokenSet { node, token: 22 })
+            .unwrap();
+        let pushes: Vec<_> = (s.transitions())
+            .filter_map(|t| match t {
+                Transition::Push { id, token, .. } => Some((*id, *token)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            pushes[6],
+            (words[6].0, Some(6)),
+            "the push as committed: the original word"
+        );
+        match s.transitions().last() {
+            Some(Transition::Intervention {
+                edit: LoggedEdit::TokenSet { token, old, word },
+                ..
+            }) => assert_eq!((*token, *old, *word), (6, words[6].0, 22)),
+            other => panic!("not the edit: {other:?}"),
+        }
+        assert_eq!(s.document().graph().token(node), Some(22));
+        assert_eq!(
+            s.replay_difference(),
+            Ok(None),
+            "the edited session is its own reconstruction"
+        );
+    }
+
+    /// Word 7's edit takes one derived node fewer before the Result committed at Token 9, so every node from there
+    /// moves down one id (Token 11: 1635 to 1634). Ids are read in the epoch they were taken in: a Token's id of an
+    /// earlier epoch resolves to the same Token through every reconstruction since; an id taken now needs no epoch
+    /// (a fresh id that collides with an earlier epoch's id is accepted); an expired Result's (derived) id of an
+    /// earlier epoch is refused; an epoch not reached is refused.
+    #[test]
+    fn ids_resolve_in_the_epoch_they_were_taken_in() {
+        use qlm_block::compose::reconstruct::Epoch;
+        use qlm_wgraph::NodeKind;
+        let m = model();
+        let c = composition(&m, params(&m, 0.0));
+        // the stories' words, closed by END, then a word: Tokens after the moved Result are in a completed sentence
+        let mut words = pushes(&m);
+        words.extend([(m.end() as u32, Mode::Statistical), (20, Mode::Statistical)]);
+        let mut s = run(&c, &m, &words);
+        let word = |s: &Session, i: usize| {
+            let g = s.document().graph();
+            g.token(g.token_nodes()[i])
+        };
+        let (eleventh, seventh_word, eleventh_word) =
+            (11, word(&s, 7).unwrap(), word(&s, 11).unwrap());
+        assert_eq!(s.epoch(), Epoch(0));
+        let (held_token, held_derived) = {
+            let g = s.document().graph();
+            let tokens = g.token_nodes().to_vec();
+            let derived = (tokens[9]..g.len())
+                .find(|&n| {
+                    g.kind(n) == Some(NodeKind::Result)
+                        && !qlm_block::compose::reconstruct::is_committed(&g, n)
+                })
+                .unwrap();
+            (tokens[eleventh], derived)
+        };
+        let token_at = |s: &Session, i: usize| s.document().graph().token_nodes()[i];
+        // epoch 1: the ids from Token 9 on move down one
+        s.apply_graph_edit(GraphEditRequest::TokenSet {
+            node: token_at(&s, 7),
+            token: 22,
+        })
+        .unwrap();
+        assert_eq!(s.epoch(), Epoch(1));
+        let taken_in_1 = token_at(&s, eleventh);
+        assert_ne!(taken_in_1, held_token, "the edit moved the Token's id");
+        // an epoch-0 id resolves to the same Token (epoch 2)
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: held_token,
+                token: 22,
+            }
+            .at(Epoch(0)),
+        )
+        .unwrap();
+        assert_eq!(
+            word(&s, eleventh),
+            Some(22),
+            "the epoch-0 id edited the same Token"
+        );
+        // epoch 3: word 7 restored (its id taken now), the ids move back up
+        let now = s.epoch();
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: token_at(&s, 7),
+                token: seventh_word as u32,
+            }
+            .at(now),
+        )
+        .unwrap();
+        assert_eq!(s.epoch(), Epoch(3));
+        assert_eq!(token_at(&s, eleventh), held_token, "the ids moved back");
+        // the id taken in epoch 1 still names Token 11, through two reconstructions since (epoch 4)
+        s.apply_graph_edit(
+            GraphEditRequest::TokenSet {
+                node: taken_in_1,
+                token: eleventh_word as u32,
+            }
+            .at(Epoch(1)),
+        )
+        .unwrap();
+        assert_eq!(word(&s, eleventh), Some(eleventh_word));
+        assert_eq!(
+            word(&s, eleventh - 1),
+            word(&run(&c, &m, &words), eleventh - 1)
+        );
+        // a derived id of epoch 0 is stale; an epoch not reached is unknown
+        let stale = GraphEditRequest::MentionValue {
+            mention: held_derived,
+            value: "1".parse().unwrap(),
+        };
+        assert_eq!(
+            s.apply_graph_edit(stale.clone().at(Epoch(0))),
+            Err(GraphEditError::StaleNodeId {
+                node: held_derived,
+                epoch: Epoch(0)
+            })
+        );
+        assert_eq!(
+            s.apply_graph_edit(stale.at(Epoch(9))),
+            Err(GraphEditError::UnknownEpoch { epoch: Epoch(9) })
+        );
+        // a bare id once the session has adopted a reconstruction is refused (it could name whatever holds that
+        // number now); the same id stamped with the current epoch is read as it is
+        let fresh = token_at(&s, eleventh);
+        let bare = GraphEditRequest::TokenSet {
+            node: fresh,
+            token: 22,
+        };
+        assert_eq!(
+            s.apply_graph_edit(bare.clone()),
+            Err(GraphEditError::UnstampedId {
+                node: fresh,
+                epoch: Epoch(4)
+            })
+        );
+        s.apply_graph_edit(bare.at(s.epoch())).unwrap();
+        assert_eq!(word(&s, eleventh), Some(22));
+    }
+}
+
+#[test]
+fn distinct_unfamiliar_forms_keep_all_occurrences_on_the_live_graph() {
+    use qlm_block::spell::{TextLayer, SENTENCES_1};
+    let m = model();
+    let c = composition(&m, params(&m, 6.0));
+    let mut s = session(&c, &m);
+    let mut base = vocab(&m);
+    base[UNK as usize] = "<unk>".into();
+    let text = TextLayer::open(base, s.spell().unwrap().vocab().clone(), SENTENCES_1).unwrap();
+    for id in text.encode("123 124 123").unwrap() {
+        s.push_from(id, Mode::Observed).unwrap();
+    }
+    {
+        let g = s.document().graph();
+        let nodes = g.token_sequence().unwrap();
+        assert_eq!(nodes.len(), 3);
+        assert_ne!(nodes[0], nodes[2]);
+        let spell = s.spell().unwrap();
+        let forms: Vec<_> = nodes
+            .iter()
+            .map(|&n| spell.token_word(&g, n).unwrap())
+            .collect();
+        assert_eq!(forms, ["123", "124", "123"]);
+    }
+    assert_eq!(s.replay_difference().unwrap(), None);
 }

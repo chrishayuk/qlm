@@ -150,18 +150,26 @@ fn task(lib: &ModelLibrary, xs: &[i64]) -> Task {
     }
 }
 
-type Scored<'a> = &'a dyn Fn(&Graph, &Partial) -> Result<Vec<f64>, String>;
+type CapScorer<'a> = &'a dyn qlm_block::cycle::Scorer;
 
 /// Runs the invoke cycle on `task` toward `want` (an oracle goal test), with `address` and the bounds given.
-fn run(task: &mut Task, address: Scored, want: i64, top_caps: usize, beam: usize) -> CycleOutcome {
+fn run(
+    task: &mut Task,
+    address: CapScorer,
+    want: i64,
+    top_caps: usize,
+    beam: usize,
+) -> CycleOutcome {
     let alu = alu();
     let bind = BindTable::new(0.5).unwrap();
     let inv = InvokeTransform {
         caps: &task.cands.caps,
-        address,
-        bind: &bind,
+        binding: qlm_block::cycle::Binding::Counted {
+            address,
+            bind: &bind,
+            extra: None,
+        },
         alu: &alu,
-        extra: None,
     };
     let test = move |g: &Graph, t: &CycleTypes, r: &[NodeId], _: &Partial| {
         if value(g, t, r[0]) == Some(want) {
@@ -442,6 +450,27 @@ fn fitted_from_accepted_chains_it_ranks_the_needed_capability_above_uniform() {
     // the partial-derivation features put the needed capability in the top 3 more often than the inputs alone
     assert!(same[3] > same_base[3], "{same:?} {same_base:?}");
     assert!(other[3] > other_base[3], "{other:?} {other_base:?}");
+}
+
+#[test]
+fn the_fitted_scorer_names_the_table_by_its_own_content_id() {
+    let lib = model_library();
+    let table = fitted(false);
+    let a = task(&lib, &[3, 4]);
+    let types = a.t.quantity;
+    let s = table.cycle_scorer(&types, Some(a.goal), &a.cands.caps);
+    let want = qlm_program::capability::Id::from_bytes(table.content_id());
+    assert_eq!(s.identity(), PolicyIdentity::Section(want));
+    assert_eq!(table.policy_identity(), PolicyIdentity::Section(want));
+    assert_eq!(
+        want.to_string(),
+        table.content_hex(),
+        "the same id as the table's hex form"
+    );
+    assert_eq!(s.when(), StepScore::Proposal);
+    // another table (fitted on the inputs alone) is another identity
+    let other = fitted(true);
+    assert_ne!(other.policy_identity(), table.policy_identity());
 }
 
 #[test]

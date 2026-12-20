@@ -3,8 +3,9 @@
 
 use qlm_alu::{Alu, AluOp, Limits, Value};
 use qlm_block::quantity::scorer::*;
-use qlm_block::quantity::{derive, Derivation, DerivationPolicy, DeriveConfig, Operand};
+use qlm_block::quantity::{derive, Derivation, DeriveConfig, Operand};
 use qlm_block::quantity::{QuantityLexicon, QuantityState};
+use qlm_block::DerivationPolicy;
 use serde_json::Value as Json;
 use std::ops::Range;
 use std::sync::Arc;
@@ -65,7 +66,13 @@ fn params(t: &Templates, words: usize) -> ScorerParams {
 fn scorer(t: Templates, vocab: &[&str]) -> Result<TemplateScorer, String> {
     let vocab: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
     let p = params(&t, vocab.len());
-    let data = ScorerData::new(t, p, &vocab, lexicon().number_words.keys())?;
+    let data = ScorerData::new(
+        qlm_block::PolicyIdentity::Caller,
+        t,
+        p,
+        &vocab,
+        lexicon().number_words.keys(),
+    )?;
     Ok(TemplateScorer::new(Arc::new(data)))
 }
 
@@ -81,6 +88,8 @@ fn config() -> DeriveConfig {
         max_abs: Some(Value::parse_bounded("1000000000", 64).unwrap()),
         bound_from: 2,
         capabilities: Vec::new(),
+        max_expansions: 100_000,
+        max_work: 1 << 40,
     }
 }
 
@@ -106,12 +115,15 @@ struct Expected<'a> {
 }
 
 impl DerivationPolicy for Expected<'_> {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         state: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
         if new.start == 0 {
             self.scorer.begin(state);
         }
@@ -148,10 +160,21 @@ fn features_equal_the_frozen_scorers() {
     let mut p = params(&t, vocab.len());
     p.word_classes = words.values().map(|c| c.as_i64().unwrap()).collect();
     let lex = lexicon();
-    let data = Arc::new(ScorerData::new(t, p, &vocab, lex.number_words.keys()).unwrap());
+    let data = Arc::new(
+        ScorerData::new(
+            qlm_block::PolicyIdentity::Caller,
+            t,
+            p,
+            &vocab,
+            lex.number_words.keys(),
+        )
+        .unwrap(),
+    );
     let mut chains = 0;
     for c in cases.as_array().unwrap() {
-        let state = QuantityState::read(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu()).unwrap();
+        let state =
+            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+                .unwrap();
         let mut e = Expected {
             scorer: TemplateScorer::new(data.clone()),
             items: c["items"].as_array().unwrap(),
@@ -163,12 +186,125 @@ fn features_equal_the_frozen_scorers() {
     assert!(chains > 1000, "{chains} derivations of two steps");
 }
 
+/// The evidence of every item (S2.2e-2) makes its score bit for bit, on the fixture's states.
+fn evidence_reproduces_scores(
+    state: &QuantityState,
+    cfg: &DeriveConfig,
+    s: &mut TemplateScorer,
+) -> usize {
+    let d = derive(state, s, cfg, &alu()).unwrap();
+    let ev = s.evidence(state, &d.items).unwrap();
+    assert_eq!(ev.len(), d.items.len());
+    for (i, (e, &score)) in ev.iter().zip(&d.scores).enumerate() {
+        assert_eq!(e.check(score), Ok(()), "item {i}: {:?}", d.items[i]);
+        // the earlier term is the item's derived operand, with that item's score
+        let derived = d.items[i].operands.iter().find_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        });
+        let earlier = e.terms.iter().find_map(|t| match t {
+            Term::Earlier { item, score } => Some((*item, *score)),
+            _ => None,
+        });
+        assert_eq!(earlier, derived.map(|j| (j, d.scores[j])), "item {i}");
+    }
+    // asking for evidence changes no score: the scorer scores again from the first item, the same bits
+    let again = derive(state, s, cfg, &alu()).unwrap();
+    assert_eq!(
+        again.scores.iter().map(|x| x.to_bits()).collect::<Vec<_>>(),
+        d.scores.iter().map(|x| x.to_bits()).collect::<Vec<_>>()
+    );
+    d.items.len()
+}
+
+#[test]
+fn every_items_evidence_makes_its_score_bit_for_bit() {
+    let cases = json(include_str!("fixtures/read_scorer/expected.json"));
+    let lex = lexicon();
+    let vocab = ["pens", "books", "bought", "lost", "tom"];
+    let mut s = scorer(templates(), &vocab).unwrap();
+    let mut n = 0;
+    for c in cases.as_array().unwrap() {
+        let state =
+            qlm_block::transitional::quantity_state(&strings::<Vec<_>>(&c["tokens"]), &lex, &alu())
+                .unwrap();
+        n += evidence_reproduces_scores(&state, &config(), &mut s);
+    }
+    assert!(n > 1000, "{n} items");
+}
+
+#[test]
+fn a_capability_derivations_evidence_makes_its_score() {
+    // the ALU's subtraction, then an acquired add (a program graph from a library) offered as a capability; it is
+    // named by the symbol the templates know it by
+    let add = qlm_program::capability::json::operation_from_json(&serde_json::json!({
+        "frame": {"data": 4, "constants": [0, 1]},
+        "nodes": [["ADD", 0, 1, 2, 4, 4, [1, 1, 1]]], "operations": [],
+        "interface": {"inputs": [1, 2], "output": 0, "memory": "none",
+                      "steps": {"base": 6, "per_unit": 4, "max": 16384}}}))
+    .unwrap();
+    let mut lib = qlm_program::capability::Library::new();
+    let id = lib.insert(&add).unwrap();
+    let lib = qlm_block::ModelLibrary::new(lib).unwrap();
+    let cap = (lib.invocable(
+        id,
+        "ADD",
+        qlm_block::quantity::Domain::NonNegativeIntegers,
+        100_000,
+        1 << 16,
+    ))
+    .unwrap();
+    let mut cfg = config();
+    cfg.ops = vec![AluOp::Sub];
+    cfg.capabilities = vec![cap];
+    let text = "tom had 6 pens . tom bought 3 pens . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let mut s = scorer(templates(), &["pens", "bought", "lost", "tom"]).unwrap();
+    let d = derive(&state, &mut s, &cfg, &alu()).unwrap();
+    assert!(
+        d.items.iter().any(|i| matches!(
+            &i.op,
+            Some(qlm_block::quantity::Transform::Capability { .. })
+        )),
+        "a capability derivation is among the items"
+    );
+    evidence_reproduces_scores(&state, &cfg, &mut s);
+}
+
+#[test]
+fn evidence_out_of_the_scorers_order_or_off_by_a_bit_is_refused() {
+    let text = "tom had 6 pens . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let mut s = scorer(templates(), &["pens", "lost", "tom"]).unwrap();
+    let d = derive(&state, &mut s, &config(), &alu()).unwrap();
+    let ev = s.evidence(&state, &d.items).unwrap();
+    // an item whose terms span two phases (a bucket and a dense term, or an earlier result and a bucket)
+    let phase = |t: &Term| match t {
+        Term::Earlier { .. } => 0,
+        Term::Bucket { .. } => 1,
+        Term::Dense { .. } => 2,
+    };
+    let (i, e) = (ev.iter().enumerate())
+        .find(|(_, e)| e.terms.first().map(phase) != e.terms.last().map(phase))
+        .expect("an item whose terms span two phases");
+    let mut swapped = e.clone();
+    swapped.terms.reverse();
+    assert!(matches!(
+        swapped.check(d.scores[i]),
+        Err(EvidenceError::Order { .. })
+    ));
+    let off = f64::from_bits(d.scores[i].to_bits() ^ 1);
+    assert!(matches!(e.check(off), Err(EvidenceError::Sum { .. })));
+}
+
 #[test]
 fn a_score_is_the_sum_of_its_terms_and_the_earlier_results() {
     let vocab = ["pens", "books", "bought", "lost", "tom"];
     let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
     let tokens: Vec<&str> = text.split(' ').collect();
-    let state = QuantityState::read(&tokens, &lexicon(), &alu()).unwrap();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
     let d = derive(
         &state,
         &mut scorer(templates(), &vocab).unwrap(),
@@ -215,7 +351,7 @@ fn a_scorer_starts_again_with_each_state() {
     let mut s = scorer(templates(), &["pens"]).unwrap();
     let read = |t: &str| {
         let w: Vec<&str> = t.split(' ').collect();
-        QuantityState::read(&w, &lexicon(), &alu()).unwrap()
+        qlm_block::transitional::quantity_state(&w, &lexicon(), &alu()).unwrap()
     };
     let (a, b) = (read("6 pens . 3 more . how many ?"), read("2 or 8 ?"));
     let first = derive(&a, &mut s, &config(), &alu()).unwrap().scores;
@@ -259,7 +395,14 @@ fn bad_data_is_refused() {
     let t = templates();
     let mut p = params(&t, 1);
     p.theta.pop();
-    assert!(ScorerData::new(t, p, &["pens".into()], []).is_err());
+    assert!(ScorerData::new(
+        qlm_block::PolicyIdentity::Caller,
+        t,
+        p,
+        &["pens".into()],
+        []
+    )
+    .is_err());
     let mut j = serde_json::to_value(templates()).unwrap();
     j["pair"][1]["key"][2]["flag"] = "in_ordr".into();
     assert!(serde_json::from_value::<Templates>(j).is_err());
@@ -270,7 +413,8 @@ fn an_operation_without_a_symbol_is_an_error() {
     let mut t = templates();
     t.op_symbols.remove("DIV");
     t.dense.retain(|d| d.op != "/");
-    let state = QuantityState::read(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
+    let state =
+        qlm_block::transitional::quantity_state(&["6", "pens", "3"], &lexicon(), &alu()).unwrap();
     let e = derive(
         &state,
         &mut scorer(t, &["pens"]).unwrap(),
@@ -312,7 +456,7 @@ fn the_full_fixture_is_reproduced() {
         let e = json(line);
         texts += 1;
         let toks: Vec<String> = strings(&e["tokens"]);
-        let state = QuantityState::read(&toks, lex, &alu).unwrap();
+        let state = qlm_block::transitional::quantity_state(&toks, lex, &alu).unwrap();
         let want: Vec<&Json> = (e["levels"].as_array().unwrap().iter())
             .flat_map(|l| l.as_array().unwrap())
             .collect();
@@ -382,4 +526,119 @@ fn the_full_fixture_is_reproduced() {
     }
     assert!(differ.is_empty(), "{} texts differ", differ.len());
     assert!(ds < 1e-9 && dp < 1e-9 && texts == 862, "{ds} {dp} {texts}");
+}
+
+/// The scorer's caches (an operand's features by operation, role and record; a dense term's value) are derived state:
+/// a cold scorer per item gives each item exactly the terms the warm scorer gave it, and the scores are the same.
+#[test]
+fn the_scorer_s_caches_are_derived_state_fresh_equals_cached() {
+    let vocab = ["pens", "books", "bought", "lost", "tom"];
+    let text = "tom had 6 pens . tom bought 3 books . tom lost 2 . how many pens ?";
+    let tokens: Vec<&str> = text.split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    let d = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert!(
+        d.items.len() > 20,
+        "a derivation set with repeated operands"
+    );
+    let mut warm = scorer(templates(), &vocab).unwrap();
+    warm.begin(&state);
+    let cached: Vec<Terms> = (0..d.items.len())
+        .map(|i| all_terms(&mut warm, &state, &d.items, i))
+        .collect();
+    for (i, want) in cached.iter().enumerate() {
+        let mut cold = scorer(templates(), &vocab).unwrap();
+        cold.begin(&state);
+        assert_eq!(&all_terms(&mut cold, &state, &d.items, i), want, "item {i}");
+    }
+    // and scoring again with a fresh scorer gives the same scores, bit for bit
+    let again = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(bits(&again.scores), bits(&d.scores));
+}
+
+#[test]
+fn a_read_names_its_search_and_its_policy() {
+    let vocab = ["pens"];
+    let tokens: Vec<&str> = "6 pens . 3 more . how many ?".split(' ').collect();
+    let state = qlm_block::transitional::quantity_state(&tokens, &lexicon(), &alu()).unwrap();
+    // given directly: no read_policy section, untracked
+    let d = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    // the run names its whole configuration (strategy and every bound), not only its strategy
+    assert_ne!(d.search, qlm_block::cycle::Search::EXHAUSTIVE.content_id());
+    let again = derive(
+        &state,
+        &mut scorer(templates(), &vocab).unwrap(),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(again.search, d.search, "one configuration, one id");
+    for change in [
+        |c: &mut DeriveConfig| c.beam += 1,
+        |c: &mut DeriveConfig| c.depth += 1,
+        |c: &mut DeriveConfig| c.max_expansions += 1,
+        |c: &mut DeriveConfig| c.max_work += 1,
+        |c: &mut DeriveConfig| c.ops.reverse(),
+        |c: &mut DeriveConfig| {
+            c.ops.pop();
+        },
+        |c: &mut DeriveConfig| c.max_abs = None,
+        |c: &mut DeriveConfig| c.bound_from += 1,
+    ] {
+        let mut cfg = config();
+        change(&mut cfg);
+        let other = derive(
+            &state,
+            &mut scorer(templates(), &vocab).unwrap(),
+            &cfg,
+            &alu(),
+        )
+        .unwrap();
+        assert_ne!(
+            other.search, d.search,
+            "a changed bound is a different search id"
+        );
+    }
+    assert_eq!(d.policy, qlm_block::PolicyIdentity::Caller);
+    // from a read_policy section: named by its content id
+    let t = templates();
+    let p = params(&t, vocab.len());
+    let vocab_s: Vec<String> = vocab.iter().map(|w| w.to_string()).collect();
+    let id = qlm_block::cycle::Search::PROPOSAL.content_id(); // any content id
+    let data = ScorerData::new(
+        qlm_block::PolicyIdentity::Section(id),
+        t,
+        p,
+        &vocab_s,
+        lexicon().number_words.keys(),
+    )
+    .unwrap();
+    let named = derive(
+        &state,
+        &mut TemplateScorer::new(Arc::new(data)),
+        &config(),
+        &alu(),
+    )
+    .unwrap();
+    assert_eq!(named.policy, qlm_block::PolicyIdentity::Section(id));
+    assert_eq!(named.scores, d.scores, "the name changes nothing scored");
 }

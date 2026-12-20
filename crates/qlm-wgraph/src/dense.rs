@@ -140,6 +140,14 @@ pub(crate) struct DenseState {
 }
 
 impl DenseState {
+    /// Every stored row: (its type, its node, its values), in no particular order.
+    pub(crate) fn rows_by_type(&self) -> impl Iterator<Item = (TypeId, NodeId, &[f64])> {
+        (self.stores.iter()).flat_map(|(&t, s)| {
+            (s.owners.iter().enumerate())
+                .map(move |(r, &n)| (t, n, &s.data[r * s.width..(r + 1) * s.width]))
+        })
+    }
+
     /// Values stored on nodes `n` with `keep(n)`.
     /// The values held by the rows of nodes from `start` on (a region's) that `keep` keeps. Visits those rows only
     /// ([`DenseStore::region_rows`]).
@@ -249,6 +257,21 @@ impl Graph {
             }
         }
         Ok(())
+    }
+
+    /// Whether `new_values` more dense values fit the current scope's `max_dense_values` (checked before a list of
+    /// writes makes any, so a refusal leaves the graph as it was).
+    pub fn room_for_dense(&self, new_values: usize) -> Result<(), StateError> {
+        let scope = self.scope()?;
+        match scope.dense_used.saturating_add(new_values) > scope.budgets.max_dense_values {
+            true => Err(StateError::Budget("max_dense_values")),
+            false => Ok(()),
+        }
+    }
+
+    /// Whether dense type `t` is declared as log-values (None: not declared).
+    pub fn dense_declared(&self, t: TypeId) -> Option<(usize, bool)> {
+        (self.state.dense.stores.get(&t)).map(|s| (s.width, s.log))
     }
 
     /// Node `n`'s vector of dense type `t`, if it has one.

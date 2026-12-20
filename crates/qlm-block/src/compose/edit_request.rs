@@ -1,0 +1,606 @@
+//! The one generic graph-edit entry point, [`ComposedSession::apply_graph_edit`]: a typed request
+//! ([`GraphEditRequest`]) applied through the session's logged edit route ([`super::graph_edit`]: checked whole before
+//! anything is written, logged under the record's interventions with Mode::Intervention provenance, the edited node
+//! marked, the session's caches at the position dropped), refused with a typed [`GraphEditError`] that leaves the
+//! graph, the caches and the edit log as they were.
+//!
+//! Every graph edit is a request of this entry point: a Token's word ([`GraphEditRequest::TokenSet`]), a mention's
+//! value or identity ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]: [`super::graph_edit`])
+//! and a slot of the slot memory ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
+//! [`GraphEditRequest::SlotClear`]: [`super::slot_edit`]), and the control edge ([`GraphEditRequest::ControlEdge`]: [`super::control_edit`]), a
+//! relation no read addresses. Each family's refusals are typed variants of
+//! [`GraphEditError`] (the Token edit's own, [`GraphEditError::Mention`], [`GraphEditError::Slot`]), and the route's
+//! own refusals, whatever the edit, are [`GraphEditError::Route`].
+//!
+//! A Token edit changes authoritative state: the Token's word. It is answered by reconstruction
+//! ([`super::reconstruct`]): the session's committed transitions are run again on a new session with the edited word
+//! folded into the push that made its Token, and the result is checked against the live session's authoritative state
+//! and swapped in whole, or refused ([`GraphEditError::Reconstruct`]) with the live session unchanged. Everything
+//! derived from the word downstream (the story's stores, the slot memory, the copy read's rows, the numeric read's
+//! state, every cache) is then what a session given the edited text from the start derives. The live graph is never
+//! edited in place: there is no other way a Token's word changes.
+//!
+//! The mention and slot edits are applied to the live graph through the edit route and committed to the session's
+//! log by logical key ([`super::reconstruct::LoggedEdit`]), at the push they were made at, so a later reconstruction
+//! re-applies them in order.
+use super::control_edit::{add_control_edge, ControlEditError};
+use super::edit_route::EditRouteError;
+use super::graph_edit::{
+    repoint, set_mention_value, token_held, GraphEdit, MentionEditError, OpenRead,
+};
+use super::numeric_step::MentionTypes;
+use super::reconstruct::{
+    Epoch, EpochError, KeyMap, LoggedEdit, LogicalKey, ReconstructError, Transition,
+};
+use super::slot_edit::{clear_slot, move_slot, set_slot, SlotEditError};
+use qlm_alu::Value;
+use qlm_wgraph::basics::NodeId;
+use qlm_wgraph::Graph;
+
+/// A graph edit, as a caller asks for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GraphEditRequest {
+    /// Token node `node`, of a completed sentence, takes word `token` (a word of the base vocabulary).
+    TokenSet { node: NodeId, token: u32 },
+    /// Mention `mention` takes value `value` (a number) ([`set_mention_value`]).
+    MentionValue { mention: NodeId, value: Value },
+    /// Mention `mention` is identified with `to` alone ([`repoint`]): a quantity mention with an earlier held Result,
+    /// a slot mention (a Token identified with Entities) with an Entity.
+    MentionRepoint { mention: NodeId, to: NodeId },
+    /// Slot `class` of entity `key` is set to the word `value`, at the memory's clock ([`set_slot`]).
+    SlotSet { key: u32, class: u32, value: u32 },
+    /// The value in slot `class` of entity `key` moves to the same slot of entity `to_key`, keeping its write time
+    /// ([`move_slot`]).
+    SlotMove { key: u32, class: u32, to_key: u32 },
+    /// Slot `class` of entity `key` is emptied ([`clear_slot`]).
+    SlotClear { key: u32, class: u32 },
+    /// The control edge `from --control.unused--> to` between two Token nodes, a relation no read addresses
+    /// ([`add_control_edge`]): the control arm of a graph-dependence comparison.
+    ControlEdge { from: NodeId, to: NodeId },
+    OccurrenceLinks {
+        distance: usize,
+        changes: Vec<crate::occurrence::Change<NodeId>>,
+    },
+}
+
+/// Why a graph edit was refused. Nothing was changed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum GraphEditError {
+    /// The node is not a Token node.
+    NotAToken(NodeId),
+    /// The Token is in the open sentence (a Token edit is of a completed sentence only).
+    OpenSentence {
+        node: NodeId,
+    },
+    /// END on either side: it closes a sentence, so the edit would change the sentence structure.
+    End,
+    /// The open vocabulary's stand-in for a spelled word, on either side (the word's spelling is document state the
+    /// edit would leave behind).
+    SpelledWord {
+        token: u32,
+    },
+    /// A token outside the base vocabulary.
+    OutsideVocabulary {
+        token: u32,
+    },
+    /// The Token mentions a quantity (its value is the mention's: edit the mention instead).
+    MentionsQuantity {
+        node: NodeId,
+    },
+    /// An open read holds every Token: an active offer, or the read of the current word start (as a mention edit's
+    /// [`super::graph_edit::HeldByOpenRead`]). The same edit is accepted once no read holds it.
+    Held {
+        node: NodeId,
+        by: OpenRead,
+    },
+    /// A region is open on the graph.
+    RegionOpen,
+    /// The session has no token graph (a Token edit needs one).
+    NoTokenGraph,
+    /// The reconstruction that answers a Token edit refused (nothing was changed).
+    Reconstruct(ReconstructError),
+    /// A node id of an earlier reconstruction epoch that no longer names a node: the node it named then is derived
+    /// (rebuilt, not carried). An authoritative node's id of an earlier epoch resolves to the same node
+    /// ([`super::reconstruct::Epochs`]).
+    StaleNodeId {
+        node: NodeId,
+        epoch: Epoch,
+    },
+    /// A request stamped with an epoch the session has not reached.
+    UnknownEpoch {
+        epoch: Epoch,
+    },
+    /// A bare node id (no epoch) once the session has adopted a reconstruction (`epoch`, the current one): it could
+    /// name whatever node holds that number now, so it is refused rather than read as current. A bare id is read
+    /// only in epoch 0.
+    UnstampedId {
+        node: NodeId,
+        epoch: Epoch,
+    },
+    /// An applied edit names a node that has no logical key (the edit cannot be committed by key).
+    Unkeyed {
+        node: NodeId,
+    },
+    /// A mention edit's refusal ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]).
+    Mention(MentionEditError),
+    /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
+    /// [`GraphEditRequest::SlotClear`]).
+    Slot(SlotEditError),
+    /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
+    Occurrence(crate::occurrence::Refusal),
+    Control(ControlEditError),
+    /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
+    /// budgets; or an applied edit that could not be marked).
+    Route(EditRouteError),
+}
+
+impl From<EditRouteError> for GraphEditError {
+    fn from(e: EditRouteError) -> Self {
+        GraphEditError::Route(e)
+    }
+}
+
+impl std::fmt::Display for GraphEditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GraphEditError::NotAToken(n) => write!(f, "node {n} is not a Token node"),
+            GraphEditError::OpenSentence { node } => write!(
+                f,
+                "Token {node} is in the open sentence: only a completed sentence's Tokens are edited"
+            ),
+            GraphEditError::End => {
+                f.write_str("END closes a sentence: a Token edit cannot write or replace it")
+            }
+            GraphEditError::SpelledWord { token } => write!(
+                f,
+                "token {token} stands for a spelled word: its spelling is not a Token edit's"
+            ),
+            GraphEditError::OutsideVocabulary { token } => {
+                write!(f, "token {token} is not a word of the base vocabulary")
+            }
+            GraphEditError::MentionsQuantity { node } => write!(
+                f,
+                "Token {node} mentions a quantity: edit the mention's value instead"
+            ),
+            GraphEditError::Held { node, by } => write!(
+                f,
+                "Token {node} is {}: {by:?}; edit it once no read is open",
+                super::graph_edit::HELD_BY_OPEN_READ
+            ),
+            GraphEditError::RegionOpen => f.write_str("a Token edit while a region is open"),
+            GraphEditError::NoTokenGraph => f.write_str("a Token edit needs the token graph"),
+            GraphEditError::Reconstruct(e) => write!(f, "the Token edit's reconstruction refused: {e}"),
+            GraphEditError::StaleNodeId { node, epoch } => write!(
+                f,
+                "node id {node} of {epoch} names a derived node (rebuilt, not carried): take it again"
+            ),
+            GraphEditError::UnstampedId { node, epoch } => write!(
+                f,
+                "node id {node} has no epoch, and the session is at {epoch}: take the id again (stamped)"
+            ),
+            GraphEditError::UnknownEpoch { epoch } => {
+                write!(f, "the session has not reached {epoch}")
+            }
+            GraphEditError::Unkeyed { node } => {
+                write!(f, "node {node} has no logical key: the edit cannot be committed")
+            }
+            GraphEditError::Mention(e) => e.fmt(f),
+            GraphEditError::Slot(e) => e.fmt(f),
+            GraphEditError::Occurrence(e) => write!(f, "occurrence edit {e:?}"),
+            GraphEditError::Control(e) => e.fmt(f),
+            GraphEditError::Route(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for GraphEditError {}
+
+/// What a Token edit is checked against: the end token, the open vocabulary's stand-in for a spelled word (none
+/// without one), and the open sentence's node (Tokens after it are the open sentence's).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TokenBounds {
+    pub(crate) end: u32,
+    pub(crate) spelled: Option<u32>,
+    pub(crate) open_from: NodeId,
+}
+
+impl TokenBounds {
+    /// `token` as a word a Token edit may write or replace.
+    fn word(&self, token: u32) -> Result<(), GraphEditError> {
+        if token == self.end {
+            return Err(GraphEditError::End);
+        }
+        if token > self.end {
+            return Err(GraphEditError::OutsideVocabulary { token });
+        }
+        if Some(token) == self.spelled {
+            return Err(GraphEditError::SpelledWord { token });
+        }
+        Ok(())
+    }
+}
+
+/// Token node `node` may take word `token`: its old word, or why not. Checked on the graph as it stands; nothing is
+/// written (the edit is a reconstruction).
+fn token_set_checked(
+    g: &Graph,
+    bounds: TokenBounds,
+    node: NodeId,
+    token: u32,
+) -> Result<u32, GraphEditError> {
+    bounds.word(token)?;
+    let is_token = g.token_nodes().binary_search(&node).is_ok();
+    let old = (g.token(node).filter(|_| is_token)).ok_or(GraphEditError::NotAToken(node))?;
+    let old = u32::try_from(old).map_err(|_| GraphEditError::NotAToken(node))?;
+    bounds.word(old)?;
+    if node >= bounds.open_from {
+        return Err(GraphEditError::OpenSentence { node });
+    }
+    if let Some(m) = MentionTypes::lookup(g) {
+        if g.out_edges(node).iter().any(|e| e.rel == m.mentions) {
+            return Err(GraphEditError::MentionsQuantity { node });
+        }
+    }
+    if g.open_regions() > 0 {
+        return Err(GraphEditError::RegionOpen);
+    }
+    if let Some(by) = token_held(g) {
+        return Err(GraphEditError::Held { node, by });
+    }
+    Ok(old)
+}
+
+/// Refuses, before it is applied, a mention edit naming a node of the graph (of `len` nodes) that has no logical key:
+/// its record could not be committed to the log. A node not on the graph is left to the edit's own refusal.
+fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), GraphEditError> {
+    if let GraphEditRequest::OccurrenceLinks { changes, .. } = edit {
+        for &node in changes.iter().flat_map(|c| c.nodes()) {
+            if node < len && keys.key(node).is_none() {
+                return Err(GraphEditError::Unkeyed { node });
+            }
+        }
+    }
+    let nodes: &[NodeId] = match edit {
+        GraphEditRequest::MentionValue { mention, .. } => &[*mention],
+        GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
+        GraphEditRequest::ControlEdge { from, to } => &[*from, *to],
+        _ => &[],
+    };
+    match nodes.iter().find(|&&n| n < len && keys.key(n).is_none()) {
+        Some(&node) => Err(GraphEditError::Unkeyed { node }),
+        None => Ok(()),
+    }
+}
+
+/// An applied edit's record as a logged intervention, by the logical keys of the nodes it names (`keys`); a slot
+/// set's write time is `at`.
+fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, GraphEditError> {
+    let key = |n: NodeId| (keys.key(n).cloned()).ok_or(GraphEditError::Unkeyed { node: n });
+    Ok(match record {
+        GraphEdit::MentionValue {
+            mention, old, new, ..
+        } => LoggedEdit::MentionValue {
+            mention: key(*mention)?,
+            value: new.clone(),
+            old: old.clone(),
+        },
+        GraphEdit::Repoint { mention, to, .. } => LoggedEdit::MentionRepoint {
+            mention: key(*mention)?,
+            to: key(*to)?,
+        },
+        &GraphEdit::SlotSet {
+            key: k,
+            class,
+            old,
+            new,
+            ..
+        } => LoggedEdit::SlotSet {
+            key: k,
+            class,
+            value: new,
+            old,
+            at,
+        },
+        &GraphEdit::SlotMove {
+            key: k,
+            to_key,
+            class,
+            ..
+        } => LoggedEdit::SlotMove {
+            key: k,
+            class,
+            to_key,
+        },
+        &GraphEdit::SlotClear { key: k, class, .. } => LoggedEdit::SlotClear { key: k, class },
+        GraphEdit::OccurrenceLinks { distance, changes } => LoggedEdit::OccurrenceLinks {
+            distance: *distance,
+            changes: changes
+                .iter()
+                .map(|c| c.by(|&n| key(n)))
+                .collect::<Result<_, _>>()?,
+        },
+        &GraphEdit::ControlEdge { from, to } => LoggedEdit::ControlEdge {
+            from: key(from)?,
+            to: key(to)?,
+        },
+        &GraphEdit::TokenSet { node, old, new } => LoggedEdit::TokenSet {
+            token: match key(node)? {
+                LogicalKey::Token(i) => i,
+                _ => return Err(GraphEditError::NotAToken(node)),
+            },
+            old,
+            word: new,
+        },
+    })
+}
+
+/// A graph edit request with the reconstruction epoch each of its node ids was taken in (`None`: a bare id, read only
+/// while the session is at epoch 0).
+#[derive(Clone, Debug, PartialEq)]
+pub struct EditAt {
+    pub request: GraphEditRequest,
+    pub stamps: Stamps,
+}
+
+/// The epochs of a request's node ids: `node` for its first (a Token edit's Token, a mention edit's mention, a control
+/// edge's `from`), `to` for a re-point's target and a control edge's `to`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Stamps {
+    pub node: Option<Epoch>,
+    pub to: Option<Epoch>,
+}
+
+impl From<GraphEditRequest> for EditAt {
+    fn from(request: GraphEditRequest) -> EditAt {
+        EditAt {
+            request,
+            stamps: Stamps::default(),
+        }
+    }
+}
+
+impl GraphEditRequest {
+    /// This request, its node ids taken in `epoch` ([`super::ComposedSession::epoch`]).
+    pub fn at(self, epoch: Epoch) -> EditAt {
+        EditAt {
+            request: self,
+            stamps: Stamps {
+                node: Some(epoch),
+                to: Some(epoch),
+            },
+        }
+    }
+}
+
+impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M> {
+    /// Applies graph edit `edit` through the logged edit route; refused, typed, with nothing changed. Its node ids are
+    /// read in the epoch it names ([`EditAt`]; a bare request: the current epoch).
+    pub fn apply_graph_edit(&mut self, edit: impl Into<EditAt>) -> Result<(), GraphEditError> {
+        let edit = self.resolve_epoch(edit.into())?;
+        self.transition(|s| s.apply_request(edit))
+    }
+
+    /// Applies `edit`, one request ([`super::ComposedSession::transition`]: a refusal after the graph was changed is
+    /// rolled back). A Token edit is a reconstruction ([`Self::apply_token_set`]); a mention or slot edit goes through
+    /// the edit route and is committed to the log.
+    fn apply_request(&mut self, edit: GraphEditRequest) -> Result<(), GraphEditError> {
+        use GraphEditError::{Control, Mention, Slot};
+        // the logical keys of the nodes it names, taken before anything is written: a node without one is refused
+        // here, with nothing changed (the edit could not be committed to the log by key)
+        let keys = KeyMap::of(&self.document().graph(), &self.log);
+        keyed(&keys, &edit, self.document().graph().len())?;
+        let start = (
+            self.document().graph().len(),
+            self.document().graph().token_nodes().len(),
+        );
+        let at = super::slot_edit::clock(&self.document().graph()).map_err(GraphEditError::Slot)?;
+        match edit {
+            GraphEditRequest::TokenSet { node, token } => return self.apply_token_set(node, token),
+            GraphEditRequest::MentionValue { mention, value } => {
+                self.edit_graph(|g| set_mention_value(g, mention, value).map_err(Mention))
+            }
+            GraphEditRequest::MentionRepoint { mention, to } => {
+                self.edit_graph(|g| repoint(g, mention, to).map_err(Mention))
+            }
+            GraphEditRequest::SlotSet { key, class, value } => {
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    set_slot(g, &cfg, (limits.0, &limits.1), key, class, value).map_err(Slot)
+                })
+            }
+            GraphEditRequest::SlotMove { key, class, to_key } => {
+                let (cfg, limits) = self.slots_to_edit()?;
+                self.edit_graph(|g| {
+                    move_slot(g, &cfg, (limits.0, &limits.1), key, class, to_key).map_err(Slot)
+                })
+            }
+            GraphEditRequest::SlotClear { key, class } => {
+                let (cfg, _) = self.slots_to_edit()?;
+                self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
+            }
+            GraphEditRequest::OccurrenceLinks { distance, changes } => {
+                let read = self
+                    .occurrence_read()
+                    .ok_or(GraphEditError::Occurrence(
+                        crate::occurrence::Refusal::Undeclared,
+                    ))?
+                    .clone();
+                self.edit_graph(|g| {
+                    read.edit(g, distance, &changes)
+                        .map_err(GraphEditError::Occurrence)?;
+                    Ok(GraphEdit::OccurrenceLinks { distance, changes })
+                })
+            }
+            GraphEditRequest::ControlEdge { from, to } => {
+                self.edit_graph(|g| add_control_edge(g, from, to).map_err(Control))
+            }
+        }?;
+        // committed to the log by the logical keys taken before it was applied (checked then)
+        let record = self.graph_edits.len() - 1;
+        let edit = match logged(&self.graph_edits[record], &keys, at) {
+            Ok(edit) => edit,
+            Err(e) => {
+                // unreachable: `keyed` checked every node the record names. Were it reached, the graph would no
+                // longer be its log's, and the transition rolls it back
+                self.incomplete = true;
+                return Err(e);
+            }
+        };
+        self.commit(Transition::Intervention { edit, record }, start);
+        Ok(())
+    }
+
+    /// `edit`'s request with every node id it names read in the epoch it was stamped with
+    /// ([`super::reconstruct::Epochs`]); refused, typed, when one names a derived node of an earlier epoch, the epoch
+    /// is unknown, or a bare id is given once the session has adopted a reconstruction.
+    fn resolve_epoch(&self, edit: EditAt) -> Result<GraphEditRequest, GraphEditError> {
+        let current = self.epochs.current();
+        let resolve = |n: NodeId, stamp: Option<Epoch>| match stamp {
+            None if current == Epoch::default() => Ok(n),
+            None => Err(GraphEditError::UnstampedId {
+                node: n,
+                epoch: current,
+            }),
+            Some(epoch) => self.epochs.resolve(n, epoch).map_err(|e| match e {
+                EpochError::Stale { node } => GraphEditError::StaleNodeId { node, epoch },
+                EpochError::Unknown { epoch } => GraphEditError::UnknownEpoch { epoch },
+            }),
+        };
+        let s = edit.stamps;
+        Ok(match edit.request {
+            GraphEditRequest::TokenSet { node, token } => GraphEditRequest::TokenSet {
+                node: resolve(node, s.node)?,
+                token,
+            },
+            GraphEditRequest::MentionValue { mention, value } => GraphEditRequest::MentionValue {
+                mention: resolve(mention, s.node)?,
+                value,
+            },
+            GraphEditRequest::MentionRepoint { mention, to } => GraphEditRequest::MentionRepoint {
+                mention: resolve(mention, s.node)?,
+                to: resolve(to, s.to)?,
+            },
+            GraphEditRequest::OccurrenceLinks { distance, changes } => {
+                GraphEditRequest::OccurrenceLinks {
+                    distance,
+                    changes: changes
+                        .iter()
+                        .map(|c| c.by(|&n| resolve(n, s.node)))
+                        .collect::<Result<_, _>>()?,
+                }
+            }
+            GraphEditRequest::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
+                from: resolve(from, s.node)?,
+                to: resolve(to, s.to)?,
+            },
+            slot => slot,
+        })
+    }
+
+    /// A Token edit, answered by reconstruction: checked on the live graph, then the committed transitions are run with
+    /// the edited word on a new session, which is checked against the live session's authoritative state and swapped
+    /// in whole. Refused, typed, with nothing changed.
+    fn apply_token_set(&mut self, node: NodeId, token: u32) -> Result<(), GraphEditError> {
+        self.editable()?;
+        let bounds = self
+            .token_edit_bounds()
+            .ok_or(GraphEditError::NoTokenGraph)?;
+        let (old, keys) = {
+            let shared = self.document().shared();
+            let g = (shared.try_borrow()).map_err(|_| EditRouteError::GraphBorrowed)?;
+            (
+                token_set_checked(&g, bounds, node, token)?,
+                KeyMap::of(&g, &self.log),
+            )
+        };
+        let record = GraphEdit::TokenSet {
+            node,
+            old,
+            new: token,
+        };
+        let edit = logged(&record, &keys, 0)?;
+        let pending = super::reconstruct::Pending { edit, record };
+        let side = (self.replay(Some(&pending))).map_err(GraphEditError::Reconstruct)?;
+        self.check_reconstruction(&side, Some(&pending))
+            .map_err(GraphEditError::Reconstruct)?;
+        self.adopt(side);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use qlm_wgraph::Predict;
+
+    /// "0 1 END 2": the open sentence's node past them.
+    fn graph() -> (Graph, TokenBounds) {
+        let mut g = Graph::new(&[], vec![], vec![0; 4], 3, true, Predict::Final);
+        for tok in [0, 1, 3, 2] {
+            g.add(tok);
+        }
+        let bounds = TokenBounds {
+            end: 3,
+            spelled: None,
+            open_from: 3,
+        };
+        (g, bounds)
+    }
+
+    #[test]
+    fn a_token_edit_is_checked_without_writing() {
+        let (g, bounds) = graph();
+        assert_eq!(token_set_checked(&g, bounds, 0, 1), Ok(0));
+        assert_eq!(g.token(0), Some(0), "the check writes nothing");
+    }
+
+    #[test]
+    fn a_token_edit_refuses_end_the_open_sentence_and_non_tokens() {
+        let (g, bounds) = graph();
+        assert_eq!(
+            token_set_checked(&g, bounds, 0, 3),
+            Err(GraphEditError::End)
+        );
+        assert_eq!(
+            token_set_checked(&g, bounds, 2, 1),
+            Err(GraphEditError::End)
+        );
+        assert_eq!(
+            token_set_checked(&g, bounds, 3, 1),
+            Err(GraphEditError::OpenSentence { node: 3 })
+        );
+        assert_eq!(
+            token_set_checked(&g, bounds, 0, 9),
+            Err(GraphEditError::OutsideVocabulary { token: 9 })
+        );
+        assert_eq!(
+            token_set_checked(&g, bounds, 9, 1),
+            Err(GraphEditError::NotAToken(9))
+        );
+    }
+
+    /// A mention edit naming a node of the graph with no logical key is refused before anything is written; a node
+    /// not on the graph is left to the edit's own refusal; slot edits name no node.
+    #[test]
+    fn an_unkeyed_node_is_refused_before_the_edit() {
+        use super::super::reconstruct::KeyMap;
+        let keys = KeyMap::default();
+        let value = qlm_alu::Value::int(1);
+        let mention = |mention| GraphEditRequest::MentionValue {
+            mention,
+            value: value.clone(),
+        };
+        assert_eq!(
+            keyed(&keys, &mention(0), 1),
+            Err(GraphEditError::Unkeyed { node: 0 })
+        );
+        assert_eq!(keyed(&keys, &mention(5), 1), Ok(()));
+        let repoint = GraphEditRequest::MentionRepoint { mention: 3, to: 0 };
+        assert_eq!(
+            keyed(&keys, &repoint, 2),
+            Err(GraphEditError::Unkeyed { node: 0 })
+        );
+        let slot = GraphEditRequest::SlotClear { key: 0, class: 0 };
+        assert_eq!(keyed(&keys, &slot, 9), Ok(()));
+    }
+}

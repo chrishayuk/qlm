@@ -10,10 +10,12 @@
 //! (`('neg', 1, False, True)`), modulo `buckets`. Two keys may share a weight.
 
 mod document;
+mod evidence;
 mod templates;
 
-use super::derive::{Derivation, DerivationPolicy, Operand};
+use super::derive::{Derivation, Operand};
 use super::QuantityState;
+use crate::cycle::{DerivationPolicy, PolicyError, PolicyIdentity};
 use document::Document;
 use num_traits::ToPrimitive;
 use std::collections::{HashMap, HashSet};
@@ -21,6 +23,7 @@ use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
+pub use evidence::{Evidence, EvidenceError, Term};
 pub use templates::{Count, Cue, DenseBlock, Flag, Over, Part, Template, Templates, Words};
 
 /// The fitted parameters, and the tables the templates read.
@@ -40,6 +43,8 @@ pub struct ScorerParams {
 /// A scorer's data, checked; shared by the sessions that use it.
 #[derive(Debug)]
 pub struct ScorerData {
+    /// Which policy these parameters are: a `read_policy` section's, or a caller's (given directly, untracked).
+    policy: PolicyIdentity,
     templates: Templates,
     params: ScorerParams,
     words: HashMap<String, usize>,
@@ -48,8 +53,16 @@ pub struct ScorerData {
 }
 
 impl ScorerData {
-    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's.
+    /// Which policy these parameters are.
+    pub fn policy(&self) -> PolicyIdentity {
+        self.policy
+    }
+
+    /// `vocab` gives the word ids of the classes and vectors; `number_words` is the lexicon's. `policy` says which
+    /// policy these parameters are (a loader states the section's content id; a caller states Caller): required, so
+    /// none is untracked by default.
     pub fn new<'a>(
+        policy: PolicyIdentity,
         templates: Templates,
         mut params: ScorerParams,
         vocab: &[String],
@@ -81,6 +94,7 @@ impl ScorerData {
             normalise(v);
         }
         Ok(ScorerData {
+            policy,
             words: (vocab[..n].iter().cloned().zip(0..)).collect(),
             function_words: templates.function_words.iter().cloned().collect(),
             number_words: number_words.into_iter().cloned().collect(),
@@ -138,6 +152,7 @@ pub struct TemplateScorer {
     /// An operand's features, by (operation, role, record).
     operands: HashMap<(String, usize, usize), Vec<u32>>,
     dense: HashMap<DenseTerm, f64>,
+    vectors: std::collections::BTreeMap<Option<usize>, Vec<f64>>,
 }
 
 /// What a template's parts are evaluated on.
@@ -160,7 +175,13 @@ impl TemplateScorer {
             scores: Vec::new(),
             operands: HashMap::new(),
             dense: HashMap::new(),
+            vectors: Default::default(),
         }
+    }
+
+    /// The scorer's data (shared).
+    pub fn data(&self) -> Arc<ScorerData> {
+        self.data.clone()
     }
 
     /// Start a state: its first level is scored next.
@@ -169,6 +190,7 @@ impl TemplateScorer {
         self.scores.clear();
         self.operands.clear();
         self.dense.clear();
+        self.vectors.clear();
     }
 
     /// The terms of `items[i]`, without those of the earlier result it extends.
@@ -177,13 +199,13 @@ impl TemplateScorer {
         state: &QuantityState,
         items: &[Derivation],
         i: usize,
-    ) -> Result<Terms, String> {
+    ) -> Result<Terms, PolicyError> {
         let (data, item) = (self.data.clone(), &items[i]);
         let t = &data.templates;
         let op = match &item.op {
             None => "",
             Some(x) => (t.op_symbols.get(&x.name()))
-                .ok_or_else(|| format!("the read policy has no symbol for {}", x.name()))?,
+                .ok_or_else(|| PolicyError::MissingSymbol { op: x.name() })?,
         };
         let mut facts = Facts {
             state,
@@ -232,8 +254,8 @@ impl TemplateScorer {
         Ok(out)
     }
 
-    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), String> {
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+    fn add(&self, group: &[Template], f: &Facts, out: &mut Vec<u32>) -> Result<(), PolicyError> {
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let sentence = f.record.map_or(0, |r| f.state.records[r].sentence);
         for t in group {
             if t.role.as_ref().is_some_and(|r| r != f.role) {
@@ -286,11 +308,11 @@ impl TemplateScorer {
         crc32(s.as_bytes()) % self.data.templates.buckets
     }
 
-    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, String> {
+    fn dense_value(&mut self, state: &QuantityState, term: DenseTerm) -> Result<f64, PolicyError> {
         if let Some(x) = self.dense.get(&term) {
             return Ok(*x);
         }
-        let doc = self.doc.as_ref().ok_or("the scorer has no state")?;
+        let doc = self.doc.as_ref().ok_or(PolicyError::NoState)?;
         let words = Words {
             of: if term.1.is_some() {
                 Over::Sentence
@@ -299,11 +321,78 @@ impl TemplateScorer {
             },
             skip_shared_units: true,
         };
-        let v = (self.data).vector(doc.words(words, term.1.unwrap_or(0), state, &self.data));
+        let v = self.vectors.entry(term.1).or_insert_with(|| {
+            self.data
+                .vector(doc.words(words, term.1.unwrap_or(0), state, &self.data))
+        });
         let w = &self.data.params.dense[term.0 * v.len()..];
         let x = v.iter().zip(w).map(|(a, b)| a * b).sum();
         self.dense.insert(term, x);
         Ok(x)
+    }
+}
+
+impl TemplateScorer {
+    /// The earlier item `items[i]` extends (its derived operand), if any; refused unless it comes before `i` (items are
+    /// scored in order, so its score is known).
+    fn earlier(&self, items: &[Derivation], i: usize) -> Result<Option<usize>, PolicyError> {
+        let j = items[i].operands.iter().find_map(|o| match o {
+            Operand::Derived(j) => Some(*j),
+            _ => None,
+        });
+        match j {
+            Some(j) if j >= i || j >= self.scores.len() => Err(PolicyError::ExtendsUnscored {
+                item: i,
+                operand: j,
+            }),
+            _ => Ok(j),
+        }
+    }
+
+    /// Consume the vectors of a completed evidence pass. Only used on a discarded scorer.
+    pub(crate) fn take_vectors(&mut self) -> std::collections::BTreeMap<Option<usize>, Vec<f64>> {
+        std::mem::take(&mut self.vectors)
+    }
+
+    /// The evidence of every item of a state (S2.2e-2, req 40): each item's terms, with the values the score adds, in
+    /// the scorer's order, scored from the first item as [`DerivationPolicy::score`] scores them. Each evidence's total
+    /// is its item's score, bit for bit: both are [`evidence::combine`]. Resets scoring state. Only call on a fresh scorer.
+    pub fn evidence(
+        &mut self,
+        state: &QuantityState,
+        items: &[Derivation],
+    ) -> Result<Vec<Evidence>, PolicyError> {
+        self.begin(state);
+        let mut out = Vec::with_capacity(items.len());
+        for i in 0..items.len() {
+            let t = self.terms(state, items, i)?;
+            let mut terms = Vec::with_capacity(1 + t.features.len() + t.dense.len());
+            if let Some(j) = self.earlier(items, i)? {
+                terms.push(Term::Earlier {
+                    item: j,
+                    score: self.scores[j],
+                });
+            }
+            let theta = &self.data.params.theta;
+            terms.extend((t.features.iter()).map(|&f| Term::Bucket {
+                bucket: f,
+                weight: theta[f as usize],
+            }));
+            for &(block, sentence) in &t.dense {
+                let value = self.dense_value(state, (block, sentence))?;
+                terms.push(Term::Dense {
+                    block,
+                    sentence,
+                    value,
+                });
+            }
+            let e = Evidence { terms };
+            // the terms are built in the scorer's order, so their total is the score
+            let s = e.total().map_err(PolicyError::Evidence)?;
+            self.scores.push(s);
+            out.push(e);
+        }
+        Ok(out)
     }
 }
 
@@ -364,32 +453,34 @@ fn crc32(bytes: &[u8]) -> u32 {
 }
 
 impl DerivationPolicy for TemplateScorer {
+    fn identity(&self) -> PolicyIdentity {
+        self.data.policy
+    }
+
     /// A state's items, level by level from the first.
     fn score(
         &mut self,
         state: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, PolicyError> {
         if new.start == 0 {
             self.begin(state);
         }
         if new.start != self.scores.len() {
-            return Err("the scorer was not given every earlier level".into());
+            return Err(PolicyError::LevelOrder {
+                start: new.start,
+                scored: self.scores.len(),
+            });
         }
         for i in new.clone() {
             let t = self.terms(state, items, i)?;
-            let from = (items[i].operands.iter()).find_map(|o| match o {
-                Operand::Derived(j) => Some(self.scores[*j]),
-                _ => None,
-            });
-            let mut s = from.unwrap_or(0.0);
-            s += (t.features.iter())
-                .map(|f| self.data.params.theta[*f as usize])
-                .sum::<f64>();
-            for d in t.dense {
-                s += self.dense_value(state, d)?;
-            }
+            let from = self.earlier(items, i)?.map(|j| self.scores[j]);
+            let dense = (t.dense.iter())
+                .map(|&d| self.dense_value(state, d))
+                .collect::<Result<Vec<f64>, _>>()?;
+            let theta = &self.data.params.theta;
+            let s = evidence::combine(from, t.features.iter().map(|f| theta[*f as usize]), dense);
             self.scores.push(s);
         }
         Ok(self.scores[new].to_vec())

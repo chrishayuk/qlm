@@ -156,7 +156,8 @@ fn a_commit_keeps_the_closure_and_rewrites_references() {
         vec![Edge {
             rel: from,
             dst: a2,
-            weight: 0.5
+            weight: 0.5,
+            qualifier: None
         }]
     );
     assert_eq!(
@@ -164,7 +165,8 @@ fn a_commit_keeps_the_closure_and_rewrites_references() {
         vec![Edge {
             rel: from,
             dst: q,
-            weight: 1.0
+            weight: 1.0,
+            qualifier: None
         }]
     );
     assert_eq!(g.model_ref(b2), Some(cid));
@@ -414,4 +416,66 @@ fn a_dense_write_before_the_open_region_is_refused_and_a_commit_keeps_exactly_th
     g.discard_region(&r).unwrap();
     assert_eq!(g.dense_rows(t).unwrap().len(), 2);
     assert_eq!(g.dense(c2, t), Some(&[7.0, 8.0][..]));
+}
+
+/// Node ids only grow: whatever regions open, commit (keeping any subset) or discard, a node made later has a larger
+/// id than every live node made before it. A temporal check by id (a re-point refused to a Result written after
+/// its mention) depends on it, and ids released by a closed region are reused.
+#[test]
+fn node_ids_follow_creation_order_through_region_reuse() {
+    let mut g = Graph::new(&[], vec![], vec![], 0, true, Predict::Final);
+    g.set_state_budgets(budgets(10_000, 4));
+    let seq = g.types.id("seq");
+    let mut made = 0i64;
+    let (mut highest, mut reused) = (None::<NodeId>, 0usize);
+    let mut open: Vec<Region> = Vec::new();
+    let mut rng = 0x2545f4914f6cdd1du64;
+    let mut next = |n: u64| {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        rng % n
+    };
+    let order_holds = |g: &Graph| {
+        let seqs: Vec<i64> = (0..g.len() as NodeId)
+            .filter_map(|n| match g.attr(n, seq) {
+                Some(Exact::Int(i)) => Some(i64::try_from(i.clone()).unwrap()),
+                _ => None,
+            })
+            .collect();
+        seqs.windows(2).all(|w| w[0] < w[1])
+    };
+    for _ in 0..3000 {
+        match next(6) {
+            0..=2 => {
+                let n = g
+                    .add_node(NodeKind::Result, prov(Mode::Supplied, "n"))
+                    .unwrap();
+                // an id a released node once had
+                reused += usize::from(highest.is_some_and(|h| n <= h));
+                highest = highest.max(Some(n));
+                g.set_attr(n, seq, int(made)).unwrap();
+                made += 1;
+            }
+            3 if open.len() < 3 => open.push(g.open_region(budgets(10_000, 4)).unwrap()),
+            4 if !open.is_empty() => {
+                let r = open.pop().unwrap();
+                let keep: Vec<NodeId> = (r.start()..g.len() as NodeId)
+                    .filter(|_| next(2) == 0)
+                    .collect();
+                g.commit_region(&r, &keep).unwrap();
+            }
+            5 if !open.is_empty() => {
+                let r = open.pop().unwrap();
+                g.discard_region(&r).unwrap();
+            }
+            _ => {}
+        }
+        assert!(
+            order_holds(&g),
+            "ids out of creation order after {made} nodes"
+        );
+    }
+    assert!(made > 500);
+    assert!(reused > 0, "the walk reused a released id");
 }

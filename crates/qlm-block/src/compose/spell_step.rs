@@ -19,7 +19,9 @@
 //! SPELL, EOW and moving the unknown word's mass to SPELL are mechanics of the vocabulary, not decisions about
 //! language.
 
-use crate::cycle::{Operator, Output, Physical, Settlement};
+use crate::cycle::{
+    apply_writes, AppliedWrites, GraphWrite, Operator, Output, Physical, Place, Settlement,
+};
 use crate::spell::{kernel, CharNgram, SpellParams, SpellVocab};
 use qlm_program::capability::Id;
 use qlm_program::template::ContentHasher;
@@ -31,16 +33,22 @@ use std::sync::Arc;
 pub const SPELL_STEP_SEMANTICS: &str = "qlm-block/spell-step/1";
 
 /// Rows on a spelled word's Token node.
+/// The family of the open vocabulary's rows and relations: every name of it starts with this.
+pub const SPELL_PREFIX: &str = "spell.";
 pub const SPELL_KEY: &str = "spell.key";
 pub const SPELL_LENGTH: &str = "spell.length";
 /// Rows and the relation of the word being spelled (inside its region).
 pub const SPELL_QUERY: &str = "spell.query";
 pub const SPELL_SYMBOL: &str = "spell.symbol";
+/// The operation a spelled word's Goal records as its provenance.
+pub const SPELL_OP: &str = "spell";
 pub const SPELL_NEXT: &str = "spell.next";
+
+const WORD_ROWS: &str = "spell.word.";
 
 /// The dense type of a spelled word of `n` symbols.
 pub fn spell_word(n: usize) -> String {
-    format!("spell.word.{n}")
+    format!("{WORD_ROWS}{n}")
 }
 
 fn spell_weights(m: usize) -> String {
@@ -177,40 +185,48 @@ impl SpellStep {
         Some((row.iter().map(|&k| self.vocab.symbols[k as usize])).collect())
     }
 
-    /// The remembered spellings in first-seen order, each with its occurrences.
-    fn remembered_nodes(&self, g: &Graph) -> Vec<Remembered> {
-        let mut out: Vec<Remembered> = Vec::new();
-        let Some(len) = g.types.get(SPELL_LENGTH) else {
-            return out;
+    fn candidates(g: &Graph) -> Option<qlm_wgraph::policies::TypedNodes<'static>> {
+        Some(qlm_wgraph::policies::TypedNodes::Sequences {
+            length: g.types.get(SPELL_LENGTH)?,
+            rows: WORD_ROWS,
+        })
+    }
+
+    /// Occurrences are grouped by the same graph policy that reads the Goal.
+    fn remembered_nodes(&self, g: &Graph) -> Result<Vec<Remembered>, String> {
+        let Some(candidates) = Self::candidates(g) else {
+            return Ok(vec![]);
         };
-        for (i, &n) in g.token_nodes().iter().enumerate() {
-            let Some(&[l]) = g.dense(n, len).and_then(|r| <&[f64; 1]>::try_from(r).ok()) else {
-                continue;
-            };
-            let Some(row) = (g.types.get(&spell_word(l as usize))).and_then(|t| g.dense(n, t))
-            else {
-                continue;
-            };
-            let word: Vec<u16> = row.iter().map(|&k| k as u16).collect();
-            match out.iter_mut().find(|r| r.word == word) {
-                Some(r) => r.at.push((i, n)),
-                None => out.push(Remembered {
-                    word,
-                    at: vec![(i, n)],
-                }),
-            }
-        }
-        out
+        let groups = candidates
+            .occurrences(g)
+            .map_err(|e| format!("spelling candidates: {e:?}"))?;
+        groups
+            .into_iter()
+            .map(|group| {
+                let n = group[0].1;
+                let len = g.types.get(SPELL_LENGTH).ok_or("missing length")?;
+                let width = g.dense(n, len).ok_or("missing length row")?[0] as usize;
+                let row = g
+                    .types
+                    .get(&spell_word(width))
+                    .and_then(|t| g.dense(n, t))
+                    .ok_or("missing sequence")?;
+                let word = row.iter().map(|&s| s as u16).collect();
+                Ok(Remembered { word, at: group })
+            })
+            .collect()
     }
 
     /// The spellings remembered, with their occurrence counts, in first-seen order.
-    pub fn remembered(&self, g: &Graph) -> Vec<(String, usize)> {
-        (self.remembered_nodes(g).iter())
+    pub fn remembered(&self, g: &Graph) -> Result<Vec<(String, usize)>, String> {
+        Ok(self
+            .remembered_nodes(g)?
+            .iter()
             .map(|r| {
                 let w = r.word.iter().map(|&k| self.vocab.symbols[k as usize]);
                 (w.collect(), r.at.len())
             })
-            .collect()
+            .collect())
     }
 
     /// SPELL: opens the word's region and writes its Goal, with the position's key (from the base distribution
@@ -222,7 +238,7 @@ impl SpellStep {
         lp: &[f64],
         origin: Option<Mode>,
         max_symbols: usize,
-    ) -> Result<(Region, NodeId), String> {
+    ) -> Result<(Region, NodeId, AppliedWrites), String> {
         let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
         if lp.len() != self.vocab.base {
             return Err("SPELL needs the base log-probabilities here".into());
@@ -230,7 +246,7 @@ impl SpellStep {
         let query: Vec<f64> = kernel::key_of(lp).iter().map(|&x| x as f64).collect();
         let now = g.token_nodes().len() as u64;
         let key = g.types.get(SPELL_KEY);
-        let weights: Vec<f64> = (self.remembered_nodes(g).iter())
+        let weights: Vec<f64> = (self.remembered_nodes(g)?.iter())
             .map(|r| {
                 r.at.iter().fold(0.0, |x, &(i, n)| {
                     let k = key.and_then(|t| g.dense(n, t)).unwrap_or(&[]);
@@ -257,24 +273,32 @@ impl SpellStep {
                 max_dense_values: query.len() + weights.len() + 2 * max_symbols + 1,
             })
             .map_err(e)?;
-        let written = (|| {
-            let prov = Provenance {
+        let goal = Place::New(0);
+        let mut writes = vec![GraphWrite::Node {
+            kind: NodeKind::Goal,
+            provenance: Provenance {
                 mode: origin.unwrap_or(Mode::Observed),
                 by: None,
-                op: "spell".into(),
-            };
-            let goal = g.add_node(NodeKind::Goal, prov).map_err(e)?;
-            g.set_dense(goal, tq, &query).map_err(e)?;
-            if let Some(tw) = tw {
-                g.set_dense(goal, tw, &weights).map_err(e)?;
-            }
-            Ok(goal)
-        })();
-        match written {
-            Ok(goal) => Ok((region, goal)),
+                op: SPELL_OP.into(),
+            },
+        }];
+        writes.push(GraphWrite::Row {
+            at: goal.clone(),
+            name: g.types.name(tq).into(),
+            values: query,
+        });
+        if let Some(tw) = tw {
+            writes.push(GraphWrite::Row {
+                at: goal,
+                name: g.types.name(tw).into(),
+                values: weights,
+            });
+        }
+        match apply_writes(g, None, &writes) {
+            Ok(applied) => Ok((region, applied.nodes[0].1, applied)),
             Err(x) => {
                 g.discard_region(&region).map_err(e)?;
-                Err(x)
+                Err(format!("the spelled word's state: {x}"))
             }
         }
     }
@@ -288,8 +312,7 @@ impl SpellStep {
         goal: NodeId,
         tok: u32,
         origin: Option<Mode>,
-    ) -> Result<(), String> {
-        let e = |e: qlm_wgraph::StateError| format!("the spelled word's state: {e:?}");
+    ) -> Result<AppliedWrites, String> {
         let k = (self.vocab.char_symbol(tok)).ok_or_else(|| {
             format!("token {tok} is not a character or EOW inside a spelled word")
         })?;
@@ -301,16 +324,30 @@ impl SpellStep {
         while let Some(e) = g.out_edges(last).iter().find(|e| e.rel == next) {
             last = e.dst;
         }
-        g.room_for(1, &[(last, 1)]).map_err(e)?;
-        let prov = Provenance {
-            mode: origin.unwrap_or(Mode::Observed),
-            by: None,
-            op: "spell.symbol".into(),
-        };
-        let n = g.add_node(NodeKind::Result, prov).map_err(e)?;
-        g.set_dense(n, sym, &[k as f64, log_n + ng[k].ln()])
-            .map_err(e)?;
-        g.add_edge(last, next, n, 1.0).map_err(e)
+        // one list: the symbol's node, its row and the edge from the last (room for all is checked first)
+        let symbol = Place::New(0);
+        let writes = [
+            GraphWrite::Node {
+                kind: NodeKind::Result,
+                provenance: Provenance {
+                    mode: origin.unwrap_or(Mode::Observed),
+                    by: None,
+                    op: SPELL_SYMBOL.into(),
+                },
+            },
+            GraphWrite::Row {
+                at: symbol.clone(),
+                name: g.types.name(sym).into(),
+                values: vec![k as f64, log_n + ng[k].ln()],
+            },
+            GraphWrite::Edge {
+                from: Place::Node(last),
+                relation: g.types.name(next).into(),
+                to: symbol,
+                weight: 1.0,
+            },
+        ];
+        apply_writes(g, None, &writes).map_err(|x| format!("the spelled word's state: {x}"))
     }
 
     /// The distribution over the extended vocabulary at the graph's position, from the base distribution `lp`
@@ -320,18 +357,35 @@ impl SpellStep {
             return Ok((kernel::word_mode(&self.vocab, lp)?, 0));
         };
         let (cur, log_n) = self.prefix(g, goal);
-        let memory = self.remembered_nodes(g);
+        let memory = self.remembered_nodes(g)?;
         let words: Vec<&[u16]> = memory.iter().map(|r| r.word.as_slice()).collect();
-        let weights = (g.types.get(&spell_weights(words.len())))
-            .and_then(|t| g.dense(goal, t))
-            .unwrap_or(&[]);
-        if weights.len() != words.len() {
-            return Err(
-                "the spelled word's copy weights do not match the remembered spellings".into(),
-            );
+        use qlm_wgraph::policies::{ReadAddress, Typed};
+        let mut weights = Vec::new();
+        if !memory.is_empty() {
+            let policy = Typed {
+                candidates: Self::candidates(g).ok_or("missing spelling type")?,
+                row: g
+                    .types
+                    .get(&spell_weights(words.len()))
+                    .ok_or("missing spelling weights")?,
+            };
+            // Scores are ranked. Join by occurrence, then reduce in the
+            // same directed order as the spelling rows on the Goal.
+            let mut scores: std::collections::BTreeMap<_, _> = policy
+                .scores(g, goal)
+                .map_err(|e| format!("spelling address: {e:?}"))?
+                .into_iter()
+                .collect();
+            for group in &memory {
+                weights.push(
+                    scores
+                        .remove(&group.at[0].1)
+                        .ok_or("missing spelling anchor")?,
+                );
+            }
         }
         let (v, p) = (&self.vocab, &self.params);
-        let out = kernel::spelling_mode(v, &self.ngram, p, &cur, log_n, &words, weights)?;
+        let out = kernel::spelling_mode(v, &self.ngram, p, &cur, log_n, &words, &weights)?;
         Ok((out, g.token_nodes().len() + cur.len() + 1))
     }
 }

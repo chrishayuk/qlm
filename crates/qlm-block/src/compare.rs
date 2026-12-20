@@ -1,6 +1,6 @@
 //! **Comparison.** Boolean primitives over values and over contextual state.
 //!
-//! - [`equal`] and [`member`]: equality and membership of items (numbers through the ALU's `EQ`,
+//! - [`equal`] and [`member`]: equality and membership of items (numbers through the supplied `EQ` program,
 //!   exact and across integer/rational; tokens by identity).
 //! - [`Comparison::status`]: a question's words compared with the slot values of the entity it
 //!   mentions. Among the entity's values of the same kind as a question word (cosine over a
@@ -14,6 +14,7 @@
 //!
 //! Reference: `q-lm-arch/v6/boolread.py` (`status`) and `v6/numread.py` (the answer read).
 
+use crate::quantity::supplied::apply_op;
 use crate::slots::SlotView;
 use qlm_alu::{Alu, AluOp, Value};
 use std::collections::HashMap;
@@ -29,10 +30,9 @@ pub enum Item {
 /// A number and a token are a type mismatch, an error (never `false`), as in the ALU.
 pub fn equal(alu: &Alu, a: &Item, b: &Item) -> Result<bool, String> {
     match (a, b) {
-        (Item::Number(x), Item::Number(y)) => match alu.apply(AluOp::Eq, &[x.clone(), y.clone()]) {
-            Ok(Value::Bool(t)) => Ok(t),
-            Ok(v) => Err(format!("EQ gave {v}")),
-            Err(e) => Err(e.to_string()),
+        (Item::Number(x), Item::Number(y)) => match apply_op(AluOp::Eq, x, y, alu)? {
+            Value::Bool(t) => Ok(t),
+            v => Err(format!("EQ gave {v}")),
         },
         (Item::Token(x), Item::Token(y)) => Ok(x == y),
         _ => Err("a number and a token are not comparable".into()),
@@ -104,9 +104,10 @@ impl Comparison {
         let mut rows = emb;
         if normalize {
             for r in rows.chunks_mut(dim) {
-                let n = crate::readout::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
-                    .sqrt()
-                    .max(1e-9);
+                let n =
+                    qlm_wgraph::linalg::pairwise_sum(&r.iter().map(|x| x * x).collect::<Vec<_>>())
+                        .sqrt()
+                        .max(1e-9);
                 r.iter_mut().for_each(|x| *x /= n);
             }
         }
@@ -180,17 +181,21 @@ impl Comparison {
         Some(res)
     }
 
-    /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots).
-    pub fn status_in(&self, question: &[u32], mem: &SlotView<'_>) -> Option<QuestionStatus> {
-        self.status(
-            question,
-            |t| mem.contains(t),
-            |e| {
-                (mem.slots(e).into_iter().flatten())
-                    .map(|(_, f)| (f.value, f.time))
-                    .collect()
-            },
-        )
+    /// [`Comparison::status`] against a slot memory on a graph (an entity is a key with slots); refused for a
+    /// malformed memory.
+    pub fn status_in(
+        &self,
+        question: &[u32],
+        mem: &SlotView<'_>,
+    ) -> Result<Option<QuestionStatus>, crate::slots::SlotWriteError> {
+        // every question token's state, read (and checked) once before the comparison
+        let mut state = std::collections::BTreeMap::new();
+        for &t in question {
+            state.insert(t, (mem.contains(t)?, mem.timed_values(t)?));
+        }
+        let has = |t: u32| state.get(&t).is_some_and(|s| s.0);
+        let values = |e: u32| state.get(&e).map(|s| s.1.clone()).unwrap_or_default();
+        Ok(self.status(question, has, values))
     }
 }
 
@@ -254,7 +259,7 @@ impl AnswerTable {
     pub fn distribution(&self, status: QuestionStatus) -> Option<Vec<(String, f64)>> {
         let c = self.counts.get(&status)?;
         let x: Vec<f64> = c.iter().map(|n| n + self.smoothing).collect();
-        let z = crate::readout::pairwise_sum(&x);
+        let z = qlm_wgraph::linalg::pairwise_sum(&x);
         if z.is_nan() || z <= 0.0 {
             return None;
         }

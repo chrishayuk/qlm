@@ -132,7 +132,8 @@ prov = {
                         reference="v6/openvocab.py, v6/state.py, v6/entcons.py, v6/ngram.py" + (", v6/numread.py" if num else ""),
                         exact_prefix="the end token (v6/ngram.py: the context starts as after a sentence)",
                         slot_rules="qlm_block::compose::SlotRules settings: pronouns = v6/state.PRONOUNS ids in the "
-                                   "vocabulary, label ':' and question '?' ids, topic = the state spec's topic flag"),
+                                   "vocabulary, label ':' and question '?' ids, topic = the state spec's topic flag, "
+                                   "max_versions = the candidate's declared version budget"),
     "readout_refit": dict(common, sources=[src(cs["state"])], reference="v6/engine_candidate.py build (state W; v6/bnd005.py refit)"),
     "story_read": dict(common, sources=[src(cs["state"]), src(cs["values"])],
                        reference="v6/engine_candidate.py build (Q, K, M, U, beta, win of the state; values VP)"),
@@ -213,7 +214,7 @@ def check(ok, what):
 sec = qlm.block.CheckpointSections(out)
 check(sec.id == cid and sec.composition == STAGES, f"reopened: id and composition {STAGES}")
 cc, nc = sec.config("composition"), native.composition.config
-want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question")}
+want_rules = {k: nc["stages"][2][k] for k in ("topic", "pronouns", "label", "question", "max_versions", "identity")}
 check(cc["exact_prefix"] == nc["stages"][0]["prefix"] == [END] and cc["slot_rules"] == want_rules,
       f"composition: exact prefix [END], slot rules {want_rules}")
 if num:

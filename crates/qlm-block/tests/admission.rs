@@ -298,6 +298,28 @@ fn a_token_without_its_origin_is_refused_and_changes_nothing() {
     assert_eq!(a.next_log_probs(), b.next_log_probs());
 }
 
+/// An intervention is not a token origin: a story token pushed with origin Intervention is refused, unchanged.
+#[test]
+fn a_token_with_origin_intervention_is_refused_and_changes_nothing() {
+    let m = model();
+    for mut s in [plain(&m), plain(&m).with_admission(policies().remove(0))] {
+        s.push_from(1, Observed).unwrap();
+        let before = s.next_log_probs();
+        for e in [
+            s.push_from(2, Mode::Intervention).unwrap_err(),
+            s.push_unscored_from(2, Mode::Intervention).unwrap_err(),
+        ] {
+            assert!(
+                e.to_string()
+                    .contains(qlm_block::readout::rows::NOT_A_TOKEN_ORIGIN),
+                "{e}"
+            );
+        }
+        assert_eq!((s.state().tokens(), s.history().len()), (1, 1));
+        assert_eq!(s.next_log_probs(), before);
+    }
+}
+
 #[test]
 fn a_session_records_what_produced_its_results() {
     let m = model();

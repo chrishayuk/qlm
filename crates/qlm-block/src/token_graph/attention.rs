@@ -30,7 +30,7 @@ pub struct BlockAttention<'a> {
     pub candidates: Candidates,
     /// The dense type of the addressing rows.
     pub key: TypeId,
-    /// The sentence node: the candidates are the token nodes after it (and it, as START).
+    /// The sentence node: the candidates are its member Tokens (and it, as START).
     pub sentence: NodeId,
 }
 
@@ -62,21 +62,20 @@ impl BlockAttention<'_> {
         if from == self.sentence {
             return Ok(Vec::new());
         }
-        let toks = g.token_nodes();
-        let first = toks.partition_point(|&n| n < self.sentence);
-        let oq = toks.partition_point(|&n| n < from);
-        if toks.get(oq) != Some(&from) || from < self.sentence {
-            return Err(StateError::Malformed(
+        let toks = g.sentence_order(self.sentence)?;
+        let oq = toks
+            .iter()
+            .position(|&n| n == from)
+            .ok_or(StateError::Malformed(
                 "a query that is not a token node of the sentence",
-            ));
-        }
+            ))?;
         let q = row(&rows, from)?;
         // the prediction's position t: the query is the token at sentence position t - 1
-        let t = oq - first + 1;
+        let t = oq + 1;
         let c = self.candidates;
         let lo = match c.window {
-            Some(w) => oq.saturating_sub(w).max(first),
-            None => first,
+            Some(w) => oq.saturating_sub(w),
+            None => 0,
         };
         let mut out = Vec::with_capacity(oq - lo + 2);
         if lo < oq {
@@ -106,11 +105,14 @@ impl BlockAttention<'_> {
 }
 
 impl Address for BlockAttention<'_> {
-    /// [`BlockAttention::scored`], highest first, equal scores by node id; a refused query
+    /// [`BlockAttention::scored`], highest first, ties in sentence order with START first; a refused query
     /// addresses nothing.
     fn address(&self, g: &mut Graph, from: NodeId) -> Vec<(NodeId, f64)> {
         let mut out = self.scored(g, from).unwrap_or_default();
-        out.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        out.sort_by(|a, b| {
+            b.1.total_cmp(&a.1)
+                .then_with(|| (b.0 == self.sentence).cmp(&(a.0 == self.sentence)))
+        });
         out
     }
 }
@@ -142,7 +144,7 @@ impl Model {
         }
         let g = tg.graph();
         let g = g.borrow();
-        let from = tg.query();
+        let from = tg.query_in(&g)?;
         let at = self.graph_attention(tg, &self.relevance, self.attention.candidates);
         let fitted = || -> Result<Route, StateError> {
             let cand = at.scored(&g, from)?;
@@ -180,7 +182,7 @@ impl Model {
         g: &Graph,
     ) -> Result<Route, StateError> {
         let at = self.graph_attention(tg, &h.relevance, h.attention.candidates);
-        let cand = at.scored(g, tg.query())?;
+        let cand = at.scored(g, tg.query_in(g)?)?;
         let scores: Vec<f64> = cand.iter().map(|&(_, s)| s).collect();
         let pos = tg.positions_of(g, cand.iter().map(|c| c.0));
         Ok(slots(h.attention.weigh(&scores), |i| pos[i]))

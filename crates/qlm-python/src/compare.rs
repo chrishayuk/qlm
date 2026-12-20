@@ -61,10 +61,6 @@ impl PyCountedGate {
     fn lam_ids(&self, ids: Vec<u32>) -> PyResult<f64> {
         self.inner.lam_ids(&ids).map_err(err)
     }
-    /// λ if the read applies (λ ≥ min_lam), else None.
-    fn open(&self, key: Vec<Option<String>>) -> PyResult<Option<f64>> {
-        self.inner.open(&refs(&key)).map_err(err)
-    }
     /// The symbol id of a word (None: "no word"), or None if the pool lacks it.
     #[pyo3(signature = (word))]
     fn symbol(&self, word: Option<String>) -> Option<u32> {
@@ -186,8 +182,16 @@ fn item(o: &Bound<'_, PyAny>) -> PyResult<Item> {
     Ok(Item::Number(value(&o.extract::<String>()?)?))
 }
 
+/// Result bits of the comparison helpers' exact ALU.
+const COMPARE_RESULT_BITS: u64 = 4096;
+/// Work bits of the comparison helpers' exact ALU. Deliberately not the engine's: a model's reads take their ALU
+/// limits from its checkpoint (`numeric_read.result_bits` / `work_bits`), while these research helpers compare two
+/// given numbers once, so a generous fixed bound only guards against an unbounded input. (qlm-synth's 8192 is a test
+/// fixture's limit, not a default.)
+const COMPARE_WORK_BITS: u64 = 1 << 16;
+
 fn exact() -> Alu {
-    Alu::new(Limits::bounded(4096, 1 << 16))
+    Alu::new(Limits::bounded(COMPARE_RESULT_BITS, COMPARE_WORK_BITS))
 }
 
 /// Equality: numbers (text) exactly through the ALU's EQ, tokens (int) by identity.

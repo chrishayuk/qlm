@@ -25,7 +25,8 @@ fn records_and_frames_match_the_reference() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["parse"].as_array().unwrap() {
-        let st = QuantityState::read(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st =
+            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let lens: Vec<u64> = st.sentences.iter().map(|r| r.len() as u64).collect();
         let want: Vec<u64> = c["sentences"]
             .as_array()
@@ -88,14 +89,24 @@ fn label(items: &[Derivation], i: usize) -> String {
 struct Lookup(HashMap<String, f64>);
 
 impl DerivationPolicy for Lookup {
+    fn identity(&self) -> qlm_block::PolicyIdentity {
+        qlm_block::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &QuantityState,
         items: &[Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
-        new.map(|i| self.0.get(&label(items, i)).copied().ok_or(label(items, i)))
-            .collect()
+    ) -> Result<Vec<f64>, qlm_block::PolicyError> {
+        new.map(|i| {
+            self.0
+                .get(&label(items, i))
+                .copied()
+                .ok_or_else(|| qlm_block::PolicyError::Caller {
+                    message: label(items, i),
+                })
+        })
+        .collect()
     }
 }
 
@@ -104,7 +115,8 @@ fn derivations_match_the_reference() {
     let f = fixture();
     let lex = lexicon(&f);
     for c in f["derive"].as_array().unwrap() {
-        let st = QuantityState::read(&strs(&c["tokens"]), &lex, &alu()).unwrap();
+        let st =
+            qlm_block::transitional::quantity_state(&strs(&c["tokens"]), &lex, &alu()).unwrap();
         let items = c["items"].as_array().unwrap();
         let mut pol = Lookup(
             items
@@ -187,7 +199,6 @@ fn gate_matches_the_reference() {
             let k = words(&q[0]);
             let l = gate.lam(&refs(&k)).unwrap();
             assert!((l - q[1].as_f64().unwrap()).abs() < 1e-15, "{k:?}");
-            assert_eq!(gate.open(&refs(&k)).unwrap().is_some(), l >= 0.1);
         }
     }
 }

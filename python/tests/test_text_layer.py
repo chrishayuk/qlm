@@ -3,7 +3,8 @@ decode``) with the Python text layer it replaces (``text_reference.py``, the pac
 ``Model.ids``) and with the research code that copy mirrors (q-lm-arch v6/engine_candidate.py
 ``CandidateBackend.words/encode/decode``, v6/openvocab.py ``OVBackend.encode/decode``, read from source).
 
-Every comparison is exact: the same words, the same ids, byte-identical text, or both sides refusing. Compared:
+Unrepresentable open-vocabulary input must now raise UnsupportedCharacter. The historical research encoder
+substituted a fallback symbol on those inputs. For all representable inputs every comparison is exact: the same words, the same ids, byte-identical text, or both sides refusing. Compared:
 - each checkpoint's vocabulary (the engine's verified read against ``vocab.txt`` read by Python);
 - words, encode, decode(encode) and Model.ids on the bench smoke texts (the smoke samples' arguments in
   $QLM_BENCH_ARTIFACTS/smoke), TinyStories validation stories (the local Hugging Face cache) and adversarial strings;
@@ -25,7 +26,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qlm  # noqa: E402
-from qlm.block import TextLayer  # noqa: E402
+from qlm.block import TextLayer, UnsupportedCharacter  # noqa: E402
 import text_reference as R  # noqa: E402
 
 HOME = os.path.expanduser("~")
@@ -141,15 +142,18 @@ def smoke_texts():
 
 
 def tinystories():
+    # the comparison is part of the check: missing data or a missing reader fails the suite, never skips it
     files = sorted(glob.glob(os.path.join(TS, "*", "data", "validation-*.parquet")))
     if not files:
-        return []
+        sys.exit(f"FAIL: no TinyStories validation parquet under {TS} (the 3,000-text comparison cannot run)")
     try:
         import pyarrow.parquet as pq
     except ImportError:
-        print("  (pyarrow missing: TinyStories skipped)")
-        return []
-    return [t for t in pq.read_table(files[0], columns=["text"]).column("text").to_pylist()[:N_TS] if t is not None]
+        sys.exit("FAIL: pyarrow is missing (scripts/qualify/requirements.txt): the TinyStories comparison cannot run")
+    texts = [t for t in pq.read_table(files[0], columns=["text"]).column("text").to_pylist()[:N_TS] if t is not None]
+    if len(texts) < N_TS:
+        sys.exit(f"FAIL: {len(texts)} TinyStories texts read, {N_TS} expected")
+    return texts
 
 
 class _Sections:
@@ -191,6 +195,19 @@ def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
     for t in texts:
         w = call(ewords, t)
         rep.same(f"{tag} words {t[:60]!r}", w, call(ref.words, t))
+        # Independent domain check. A base token needs no spelling. A
+        # literal alphabet character is representable even in the old fallback slot.
+        unsupported = eng.open and w[0] == "ok" and any(
+            word is not None and ref.index.get(word, ref.unk) == ref.unk
+            and any(c not in ref.alphabet for c in word) for word in w[1]
+        )
+        if unsupported:
+            try:
+                eng.encode(t)
+            except UnsupportedCharacter:
+                pass
+            else:
+                raise AssertionError(f"{tag} expected typed spelling refusal for {t[:60]!r}")
         e = call(eng.encode, t)
         rep.same(f"{tag} encode {t[:60]!r}", e, call(ref.encode, t))
         if e[0] == "ok":
@@ -208,7 +225,8 @@ def compare_layer(rep, tag, eng, ref, texts, rng, research=None, model=None):
             cb, ov = research
             rep.same(f"{tag} research words {t[:60]!r}", w, call(cb.words, t))
             if ov is not None:
-                rep.same(f"{tag} research OV encode {t[:60]!r}", e, call(ov.encode, t))
+                if not unsupported:
+                    rep.same(f"{tag} research OV encode {t[:60]!r}", e, call(ov.encode, t))
                 if e[0] == "ok":
                     rep.same(f"{tag} research OV decode {t[:60]!r}", call(eng.decode, e[1]), call(ov.decode, e[1]))
             elif cb.unk is not None:

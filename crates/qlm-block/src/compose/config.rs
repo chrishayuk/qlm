@@ -35,9 +35,65 @@ pub struct SlotStageConfig {
     pub rules: SlotRulesConfig,
 }
 
+/// The refusal of a slot stage that does not declare its version budget: every slot write is a version, and the
+/// engine supplies no default.
+pub const MISSING_MAX_VERSIONS: &str =
+    "a slot stage must declare max_versions (the live versions each slot keeps)";
+/// The refusal of a declared version budget that is not a positive integer.
+pub const NONPOSITIVE_MAX_VERSIONS: &str = "expected positive max_versions";
+
+/// The refusal of a slot stage that does not declare its identity policy (C3): every slot key and value is a
+/// mention whose referent the policy constructs, and the engine supplies no default.
+pub const MISSING_IDENTITY: &str =
+    "a slot stage must declare identity (how a mention's referent is constructed)";
+
+use crate::cycle::construct::keys as identity_keys;
+pub use crate::cycle::construct::IdentityPolicy;
+
+/// The identity policy's JSON form: `{lexical, introduced, introduced_beside, max_candidates, max_assignments}`, weights as numbers or
+/// decimal strings; every field required, the policy checked ([`IdentityPolicy::check`]).
+pub fn identity_from_json(v: &Value) -> Result<IdentityPolicy, String> {
+    let o = obj(v, identity_keys::IDENTITY)?;
+    if let Some(k) = o.keys().find(|k| {
+        ![
+            identity_keys::LEXICAL,
+            identity_keys::INTRODUCED,
+            identity_keys::INTRODUCED_BESIDE,
+            identity_keys::MAX_CANDIDATES,
+            identity_keys::MAX_ASSIGNMENTS,
+        ]
+        .contains(&k.as_str())
+    }) {
+        return Err(format!("identity: unknown key {k:?}"));
+    }
+    let p = IdentityPolicy {
+        lexical: f(o, identity_keys::LEXICAL)?,
+        introduced: f(o, identity_keys::INTRODUCED)?,
+        introduced_beside: f(o, identity_keys::INTRODUCED_BESIDE)?,
+        max_candidates: usize::try_from(u(o, identity_keys::MAX_CANDIDATES)?)
+            .map_err(|_| "identity: max_candidates too large".to_string())?,
+        max_assignments: usize::try_from(u(o, identity_keys::MAX_ASSIGNMENTS)?)
+            .map_err(|_| "identity: max_assignments too large".to_string())?,
+    };
+    p.check().map_err(|e| e.to_string())?;
+    Ok(p)
+}
+
+/// The identity policy's JSON form (weights as decimal strings that read back exactly).
+pub fn identity_to_json(p: &IdentityPolicy) -> Value {
+    json!({identity_keys::LEXICAL: num(p.lexical), identity_keys::INTRODUCED: num(p.introduced),
+        identity_keys::INTRODUCED_BESIDE: num(p.introduced_beside),
+        identity_keys::MAX_CANDIDATES: p.max_candidates, identity_keys::MAX_ASSIGNMENTS: p.max_assignments})
+}
+
 /// Settings of the slot decision rules: token ids and flags, no word lists.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SlotRulesConfig {
+    /// Maximum live versions per directed slot, including the current one (declared, positive: a slot stage that
+    /// does not declare it is refused, [`MISSING_MAX_VERSIONS`]).
+    pub max_versions: u32,
+    /// How a mention's referent is constructed (declared: a slot stage without it is refused, [`MISSING_IDENTITY`]).
+    pub identity: IdentityPolicy,
     /// A span's subject may be the first token after its last label (a topic).
     pub topic: bool,
     /// Tokens that stand for the most recent subject.
@@ -90,14 +146,20 @@ impl TopStageConfig {
     }
 }
 
+/// Refusals of the unknown token's declaration: it is named exactly when the open vocabulary is.
+pub const UNK_WITHOUT_SPELL: &str =
+    "an unknown token without an open vocabulary (spell): nothing spells it";
+pub const UNK_WITHOUT_SPELL_MISSING: &str = "an open vocabulary (spell) without its unknown token";
+
 /// The whole composition: base model → stages (in order) → open vocabulary (optional) → stages
 /// above it (in order).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComposeConfig {
     /// The segment end token of the base vocabulary (END).
     pub end: u32,
-    /// The base vocabulary's unknown token (the open vocabulary spells what it stands for).
-    pub unk: u32,
+    /// The base vocabulary's unknown token, which the open vocabulary spells: given exactly when `spell` is (a
+    /// composition without an open vocabulary has no unknown token to name).
+    pub unk: Option<u32>,
     pub stages: Vec<StageConfig>,
     pub spell: Option<SpellStageConfig>,
     /// Stages above the open vocabulary (they need it).
@@ -172,10 +234,15 @@ impl ComposeConfig {
                     "w": num(c.w), "floor": num(c.floor), "prefix": c.prefix}),
                 StageConfig::Evidence(c) => json!({"kind": s.kind(), "g_new": num(c.g_new),
                     "g_old": num(c.g_old), "after_segments": c.after_segments}),
-                StageConfig::Slots(c) => json!({"kind": s.kind(), "recency": num(c.recency),
+                StageConfig::Slots(c) => {
+                    let mut stage = json!({"kind": s.kind(), "recency": num(c.recency),
                     "rho": num(c.rho), "carry": c.carry, "consume": c.consume,
                     "topic": c.rules.topic, "pronouns": c.rules.pronouns,
-                    "label": c.rules.label, "question": c.rules.question}),
+                    "label": c.rules.label, "question": c.rules.question});
+                    stage["max_versions"] = json!(c.rules.max_versions);
+                    stage[identity_keys::IDENTITY] = identity_to_json(&c.rules.identity);
+                    stage
+                }
             })
             .collect();
         let spell = self.spell.as_ref().map(|s| {
@@ -234,6 +301,16 @@ impl ComposeConfig {
                     carry: b(s, "carry")?,
                     consume: b(s, "consume")?,
                     rules: SlotRulesConfig {
+                        max_versions: s
+                            .get("max_versions")
+                            .ok_or(MISSING_MAX_VERSIONS)?
+                            .as_u64()
+                            .and_then(|n| u32::try_from(n).ok())
+                            .filter(|&n| n > 0)
+                            .ok_or(NONPOSITIVE_MAX_VERSIONS)?,
+                        identity: identity_from_json(
+                            s.get(identity_keys::IDENTITY).ok_or(MISSING_IDENTITY)?,
+                        )?,
                         topic: b(s, "topic")?,
                         pronouns: ids(s, "pronouns")?,
                         label: opt_id(s, "label")?,
@@ -283,7 +360,10 @@ impl ComposeConfig {
         }
         let cfg = ComposeConfig {
             end: id(get(o, "end")?, "end")?,
-            unk: id(get(o, "unk")?, "unk")?,
+            unk: match o.get("unk") {
+                None | Some(Value::Null) => None,
+                Some(u) => Some(id(u, "unk")?),
+            },
             stages,
             spell,
             top,
@@ -295,8 +375,13 @@ impl ComposeConfig {
     /// Validity of the settings on their own (the data are checked against them by
     /// [`super::Composition::new`]).
     pub fn check(&self) -> Result<(), String> {
-        if self.end == self.unk {
-            return Err("the end and unknown tokens must differ".into());
+        match (self.unk, &self.spell) {
+            (Some(u), Some(_)) if u == self.end => {
+                return Err("the end and unknown tokens must differ".into())
+            }
+            (None, Some(_)) => return Err(UNK_WITHOUT_SPELL_MISSING.into()),
+            (Some(_), None) => return Err(UNK_WITHOUT_SPELL.into()),
+            _ => {}
         }
         if !self.top.is_empty() && self.spell.is_none() {
             return Err("stages above the open vocabulary need it".into());

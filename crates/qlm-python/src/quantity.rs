@@ -95,8 +95,9 @@ impl PyQuantityState {
         result_bits: u64,
         work_bits: u64,
     ) -> PyResult<Self> {
-        let inner = b::QuantityState::read(&tokens, &lexicon.inner, &alu(result_bits, work_bits))
-            .map_err(err)?;
+        let inner =
+            b::transitional::quantity_state(&tokens, &lexicon.inner, &alu(result_bits, work_bits))
+                .map_err(err)?;
         Ok(PyQuantityState { inner })
     }
     /// [(value text, value float, sentence, position, written as a word)].
@@ -136,9 +137,15 @@ impl PyQuantityState {
 /// A Python callable as the selection policy: `policy(level, items)` -> one score per item;
 /// items are (op name or None, operands, value text, value float, used records, last sentence),
 /// an operand ("r", record index) or ("d", derivation index).
-struct PyPolicy<'py> {
+pub(crate) struct PyPolicy<'py> {
     f: Bound<'py, PyAny>,
-    error: Option<PyErr>,
+    pub(crate) error: Option<PyErr>,
+}
+
+impl<'py> PyPolicy<'py> {
+    pub(crate) fn new(f: Bound<'py, PyAny>) -> Self {
+        PyPolicy { f, error: None }
+    }
 }
 
 fn operand(o: &b::Operand) -> (&'static str, usize) {
@@ -149,12 +156,15 @@ fn operand(o: &b::Operand) -> (&'static str, usize) {
 }
 
 impl b::DerivationPolicy for PyPolicy<'_> {
+    fn identity(&self) -> b::PolicyIdentity {
+        b::PolicyIdentity::Caller
+    }
     fn score(
         &mut self,
         _: &b::QuantityState,
         items: &[b::Derivation],
         new: Range<usize>,
-    ) -> Result<Vec<f64>, String> {
+    ) -> Result<Vec<f64>, b::PolicyError> {
         let py = self.f.py();
         let level = items[new.start].level;
         let run = || -> PyResult<Vec<f64>> {
@@ -162,9 +172,9 @@ impl b::DerivationPolicy for PyPolicy<'_> {
             self.f.call1((level, list))?.extract()
         };
         run().map_err(|e| {
-            let s = e.to_string();
+            let message = e.to_string();
             self.error = Some(e);
-            s
+            b::PolicyError::Caller { message }
         })
     }
 }
@@ -201,9 +211,10 @@ fn ops(names: Vec<String>) -> PyResult<Vec<AluOp>> {
 
 /// Every derivation of a state (enumerated and executed by the engine, scored by `policy`).
 /// `capabilities`: acquired capabilities (`qlm.capabilities.Capability`) offered after the ALU
-/// operations, in order (none by default: ALU only).
+/// operations, in order (none by default: ALU only). `max_expansions` and `max_work`: the search's applications and ALU
+/// work, stated by the caller (no default); the call fails when either is reached.
 #[pyfunction]
-#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, capabilities=Vec::new()))]
+#[pyo3(signature = (state, policy, *, ops, depth, beam, max_abs, bound_from, result_bits, work_bits, max_expansions, max_work, capabilities=Vec::new()))]
 #[allow(clippy::too_many_arguments)]
 fn derive(
     state: &PyQuantityState,
@@ -215,24 +226,49 @@ fn derive(
     bound_from: usize,
     result_bits: u64,
     work_bits: u64,
+    max_expansions: u64,
+    max_work: u64,
     capabilities: Vec<PyRef<'_, crate::quantity_graph::PyCapability>>,
 ) -> PyResult<PyDerivations> {
-    let cfg = b::DeriveConfig {
+    let cfg = derive_config(
+        ops,
+        depth,
+        beam,
+        max_abs,
+        bound_from,
+        max_expansions,
+        max_work,
+        &capabilities,
+    )?;
+    let mut p = PyPolicy::new(policy);
+    match b::derive(&state.inner, &mut p, &cfg, &alu(result_bits, work_bits)) {
+        Ok(d) => Ok(PyDerivations { inner: d }),
+        Err(e) => Err(p.error.take().unwrap_or_else(|| err(e))),
+    }
+}
+
+/// The search configuration of [`derive`] and `derive_on_graph`, every bound the caller's.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn derive_config(
+    ops: Vec<String>,
+    depth: usize,
+    beam: usize,
+    max_abs: Option<String>,
+    bound_from: usize,
+    max_expansions: u64,
+    max_work: u64,
+    capabilities: &[PyRef<'_, crate::quantity_graph::PyCapability>],
+) -> PyResult<b::DeriveConfig> {
+    Ok(b::DeriveConfig {
         ops: self::ops(ops)?,
         depth,
         beam,
         max_abs: max_abs.as_deref().map(value).transpose()?,
         bound_from,
         capabilities: capabilities.iter().map(|c| c.inner.clone()).collect(),
-    };
-    let mut p = PyPolicy {
-        f: policy,
-        error: None,
-    };
-    match b::derive(&state.inner, &mut p, &cfg, &alu(result_bits, work_bits)) {
-        Ok(d) => Ok(PyDerivations { inner: d }),
-        Err(e) => Err(p.error.take().unwrap_or_else(|| err(e))),
-    }
+        max_expansions,
+        max_work,
+    })
 }
 
 /// Derivations, scores and probabilities.
@@ -268,6 +304,23 @@ impl PyDerivations {
     #[getter]
     fn refused(&self) -> usize {
         self.inner.refused
+    }
+    /// The content id (hex) of the search that made them.
+    #[getter]
+    fn search_id(&self) -> String {
+        self.inner.search.to_string()
+    }
+    /// The content id (hex) of the policy that scored them, when it is model data (a read_policy section); None
+    /// otherwise, and policy_kind says why.
+    #[getter]
+    fn policy_id(&self) -> Option<String> {
+        self.inner.policy.content_id().map(|i| i.to_string())
+    }
+    /// Which policy scored them: "section" (model data), "caller" (untracked) or "not_recorded" (read back from the
+    /// graph, which does not record the policy).
+    #[getter]
+    fn policy_kind(&self) -> &'static str {
+        self.inner.policy.kind()
     }
     /// P(value): [(value text, value float, p)] in order of first derivation.
     fn values(&self) -> Vec<(String, f64, f64)> {

@@ -1,8 +1,55 @@
 # qlm engine: instructions for agents
 
 This repository is the QLM engine (published): the implementation of QLM. `chrishayuk/q-lm` is
-experimentation only; its Python prototypes are parity references for mechanisms ported here.
-This file is the canonical statement of the architectural principles.
+experimentation only; its isolated Python references may verify Rust results only.
+This file contains the architectural constitution and the working rules for agents.
+
+## Architectural constitution
+
+Read these ten rules at the start of every session and again after context compaction.
+QLM aims to learn how to compute over a graph of possibilities. A graph that merely records
+a prediction made elsewhere cannot meet that goal.
+
+1. **The graph drives computation.** Read, execute, write and re-address editable working state.
+   Rebuild caches from that state and the frozen model.
+2. **Relationships carry meaning.** Preserve occurrence identity, direction, scope, versions and
+   provenance. Equal words or values can have different referents.
+3. **Possibilities coexist.** An observed token can support several interpretations. Keep
+   incompatible branches separate until evidence justifies commitment.
+4. **Share work.** Evaluate equivalent computations once. Preserve each witness and its
+   dependencies without counting duplicate paths as independent evidence.
+5. **Unresolved computation can wait.** Record what is missing and what can resume the work.
+   Never invent a binding or silently switch to a different semantic path.
+6. **One graph, five decisions.** Address, Extend, Select, Commit and Retain have different
+   purposes. A poor immediate answer may be a valuable intermediate or a future explanation.
+7. **Acquire and execute entirely in Rust.** Python is optional for creating and using models.
+   Rust owns every model computation, from vocabulary and fit to generation, edits and evidence.
+   Acquisition and inference use the same authoritative graph and decisions.
+   Keep executable knowledge in model data. Use shared machinery
+   without specialist predictors, benchmark routing or hard-coded answers.
+8. **Statistics support graph computation.** Pool scores for prediction only when later reads
+   can still distinguish the necessary identities, paths and alternatives.
+9. **Consolidate and delete.** Name the mechanism being replaced and the condition for removal.
+   Record every temporary exception, its owner and its exit test.
+10. **DEL4 learns from its own graph.** Freeze B2Y in its historical package and revision.
+    Require exact parity for declared equivalence and all unaffected behaviour against
+    the PR base revision. Verify deterministic replay exactly. Never add paths to reproduce B2Y.
+    Measure semantic changes with causal controls, held-out quality, generalisation and cost.
+
+DEL4 acceptance includes packed alternatives, structural sharing, non-destructive updates,
+deferred commitment, incremental reweighting, marginal prediction, independent retention
+and pending computation.
+Use the same five decisions for all of them. Remove superseded code in the same PR where practical.
+
+The engine owner implements. The independent architecture guardian can block a regression
+even when CI and benchmarks pass. Delivery decides empirical acceptance. Answer the seven questions in the
+[PR template](.github/pull_request_template.md). CI checks for answers. Use the
+[production PR checklist](docs/architecture/guardian.md#production-pr-checklist) and
+[record open losses](docs/architecture/status.md#lost-identity-register).
+
+At every major integration milestone, repeat the independent [architecture, information
+loss and causal behaviour reviews](docs/architecture/guardian.md#major-integration-review)
+on the combined revision. Record which predictions survive removal of the relevant relationships.
 
 ## Read first: the architecture
 
@@ -14,14 +61,19 @@ designing an experiment. They take precedence over convenience, and over a bette
 component is transitional: it stays for parity until replaced, and no new mechanism may add it (principles.md §3).
 
 In brief:
-- **QLM is graph-native and neural-network-free.** It learns representations, relationships and executable
-  transformations, and applies them over a working graph to produce predictions.
+- **QLM's architecture is graph-native and neural-network-free.** It learns representations, relationships and
+  executable transformations, and applies them over a working graph to produce predictions. Where the engine is today
+  is in `docs/architecture/status.md`: the computation track is graph-native; the delivered language models are
+  graph-mirrored (their graph path and array path give bit-identical predictions), and the migration is in progress.
 - **There are two graphs with one identity.**
-  - The model graph is immutable and content-addressed: it holds what was learned.
+  - The model graph is immutable and content-addressed: it holds what was learned. Today it is a content-addressed
+    manifest of named arrays, in which only capability references resolve as graph objects; a model-graph type is a
+    design item.
   - The working graph is mutable, typed and bounded: it holds what the model is thinking about.
 - **The cycle** is address → read → transform → **write** → re-address. Results are written to the working graph,
   where later steps can address them.
 - **Capabilities** (acquired, verified, mergeable programs) are first-class, addressable parts of the model graph.
+  No delivered language model uses an acquired capability yet.
 
 **Before adding any mechanism or experiment**, answer the five questions of principles.md §5:
 1. Its element.
@@ -32,8 +84,12 @@ In brief:
 
 Otherwise it is a labelled spike and is not merged into a model, a candidate or the engine.
 
-Python wraps the engine (`docs/architecture/code.md`). Experiments call `import qlm` and do not reimplement engine
-mechanisms. Names in `qlm.transitional` must not be built on.
+The [Rust-only rule](docs/architecture/principles.md#rust-only-model-lifecycle) covers
+pretraining, mid-training, checkpoints and execution, including experimental candidates.
+Python may curate datasets, orchestrate experiments, benchmark, report, bind Rust and verify
+independently. A prototype cannot supply model parameters, semantic state or decisions, even
+when Rust lacks the mechanism. Never build on `qlm.transitional`. Record removals in the
+[Python debt register](docs/architecture/python-debt.md).
 
 ## Architectural principles
 
@@ -52,7 +108,8 @@ compliance: a learned affine map followed by an activation is a neural layer in 
 - Log-linear prediction (the penalised readout) and statistical regularisation, including soft weight tying.
 - Explicit feature interactions and conjunctions (e.g. element-wise products of named quantities).
 - Local gradients, numerical optimisation and alternating learning. This includes local attention credit through a
-  frozen readout: the chain rule across one frozen stage, alternating with the readout fit.
+  frozen readout: the chain rule across one frozen stage, alternating with the readout fit. That credit is
+  transitional (principles.md §3): it stays for parity until replaced, and no new mechanism may add it.
 
 ### Excluded from the primary architecture
 
@@ -76,10 +133,13 @@ statistical estimation and local optimisation. It is **not gradient-free**.
 
 | claim | defensible? |
 |---|---|
-| No neural-network framework required for Q-LM learning | yes (source audit of 2026-12-02) |
-| No conventional multilayer neural network | yes, for the reported best architectures |
+| No neural-network framework required for Q-LM learning | yes for the engine (source audit of 2026-12-02); **no** for some delivered models: the B-lineage story memory's evidence and copy step matrices were fitted with PyTorch's autodiff and Adam, used as an optimiser for one component's own loss over a frozen base, not as a network |
+| No conventional multilayer neural network | yes from DEL3-B1 onwards (in B2Y the interaction block is present but all zeros); **no** for DEL1 to DEL3-A5M, whose interaction block is a learned bilinear GLU-style feed-forward layer (credit audit) |
 | No end-to-end backpropagation | yes |
-| No learned neural-style hidden layers | yes, for the reported best architectures |
+| No learned neural-style hidden layers | yes from DEL3-B1 onwards; **no** for DEL1 to DEL3-A5M (as above) |
+| The language model's predictions depend on the working graph | **not yet** for word prediction in delivered models: graph and array paths are bit-identical. Causal tests through the composed session exist for the numeric path (editing or re-pointing a number mention changes the computed answer; 16 Dec) and, weakly, for slot edits (a slot edit moves the slot read's prediction; the slots do not carry the binding) |
+| Mechanisms designed without reference to transformers | **no**: some targets come from dissecting the R0 transformer (LARQL). No transformer weights, activations or target distributions enter a QLM model |
+| Attention is a different mechanism from transformer attention | **partly**: the story, copy and block reads learn query/key projections over token nodes (an attention-only function class); learned addressing over typed graph state is the target |
 | No gradients | **no** |
 | No backpropagation of derivatives whatsoever | **no** (local attention credit uses the chain rule through a frozen readout) |
 | No matrices or learned parameters | **no** |
@@ -120,10 +180,17 @@ The element-by-element specification is `docs/architecture/`; the current/transi
    exact path.
 5. **Small files** (aim under ~500 lines), split by concern. **Names say what**, and no name means
    two things across the workspace (open naming issues: q-lm `docs/architecture/review-2026-12-02.md`).
-6. **Python is the reference and the harness.** Port only established mechanisms, qualify them
-   against the Python reference (parity tests), then call the engine from experiments.
+6. **Implement model mechanisms in Rust from the first fit.** Verify equivalent changes
+   against isolated references. Delete superseded production code and migrate callers in
+   the same PR. Demonstrate the workflow through the Rust CLI without Python.
 
 ## Engineering rules
+
+- **Human-only owner decisions.** Only the human owner may type an approval or block command.
+  No agent (implementer, guardian or coordinator) may post either decision. Report any decision
+  you did not see the owner write. Delivery must verify an independent guardian assessment at
+  the same head predates approval. The shared token cannot establish authorship. See the
+  [guardian risk and exit test](docs/architecture/guardian.md#protecting-the-checks).
 
 - **Tests:** every public mechanism has unit tests for its contract, its error cases and its
   limits, plus parity or property tests where a reference exists. `cargo test`, `cargo clippy
@@ -138,8 +205,8 @@ The element-by-element specification is `docs/architecture/`; the current/transi
 ## Coordination between agents
 
 - **One architecture.** Every track (pre-training, mid-training, acquisition, benchmarks) builds on the
-  specification in `docs/architecture/` and on the current engine `main`. Research code calls the engine through
-  the `qlm` Python API. It does not keep a second implementation of a mechanism the engine has, and it does not add
+  specification in `docs/architecture/` and on the current engine `main`. Research code calls Rust directly, through the CLI or through
+  optional thin bindings. It does not keep a second implementation of a mechanism the engine has, and it does not add
   private state stores, execution engines, library formats or prediction wrappers.
 - **Ownership.** One agent owns architectural convergence: engine changes and shared interfaces. Research agents own
   their experiments. Before starting an engine change, check who owns it. Two agents never implement the same

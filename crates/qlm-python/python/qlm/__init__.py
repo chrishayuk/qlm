@@ -51,6 +51,9 @@ _MOVED = {n: m for m in SUBMODULES for n in _importlib.import_module(f"{__name__
 def __getattr__(name):
     """A moved name, from its new module, with a DeprecationWarning (kept for one release)."""
     m = _MOVED.get(name)
+    if m is None and name in transitional.TEST_ONLY:
+        raise AttributeError(f"qlm.{name} is test-only and not served here: from qlm.transitional import {name} "
+                             f"(qlm.transitional.TEST_ONLY: {transitional.TEST_ONLY[name]})")
     if m is None:
         raise AttributeError(f"module 'qlm' has no attribute {name!r}")
     _warnings.warn(f"qlm.{name} is deprecated; use qlm.{m}.{name}", DeprecationWarning, stacklevel=2)

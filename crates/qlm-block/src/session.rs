@@ -25,10 +25,10 @@ pub use inspect::{Addressed, InspectedCandidate, Inspection};
 
 use crate::model::Model;
 use crate::read_parts::ReadParts;
-use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::token_graph::{ReadPath, Reads, Table, TokenGraph};
+use qlm_wgraph::linalg::logsumexp;
 use qlm_wgraph::StateError;
 use std::ops::Deref;
 
@@ -178,7 +178,7 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// The appended tokens. On the graph path the sentence's Token nodes are authoritative: the session's own list
-    /// is a derived index of their ids (extended on push), used only while it matches them by number and last id,
+    /// is a derived index of their ids (extended on push), used only while every word matches the directed order,
     /// else rebuilt by walking the nodes; debug builds check it against the full walk on every call.
     pub fn tokens(&self) -> std::borrow::Cow<'_, [usize]> {
         match &self.graph {
@@ -238,7 +238,8 @@ impl<M: Deref<Target = Model>> Session<M> {
         let shared = self.graph.as_ref().map(|tg| (tg, tg.graph()));
         let borrowed = shared.as_ref().map(|(tg, g)| (*tg, g.borrow()));
         let (m, story) = (&self.model, self.story.as_ref());
-        let wants_s1 = story.is_some() && m.story_read.is_some();
+        let wants_s1 =
+            (story.is_some() && m.story_read.is_some()) || (parts.is_some() && m.second_pass());
         let filters = self.filters();
         let (tokens, roles) = (&seq[..], &filters[..]);
         let s1 = match &borrowed {
@@ -317,11 +318,12 @@ impl<M: Deref<Target = Model>> Session<M> {
     }
 
     /// Append a token; returns its log-probability given the prefix before it. Refused, with
-    /// nothing changed, when the token graph is full (graph path). Panics on a token out of
-    /// range.
+    /// nothing changed, when the token graph is full (graph path) or the token is out of range.
     pub fn try_push(&mut self, tok: usize) -> Result<f64, StateError> {
-        assert!(tok <= self.model.v, "token {tok} out of range");
-        self.check_room()?;
+        if tok > self.model.v {
+            return Err(StateError::Malformed("a token out of range"));
+        }
+        self.check_token(tok)?;
         let (z, route) = self.next_logits();
         let lp = z[tok] - logsumexp(&z);
         self.pending.borrow_mut().take();
@@ -340,8 +342,10 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     /// As [`Session::try_push`], without computing the token's probability.
     pub fn try_push_unscored(&mut self, tok: usize) -> Result<(), StateError> {
-        assert!(tok <= self.model.v, "token {tok} out of range");
-        self.check_room()?;
+        if tok > self.model.v {
+            return Err(StateError::Malformed("a token out of range"));
+        }
+        self.check_token(tok)?;
         self.pending.borrow_mut().take();
         if self.model.second_pass() {
             let route = self.route();
@@ -354,6 +358,22 @@ impl<M: Deref<Target = Model>> Session<M> {
 
     fn check_room(&self) -> Result<(), StateError> {
         self.graph.as_ref().map_or(Ok(()), TokenGraph::check_token)
+    }
+
+    /// Whether `tok` can be appended: room on the token graph (graph path), and every role filter
+    /// can read it ([`crate::role::Role::reads`]). A token no predicted role state emits would make
+    /// the filter's posterior 0/0, so it is refused (`StateError::Weight`), with nothing changed.
+    pub(crate) fn check_token(&self, tok: usize) -> Result<(), StateError> {
+        self.check_room()?;
+        let read = match &self.graph {
+            None => self.model.roles_read(&self.roles, tok),
+            Some(g) => self.model.roles_read(&g.role_filters(&self.model), tok),
+        };
+        if read {
+            Ok(())
+        } else {
+            Err(StateError::Weight)
+        }
     }
 
     /// Records a taken token: the role filters, the token array and, on the graph path, its

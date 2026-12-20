@@ -1,4 +1,4 @@
-"""Computation over contextual state (qlm.QuantityState, qlm.derive, qlm.ValueReadSession,
+"""Computation over contextual state (qlm.transitional.QuantityState and derive, qlm.ValueReadSession,
 qlm.CountedGate, qlm.Comparison, qlm.AnswerTable) on the real frozen candidate nr7-em, against
 the research implementation q-lm-arch v6/numread.py (NumReadBackend and its session _NS, which
 use v6/numop.py and v6/boolread.py), run unchanged.
@@ -28,6 +28,7 @@ from fractions import Fraction
 
 import numpy as np
 import qlm
+from qlm.transitional import QuantityState, derive  # the test-only route (TEST_ONLY), never the top level
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -66,6 +67,10 @@ be = LD.load(args.spec)
 print(f"reference backend loaded in {time.time() - t0:.1f}s", flush=True)
 ov = be.inner
 BITS = dict(result_bits=4096, work_bits=1 << 16)  # ALU limits (generous: no reference result comes near them)
+# the derivation search's applications and work, stated (the numeric read's own: NUMERIC_READ_MAX_EXPANSIONS); a bound
+# that binds fails the call, never truncates it
+# (work: program execution steps, far above any run here; not the ALU's work_bits, a bit size)
+SEARCH = dict(max_expansions=1_000_000, max_work=1 << 40)
 OPS = ["ADD", "SUB", "MUL", "DIV"]
 CAP = "1000000000"  # |v| ≤ 1e9: the reference's bound on depth ≥ 2 results and on said values
 
@@ -135,11 +140,11 @@ class Engine:
         D["frame_diff"] += fr != [w for w in NR.frame(self.words) if w != "\n"]
         text = " ".join(fr)
         t0 = time.perf_counter()
-        st = qlm.QuantityState(numop.TOK.findall(text.lower()), lex, **BITS)
+        st = QuantityState(numop.TOK.findall(text.lower()), lex, **BITS)
         out = []
         if st.records:
             doc = numop.Doc(text)
-            d = qlm.derive(st, numop_policy(doc, be.theta, be.W), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS)
+            d = derive(st, numop_policy(doc, be.theta, be.W), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS, **SEARCH)
             out = d.said(max_abs=CAP, max_places=0)
         T["read_rust"].append(time.perf_counter() - t0)
         # parity of the parts against the reference, and the reference's timing
@@ -160,7 +165,7 @@ class Engine:
                                                           for r, q in zip(recs, doc.recs)) or st.question != (doc.qi if doc.sents else None)
         if st.records:
             t0 = time.perf_counter()
-            qlm.derive(st, lambda level, items: [0.0] * len(items), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS)
+            derive(st, lambda level, items: [0.0] * len(items), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS, **SEARCH)
             T["read_rust_zero"].append(time.perf_counter() - t0)
             pv = {}
             for _, vf, p in d.values():
@@ -324,11 +329,11 @@ for text in bulk:
     q = "question : " + text
     fr = [w for w in NR.frame([w if w is not None else "\n" for w in be.words(q)]) if w != "\n"]
     text = " ".join(fr)
-    st = qlm.QuantityState(numop.TOK.findall(text.lower()), lex, **BITS)
+    st = QuantityState(numop.TOK.findall(text.lower()), lex, **BITS)
     doc = numop.Doc(text)
     if not doc.recs:
         continue
-    d = qlm.derive(st, numop_policy(doc, be.theta, be.W), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS)
+    d = derive(st, numop_policy(doc, be.theta, be.W), ops=OPS, depth=be.depth, beam=be.beam, max_abs=CAP, bound_from=2, **BITS, **SEARCH)
     dist = doc.dist(be.theta, be.W, be.beam, be.depth)[0]
     n_items += len(d)
     pv = {}

@@ -74,6 +74,7 @@ pub const REGION: StateBudgets = StateBudgets {
 
 pub fn config(max_steps: usize, beam: usize, bindings: Bindings) -> CycleConfig {
     CycleConfig {
+        search: qlm_block::cycle::Search::PROPOSAL,
         max_steps,
         beam,
         max_branches: 1,

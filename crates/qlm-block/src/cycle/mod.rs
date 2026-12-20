@@ -20,34 +20,54 @@
 //! [`ScoredGoal`] (a learned P(stop | state) that enters the beam score) is the intended route. A test that compares
 //! a value with a known answer is an oracle: an evaluation control only, never part of inference.
 
+pub mod construct;
+mod contract_error;
 mod dense;
 mod distribution;
 mod driver;
 mod effect;
+mod error;
+mod executed;
 mod goal;
+pub mod identity;
 mod invoke;
+mod policy;
+mod scoped;
+mod scorer;
+mod search;
+pub mod selection;
 mod template;
 mod types;
 mod writes;
 
+pub use contract_error::{Defined, DefinitionError, GoalTestError, LimitError, TransformError};
 pub use dense::{DenseMap, DenseTransform, DENSE_MAP_SEMANTICS};
 pub use distribution::{
-    DistributionStep, DistributionSteps, Operator, Output, Physical, Settlement,
-    DISTRIBUTION_STEP_SEMANTICS,
+    Advance, AdvanceAt, DistributionStep, DistributionSteps, Operator, Output, Physical,
+    Settlement, DISTRIBUTION_STEP_SEMANTICS,
 };
-pub use driver::{run_cycle, run_cycle_scoped};
+pub use driver::run_cycle;
 pub use effect::EffectTransform;
+pub use error::{ConfigError, CycleError, GoalError, ProposalError};
 pub use goal::{ScoredGoal, StopFeatures, TypeGoal};
-pub use invoke::InvokeTransform;
+pub use identity::{IdentityReason, IdentityRefusal, PendingRole, Resolution, DEPENDENCY};
+pub use invoke::{Binding, InvokeTransform, ResultBound};
+pub use policy::{DerivationPolicy, Inconsistency, PolicyError, PolicyHook, PolicyIdentity};
+pub use scoped::run_cycle_scoped;
+pub use scorer::{check, check_scores, score_checked, Scored, Scorer, ScorerError};
+pub use search::{Cut, Dedup, OnStateRefusal, Search, SearchError, StepScore, SEARCH_SEMANTICS};
+pub use selection::{Opens, ReadProposal, Scale, Selection, SelectionError};
 pub use template::{step_content, template_id, TEMPLATE_SEMANTICS};
 pub use types::{
-    Applied, Chain, CycleConfig, CycleOutcome, CycleTypes, Decision, DenseBounds, EffectBounds,
-    GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref, RefusalReason, Rejection,
-    Scope, Scorer, Status, StepBounds, StepRecord, StepRefusal, Template, TemplateStep, Transform,
-    Verdict, Version,
+    Applied, Chain, Completeness, CutBy, CycleConfig, CycleOutcome, CycleTypes, Decision,
+    DenseBounds, EffectBounds, GoalTest, InvokeBounds, Kind, Partial, Proposal, Proposed, Ref,
+    RefusalClass, RefusalReason, Rejection, Scope, Status, StepBounds, StepRecord, StepRefusal,
+    Template, TemplateStep, Transform, Undecided, Verdict, Version,
 };
+pub(crate) use writes::write_sequence;
 pub use writes::{
-    apply_writes, entity, AppliedWrites, GraphWrite, Place, WriteRefusal, ENTITY_WORD,
+    apply_operator_writes as apply_writes, join_scoped, AppliedWrites, GraphWrite, Place,
+    WriteRefusal, ENTITY_WORD,
 };
 
 use qlm_alu::Value;
@@ -65,21 +85,10 @@ pub fn is_rejected(g: &Graph, n: NodeId) -> bool {
 
 /// Normalises log-scores in place to log-probabilities (−∞ stays −∞; all −∞ stays all −∞).
 pub(crate) fn normalise(xs: &mut [f64]) {
-    let z = crate::invoke::enumerate::logsumexp(xs);
+    let z = qlm_wgraph::linalg::logsumexp(xs);
     if z.is_finite() {
         xs.iter_mut().for_each(|x| *x -= z);
     }
-}
-
-/// Checks a scorer's output: one score per op, none NaN or +∞.
-pub(crate) fn check_scores(scores: &[f64], ops: usize, what: &str) -> Result<(), String> {
-    if scores.len() != ops {
-        return Err(format!("{} scores for {ops} {what}", scores.len()));
-    }
-    if scores.iter().any(|x| x.is_nan() || *x == f64::INFINITY) {
-        return Err(format!("a {what} score is NaN or +inf"));
-    }
-    Ok(())
 }
 
 /// The order ops are considered in: score descending, then index; −∞ (masked) omitted.

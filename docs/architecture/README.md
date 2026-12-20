@@ -3,8 +3,10 @@
 > **QLM learns representations, relationships and executable transformations. It addresses and applies those
 > transformations over a working graph to produce predictions.**
 
-QLM is a **graph-native, neural-network-free** language model. Pre-training, mid-training and inference are different
-processes that operate on one architecture:
+Start with the [roadmap](../../ROADMAP.md), [current implementation status](status.md)
+and [native acquisition example](occurrence-acquisition.md). The engine can learn
+and reload bounded occurrence procedures. Many ordinary predictions still rely on
+words and statistical rows. The diagram describes the target architecture.
 
 ```
                  ┌──────────────────────────── MODEL GRAPH (immutable, content-addressed, mergeable) ───────────────────────────┐
@@ -17,6 +19,19 @@ processes that operate on one architecture:
                      events · goals · results · capability occurrences
 ```
 
+[One graph, five decisions](principles.md#2-graph-native-requirements-2026-12-08)
+governs how QLM addresses, extends, selects, commits and retains graph occurrences.
+The execution cycle above describes how work is performed. The five decisions describe
+what controls that work and what survives it.
+
+Start with the [ten rules](../../AGENTS.md#architectural-constitution) and the
+[guardian review](guardian.md) and [architectural reset](principles.md#del4-architectural-reset). For a concrete test, leave the words, values and parameters fixed
+and change one directed edge. Trace which prediction or later computation changes, which witnesses
+survive and which unrelated bindings stay intact.
+
+Read the [native acquisition assessment](native-acquisition.md) and
+[Python dependency register](python-debt.md) before changing training or execution.
+
 ## The elements
 
 | element | document | responsibility |
@@ -26,13 +41,14 @@ processes that operate on one architecture:
 | state | [state.md](state.md) | what the model knows (model graph) and is thinking about (working graph): identity, typed values, relations, provenance, budgets, the lifecycle of a result |
 | addressing | [addressing.md](addressing.md) | finding relevant information or computation: one contract, many scorers (lift, bilinear attention, exact, relations, capability proposal) |
 | transformation | [transformation.md](transformation.md) | applying operations to what was read: supplied ALU, acquired capabilities, statistical transforms; writing results back |
-| cycle | [cycle.md](cycle.md) | the ONE bounded cycle driver over acquired capabilities, effects and dense transforms: beam, budgets, regions, templates, goal tests and stopping |
+| cycle | [cycle.md](cycle.md) | the ONE bounded cycle driver over acquired capabilities, effects and dense transforms: beam, budgets, regions, templates, goal tests and stopping; its declared searches |
+| selection | [selection.md](selection.md) | the ONE selection contract every read's open test, mixture, commit and expiry goes through; per-family policy as declared data |
 | capabilities | [capabilities.md](capabilities.md) | executable knowledge: acquisition, identity, verification, composition, merging, execution modes |
 | effects | [effects.md](effects.md) | executed capabilities change working-graph state as versioned Event nodes in regions (apply and acquisition implemented; role binding from sentences and collections target) |
 | readout | [readout.md](readout.md) | expressing the resulting state as language |
 | learning | [learning.md](learning.md) | how each part is learned, and what is allowed |
 | processes | [processes.md](processes.md) | pre-training, mid-training and inference as processes on the architecture |
-| code | [code.md](code.md) | crates and their layering, where code goes, how Python wraps the engine |
+| code | [code.md](code.md) | crates and their layering, where code goes, optional Python interfaces |
 | status | [status.md](status.md) | what is implemented, transitional or still target; the migration and its gates |
 | review | [review-2026-12-08.md](review-2026-12-08.md) | the independent post-convergence review: findings, fixes, remaining compromises and readiness |
 

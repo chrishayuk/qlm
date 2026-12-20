@@ -39,6 +39,9 @@ pub enum Unrunnable {
 /// The first node of `g` (or of an operation it calls, reported at the calling node) holding a step
 /// this evaluator cannot run.
 pub fn unrunnable(g: &ProgramGraph) -> Option<(usize, Unrunnable)> {
+    // Operation indices are local to this graph. A callee is immutable, so
+    // validating its body twice would traverse its entire call tree again.
+    let mut checked = vec![false; g.operations.len()];
     let lit = |o: &Operand| matches!(o, Operand::Lit(v) if !matches!(v, Value::Int(_)));
     for (i, n) in g.nodes.iter().enumerate() {
         let why = match &n.action {
@@ -59,9 +62,20 @@ pub fn unrunnable(g: &ProgramGraph) -> Option<(usize, Unrunnable)> {
                     args.iter().any(lit).then_some(Unrunnable::Literal)
                 }
             }
-            Action::Call(c) => (g.operations.get(c.operation))
-                .and_then(|op| unrunnable(&op.graph))
-                .map(|(_, why)| why),
+            Action::Call(c) => {
+                // Graph validity checks the index separately.
+                let Some(op) = g.operations.get(c.operation) else {
+                    continue;
+                };
+                if checked[c.operation] {
+                    continue;
+                }
+                if let Some((_, why)) = unrunnable(&op.graph) {
+                    return Some((i, why));
+                }
+                checked[c.operation] = true;
+                None
+            }
         };
         if let Some(why) = why {
             return Some((i, why));

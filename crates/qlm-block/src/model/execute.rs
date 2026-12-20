@@ -6,11 +6,11 @@ use crate::heads::FirstPassStore;
 use crate::memory::{Activation, Memory};
 use crate::provenance::{Eval, Execution, Mode, Provenance};
 use crate::read_parts::{ReadParts, ReadSource};
-use crate::readout::logsumexp;
 use crate::role::RoleFilter;
 use crate::route::{Policy, Route};
 use crate::story::StoryContext;
 use crate::token_graph::{Reads, Table};
+use qlm_wgraph::linalg::logsumexp;
 use rayon::prelude::*;
 
 /// Rows decoded per readout product (results do not depend on it).

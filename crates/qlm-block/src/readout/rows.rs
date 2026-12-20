@@ -57,13 +57,38 @@ pub enum RowPart {
     },
 }
 
-/// The weight a decayed mean gives a token by its Token node's origin (engine requirement 33): one per mode, in
-/// [`Mode::ALL`] order, and `unstated` for a token whose node records no origin. Every weight is stated (no
+/// The modes a token can record as its origin, in [`Mode::ALL`] order: every mode but [`Mode::Intervention`] (an
+/// intervention edits graph state between pushes; it never says a token, and nothing it writes is counted).
+pub const TOKEN_ORIGINS: [Mode; 6] = [
+    Mode::Statistical,
+    Mode::Supplied,
+    Mode::Acquired,
+    Mode::Verified,
+    Mode::UnverifiedNative,
+    Mode::Observed,
+];
+
+/// The refusal of a token pushed with origin [`Mode::Intervention`].
+pub const NOT_A_TOKEN_ORIGIN: &str =
+    "an intervention is not a token origin (it edits graph state between pushes and says no token)";
+
+/// `origin` can be a token's: refused for [`Mode::Intervention`] ([`NOT_A_TOKEN_ORIGIN`]), so nothing an
+/// intervention writes is counted as text.
+pub fn token_origin(origin: Option<Mode>) -> Result<(), &'static str> {
+    match origin {
+        Some(m) if origin_index(m).is_none() => Err(NOT_A_TOKEN_ORIGIN),
+        _ => Ok(()),
+    }
+}
+
+/// The weight a decayed mean gives a token by its Token node's origin (engine requirement 33): one per token origin
+/// ([`TOKEN_ORIGINS`]), and `unstated` for a token whose node records no origin; a token recording
+/// [`Mode::Intervention`] weighs 0 (excluded). Every weight is stated (no
 /// default), finite and `>= 0`. A token's weight multiplies its row in the numerator and its decay weight in the
 /// denominator.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OriginWeights {
-    pub modes: [f64; 6],
+    pub modes: [f64; TOKEN_ORIGINS.len()],
     pub unstated: f64,
 }
 
@@ -72,7 +97,7 @@ impl OriginWeights {
     /// repeated name, or no name.
     pub fn only(names: &[&str]) -> Result<Self, String> {
         let mut w = OriginWeights {
-            modes: [0.0; 6],
+            modes: [0.0; TOKEN_ORIGINS.len()],
             unstated: 0.0,
         };
         if names.is_empty() {
@@ -91,7 +116,7 @@ impl OriginWeights {
     /// unknown or repeated name, or a weight that is not finite and `>= 0`.
     pub fn weighted(weights: &[(&str, f64)]) -> Result<Self, String> {
         let mut w = OriginWeights {
-            modes: [f64::NAN; 6],
+            modes: [f64::NAN; TOKEN_ORIGINS.len()],
             unstated: f64::NAN,
         };
         for (i, (n, x)) in weights.iter().enumerate() {
@@ -109,7 +134,7 @@ impl OriginWeights {
             return Ok(&mut self.unstated);
         }
         let m = Mode::from_name(n).ok_or(format!("no origin {n:?}"))?;
-        let i = Mode::ALL.iter().position(|&x| x == m).expect("every mode");
+        let i = origin_index(m).ok_or(format!("{n:?} is not a token origin"))?;
         Ok(&mut self.modes[i])
     }
 
@@ -126,19 +151,27 @@ impl OriginWeights {
         Ok(())
     }
 
-    /// Every origin's name and weight, the modes in [`Mode::ALL`] order, then `"unstated"`.
+    /// Every origin's name and weight, the token origins in order, then `"unstated"`.
     pub fn named(&self) -> impl Iterator<Item = (&'static str, f64)> + '_ {
-        (Mode::ALL.iter().zip(self.modes).map(|(m, x)| (m.name(), x)))
-            .chain(std::iter::once(("unstated", self.unstated)))
+        (TOKEN_ORIGINS
+            .iter()
+            .zip(self.modes)
+            .map(|(m, x)| (m.name(), x)))
+        .chain(std::iter::once(("unstated", self.unstated)))
     }
 
     /// The weight of a token whose node records `origin` (`None`: no origin recorded).
     pub fn of(&self, origin: Option<Mode>) -> f64 {
         match origin {
             None => self.unstated,
-            Some(m) => self.modes[Mode::ALL.iter().position(|&x| x == m).expect("every mode")],
+            Some(m) => origin_index(m).map_or(0.0, |i| self.modes[i]),
         }
     }
+}
+
+/// The index of a token origin in [`TOKEN_ORIGINS`] (`None` for [`Mode::Intervention`]).
+fn origin_index(m: Mode) -> Option<usize> {
+    TOKEN_ORIGINS.iter().position(|&x| x == m)
 }
 
 /// The weight of story token `j` under a part's policy (`None`: 1). `origins` gives each token's recorded
@@ -967,7 +1000,7 @@ mod tests {
         assert!(OriginWeights::only(&[]).is_err());
         assert!(OriginWeights::only(&["observed", "observed"]).is_err());
         assert!(OriginWeights::only(&["seen"]).is_err());
-        let all: Vec<(&str, f64)> = Mode::ALL
+        let all: Vec<(&str, f64)> = TOKEN_ORIGINS
             .iter()
             .map(|m| (m.name(), if *m == Mode::Statistical { 0.25 } else { 1.0 }))
             .chain([("unstated", 0.0)])
@@ -992,6 +1025,30 @@ mod tests {
     /// With origins, the running sums are the direct per-token-weighted sums at every position; tokens of weight
     /// 0 are not read (the mean is empty until a weighted token is far enough back); and a policy giving every
     /// origin weight 1 sums bit for bit as no policy.
+    /// An intervention never says a token: it is not an origin a policy can name, and a token recording it weighs 0.
+    #[test]
+    fn an_intervention_is_not_a_token_origin_and_weighs_nothing() {
+        let e = OriginWeights::only(&[Mode::Intervention.name()]).unwrap_err();
+        assert!(e.contains("not a token origin"), "{e}");
+        let all: Vec<(&str, f64)> = (Mode::ALL.iter().map(|m| (m.name(), 1.0)))
+            .chain([("unstated", 1.0)])
+            .collect();
+        assert!(OriginWeights::weighted(&all)
+            .unwrap_err()
+            .contains("not a token origin"));
+        let w = OriginWeights::weighted(
+            &all[..all.len() - 2]
+                .iter()
+                .copied()
+                .chain([("unstated", 1.0)])
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        assert_eq!(w.of(Some(Mode::Observed)), 1.0);
+        assert_eq!(w.of(Some(Mode::Intervention)), 0.0);
+        assert_eq!(TOKEN_ORIGINS.len(), Mode::ALL.len() - 1);
+    }
+
     #[test]
     fn origin_weighted_means_are_the_direct_weighted_sums() {
         let decays = vec![0.0, 0.7, 0.97];
@@ -1004,7 +1061,7 @@ mod tests {
                 _ => Some(Mode::Acquired),
             })
             .collect();
-        let half: Vec<(&str, f64)> = Mode::ALL
+        let half: Vec<(&str, f64)> = TOKEN_ORIGINS
             .iter()
             .map(|m| (m.name(), if *m == Mode::Observed { 1.0 } else { 0.5 }))
             .chain([("unstated", 0.0)])

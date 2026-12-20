@@ -4,6 +4,7 @@
 use super::fields::{bad, Sec};
 use super::{CompositionStage, Sections};
 use crate::compose::SlotRulesConfig;
+use crate::compose::{MISSING_IDENTITY, MISSING_MAX_VERSIONS, NONPOSITIVE_MAX_VERSIONS};
 use qlm_format::{Error, Result};
 use serde_json::{json, Value};
 
@@ -18,6 +19,9 @@ pub(super) fn write(s: &Sections) -> Value {
     if let Some(r) = &s.slot_rules {
         v["slot_rules"] = json!({"topic": r.topic, "pronouns": r.pronouns, "label": r.label,
             "question": r.question});
+        v["slot_rules"]["max_versions"] = json!(r.max_versions);
+        v["slot_rules"][crate::cycle::construct::keys::IDENTITY] =
+            crate::compose::identity_to_json(&r.identity);
     }
     v
 }
@@ -69,9 +73,29 @@ pub(super) fn read(v: &Value, v1: usize, out: &mut Sections) -> Result<()> {
         let r = Sec::new(
             &format!("{NAME}.slot_rules"),
             r,
-            &["topic", "pronouns", "label", "question"],
+            &[
+                "topic",
+                "pronouns",
+                "label",
+                "question",
+                "max_versions",
+                crate::cycle::construct::keys::IDENTITY,
+            ],
         )?;
         out.slot_rules = Some(SlotRulesConfig {
+            max_versions: match r.opt("max_versions") {
+                None => return bad(format!("{NAME}.slot_rules: {MISSING_MAX_VERSIONS}")),
+                Some(Value::Null) => return bad(NONPOSITIVE_MAX_VERSIONS),
+                Some(_) => u32::try_from(r.uint("max_versions")?)
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or_else(|| Error::Format(NONPOSITIVE_MAX_VERSIONS.into()))?,
+            },
+            identity: match r.opt(crate::cycle::construct::keys::IDENTITY) {
+                None => return bad(format!("{NAME}.slot_rules: {MISSING_IDENTITY}")),
+                Some(v) => crate::compose::identity_from_json(v)
+                    .map_err(|e| Error::Format(format!("{NAME}.slot_rules.{e}")))?,
+            },
             topic: r.flag("topic")?,
             pronouns: ids(r.get("pronouns")?, &format!("{}.pronouns", r.name), v1)?,
             label: opt_id(&r, "label", v1)?,

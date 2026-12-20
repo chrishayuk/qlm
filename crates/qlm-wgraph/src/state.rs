@@ -40,6 +40,10 @@ pub enum NodeKind {
     Goal,
     /// An occurrence of a model-graph capability in the working state.
     Capability,
+    /// One settled read's support for the value it read under one identity assignment (several candidates for a
+    /// mention): the value, the candidates taken, and what it was derived from. Derived, read only as a read's
+    /// account.
+    Support,
 }
 
 /// The content identity of an immutable model-graph object (for a capability, its
@@ -71,21 +75,25 @@ pub enum Mode {
     UnverifiedNative,
     /// Stated in the input text.
     Observed,
+    /// Written by an experimenter's edit of the graph between pushes (an intervention), neither said by the text nor
+    /// computed by the model.
+    Intervention,
 }
 
 impl Mode {
     /// Every mode, in a fixed order.
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Mode::Statistical,
         Mode::Supplied,
         Mode::Acquired,
         Mode::Verified,
         Mode::UnverifiedNative,
         Mode::Observed,
+        Mode::Intervention,
     ];
 
     /// The mode's name (the execution labels use the same names).
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Mode::Statistical => "statistical",
             Mode::Supplied => "supplied",
@@ -93,6 +101,7 @@ impl Mode {
             Mode::Verified => "verified",
             Mode::UnverifiedNative => "unverified-native",
             Mode::Observed => "observed",
+            Mode::Intervention => "intervention",
         }
     }
 
@@ -112,12 +121,15 @@ pub struct Provenance {
     pub op: String,
 }
 
-/// One typed edge.
+/// One typed edge. `qualifier`: an optional interned name that refines the relation (an identity candidate's
+/// evidence kind, for instance). It is not part of the edge's identity: a relation's writer keeps at most one edge per
+/// (source, relation, target), and the relation's owner declares the closed set of qualifiers it may carry.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edge {
     pub rel: TypeId,
     pub dst: NodeId,
     pub weight: f64,
+    pub qualifier: Option<TypeId>,
 }
 
 /// Bounds on typed state (caller-supplied; no defaults that hide limits).
@@ -321,6 +333,18 @@ impl Graph {
         dst: NodeId,
         weight: f64,
     ) -> Result<(), StateError> {
+        self.add_qualified_edge(src, rel, dst, weight, None)
+    }
+
+    /// [`Graph::add_edge`] with a qualifier on the edge (see [`Edge`]); the same checks and budget.
+    pub fn add_qualified_edge(
+        &mut self,
+        src: NodeId,
+        rel: TypeId,
+        dst: NodeId,
+        weight: f64,
+        qualifier: Option<TypeId>,
+    ) -> Result<(), StateError> {
         let s = self.scope()?;
         self.writable(src)?;
         self.check(dst)?;
@@ -330,7 +354,12 @@ impl Graph {
         if self.nodes[src].edges.len() >= s.budgets.max_edges {
             return Err(StateError::Budget("max_edges"));
         }
-        self.nodes[src].edges.push(Edge { rel, dst, weight });
+        self.nodes[src].edges.push(Edge {
+            rel,
+            dst,
+            weight,
+            qualifier,
+        });
         self.state.incoming.entry(dst).or_default().push((rel, src));
         Ok(())
     }

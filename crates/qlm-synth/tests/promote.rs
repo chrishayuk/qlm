@@ -462,3 +462,51 @@ fn a_one_step_wrapper_is_refused_and_a_new_function_is_not() {
     };
     assert!(promote(&succ, &mut lib, &plus_one).unwrap().new);
 }
+
+#[test]
+fn graphs_and_templates_share_admission() {
+    let (mut lib, names) = library();
+    let template = triangular(&names);
+    let op = compile(&template, &constants(), &lib).unwrap().operation;
+    let before = lib.clone();
+    let mut source = Acquisition {
+        request: Id::from_bytes([9; 32]),
+        search: "term".into(),
+        claim: "test inputs".into(),
+        steps: 5,
+        max_steps: 4,
+    };
+    let run = |lib: &mut Library, src: &Acquisition, p: &VerifyPlan, n| {
+        from_program(&op, src, lib, p, &alu(), BOUNDS, &mut Meter::new(0, n))
+    };
+    assert!(matches!(
+        run(&mut lib, &source, &plan(), 1 << 30),
+        Err(Refusal::Acquisition)
+    ));
+    source.max_steps = 5;
+    let mut wrong = plan();
+    wrong.cases[0].output = Value::int(999);
+    assert!(matches!(
+        run(&mut lib, &source, &wrong, 1 << 30),
+        Err(Refusal::Failed { case: 0, .. })
+    ));
+    assert!(matches!(
+        run(&mut lib, &source, &plan(), 0),
+        Err(Refusal::Spent { cases_done: 0 })
+    ));
+    assert_eq!(lib, before);
+    let graph = run(&mut lib, &source, &plan(), 1 << 30).unwrap();
+    assert!(graph.new);
+    let other = promote(&template, &mut lib, &plan()).unwrap();
+    assert!(!other.new);
+    assert_eq!(other.id, graph.id);
+    assert_eq!(other.operation, graph.operation);
+    assert_eq!(
+        graph.provenance["verification"],
+        qlm_synth::compose::json::provenance_json(&other.provenance)["verification"]
+    );
+    source.claim = "a different restriction".into();
+    let again = run(&mut lib, &source, &plan(), 1 << 30).unwrap();
+    assert_eq!(again.id, graph.id);
+    assert_ne!(again.provenance["record_id"], graph.provenance["record_id"]);
+}
