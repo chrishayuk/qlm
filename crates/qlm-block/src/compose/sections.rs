@@ -30,6 +30,7 @@ impl Composition {
         let v1 = vocab.len() + 1;
         let end = vocab.len() as u32;
         let Sections {
+            occurrences,
             exact,
             mixture,
             slots,
@@ -58,6 +59,24 @@ impl Composition {
         let mut numeric = numeric;
         for st in &composition {
             match st {
+                CompositionStage::Occurrences => {
+                    let read = occurrences.as_ref().ok_or("missing occurrence policy")?;
+                    read.check(v1)?;
+                    data.order = super::order_of(
+                        0,
+                        [(
+                            Some(0),
+                            PlacedStep {
+                                rows: false,
+                                reads: vec![],
+                                name: crate::occurrence::NAME.into(),
+                                from: super::STEPS_BASE.into(),
+                                to: "prediction/occurrence".into(),
+                                op: StepOperator::Occurrences(Arc::new(read.clone())),
+                            },
+                        )],
+                    )?;
+                }
                 CompositionStage::ExactMemory => {
                     let Some(ExactMix::LogLinear { k_base, w, floor }) =
                         mixture.as_ref().and_then(|m| m.exact.clone())
@@ -324,6 +343,12 @@ impl Composition {
                 }
                 Entry::Step(st) => st,
             };
+            if let StepOperator::Occurrences(r) = &st.op {
+                r.check(self.v1)?;
+                s.occurrences = Some((**r).clone());
+                s.composition.push(CompositionStage::Occurrences);
+                continue;
+            }
             let made = |name: &str| {
                 if name == super::STEPS_BASE {
                     return Ok(StepPlace::Base);
@@ -353,6 +378,7 @@ impl Composition {
                     | StepOperator::Slots(_)
                     | StepOperator::Spell(_)
                     | StepOperator::Numeric(_)
+                    | StepOperator::Occurrences(_)
                     | StepOperator::Other(_) => {
                         return Err("a stage of the composition's order is not a placed step".into())
                     }

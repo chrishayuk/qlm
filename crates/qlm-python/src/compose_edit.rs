@@ -189,6 +189,7 @@ fn token_edit_err(
         E::UnstampedId { node, .. } => (UnstampedId::new_err(text), Some((node, None)), None),
         E::UnknownEpoch { .. } => (UnknownEpoch::new_err(text), None, None),
         E::Unkeyed { node } => (GraphEditRefused::new_err(text), now(node), None),
+        E::Occurrence(_) => (GraphEditRefused::new_err(text), None, None),
         E::Control(c) => {
             use b::compose::control_edit::ControlEditError as C;
             match c {

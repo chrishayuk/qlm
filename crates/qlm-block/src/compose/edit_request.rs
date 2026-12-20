@@ -57,6 +57,10 @@ pub enum GraphEditRequest {
     /// The control edge `from --control.unused--> to` between two Token nodes, a relation no read addresses
     /// ([`add_control_edge`]): the control arm of a graph-dependence comparison.
     ControlEdge { from: NodeId, to: NodeId },
+    OccurrenceLinks {
+        distance: usize,
+        changes: Vec<crate::occurrence::Change<NodeId>>,
+    },
 }
 
 /// Why a graph edit was refused. Nothing was changed.
@@ -65,19 +69,30 @@ pub enum GraphEditError {
     /// The node is not a Token node.
     NotAToken(NodeId),
     /// The Token is in the open sentence (a Token edit is of a completed sentence only).
-    OpenSentence { node: NodeId },
+    OpenSentence {
+        node: NodeId,
+    },
     /// END on either side: it closes a sentence, so the edit would change the sentence structure.
     End,
     /// The open vocabulary's stand-in for a spelled word, on either side (the word's spelling is document state the
     /// edit would leave behind).
-    SpelledWord { token: u32 },
+    SpelledWord {
+        token: u32,
+    },
     /// A token outside the base vocabulary.
-    OutsideVocabulary { token: u32 },
+    OutsideVocabulary {
+        token: u32,
+    },
     /// The Token mentions a quantity (its value is the mention's: edit the mention instead).
-    MentionsQuantity { node: NodeId },
+    MentionsQuantity {
+        node: NodeId,
+    },
     /// An open read holds every Token: an active offer, or the read of the current word start (as a mention edit's
     /// [`super::graph_edit::HeldByOpenRead`]). The same edit is accepted once no read holds it.
-    Held { node: NodeId, by: OpenRead },
+    Held {
+        node: NodeId,
+        by: OpenRead,
+    },
     /// A region is open on the graph.
     RegionOpen,
     /// The session has no token graph (a Token edit needs one).
@@ -87,21 +102,32 @@ pub enum GraphEditError {
     /// A node id of an earlier reconstruction epoch that no longer names a node: the node it named then is derived
     /// (rebuilt, not carried). An authoritative node's id of an earlier epoch resolves to the same node
     /// ([`super::reconstruct::Epochs`]).
-    StaleNodeId { node: NodeId, epoch: Epoch },
+    StaleNodeId {
+        node: NodeId,
+        epoch: Epoch,
+    },
     /// A request stamped with an epoch the session has not reached.
-    UnknownEpoch { epoch: Epoch },
+    UnknownEpoch {
+        epoch: Epoch,
+    },
     /// A bare node id (no epoch) once the session has adopted a reconstruction (`epoch`, the current one): it could
     /// name whatever node holds that number now, so it is refused rather than read as current. A bare id is read
     /// only in epoch 0.
-    UnstampedId { node: NodeId, epoch: Epoch },
+    UnstampedId {
+        node: NodeId,
+        epoch: Epoch,
+    },
     /// An applied edit names a node that has no logical key (the edit cannot be committed by key).
-    Unkeyed { node: NodeId },
+    Unkeyed {
+        node: NodeId,
+    },
     /// A mention edit's refusal ([`GraphEditRequest::MentionValue`], [`GraphEditRequest::MentionRepoint`]).
     Mention(MentionEditError),
     /// A slot edit's refusal ([`GraphEditRequest::SlotSet`], [`GraphEditRequest::SlotMove`],
     /// [`GraphEditRequest::SlotClear`]).
     Slot(SlotEditError),
     /// A control edit's refusal ([`GraphEditRequest::ControlEdge`]).
+    Occurrence(crate::occurrence::Refusal),
     Control(ControlEditError),
     /// The edit route's own refusal, whatever the edit (after a failed push, during a push or a read, a graph without
     /// budgets; or an applied edit that could not be marked).
@@ -160,6 +186,7 @@ impl std::fmt::Display for GraphEditError {
             }
             GraphEditError::Mention(e) => e.fmt(f),
             GraphEditError::Slot(e) => e.fmt(f),
+            GraphEditError::Occurrence(e)=>write!(f,"occurrence edit {e:?}"),
             GraphEditError::Control(e) => e.fmt(f),
             GraphEditError::Route(e) => e.fmt(f),
         }
@@ -226,6 +253,13 @@ fn token_set_checked(
 /// Refuses, before it is applied, a mention edit naming a node of the graph (of `len` nodes) that has no logical key:
 /// its record could not be committed to the log. A node not on the graph is left to the edit's own refusal.
 fn keyed(keys: &KeyMap, edit: &GraphEditRequest, len: usize) -> Result<(), GraphEditError> {
+    if let GraphEditRequest::OccurrenceLinks { changes, .. } = edit {
+        for &node in changes.iter().flat_map(|c| c.nodes()) {
+            if node < len && keys.key(node).is_none() {
+                return Err(GraphEditError::Unkeyed { node });
+            }
+        }
+    }
     let nodes: &[NodeId] = match edit {
         GraphEditRequest::MentionValue { mention, .. } => &[*mention],
         GraphEditRequest::MentionRepoint { mention, to } => &[*mention, *to],
@@ -278,6 +312,13 @@ fn logged(record: &GraphEdit, keys: &KeyMap, at: u64) -> Result<LoggedEdit, Grap
             to_key,
         },
         &GraphEdit::SlotClear { key: k, class, .. } => LoggedEdit::SlotClear { key: k, class },
+        GraphEdit::OccurrenceLinks { distance, changes } => LoggedEdit::OccurrenceLinks {
+            distance: *distance,
+            changes: changes
+                .iter()
+                .map(|c| c.by(|&n| key(n)))
+                .collect::<Result<_, _>>()?,
+        },
         &GraphEdit::ControlEdge { from, to } => LoggedEdit::ControlEdge {
             from: key(from)?,
             to: key(to)?,
@@ -377,6 +418,19 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 let (cfg, _) = self.slots_to_edit()?;
                 self.edit_graph(|g| clear_slot(g, &cfg, key, class).map_err(Slot))
             }
+            GraphEditRequest::OccurrenceLinks { distance, changes } => {
+                let read = self
+                    .occurrence_read()
+                    .ok_or(GraphEditError::Occurrence(
+                        crate::occurrence::Refusal::Undeclared,
+                    ))?
+                    .clone();
+                self.edit_graph(|g| {
+                    read.edit(g, distance, &changes)
+                        .map_err(GraphEditError::Occurrence)?;
+                    Ok(GraphEdit::OccurrenceLinks { distance, changes })
+                })
+            }
             GraphEditRequest::ControlEdge { from, to } => {
                 self.edit_graph(|g| add_control_edge(g, from, to).map_err(Control))
             }
@@ -426,6 +480,15 @@ impl<M: std::ops::Deref<Target = crate::Model> + Clone> super::ComposedSession<M
                 mention: resolve(mention, s.node)?,
                 to: resolve(to, s.to)?,
             },
+            GraphEditRequest::OccurrenceLinks { distance, changes } => {
+                GraphEditRequest::OccurrenceLinks {
+                    distance,
+                    changes: changes
+                        .iter()
+                        .map(|c| c.by(|&n| resolve(n, s.node)))
+                        .collect::<Result<_, _>>()?,
+                }
+            }
             GraphEditRequest::ControlEdge { from, to } => GraphEditRequest::ControlEdge {
                 from: resolve(from, s.node)?,
                 to: resolve(to, s.to)?,

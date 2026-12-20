@@ -33,6 +33,7 @@ fn bad<T>(s: String) -> Result<T> {
 /// composition itself, or deliberately wants the base model, says so with
 /// [`Model::from_checkpoint_base_only`]. A test keeps the lists in step.
 pub const SUPPORTED: &[&str] = &[
+    crate::occurrence::FEATURE,
     crate::story::FEATURE,
     crate::story::OPENING_FEATURE,
     VALUES_FEATURE,

@@ -374,7 +374,7 @@ fn exact_sections(m: &Model) -> Sections {
 /// Each admitted read's provenance, as a fit would record it.
 fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
-        .iter()
+        .iter().filter(|&&name|name!=qlm_block::occurrence::NAME)
         .map(|n| {
             let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
             ((*n).to_string(), p)

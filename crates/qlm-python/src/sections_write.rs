@@ -376,6 +376,7 @@ pub(crate) fn write_sections(
             s
         }
         None => b::Sections {
+            occurrences: None,
             exact: exact.map(|e| std::sync::Arc::clone(&e.inner)),
             mixture: mixture.map(self::mixture).transpose()?,
             slots,

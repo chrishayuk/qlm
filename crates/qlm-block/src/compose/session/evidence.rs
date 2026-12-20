@@ -323,6 +323,10 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             };
 
             let src = part.source;
+            // F0 has no attention route. Its empty primary block cannot supply values.
+            if src == ReadSource::Primary && !self.base.model().arm.attention {
+                continue;
+            }
             let missing = || EvidenceRefusal::MissingValue(src);
             let tg = self.base.token_graph_ref().ok_or_else(missing)?;
             let addressed = inspection

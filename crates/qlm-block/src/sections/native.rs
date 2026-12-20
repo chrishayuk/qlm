@@ -117,7 +117,7 @@ pub fn write_native(
 }
 
 impl NativeModel {
-    fn parts(&self, path: PathBuf, policies: Value) -> Checkpoint {
+    pub(crate) fn parts(&self, path: PathBuf, policies: Value) -> Checkpoint {
         let mut config = self.config.clone();
         config.insert(POLICIES.into(), policies);
         // the model's parts as an unwritten checkpoint, read by the same loader and assembler as a written one

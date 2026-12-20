@@ -483,7 +483,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     fn has_slots(&self) -> bool {
         self.slot_config().is_some()
     }
-    /// The slot memory's configuration, if the stack has a slot read.
+    /// The acquired occurrence policy, when present.
+    pub(super) fn occurrence_read(&self) -> Option<&crate::occurrence::Read> {
+        self.order.iter().find_map(|s| match &s.op {
+            super::steps::StepOperator::Occurrences(x) => Some(x.as_ref()),
+            _ => None,
+        })
+    }
     pub(super) fn slot_config(&self) -> Option<&crate::slots::SlotConfig> {
         (self.order.iter()).find_map(|s| match &s.op {
             super::steps::StepOperator::Slots(x) => Some(x.config()),

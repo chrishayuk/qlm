@@ -28,3 +28,4 @@ pub mod values;
 
 pub mod corpus;
 pub mod native;
+pub mod occurrence;

@@ -98,6 +98,7 @@ use serde_json::Value;
 /// (section name, feature) of every composition section (the model sections are
 /// [`MODEL_FEATURES`]).
 pub const FEATURES: &[(&str, &str)] = &[
+    (crate::occurrence::NAME, crate::occurrence::FEATURE),
     (exact::NAME, "exact-memory/1"),
     (mixture::NAME, "mixture/1"),
     (slots::NAME, "slots/1"),
@@ -114,14 +115,19 @@ pub const FEATURES: &[(&str, &str)] = &[
 
 const COMPOSITION: &str = "composition";
 
-/// The read sections format 3 admits (native-0b, step 1): the counted exact-context memory, composed log-linearly with
-/// the base model as the composition's only stage. Their content is checked by
+/// Format 3 admits an exact memory with log-linear mixture or a standalone occurrence read. Checked by
 /// [`crate::model::native_config::check_admitted`]; every other section of [`FEATURES`] stays refused.
-pub const NATIVE_READS: [&str; 3] = [exact::NAME, mixture::NAME, COMPOSITION];
+pub const NATIVE_READS: [&str; 4] = [
+    exact::NAME,
+    mixture::NAME,
+    COMPOSITION,
+    crate::occurrence::NAME,
+];
 
 /// A stage of the composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompositionStage {
+    Occurrences,
     /// The exact memory, composed by the mixture section's `exact`.
     ExactMemory,
     /// The mixture section's mask terms, in order.
@@ -132,7 +138,8 @@ pub enum CompositionStage {
     NumericRead,
 }
 
-const STAGES: [CompositionStage; 5] = [
+const STAGES: [CompositionStage; 6] = [
+    CompositionStage::Occurrences,
     CompositionStage::ExactMemory,
     CompositionStage::MaskTerms,
     CompositionStage::Slots,
@@ -143,6 +150,7 @@ const STAGES: [CompositionStage; 5] = [
 impl CompositionStage {
     pub fn name(&self) -> &'static str {
         match self {
+            CompositionStage::Occurrences => crate::occurrence::NAME,
             CompositionStage::ExactMemory => "exact_memory",
             CompositionStage::MaskTerms => "mask_terms",
             CompositionStage::Slots => "slots",
@@ -164,6 +172,7 @@ impl CompositionStage {
 /// The sections of a checkpoint (all optional).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sections {
+    pub occurrences: Option<crate::occurrence::Read>,
     /// Shared ([`Arc`]): a composition built from these sections holds the same tables, not a copy.
     pub exact: Option<std::sync::Arc<ExactMemory>>,
     pub mixture: Option<Mixture>,
@@ -202,7 +211,14 @@ impl Sections {
 
     /// Each section's consistency with the others and with the composition.
     pub fn check(&self) -> Result<()> {
+        if let Some(r) = &self.occurrences {
+            r.check(r.width).map_err(Error::Format)?;
+            if self.composition != [CompositionStage::Occurrences] || !self.steps.is_empty() {
+                return bad("occurrence step requires its declared order");
+            }
+        }
         let has = |s: CompositionStage| match s {
+            CompositionStage::Occurrences => self.occurrences.is_some(),
             CompositionStage::ExactMemory => self.exact.is_some(),
             CompositionStage::MaskTerms => self
                 .mixture
@@ -371,6 +387,20 @@ impl Sections {
             .map(|v| execution_contracts::from_section(v, capabilities.as_ref()))
             .transpose()?;
         let s = Sections {
+            occurrences: get(crate::occurrence::NAME)
+                .map(|v| {
+                    let read: crate::occurrence::Read = serde_json::from_value(v.clone())
+                        .map_err(|e| Error::Format(e.to_string()))?;
+                    if ck.format_version() != 3
+                        || serde_json::to_value(&read).map_err(|e| Error::Format(e.to_string()))?
+                            != *v
+                    {
+                        return bad("incomplete or non-native occurrence policy");
+                    }
+                    read.check(v1).map_err(Error::Format)?;
+                    Ok::<_, Error>(read)
+                })
+                .transpose()?,
             exact: get(exact::NAME)
                 .map(|v| exact::from_section(ck, v, v1).map(std::sync::Arc::new))
                 .transpose()?,
@@ -468,6 +498,13 @@ impl Sections {
     ) -> Result<(Vec<(&'static str, Value)>, Out)> {
         let mut out = Out::default();
         let mut secs = Vec::new();
+        if let Some(r) = &self.occurrences {
+            r.check(vocab.len() + 1).map_err(Error::Format)?;
+            secs.push((
+                crate::occurrence::NAME,
+                serde_json::to_value(r).map_err(|e| Error::Format(e.to_string()))?,
+            ));
+        }
         let ms = &self.model;
         if let Some(r) = &ms.readout {
             secs.push((readout_refit::NAME, readout_refit::to_section(r, &mut out)));

@@ -175,6 +175,15 @@ pub(super) fn observe(
         // Exhaustive by design. Every new operator must declare coverage.
         StepOperator::MaskEvidence(_) => add(Family::MaskEvidence, Value::Null, None),
         StepOperator::Spell(_) => add(Family::Spell, Value::Null, None),
+        StepOperator::Occurrences(read) => {
+            let mut paths = Vec::new();
+            check(Family::Other, read.predict(g, input, |w| paths.push(w))?)?;
+            add(
+                Family::Other,
+                json!({"paths":paths}),
+                Some(crate::occurrence::NAME),
+            );
+        }
         StepOperator::Other(_) => add(Family::Other, Value::Null, None),
     }
     Ok(())
