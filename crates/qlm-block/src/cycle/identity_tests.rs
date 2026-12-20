@@ -820,3 +820,29 @@ fn slot_focus_and_exclusion_follow_the_sequence_between_namesakes() {
         ))
     ));
 }
+
+#[test]
+fn generic_removal_cannot_retire_a_pending_role() {
+    for bind in [true, false] {
+        let (mut g, [m, r, _, _, sentence]) = graph(4);
+        apply_writes(&mut g, None, &[wait(m, sentence)]).unwrap();
+        let mut writes = vec![GraphWrite::RemoveEdges {
+            from: Place::Node(m),
+            relation: AWAITS.into(),
+        }];
+        if bind {
+            writes.push(set(m, &[(Place::Node(r), 1.0, IdentityReason::Asserted)]));
+        }
+        assert_eq!(
+            apply_writes(&mut g, None, &writes),
+            Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge))
+        );
+        assert_eq!(
+            resolve(&g, m).unwrap(),
+            Resolution::Pending { scope: sentence }
+        );
+        let binding = set(m, &[(Place::Node(r), 1.0, IdentityReason::Asserted)]);
+        let out = apply_writes(&mut g, None, &[binding]).unwrap();
+        assert_eq!(out.bound, [(m, PendingRole::Identity)]);
+    }
+}

@@ -227,6 +227,10 @@ impl Graph {
                 "a token-feature write while a region is open",
             ));
         }
+        // Validate the entire update before changing a row or its inverted index.
+        if vals.values().any(|w| !w.is_finite()) {
+            return Err(StateError::Weight);
+        }
         self.write_token(n, t, vals);
         Ok(())
     }

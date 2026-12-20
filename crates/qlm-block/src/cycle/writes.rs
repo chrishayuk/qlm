@@ -561,7 +561,7 @@ fn apply_writes(
                 }
             }
             GraphWrite::RemoveEdges { from, relation } => {
-                if relation == IDENTITY {
+                if relation == IDENTITY || relation == AWAITS {
                     return Err(WriteRefusal::Identity(IdentityRefusal::NotByEdge));
                 }
                 let src = writable(fresh, from)?;
