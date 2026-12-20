@@ -1,4 +1,4 @@
-# UTF-8 source occurrences
+# UTF-8 source occurrences (temporary probe)
 
 The source layer must preserve the distinction between two inputs before any lexical
 interpretation. For example, a decomposed accent, a precomposed letter and the literal
@@ -27,6 +27,12 @@ stdout only after checking every byte. It measures source fidelity only.
   the prefix again, so construction can take quadratic work.
 
 ## Integration boundary
+
+This is a [rule 9 exception](status.md#occurrence-and-sequence-audit) owned by
+tokenisation. If the probe remains unattached by native-0b, delete `SourceText`
+and `qlm source-check`. Before attachment, move scalar values into a separate
+typed character field. Never put a scalar in the ordinary word ID. Require a
+caller work limit, cancellation and typed append refusals with no partial writes.
 
 This check leaves existing model input untouched. The tokenisation owner must
 connect source occurrences and candidate spans within the ordinary working graph.
