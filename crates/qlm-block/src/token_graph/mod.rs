@@ -622,7 +622,7 @@ impl TokenGraph {
         let n = g.current().expect("just added");
         self.write_rows(&mut g, m, n, tok);
         // check_token reserved both structural edges before any mutation.
-        crate::cycle::write_sequence(&mut g, n, previous, self.sentence, self.len)
+        crate::cycle::write_sequence(&mut g, n, previous, Some((self.sentence, self.len)))
             .expect("preflighted sequence writes");
         self.len += 1;
         self.tokens += 1;

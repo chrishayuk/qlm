@@ -62,7 +62,7 @@ loader qlm-format/src/checkpoint.rs format_version unwrap_or 911980f0a200c263 #1
 loader qlm-format/src/checkpoint.rs open unwrap_or_default adecc88dbd4aaee0 #1
 loader qlm-format/src/checkpoint.rs provenance unwrap_or 61fc07c46aa2a6f7 #1
 loader qlm-python/src/sections.rs of unwrap_or_default 5386b7872f1e3dcf #1
-mutation qlm-block/src/compose/document.rs push add 91649c8408d15af9 #1
+mutation qlm-block/src/compose/document.rs push add 4ed6d1f02bb22bcb #1
 mutation qlm-block/src/compose/edit_route.rs mark set_attr 1c652819ebf77973 #1
 mutation qlm-block/src/compose/numeric.rs offer_in_region add_node b18823f6240a06a2 #1
 mutation qlm-block/src/compose/numeric.rs offer_in_region set_dense b989b462e96b056b #1

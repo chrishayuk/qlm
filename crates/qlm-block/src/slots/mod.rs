@@ -122,10 +122,12 @@ pub(crate) struct Offer {
     pub(crate) weight: f64,
 }
 
-/// Projection only. Offers are ranked by weight. Equal words do not add mass.
+/// Only the strongest node marginal per word reaches the word distribution.
+/// Resolved walks arrive ranked, marginalised offers arrive in node order.
+/// The graph retains both witnesses for settlement and later edits.
 pub(crate) fn project(offers: Vec<Offer>) -> Vec<(u32, f64)> {
     let mut out: Vec<_> = offers.into_iter().map(|o| (o.word, o.weight)).collect();
-    out.sort_by_key(|x| x.0);
+    out.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.total_cmp(&a.1)));
     out.dedup_by_key(|x| x.0);
     out
 }
@@ -752,3 +754,6 @@ impl SlotMemory {
         SlotView::of(&self.g.borrow()).weights(focus, cfg, exclude, self.identity.max_assignments)
     }
 }
+
+#[cfg(test)]
+mod projection_tests;
