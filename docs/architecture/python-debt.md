@@ -9,9 +9,9 @@ verifies the deletion diff and independent test. Remove a row only after the Rus
 and caller deletion land together. Preserve the history in Git. New findings reopen the
 assessment explicitly. Do not trade one debt item for a different one.
 
-## Proposed removals awaiting acceptance
+## Integrated replacements awaiting retirement review at b18bc928
 
-**Six of eight** have proposed replacements. No row is retired.
+**Six of eight** have replacements on main. PY-07 and PY-08 still have active Python paths. No row is retired.
 [Engine #246](https://github.com/chrishayuk/qlm/pull/246) and
 [caller deletion #247](https://github.com/chrishayuk/qlm/pull/247) move live pre-push
 observations and history (PY-03, PY-05) and local optimisation (PY-04, PY-06) to Rust.
@@ -19,9 +19,9 @@ observations and history (PY-03, PY-05) and local optimisation (PY-04, PY-06) to
 Keep historical controls such as control_x.py isolated from fitting.
 
 [#249](https://github.com/chrishayuk/qlm/pull/249) brings the supported drivers alongside
-the engine and proposes Rust vocabulary, encoding and document preparation (PY-01, PY-02).
+the engine and supplies Rust vocabulary, encoding and document preparation (PY-01, PY-02).
 It builds on population integrity (#243), document counting (#244) and caller migration
-(#245). Verify adoption and caller deletion together when the supported drivers land.
+(#245). Verify adoption and caller deletion together on the integrated revision.
 The corpus dry run counted 14,692 documents, 398,216 readout targets, 24,895 mixture fit
 targets and 24,999 validation targets. Quality and peak resource use remain unmeasured.
 Checkpoint assembly (PY-07), callable policy (PY-08), the continuous Rust CLI workflow
@@ -29,8 +29,8 @@ and causal qualification of native-0b remain outstanding.
 
 ### Duplicate drivers pending adoption (PY-01 through PY-06)
 
-Acquisition convergence owns the duplicate until #249 lands and the guardian verifies
-retirement. Only the engine pair in #249 is intended for supported use. Freeze the copies
+Acquisition convergence owns the duplicate until the guardian verifies
+retirement. The supported pair is on main through #249. Freeze the copies
 of fit_n0a.py and fit_n0a_x.py on pretraining/del4-native-1 and the #247 stack, including
 the Python grouping and verification in story_files.py and integrity.py. Preserve the old
 revisions for reproducibility. No new fits or backports on those copies.
