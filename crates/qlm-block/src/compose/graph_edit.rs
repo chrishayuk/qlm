@@ -52,9 +52,10 @@ pub mod keys {
     pub const SLOT_CLEAR: &str = "slot_clear";
     pub const NODE: &str = "node";
     pub const TOKEN_SET: &str = "token_set";
+    pub const OCCURRENCE_LINKS: &str = "occurrence_links";
     pub const CONTROL_EDGE: &str = "control_edge";
     /// Every key and kind, by its Rust name lower-cased (as exported to Python).
-    pub const ALL: [(&str, &str); 20] = [
+    pub const ALL: [(&str, &str); 21] = [
         ("kind", KIND),
         ("provenance", PROVENANCE),
         ("mention", MENTION),
@@ -74,6 +75,7 @@ pub mod keys {
         ("slot_clear", SLOT_CLEAR),
         ("node", NODE),
         ("token_set", TOKEN_SET),
+        ("occurrence_links", OCCURRENCE_LINKS),
         ("control_edge", CONTROL_EDGE),
     ];
 }
@@ -125,6 +127,10 @@ pub enum GraphEdit {
     TokenSet { node: NodeId, old: u32, new: u32 },
     /// The control edge `from --control.unused--> to` between two Token nodes ([`super::control_edit`]).
     ControlEdge { from: NodeId, to: NodeId },
+    OccurrenceLinks {
+        distance: usize,
+        changes: Vec<crate::occurrence::Change<NodeId>>,
+    },
 }
 
 impl GraphEdit {
@@ -164,6 +170,9 @@ impl GraphEdit {
                 k::KIND: k::SLOT_CLEAR, k::PROVENANCE: PROVENANCE, k::KEY: key, k::CLASS: class, k::OLD: old}),
             GraphEdit::TokenSet { node, old, new } => json!({
                 k::KIND: k::TOKEN_SET, k::PROVENANCE: PROVENANCE, k::NODE: node, k::OLD: old, k::NEW: new}),
+            GraphEdit::OccurrenceLinks { distance, changes } => {
+                json!({k::KIND:k::OCCURRENCE_LINKS,k::PROVENANCE:PROVENANCE,"distance":distance,"changes":changes})
+            }
             GraphEdit::ControlEdge { from, to } => json!({
                 k::KIND: k::CONTROL_EDGE, k::PROVENANCE: PROVENANCE, k::FROM: from, k::TO: to}),
         }
@@ -180,6 +189,12 @@ impl GraphEdit {
             | GraphEdit::SlotClear { node, .. }
             | GraphEdit::TokenSet { node, .. } => vec![node],
             GraphEdit::SlotMove { nodes, .. } => nodes.to_vec(),
+            GraphEdit::OccurrenceLinks { ref changes, .. } => changes
+                .iter()
+                .flat_map(|c| c.nodes().copied())
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .collect(),
             GraphEdit::ControlEdge { from, to } => vec![from, to],
         }
     }

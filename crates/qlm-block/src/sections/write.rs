@@ -29,6 +29,9 @@ pub fn write(
     dependencies: &[Dependency],
     created: &str,
 ) -> Result<String> {
+    if sections.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     if sections.is_empty() {
         return bad("no sections to write");
     }
@@ -71,10 +74,16 @@ pub fn replace(
     label: Option<&str>,
     created: &str,
 ) -> Result<String> {
+    if sections.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     if sections.is_empty() {
         return bad("no sections to replace");
     }
     let mut merged = Sections::from_checkpoint(parent)?;
+    if merged.occurrences.is_some() {
+        return bad("occurrence reads require the native writer");
+    }
     merged.model = super::ModelSections::from_checkpoint(parent)?;
     let old = merged.take_replaced(sections);
     merged.check()?;

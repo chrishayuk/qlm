@@ -21,7 +21,7 @@ use std::collections::HashMap;
 
 /// The text layer of the research candidates.
 pub const SENTENCES_1: &str = "sentences/1";
-/// The text layers the engine implements.
+/// Layers supported by an open spelling vocabulary.
 pub const TEXT_LAYERS: &[&str] = &[SENTENCES_1];
 
 const TERMINAL: [&str; 3] = [".", "!", "?"];
@@ -48,8 +48,40 @@ pub struct TextLayer {
 }
 
 impl TextLayer {
+    /// Case-sensitive documents split on ASCII whitespace and punctuation.
+    /// Punctuation is retained. END is supplied only on explicit close.
+    pub const DOCUMENT_1: &'static str = "document/1";
+
+    /// Resolve the text policy once from model data for every consumer.
+    pub fn for_sections(
+        vocab: Vec<String>,
+        sections: &crate::sections::Sections,
+    ) -> Result<Self, String> {
+        match &sections.occurrences {
+            Some(read) => {
+                if sections.spell.is_some() {
+                    return Err("invalid occurrence text layer".into());
+                }
+                read.check_vocab(&vocab)?;
+                let mut layer = Self::closed_named(vocab, &read.text)?;
+                layer.unk = None;
+                Ok(layer)
+            }
+            None => Self::of_checkpoint(vocab, sections.spell.as_ref()),
+        }
+    }
+
     /// A closed vocabulary: a word outside it is `<unk>` (its last occurrence if repeated).
     pub fn closed(vocab: Vec<String>) -> Result<Self, String> {
+        Self::closed_named(vocab, SENTENCES_1)
+    }
+
+    /// Document vocabulary expansion precedes encoding. An unbound surface
+    /// must refuse rather than taking a shared unknown row.
+    pub fn closed_named(vocab: Vec<String>, name: &str) -> Result<Self, String> {
+        if !matches!(name, SENTENCES_1 | Self::DOCUMENT_1) {
+            return Err(format!("unsupported closed text layer {name:?}"));
+        }
         if vocab.len() >= u32::MAX as usize {
             return Err(format!(
                 "a vocabulary of {} words does not fit 32-bit ids",
@@ -61,9 +93,13 @@ impl TextLayer {
             .enumerate()
             .map(|(i, w)| (w.clone(), i as u32))
             .collect();
-        let unk = index.get("<unk>").copied();
+        let unk = if name == Self::DOCUMENT_1 {
+            None
+        } else {
+            index.get("<unk>").copied()
+        };
         Ok(TextLayer {
-            name: SENTENCES_1.to_string(),
+            name: name.to_string(),
             vocab,
             index,
             unk,
@@ -139,14 +175,22 @@ impl TextLayer {
         self.index.get(word).copied()
     }
 
-    /// The tokens of `text` (ts_prep's tokenizer, no sentence ends).
+    /// Lexical surfaces before any END markers.
     pub fn tokens(&self, text: &str) -> Vec<String> {
-        qlm_format::text::tokenize(text)
+        if self.name == Self::DOCUMENT_1 {
+            document_tokens(text)
+        } else {
+            qlm_format::text::tokenize(text)
+        }
     }
 
     /// The words of `text` with its sentence ends.
     pub fn words(&self, text: &str) -> Vec<TextWord> {
-        sentence_words(text)
+        if self.name == Self::DOCUMENT_1 {
+            self.tokens(text).into_iter().map(TextWord::Word).collect()
+        } else {
+            sentence_words(text)
+        }
     }
 
     /// Base ids of words (no spelling, no sentence ends): a word outside the vocabulary is
@@ -182,11 +226,19 @@ impl TextLayer {
         self.vocab
     }
 
-    /// Text to ids: END at each sentence end; a word outside the vocabulary spelled (open) or
-    /// `<unk>` (closed).
+    /// Close the final open unit exactly once, including for training.
+    pub fn encode_document(&self, text: &str) -> Result<Vec<u32>, EncodeError> {
+        let mut ids = self.encode(text)?;
+        if ids.last() != Some(&self.end()) {
+            ids.push(self.end());
+        }
+        Ok(ids)
+    }
+
+    /// Encode the observed prefix using the checkpoint's boundary policy.
     pub fn encode(&self, text: &str) -> Result<Vec<u32>, EncodeError> {
         let mut out = Vec::new();
-        for w in sentence_words(text) {
+        for w in self.words(text) {
             let w = match w {
                 TextWord::End => {
                     out.push(self.end());
@@ -247,6 +299,25 @@ impl TextLayer {
         }
         Ok(out)
     }
+}
+
+/// Case-sensitive lexical units. Each ASCII punctuation mark is a symbol.
+fn document_tokens(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    for ch in text.chars().chain([' ']) {
+        if ch.is_ascii_whitespace() || ch.is_ascii_punctuation() {
+            if !word.is_empty() {
+                out.push(std::mem::take(&mut word));
+            }
+            if ch.is_ascii_punctuation() {
+                out.push(ch.to_string());
+            }
+        } else {
+            word.push(ch);
+        }
+    }
+    out
 }
 
 /// The words of `text` with a sentence end after `.`, `!` or `?` when a word other than a

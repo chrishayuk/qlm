@@ -54,13 +54,16 @@ use std::sync::Arc;
 use std::time::Instant;
 
 struct Loaded {
+    occurrences: Option<qlm_block::occurrence::Read>,
     model: Arc<Model>,
     composition: Composition,
     text: TextLayer,
     max_tokens: usize,
 }
 
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 9] = [
+    "edits",
+    "distribution",
     "prompt",
     "max_tokens",
     "ends",
@@ -128,8 +131,9 @@ pub fn main(args: &[String]) {
 fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
     let ck = Checkpoint::open(path).map_err(|e| e.to_string())?;
     let mut sections = Sections::from_checkpoint(&ck).map_err(|e| e.to_string())?;
-    let text = TextLayer::of_checkpoint(ck.vocab.clone(), sections.spell.as_ref())?;
+    let text = TextLayer::for_sections(ck.vocab.clone(), &sections)?;
     // the model sections, read once with the others, build the model (the composition does not read them)
+    let occurrences = sections.occurrences.clone();
     let model_sections = std::mem::take(&mut sections.model);
     let composition = Composition::from_sections(sections, &ck.vocab)?.of_checkpoint(&ck.id);
     let model =
@@ -145,6 +149,7 @@ fn load(path: &str, max_tokens: usize) -> Result<(Loaded, Value), String> {
         "exposure": exposure,
     });
     let l = Loaded {
+        occurrences,
         model: Arc::new(model),
         composition,
         text,
@@ -208,24 +213,100 @@ impl Loaded {
         // the command's step allowance is the standard one, named here: a document longer than it admits is
         // refused before anything is written (see StepAllowance)
         let t0 = Instant::now();
-        let mut s = (self.composition)
-            .session(self.model.clone(), Policy::Threshold, self.max_tokens)?
-            .with_allowance(StepAllowance::STANDARD);
+        let bound = self
+            .occurrences
+            .as_ref()
+            .map(|read| read.bind_prefix(&self.model, &self.text, &prompt))
+            .transpose()?
+            .flatten()
+            .map(|b| Loaded {
+                occurrences: Some(b.read),
+                model: Arc::new(b.model),
+                composition: b.composition,
+                text: b.text,
+                max_tokens: self.max_tokens,
+            });
+        let runtime = bound.as_ref().unwrap_or(self);
+        let mut s = (runtime.composition)
+            .session(runtime.model.clone(), Policy::Threshold, runtime.max_tokens)?
+            .with_allowance(
+                runtime
+                    .occurrences
+                    .as_ref()
+                    .map_or(StepAllowance::STANDARD, |read| read.allowance()),
+            );
         if let Some(a) = admission {
             s = s.with_admission(a).map_err(|e| e.to_string())?;
         }
         let t1 = Instant::now();
-        let end = self.text.end();
-        let mut prompt_ids = self.text.encode(&prompt).map_err(|e| e.to_string())?;
-        if close && prompt_ids.last() != Some(&end) {
-            prompt_ids.push(end);
+        let end = runtime.text.end();
+        let prompt_ids = if close {
+            runtime.text.encode_document(&prompt)
+        } else {
+            runtime.text.encode(&prompt)
         }
+        .map_err(|e| e.to_string())?;
         for &t in &prompt_ids {
             s.push_unscored_from(t, Mode::Observed)?;
         }
         // the reads reported are the answer's: a number of the prompt that a read of the prompt offered has its
         // trace in the session too (a document pushed without reading holds the same reads as one that was
         // read), but it was not printed
+        let mut interventions = Vec::new();
+        let distribution = if field(r, "distribution", Value::as_bool)?.unwrap_or(false) {
+            use qlm_block::compose::edit_request::GraphEditRequest as Request;
+            let mut observe = |edit: Option<Request>| -> Result<Value, String> {
+                if let Some(request) = edit {
+                    s.apply_graph_edit(request).map_err(|e| e.to_string())?;
+                }
+                let (lp, evidence) = s.next_with_evidence().map_err(|e| format!("{e:?}"))?;
+                let mut row = json!({"log_probs":lp,"evidence":evidence.to_json()});
+                if let Some(read) = &runtime.occurrences {
+                    if let Some(diff) = s.replay_difference().map_err(|e| format!("{e:?}"))? {
+                        return Err(format!("replay difference {diff:?}"));
+                    }
+                    row["vocab"] = json!(runtime.text.vocab());
+                    row["links"] = json!(read.links(&s.document().graph())?);
+                    row["replay_equal"] = json!(true);
+                }
+                Ok(row)
+            };
+            let first = observe(None)?;
+            if let Some(v) = r.get("edits") {
+                use qlm_block::compose::edit_request::GraphEditRequest as E;
+                let batch = v.as_array().ok_or("invalid edits")?;
+                if runtime.occurrences.is_none() || batch.len() > 64 {
+                    return Err("unsupported edits or budget".into());
+                }
+                for action in batch {
+                    let obj = action
+                        .as_object()
+                        .filter(|o| o.len() == 2)
+                        .ok_or("invalid edit")?;
+                    let get = |k: &str| obj.get(k).and_then(number).ok_or("invalid edit");
+                    let request = if obj.contains_key("from") {
+                        E::ControlEdge {
+                            from: get("from")?,
+                            to: get("to")?,
+                        }
+                    } else {
+                        E::OccurrenceLinks {
+                            distance: get("distance")?,
+                            changes: serde_json::from_value(
+                                obj.get("changes").ok_or("missing changes")?.clone(),
+                            )
+                            .map_err(|e| e.to_string())?,
+                        }
+                    };
+                    interventions.push(observe(Some(request))?);
+                }
+            }
+            Some(first)
+        } else if r.contains_key("edits") {
+            return Err("edits require distribution".into());
+        } else {
+            None
+        };
         let answer_from = s.words().len();
         let t2 = Instant::now();
         let stop = Stop {
@@ -252,11 +333,17 @@ impl Loaded {
         let n_prompt = prompt_ids.len();
         let mut out = json!({
             "prompt_ids": prompt_ids,
-            "text": self.text.decode(&ids)?,
+            "text": runtime.text.decode(&ids)?,
             "ids": ids,
             "record": s.record(),
             "reads": reads,
         });
+        if !interventions.is_empty() {
+            out["interventions"] = json!(interventions);
+        }
+        if let Some(d) = distribution {
+            out["distribution"] = d;
+        }
         if let Err(e) = ended {
             out["error"] = e.into();
         }

@@ -115,6 +115,7 @@ pub mod memory;
 pub mod mix;
 pub mod model;
 pub mod model_library;
+pub mod occurrence;
 pub mod provenance;
 pub mod quantity;
 pub mod read;

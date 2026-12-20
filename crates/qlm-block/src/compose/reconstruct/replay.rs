@@ -404,6 +404,24 @@ fn same_outcome(
         ) => x == p && y == q,
         (E::SlotClear { old: x, .. }, E::SlotClear { old: p, .. }) => x == p,
         // the same two Tokens, by key: the edge itself carries nothing else
+        (
+            E::OccurrenceLinks {
+                distance: d,
+                changes: x,
+            },
+            E::OccurrenceLinks {
+                distance: e,
+                changes: y,
+            },
+        ) => {
+            d == e
+                && x.len() == y.len()
+                && x.iter().zip(y).all(|(a, b)| {
+                    same_key(Some(b.source), Some(a.source))
+                        && same_key(b.old, a.old)
+                        && same_key(b.new, a.new)
+                })
+        }
         (E::ControlEdge { from: x, to: y }, E::ControlEdge { from: p, to: q }) => {
             same_key(Some(*p), Some(*x)) && same_key(Some(*q), Some(*y))
         }

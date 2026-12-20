@@ -282,12 +282,24 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
     ) -> Result<PositionEvidence, EvidenceRefusal> {
         use Family::*;
         let g = self.doc.graph();
-        let tokens = g
-            .token_nodes()
-            .iter()
-            .copied()
-            .zip(self.doc.tokens())
-            .collect();
+        let tokens = if self.occurrence_read().is_some() {
+            g.token_sequence()
+                .map_err(|_| EvidenceRefusal::Unusable)?
+                .into_iter()
+                .map(|n| {
+                    g.token(n)
+                        .and_then(|v| u32::try_from(v).ok())
+                        .map(|w| (n, w))
+                        .ok_or(EvidenceRefusal::Unusable)
+                })
+                .collect::<Result<Vec<_>, _>>()?
+        } else {
+            g.token_nodes()
+                .iter()
+                .copied()
+                .zip(self.doc.tokens())
+                .collect()
+        };
         let mut out = PositionEvidence {
             position,
             epoch,
@@ -323,6 +335,13 @@ impl<M: Deref<Target = Model> + Clone> ComposedSession<M> {
             };
 
             let src = part.source;
+            // F0 has no attention route. Its empty primary block cannot supply values.
+            if src == ReadSource::Primary
+                && !self.base.model().arm.attention
+                && self.occurrence_read().is_some()
+            {
+                continue;
+            }
             let missing = || EvidenceRefusal::MissingValue(src);
             let tg = self.base.token_graph_ref().ok_or_else(missing)?;
             let addressed = inspection

@@ -52,7 +52,8 @@ pub const UNADMITTED_EMPTY_MIXTURE: &str =
     "config.mixture.exact: null (a mixture that composes no exact memory)";
 pub const UNADMITTED_MASK_TERMS: &str =
     "config.mixture.mask_terms: not empty (the open vocabulary's mask evidence is not admitted)";
-pub const UNADMITTED_STAGE: &str = "config.composition.stages: a stage other than exact_memory";
+pub const UNADMITTED_STAGE: &str =
+    "config.composition.stages: a stage other than exact_memory or occurrence_read";
 pub const UNADMITTED_SLOT_RULES: &str = "config.composition.slot_rules (the slot stage)";
 /// The memory flag's refusal.
 pub const UNADMITTED_MEMORY_STAGE: &str = "config.use_memory: true (the memory stage)";
@@ -96,6 +97,9 @@ pub fn admitted_features() -> impl Iterator<Item = &'static str> {
 fn check_read_content(name: &str, v: &Value) -> Result<()> {
     let at = |k: &str| v.get(k);
     match name {
+        crate::occurrence::NAME => {
+            crate::occurrence::Read::admitted(v, qlm_format::VERSION_NATIVE, None)?;
+        }
         n if n == crate::sections::NATIVE_READS[1] => {
             match at("exact") {
                 None | Some(Value::Null) => {
@@ -116,7 +120,11 @@ fn check_read_content(name: &str, v: &Value) -> Result<()> {
         n if n == crate::sections::NATIVE_READS[2] => {
             let exact = crate::sections::CompositionStage::ExactMemory.name();
             let stages = at("stages").and_then(Value::as_array);
-            if stages.is_some_and(|s| s.iter().any(|x| x.as_str() != Some(exact))) {
+            if stages.is_some_and(|s| {
+                s.iter().any(
+                    |x| !matches!(x.as_str(),Some(k) if k==exact || k==crate::occurrence::NAME),
+                )
+            }) {
                 return refuse(NativeRefusal::Unadmitted(UNADMITTED_STAGE));
             }
             if at("slot_rules").is_some() {
@@ -230,13 +238,18 @@ mod tests {
         c
     }
 
-    /// The admitted reads pass, and are exactly the three sections and their three features.
+    /// The admitted reads pass, and are exactly the four sections and their four features.
     #[test]
     fn the_exact_memory_composition_is_admitted() {
         assert!(check_admitted(&with_exact()).is_ok());
         assert_eq!(
             admitted_features().collect::<Vec<_>>(),
-            ["exact-memory/1", "mixture/1", "composition/1"]
+            [
+                crate::occurrence::FEATURE,
+                "exact-memory/1",
+                "mixture/1",
+                "composition/1"
+            ]
         );
         for n in crate::sections::NATIVE_READS {
             assert!(check_admitted_name(n).is_ok(), "{n}");

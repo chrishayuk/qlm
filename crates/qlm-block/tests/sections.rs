@@ -322,6 +322,7 @@ fn step() -> sections::StepSection {
 
 fn all(reverse: bool) -> Sections {
     Sections {
+        occurrences: None,
         steps: vec![step()],
         exact: Some(std::sync::Arc::new(exact())),
         mixture: Some(Mixture {
@@ -520,7 +521,12 @@ fn every_section_round_trips_with_identical_tables_and_distributions() {
     let req = ck.requires().unwrap();
     assert_eq!(req[0], "story/1");
     for (_, f) in FEATURES {
-        assert!(req.iter().any(|r| r == f), "{f}");
+        // Occurrences are admitted only by the format-3 writer.
+        assert_eq!(
+            req.iter().any(|r| r == f),
+            *f != qlm_block::occurrence::FEATURE,
+            "{f}"
+        );
     }
     assert_eq!(ck.provenance()["engine_revision"], "base");
     assert_eq!(ck.provenance()["sections_base"], base(&t).id);

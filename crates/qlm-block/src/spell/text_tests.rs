@@ -195,3 +195,37 @@ fn unicode_and_whitespace_runs_are_tokenised_like_ts_prep() {
     assert_eq!(t.decode(&ids).unwrap(), "cat dog 3.\n5%");
     assert_eq!(closed().encode("ÉÉ").unwrap(), [14, 14]);
 }
+
+#[test]
+fn document_prefix_and_training_differ_only_by_final_end() {
+    let words = vocab(&["Tom", "tom", ".", "?", "+", "π", "!", "<unk>"]);
+    let layer = TextLayer::closed_named(words, TextLayer::DOCUMENT_1).unwrap();
+    let input = "Tom.\t tom?\nπ++!";
+    assert_eq!(
+        layer.tokens(input),
+        ["Tom", ".", "tom", "?", "π", "+", "+", "!"]
+    );
+    let prefix = layer.encode(input).unwrap();
+    assert_eq!(prefix, [0, 2, 1, 3, 5, 4, 4, 6]);
+    assert_eq!(layer.ids(&layer.tokens(input)).unwrap(), prefix);
+    assert_eq!(
+        layer.encode_document(input).unwrap(),
+        [0, 2, 1, 3, 5, 4, 4, 6, 8]
+    );
+    assert!(layer.encode("TOM").is_err());
+    assert!(TextLayer::closed_named(vec![], "document/2").is_err());
+}
+
+#[test]
+fn document_policy_preserves_every_ascii_punctuation_and_non_ascii_surface() {
+    let layer = TextLayer::closed_named(vec![], TextLayer::DOCUMENT_1).unwrap();
+    let marks: String = (0u8..=127)
+        .filter(u8::is_ascii_punctuation)
+        .map(char::from)
+        .collect();
+    assert_eq!(
+        layer.tokens(&marks),
+        marks.chars().map(|c| c.to_string()).collect::<Vec<_>>()
+    );
+    assert_eq!(layer.tokens("a−π\u{a0}b"), ["a−π\u{a0}b"]);
+}

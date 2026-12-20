@@ -197,9 +197,18 @@ pub fn selection(p: &CopyParams) -> Selection {
 
 /// What the read proposes: its gate, and the copy mass per word (a gate that is not finite is refused).
 pub(crate) fn proposal(r: &Reading) -> Result<ReadProposal, crate::cycle::SelectionError> {
+    copy_proposal(r.gate, r.copy.iter().copied())
+}
+
+/// Shared projection after addressing. Keep occurrence terms in supplied order.
+/// Summing equal symbols before gate scaling changes floating-point results.
+pub(crate) fn copy_proposal(
+    gate: f64,
+    terms: impl Iterator<Item = (u32, f64)>,
+) -> Result<ReadProposal, crate::cycle::SelectionError> {
     ReadProposal::new(
-        r.gate,
-        r.copy.iter().map(|&(w, v)| (w as usize, v)).collect(),
+        gate,
+        terms.map(|(word, mass)| (word as usize, mass)).collect(),
         Scale::Gate,
     )
 }

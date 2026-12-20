@@ -375,6 +375,7 @@ fn exact_sections(m: &Model) -> Sections {
 fn read_provenance() -> BTreeMap<String, Value> {
     NATIVE_READS
         .iter()
+        .filter(|&&name| name != qlm_block::occurrence::NAME)
         .map(|n| {
             let p = json!({"writer": "test", "sources": [{"path": "readout-a1.txt", "sha256": SOURCE}]});
             ((*n).to_string(), p)
@@ -491,4 +492,159 @@ fn graph_readout_loss_agrees_with_the_live_base_across_sentence_boundaries() {
             observed.push((node, t as u32));
         }
     }
+}
+
+#[test]
+fn acquired_read_composes_with_live_exact_mix_and_reloads() {
+    use qlm_block::fit::occurrence::{fit_on, Limits};
+    let m = with_roles(false, &[], 15);
+    let mut model = parts(&m);
+    model.vocab[0] = "amber".into();
+    model.vocab[1] = "blue".into();
+    model.vocab[2] = "green".into();
+    model.vocab[3] = ".".into();
+    let upstream = exact_sections(&m);
+    let limits = Limits {
+        documents: 2,
+        tokens: 12,
+        paths: 256,
+        trials: 100000,
+        rules: 8,
+        positions: 24,
+        symbols: 40,
+    };
+    let doc = "amber blue amber blue. amber blue amber blue amber blue";
+    let mut excluded = upstream.clone();
+    excluded.model.interaction = Some(excluded_interaction(&m));
+    assert!(
+        fit_on(&model, &excluded, doc, limits, &|| false, &mut |_| panic!(
+            "ignored model section"
+        ))
+        .is_err()
+    );
+    let mut bad = model.clone();
+    bad.config.insert("requires".into(), json!([]));
+    assert!(
+        fit_on(&bad, &upstream, doc, limits, &|| false, &mut |_| panic!(
+            "writer key"
+        ))
+        .is_err()
+    );
+    let fit = fit_on(&model, &upstream, doc, limits, &|| false, &mut |_| true).unwrap();
+    assert!(!fit.read.policy.rules.is_empty());
+    let mut joint = upstream.clone();
+    joint.occurrences = Some(fit.read.clone());
+    joint.composition.push(CompositionStage::Occurrences);
+    let mut reversed = joint.clone();
+    reversed.composition.reverse();
+    assert!(reversed.check().is_err());
+    let mut provenance = read_provenance();
+    provenance.insert(
+        qlm_block::occurrence::NAME.to_owned(),
+        json!({"writer":"test","sources":[{"path":"training","sha256":SOURCE}]}),
+    );
+    let dir = tmp("exact-occurrence");
+    let out = dir.join("joint");
+    write_native(
+        &model,
+        &joint,
+        policies(),
+        &provenance,
+        &[],
+        &hashes(),
+        &out,
+        CREATED,
+    )
+    .unwrap();
+    let ck = Checkpoint::open(&out).unwrap();
+    let loaded = Sections::from_checkpoint(&ck).unwrap();
+    let back = Model::from_checkpoint_base_only(&ck).unwrap();
+    let layer = TextLayer::for_sections(ck.vocab.clone(), &loaded).unwrap();
+    let ids = layer.encode_document(doc).unwrap();
+    assert_eq!(ids.len(), limits.tokens + 1);
+    assert_eq!(ids.iter().filter(|&&y| y == layer.end()).count(), 2);
+    let allowance = loaded.occurrences.as_ref().unwrap().allowance();
+    let score = |parts: Sections| {
+        let c = Composition::from_sections(parts, &ck.vocab).unwrap();
+        let mut s = c
+            .session(&back, Policy::Threshold, limits.tokens)
+            .unwrap()
+            .with_allowance(allowance);
+        let mut loss = 0.;
+        let mut rows = Vec::new();
+        for (i, &y) in ids.iter().enumerate() {
+            let row = s.next_log_probs().unwrap();
+            loss -= row[y as usize] / std::f64::consts::LN_2;
+            rows.push(row);
+            if i + 1 < ids.len() {
+                s.push_unscored_from(y, qlm_wgraph::Mode::Observed).unwrap();
+            }
+        }
+        assert!(s.replay_difference().unwrap().is_none());
+        (loss, rows)
+    };
+    // Only the learned successor is redirected. The exact context and the
+    // base model stay fixed. Replay must recover each intermediate state.
+    use qlm_block::compose::edit_request::GraphEditRequest as Edit;
+    use qlm_block::occurrence::Change;
+    let c = Composition::from_sections(loaded.clone(), &ck.vocab).unwrap();
+    let mut session = c
+        .session(&back, Policy::Threshold, limits.tokens)
+        .unwrap()
+        .with_allowance(allowance);
+    for t in layer.encode("amber blue green amber").unwrap() {
+        session
+            .push_unscored_from(t, qlm_wgraph::Mode::Observed)
+            .unwrap();
+    }
+    let order = session.document().graph().token_sequence().unwrap();
+    let change = |old, new| Edit::OccurrenceLinks {
+        distance: 1,
+        changes: vec![Change {
+            source: order[0],
+            old: Some(old),
+            new: Some(new),
+        }],
+    };
+    let original = session.next_log_probs().unwrap();
+    session
+        .apply_graph_edit(Edit::ControlEdge {
+            from: order[3],
+            to: order[0],
+        })
+        .unwrap();
+    assert_eq!(original, session.next_log_probs().unwrap());
+    session
+        .apply_graph_edit(change(order[1], order[2]))
+        .unwrap();
+    let redirected = session.next_log_probs().unwrap();
+    assert!(redirected[1] < original[1] && redirected[2] > original[2]);
+    assert!(session.replay_difference().unwrap().is_none());
+    session
+        .apply_graph_edit(change(order[2], order[1]))
+        .unwrap();
+    assert_eq!(
+        original.iter().map(|v| v.to_bits()).collect::<Vec<_>>(),
+        session
+            .next_log_probs()
+            .unwrap()
+            .iter()
+            .map(|v| v.to_bits())
+            .collect::<Vec<_>>()
+    );
+    assert!(session.replay_difference().unwrap().is_none());
+    let (loss, rows) = score(loaded);
+    assert_eq!(loss.to_bits(), fit.winner.loss.to_bits());
+    assert_eq!(rows, score(joint.clone()).1);
+    let only_exact = score(upstream).1;
+    joint.exact = None;
+    joint.mixture = None;
+    joint.exact_prefix.clear();
+    joint.composition.remove(0);
+    let only_occurrences = score(joint).1;
+    assert!(rows
+        .iter()
+        .enumerate()
+        .any(|(i, row)| row != &only_exact[i] && row != &only_occurrences[i]));
+    std::fs::remove_dir_all(dir).unwrap();
 }
