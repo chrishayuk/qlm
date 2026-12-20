@@ -885,3 +885,49 @@ fn a_repoint_between_results_makes_what_was_derived_under_the_old_one_ineligible
     // replay equality is shown on the slot consumer (written by transitions alone): these Results are supplied by
     // the test outside the transition log, which replay does not key
 }
+
+#[test]
+fn offered_identity_is_pinned_until_expiry_and_remains_readable_after_an_edit() {
+    use qlm_block::cycle::{identity, selection::is_eligible};
+    let (mut s, rs) = with_earlier_results(&["3", "3"]);
+    let mention = s.mentions()[0].node;
+    let change = |to| R::MentionRepoint { mention, to };
+    s.apply_graph_edit(change(rs[0])).unwrap();
+    push_words(&mut s, &ANSWER);
+    s.next_log_probs().unwrap();
+    let (goal, pin) = {
+        let g = s.document().graph();
+        let goal = *g.nodes_of(NodeKind::Goal).last().unwrap();
+        let t = QuantityTypes::lookup(&g).unwrap();
+        assert_eq!(g.edges(goal, t.candidate)[0].dst, rs[0]);
+        (goal, identity::revision(&g, mention).unwrap().unwrap())
+    };
+    assert!(s
+        .apply_graph_edit(change(rs[1]))
+        .unwrap_err()
+        .to_string()
+        .contains(HELD_BY_OPEN_READ));
+    push_words(&mut s, &["END"]);
+    assert!(is_eligible(&s.document().graph(), goal).unwrap());
+    s.apply_graph_edit(change(rs[1])).unwrap();
+    let g = s.document().graph();
+    assert!(!is_eligible(&g, goal).unwrap());
+    assert!(is_eligible(&g, rs[0]).unwrap());
+    assert!(is_eligible(&g, rs[1]).unwrap());
+    let t = QuantityTypes::lookup(&g).unwrap();
+    assert_eq!(
+        g.edges(goal, t.derived_from)
+            .iter()
+            .map(|e| e.dst)
+            .collect::<Vec<_>>(),
+        [mention, pin]
+    );
+    // Expiry releases unselected candidates. The use is still readable
+    // through the exact revision that selected the original Result.
+    assert!(g.edges(goal, t.candidate).is_empty());
+    assert_eq!(
+        identity::revision_candidates(&g, mention, pin).unwrap()[0].node,
+        rs[0]
+    );
+    assert_eq!(identity::candidates(&g, mention).unwrap()[0].node, rs[1]);
+}

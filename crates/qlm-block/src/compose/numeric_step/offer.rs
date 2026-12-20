@@ -154,7 +154,7 @@ impl NumericStep {
                 self.write_mentions(g, &mut f)?;
                 policy.begin(&f.text)?;
                 ran = true;
-                goal = offer_in_region(g, &f.state, policy, &self.cfg, &self.alu, &f.nodes)?;
+                goal = offer_in_region(g, &f, policy, &self.cfg, &self.alu)?;
             }
         }
         g.set_dense(newest, read, &[lam]).map_err(e)?;

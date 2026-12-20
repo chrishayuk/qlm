@@ -289,9 +289,12 @@ pub(crate) fn held_by_open_read(g: &Graph, n: NodeId) -> Option<HeldByOpenRead> 
 fn offer_holding(g: &Graph, n: NodeId) -> Option<OpenRead> {
     let offer = g.types.get(super::numeric_step::NUMERIC_OFFER)?;
     let (_, q) = MentionTypes::lookup(g).zip(QuantityTypes::lookup(g))?;
-    let is = crate::cycle::identity::targets(g, n);
+    // Resolved records point to the shared Result as a candidate and to
+    // the selecting mention as a dependency. Never infer the latter from
+    // all mentions which currently name that Result.
     let holds = |goal: NodeId| {
-        (g.edges(goal, q.candidate).iter()).any(|c| c.dst == n || is.contains(&c.dst))
+        g.edges(goal, q.candidate).iter().any(|c| c.dst == n)
+            || g.edges(goal, q.derived_from).iter().any(|e| e.dst == n)
     };
     let goals = g.token_nodes().iter().flat_map(|&t| g.edges(t, offer));
     let goal = goals.map(|e| e.dst).find(|&goal| holds(goal))?;
@@ -724,8 +727,8 @@ mod tests {
         );
     }
 
-    /// An active offer holds the mentions its candidates reach, directly or through the Result a mention is; not the
-    /// others; and nothing once the offer edge is gone.
+    /// An active offer holds only the mentions it read. A shared Result alone
+    /// cannot identify the use. Removing the offer releases both mentions.
     #[test]
     fn an_active_offer_holds_its_candidates_and_their_mentions() {
         let (mut g, [a, b], r, goal) = with_mentions();
@@ -745,8 +748,24 @@ mod tests {
         g.add_edge(goal, q.candidate, r, 1.0).unwrap();
         assert_eq!(
             held_by_open_read(&g, b),
+            None,
+            "another use of the same arithmetic"
+        );
+        crate::cycle::apply_writes(
+            &mut g,
+            None,
+            &[crate::cycle::GraphWrite::Edge {
+                from: crate::cycle::Place::Node(goal),
+                relation: crate::cycle::selection::names::DERIVED_FROM.into(),
+                to: crate::cycle::Place::Node(b),
+                weight: 1.,
+            }],
+        )
+        .unwrap();
+        assert_eq!(
+            held_by_open_read(&g, b),
             Some(HeldByOpenRead { mention: b, by }),
-            "through its is edge"
+            "through the offer’s explicit use"
         );
         let o = g
             .types
