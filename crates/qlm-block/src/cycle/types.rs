@@ -188,6 +188,7 @@ impl RefusalReason {
                 W::Budget(_) => C::Budget,
                 W::NoNode(_)
                 | W::NoToken
+                | W::ReservedSequence
                 | W::Weight
                 | W::RowWidth(_)
                 | W::NoReference

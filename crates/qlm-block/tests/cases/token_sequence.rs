@@ -147,3 +147,42 @@ fn malformed_sequence_and_edge_exhaustion_are_refused() {
         Err(StateError::Malformed(_))
     ));
 }
+
+#[test]
+fn settlement_cannot_forge_or_clear_sequence() {
+    use qlm_block::cycle::{apply_writes, GraphWrite, Place, WriteRefusal};
+    let m = bench_data::model(Sizes::SMALL, false, 21);
+    let mut s = Session::on_path(&m, Policy::Threshold, graph_path(10)).unwrap();
+    s.try_push_unscored(3).unwrap();
+    let tg = s.token_graph().unwrap();
+    let token = tg.query();
+    let graph = tg.graph();
+    let mut g = graph.borrow_mut();
+    for name in [IN_SENTENCE, PRECEDES, "sequence.future"] {
+        for w in [
+            GraphWrite::Edge {
+                from: Place::Token,
+                to: Place::Token,
+                relation: name.into(),
+                weight: 1.,
+            },
+            GraphWrite::RemoveEdges {
+                from: Place::Token,
+                relation: name.into(),
+            },
+        ] {
+            let before = GraphWrite::Edge {
+                from: Place::Token,
+                to: Place::Token,
+                relation: "should.never.exist".into(),
+                weight: 1.,
+            };
+            assert_eq!(
+                apply_writes(&mut g, Some(token), &[before, w]),
+                Err(WriteRefusal::ReservedSequence)
+            );
+            assert!(g.types.get("should.never.exist").is_none());
+            assert_eq!(g.token_sequence().unwrap(), vec![token]);
+        }
+    }
+}
