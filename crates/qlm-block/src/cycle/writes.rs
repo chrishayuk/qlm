@@ -1,5 +1,5 @@
 //! **Graph-write lists.** What an operator may ask to be written when a word is accepted, beside its rows on
-//! the word's Token ([`super::Settlement`]): a list of [`GraphWrite`]s, applied by [`apply_writes`], the one
+//! the word's Token ([`super::Settlement`]): a list of [`GraphWrite`]s, applied by [`apply_operator_writes`], the one
 //! routine every settlement's write goes through. Not every write of a push is a settlement's: the exceptions are
 //! listed at [`crate::compose::ComposedSession::last_writes`].
 //!
@@ -111,6 +111,8 @@ pub enum GraphWrite {
 /// Why a list was refused (nothing was written).
 #[derive(Clone, Debug, PartialEq)]
 pub enum WriteRefusal {
+    /// Structural relations belong to the document token writer.
+    ReservedSequence,
     /// A budget of the graph would be exceeded (named).
     Budget(&'static str),
     /// An edge names a node that is not on the graph.
@@ -142,6 +144,7 @@ pub enum WriteRefusal {
 impl std::fmt::Display for WriteRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            WriteRefusal::ReservedSequence => write!(f,"reserved sequence relation"),
             WriteRefusal::Budget(b) => write!(f, "graph writes refused: budget {b}"),
             WriteRefusal::NoNode(n) => write!(f, "graph writes refused: no node {n}"),
             WriteRefusal::NoToken => write!(f, "graph writes refused: no word is being accepted"),
@@ -276,7 +279,7 @@ enum Source {
     Fresh(usize),
 }
 
-/// Joins independently produced lists (one per settlement) into ONE list for one [`apply_writes`], keeping each
+/// Joins independently produced lists (one per settlement) into ONE list for one [`apply_operator_writes`], keeping each
 /// list's [`Place::New`] references scoped to the list that produced them: list `k`'s `New(i)` names the `i`-th node
 /// list `k` adds, never a node of another list. A reference to a node its own list has not added (yet) is refused
 /// here, by list and index, before anything is applied, so an invalid local reference can never become valid
@@ -349,7 +352,56 @@ pub fn join_scoped<'a>(
 /// Applies `writes` to `g` in order, with `token` the accepted word's Token node, if a word is being accepted
 /// (see the module docs). Each node a write names is resolved to its id first, and the edges every node would hold
 /// at any point of the list are checked against the budget before anything is written.
-pub fn apply_writes(
+pub fn apply_operator_writes(
+    g: &mut Graph,
+    token: Option<NodeId>,
+    writes: &[GraphWrite],
+) -> Result<AppliedWrites, WriteRefusal> {
+    for write in writes {
+        if let GraphWrite::Edge { relation, .. } | GraphWrite::RemoveEdges { relation, .. } = write
+        {
+            if relation.starts_with("sequence.") {
+                return Err(WriteRefusal::ReservedSequence);
+            }
+        }
+    }
+    apply_writes(g, token, writes)
+}
+
+/// Only the token writer supplies these endpoints. No caller-provided relation names.
+pub(crate) fn write_sequence(
+    g: &mut Graph,
+    n: NodeId,
+    previous: Option<NodeId>,
+    sentence: NodeId,
+    position: usize,
+) -> Result<AppliedWrites, WriteRefusal> {
+    use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+    let mut writes = vec![
+        GraphWrite::Attr {
+            at: Place::Token,
+            name: crate::token_graph::POSITION.into(),
+            value: qlm_alu::Value::int(position as u64),
+        },
+        GraphWrite::Edge {
+            from: Place::Token,
+            relation: IN_SENTENCE.into(),
+            to: Place::Node(sentence),
+            weight: 1.0,
+        },
+    ];
+    if let Some(p) = previous {
+        writes.push(GraphWrite::Edge {
+            from: Place::Node(p),
+            relation: PRECEDES.into(),
+            to: Place::Token,
+            weight: 1.0,
+        });
+    }
+    apply_writes(g, Some(n), &writes)
+}
+
+fn apply_writes(
     g: &mut Graph,
     token: Option<NodeId>,
     writes: &[GraphWrite],

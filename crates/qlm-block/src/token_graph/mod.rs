@@ -68,7 +68,7 @@ pub use attention::BlockAttention;
 pub(crate) use read::{Reads, Table};
 
 use crate::model::Model;
-use qlm_alu::Value as Exact;
+
 use qlm_wgraph::basics::{NodeId, Token, TypeId};
 use qlm_wgraph::{
     Graph, Mode, NodeKind, Predict, Provenance, SharedGraph, StateBudgets, StateError,
@@ -176,22 +176,25 @@ fn role_rows(m: &Model) -> Vec<Option<usize>> {
         .collect()
 }
 
+/// Membership and at most one outgoing successor per Token.
+pub(crate) const SEQUENCE_EDGES: usize = 2;
+
 /// The typed-state budgets of a token graph of `max_tokens` tokens whose nodes carry `width`
 /// values ([`row_width`]): one sentence node per token and one more, and the rows of every node.
 pub fn budgets(max_tokens: usize, width: usize) -> StateBudgets {
     let nodes = max_tokens.saturating_add(1);
     StateBudgets {
         max_nodes: nodes,
-        max_edges: 2,
+        max_edges: SEQUENCE_EDGES,
         max_dense_values: nodes.saturating_add(max_tokens).saturating_mul(width),
     }
 }
 
-/// `a` and `b` together: the budgets of a graph holding both (both can write edges on the same Token).
+/// `a` and `b` together: the budgets of a graph holding both (use the larger edge limit for separate populations).
 pub fn add_budgets(a: StateBudgets, b: StateBudgets) -> StateBudgets {
     StateBudgets {
         max_nodes: a.max_nodes.saturating_add(b.max_nodes),
-        max_edges: a.max_edges.saturating_add(b.max_edges),
+        max_edges: a.max_edges.max(b.max_edges),
         max_dense_values: a.max_dense_values.saturating_add(b.max_dense_values),
     }
 }
@@ -618,32 +621,9 @@ impl TokenGraph {
         g.add(tok as Token);
         let n = g.current().expect("just added");
         self.write_rows(&mut g, m, n, tok);
-        use crate::cycle::{apply_writes, GraphWrite, Place};
-        use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
-        let mut writes = vec![
-            GraphWrite::Attr {
-                at: Place::Token,
-                name: POSITION.into(),
-                value: Exact::int(self.len as u64),
-            },
-            GraphWrite::Edge {
-                from: Place::Token,
-                relation: IN_SENTENCE.into(),
-                to: Place::Node(self.sentence),
-                weight: 1.0,
-            },
-        ];
-        if let Some(p) = previous {
-            writes.push(GraphWrite::Edge {
-                from: Place::Node(p),
-                relation: PRECEDES.into(),
-                to: Place::Token,
-                weight: 1.0,
-            });
-        }
-        // Both endpoints are live outside regions. check_token reserved the
-        // previous Token's outgoing edge and the new Token's membership.
-        apply_writes(&mut g, Some(n), &writes).expect("preflighted sequence writes");
+        // check_token reserved both structural edges before any mutation.
+        crate::cycle::write_sequence(&mut g, n, previous, self.sentence, self.len)
+            .expect("preflighted sequence writes");
         self.len += 1;
         self.tokens += 1;
         Ok(n)

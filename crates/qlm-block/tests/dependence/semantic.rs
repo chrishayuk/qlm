@@ -4,6 +4,7 @@ use qlm_block::compose::edit_request::GraphEditRequest as R;
 use qlm_block::cycle::identity::candidates;
 use qlm_block::slots::{SlotView, SLOT_PREFIX};
 use qlm_wgraph::sequence::{IN_SENTENCE, PRECEDES};
+mod permutation;
 mod score;
 use score::*;
 type Live = ComposedSession<Arc<Model>>;
@@ -355,7 +356,7 @@ fn coreference_and_alternatives() {
 }
 
 #[test]
-fn all_ids_in_the_slot_read() {
+fn detached_slot_ids_with_fixed_token_order() {
     let m = model();
     let c = setup(&m, false);
     let words = [20, 5, 7, 22, 9, m.end() as u32];
@@ -391,12 +392,14 @@ fn all_ids_in_the_slot_read() {
         .iter()
         .map(|x| x.to_bits())
         .eq(full.rows[0].iter().map(|x| x.to_bits())));
-    assert!(g.permuted_for_test(&vec![0; g.len()]).is_err());
-    for (name, map) in [
+    assert!(permutation::relabel(&g, &vec![0; g.len()], m.end() as i64).is_none());
+    for (name, mut map) in [
         ("reverse", (0..g.len()).rev().collect::<Vec<_>>()),
         ("rotate", (0..g.len()).map(|n| (n + 3) % g.len()).collect()),
     ] {
-        let p = g.permuted_for_test(&map).unwrap();
+        permutation::preserve_tokens(&g, &mut map);
+        assert!(map.iter().enumerate().any(|(i, &j)| i != j));
+        let p = permutation::relabel(&g, &map, m.end() as i64).unwrap();
         let mut inverse = vec![0; g.len()];
         for (i, &j) in map.iter().enumerate() {
             inverse[j] = i;
@@ -409,7 +412,7 @@ fn all_ids_in_the_slot_read() {
             }
             assert_eq!(edges, p.out_edges(j));
         }
-        let restored = p.permuted_for_test(&inverse).unwrap();
+        let restored = permutation::relabel(&p, &inverse, m.end() as i64).unwrap();
         assert_eq!(
             g.token_sequence().unwrap(),
             restored.token_sequence().unwrap()

@@ -20,7 +20,3 @@ harness = false
 
 [lints]
 workspace = true
-
-[features]
-# Only enabled by the engine integration tests. Never used for inference.
-test-permutation = []

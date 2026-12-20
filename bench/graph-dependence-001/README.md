@@ -40,11 +40,14 @@ Run the old and new series together at a transition.
 | Coreference and ordinary continuation | In the third repetition, resolve the occurrence at offset 2 to the earlier holder or to a new entity. Score 22, 9 and END. Check the support for 9. Repeat the assignment and add an unused edge in each state. Arithmetic is disabled. |
 | Arithmetic | On the question about 3 and 4 keep two supplied Results, 3 and 10. Redirect the first operand between them. Score 7 and check the unused edge. |
 | Computational reuse | The produced 7 from 3 and two occurrences of 4 has four ordered witnesses. Change only the second 4 to 5, check each witness and score the later 3. |
-| Identifier invariance | Reverse all IDs and rotate by three on the closed ownership graph. Apply both inverses. Check the production slot read against the composed output. |
+| Identifier invariance | Use reverse and rotation maps on a closed ownership graph, sorting the destination IDs of Tokens to preserve their relative order. Apply both inverses. Check the production slot read against the composed output. |
 | Suspension | Unsupported until a production policy can suspend and resume. No substitute calculation. |
 
-The test-only permutation remaps graph references, edge endpoints, dense owners,
-indexes and the token cursor. It preserves token index order under relabelling.
+**Full permutation is untested pending F3.** The detached slot fixture cannot
+detect a consumer choosing identity focus or the newest numeric token by allocation.
+It rebuilds the fixture through public graph operations inside the integration test.
+It remaps references, edge endpoints and dense owners, checks sparse features and
+the cursor, and preserves Token insertion order. No permutation feature ships.
 The separate F3 allocation test changes physical token order. Neither test
 certifies every live session cursor or every read under arbitrary relabelling.
 Detached graphs never enter a live session. Removal uses fresh unread sessions
@@ -60,7 +63,9 @@ intervention. The reference for history/new is the corrected graph. The metric i
 the mean of log2 p(reference target) minus log2 p(intervened target). A positive
 value means the intervention hurt the target. Retain negative contributions.
 Report zero probabilities as infinite or undefined without a floor. Inspect
-per-position signs even when the mean is positive.
+per-position signs even when the mean is positive. For one position report
+`probe_bits` with `bits_per_token` null. For several positions report the paired
+mean with `probe_bits` null. Neither establishes a population estimate.
 
 Count a vector as changed for any bit difference. A top-one tie scores zero.
 Directional comparisons require a strict target decrease in the declared order.
@@ -77,23 +82,23 @@ coverage and refusals separately. Require a fresh held-out series and uncertaint
 over independent documents before drawing model-level conclusions. The sign of
 an individual change is informative. There is no monotonic loss target.
 
-## First local release run
+## Development probes
 
-The initial [records](development-v1.jsonl) on the F3 stack use supplied policies.
-Two runs, one without Python on PATH, agreed on all fields except elapsed time.
+The [records](development-v1.jsonl) on the F3 stack use supplied policies.
+The revised detached fixture matches the original target losses and changed counts.
 The following comparisons overlap. Each single-token score is a probe.
 
-| Case | Paired positions | Changed vectors | Bits per token lost |
-|---|---:|---:|---:|
-| Ownership, remove all semantic edges | 1 | 1 | 0.613657 |
-| Remove slot edges | 1 | 1 | 0.613657 |
-| Remove identity edges | 1 | 0 | 0 |
-| Remove both | 1 | 1 | 0.613657 |
-| Redirect the supported word | 1 | 1 | 0.381104 |
-| Resolve to the new entity only | 3 | 3 | 0.103285 |
-| Resolve to the holder only | 3 | 0 | 0 |
-| Redirect the arithmetic operand | 1 | 1 | 3.580916 |
-| Replace the second parent | 1 | 1 | 0.151053 |
+| Case | Paired positions | Changed vectors | Probe Δ bits | Mean Δ bits/token |
+|---|---:|---:|---:|---:|
+| Ownership, remove all semantic edges | 1 | 1 | 0.613657 | — |
+| Remove slot edges | 1 | 1 | 0.613657 | — |
+| Remove identity edges | 1 | 0 | 0 | — |
+| Remove both | 1 | 1 | 0.613657 | — |
+| Redirect the supported word | 1 | 1 | 0.381104 | — |
+| Resolve to the new entity only | 3 | 3 | — | 0.103285 |
+| Resolve to the holder only | 3 | 0 | — | 0 |
+| Redirect the arithmetic operand | 1 | 1 | 3.580916 | — |
+| Replace the second parent | 1 | 1 | 0.151053 | — |
 
 Both identifier permutations, both inverses, repeated assignment, the unrelated
 owner, inverse transfer and all unused-edge controls preserved every prediction bit.

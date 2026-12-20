@@ -26,7 +26,6 @@ reconstruct-fault = []
 workspace = true
 
 [dev-dependencies]
-qlm-wgraph = { workspace = true, features = ["test-permutation"] }
 syn = { version = "2", features = ["full", "visit"] }
 quote = "1"
 qlm-synth.workspace = true
