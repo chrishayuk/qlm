@@ -104,3 +104,7 @@ random draw and relationship edit. It checks the entire answer including
 evidence and intervention records. Run `cargo test --locked -p qlm-server`
 for input-preservation and refusal tests. Keep UI parity, release packaging
 and independent qualification separate from these protocol checks.
+
+## macOS client
+
+The [Workbench preview](../apps/workbench/README.md) uses the local RPC transport. Its build checks the packaged worker against CLI predictions and interventions.

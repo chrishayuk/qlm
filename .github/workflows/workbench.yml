@@ -1,0 +1,23 @@
+name: Workbench
+on:
+  pull_request:
+    paths:
+      - 'apps/workbench/**'
+      - '.github/workflows/workbench.yml'
+permissions:
+  contents: read
+jobs:
+  swift:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Typecheck the app and its integration checks without model data
+        working-directory: apps/workbench
+        run: |
+          bash -n build.sh
+          plutil -lint Info.plist
+          plutil -extract engine raw -o - preview.json
+          common=(Worker.swift Session.swift NativeRead.swift)
+          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" DEL4.swift Playground.swift History.swift Graph.swift Evidence.swift Workbench.swift
+          swiftc -typecheck -swift-version 5 -parse-as-library "${common[@]}" NativeChecks.swift
